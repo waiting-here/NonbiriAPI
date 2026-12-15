@@ -16,7 +16,12 @@ import { addBindings, deleteBinding, getBindings, orderBindings } from '../api';
 import { CoreErrorPanel, CoreLoading, MutationNotice, PendingCheck } from '../components';
 import { useCoreCopy } from '../copy';
 import { getBindingCandidatesPage } from '../pageApi';
-import { applyBindingsResponse, coreKeys, useBindings } from '../queries';
+import {
+  applyBindingsResponse,
+  coreKeys,
+  invalidateResourceDependents,
+  useBindings,
+} from '../queries';
 import { isConflict, isOutcomeUnknown } from '../request';
 import { resourceStatus, type ResourceStatus } from '../resourceOperation';
 import { bindingDraftReducer, initialBindingDraftState } from '../stateMachines';
@@ -93,7 +98,6 @@ function BindingSelector({
   type Intent = { revision: string; selections: BindingSelection[] };
   const [bindingChanged, setBindingChanged] = useState(false);
   const publish = (response: BindingsResponse, intent: Intent) => {
-    applyBindingsResponse(queryClient, accountId, model.id, response);
     const bound = boundIdentities(response.bindings);
     for (const candidate of intent.selections)
       if (bound.has(candidateIdentity(candidate)))
@@ -115,7 +119,10 @@ function BindingSelector({
           { idempotencyKey: key, actionId: key },
           context.signal,
         );
-        context.commit(() => publish(response, intent));
+        context.commit(() => {
+          applyBindingsResponse(queryClient, accountId, model.id, response);
+          publish(response, intent);
+        });
         return response;
       } catch (error) {
         if (!isConflict(error) && !isOutcomeUnknown(error) && !isAccessLoss(error)) {
@@ -151,19 +158,19 @@ function BindingSelector({
         context.assertCurrent();
         retryAllowed = status.status === 'not_recorded';
       }
-      const response = await getBindings(model.id, context.signal);
-      context.commit(() =>
-        queryClient.setQueryData(coreKeys.bindings(accountId, model.id), response),
-      );
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: coreKeys.model(accountId, model.id) }),
-        queryClient.invalidateQueries({ queryKey: coreKeys.modelsRoot(accountId) }),
-        queryClient.invalidateQueries({ queryKey: coreKeys.candidatesRoot(accountId, model.id) }),
-      ]);
+      // Successful writes already returned a complete snapshot, including
+      // the follow-up GET for compact receipts. Re-read only on an error.
+      const response = error ? await getBindings(model.id, context.signal) : undefined;
+      if (response)
+        context.commit(() => applyBindingsResponse(queryClient, accountId, model.id, response));
+      await invalidateResourceDependents(queryClient, accountId, {
+        queryKeys: [coreKeys.model(accountId, model.id)],
+      });
       context.assertCurrent();
-      if (!error) {
-        context.commit(() => publish(response, intent));
-      } else if (matchesBindingReceipt(status, model.id, intent.selections, response.bindings)) {
+      if (
+        response &&
+        matchesBindingReceipt(status, model.id, intent.selections, response.bindings)
+      ) {
         context.commit(() => publish(response, intent));
         return { operationConfirmed: true };
       } else if (status?.status === 'recorded') {
@@ -492,16 +499,16 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
       return response;
     },
     async (intent, error, context) => {
-      const current = await getBindings(model.id, context.signal);
-      context.commit(() => {
-        applyBindingsResponse(queryClient, accountId, model.id, current);
+      const current = error ? await getBindings(model.id, context.signal) : undefined;
+      if (current)
+        context.commit(() => {
+          applyBindingsResponse(queryClient, accountId, model.id, current);
+        });
+      await invalidateResourceDependents(queryClient, accountId, {
+        queryKeys: [coreKeys.model(accountId, model.id)],
       });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: coreKeys.model(accountId, model.id) }),
-        queryClient.invalidateQueries({ queryKey: coreKeys.modelsRoot(accountId) }),
-        queryClient.invalidateQueries({ queryKey: coreKeys.candidatesRoot(accountId, model.id) }),
-      ]);
       context.assertCurrent();
+      if (!current) return;
       const confirmed =
         intent.kind === 'delete'
           ? !current.bindings.some((binding) => binding.id === intent.bindingId)

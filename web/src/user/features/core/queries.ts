@@ -3,11 +3,13 @@ import {
   useQuery,
   useQueryClient,
   type QueryClient,
+  type Query,
   type QueryKey,
 } from '@tanstack/react-query';
 import { clearManagementSession } from '@shared/charityManagement';
 import { ApiError } from '@shared/query/http';
 import { useUserSession, userKeys } from '../../data';
+import { issuePageKeys } from '../operations/issuePage';
 import {
   getBindings,
   getBindingCandidates,
@@ -429,8 +431,17 @@ export function applyBindingsResponse(
   response: BindingsResponse,
 ): boolean {
   if (!coreSessionMatchesAccount(queryClient, accountId)) return false;
-  queryClient.setQueryData(coreKeys.bindings(accountId, modelId), response);
-  queryClient.setQueryData<Model>(coreKeys.model(accountId, modelId), (current) =>
+  const bindingKey = coreKeys.bindings(accountId, modelId);
+  const modelKey = coreKeys.model(accountId, modelId);
+  const olderThan = (current?: { binding_revision: string }) =>
+    current && BigInt(current.binding_revision) > BigInt(response.binding_revision);
+  if (
+    olderThan(queryClient.getQueryData<BindingsResponse>(bindingKey)) ||
+    olderThan(queryClient.getQueryData<Model>(modelKey))
+  )
+    return false;
+  storeConfirmedResource(queryClient, bindingKey, response);
+  queryClient.setQueryData<Model>(modelKey, (current) =>
     current
       ? {
           ...current,
@@ -445,7 +456,7 @@ export function applyBindingsResponse(
   })) {
     const current = query.state.data as Page<Model> | undefined;
     const existing = current?.data.find((model) => model.id === modelId);
-    if (!existing) continue;
+    if (!existing || olderThan(existing)) continue;
     queryClient.setQueryData(
       query.queryKey,
       replaceModelInPage(current, {
@@ -455,7 +466,6 @@ export function applyBindingsResponse(
       }),
     );
   }
-  void invalidateResourceDependents(queryClient, accountId);
   return true;
 }
 
@@ -485,6 +495,34 @@ export function applyManualUpdateToCache(
   return true;
 }
 
+// The issues banner, current list and closed list share one account prefix.
+// Cancel an initial read too. Otherwise the first result can arrive after the write.
+function issuesForUpdate(client: QueryClient, accountId: string) {
+  const queryKey = [...issuePageKeys.root, accountId];
+  void client.cancelQueries({
+    queryKey,
+    fetchStatus: 'fetching',
+    predicate: (query) => query.state.data === undefined,
+  });
+  return queryKey;
+}
+
+export function invalidateConnectionResources(
+  client: QueryClient,
+  accountId: string,
+  options: { defer?: boolean | undefined; confirmedDetail?: Query | undefined } = {},
+) {
+  if (!coreSessionMatchesAccount(client, accountId)) return;
+  const resources = coreKeys.account(accountId);
+  const issues = issuesForUpdate(client, accountId);
+  return client.invalidateQueries({
+    predicate: (query) =>
+      query !== options.confirmedDetail &&
+      (matchQuery({ queryKey: resources }, query) || matchQuery({ queryKey: issues }, query)),
+    refetchType: options.defer ? 'none' : 'active',
+  });
+}
+
 export interface ResourceDependentInvalidation {
   endpointId?: string;
   modelIds?: readonly string[] | 'all';
@@ -504,6 +542,7 @@ export async function invalidateResourceDependents(
   if (!coreSessionMatchesAccount(queryClient, accountId)) return false;
 
   const queryKeys: QueryKey[] = [
+    issuesForUpdate(queryClient, accountId),
     [...coreKeys.account(accountId), 'connections'],
     coreKeys.endpointsRoot(accountId),
     coreKeys.modelsRoot(accountId),

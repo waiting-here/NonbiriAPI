@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { OperationContext } from '@shared/operations/useRetainedOperation';
 import { useOperation } from '@shared/operations/useOperation';
-import { coreKeys, storeConfirmedResource } from '../queries';
+import { coreKeys, invalidateConnectionResources, storeConfirmedResource } from '../queries';
 import { isOutcomeUnknown } from '../request';
 import { resourceStatus, type ResourceStatus } from '../resourceOperation';
 import {
@@ -85,10 +85,7 @@ export function useConnectionOperation(
           );
         }
       }
-      void client.invalidateQueries({
-        queryKey: coreKeys.account(accountId),
-        refetchType: options.deferRefetch?.() ? 'none' : 'active',
-      });
+      void invalidateConnectionResources(client, accountId, { defer: options.deferRefetch?.() });
       if (result) {
         context.commit(() => onSaved(result));
         if (error) return { operationConfirmed: true };

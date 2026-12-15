@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { isNotFoundError } from '@shared/query/http';
-import { coreKeys, storeConfirmedResource } from '../queries';
+import { coreKeys, invalidateConnectionResources, storeConfirmedResource } from '../queries';
 import { invalidResponse } from '@shared/operations/wire';
 import { isOutcomeUnknown } from '../request';
 import { connectionWrite } from './api';
@@ -83,10 +83,7 @@ export function useMetadataOperation<T extends object>(
           onSaved();
         });
       }
-      void client.invalidateQueries({
-        queryKey: coreKeys.account(accountId),
-        predicate: (query) => query !== confirmedDetail,
-      });
+      void invalidateConnectionResources(client, accountId, { confirmedDetail });
       void client.invalidateQueries({
         queryKey: ['user', 'economy', 'endpoint-choices', accountId],
       });

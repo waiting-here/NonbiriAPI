@@ -8,7 +8,12 @@ import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import type { NativeService, RerankFormat } from '@shared/nativeServices';
 import { configurationOptions, DISCOVERY_FORMATS, type DiscoveryPreset } from '@shared/connections';
 import { useQueryClient } from '@tanstack/react-query';
-import { coreKeys, coreSessionMatchesAccount, useEndpointCreateOptions } from '../queries';
+import {
+  coreKeys,
+  coreSessionMatchesAccount,
+  invalidateConnectionResources,
+  useEndpointCreateOptions,
+} from '../queries';
 import { canonicalBaseURLPreview, validateEndpointSecret } from '../normalizers';
 import { CoreErrorPanel, CoreLoading } from '../components';
 import type { ConnectorType, Endpoint, EndpointCreateInput, EndpointKey } from '../types';
@@ -420,7 +425,7 @@ export function ServiceCreateForm({
     } finally {
       batching.current = false;
       if (coreSessionMatchesAccount(client, accountId))
-        await client.refetchQueries({ queryKey: coreKeys.account(accountId), type: 'active' });
+        await invalidateConnectionResources(client, accountId);
       setBusy(false);
     }
   };

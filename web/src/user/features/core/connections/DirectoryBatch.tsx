@@ -1,7 +1,7 @@
 import { NativeServicesField } from '@shared/components/NativeServicesField';
 import type { NativeService } from '@shared/nativeServices';
 import { useQueryClient } from '@tanstack/react-query';
-import { coreKeys } from '../queries';
+import { invalidateConnectionResources } from '../queries';
 import { CoreErrorPanel } from '../components';
 import { proposedName, useModelNameChecks } from './modelNames';
 import { Link } from 'react-router';
@@ -283,7 +283,7 @@ export function DirectoryBatch({
                 } finally {
                   savingBatch.current = false;
                   result.current = { button, stoppedAt };
-                  void client.invalidateQueries({ queryKey: coreKeys.account(accountId) });
+                  void invalidateConnectionResources(client, accountId);
                   setBusy(false);
                 }
               })();

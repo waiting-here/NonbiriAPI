@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { userKeys } from '../../data';
+import { issuePageKeys } from '../operations/issuePage';
 import { canonicalCandidateFilters } from './normalizers';
 import {
   applyBindingsResponse,
@@ -12,6 +13,7 @@ import {
   clearCoreUserSession,
   coreKeys,
   coreSessionAccountId,
+  invalidateConnectionResources,
   invalidateResourceDependents,
   normalizeCoreSessionBoundary,
   storeConfirmedResource,
@@ -264,6 +266,8 @@ describe('core query identity and cache projections', () => {
     const client = new QueryClient();
     client.setQueryData(coreKeys.session, { user: { id: '1' } });
     const affectedKeys = [
+      issuePageKeys.page('1', 'current', '1', 20),
+      issuePageKeys.page('1', 'closed', '2', 100),
       coreKeys.models('1'),
       coreKeys.model('1', '31'),
       coreKeys.bindings('1', '31'),
@@ -280,6 +284,8 @@ describe('core query identity and cache projections', () => {
     ] as const;
     for (const key of affectedKeys) client.setQueryData(key, { marker: 'stale' });
     client.setQueryData(coreKeys.model('2', '31'), { marker: 'other-account' });
+    const other = issuePageKeys.page('2', 'current', '1', 20);
+    client.setQueryData(other, { marker: 'other account' });
 
     expect(
       await invalidateResourceDependents(client, '1', {
@@ -292,6 +298,7 @@ describe('core query identity and cache projections', () => {
     for (const key of affectedKeys) {
       expect(client.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true);
     }
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
     expect(client.getQueryState(coreKeys.model('2', '31'))?.isInvalidated).toBe(false);
   });
 
@@ -299,6 +306,7 @@ describe('core query identity and cache projections', () => {
     const client = new QueryClient();
     client.setQueryData(coreKeys.session, { user: { id: '1' } });
     const keys = [
+      issuePageKeys.page('1', 'current', '1', 20),
       coreKeys.models('1'),
       coreKeys.endpointKeys('1', '11'),
       coreKeys.candidatesRoot('1', '31'),
@@ -347,6 +355,90 @@ describe('core query identity and cache projections', () => {
       for (const off of unsubscribe) off();
       client.clear();
     }
+  });
+
+  it('defers issue reads during a batch and keeps a confirmed detail without refetching it', async () => {
+    const client = new QueryClient();
+    client.setQueryData(coreKeys.session, { user: { id: '1' } });
+    const key = issuePageKeys.page('1', 'current', '1', 20);
+    const detail = coreKeys.endpoint('1', '11');
+    client.setQueryData(key, 1);
+    client.setQueryData(detail, {});
+    const read = vi.fn(async () => 0);
+    const unsubscribe = new QueryObserver(client, {
+      queryKey: key,
+      queryFn: read,
+      staleTime: Infinity,
+    }).subscribe(() => undefined);
+    try {
+      const confirmedDetail = client.getQueryCache().find({ queryKey: detail, exact: true });
+      await invalidateConnectionResources(client, '1', { defer: true, confirmedDetail });
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+      expect(read).not.toHaveBeenCalled();
+      expect(client.getQueryState(detail)?.isInvalidated).toBe(false);
+      await invalidateConnectionResources(client, '2');
+      expect(read).not.toHaveBeenCalled();
+      await invalidateConnectionResources(client, '1');
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(client.getQueryData(key)).toBe(0);
+      expect(client.getQueryState(detail)?.isInvalidated).toBe(true);
+    } finally {
+      unsubscribe();
+      client.clear();
+    }
+  });
+
+  it('replaces an unfinished first issue read so an old warning cannot appear after a save', async () => {
+    const client = new QueryClient();
+    const key = issuePageKeys.page('1', 'current', '1', 20);
+    client.setQueryData(coreKeys.session, { user: { id: '1' } });
+    const before = deferred<number>();
+    const after = deferred<number>();
+    const aborted = vi.fn();
+    let first = true;
+    const read = vi.fn(({ signal }: { signal: AbortSignal }) => {
+      signal.addEventListener('abort', aborted);
+      if (!first) return after.promise;
+      first = false;
+      return before.promise;
+    });
+    const unsubscribe = new QueryObserver(client, { queryKey: key, queryFn: read }).subscribe(
+      () => undefined,
+    );
+    try {
+      expect(read).toHaveBeenCalledTimes(1);
+      const refresh = invalidateResourceDependents(client, '1');
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      expect(aborted).toHaveBeenCalledTimes(1);
+      after.resolve(0);
+      await refresh;
+      before.resolve(1);
+      await before.promise;
+      expect(client.getQueryData(key)).toBe(0);
+    } finally {
+      before.resolve(1);
+      after.resolve(0);
+      unsubscribe();
+      client.clear();
+    }
+  });
+
+  it('does not replace the current source list with an older write response', () => {
+    const client = new QueryClient();
+    client.setQueryData(coreKeys.session, { user: { id: '1' } });
+    client.setQueryData(coreKeys.model('1', '31'), model('31', '11'));
+    client.setQueryData(coreKeys.models('1'), { data: [model('31', '11')], next_cursor: null });
+    const newest = { bindings: [], binding_revision: '11' };
+    client.setQueryData(coreKeys.bindings('1', '31'), newest);
+    applyBindingsResponse(client, '1', '31', { bindings: [binding('51')], binding_revision: '9' });
+    expect(client.getQueryData(coreKeys.bindings('1', '31'))).toEqual(newest);
+    expect(client.getQueryData(coreKeys.model('1', '31'))).toMatchObject({
+      binding_revision: '11',
+      binding_count: '0',
+    });
+    expect(client.getQueryData<Page<Model>>(coreKeys.models('1'))?.data[0]?.binding_revision).toBe(
+      '11',
+    );
   });
 
   it('replaces a pre-write read once and rejects a changed session after the refresh', async () => {
