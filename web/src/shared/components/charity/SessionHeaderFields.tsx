@@ -7,6 +7,8 @@ import { Button } from '@shared/components/ui/Button';
 import {
   DEFAULT_SESSION_HEADER_IDLE,
   isUnavailableSessionHeader,
+  sessionIdleSeconds,
+  validSessionHeaderName,
   type StoredSessionHeader,
   type SessionHeaderDraft,
 } from '@shared/sessionHeaders';
@@ -80,32 +82,48 @@ export function SessionHeaderFields({
               </span>
             }
           >
-            <Field span label={t('common.operations.charity.sessionHeaders.name', { n: i + 1 })}>
+            <Field
+              span
+              label={t('common.operations.charity.sessionHeaders.name', { n: i + 1 })}
+              error={
+                row.name && !validSessionHeaderName(row, value)
+                  ? t('common.operations.charity.sessionHeaders.nameError')
+                  : undefined
+              }
+            >
               {(props) => (
                 <input
                   {...props}
                   value={row.name}
                   placeholder="X-Session-ID"
-                  maxLength={128}
                   required
                   onChange={(e) => update(i, { name: e.target.value })}
                 />
               )}
             </Field>
-            <Field size="short" label={t('common.operations.charity.sessionHeaders.idle')}>
+            <Field
+              size="short"
+              label={t('common.operations.charity.sessionHeaders.idle')}
+              error={
+                sessionIdleSeconds(row.idle_seconds) === null
+                  ? t('common.operations.charity.sessionHeaders.idleError')
+                  : undefined
+              }
+            >
               {(props) => (
                 <input
                   {...props}
-                  type="number"
-                  aria-describedby={idleHelpID}
-                  min={0}
-                  step={1}
-                  max={86400}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  aria-describedby={[props['aria-describedby'], idleHelpID]
+                    .filter(Boolean)
+                    .join(' ')}
                   value={row.idle_seconds}
                   placeholder={String(DEFAULT_SESSION_HEADER_IDLE)}
                   onChange={(e) =>
                     update(i, {
-                      idle_seconds: e.target.value === '' ? '' : Number(e.target.value),
+                      idle_seconds: e.target.value,
                     })
                   }
                 />
@@ -145,7 +163,7 @@ export function SessionHeaderFields({
             onClick={() =>
               onChange([
                 ...value,
-                { name: '', idle_seconds: DEFAULT_SESSION_HEADER_IDLE, format: 'uuid_v4' },
+                { name: '', idle_seconds: String(DEFAULT_SESSION_HEADER_IDLE), format: 'uuid_v4' },
               ])
             }
           >

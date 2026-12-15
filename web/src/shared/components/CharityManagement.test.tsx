@@ -1615,7 +1615,7 @@ describe('CharityManagement corrective controls', () => {
       editor.getByRole('combobox', { name: /Routing strategy/ }),
       'cache_balanced',
     );
-    fireEvent.change(editor.getByRole('spinbutton', { name: /Association duration/ }), {
+    fireEvent.change(editor.getByLabelText(/Association duration/), {
       target: { value: '86400' },
     });
 
@@ -1639,7 +1639,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(editor.getByRole('button', { name: 'Add managed header' }));
     expect(patchBodies).toHaveLength(0);
     fireEvent.change(editor.getByLabelText('Header 1 name'), { target: { value: 'X-Session-ID' } });
-    expect(editor.getByLabelText('Idle expiry (seconds)')).toHaveValue(300);
+    expect(editor.getByLabelText('Idle expiry (seconds)')).toHaveValue('300');
     await view.user.selectOptions(editor.getByLabelText('Random value format'), 'hex_32');
 
     await view.user.click(editor.getByRole('button', { name: /^Save model / }));

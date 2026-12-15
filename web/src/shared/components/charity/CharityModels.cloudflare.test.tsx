@@ -128,7 +128,15 @@ describe('managed model Cloudflare setting', () => {
   it('saves only affinity changes from an explicitly granted steward editor', async () => {
     const f = fixture('steward');
     const view = await editor('steward', false, true, true);
-    const ttl = screen.getByRole('spinbutton', { name: /Association duration/ });
+    const ttl = screen.getByLabelText(/Association duration/);
+    for (const raw of ['', '0', '-', '+', '1e', '1e2', '0.5', '86401']) {
+      await view.user.clear(ttl);
+      if (raw) await view.user.type(ttl, raw);
+      expect(ttl).toHaveValue(raw);
+      expect(ttl).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('button', { name: /^Save model / })).toBeDisabled();
+    }
+    expect(f.sent).toHaveLength(0);
     await view.user.clear(ttl);
     await view.user.type(ttl, '600');
     await view.user.click(screen.getByRole('button', { name: /^Save model / }));
@@ -193,7 +201,7 @@ describe('managed model session header settings', () => {
       const f = fixture(role, true, { headers: true });
       const view = await editor(role);
       const idle = await screen.findByLabelText('Idle expiry (seconds)');
-      expect(idle).toHaveValue(300);
+      expect(idle).toHaveValue('300');
       expect(screen.getByLabelText('Random value format')).toHaveValue('hex_32');
       await view.user.clear(idle);
       await view.user.type(idle, '0');
@@ -206,11 +214,11 @@ describe('managed model session header settings', () => {
       expect(f.sent[0].session_headers).toEqual([
         { name: 'x-session-id', idle_seconds: 0, format: 'opencode_message' },
       ]);
-      expect(idle).toHaveValue(0);
+      expect(idle).toHaveValue('0');
       await view.user.click(
         screen.getByRole('button', { name: 'Discard edits and reload saved model' }),
       );
-      expect(idle).toHaveValue(300);
+      expect(idle).toHaveValue('300');
       expect(screen.getByLabelText('Random value format')).toHaveValue('hex_32');
       await view.user.click(screen.getByRole('button', { name: 'Remove header 1' }));
       await view.user.click(screen.getByRole('button', { name: 'Save model #31' }));
@@ -230,7 +238,7 @@ describe('managed model session header settings', () => {
       await view.user.selectOptions(screen.getByLabelText('Random value format'), 'opencode_part');
       await view.user.click(screen.getByRole('button', { name: 'Save model #31' }));
       await waitFor(() => expect(idle).toBeDisabled());
-      expect(idle).toHaveValue(0);
+      expect(idle).toHaveValue('0');
       expect(screen.getByLabelText('Random value format')).toHaveValue('opencode_part');
       const retry = await screen.findByRole('button', { name: 'Retry the last save' });
       await view.user.click(retry);

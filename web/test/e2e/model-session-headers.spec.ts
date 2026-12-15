@@ -352,6 +352,24 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
           await page.getByRole('button', { name: core['models.editModel'], exact: true }).click();
         } else await page.getByRole('button', { name: copy.reloadModel, exact: true }).click();
         await expect(idle()).toHaveValue('0');
+        if (width === 390) {
+          const firstName = page.getByLabel(headers.name.replace('{{n}}', '1'), { exact: true });
+          const original = await firstName.inputValue();
+          const overlong = 'X-' + 'a'.repeat(127);
+          await firstName.fill(overlong);
+          await expect(firstName).toHaveValue(overlong);
+          await expect(saveModel()).toBeDisabled();
+          await firstName.fill(original);
+          await idle().selectText();
+          await idle().pressSequentially('1e');
+          await idle().blur();
+          await expect(idle()).toHaveValue('1e');
+          await expect(idle()).toHaveAttribute('aria-invalid', 'true');
+          await expect(saveModel()).toBeDisabled();
+          expect(f.state.writes).toHaveLength(1);
+          await idle().fill('');
+          await expect(saveModel()).toBeEnabled();
+        }
         f.state.failNext = true;
         await idle().fill('600');
         await page

@@ -3,6 +3,8 @@ import {
   buildSessionHeaders,
   normalizeSessionHeaders,
   sameSessionHeaders,
+  sessionHeaderDraft,
+  validSessionHeaderDraft,
   SESSION_HEADER_FORMATS,
 } from './sessionHeaders';
 describe('managed session header contract', () => {
@@ -35,6 +37,24 @@ describe('managed session header contract', () => {
   ])('keeps unsupported stored rules read-only and refuses the same input: %j', (input) => {
     expect(normalizeSessionHeaders(input)[0]).toMatchObject({ unavailable: true });
     expect(() => normalizeSessionHeaders(input, 'input')).toThrow();
+  });
+  it('keeps partial expiries separate from blank, zero and a saved value', () => {
+    const stored = [{ name: 'X-Flow', idle_seconds: 300, format: 'hex_32' as const }];
+    const rows = (idle_seconds: string, name = 'X-Flow') => [{ ...stored[0]!, name, idle_seconds }];
+    expect(sessionHeaderDraft(stored)).toEqual(rows('300'));
+    for (const raw of ['1e', '1e2', '+', '-', '0.5', '86401', ' ']) {
+      expect(validSessionHeaderDraft(rows(raw))).toBe(false);
+      expect(sameSessionHeaders(rows(raw), stored)).toBe(false);
+      expect(() => buildSessionHeaders(rows(raw))).toThrow();
+    }
+    for (const raw of ['', '0300', '300']) expect(sameSessionHeaders(rows(raw), stored)).toBe(true);
+    for (const raw of ['0', '007', '86400']) {
+      expect(validSessionHeaderDraft(rows(raw))).toBe(true);
+      expect(buildSessionHeaders(rows(raw))[0]?.idle_seconds).toBe(Number(raw));
+    }
+    expect(validSessionHeaderDraft(rows('0', 'x'.repeat(128)))).toBe(true);
+    expect(validSessionHeaderDraft(rows('0', 'x'.repeat(129)))).toBe(false);
+    expect(validSessionHeaderDraft([...rows('1'), ...rows('2', ' x-flow ')])).toBe(false);
   });
   it('compares canonical content rather than references, order or header-name case', () => {
     const first = [

@@ -1082,6 +1082,8 @@
           "remove": "移除请求头 {{n}}",
           "add": "添加代管请求头",
           "saveHelp": "随模型一起保存。固定和转发请求头需另存。",
+          "nameError": "请求头名称不能重复，最长 128 字节。",
+          "idleError": "填 0 到 86,400 的整数，或留空使用 300 秒。",
           "idleHelp": "同一用户调用这个模型时，闲置超时才换新值。留空默认 300 秒，填 0 则每次请求都换新值。同一次请求的内部重试沿用原值。",
           "opencodeSession": "OpenCode 会话 ID（ses）",
           "opencodeMessage": "OpenCode 消息 ID（msg）",

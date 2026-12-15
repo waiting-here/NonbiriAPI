@@ -1,3 +1,4 @@
+import { wholeNumberInput } from '@shared/utils/numberInput';
 import { ChoiceRow } from '../ui/ChoiceRow';
 import { ModelBindingCoverage, BindingRouteGuide } from './BindingRouteGuide';
 import { CharityTargets } from './CharityTargets';
@@ -122,7 +123,7 @@ interface ModelDraft extends PriceDraft {
   isMainstream: boolean;
   excluded: string;
   routeStrategy: CharityModel['route_strategy'];
-  affinityTTLSeconds: number;
+  affinityTTLSeconds: string;
   provider: string;
   model: string;
   enabled: boolean;
@@ -141,7 +142,7 @@ function modelDraft(model?: CharityModel): ModelDraft {
     isMainstream: model?.is_mainstream ?? false,
     excluded: (model?.excluded_request_fields ?? []).join(', '),
     routeStrategy: model?.route_strategy ?? 'cache_balanced',
-    affinityTTLSeconds: model?.affinity_ttl_seconds ?? 300,
+    affinityTTLSeconds: String(model?.affinity_ttl_seconds ?? 300),
     provider: model?.provider ?? '',
     model: model?.model ?? '',
     enabled: model?.enabled ?? true,
@@ -150,12 +151,24 @@ function modelDraft(model?: CharityModel): ModelDraft {
     flatten: model?.flatten_tool_calls ?? false,
   };
 }
+const affinitySeconds = (raw: string) => wholeNumberInput(raw, 1, 86_400);
+
+function modelSignature(draft: ModelDraft) {
+  const seconds = affinitySeconds(draft.affinityTTLSeconds);
+  return priceDraftSignature({
+    ...draft,
+    affinityTTLSeconds: seconds === null ? draft.affinityTTLSeconds : String(seconds),
+  });
+}
+
 function modelBody(
   draft: ModelDraft,
   includeTokenReserveCredits: boolean,
   includeAffinityTTL: boolean,
   includeHeaders: boolean,
 ) {
+  const affinity = affinitySeconds(draft.affinityTTLSeconds);
+  if (includeAffinityTTL && affinity === null) throw new Error('Association duration is not ready');
   const config = draftPriceConfig(draft);
   if (!config) throw new Error('Pricing is not ready');
   const rolePolicy = buildRolePolicy(draft.rolePolicy);
@@ -182,7 +195,7 @@ function modelBody(
   return {
     ...body,
     ...(includeTokenReserveCredits ? { token_reserve_credits: draft.tokenReserveCredits } : {}),
-    ...(includeAffinityTTL ? { affinity_ttl_seconds: draft.affinityTTLSeconds } : {}),
+    ...(includeAffinityTTL ? { affinity_ttl_seconds: affinity } : {}),
   };
 }
 
@@ -212,12 +225,7 @@ function modelDraftError(draft: ModelDraft, stored?: CharityModel): ModelValidat
   if (!validSessionHeaderDraft(draft.sessionHeaders)) return 'sessionHeaders';
   if (!draft.modelTypes.length) return 'modelTypes';
   if (buildRolePolicy(draft.rolePolicy).error) return 'rolePolicy';
-  if (
-    !Number.isInteger(draft.affinityTTLSeconds) ||
-    draft.affinityTTLSeconds < 1 ||
-    draft.affinityTTLSeconds > 86_400
-  )
-    return 'affinityTTLSeconds';
+  if (affinitySeconds(draft.affinityTTLSeconds) === null) return 'affinityTTLSeconds';
   if (excludedFields(draft.excluded) === null) return 'excludedFields';
   const provider = draft.provider.trim();
   const model = draft.model.trim();
@@ -278,7 +286,7 @@ function ModelForm({
   });
   const [draft, updateDraft] = useState(initialDraft);
   const [baseRevision, setBaseRevision] = useState(model?.revision);
-  const [savedDraft, setSavedDraft] = useState(() => priceDraftSignature(draft));
+  const [savedDraft, setSavedDraft] = useState(() => modelSignature(draft));
   const [undoPrice, setUndoPrice] = useState<PriceDraft | null>(null);
   const [priceSource, setPriceSource] = useState('');
   const [createdModel, setCreatedModel] = useState<CharityModel | null>(null);
@@ -482,13 +490,14 @@ function ModelForm({
                 {(field) => (
                   <input
                     {...field}
-                    type="number"
-                    min={1}
-                    max={86_400}
-                    step={1}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    required
+                    aria-invalid={affinitySeconds(draft.affinityTTLSeconds) === null || undefined}
                     value={draft.affinityTTLSeconds}
                     onChange={(event) => {
-                      const affinityTTLSeconds = Number(event.target.value);
+                      const affinityTTLSeconds = event.target.value;
                       setDraft((current) => ({ ...current, affinityTTLSeconds }));
                     }}
                   />
@@ -800,7 +809,7 @@ function ModelForm({
                 },
                 {
                   onSuccess: (result) => {
-                    setSavedDraft(priceDraftSignature(draft));
+                    setSavedDraft(modelSignature(draft));
                     if (!model) setCreatedModel(result);
                   },
                 },
@@ -820,7 +829,7 @@ function ModelForm({
             onClick={() =>
               save.mutate(save.variables!, {
                 onSuccess: (result) => {
-                  setSavedDraft(priceDraftSignature(draft));
+                  setSavedDraft(modelSignature(draft));
                   if (!model) setCreatedModel(result);
                 },
               })
@@ -842,7 +851,7 @@ function ModelForm({
             onClick={() => {
               const latest = modelDraft(model);
               setDraft(latest);
-              setSavedDraft(priceDraftSignature(latest));
+              setSavedDraft(modelSignature(latest));
               setBaseRevision(model.revision);
               save.reset();
             }}
@@ -886,7 +895,7 @@ function ModelForm({
   return (
     <Card className="charity-model-editor">
       <DraftLeaveGuard
-        dirty={priceDraftSignature(draft) !== savedDraft}
+        dirty={modelSignature(draft) !== savedDraft}
         allowNavigation={({ currentLocation, nextLocation }) => {
           const next = new URLSearchParams(nextLocation.search);
           const current = new URLSearchParams(currentLocation.search);

@@ -1082,6 +1082,8 @@
           "remove": "Remove header {{n}}",
           "add": "Add managed header",
           "saveHelp": "Saved with model settings. Forwarded and fixed headers are saved separately.",
+          "nameError": "Choose a unique header name of at most 128 bytes.",
+          "idleError": "Enter a whole number from 0 to 86,400 or leave it blank for 300 seconds.",
           "idleHelp": "Each user keeps the same value for this model until the idle timeout. Leave blank for 300 seconds or enter 0 for a new value on each request. Internal retries keep the original value.",
           "opencodeSession": "OpenCode session ID (ses)",
           "opencodeMessage": "OpenCode message ID (msg)",
