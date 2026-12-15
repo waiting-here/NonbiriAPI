@@ -706,7 +706,8 @@ function ModelForm({
       {save.outcome === 'confirmed' && model && !dirty && !needsReload && (
         <OutcomeNote outcome={{ kind: 'saved' }} />
       )}
-      {(unknownSave || unknownRemove) && <OutcomeNote outcome={{ kind: 'unknown' }} />}
+      {unknownSave && <OutcomeNote outcome={{ kind: 'unknown' }} />}
+      {unknownRemove && <Note tone="warn">{t('common.operations.charity.deleteUnknown')}</Note>}
       {refreshFailed && (
         <OutcomeNote
           outcome={{
@@ -789,18 +790,26 @@ function ModelForm({
           </button>
         ) : null}
       </FormActions>
-      {canDelete && confirmDelete && model ? (
+      {canDelete && confirmDelete && model && base ? (
         <ConfirmDialog
           open
           title={t(charityCopyKey(role, 'deleteModelTitle'))}
-          description={t('common.operations.charity.deleteModelBody')}
+          description={
+            <>
+              <strong className="nb-wrap-anywhere">
+                #{base.id} · {base.full_name}
+              </strong>
+              <p>{t('common.operations.charity.deleteModelBody')}</p>
+            </>
+          }
+          confirmDisabled={blocked}
           confirmLabel={t('common.operations.charity.deleteModelConfirm')}
           danger
           busy={remove.isPending}
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
             setConfirmDelete(false);
-            if (!blocked && base) {
+            if (!blocked) {
               save.reset();
               remove.mutate({ id: base.id, revision: base.revision }, { onSuccess: onDeleted });
             }

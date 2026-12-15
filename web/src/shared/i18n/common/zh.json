@@ -918,6 +918,7 @@
         "deidentified": "已去标识",
         "deleteModel": "删除模型",
         "deleteModelBody": "删除后，客户端不能再用这个公益模型名。模型的所有来源连接都会移除，已经开始的请求不受影响。",
+        "deleteUnknown": "还没确认是否已删除。",
         "deleteModelConfirm": "删除模型",
         "disableForCharity": "停止用于公益",
         "discordDetached": "Discord 已解绑",
@@ -2196,7 +2197,7 @@
       "save": "保存模板「{{name}}」",
       "discard": "放弃修改",
       "unsaved": "模板有未保存的修改",
-      "delete": "删除模板「{{name}}」？",
+      "delete": "删除这个价格模板？",
       "conflict": "模板已被修改，当前草稿已保留。请载入最新版本后再保存。",
       "loadLatest": "载入最新版本并保留草稿",
       "latestLoaded": "已载入「{{name}}」第 {{revision}} 版，当前草稿保持不变。"

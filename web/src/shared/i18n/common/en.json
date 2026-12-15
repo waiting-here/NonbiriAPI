@@ -918,6 +918,7 @@
         "deidentified": "Deidentified",
         "deleteModel": "Delete model",
         "deleteModelBody": "Clients will no longer be able to use this charity model name. All its source bindings are removed. Requests in progress are unaffected.",
+        "deleteUnknown": "Couldn't confirm the deletion.",
         "deleteModelConfirm": "DELETE model",
         "disableForCharity": "Disable for charity",
         "discordDetached": "Discord detached",
@@ -2196,7 +2197,7 @@
       "save": "Save template “{{name}}”",
       "discard": "Discard changes",
       "unsaved": "Unsaved template changes",
-      "delete": "Delete template “{{name}}”?",
+      "delete": "Delete this price template?",
       "conflict": "This template changed. Your draft is kept. Load the latest revision before saving again.",
       "loadLatest": "Load latest revision and keep draft",
       "latestLoaded": "Loaded “{{name}}”, revision {{revision}}. Your draft is unchanged."

@@ -1,5 +1,5 @@
 vi.mock('@shared/components/AsyncLeaveDialog', () => ({ AsyncLeaveDialog: () => null }));
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
 import { ModelsPanel } from './CharityModels';
@@ -218,6 +218,25 @@ describe('managed model revision choices', () => {
     expect(f.sent[1]).toEqual({ expected_revision: '2', public_description: 'Keep this note' });
   });
 
+  it.each(['admin', 'steward'] as const)(
+    'checks the saved name on delete, even during a rename for %s',
+    async (role) => {
+      const f = fixture(role);
+      const view = await editor(role);
+      const field = screen.getByLabelText('Model');
+      fireEvent.change(field, { target: { value: 'Unsaved draft' } });
+      const remove = screen.getByRole('button', { name: 'Delete model' });
+      await view.user.click(remove);
+      const dialog = screen.getByRole('alertdialog');
+      expect(dialog).toHaveTextContent(original.full_name);
+      expect(dialog).toHaveTextContent('#31');
+      expect(dialog).not.toHaveTextContent('Unsaved draft');
+      await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(field).toHaveValue('Unsaved draft');
+      expect(f.sent).toEqual([]);
+    },
+  );
+
   it('only retries the original deletion when its first reply is missing', async () => {
     const f = fixture('admin', false, { unknown: true });
     const view = await editor('admin');
@@ -225,6 +244,8 @@ describe('managed model revision choices', () => {
     await view.user.click(remove);
     await view.user.click(await screen.findByRole('button', { name: 'DELETE model' }));
     const retry = await screen.findByRole('button', { name: 'Retry the original action' });
+    expect(screen.getByText("Couldn't confirm the deletion.")).toBeVisible();
+    expect(screen.queryByText("Couldn't confirm the save")).not.toBeInTheDocument();
     expect(remove).toBeDisabled();
     expect(
       screen.getByRole('button', { name: 'Discard edits and reload saved model' }),

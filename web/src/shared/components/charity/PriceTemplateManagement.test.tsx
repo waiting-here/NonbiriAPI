@@ -195,14 +195,71 @@ describe('independent price-template management', () => {
       expected_revision: '4',
     });
     await screen.findByText('Editing “Changed template” · revision 5');
+    fireEvent.change(screen.getByLabelText('Template name'), {
+      target: { value: 'Unsaved draft' },
+    });
     await view.user.click(screen.getByRole('button', { name: 'Delete price template' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Delete template “Changed template”?' });
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete this price template?' });
     expect(dialog).toHaveTextContent('Prices already filled or saved in models stay unchanged');
+    expect(dialog).toHaveTextContent('#3');
+    expect(dialog).toHaveTextContent('Changed template');
+    expect(dialog).not.toHaveTextContent('Unsaved draft');
     await view.user.click(within(dialog).getByRole('button', { name: 'Delete price template' }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(JSON.parse(String(writes[1]!.body))).toEqual({ expected_revision: '5' });
     await screen.findByRole('heading', { name: 'Price templates' });
   });
+
+  it('separates a lost delete reply from a previous save and retries the same deletion', async () => {
+    let attempts = 0;
+    let current = template;
+    const writes = fixtures(
+      async (body, init) => {
+        if (init.method === 'DELETE') {
+          if (++attempts === 1) throw new TypeError('Network disconnected');
+          return new Response(null, { status: 204 });
+        }
+        current = { ...template, ...body, revision: '5' };
+        return json(current);
+      },
+      () => json(current),
+    );
+    const { user } = await open();
+    const name = await screen.findByDisplayValue('Full token prices');
+    fireEvent.change(name, { target: { value: 'Saved target' } });
+    await user.click(screen.getByRole('button', { name: 'Save template “Full token prices”' }));
+    await screen.findByText('Editing “Saved target” · revision 5');
+    const remove = screen.getByRole('button', { name: 'Delete price template' });
+    await user.click(remove);
+    const confirm = screen.getByRole('alertdialog');
+    expect(confirm).toHaveTextContent('Saved target');
+    expect(confirm).toHaveTextContent('#3');
+    expect(confirm).not.toHaveTextContent('Unsaved draft');
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(name).toHaveValue('Saved target');
+    expect(writes).toHaveLength(1);
+    await user.click(remove);
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Delete price template',
+      }),
+    );
+    const retry = await screen.findByRole('button', { name: 'Retry the original action' });
+    expect(remove).toBeDisabled();
+    expect(screen.getByText("Couldn't confirm the deletion.")).toBeVisible();
+    expect(screen.queryByText("Couldn't confirm the save")).not.toBeInTheDocument();
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+    await user.click(retry);
+    await screen.findByRole('heading', { name: 'Price templates' });
+    expect(writes.map((w) => w.method)).toEqual(['PUT', 'DELETE', 'DELETE']);
+    expect(JSON.parse(String(writes[1]!.body))).toEqual({ expected_revision: '5' });
+    expect(writes[1]!.body).toBe(writes[2]!.body);
+    const ids = writes.map((w) => new Headers(w.headers).get('Idempotency-Key'));
+    expect(ids[1]).toBeTruthy();
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(ids[1]).toBe(ids[2]);
+  });
+
   it('creates a new template without a model, pins the saved target, and retries an unknown result with the same identity', async () => {
     let attempts = 0;
     const writes = fixtures(async (body) => {

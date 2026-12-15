@@ -347,16 +347,12 @@ function PriceTemplateEditor({
     setLatestLoaded(false);
   };
   const refresh = () => client.invalidateQueries({ queryKey: root }, { throwOnError: true });
-  const refreshAfterDelete = async () => {
-    await client.invalidateQueries({ queryKey: [...root, 'list'] }, { throwOnError: true });
-    await client.invalidateQueries(
-      {
-        queryKey: root,
-        predicate: (query) =>
-          query.queryKey[root.length] !== 'detail' && query.queryKey[root.length] !== 'list',
-      },
-      { throwOnError: true },
-    );
+  const refreshAfterDelete = () => {
+    // The list owns its read errors. A deleted template no longer has a detail view.
+    void client.invalidateQueries({
+      queryKey: root,
+      predicate: (query) => query.queryKey[root.length] !== 'detail',
+    });
   };
   const save = useRetainedOperation<Parameters<typeof savePriceTemplate>[1], CharityPriceTemplate>(
     (input, key) => savePriceTemplate(role, input, key),
@@ -369,8 +365,8 @@ function PriceTemplateEditor({
     charityKeys.root(role),
   );
   useEffect(() => {
-    if (remove.outcome === 'confirmed') onBack();
-  }, [remove.outcome, onBack]);
+    if (remove.outcome === 'confirmed' && !remove.isPending) onBack();
+  }, [remove.outcome, remove.isPending, onBack]);
   const latest = useQuery({
     queryKey: [...root, 'detail', accountId, base?.id],
     queryFn: ({ signal }) => getPriceTemplate(role, base!.id, signal),
@@ -415,6 +411,7 @@ function PriceTemplateEditor({
   const submit = () => {
     const config = draftPriceConfig(draft);
     if (!valid || !config || locked || needsReload || unresolved) return;
+    remove.reset();
     save.mutate(
       {
         ...config,
@@ -468,6 +465,19 @@ function PriceTemplateEditor({
           ) : undefined
         }
       />
+      {remove.outcome === 'failed' && <ErrorState error={remove.error} />}
+      {remove.outcome === 'unknown' && remove.variables && (
+        <Note
+          tone="warn"
+          action={
+            <Button disabled={remove.isPending} onClick={() => remove.mutate(remove.variables!)}>
+              {t('common.donationReview.retrySame')}
+            </Button>
+          }
+        >
+          {t('common.operations.charity.deleteUnknown')}
+        </Note>
+      )}
       <Panel>
         <PanelBody>
           <fieldset className="nb-form nb-price-fields-section" disabled={locked}>
@@ -540,9 +550,6 @@ function PriceTemplateEditor({
       {save.error && save.outcome !== 'conflict' && save.outcome !== 'unknown' ? (
         <ErrorState error={save.error} />
       ) : null}
-      {remove.error && remove.outcome !== 'conflict' && remove.outcome !== 'unknown' ? (
-        <ErrorState error={remove.error} />
-      ) : null}
       {needsReload && outcome.outcome !== 'refresh-failed' && outcome.outcome !== 'unknown' ? (
         <>
           <OutcomeNote
@@ -599,16 +606,12 @@ function PriceTemplateEditor({
           outcome={{ kind: 'savedRefreshFailed', recheck: () => void outcome.refresh() }}
         />
       ) : null}
-      {outcome.outcome === 'unknown' ? (
+      {save.outcome === 'unknown' && save.variables ? (
         <>
           <OutcomeNote outcome={{ kind: 'unknown' }} />
           <Button
-            disabled={outcome.isPending}
-            onClick={() => {
-              if (save.outcome === 'unknown' && save.variables)
-                save.mutate(save.variables, { onSuccess: accept });
-              else if (remove.variables) remove.mutate(remove.variables);
-            }}
+            disabled={save.isPending}
+            onClick={() => save.mutate(save.variables!, { onSuccess: accept })}
           >
             {t('common.donationReview.retrySame')}
           </Button>
@@ -636,14 +639,23 @@ function PriceTemplateEditor({
         <ConfirmDialog
           open
           danger
-          title={t('common.templateManagement.delete', { name: base.name })}
-          description={t('common.workflow.deleteTemplateHelp')}
+          title={t('common.templateManagement.delete')}
+          description={
+            <>
+              <strong className="nb-wrap-anywhere">
+                #{base.id} · {base.name}
+              </strong>
+              <p>{t('common.workflow.deleteTemplateHelp')}</p>
+            </>
+          }
+          confirmDisabled={locked || needsReload || unresolved}
           confirmLabel={t('common.workflow.deleteTemplate')}
           onCancel={() => setDeleting(false)}
           onConfirm={() => {
             setDeleting(false);
-            if (!locked && !needsReload && !unresolved)
-              remove.mutate({ id: base.id, revision: base.revision });
+            if (locked || needsReload || unresolved) return;
+            save.reset();
+            remove.mutate({ id: base.id, revision: base.revision });
           }}
         />
       ) : null}
