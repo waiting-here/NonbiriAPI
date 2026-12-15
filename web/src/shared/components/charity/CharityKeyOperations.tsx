@@ -3,7 +3,8 @@ import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
 import { NullableValue } from './NullableValue';
 import { QuotaAmountField } from '../QuotaAmountField';
 import { ChoiceRow } from '../ui/ChoiceRow';
-import { Card, ErrorState, LoadingState, SectionHead } from '@shared/components/States';
+import { Card, ErrorState, SectionHead } from '@shared/components/States';
+import { DonationDetailState } from './DonationDetailState';
 import { Button, Field, Fields, Fold, FormActions, Note, StatusBadge } from '@shared/components/ui';
 import {
   charityKeys,
@@ -709,79 +710,75 @@ export function ScopedKeyBrowser({
               >
                 {t('common.close')}
               </Button>
-              {detail.isPending ? (
-                <LoadingState />
-              ) : detail.error ? (
-                <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
-              ) : detail.data ? (
-                <Card key={`${modelID}:${detail.data.key_id}`}>
-                  <p>{copy.shared}</p>
-                  <p>
-                    {copy.totalBindings}: {detail.data.binding_count}
-                  </p>
-                  <p>
-                    {copy.visibleModels}:{' '}
-                    {(detail.data.visible_models ?? [])
-                      .map((model) => model.full_name)
-                      .join(', ') || '—'}{' '}
-                    {detail.data.visible_models_truncated ? copy.truncated : ''}
-                  </p>
-                  <dl className="nb-kv">
-                    <dt>{copy.donorNote}</dt>
-                    <dd>{detail.data.donation_note || '—'}</dd>
-                    <dt>{copy.approvalNote}</dt>
-                    <dd>{detail.data.approval_note ?? '—'}</dd>
-                  </dl>
-                  <DonationKeyEditor
-                    accountId={accountId}
-                    item={detail.data}
-                    donation={{
-                      id: detail.data.donation_id,
-                      revision: detail.data.donation_revision,
-                      status: detail.data.charity_state === 'pending' ? 'pending' : 'approved',
-                    }}
-                    role="steward"
-                    refresh={refresh}
-                    refreshLimits={async () => {
-                      await refresh();
-                      const current =
-                        client.getQueryData<NonNullable<typeof detail.data>>(detailKey);
-                      if (!current) throw new ApiError('not_found', 'Donation key not found.', 404);
-                      return { item: current, donationRevision: current.donation_revision };
-                    }}
-                    onCapabilityLoss={onCapabilityLoss}
-                  />
-                  <DonationDiscoveryControl
-                    role="steward"
-                    target={{ donation_id: detail.data.donation_id, key_id: detail.data.key_id }}
-                    onCapabilityLoss={onCapabilityLoss}
-                  />
-                  <DonationKeyModels
-                    role="steward"
-                    accountId={accountId}
-                    donationId={detail.data.donation_id}
-                    keyId={detail.data.key_id}
-                    editable={
-                      detail.data.charity_state !== 'ended' &&
-                      detail.data.charity_state !== 'expired'
-                    }
-                    onCapabilityLoss={onCapabilityLoss}
-                  />
-                  <RecurringLimitsDisclosure
-                    disabled={disabled}
-                    role="steward"
-                    accountId={accountId}
-                    donationId={detail.data.donation_id}
-                    keyId={detail.data.key_id}
-                    readOnly={
-                      detail.data.charity_state === 'ended' ||
-                      detail.data.charity_state === 'expired'
-                    }
-                    onSaved={() => void refresh()}
-                    onCapabilityLoss={onCapabilityLoss}
-                  />
-                </Card>
-              ) : null}
+              <DonationDetailState query={detail}>
+                {(snapshot) => (
+                  <Card key={`${modelID}:${snapshot.key_id}`}>
+                    <p>{copy.shared}</p>
+                    <p>
+                      {copy.totalBindings}: {snapshot.binding_count}
+                    </p>
+                    <p>
+                      {copy.visibleModels}:{' '}
+                      {(snapshot.visible_models ?? []).map((model) => model.full_name).join(', ') ||
+                        '—'}{' '}
+                      {snapshot.visible_models_truncated ? copy.truncated : ''}
+                    </p>
+                    <dl className="nb-kv">
+                      <dt>{copy.donorNote}</dt>
+                      <dd>{snapshot.donation_note || '—'}</dd>
+                      <dt>{copy.approvalNote}</dt>
+                      <dd>{snapshot.approval_note ?? '—'}</dd>
+                    </dl>
+                    <DonationKeyEditor
+                      accountId={accountId}
+                      item={snapshot}
+                      donation={{
+                        id: snapshot.donation_id,
+                        revision: snapshot.donation_revision,
+                        status: snapshot.charity_state === 'pending' ? 'pending' : 'approved',
+                      }}
+                      role="steward"
+                      refresh={refresh}
+                      refreshLimits={async () => {
+                        await refresh();
+                        const current =
+                          client.getQueryData<NonNullable<typeof detail.data>>(detailKey);
+                        if (!current)
+                          throw new ApiError('not_found', 'Donation key not found.', 404);
+                        return { item: current, donationRevision: current.donation_revision };
+                      }}
+                      onCapabilityLoss={onCapabilityLoss}
+                    />
+                    <DonationDiscoveryControl
+                      role="steward"
+                      target={{ donation_id: snapshot.donation_id, key_id: snapshot.key_id }}
+                      onCapabilityLoss={onCapabilityLoss}
+                    />
+                    <DonationKeyModels
+                      role="steward"
+                      accountId={accountId}
+                      donationId={snapshot.donation_id}
+                      keyId={snapshot.key_id}
+                      editable={
+                        snapshot.charity_state !== 'ended' && snapshot.charity_state !== 'expired'
+                      }
+                      onCapabilityLoss={onCapabilityLoss}
+                    />
+                    <RecurringLimitsDisclosure
+                      disabled={disabled}
+                      role="steward"
+                      accountId={accountId}
+                      donationId={snapshot.donation_id}
+                      keyId={snapshot.key_id}
+                      readOnly={
+                        snapshot.charity_state === 'ended' || snapshot.charity_state === 'expired'
+                      }
+                      onSaved={() => void refresh()}
+                      onCapabilityLoss={onCapabilityLoss}
+                    />
+                  </Card>
+                )}
+              </DonationDetailState>
             </div>
           ) : null
         }
@@ -866,61 +863,55 @@ export function PickerKeyManager({
           </Button>
         }
       />
-      {detail.isPending ? (
-        <LoadingState />
-      ) : detail.error ? (
-        <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
-      ) : (
-        <Card>
-          <DonationKeyEditor
-            key={detail.data.key.id}
-            accountId={accountId}
-            item={detail.data.key}
-            donation={detail.data.donation}
-            role={role}
-            refresh={refresh}
-            refreshLimits={async () => {
-              await refresh();
-              const current = client.getQueryData<NonNullable<typeof detail.data>>(detailKey);
-              if (!current) throw new ApiError('not_found', 'Donation key not found.', 404);
-              return { item: current.key, donationRevision: current.donation.revision };
-            }}
-            onCapabilityLoss={onCapabilityLoss}
-          />
-          <DonationDiscoveryControl
-            role={role}
-            target={{ donation_id: donationID, key_id: keyID }}
-            disabled={
-              !(detail.data.key.can_manage ?? detail.data.key.charity_state === 'available')
-            }
-            onCapabilityLoss={onCapabilityLoss}
-          />
-          <DonationKeyModels
-            role={role}
-            accountId={accountId}
-            donationId={donationID}
-            keyId={keyID}
-            editable={
-              detail.data.key.charity_state !== 'ended' &&
-              detail.data.key.charity_state !== 'expired'
-            }
-            onCapabilityLoss={onCapabilityLoss}
-          />
-          <RecurringLimitsDisclosure
-            disabled={disabled}
-            role={role}
-            accountId={accountId}
-            donationId={donationID}
-            keyId={keyID}
-            readOnly={
-              detail.data.key.charity_state === 'ended' ||
-              detail.data.key.charity_state === 'expired'
-            }
-            onSaved={() => void refresh()}
-            onCapabilityLoss={onCapabilityLoss}
-          />
-        </Card>
-      )}
+      <DonationDetailState query={detail}>
+        {(snapshot) => (
+          <Card>
+            <DonationKeyEditor
+              key={snapshot.key.id}
+              accountId={accountId}
+              item={snapshot.key}
+              donation={snapshot.donation}
+              role={role}
+              refresh={refresh}
+              refreshLimits={async () => {
+                await refresh();
+                const current = client.getQueryData<NonNullable<typeof detail.data>>(detailKey);
+                if (!current) throw new ApiError('not_found', 'Donation key not found.', 404);
+                return { item: current.key, donationRevision: current.donation.revision };
+              }}
+              onCapabilityLoss={onCapabilityLoss}
+            />
+            <DonationDiscoveryControl
+              role={role}
+              target={{ donation_id: donationID, key_id: keyID }}
+              disabled={!(snapshot.key.can_manage ?? snapshot.key.charity_state === 'available')}
+              onCapabilityLoss={onCapabilityLoss}
+            />
+            <DonationKeyModels
+              role={role}
+              accountId={accountId}
+              donationId={donationID}
+              keyId={keyID}
+              editable={
+                snapshot.key.charity_state !== 'ended' && snapshot.key.charity_state !== 'expired'
+              }
+              onCapabilityLoss={onCapabilityLoss}
+            />
+            <RecurringLimitsDisclosure
+              disabled={disabled}
+              role={role}
+              accountId={accountId}
+              donationId={donationID}
+              keyId={keyID}
+              readOnly={
+                snapshot.key.charity_state === 'ended' || snapshot.key.charity_state === 'expired'
+              }
+              onSaved={() => void refresh()}
+              onCapabilityLoss={onCapabilityLoss}
+            />
+          </Card>
+        )}
+      </DonationDetailState>
     </div>
   );
 }

@@ -6,11 +6,28 @@ import {
   ApiError,
   apiFetch,
   isForbidden,
+  isTemporaryReadError,
   isUnauthorized,
   refetchAuthoritativeQueries,
 } from './http';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('keeps an open editor only for a temporary failure of the same read', () => {
+  for (const status of [0, 408, 429, 500, 503])
+    expect(isTemporaryReadError(new ApiError('request_failed', 'Read failed', status))).toBe(true);
+  for (const status of [400, 401, 403, 404, 409])
+    expect(isTemporaryReadError(new ApiError('request_failed', 'Read failed', status))).toBe(false);
+  for (const code of [
+    'unauthorized',
+    'mfa_required',
+    'forbidden',
+    'steward_permission_denied',
+    'not_found',
+  ])
+    expect(isTemporaryReadError(new ApiError(code, 'Read unavailable', 0))).toBe(false);
+  expect(isTemporaryReadError(new Error('Unknown'))).toBe(false);
+});
 
 it('preserves a full diagnostic and truncates longer UTF-8 text at a character boundary', () => {
   const diagnostic = (diag: string) => new ApiError('upstream', 'Failed', 502, { diag }).diag;

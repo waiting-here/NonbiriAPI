@@ -386,7 +386,7 @@ function installDonationFetch(initial: AdminDonation, offset: number | null = 0)
     throw new Error(`Unexpected request: ${method} ${path}`);
   });
   vi.stubGlobal('fetch', fetchMock);
-  return { keyBodies, reviewBodies, idempotencyKeys };
+  return { keyBodies, reviewBodies, idempotencyKeys, fetchMock };
 }
 
 const operationKeyPattern = /^[A-Za-z0-9_-]{22,128}$/;
@@ -891,6 +891,53 @@ describe('CharityManagement corrective controls', () => {
       screen.queryByRole('link', { name: "View this key's request logs" }),
     ).not.toBeInTheDocument();
   });
+  it.each(['admin', 'steward'] as const)(
+    'keeps the %s shared limit draft read-only during a failed detail refresh',
+    async (frame) => {
+      const { keyBodies, fetchMock } = installDonationFetch(approvedDonation());
+      const handler = fetchMock.getMockImplementation()!;
+      const view = await renderWithProviders(<SessionBackedManagement frame={frame} />, {
+        station: frame === 'admin' ? 'admin' : 'user',
+        role: frame === 'admin' ? 'admin' : 'user',
+      });
+      await view.user.click(await screen.findByRole('button', { name: 'Review' }));
+      const input = await screen.findByLabelText('Maximum concurrency');
+      fireEvent.change(input, { target: { value: '26' } });
+      let status = 503;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (
+          new URL(String(input), 'https://example.test').pathname.endsWith('/donations/1') &&
+          status
+        )
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: status === 503 ? 'service_unavailable' : 'not_found',
+                message: 'Read unavailable.',
+              },
+            }),
+            { status, headers: { 'Content-Type': 'application/json' } },
+          );
+        return handler(input, init);
+      });
+      const refresh = () => screen.getByRole('button', { name: 'Refresh and keep input' });
+      await view.user.click(refresh());
+      const retries = await screen.findAllByRole('button', { name: 'Retry' });
+      const retry = retries.filter((button) => !button.matches(':disabled'));
+      expect(retry).toHaveLength(1);
+      expect(screen.getByLabelText('Maximum concurrency')).toBeDisabled();
+      expect(screen.getByLabelText('Maximum concurrency')).toHaveValue('26');
+      expect(screen.getByRole('button', { name: 'Save shared limits' })).toBeDisabled();
+      status = 0;
+      await view.user.click(retry[0]!);
+      await waitFor(() => expect(screen.getByLabelText('Maximum concurrency')).toBeEnabled());
+      expect(screen.getByLabelText('Maximum concurrency')).toHaveValue('26');
+      status = 404;
+      await view.user.click(refresh());
+      await waitFor(() => expect(screen.queryByLabelText('Maximum concurrency')).toBeNull());
+      expect(keyBodies).toHaveLength(0);
+    },
+  );
   it.each(['admin', 'steward'] as const)(
     'links %s donation details to the exact physical key',
     async (frame) => {

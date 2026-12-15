@@ -10,6 +10,7 @@ import type { ReviewedUseLabel } from '@shared/operations/donationUsesReview';
 import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
+import { DonationDetailState } from './DonationDetailState';
 import {
   DataTable,
   TextFilterBar,
@@ -44,7 +45,12 @@ import { usePagePager } from '@shared/operations/usePagePager';
 import { singleFilter, useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
-import { ApiError, isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import {
+  ApiError,
+  isManagementForbidden,
+  isTemporaryReadError,
+  isUnauthorized,
+} from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -693,6 +699,8 @@ function DonationKeyPages({
         {t('common.operations.charity.accessLost')}
       </p>
     );
+  if (keys.error && !isTemporaryReadError(keys.error))
+    return <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />;
   if (bindingItem && canMaintainDonationKey(item, bindingItem))
     return (
       <DonationBindingWorkflow
@@ -1677,41 +1685,41 @@ export function DonationsPanel({
                   : 'common.operations.charity.returnToList',
               )}
             </button>
-            {detail.isPending ? (
-              <LoadingState />
-            ) : reviewedTargetUnavailable ? (
+            {reviewedTargetUnavailable ? (
               <Note>{t('common.pendingReviews.noLongerPending')}</Note>
-            ) : detail.error ? (
-              <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
             ) : (
-              <>
-                <DonationPresetApply
-                  role={role}
-                  accountId={accountId}
-                  item={detail.data}
-                  busy={detail.isFetching}
-                  onCapabilityLoss={onCapabilityLoss}
-                />
-                <DonationDetail
-                  key={detail.data.id}
-                  item={detail.data}
-                  accountId={accountId}
-                  busy={detail.isFetching}
-                  role={role}
-                  refresh={refresh}
-                  reviewRefresh={refreshReviewList}
-                  onCapabilityLoss={onCapabilityLoss}
-                  onPendingChange={setReviewPending}
-                  onReviewed={(value) => {
-                    setReceipt(value);
-                    setUseReceipt(null);
-                  }}
-                  onUsesReviewed={(results, labels) => {
-                    setReceipt(null);
-                    setUseReceipt({ donationId: selected, results, labels });
-                  }}
-                />
-              </>
+              <DonationDetailState query={detail}>
+                {(current) => (
+                  <>
+                    <DonationPresetApply
+                      role={role}
+                      accountId={accountId}
+                      item={current}
+                      busy={detail.isFetching}
+                      onCapabilityLoss={onCapabilityLoss}
+                    />
+                    <DonationDetail
+                      key={current.id}
+                      item={current}
+                      accountId={accountId}
+                      busy={detail.isFetching}
+                      role={role}
+                      refresh={refresh}
+                      reviewRefresh={refreshReviewList}
+                      onCapabilityLoss={onCapabilityLoss}
+                      onPendingChange={setReviewPending}
+                      onReviewed={(value) => {
+                        setReceipt(value);
+                        setUseReceipt(null);
+                      }}
+                      onUsesReviewed={(results, labels) => {
+                        setReceipt(null);
+                        setUseReceipt({ donationId: selected, results, labels });
+                      }}
+                    />
+                  </>
+                )}
+              </DonationDetailState>
             )}
           </div>
         ) : null}
