@@ -215,6 +215,42 @@ describe('player exchange limits and consent', () => {
     );
     expect(adopt).toHaveBeenCalledWith('Fin', false);
   });
+  it.each(['en', 'zh'] as const)(
+    'keeps a pasted nickname intact and checks the whole value in %s',
+    async (locale) => {
+      const adopt = vi.fn();
+      const { user } = await renderWithProviders(
+        <WhaleNamingModal initialName="Fin" busy={false} onConfirmName={adopt} />,
+        { station: 'user', locale },
+      );
+      const field = screen.getByRole('textbox');
+      const name = '鲸🐬蓝莓🍓鲸🐬蓝莓🍓';
+      await user.clear(field);
+      await user.paste(name + '鲸');
+      expect(field).toHaveValue(name + '鲸');
+      expect(field).toHaveAccessibleDescription(/10/);
+      expect(
+        screen.getByRole('button', { name: locale === 'en' ? 'Adopt' : '领养回家' }),
+      ).toBeDisabled();
+      await user.keyboard('{Enter}');
+      expect(adopt).not.toHaveBeenCalled();
+      await user.keyboard('{Backspace}');
+      expect(field).toHaveValue(name);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await user.keyboard('{Enter}');
+      expect(adopt).toHaveBeenCalledWith(name, true);
+    },
+  );
+  it('shows the default name before adopting with a blank nickname', async () => {
+    const adopt = vi.fn();
+    const { user } = await renderWithProviders(
+      <WhaleNamingModal busy={false} onConfirmName={adopt} />,
+      { station: 'user', locale: 'en' },
+    );
+    await user.clear(screen.getByRole('textbox'));
+    await user.click(screen.getByRole('button', { name: 'Adopt 小鲸鱼' }));
+    expect(adopt).toHaveBeenCalledWith('小鲸鱼', true);
+  });
   it('requires separate visit hiring consent and discloses the wage allowance', async () => {
     const dispatch = vi.fn().mockResolvedValue(true);
     const peer = { id: 'next', gameProfilePublic: false, anonymousCode: '11' } as NeighborStation;

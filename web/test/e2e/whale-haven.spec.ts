@@ -248,6 +248,151 @@ test('the haven keeps the name, level, balances, speech and settings reachable',
   errors.assertNone();
 });
 
+test('an unfinished adoption survives a profile refresh and leaves the saved door setting alone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.clock.install();
+  const profile = initial();
+  const commands: Action[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    if (route.request().method() === 'POST') commands.push(route.request().postDataJSON());
+    if (route.request().url().includes('neighbors/search'))
+      return route.fulfill({ json: { items: [] } });
+    await route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const box = page.locator('.whale-adoption');
+  await box.evaluate((el) => {
+    document.documentElement.style.fontSize = '20px';
+    el.scrollIntoView();
+  });
+  const wanted = '鲸🐬蓝莓🍓鲸🐬蓝莓🍓';
+  const draft = box.getByRole('textbox');
+  await draft.fill(wanted);
+  await expect(box.getByRole('checkbox')).toBeChecked();
+  const clipped = () =>
+    box.evaluate(
+      (el) =>
+        document.documentElement.scrollWidth > innerWidth ||
+        [...el.querySelectorAll('button, input, form')].some((item) => {
+          const rect = item.getBoundingClientRect();
+          return (
+            item.scrollWidth > item.clientWidth + 1 || rect.left < 0 || rect.right > innerWidth
+          );
+        }),
+    );
+  expect(await clipped()).toBe(false);
+  profile.snapshot.whale.name = 'Tea';
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.social.open = false;
+  profile.snapshot.revision++;
+  await page.clock.fastForward(15500);
+  await expect(box.getByRole('status')).toContainText('Your haven is closed.');
+  await expect(draft).toHaveValue(wanted);
+  expect(await clipped()).toBe(false);
+  await draft.press('Enter');
+  await box.getByRole('button', { name: 'Keep current' }).click();
+  await expect(page.locator('.hud-whale-name')).toHaveText('Tea');
+  await expect(
+    page.getByRole('checkbox', { name: 'Open my haven for mutual visits' }),
+  ).not.toBeChecked();
+  expect(commands).toEqual([]);
+});
+
+test('a nickname stays editable through a refresh, a failed save and a dismissed popover', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.clock.install();
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  const posts: { name: string; expected_profile_revision: string }[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const api = USER_ORIGIN + '/api/games/whale-haven/';
+  await page.route(api + '**', async (route) => {
+    if (route.request().method() === 'POST') {
+      const post = route.request().postDataJSON();
+      posts.push(post);
+      if (posts.length === 1) {
+        await gate;
+        return route.fulfill({
+          status: 409,
+          json: { error: { code: 'conflict', message: 'Try saving again.' } },
+        });
+      }
+      profile.snapshot.whale.name = post.name;
+      profile.snapshot.revision++;
+    }
+    await route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const status = page.locator('.hud-status-trigger');
+  const panel = page.locator('.hud-popover--left');
+  const field = panel.getByRole('textbox', { name: 'Whale nickname' });
+  const edit = panel.getByRole('button', { name: 'Rename' });
+  await status.click();
+  await edit.click();
+  await expect(field).toBeFocused();
+  await field.fill('');
+  await field.press('Enter');
+  const wanted = '鲸🐬蓝莓🍓鲸🐬蓝莓🍓';
+  await page.keyboard.insertText(wanted + '鲸');
+  await expect(field).toHaveValue(wanted + '鲸');
+  await expect(panel.getByRole('alert')).toContainText('10');
+  await expect(panel.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await field.press('Enter');
+  await field.press('Backspace');
+  await expect(field).toHaveValue(wanted);
+  await field.press('Escape');
+  await expect(status).toBeFocused();
+  await status.click();
+  await expect(field).toHaveValue(wanted);
+  profile.snapshot.whale.name = 'Moon';
+  profile.snapshot.revision++;
+  await page.clock.fastForward(15500);
+  await expect(panel.getByRole('status')).toContainText('Moon');
+  await field.press('Enter');
+  expect(posts).toEqual([]);
+  const useMine = panel.getByRole('button', { name: 'Use my draft' });
+  const keep = panel.getByRole('button', { name: 'Keep current' });
+  const sent = page.waitForRequest(api + 'actions');
+  try {
+    await useMine.click();
+    await sent;
+    await expect(useMine).toBeDisabled();
+    await expect(keep).toBeDisabled();
+    await expect(field).not.toBeEditable();
+    await field.press('Enter');
+    expect(posts).toHaveLength(1);
+  } finally {
+    release();
+  }
+  await expect(panel.getByRole('alert')).toHaveText('Try saving again.');
+  await expect(field).toHaveValue(wanted);
+  await keep.click();
+  await expect(status).toBeFocused();
+  await edit.click();
+  await expect(field).toHaveValue('Moon');
+  await field.fill(wanted);
+  await field.press('Enter');
+  await expect(status).toContainText(wanted);
+  await expect(field).toBeHidden();
+  await expect(status).toBeFocused();
+  expect(posts).toHaveLength(2);
+  for (const post of posts)
+    expect(post).toMatchObject({ name: wanted, type: 'rename', expected_profile_revision: '2' });
+});
+
 test('an oversized serving needs confirmation even in an empty custom bowl', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   await mockRoleSession(page, 'user', 'user');

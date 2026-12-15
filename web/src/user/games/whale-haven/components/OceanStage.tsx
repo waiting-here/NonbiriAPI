@@ -4,7 +4,6 @@ import {
   Camera,
   ChevronDown,
   Compass,
-  Dices,
   Edit3,
   HelpCircle,
   Home,
@@ -34,7 +33,6 @@ import {
   formatNeighborHandles,
   getAffectionLevel,
   getSceneAssetUrl,
-  pickRandomCuteWhaleName,
 } from '../game/catalog';
 import { getActiveGuests, resolveStageConversations, resolveWhaleExpression } from '../game/scene';
 import type { GameSnapshot, WhaleExpression } from '../game/types';
@@ -46,6 +44,7 @@ import { WhaleRigActor, type RigImpulseEvent } from '../rig/WhaleRigActor';
 import type { NeighborHouse, Profile } from '../api';
 import { Amount } from '@shared/components/Amount';
 import { UiSwitch } from './UiMotifs';
+import { WhaleNameEditor, type NameDraft, type RenameWhale } from './WhaleNameEditor';
 import { MenuPositionButton, type MenuPresentationMode } from './ControlDeck';
 
 import {
@@ -104,7 +103,8 @@ interface OceanStageProps {
   onOpenGuestCatch: (neighborId?: string) => void;
   onSendWhaleHere: (neighborId: string, presetId?: string) => void;
   onRecallWhale: () => void;
-  onRenameWhale: (newName: string) => void;
+  busy: boolean;
+  onRenameWhale: RenameWhale;
   // Sandbox fast-test callbacks
 }
 
@@ -159,6 +159,7 @@ export function OceanStage({
   onOpenGuestCatch,
   onSendWhaleHere,
   onRecallWhale,
+  busy,
   onRenameWhale,
 }: OceanStageProps) {
   const t = useWhaleText();
@@ -189,8 +190,7 @@ export function OceanStage({
       setHelpOpen(false);
     }
   }
-  const [editingName, setEditingName] = useState(false);
-  const [draftName, setDraftName] = useState(whale.name);
+  const [nameDraft, setNameDraft] = useState<NameDraft | null>(null);
   const [stageWidth, setStageWidth] = useState(() =>
     typeof window !== 'undefined' ? Math.min(window.innerWidth, 1120) : 1120,
   );
@@ -1270,38 +1270,18 @@ export function OceanStage({
             {statusPopoverOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--left">
                 <div className="hud-popover__head">
-                  {editingName ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (draftName.trim()) onRenameWhale(draftName.trim().slice(0, 10));
-                        setEditingName(false);
+                  {nameDraft ? (
+                    <WhaleNameEditor
+                      current={whale.name}
+                      draft={nameDraft}
+                      busy={busy}
+                      onChange={setNameDraft}
+                      onRename={onRenameWhale}
+                      onClose={(restoreFocus) => {
+                        setNameDraft(null);
+                        if (restoreFocus) statusTrigger.current?.focus({ preventScroll: true });
                       }}
-                      style={{ display: 'flex', gap: '0.35rem', width: '100%' }}
-                    >
-                      <input
-                        value={draftName}
-                        onChange={(e) => setDraftName(e.target.value)}
-                        maxLength={10}
-                        autoFocus
-                        aria-label="鲸鱼昵称"
-                        className="hud-inline-input"
-                      />
-                      <button
-                        type="button"
-                        className="nb-btn nb-btn--sm"
-                        title="随机可爱名字"
-                        onClick={() => {
-                          soundEngine.play('ui_click');
-                          setDraftName(pickRandomCuteWhaleName(draftName));
-                        }}
-                      >
-                        <Dices size={13} />
-                      </button>
-                      <button type="submit" className="nb-btn nb-btn--sm nb-btn--primary">
-                        保存
-                      </button>
-                    </form>
+                    />
                   ) : (
                     <>
                       <div>
@@ -1330,13 +1310,10 @@ export function OceanStage({
                       <button
                         type="button"
                         className="nb-btn nb-btn--sm"
-                        onClick={() => {
-                          setDraftName(whale.name);
-                          setEditingName(true);
-                        }}
-                        title="修改昵称"
+                        onClick={() => setNameDraft({ initial: whale.name, value: whale.name })}
+                        title={t('修改昵称', 'Edit nickname')}
                       >
-                        <Edit3 size={13} /> 改名
+                        <Edit3 size={13} /> {t('改名', 'Rename')}
                       </button>
                     </>
                   )}

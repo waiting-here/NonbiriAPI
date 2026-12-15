@@ -13,6 +13,7 @@
 }
 .whale-haven .whale-adoption {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: clamp(12px, 4vw, 56px);
   min-height: clamp(450px, 68svh, 720px);
@@ -21,10 +22,33 @@
 }
 .whale-haven .whale-adoption .modal-panel {
   width: min(100%, 480px);
+  min-width: 0;
+  overflow-wrap: anywhere;
   max-height: none;
   overflow: visible;
   position: relative;
   margin: 0;
+}
+.whale-haven .wh-adopt-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  justify-content: flex-end;
+}
+.whale-haven .wh-adopt-controls input {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+.whale-haven .whale-adoption .notice-actions {
+  flex-wrap: wrap;
+}
+.whale-haven .whale-adoption .notice-actions .nb-btn {
+  flex: 1 1 auto;
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  text-wrap: balance;
+  line-height: 1.45;
 }
 .whale-haven .deck-panel {
   z-index: 40;
@@ -175,6 +199,14 @@
 }
 .whale-haven .wh-feedback button:hover {
   background: var(--nb-color-surface-muted);
+}
+@media (width <= 22.5rem) {
+  .whale-haven .whale-adoption {
+    padding-inline: 8px;
+  }
+  .whale-haven .whale-adoption .modal-panel {
+    padding-inline: 12px;
+  }
 }
 @media (width < 40rem) {
   .whale-haven .whale-adoption {

@@ -1539,6 +1539,26 @@
     flex: none;
   }
 
+  .wh-name-editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .wh-name-editor > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.35rem;
+  }
+
+  .wh-name-error {
+    color: var(--nb-color-danger);
+  }
+
   .hud-inline-input {
     flex: 1;
     min-width: 0;

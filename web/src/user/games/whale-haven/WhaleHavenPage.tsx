@@ -77,6 +77,8 @@ function WhaleGame() {
   const client = useQueryClient();
   const sessionAccountId = useUserSession().data?.user.id;
   const [busy, setBusy] = useState(false);
+  const [editingAdoption, setEditingAdoption] = useState(false);
+  const [adoptionFailure, setAdoptionFailure] = useState('');
   const lock = useRef(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
   const [tab, setTab] = useState<DeckTabId | null>(null);
@@ -371,9 +373,19 @@ function WhaleGame() {
   }
   const stageHost = useRef<HTMLDivElement>(null);
   const adopted = profile?.snapshot.whale.hasCompletedNaming;
+  const showingAdoption = !adopted || editingAdoption;
+  function reviewAdoption(open: boolean) {
+    setEditingAdoption(false);
+    setAdoptionFailure('');
+    if (profile?.social.open !== open) deck('social');
+  }
+  function editAdoption() {
+    setEditingAdoption(true);
+    setAdoptionFailure('');
+  }
   useLayoutEffect(() => {
     const host = stageHost.current;
-    if (!host || !adopted) return;
+    if (!host || showingAdoption) return;
     const resize = () => {
       const top = host.getBoundingClientRect().top + window.scrollY;
       host.style.setProperty(
@@ -389,7 +401,7 @@ function WhaleGame() {
       observer?.disconnect();
       window.removeEventListener('resize', resize);
     };
-  }, [adopted]);
+  }, [showingAdoption]);
   const snap = profile?.snapshot;
 
   const header = (
@@ -456,11 +468,25 @@ function WhaleGame() {
     <main className="game-page whale-page">
       {header}
       <div ref={stageHost} className="whale-haven" data-whale-theme={dark ? 'dark' : 'light'}>
-        {!snap.whale.hasCompletedNaming ? (
+        {showingAdoption ? (
           <WhaleNamingModal
             initialName={snap.whale.name}
             busy={busy}
-            onConfirmName={(name, open) => void dispatch({ type: 'adopt', name, open })}
+            onEdit={editAdoption}
+            saved={
+              adopted
+                ? { name: snap.whale.name, open: profile.social.open, keep: reviewAdoption }
+                : undefined
+            }
+            failure={adopted ? undefined : adoptionFailure}
+            onConfirmName={async (name, open) => {
+              editAdoption();
+              if (adopted) {
+                if (await dispatch({ type: 'rename', name })) reviewAdoption(open);
+              } else if (await dispatch({ type: 'adopt', name, open }, setAdoptionFailure)) {
+                setEditingAdoption(false);
+              }
+            }}
           />
         ) : door && (visit.isError || !visit.data) ? (
           <section className="card">
@@ -544,7 +570,8 @@ function WhaleGame() {
               if (viewing?.id === id) setDeparture({ peer: viewing, preset });
             }}
             onRecallWhale={() => void dispatch({ type: 'recall_home' })}
-            onRenameWhale={(name) => void dispatch({ type: 'rename', name })}
+            busy={busy}
+            onRenameWhale={(name, onError) => dispatch({ type: 'rename', name }, onError)}
             dockSlot={
               <FloatingDock
                 profile={profile}
