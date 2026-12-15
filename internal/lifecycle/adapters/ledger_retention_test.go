@@ -8,6 +8,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 func TestLedgerRetentionReportsMissingProjectedOperation(t *testing.T) {
@@ -63,9 +64,21 @@ func TestLedgerRetentionPagesPastUnsettledRequestsAndRetriesTheSameBatch(t *test
 	step := func(now int64) (lifecycle.WorkResult, error) {
 		return a.Retain(t.Context(), now, 2, time.Now().Add(30*time.Second))
 	}
+	metrics := observability.NewPerformance()
+	f.store.SetConnectionObserver(metrics)
 	r, err := step(adapterTestNow)
+	f.store.SetConnectionObserver(nil)
 	if err != nil || r.Processed != 2 || !r.More {
 		t.Fatal(r, err)
+	}
+	var observedSweep bool
+	for _, row := range metrics.Drain() {
+		if row.Route == "occupancy.transaction.retention.terminal_requests" && row.Completed == 1 {
+			observedSweep = true
+		}
+	}
+	if !observedSweep {
+		t.Fatal("terminal request sweep did not record its transaction")
 	}
 	check(1, 2, 3, 4, 5, 6, 7)
 	exec(`CREATE TRIGGER interrupt_request_retention BEFORE DELETE ON logical_requests

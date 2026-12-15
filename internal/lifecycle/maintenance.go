@@ -248,7 +248,8 @@ func (coordinator *Coordinator) runRetention(ctx context.Context, decisionNow in
 			for _, t := range queue {
 				pollRecovery()
 				finishBatch := t.timer.Begin(ctx, t.stage.domain)
-				more, err := t.batch.nextRetention(ctx, decisionNow, coordinator.database)
+				batchCtx := observability.RetentionWriterContext(ctx, t.stage.domain)
+				more, err := t.batch.nextRetention(batchCtx, decisionNow, coordinator.database)
 				finishBatch(more, err)
 				if more {
 					pending = append(pending, t)

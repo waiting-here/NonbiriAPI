@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/worker"
 )
 
@@ -67,6 +68,38 @@ func retentionAdaptersWithRecorder(record func(string)) RetentionAdapters {
 		RPS: makeAdapter("rps"), Reports: makeAdapter("reports"), Donations: makeAdapter("donations"),
 		Bidding: makeAdapter("bidding"), Likes: makeAdapter("likes"), SteadyCatch: makeAdapter("steadycatch"), BlueWhale: makeAdapter("bluewhale"), Gwent: makeAdapter("gwent"), Blackjack: makeAdapter("blackjack"),
 		Charity: makeAdapter("charity"), Idempotency: makeAdapter("idempotency"), Secrets: makeAdapter("secrets"),
+	}
+}
+
+func TestRetentionWritesAreAttributedToTheirDomain(t *testing.T) {
+	f := newLifecycleTestFixture(t, 100)
+	config := f.config
+	config.Retention = retentionAdaptersWithRecorder(func(string) {})
+	write := func(ctx context.Context, _ int64, _ int, _ time.Time) (WorkResult, error) {
+		tx, err := f.store.DB().BeginTx(ctx, nil)
+		if err != nil {
+			return WorkResult{}, err
+		}
+		return WorkResult{}, tx.Commit()
+	}
+	config.Retention.Ledger = testRetentionAdapter{name: "ledger", run: write}
+	config.Retention.RequestLogs = testRetentionAdapter{name: "request_logs", run: write}
+	p := observability.NewPerformance()
+	f.store.SetConnectionObserver(p)
+	defer f.store.SetConnectionObserver(nil)
+	c := mustNewLifecycleCoordinator(t, config)
+	if err := c.runRetention(t.Context(), 100, nil, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	var labels []string
+	for _, row := range p.Drain() {
+		if strings.HasPrefix(row.Route, "occupancy.transaction.retention.") && row.Completed == 1 {
+			labels = append(labels, row.Route)
+		}
+	}
+	slices.Sort(labels)
+	if !slices.Equal(labels, []string{"occupancy.transaction.retention.ledger", "occupancy.transaction.retention.request_logs"}) {
+		t.Fatal(labels)
 	}
 }
 
