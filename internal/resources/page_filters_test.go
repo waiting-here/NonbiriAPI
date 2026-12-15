@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
 
@@ -128,6 +129,55 @@ func TestFilteredEndpointsAndKeysMatchCurrentConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("endpoint_disabled")
+}
+
+func TestEndpointAndKeySearchUseTheNamesShownInThePicker(t *testing.T) {
+	ctx := context.Background()
+	f := newConnectionTestFixture(t)
+	r := f.env.repository
+	first, key := f.entry(t, f.connection, "https://example.com/v1", []contract.NativeService{contract.NativeServiceChatCompletions})
+	second, _ := f.entry(t, f.connection, "https://other.example/v1", []contract.NativeService{contract.NativeServiceChatCompletions})
+	page := pagination.Default()
+	global, err := r.FilterEndpointsPage(ctx, f.user, EndpointPageFilters{Query: " Shared SERVICE "}, page)
+	if err != nil || len(global.Data) != 2 || global.Pagination.TotalItems != "2" || global.Data[0].ConnectionName != "Shared service" {
+		t.Errorf("search by service: %d rows, %v", len(global.Data), err)
+	}
+	// A search within a service should still narrow its endpoints.
+	for q, count := range map[string]string{"Shared service": "0", "other.example": "1"} {
+		scoped, err := r.listConnectionEntries(ctx, f.user, f.connection, EndpointPageFilters{Query: q}, connectionListWindow{Page: &page})
+		if err != nil || scoped.Pagination.TotalItems != count || (count == "1" && (len(scoped.Data) != 1 || scoped.Data[0].ID != second.ID)) {
+			t.Errorf("scoped search %q: %d rows, %v", q, len(scoped.Data), err)
+		}
+	}
+	eid := resourceTestID(t, first.ID)
+	for rev, name := range []string{"Blue desk", "Night shift 🐬"} {
+		input := PatchCredentialInput{Note: &name, ExpectedRevision: int64(rev + 1)}
+		if _, err := r.PatchCredential(ctx, f.user, f.credential, f.mutation(t, "PATCH", routeCredential, []int64{f.credential}, input), input); err != nil {
+			t.Fatal(err)
+		}
+		current, err := r.FilterEndpointKeysPage(ctx, f.user, eid, EndpointKeyPageFilters{Query: name, Enabled: "true"}, page)
+		if err != nil || len(current.Data) != 1 || current.Data[0].ID != key.ID || current.Data[0].CredentialNote != name {
+			t.Errorf("current key name %q: %d rows, %v", name, len(current.Data), err)
+		}
+	}
+	// A local label and shared name can match the same row.
+	if _, err := f.env.store.DB().Exec(`UPDATE endpoint_keys SET note='Night shift local' WHERE id=?`, key.ID); err != nil {
+		t.Fatal(err)
+	}
+	for q, count := range map[string]string{"local": "1", " blue desk ": "0", "🐬": "1", "NIGHT sh": "1", "shift%": "0", "shared service": "0"} {
+		keys, err := r.FilterEndpointKeysPage(ctx, f.user, eid, EndpointKeyPageFilters{Query: q}, page)
+		if err != nil || keys.Pagination.TotalItems != count {
+			t.Errorf("key search %q: %d rows, %v", q, len(keys.Data), err)
+		}
+	}
+	entries, err := r.AutomationEndpoints(ctx, f.user, "Shared service", page)
+	if err != nil || len(entries.Data) != 2 {
+		t.Errorf("service search in user automation: %d rows, %v", len(entries.Data), err)
+	}
+	byName, err := r.AutomationKeys(ctx, f.user, eid, "🐬", page)
+	if err != nil || len(byName.Data) != 1 || byName.Data[0].ID != key.ID {
+		t.Errorf("key search in user automation: %d rows, %v", len(byName.Data), err)
+	}
 }
 
 func TestResourceFilterHTTPStrictEnumsAndNumberedMode(t *testing.T) {

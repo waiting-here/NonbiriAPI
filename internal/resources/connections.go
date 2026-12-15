@@ -119,9 +119,7 @@ func (r *Repository) listConnectionEntries(ctx context.Context, userID, connecti
 		if err := requireConnectionTx(ctx, tx, userID, connectionID); err != nil {
 			return Page[Endpoint]{}, err
 		}
-		query, args := endpointPageQuery(userID, filters)
-		query += ` AND e.connection_id=?`
-		args = append(args, connectionID)
+		query, args := endpointPageQuery(userID, connectionID, filters)
 		page, err := readConnectionList(ctx, tx, r, window, "connection-entries", query, "e.id", args,
 			func(s pageScanner) (Endpoint, error) { return scanEndpoint(s) }, func(item Endpoint) string { return item.ID })
 		if err != nil {

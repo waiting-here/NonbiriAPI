@@ -46,7 +46,7 @@ func userPageRead[T any](ctx context.Context, r *Repository, userID int64, page 
 const endpointPageSelect = `SELECT e.id,e.connector_type,e.base_url,e.note,e.enabled,e.revision,
 (SELECT COUNT(*) FROM endpoint_key_current_credentials k WHERE k.endpoint_id=e.id),e.created_at,e.updated_at,
 e.mainstream_channel_id,e.mainstream_channel_revision,e.mainstream_channel_name,e.mainstream_channel_category,
-e.connection_id,e.native_service_mask,e.rerank_format,e.rerank_path,COALESCE((SELECT name FROM service_connections WHERE id=e.connection_id),'')
+e.connection_id,e.native_service_mask,e.rerank_format,e.rerank_path,` + ownedServiceName + `
 FROM endpoints e WHERE e.user_id=?`
 
 func (r *Repository) GetEndpointWithBrowse(ctx context.Context, userID, endpointID int64) (Endpoint, error) {
@@ -76,7 +76,7 @@ func (r *Repository) FilterEndpointsPage(ctx context.Context, userID int64, filt
 		return Page[Endpoint]{}, ErrInvalidRequest
 	}
 	return userPageRead(ctx, r, userID, page, func(ctx context.Context, tx *sql.Tx) (Page[Endpoint], error) {
-		query, args := endpointPageQuery(userID, filters)
+		query, args := endpointPageQuery(userID, 0, filters)
 		result, err := readNumberedPage(ctx, tx, page, query, "e.updated_at DESC,e.id DESC", "updated_at DESC,id DESC", args, func(s pageScanner) (Endpoint, error) { return scanEndpoint(s) })
 		if err != nil {
 			return result, err
