@@ -378,6 +378,102 @@ describe('Model source settings', () => {
     expect(within(editor).getByRole('button', { name: common.common.save })).toBeDisabled();
     expect(within(editor).getByLabelText(text.name)).toHaveValue('Candidate');
   });
+  it('rechecks the assigned source even when the binding revision was reused', async () => {
+    const first = profile();
+    const second = { ...first, id: '2', settings: { ...first.settings, driver_id: '2' } };
+    const row = { scope: 'admin_chat' as const, actor_id: '0', driver_id: '1', revision: '1' };
+    config = { profiles: [config.profiles[0], first, second], bindings: [row] };
+    const view = await renderWithProviders(<DriverPanel account="synthetic" active />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'synthetic' } });
+    const selected = await screen.findByRole('combobox', { name: text.scopes.admin_chat });
+    const form = within(selected.closest('form')!);
+    await view.user.selectOptions(selected, '');
+    config = { ...config, bindings: [{ ...row, driver_id: '2' }] };
+    await act(async () => {
+      view.queryClient.setQueryData(['admin', 'ai', 'synthetic', 'drivers'], config);
+    });
+    const keep = await form.findByRole('button', { name: common.common.keyLimits.keepMine });
+    expect(form.getByRole('button', { name: common.common.save })).toBeDisabled();
+    expect(selected).toHaveValue('');
+    expect(within(selected).getByRole('option', { name: '#1 · Source one' })).toBeInTheDocument();
+    expect(within(selected).getByRole('option', { name: '#2 · Source one' })).toBeInTheDocument();
+    await view.user.click(keep);
+    expect(mocks.binding).not.toHaveBeenCalled();
+    await view.user.click(form.getByRole('button', { name: common.common.save }));
+    await waitFor(() =>
+      expect(mocks.binding).toHaveBeenCalledWith(
+        {
+          scope: row.scope,
+          actor_id: row.actor_id,
+          driver_id: null,
+          expected_revision: '1',
+          expected_driver_id: '2',
+        },
+        expect.anything(),
+      ),
+    );
+  });
+
+  it.each(['deleted', 'codex'])(
+    'keeps a %s selection visible until a valid source is chosen',
+    async (reason) => {
+      const { user, queryClient } = await mount();
+      const input = screen.getByRole('combobox', { name: text.scopes.auto_review });
+      const save = within(input.closest('form')!).getByRole('button', { name: common.common.save });
+      await user.selectOptions(input, '1');
+      const invalid = profile();
+      invalid.settings.provider = 'codex';
+      config = {
+        ...config,
+        profiles: reason === 'codex' ? [config.profiles[0], invalid] : [config.profiles[0]],
+      };
+      await act(async () => {
+        queryClient.setQueryData(['admin', 'ai', 'synthetic', 'drivers'], config);
+      });
+      await waitFor(() => expect(save).toBeDisabled());
+      expect(input).toHaveValue('1');
+      expect(within(input).getByRole('option', { name: /#1/ })).toBeDisabled();
+      await user.click(save);
+      expect(mocks.binding).not.toHaveBeenCalled();
+      await user.selectOptions(input, '0');
+      expect(save).toBeEnabled();
+      await user.click(save);
+      await waitFor(() =>
+        expect(mocks.binding).toHaveBeenCalledWith(
+          { scope: 'auto_review', actor_id: '0', driver_id: '0', expected_revision: '0' },
+          expect.anything(),
+        ),
+      );
+    },
+  );
+
+  it('withdraws a delete confirmation when a source is assigned in another panel', async () => {
+    const { user, queryClient } = await mount();
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    const editor = within(screen.getByRole('form', { name: text.editSource }));
+    const name = common.common.connections.delete;
+    await user.click(editor.getByRole('button', { name }));
+    expect(editor.getAllByRole('button', { name })).toHaveLength(2);
+    config = {
+      ...config,
+      bindings: [{ scope: 'admin_chat', actor_id: '0', driver_id: '1', revision: '1' }],
+    };
+    await act(async () => {
+      queryClient.setQueryData(['admin', 'ai', 'synthetic', 'drivers'], config);
+    });
+    await waitFor(() => expect(editor.getAllByRole('button', { name })).toHaveLength(1));
+    expect(editor.getByRole('button', { name })).toBeDisabled();
+    config = { ...config, bindings: [] };
+    await act(async () => {
+      queryClient.setQueryData(['admin', 'ai', 'synthetic', 'drivers'], config);
+    });
+    await waitFor(() => expect(editor.getByRole('button', { name })).toBeEnabled());
+    expect(editor.getAllByRole('button', { name })).toHaveLength(1);
+  });
+
   it('selects a steward by name and restores inherited source with null', async () => {
     const view = await mount();
     await view.user.click(screen.getByText(text.individual));
@@ -387,7 +483,7 @@ describe('Model source settings', () => {
     ).not.toBeInTheDocument();
     await view.user.selectOptions(picker, '7');
     const selection = screen.getByLabelText(
-      text.forSteward.replace('{{name}}', 'Synthetic steward'),
+      text.forSteward.replace('{{name}}', '#7 · Synthetic steward'),
     );
     const form = selection.closest('form')!;
     await view.user.selectOptions(selection, '1');
@@ -402,7 +498,13 @@ describe('Model source settings', () => {
     await view.user.click(within(form).getByRole('button', { name: common.common.save }));
     await waitFor(() =>
       expect(mocks.binding).toHaveBeenLastCalledWith(
-        { scope: 'steward_chat', actor_id: '7', driver_id: null, expected_revision: '1' },
+        {
+          scope: 'steward_chat',
+          actor_id: '7',
+          driver_id: null,
+          expected_revision: '1',
+          expected_driver_id: '1',
+        },
         expect.anything(),
       ),
     );
@@ -594,13 +696,13 @@ it('preserves a locally edited binding on a newer revision, then saves against t
     queryClient.setQueryData(['admin', 'ai', 'synthetic', 'drivers'], config);
   });
   expect(binding).toHaveValue('1');
-  const keep = await within(form).findByRole('button', { name: common.common.agent.keepDraft });
+  const keep = await within(form).findByRole('button', { name: common.common.keyLimits.keepMine });
   expect(within(form).getByRole('button', { name: common.common.save })).toBeDisabled();
   await user.click(keep);
   await user.click(within(form).getByRole('button', { name: common.common.save }));
   await waitFor(() =>
     expect(mocks.binding).toHaveBeenCalledWith(
-      expect.objectContaining({ driver_id: '1', expected_revision: '2' }),
+      expect.objectContaining({ driver_id: '1', expected_revision: '2', expected_driver_id: '0' }),
       expect.any(AbortSignal),
     ),
   );

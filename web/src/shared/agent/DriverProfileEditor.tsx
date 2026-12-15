@@ -12,6 +12,7 @@ import { AgentError, AgentTime } from './AgentParts';
 import { ReasoningEffortField } from './ReasoningEffortField';
 import {
   changeProvider,
+  driverLabel,
   deleteProfile,
   discoverProfileModels,
   getDrivers,
@@ -56,6 +57,9 @@ export function DriverProfileEditor({
   const [current, setCurrent] = useState<DriverProfile | null>(null);
   const [candidates, setCandidates] = useState<DriverProfile[]>([]);
   const [deleting, setDeleting] = useState(false);
+  const bound =
+    Boolean(base.id) && config.bindings.some((binding) => binding.driver_id === base.id);
+  if (deleting && bound) setDeleting(false);
   const keyRef = useRef<string | undefined>(undefined);
   const root = agentRoot('admin', account);
   const review = useDriverReview(base.settings, draft.settings, {
@@ -240,7 +244,7 @@ export function DriverProfileEditor({
     >
       <fieldset disabled={busy} className="nb-stack">
         <Fields>
-          <Field label={t('common.agent.drivers.name')}>
+          <Field label={t('common.agent.drivers.name')} help={base.id ? '#' + base.id : undefined}>
             {(props) => (
               <input
                 {...props}
@@ -496,16 +500,17 @@ export function DriverProfileEditor({
             <Button
               type="button"
               variant="danger-outline"
-              disabled={blocked}
+              disabled={blocked || bound}
               onClick={() => setDeleting(true)}
             >
               {t('common.connections.delete')}
             </Button>
           ) : null}
         </FormActions>
-        {deleting ? (
+        {bound && <p className="nb-small nb-muted">{t('common.agent.drivers.assignedSource')}</p>}
+        {deleting && !bound ? (
           <Note tone="warn">
-            <p>{t('common.agent.drivers.deleteHelp', { name: base.name })}</p>
+            <p>{t('common.agent.drivers.deleteHelp', { name: driverLabel(base) })}</p>
             <div className="nb-actions">
               <Button
                 type="button"

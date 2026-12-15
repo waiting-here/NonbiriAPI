@@ -143,11 +143,18 @@ describe('Driver configuration contracts', () => {
       actor_id: '7',
       driver_id: null,
       expected_revision: '2',
+      expected_driver_id: '9007199254740993',
     });
     expect(fetch).toHaveBeenLastCalledWith(
       '/admin/api/ai/driver-bindings',
       expect.objectContaining({
-        json: { scope: 'steward_chat', actor_id: '7', driver_id: null, expected_revision: '2' },
+        json: {
+          scope: 'steward_chat',
+          actor_id: '7',
+          driver_id: null,
+          expected_revision: '2',
+          expected_driver_id: '9007199254740993',
+        },
       }),
     );
     fetch.mockResolvedValueOnce({

@@ -7,7 +7,7 @@ import { agentRoot } from './api';
 import { AgentError } from './AgentParts';
 import { DriverBindings } from './DriverBindings';
 import { DriverProfileEditor } from './DriverProfileEditor';
-import { getDrivers, newProfile, type DriverConfiguration } from './driversApi';
+import { driverLabel, getDrivers, newProfile, type DriverConfiguration } from './driversApi';
 
 export function DriverPanel({ account, active }: { account: string; active: boolean }) {
   const { t } = useTranslation();
@@ -54,7 +54,7 @@ export function DriverPanel({ account, active }: { account: string; active: bool
                       key: 'name',
                       header: t('common.agent.drivers.name'),
                       cell: 'title',
-                      render: (profile) => <strong>{profile.name}</strong>,
+                      render: (profile) => <strong>{driverLabel(profile)}</strong>,
                     },
                     {
                       key: 'provider',

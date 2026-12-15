@@ -36,6 +36,7 @@ export interface BindingUpdate {
   actor_id: string;
   driver_id: string | null;
   expected_revision: string;
+  expected_driver_id?: string;
 }
 export interface ChatGPTStatus {
   connected: boolean;
@@ -299,6 +300,10 @@ export const logoutChatGPT = async (revision: string, signal?: AbortSignal) => {
     remote_revocation_confirmed: boolean(row.remote_revocation_confirmed, 'remote revocation'),
   };
 };
+
+export function driverLabel(profile: DriverProfile) {
+  return '#' + profile.id + ' · ' + profile.name;
+}
 
 export function newProfile(): DriverProfile {
   return {
