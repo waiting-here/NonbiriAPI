@@ -303,7 +303,9 @@ func incrementU128(raw []byte) ([]byte, error) {
 	return db.EncodeU128(out), nil
 }
 
-func (r *Runtime) promoteLevel(ctx context.Context, tx *sql.Tx, u *userRow, now int64) error {
+var errPromotionRequired = errors.New("automatic promotion needs a write transaction")
+
+func promoteLevel(ctx context.Context, tx *sql.Tx, u *userRow, now int64, readOnly bool) error {
 	if u.manualLevel.Valid {
 		return nil
 	}
@@ -322,6 +324,9 @@ func (r *Runtime) promoteLevel(ctx context.Context, tx *sql.Tx, u *userRow, now 
 	eligible := authz.AutomaticLevel(u.autoLevel, donation, thresholds)
 	if eligible <= u.autoLevel {
 		return nil
+	}
+	if readOnly {
+		return errPromotionRequired
 	}
 	nextRevision, err := incrementU128(u.revision)
 	if err != nil {
@@ -389,11 +394,15 @@ func formatMilliPoints(value *big.Int) string {
 }
 
 func (r *Runtime) userEnvelopeTx(ctx context.Context, tx *sql.Tx, userID int64, now int64) (UserEnvelope, error) {
+	return loadUserEnvelopeTx(ctx, tx, userID, now, false)
+}
+
+func loadUserEnvelopeTx(ctx context.Context, tx *sql.Tx, userID int64, now int64, readOnly bool) (UserEnvelope, error) {
 	u, err := readUserRow(ctx, tx, userID)
 	if err != nil {
 		return UserEnvelope{}, err
 	}
-	if err := r.promoteLevel(ctx, tx, &u, now); err != nil {
+	if err := promoteLevel(ctx, tx, &u, now, readOnly); err != nil {
 		return UserEnvelope{}, err
 	}
 	wallet, err := ledger.UserAccount(ctx, tx, userID)
@@ -494,24 +503,30 @@ func (r *Runtime) userEnvelopeTx(ctx context.Context, tx *sql.Tx, userID int64, 
 }
 
 func (r *Runtime) readUserEnvelope(ctx context.Context, userID int64) (UserEnvelope, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+	// The usual profile read takes one consistent snapshot without queuing
+	// behind a writer. A promotion must re-read the user and all thresholds
+	// after acquiring the writer. Never apply a decision from the read pool.
+	envelope, err := r.queryUserEnvelope(ctx, r.readDatabase(), userID)
+	if errors.Is(err, errPromotionRequired) {
+		return r.queryUserEnvelope(ctx, r.db, userID)
+	}
+	return envelope, err
+}
+
+func (r *Runtime) queryUserEnvelope(ctx context.Context, database *sql.DB, userID int64) (UserEnvelope, error) {
+	readOnly := database != r.db
+	tx, err := database.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
 	if err != nil {
 		return UserEnvelope{}, err
 	}
-	done := false
-	defer func() {
-		if !done {
-			_ = tx.Rollback()
-		}
-	}()
-	envelope, err := r.userEnvelopeTx(ctx, tx, userID, r.now().Unix())
+	defer tx.Rollback()
+	envelope, err := loadUserEnvelopeTx(ctx, tx, userID, r.now().Unix(), readOnly)
 	if err != nil {
 		return UserEnvelope{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return UserEnvelope{}, err
 	}
-	done = true
 	return envelope, nil
 }
 
