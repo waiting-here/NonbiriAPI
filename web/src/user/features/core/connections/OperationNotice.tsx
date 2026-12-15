@@ -11,6 +11,8 @@ interface ConnectionOperation {
   refreshError: unknown;
   outcome: OperationOutcome;
   isPending: boolean;
+  isChecking?: boolean;
+  repeatsRequest?: boolean;
   check: () => Promise<void>;
   refresh?: () => Promise<void>;
   reset: () => void;
@@ -34,7 +36,7 @@ function RetryOriginal({ operation }: { operation: ConnectionOperation }) {
       <button
         type="button"
         className="nb-btn nb-btn--secondary"
-        disabled={checking || operation.isPending}
+        disabled={checking || operation.isPending || operation.isChecking}
         onClick={() => {
           if (operation.needsSecret && !secret.current?.value) {
             secret.current?.focus();
@@ -49,7 +51,9 @@ function RetryOriginal({ operation }: { operation: ConnectionOperation }) {
             .finally(() => setChecking(false));
         }}
       >
-        {t('common.connections.resumeUnrecorded')}
+        {operation.needsSecret
+          ? t('common.connections.resumeUnrecorded')
+          : t('user.core.common.retrySame')}
       </button>
     </>
   );
@@ -80,15 +84,21 @@ export function ConnectionOperationNotice({
       ) : null}
       {operation.outcome === 'unknown' ? (
         <Note tone="warn">
-          <p>{t('common.connections.unknownResult')}</p>
+          <p>
+            {operation.repeatsRequest
+              ? t('common.connections.repeatRequest')
+              : t('common.connections.unknownResult')}
+          </p>
           <div className="nb-actions">
             <button
               type="button"
               className="nb-btn nb-btn--secondary"
-              disabled={operation.isPending}
+              disabled={operation.isPending || operation.isChecking}
               onClick={() => void operation.check().catch(() => undefined)}
             >
-              {t('common.connections.checkResult')}
+              {operation.repeatsRequest
+                ? t('user.core.common.retrySame')
+                : t('common.connections.checkResult')}
             </button>
             {operation.receipt?.status === 'not_recorded' && operation.retryOriginal ? (
               <RetryOriginal operation={operation} />

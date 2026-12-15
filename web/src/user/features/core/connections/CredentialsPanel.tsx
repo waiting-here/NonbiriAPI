@@ -255,7 +255,7 @@ function ServiceKeyMatrixPanel({
         });
     });
   };
-  const operation = useRetainedOperation<MatrixAction, void>(
+  const mutation = useRetainedOperation<MatrixAction, void>(
     write,
     async (action, error, context) => {
       const replay = isOutcomeUnknown(error) && context.operationKey;
@@ -270,6 +270,7 @@ function ServiceKeyMatrixPanel({
     },
     coreKeys.all,
   );
+  const operation = { ...mutation, repeatsRequest: true };
   const busy = operation.isPending || operation.isChecking || operation.outcome === 'unknown';
   if (matrix.isPending) return <CoreLoading compact />;
   if (!matrix.data || (matrix.error && !isOutcomeUnknown(matrix.error)))

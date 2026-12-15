@@ -2649,6 +2649,7 @@
       "removeEntry": "移除此端点",
       "removeMapping": "移除映射",
       "removeTarget": "移除目标",
+      "repeatRequest": "结果还未确认。重试会沿用原编号，再次提交相同内容。",
       "resumeUnrecorded": "重新填写并重试",
       "reviewMaterialAvailable": "复审材料可用",
       "reviewMaterialUnavailable": "复审材料不可用",

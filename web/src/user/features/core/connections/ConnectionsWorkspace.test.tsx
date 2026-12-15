@@ -574,7 +574,10 @@ describe('connection identification', () => {
     view.queryClient.setQueryData(['user', 'session'], { user: account });
     await view.user.click(await screen.findByText('Key access by endpoint'));
     await view.user.click(await screen.findByRole('checkbox', { name: endpoint.note }));
-    await view.user.click(await screen.findByRole('button', { name: 'Check saved result' }));
+    const retryRequest = await screen.findByRole('button', { name: 'Retry the original action' });
+    expect(screen.queryByRole('button', { name: 'Check saved result' })).toBeNull();
+    expect(requests).toHaveLength(2);
+    await view.user.click(retryRequest);
     await waitFor(() =>
       expect(screen.getByRole('checkbox', { name: endpoint.note })).toBeChecked(),
     );

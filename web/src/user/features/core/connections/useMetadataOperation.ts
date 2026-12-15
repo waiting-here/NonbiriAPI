@@ -22,7 +22,7 @@ export function useMetadataOperation<T extends object>(
   const client = useQueryClient();
   const cacheKey = projection?.key;
   const isDeletion = method === 'DELETE' || path.endsWith('/purge');
-  return useRetainedOperation<Record<string, unknown>, void>(
+  const operation = useRetainedOperation<Record<string, unknown>, void>(
     async (input, key, context) => {
       const saved = await connectionWrite(
         path,
@@ -94,4 +94,7 @@ export function useMetadataOperation<T extends object>(
     },
     coreKeys.all,
   );
+  // These writes are recovered by replaying the original request. Other
+  // connection actions can read their receipt without resubmitting.
+  return { ...operation, repeatsRequest: true };
 }

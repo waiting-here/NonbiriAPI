@@ -2649,6 +2649,7 @@
       "removeEntry": "Remove endpoint",
       "removeMapping": "Remove mapping",
       "removeTarget": "Remove target",
+      "repeatRequest": "The result is still unknown. Retrying sends the same request with its original ID.",
       "resumeUnrecorded": "Re-enter and retry",
       "reviewMaterialAvailable": "Review material available",
       "reviewMaterialUnavailable": "Review material unavailable",
