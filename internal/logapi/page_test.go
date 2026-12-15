@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -249,6 +250,68 @@ func TestLogNumberedHTTPStrictProtocolAndEnvelope(t *testing.T) {
 				t.Fatalf("export accepted page mode: %s %d", name, response.Code)
 			}
 		}
+	}
+}
+
+func TestNumberedLogPeriodUsesServerTime(t *testing.T) {
+	f := newNumberedLogFixture(t)
+	now := f.clock.Now().Unix()
+	for i, second := range []int64{now - 900, now - 899, now, now + 1} {
+		id := int64(140 + i)
+		f.insertLog(id, logOpaqueID("req_", uint64(id)), logUserOne, "period", string(RouteOpenAIChat), string(ResultSuccess), 201, nil, second, second, [4]int64{}, 0, 0)
+	}
+	users, admins, stewards := &logUserTestRegistrar{}, &logAdminTestRegistrar{}, &logUserTestRegistrar{}
+	if err := RegisterUserRoutes(users, f.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := RegisterAdminRoutes(admins, f.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := RegisterStewardRoutes(stewards, f.repo, allowLogStewardRead{}); err != nil {
+		t.Fatal(err)
+	}
+	query := "?lookback_seconds=900&status=201&page=1"
+	for _, response := range []*httptest.ResponseRecorder{
+		callLogUserHandler(t, users.handlers["GET /api/logs"], logUserOne, "/api/logs"+query, "", nil),
+		callLogAdminHandler(t, admins.handlers["GET /admin/api/logs"], "/admin/api/logs"+query, "", nil),
+		callLogUserHandler(t, stewards.handlers["GET /api/steward/logs"], logUserOne, "/api/steward/logs"+query, "", nil),
+	} {
+		var body struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if response.Code != 200 || response.Header().Get("X-Nonbiri-Log-Window") != "999101,1000001" || json.Unmarshal(response.Body.Bytes(), &body) != nil || len(body.Data) != 2 || body.Data[0].ID != logOpaqueID("req_", 142) || body.Data[1].ID != logOpaqueID("req_", 141) {
+			t.Fatalf("wrong period %q: %d %s", response.Header().Get("X-Nonbiri-Log-Window"), response.Code, response.Body)
+		}
+	}
+	f.clock.Advance(time.Minute)
+	explicit := callLogUserHandler(t, users.handlers["GET /api/logs"], logUserOne, "/api/logs?from=999101&to=1000001&status=201&page=1", "", nil)
+	var body struct {
+		Pagination *pagination.Metadata `json:"pagination"`
+	}
+	if explicit.Code != 200 || explicit.Header().Get("X-Nonbiri-Log-Window") != "" || json.Unmarshal(explicit.Body.Bytes(), &body) != nil || body.Pagination == nil || body.Pagination.TotalItems != "2" {
+		t.Fatalf("explicit window drifted: %d %s", explicit.Code, explicit.Body)
+	}
+	for _, suffix := range []string{"", "0", "-1", "1.5", "060", "2592001", "9223372036854775807", "900&lookback_seconds=900", "900&from=0", "900&to=1000001", "900&cursor=x", "900&limit=20"} {
+		bad := callLogUserHandler(t, users.handlers["GET /api/logs"], logUserOne, "/api/logs?page=1&lookback_seconds="+suffix, "", nil)
+		if bad.Code != 400 {
+			t.Errorf("lookback %q: %d", suffix, bad.Code)
+		}
+	}
+	for _, q := range []string{"lookback_seconds=900", "cursor=x&lookback_seconds=900", "limit=20&lookback_seconds=900"} {
+		if _, _, err := parseNumberedLogPeriod(q, "user", now); !errors.Is(err, ErrInvalid) {
+			t.Errorf("accepted non-numbered query %q", q)
+		}
+	}
+	for _, n := range []int64{1, 900, 3600, 86400, 604800, requestLogRetentionSeconds} {
+		period, _, err := parseNumberedLogPeriod("page=1&lookback_seconds="+strconv.FormatInt(n, 10), "admin", 1_800_000_000)
+		if err != nil || period.To == nil || period.From == nil || *period.To-*period.From != n {
+			t.Fatalf("bad period %d", n)
+		}
+	}
+	if _, err := parseListFilter("lookback_seconds=900", "admin", true); !errors.Is(err, ErrInvalid) {
+		t.Error("export accepted a drifting window")
 	}
 }
 

@@ -34,6 +34,7 @@ import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapsh
 import {
   useCallback,
   useEffect,
+  startTransition,
   useEffectEvent,
   useMemo,
   useRef,
@@ -692,35 +693,20 @@ function ScopedRoleLogPanel({
     scopeReady && accountID ? role + ':' + accountID : '',
   );
   const invalidFilter = Boolean(urlState.rejected);
-  const [relativeWindow, setRelativeWindow] = useState(() => ({
-    range: urlState.range,
-    end: Math.floor(Date.now() / 1000),
-  }));
-  const relativeWindowReady = relativeWindow.range === urlState.range;
-  useEffect(() => {
-    if (relativeWindowReady) return;
-    const update = window.setTimeout(() => {
-      setRelativeWindow({ range: urlState.range, end: Math.floor(Date.now() / 1000) });
-    }, 0);
-    return () => window.clearTimeout(update);
-  }, [relativeWindowReady, urlState.range]);
-  const windowEnd = relativeWindow.end;
-  const setWindowEnd = (end: number) => setRelativeWindow({ range: urlState.range, end });
+  const lookbackSeconds = urlState.range ? relativeLogSeconds[urlState.range] : undefined;
   const appliedFilters = useMemo(
     () => validateLogFilter(role, urlState.filters),
     [role, urlState.filters],
   );
-  const filter = useMemo(() => {
-    const from = urlState.range
-      ? windowEnd - relativeLogSeconds[urlState.range]
-      : urlState.fromUnix;
-    const to = urlState.range ? windowEnd : urlState.toUnix;
-    return {
-      ...appliedFilters,
-      ...(from === undefined ? {} : { from }),
-      ...(to === undefined ? {} : { to }),
-    } satisfies LogFiltersValue;
-  }, [appliedFilters, urlState.fromUnix, urlState.toUnix, urlState.range, windowEnd]);
+  const filter = useMemo(
+    () =>
+      ({
+        ...appliedFilters,
+        ...(urlState.fromUnix !== undefined && { from: urlState.fromUnix }),
+        ...(urlState.toUnix !== undefined && { to: urlState.toUnix }),
+      }) satisfies LogFiltersValue,
+    [appliedFilters, urlState.fromUnix, urlState.toUnix],
+  );
   const filterKey = JSON.stringify(urlState.range ? [urlState.range, appliedFilters] : filter);
   const pager = useUrlPagePager({
     station: pageStation,
@@ -769,12 +755,18 @@ function ScopedRoleLogPanel({
   const [revokedError, setRevokedError] = useState<unknown>(null);
   const authorityClosedRef = useRef(false);
   const observerEnabled = enabled && scopeReady && !revoked;
-  const listEnabled = observerEnabled && !invalidFilter && (!urlState.range || relativeWindowReady);
-  const logs = useRoleLogsPage(role, accountID, pager.page, pager.pageSize, filter, listEnabled);
+  const listEnabled = observerEnabled && !invalidFilter;
+  const logs = useRoleLogsPage(
+    role,
+    accountID,
+    pager.page,
+    pager.pageSize,
+    filter,
+    listEnabled,
+    lookbackSeconds,
+  );
   const refreshOnFocus = useEffectEvent(() => {
-    if (!logs.settledOrdinaryResult()) return;
-    const now = Math.floor(Date.now() / 1000);
-    if (now !== windowEnd) setWindowEnd(now);
+    if (logs.settledOrdinaryResult()) logs.refresh();
   });
   useEffect(() => {
     if (!urlState.range) return;
@@ -1024,21 +1016,22 @@ function ScopedRoleLogPanel({
     },
     keepFilters?: readonly string[],
   ) => {
-    const nextEnd =
-      next.range && next.range === urlState.range ? Math.floor(Date.now() / 1000) : windowEnd;
-    if (nextEnd !== windowEnd) setWindowEnd(nextEnd);
     const currentFilters =
-      nextEnd === windowEnd &&
       next.range === urlState.range &&
       next.fromUnix === urlState.fromUnix &&
       next.toUnix === urlState.toUnix &&
       JSON.stringify(validateLogFilter(role, next.filters)) === JSON.stringify(appliedFilters);
-    if (!invalidFilter && currentFilters && pager.page === '1') {
+    if (!invalidFilter && currentFilters && !next.range && pager.page === '1') {
       if (logs.searchStatus === 'canceled') logs.refresh();
       if (logs.searchStatus === 'error') logs.retry();
     }
     setSelectedID(null);
-    patchUrlState({ ...next, page: 1 }, { clearDetail: true, keepFilters });
+    // Renew the time period together with navigation. Otherwise the old
+    // page starts its own relative search before the first page loads.
+    startTransition(() => {
+      if (!invalidFilter && currentFilters && next.range) logs.refresh();
+      patchUrlState({ ...next, page: 1 }, { clearDetail: true, keepFilters });
+    });
   };
 
   const filterBy = (field: string, value: string) => {
@@ -1503,22 +1496,28 @@ function ScopedRoleLogPanel({
   const listComplete = logs.searchStatus === 'complete';
   const hasRows = Boolean(pageData?.data.length);
   const selectedIndex = pageData?.data.findIndex((row) => row.id === selectedID) ?? -1;
-  const exportMenu = !invalidFilter ? (
-    <DisclosureMenu
-      className="log-export"
-      label={<>{t('common.operations.logs.presentation.export')} ▾</>}
-    >
-      {(['csv', 'json'] as const).map((format) => (
-        <a key={format} href={roleLogExportPath(role, filter, format)} download>
-          {t(
-            format === 'csv'
-              ? 'common.operations.logs.presentation.exportCsv'
-              : 'common.operations.logs.presentation.exportJson',
-          )}
-        </a>
-      ))}
-    </DisclosureMenu>
-  ) : null;
+  const exportFilters = !urlState.range
+    ? filter
+    : listComplete && !logs.isPlaceholderData && logs.data?.period
+      ? { ...filter, ...logs.data.period }
+      : undefined;
+  const exportMenu =
+    !invalidFilter && exportFilters ? (
+      <DisclosureMenu
+        className="log-export"
+        label={<>{t('common.operations.logs.presentation.export')} ▾</>}
+      >
+        {(['csv', 'json'] as const).map((format) => (
+          <a key={format} href={roleLogExportPath(role, exportFilters, format)} download>
+            {t(
+              format === 'csv'
+                ? 'common.operations.logs.presentation.exportCsv'
+                : 'common.operations.logs.presentation.exportJson',
+            )}
+          </a>
+        ))}
+      </DisclosureMenu>
+    ) : null;
   return (
     <Card className={`nb-stack log-panel log-panel--${role}`}>
       {role === 'steward' && <h2 className="sr-only">{title}</h2>}
@@ -1746,15 +1745,7 @@ function ScopedRoleLogPanel({
               onSearchAgain={logs.refresh}
             />
             <div className="log-results-actions">
-              <Button
-                type="button"
-                disabled={listBusy}
-                onClick={() => {
-                  const now = Math.floor(Date.now() / 1000);
-                  if (urlState.range && now !== windowEnd) setWindowEnd(now);
-                  else logs.refresh();
-                }}
-              >
+              <Button type="button" disabled={listBusy} onClick={logs.refresh}>
                 {t('common.refresh')}
               </Button>
               {exportMenu}

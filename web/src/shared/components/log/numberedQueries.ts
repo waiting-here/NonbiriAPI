@@ -52,10 +52,25 @@ import {
   type UserSelfLogRow,
 } from './data';
 
+interface LogPeriod {
+  from: number;
+  to: number;
+}
+
+function readLogPeriod(value: string | null, seconds: number): LogPeriod | undefined {
+  const match = value?.match(/^(0|[1-9][0-9]{0,11}),([1-9][0-9]{0,11})$/);
+  if (!match) return;
+  const from = Number(match[1]),
+    to = Number(match[2]);
+  if (to > MAX_LOG_UNIX_SECOND || from !== Math.max(0, to - seconds)) return;
+  return { from, to };
+}
+
 export interface NumberedLogPage<Row extends RoleLogRow = RoleLogRow> {
   data: Row[];
   next_cursor: null;
   pagination: PageMetadata;
+  period?: LogPeriod;
 }
 
 export type NumberedUserLogDetail = { delivery?: DeliveryDiagnostics | null } & (
@@ -355,6 +370,7 @@ async function startSearch(
   path: string,
   window: LogPageWindow,
   signal: AbortSignal,
+  lookbackSeconds?: number,
 ) {
   throwIfAborted(signal);
   const started = performance.now();
@@ -367,10 +383,22 @@ async function startSearch(
   };
   signal.addEventListener('abort', stop, { once: true });
   try {
-    return await decoded(path, (value) => decodeSearchPage(value, role, window), {
+    let period: LogPeriod | undefined;
+    const url =
+      lookbackSeconds === undefined ? path : path + '&lookback_seconds=' + lookbackSeconds;
+    const result = await decoded(url, (value) => decodeSearchPage(value, role, window), {
       signal: request.signal,
       headers: { Prefer: 'respond-async' },
+      readHeaders(headers) {
+        if (lookbackSeconds !== undefined)
+          period = readLogPeriod(headers.get('X-Nonbiri-Log-Window'), lookbackSeconds);
+      },
     });
+    if (lookbackSeconds !== undefined && !period) {
+      if (result.id) void deleteSearch(role, result.id).catch(() => {});
+      invalidResponse('log time range');
+    }
+    return { ...result, period };
   } finally {
     signal.removeEventListener('abort', stop);
     globalThis.clearTimeout(grace);
@@ -399,7 +427,16 @@ function lostSearch(error: unknown): boolean {
   );
 }
 
-function createSearchSession(role: LogRole, scope: string, invalidate: () => void) {
+function createSearchSession(
+  role: LogRole,
+  scope: string,
+  invalidate: () => void,
+  lookbackSeconds?: number,
+) {
+  // The initial list or handoff receipt fixes the period. Keep it when
+  // paging, retrying or replacing a search that expired on the server.
+  let period: LogPeriod | undefined;
+  const withPeriod = (page: NumberedLogPage) => (period ? { ...page, period } : page);
   let lifetime = new AbortController();
   let job:
     { id: string; pending: boolean; cancelRequested?: true; deletion?: Promise<void> } | undefined;
@@ -452,10 +489,17 @@ function createSearchSession(role: LogRole, scope: string, invalidate: () => voi
         for (;;) {
           throwIfAborted(signal);
           if (!job) {
-            const result = await startSearch(role, listPath(role, window, filters), window, signal);
+            const result = await startSearch(
+              role,
+              listPath(role, window, period ? { ...filters, ...period } : filters),
+              window,
+              signal,
+              period ? undefined : lookbackSeconds,
+            );
             if (signal.aborted && result.id) void deleteSearch(role, result.id).catch(() => {});
             throwIfAborted(signal);
-            if (result.page) return result.page;
+            period ??= result.period;
+            if (result.page) return withPeriod(result.page);
             job = { id: result.id, pending: true };
             // Cached pages from before handoff describe a different set of matches.
             invalidate();
@@ -472,7 +516,7 @@ function createSearchSession(role: LogRole, scope: string, invalidate: () => voi
               throwIfAborted(signal);
               if (result.page) {
                 current.pending = false;
-                return result.page;
+                return withPeriod(result.page);
               }
               if (result.id !== current.id) invalidResponse('log search identity');
               current.pending = true;
@@ -594,23 +638,32 @@ export function useRoleLogsPage(
   pageSize: PageSize,
   filters: LogFiltersValue,
   enabled = true,
+  lookbackSeconds?: number,
 ) {
   const client = useQueryClient();
   const prefix = useMemo(
     () => [...numberedLogKeys.root(role), 'page', accountId] as const,
     [role, accountId],
   );
-  const scope = hashKey([prefix, filters, enabled]);
+  const [renewal, setRenewal] = useState(0);
+  const relative = lookbackSeconds === undefined ? undefined : { lookbackSeconds, renewal };
+  const scope = hashKey([prefix, filters, enabled, relative]);
   const search = useMemo(
     () =>
-      createSearchSession(role, scope, () => {
-        void client.invalidateQueries({ queryKey: prefix, refetchType: 'none' });
-      }),
-    [client, prefix, role, scope],
+      createSearchSession(
+        role,
+        scope,
+        () => {
+          void client.invalidateQueries({ queryKey: prefix, refetchType: 'none' });
+        },
+        lookbackSeconds,
+      ),
+    [client, prefix, role, scope, lookbackSeconds],
   );
   useEffect(() => search.close, [search]);
 
-  const queryKey = numberedLogKeys.list(role, accountId, page, pageSize, filters);
+  const key = numberedLogKeys.list(role, accountId, page, pageSize, filters);
+  const queryKey = relative ? [...key, relative] : key;
   const windowKey = hashKey([page, pageSize]);
   const [long, setLong] = useState<{ scope: typeof search; window: string }>();
   const [cancellation, setCancellation] = useState<{
@@ -642,6 +695,8 @@ export function useRoleLogsPage(
     enabled:
       enabled && !cancelStatus && Boolean(accountId) && isPageNumber(page) && isPageSize(pageSize),
     placeholderData: sameScopePlaceholder<NumberedLogPage>(prefix),
+    // Returning to a preset can start a new period with the same URL.
+    ...(relative && { staleTime: 0 }),
     networkMode: 'always',
     retry: false,
   });
@@ -669,6 +724,10 @@ export function useRoleLogsPage(
       client.isFetching({ queryKey, exact: true }) === 0,
     retry: () => void query.refetch(),
     refresh: () => {
+      if (lookbackSeconds !== undefined) {
+        setRenewal((value) => value + 1);
+        return;
+      }
       search.release();
       setCancellation(undefined);
       void query.refetch();

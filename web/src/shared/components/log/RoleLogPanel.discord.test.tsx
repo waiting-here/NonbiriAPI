@@ -25,7 +25,13 @@ function installEmptyLogs() {
           };
     return new Response(JSON.stringify(body), {
       status: 200,
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(url.searchParams.has('lookback_seconds') && {
+          'X-Nonbiri-Log-Window':
+            1800000000 - Number(url.searchParams.get('lookback_seconds')) + ',1800000000',
+        }),
+      },
     });
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -317,8 +323,10 @@ it('keeps a repeated key ID in the URL until it is corrected, including across q
   await view.user.type(key, '8{Enter}');
   await waitFor(() =>
     expect(
-      fetchMock.mock.calls.some(([path]) =>
-        String(path).includes('/admin/api/logs?endpoint_key_id=8&from='),
+      fetchMock.mock.calls.some(
+        ([path]) =>
+          String(path).includes('/admin/api/logs?endpoint_key_id=8&') &&
+          String(path).includes('lookback_seconds=3600'),
       ),
     ).toBe(true),
   );

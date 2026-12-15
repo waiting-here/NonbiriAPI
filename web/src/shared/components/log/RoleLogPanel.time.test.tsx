@@ -1,7 +1,7 @@
 import { renderHistoricalLogs as renderWithProviders } from '../../../../test/unit/logSupport';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installJsonFetchFixtures, type JsonFetchFixture } from '../../../../test/unit/support';
+import { installJsonFetchFixtures } from '../../../../test/unit/support';
 import { RoleLogPanel } from './RoleLogPanel';
 import type { LogRole } from './data';
 
@@ -215,8 +215,8 @@ describe('role log time filters', () => {
 
 it('advances a relative range on focus while preserving searches that have handed off', async () => {
   let seconds = to;
-  vi.spyOn(Date, 'now').mockImplementation(() => seconds * 1000);
-  const listPath = (end: number) => `/api/logs?from=${end - 900}&to=${end}&page=1&page_size=20`;
+  vi.spyOn(Date, 'now').mockReturnValue((to - 3600) * 1000);
+  const listPath = '/api/logs?page=1&page_size=20&lookback_seconds=900';
   const body = {
     data: [row('user')],
     next_cursor: null,
@@ -225,19 +225,12 @@ it('advances a relative range on focus while preserving searches that have hande
   const receipt = { status: 'running', search_id: 'relative-search' };
   const searchPath = '/api/log-searches/relative-search';
   const poll = searchPath + '?page=1&page_size=20';
-  const requests: JsonFetchFixture[] = [to, to + 180, to + 240].map((end) => ({
-    method: 'GET',
-    path: listPath(end),
-    body,
-  }));
-  requests.push({ method: 'GET', path: listPath(to + 60), body: receipt, status: 202 });
   const fetchMock = installJsonFetchFixtures([
     {
       method: 'GET',
       path: '/api/time-zones',
       body: { version: 'go1.26.6-zoneinfo', zones: ['UTC'] },
     },
-    ...requests,
   ]);
   const mocked = fetchMock.getMockImplementation()!;
   let finishSearch!: (response: Response) => void;
@@ -245,12 +238,30 @@ it('advances a relative range on focus while preserving searches that have hande
     finishSearch = resolve;
   });
   fetchMock.mockImplementation((path, options?: RequestInit) => {
+    if (path === listPath) {
+      const initial = seconds === to + 60;
+      return Promise.resolve(
+        Response.json(initial ? receipt : body, {
+          status: initial ? 202 : 200,
+          headers: { 'X-Nonbiri-Log-Window': `${seconds - 900},${seconds}` },
+        }),
+      );
+    }
     if (path === poll) return pending;
     if (path === searchPath && options?.method === 'DELETE') {
       return Promise.resolve(new Response(null, { status: 204 }));
     }
     return mocked(path, options);
   });
+  const checkExports = async (end: number) => {
+    await view.user.click(screen.getByText('Export ▾'));
+    for (const format of ['csv', 'json']) {
+      expect(
+        view.container.querySelector('a[download][href*="/logs/export.' + format + '"]'),
+      ).toHaveAttribute('href', `/api/logs/export.${format}?from=${end - 900}&to=${end}`);
+    }
+    await view.user.keyboard('{Escape}');
+  };
   const listCalls = () =>
     fetchMock.mock.calls
       .map(([path]) => String(path))
@@ -262,7 +273,8 @@ it('advances a relative range on focus while preserving searches that have hande
     route: '/logs?range=15m',
   });
   await screen.findByText('Search complete');
-  expect(listCalls()).toEqual([listPath(to)]);
+  expect(listCalls()).toEqual([listPath]);
+  await checkExports(to);
 
   seconds = to + 60;
   fireEvent.focus(window);
@@ -270,7 +282,7 @@ it('advances a relative range on focus while preserving searches that have hande
   await waitFor(() => expect(fetchMock.mock.calls.some(([path]) => path === poll)).toBe(true));
   seconds = to + 120;
   fireEvent.focus(window);
-  expect(listCalls()).toEqual([listPath(to), listPath(to + 60)]);
+  expect(listCalls()).toEqual([listPath, listPath]);
   await act(async () =>
     finishSearch(
       new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }),
@@ -278,21 +290,139 @@ it('advances a relative range on focus while preserving searches that have hande
   );
   await screen.findByText('Search complete');
 
+  await checkExports(to + 60);
   seconds = to + 180;
   fireEvent.focus(window);
-  expect(listCalls()).toEqual([listPath(to), listPath(to + 60)]);
+  expect(listCalls()).toEqual([listPath, listPath]);
   await view.user.click(screen.getByRole('button', { name: 'Refresh' }));
-  await waitFor(() => expect(listCalls()).toContain(listPath(to + 180)));
+  await waitFor(() => expect(listCalls()).toHaveLength(3));
   await screen.findByText('Search complete');
 
+  await checkExports(to + 180);
   seconds = to + 240;
   await view.user.click(screen.getByRole('button', { name: 'Last 15 minutes' }));
-  await waitFor(() =>
-    expect(listCalls()).toEqual([
-      listPath(to),
-      listPath(to + 60),
-      listPath(to + 180),
-      listPath(to + 240),
-    ]),
-  );
+  await waitFor(() => expect(listCalls()).toEqual([listPath, listPath, listPath, listPath]));
+  await screen.findByText('Search complete');
+  await checkExports(to + 240);
 });
+
+it('retains a relative period through an expired search, a page failure and a retry', async () => {
+  const initial = '/api/logs?page=1&page_size=20&lookback_seconds=900';
+  const listPath = (page: string) =>
+    `/api/logs?from=${to - 900}&to=${to}&page=${page}&page_size=20`;
+  const poll = '/api/log-searches/expired?page=1&page_size=20';
+  const body = (page: string) => ({
+    data: [{ ...row('user'), id: `req_${page.padStart(21, '0')}Q` }],
+    next_cursor: null,
+    pagination: { page, page_size: 20, total_items: '21', total_pages: '2' },
+  });
+  const fetchMock = installJsonFetchFixtures([
+    {
+      method: 'GET',
+      path: '/api/time-zones',
+      body: { version: 'go1.26.6-zoneinfo', zones: ['UTC'] },
+    },
+    {
+      method: 'GET',
+      path: poll,
+      status: 410,
+      body: { error: { code: 'refresh_required', message: 'Expired.' } },
+    },
+    { method: 'GET', path: listPath('1'), body: body('1') },
+    { method: 'GET', path: listPath('2'), body: body('2') },
+  ]);
+  const mocked = fetchMock.getMockImplementation()!;
+  let first = true,
+    fail = true;
+  fetchMock.mockImplementation((path, options?: RequestInit) => {
+    if (path === initial) {
+      const receipt = first;
+      first = false;
+      const end = receipt ? to : to + 120;
+      return Promise.resolve(
+        Response.json(receipt ? { status: 'running', search_id: 'expired' } : body('1'), {
+          status: receipt ? 202 : 200,
+          headers: { 'X-Nonbiri-Log-Window': `${end - 900},${end}` },
+        }),
+      );
+    }
+    if (path === listPath('2') && fail) {
+      fail = false;
+      return Promise.resolve(
+        Response.json(
+          { error: { code: 'service_unavailable', message: 'Please retry.' } },
+          { status: 503 },
+        ),
+      );
+    }
+    return mocked(path, options);
+  });
+  const calls = () =>
+    fetchMock.mock.calls
+      .map(([path]) => String(path))
+      .filter((path) => path.startsWith('/api/log'));
+  const view = await renderWithProviders(<RoleLogPanel role="user" accountId="viewer" />, {
+    station: 'user',
+    role: 'user',
+    route: '/logs?range=15m',
+  });
+  await screen.findByText('Search complete');
+  expect(calls()).toEqual([initial, poll, listPath('1')]);
+  await view.user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByText('Please retry.');
+  expect(screen.queryByText('Export ▾')).toBeNull();
+  await view.user.click(screen.getByRole('button', { name: 'Retry' }));
+  await screen.findByText('Search complete');
+  expect(calls()).toEqual([initial, poll, listPath('1'), listPath('2'), listPath('2')]);
+  await view.user.click(screen.getByText('Export ▾'));
+  expect(view.container.querySelector('a[download][href*="/logs/export.csv"]')).toHaveAttribute(
+    'href',
+    `/api/logs/export.csv?from=${to - 900}&to=${to}`,
+  );
+  await view.user.keyboard('{Escape}');
+  await view.user.click(screen.getByRole('button', { name: 'Last 15 minutes' }));
+  await waitFor(() => expect(calls().at(-1)).toBe(initial));
+  await screen.findByText('Search complete');
+  expect(calls()).toEqual([initial, poll, listPath('1'), listPath('2'), listPath('2'), initial]);
+});
+
+it.each([undefined, '10,20', '0,1000', '10,910,920'])(
+  'keeps an unconfirmed period %s out of downloads and releases the search',
+  async (period) => {
+    const path = '/api/logs?page=1&page_size=20&lookback_seconds=900';
+    const fetchMock = installJsonFetchFixtures([
+      {
+        method: 'GET',
+        path: '/api/time-zones',
+        body: { version: 'go1.26.6-zoneinfo', zones: ['UTC'] },
+      },
+      { method: 'DELETE', path: '/api/log-searches/unconfirmed', status: 204, body: null },
+    ]);
+    const mocked = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, options?: RequestInit) =>
+      url === path
+        ? Promise.resolve(
+            Response.json(
+              { status: 'running', search_id: 'unconfirmed' },
+              { status: 202, headers: period ? { 'X-Nonbiri-Log-Window': period } : {} },
+            ),
+          )
+        : mocked(url, options),
+    );
+    await renderWithProviders(<RoleLogPanel role="user" accountId="viewer" />, {
+      station: 'user',
+      role: 'user',
+      route: '/logs?range=15m',
+    });
+    await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.queryByText('Export ▾')).toBeNull();
+    expect(
+      fetchMock.mock.calls
+        .filter(([url]) => String(url).startsWith('/api/log'))
+        .map(([url, options]) => [url, options?.method ?? 'GET']),
+    ).toEqual([
+      [path, 'GET'],
+      ['/api/log-searches/unconfirmed', 'DELETE'],
+    ]);
+  },
+);
