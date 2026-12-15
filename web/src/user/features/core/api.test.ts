@@ -486,20 +486,11 @@ describe('core API wire contract', () => {
   });
 
   it('requires a monotonic manual pair revision and every requested binding replacement', async () => {
-    const canonical = fixture('internal/resources/testdata/manual_update.json') as Record<
+    const accepted = fixture('internal/resources/testdata/manual_update.json') as Record<
       string,
       unknown
     >;
-    const entries = canonical.entries as Array<Record<string, unknown>>;
-    const affected = canonical.affected_models as Array<{ model: Record<string, unknown> }>;
-    const accepted = {
-      ...canonical,
-      affected_models: affected.map((entry) => ({
-        ...entry,
-        model: { ...entry.model, session_headers: [] },
-      })),
-      entries: [{ ...entries[0], pair_revision: '3' }],
-    };
+    const entries = accepted.entries as Array<Record<string, unknown>>;
     const missingReplacement = { ...accepted, affected_models: [] };
     const staleRevision = {
       ...accepted,

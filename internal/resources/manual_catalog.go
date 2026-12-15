@@ -125,7 +125,7 @@ func (r *Repository) CreateManualEntries(ctx context.Context, userID, endpointID
 			return MutationResult[ManualEntriesResponse]{}, err
 		}
 		beforeEligible := exists && before.eligible()
-		pairRevision, err := addManualSupportTx(ctx, tx, keyID, input.UpstreamModelID, now)
+		pairRevision, err := addManualSupportTx(ctx, tx, keyID, input.UpstreamModelID, 0, now)
 		if err != nil {
 			return MutationResult[ManualEntriesResponse]{}, err
 		}
@@ -169,26 +169,30 @@ VALUES(0,?,'manual',?,?,?,?,?,?)`, keyID, input.UpstreamModelID, input.UpstreamM
 	return out, nil
 }
 
-func addManualSupportTx(ctx context.Context, tx *sql.Tx, keyID int64, modelID string, now int64) (int64, error) {
+// A rename keeps the entry ID. Its next pair revision must be newer than
+// both the entry's last revision and any existing target pair. Otherwise a
+// second tab can overwrite or delete the renamed entry with its old version.
+func addManualSupportTx(ctx context.Context, tx *sql.Tx, keyID int64, modelID string, previousRevision, now int64) (int64, error) {
 	state, exists, err := readPairStateTx(ctx, tx, keyID, modelID)
 	if err != nil {
 		return 0, err
 	}
-	if !exists {
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO model_pair_catalog(endpoint_key_id,normalized_model_id,automatic_supports,manual_supports,automatic_revision,pair_revision,updated_at)
-VALUES(?,?,0,1,0,1,?)`, keyID, modelID, now); err != nil {
-			return 0, conflictOrError("create manual catalog pair", err)
-		}
-		return 1, nil
-	}
 	if state.manualSupports != 0 {
 		return 0, ErrConflict
 	}
-	if state.pairRevision == int64(^uint64(0)>>1) || state.automaticSupports+1 > maxCatalogPairRows {
+	previousRevision = max(previousRevision, state.pairRevision)
+	if previousRevision == int64(^uint64(0)>>1) || state.automaticSupports >= maxCatalogPairRows {
 		return 0, ErrResourceLimit
 	}
-	revision := state.pairRevision + 1
+	revision := previousRevision + 1
+	if !exists {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO model_pair_catalog(endpoint_key_id,normalized_model_id,automatic_supports,manual_supports,automatic_revision,pair_revision,updated_at)
+VALUES(?,?,0,1,0,?,?)`, keyID, modelID, revision, now); err != nil {
+			return 0, conflictOrError("create manual catalog pair", err)
+		}
+		return revision, nil
+	}
 	result, err := tx.ExecContext(ctx, `
 UPDATE model_pair_catalog SET manual_supports=1,pair_revision=?,updated_at=?
 WHERE endpoint_key_id=? AND normalized_model_id=? AND pair_revision=? AND manual_supports=0`,
@@ -314,7 +318,7 @@ WHERE endpoint_key_id=? AND normalized_model_id=? AND pair_revision=? AND manual
 		if err := removeManualSupportTx(ctx, tx, keyID, current.modelID, oldState.pairRevision, now); err != nil {
 			return MutationResult[ManualUpdateResponse]{}, err
 		}
-		newPairRevision, err = addManualSupportTx(ctx, tx, keyID, input.UpstreamModelID, now)
+		newPairRevision, err = addManualSupportTx(ctx, tx, keyID, input.UpstreamModelID, oldState.pairRevision, now)
 		if err != nil {
 			return MutationResult[ManualUpdateResponse]{}, err
 		}
