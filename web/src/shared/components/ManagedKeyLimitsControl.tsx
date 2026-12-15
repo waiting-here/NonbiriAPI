@@ -75,7 +75,11 @@ export function ManagedKeyLimitsControl({
   const [observed, setObserved] = useState(incoming);
   if (observed !== incoming) {
     setObserved(incoming);
-    if (!hasLimitEdits(draft)) {
+    const justCompared =
+      compared &&
+      incoming.donationRevision === draft.baseline.donationRevision &&
+      incoming.keyRevision === draft.baseline.keyRevision;
+    if (!justCompared && !hasLimitEdits(draft)) {
       setDraft(editLimits(incoming));
       setCompared(false);
     }

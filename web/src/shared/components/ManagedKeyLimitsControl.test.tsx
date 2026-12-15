@@ -167,6 +167,34 @@ describe('managed shared key limits', () => {
     expect(screen.getByRole('button', { name: 'Save shared limits' })).toBeDisabled();
     expect(patch).not.toHaveBeenCalled();
   });
+  it('keeps the no-change confirmation when the page publishes the just-loaded revision', async () => {
+    const next = { ...item, key_limits_revision: '6', max_rpm: 73 };
+    const refresh = vi.fn().mockResolvedValue({ item: next, donationRevision: '8' });
+    const { user, props, rerender } = await setup(refresh);
+    await user.click(screen.getByRole('button', { name: 'Refresh and keep input' }));
+    const actual = await screen.findByText(
+      'Your input matches the latest settings. Nothing to save.',
+    );
+    expect(actual).toHaveFocus();
+    rerender(
+      <ManagedKeyLimitsControl
+        {...props}
+        item={{ ...next }}
+        donation={{ ...donation, revision: '8' }}
+      />,
+    );
+    expect(actual).toHaveFocus();
+    expect(screen.getByLabelText('Maximum RPM')).toHaveValue('73');
+    rerender(
+      <ManagedKeyLimitsControl
+        {...props}
+        item={{ ...next, key_limits_revision: '7', max_rpm: 80 }}
+        donation={{ ...donation, revision: '9' }}
+      />,
+    );
+    expect(actual).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Maximum RPM')).toHaveValue('80');
+  });
   it('adopts remote RPM and queue without sending them back', async () => {
     patch.mockReset().mockResolvedValue(undefined);
     const fresh = {
