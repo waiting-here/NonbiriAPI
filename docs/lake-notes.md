@@ -59,6 +59,11 @@ defer saves, cache authorization or change the four-per-user/256-global requests
 per second budget. See [performance validation](performance-validation.md) for
 the opt-in temporary-database experiment.
 
+A client that explicitly accepts HTTP `deflate` can receive a smaller checkpoint
+response. A fresh save can reuse the zlib stream already produced for its
+receipt. Decoding it yields the same JSON line as an uncompressed response.
+A retry still rechecks the current controller and can return plain JSON.
+
 Past periods are read-only at `GET /admin/api/games/lake-notes/periods?page=1&page_size=20`. Existing casts and exchange receipts may reference a source period. New exchanges reference a settings revision.
 
 ## Recovery and data

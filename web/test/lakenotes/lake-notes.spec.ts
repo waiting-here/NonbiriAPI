@@ -143,7 +143,14 @@ test('free permanent play, menus, four exchanges and restart recovery', async ({
     expect(result.status(), await result.text()).toBe(200);
   }
   await page.reload();
+  const firstSave = page.waitForResponse('**/casts/*/checkpoint');
   await page.locator('.lake-original #startButton').click();
+  const reply = await firstSave;
+  expect(reply.status()).toBe(200);
+  expect(await reply.headerValue('content-encoding')).toBe('deflate');
+  const confirmed = await reply.json();
+  expect(confirmed.cast.ack_tick).toBe(120);
+  expect(confirmed.profile.cast).toEqual(confirmed.cast);
   await expect
     .poll(async () => (await profile(ctx)).cast?.ack_tick ?? 0, { timeout: 8000 })
     .toBeGreaterThanOrEqual(120);

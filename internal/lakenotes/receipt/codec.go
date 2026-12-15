@@ -40,6 +40,21 @@ func Pack(raw []byte) []byte {
 	return buf.Bytes()
 }
 
+// PackCheckpoint shares one compressed JSON line between storage and a fresh
+// HTTP response. Only the stored copy includes the receipt marker. Keep the
+// previous representation when a newline would exceed the replay limit.
+func PackCheckpoint(raw []byte) (reply, stored, deflate []byte) {
+	if len(raw) >= idempotency.MaxResponseBytes {
+		return raw, Pack(raw), nil
+	}
+	line := append(raw, '\n')
+	packed := Pack(line)
+	if packed[0] != compressedReceipt {
+		return raw, raw, nil
+	}
+	return line, packed, packed[1:]
+}
+
 // Unpack returns the exact response bytes within the replay size limit.
 func Unpack(body []byte) ([]byte, error) {
 	if len(body) == 0 || len(body) > idempotency.MaxResponseBytes {

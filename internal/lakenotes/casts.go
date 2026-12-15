@@ -485,6 +485,7 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 		return MutationResult[CastResult]{}, e
 	}
 	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts/"+id+"/checkpoint", in, func(tx *sql.Tx, now time.Time, event *mutation) (CastResult, error) {
+		event.checkpoint = true
 		c, e := visibleCastTx(ctx, tx, user, id, now.Unix())
 		if e != nil {
 			return CastResult{}, e
