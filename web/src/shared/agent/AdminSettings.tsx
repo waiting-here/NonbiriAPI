@@ -39,7 +39,18 @@ import { ChatGPTConnection } from './ChatGPTConnection';
 import { CodexConnection } from './CodexConnection';
 import { DriverPanel } from './DriverPanel';
 import { ReasoningEffortField } from './ReasoningEffortField';
+import { isToolSetting, mergeAgentSettings, type SettingChoice } from './settingsRevision';
+import { SettingsReview } from './SettingsReview';
 
+const configurationLabels: Record<string, string> = {
+  chat_enabled: 'common.agent.chatEnabled',
+  mode: 'common.agent.autoMode',
+  auto_template: 'common.agent.reviewTemplate',
+  chat_template: 'common.agent.chatTemplate',
+  auto_prefill: 'common.agent.reviewPrefill',
+  chat_prefill: 'common.agent.chatPrefill',
+  search_url: 'common.agent.searchURL',
+};
 const toolLabels: Record<string, string> = {
   donations: 'common.agent.tools.donations',
   donation_models: 'common.agent.tools.donation_models',
@@ -524,6 +535,28 @@ function AgentConfigForm({
   const [draft, setDraft] = useState(initial);
   const [key, setKey] = useState<string>();
   const [error, setError] = useState<unknown>(null);
+  const [pending, setPending] = useState<string[]>([]);
+  const [reading, setReading] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
+  const unresolved = pending.length
+    ? mergeAgentSettings(base, draft, base, pending, key !== undefined).conflicts.filter(
+        (item) => isToolSetting(item.id) === toolsView,
+      )
+    : [];
+  const update = (saved: AgentSettings, choice?: SettingChoice) => {
+    const merged = mergeAgentSettings(base, draft, saved, pending, key !== undefined, choice);
+    setDraft(merged.value);
+    setBase(saved);
+    if (merged.clearKey) setKey(undefined);
+    setPending(merged.conflicts.map((item) => item.id));
+    setReviewed(true);
+  };
+  function fieldName(id: string) {
+    if (configurationLabels[id]) return t(configurationLabels[id]);
+    const [group, name] = id.split('.');
+    const tool = toolLabels[name] ? t(toolLabels[name]) : name;
+    return group === 'tools' ? tool : t('common.agent.toolDescriptionFor', { tool });
+  }
   const [lastToolsView, setLastToolsView] = useState(toolsView);
   if (lastToolsView !== toolsView) {
     setLastToolsView(toolsView);
@@ -539,6 +572,8 @@ function AgentConfigForm({
       ...saved,
       ...(toolsView ? configurationFields(old, saved) : configurationFields(saved, old)),
     }));
+    setPending((old) => old.filter((id) => isToolSetting(id) !== toolsView));
+    setReviewed(false);
     setKey(undefined);
   };
   const save = useMutation({
@@ -559,17 +594,21 @@ function AgentConfigForm({
   const reload = async () => {
     const request = guard();
     setError(null);
+    setReading(true);
     try {
       const current = await getSettings();
       request.assertCurrent();
-      setBase(current);
+      update(current);
       save.reset();
       client.setQueryData([...agentRoot('admin', account), 'settings'], current);
     } catch (failure) {
       if (request.current()) setError(failure);
+    } finally {
+      if (request.current()) setReading(false);
     }
   };
-  const busy = save.isPending;
+  const busy = save.isPending || reading;
+  const canSave = dirty && !busy && unresolved.length === 0;
   return (
     <Panel>
       <PanelHead title={t('common.agent.agentSettings')} />
@@ -578,7 +617,7 @@ function AgentConfigForm({
           className="nb-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (dirty && !busy) save.mutate();
+            if (canSave) save.mutate();
           }}
         >
           <fieldset className="nb-stack" disabled={busy}>
@@ -715,14 +754,22 @@ function AgentConfigForm({
                 </Fold>
               </>
             )}
+            <SettingsReview
+              changes={unresolved}
+              label={fieldName}
+              choose={(choice) => update(base, choice)}
+            />
+            {reviewed && !unresolved.length && (
+              <Note>{t(dirty ? 'common.keyLimits.compared' : 'common.keyLimits.matched')}</Note>
+            )}
             <FormActions>
-              <Button variant="primary" type="submit" disabled={busy || !dirty}>
+              <Button variant="primary" type="submit" disabled={!canSave}>
                 {t('common.save')}
               </Button>
               <Button
                 type="button"
                 variant="secondary"
-                disabled={save.isPending}
+                disabled={busy}
                 onClick={() => void reload()}
               >
                 {t('common.agent.loadCurrent')}
@@ -741,7 +788,7 @@ function AgentConfigForm({
             </FormActions>
             {save.error ? <AgentError error={save.error} /> : null}
             {error ? <AgentError error={error} /> : null}
-            {save.isSuccess ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
+            {save.isSuccess && !dirty ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
             <p className="nb-small nb-muted">{t('common.agent.configRecovery')}</p>
           </fieldset>
         </form>

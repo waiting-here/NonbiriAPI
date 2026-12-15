@@ -189,6 +189,103 @@ describe('Agent administrator settings', () => {
       JSON.stringify(view.queryClient.getQueryData(['admin', 'ai', 'synthetic', 'driver'])),
     ).not.toContain('synthetic-driver-secret');
   });
+  it('loads an independent saved switch while keeping the new review mode', async () => {
+    const { user } = await mount();
+    const mode = await screen.findByRole('combobox', { name: common.common.agent.autoMode });
+    await user.selectOptions(mode, 'preview');
+    mocks.settings.mockResolvedValue({ ...settings, revision: '2', chat_enabled: true });
+    await user.click(screen.getByRole('button', { name: common.common.agent.loadCurrent }));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: common.common.agent.chatEnabled })).toBeChecked(),
+    );
+    expect(mode).toHaveValue('preview');
+    expect(mocks.putSettings).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.putSettings).toHaveBeenCalledOnce());
+    expect(mocks.putSettings.mock.calls[0]![0]).toMatchObject({
+      expected_revision: '2',
+      chat_enabled: true,
+      mode: 'preview',
+    });
+  });
+
+  it('keeps a disputed review mode through another read and saves only the explicit choice', async () => {
+    const { user } = await mount();
+    const mode = await screen.findByRole('combobox', { name: common.common.agent.autoMode });
+    await user.selectOptions(mode, 'preview');
+    mocks.settings.mockResolvedValue({ ...settings, revision: '3', mode: 'auto' });
+    for (let round = 0; round < 2; round++) {
+      await user.click(screen.getByRole('button', { name: common.common.agent.loadCurrent }));
+      expect(
+        await screen.findByRole('group', { name: common.common.agent.autoMode }),
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+    }
+    expect(mocks.putSettings).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: common.common.keyLimits.keepMine }));
+    await user.click(screen.getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.putSettings).toHaveBeenCalledOnce());
+    expect(mocks.putSettings.mock.calls[0]![0]).toMatchObject({
+      expected_revision: '3',
+      mode: 'preview',
+    });
+  });
+
+  it('merges tool switches independently and keeps conflicts in their own section', async () => {
+    const { user } = await mount('tools');
+    const label = common.common.agent.tools.donations;
+    const toggle = await screen.findByRole('switch', { name: label });
+    await user.click(toggle.closest('label')!);
+    const row = toggle.closest('.nb-stack')!;
+    await user.click(
+      within(row as HTMLElement).getByText(common.common.agent.toolDescription, {
+        selector: 'strong',
+      }),
+    );
+    const input = within(row as HTMLElement).getByRole('textbox');
+    await user.clear(input);
+    await user.type(input, 'My note');
+    mocks.settings.mockResolvedValue({
+      ...settings,
+      revision: '2',
+      tools: { ...settings.tools, users: false },
+      tool_descriptions: { ...settings.tool_descriptions, donations: 'Their note' },
+    });
+    await user.click(screen.getByRole('button', { name: common.common.agent.loadCurrent }));
+    expect(await screen.findByText('Their note')).toBeVisible();
+    expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+    await user.click(screen.getByRole('tab', { name: common.common.agent.chatAndReview }));
+    expect(screen.queryByText('Their note')).toBeNull();
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: common.common.agent.autoMode }),
+      'preview',
+    );
+    mocks.putSettings.mockImplementationOnce(async (input) => ({
+      ...settings,
+      ...input,
+      revision: '3',
+    }));
+    await user.click(screen.getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.putSettings).toHaveBeenCalledOnce());
+    expect(mocks.putSettings.mock.calls[0]![0]).toMatchObject({
+      expected_revision: '2',
+      mode: 'preview',
+      tools: { users: false, donations: true },
+      tool_descriptions: { donations: 'Their note' },
+    });
+    await user.click(screen.getByRole('tab', { name: common.common.agent.toolsTitle }));
+    await user.click(screen.getByRole('button', { name: common.common.keyLimits.useSaved }));
+    expect(screen.getByRole('switch', { name: label })).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.putSettings).toHaveBeenCalledTimes(2));
+    expect(mocks.putSettings.mock.calls[1]![0]).toMatchObject({
+      expected_revision: '3',
+      mode: 'preview',
+      tools: { users: false, donations: false },
+      tool_descriptions: { donations: 'Their note' },
+    });
+  });
+
   it('keeps ordered template roles and contents when messages move', async () => {
     const view = await mount();
     await screen.findByLabelText('Automatic review mode');
