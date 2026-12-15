@@ -136,34 +136,107 @@ describe('Model source settings', () => {
     expect(effort).toHaveValue('high');
   });
 
-  it('discards a late catalogue after the source protocol changes', async () => {
-    let complete!: (models: string[]) => void;
-    mocks.models.mockImplementation(
-      () =>
-        new Promise<string[]>((resolve) => {
-          complete = resolve;
-        }),
-    );
-    const view = await mount();
-    await view.user.click(screen.getByRole('button', { name: common.common.edit }));
-    const editor = screen.getByRole('form', { name: text.editSource });
-    await view.user.click(
-      within(editor).getByRole('button', { name: common.common.agent.discoverModels }),
-    );
-    await waitFor(() => expect(mocks.models).toHaveBeenCalledOnce());
-    await view.user.selectOptions(within(editor).getByLabelText(text.provider), 'responses');
-    await act(async () => {
-      complete(['late-old-provider-model']);
+  it.each(['protocol', 'URL'])(
+    'discards a late catalogue after the source %s changes',
+    async (change) => {
+      let complete!: (models: string[]) => void;
+      mocks.models.mockImplementation(
+        () =>
+          new Promise<string[]>((resolve) => {
+            complete = resolve;
+          }),
+      );
+      const view = await mount();
+      await view.user.click(screen.getByRole('button', { name: common.common.edit }));
+      const editor = screen.getByRole('form', { name: text.editSource });
+      await view.user.click(
+        within(editor).getByRole('button', { name: common.common.agent.discoverModels }),
+      );
+      await waitFor(() => expect(mocks.models).toHaveBeenCalledOnce());
+      if (change === 'protocol')
+        await view.user.selectOptions(within(editor).getByLabelText(text.provider), 'responses');
+      else await view.user.clear(within(editor).getByLabelText(common.common.connections.entryURL));
+      await act(async () => {
+        complete(['late-old-provider-model']);
+      });
+      const model = within(editor).getByRole('combobox', { name: common.common.connections.model });
+      await view.user.clear(model);
+      await view.user.type(model, 'late-');
+      await view.user.keyboard('{ArrowDown}');
+      expect(
+        screen.queryByRole('option', { name: 'late-old-provider-model' }),
+      ).not.toBeInTheDocument();
+      expect(within(editor).getByLabelText(text.provider)).toHaveValue(
+        change === 'protocol' ? 'responses' : 'chat_completions',
+      );
+    },
+  );
+  it('updates independent profile fields and retires the previous delete confirmation on read', async () => {
+    const { user } = await mount();
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    const form = within(screen.getByRole('form', { name: text.editSource }));
+    const a = common.common.agent;
+    await user.click(form.getByText(a.advanced, { selector: 'strong' }));
+    const timeout = form.getByLabelText(a.timeout);
+    await user.clear(timeout);
+    await user.type(timeout, '77');
+    await user.click(form.getByRole('button', { name: common.common.connections.delete }));
+    expect(form.getAllByRole('button', { name: common.common.connections.delete })).toHaveLength(2);
+    const saved = profile();
+    saved.settings.max_output_tokens = 512;
+    saved.settings.revision = '3';
+    config = { ...config, profiles: [config.profiles[0], saved] };
+    await user.click(form.getByRole('button', { name: a.loadCurrent }));
+    const apply = form.queryByRole('button', { name: a.keepDraft });
+    if (apply) await user.click(apply);
+    await waitFor(() => expect(form.getByLabelText(a.maxOutput)).toHaveValue('512'));
+    expect(form.getAllByRole('button', { name: common.common.connections.delete })).toHaveLength(1);
+    expect(timeout).toHaveValue('77');
+    mocks.save.mockImplementation(async (_id, input) => ({
+      ...saved,
+      settings: { ...saved.settings, ...input.settings, revision: '4' },
+    }));
+    await user.click(form.getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+    expect(mocks.save.mock.calls[0][1]).toMatchObject({
+      expected_revision: '3',
+      settings: { max_output_tokens: 512, timeout_seconds: 77 },
     });
-    const model = within(editor).getByRole('combobox', { name: common.common.connections.model });
-    await view.user.clear(model);
-    await view.user.type(model, 'late-');
-    await view.user.keyboard('{ArrowDown}');
-    expect(
-      screen.queryByRole('option', { name: 'late-old-provider-model' }),
-    ).not.toBeInTheDocument();
-    expect(within(editor).getByLabelText(text.provider)).toHaveValue('responses');
   });
+
+  it('reviews a profile name changed in both tabs before the next submit', async () => {
+    const { user } = await mount();
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    const form = within(screen.getByRole('form', { name: text.editSource }));
+    const a = common.common.agent;
+    const name = form.getByLabelText(text.name);
+    await user.clear(name);
+    await user.type(name, 'Local');
+    mocks.save.mockImplementationOnce(async () => {
+      config = {
+        ...config,
+        profiles: [
+          config.profiles[0],
+          { ...profile(), name: 'Elsewhere', settings: { ...profile().settings, revision: '3' } },
+        ],
+      };
+      throw new ApiError('conflict', 'Changed elsewhere', 409);
+    });
+    await user.click(form.getByRole('button', { name: common.common.save }));
+    await user.click(await form.findByRole('button', { name: a.keepDraft }));
+    expect(name).toHaveValue('Local');
+    expect(form.getByRole('button', { name: common.common.save })).toBeDisabled();
+    expect(form.getByRole('button', { name: a.saveAndDiscover })).toBeDisabled();
+    expect(form.getByRole('button', { name: common.common.connections.delete })).toBeDisabled();
+    await user.click(name);
+    await user.keyboard('{Enter}');
+    expect(mocks.save).toHaveBeenCalledOnce();
+    await user.click(form.getByRole('button', { name: common.common.keyLimits.keepMine }));
+    expect(name).toHaveValue('Local');
+    expect(form.getByRole('button', { name: common.common.save })).toBeEnabled();
+    expect(mocks.save).toHaveBeenCalledOnce();
+  });
+
   it('requires an explicit zero to remove the Responses output limit', async () => {
     const source = profile();
     source.settings.provider = 'responses';

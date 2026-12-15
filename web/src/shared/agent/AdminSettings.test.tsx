@@ -120,6 +120,56 @@ describe('Agent administrator settings', () => {
     expect(effort).toHaveValue('high');
   });
 
+  it('merges the latest output limit before saving a timeout and fetching models', async () => {
+    const saved = { ...driver, base_url: 'https://source.test/v1', has_key: true };
+    mocks.driver.mockResolvedValue(saved);
+    mocks.putDriver.mockImplementation(async (input) => ({ ...saved, ...input, revision: '2' }));
+    const { user } = await mount('legacy');
+    const a = common.common.agent;
+    const limit = await screen.findByLabelText(a.maxOutput);
+    await user.click(screen.getByText(a.advanced, { selector: 'strong' }));
+    const timeout = screen.getByLabelText(a.timeout);
+    await user.clear(timeout);
+    await user.type(timeout, '77');
+    mocks.driver.mockResolvedValue({ ...saved, revision: '1', max_output_tokens: 512 });
+    await user.click(screen.getByRole('button', { name: a.loadCurrent }));
+    await waitFor(() => expect(limit).toHaveValue('512'));
+    expect(timeout).toHaveValue('77');
+    await user.click(screen.getByRole('button', { name: a.saveAndDiscover }));
+    await waitFor(() => expect(mocks.models).toHaveBeenCalledOnce());
+    expect(mocks.putDriver.mock.calls[0][0]).toMatchObject({
+      expected_revision: '1',
+      max_output_tokens: 512,
+      timeout_seconds: 77,
+    });
+  });
+
+  it('blocks both save paths until a disputed default output limit has been reviewed', async () => {
+    const saved = { ...driver, base_url: 'https://source.test/v1', has_key: true };
+    mocks.driver.mockResolvedValue(saved);
+    const { user } = await mount('legacy');
+    const a = common.common.agent;
+    const limit = await screen.findByLabelText(a.maxOutput);
+    await user.clear(limit);
+    await user.type(limit, '777');
+    mocks.driver.mockResolvedValue({ ...saved, revision: '1', max_output_tokens: 512 });
+    const reload = screen.getByRole('button', { name: a.loadCurrent });
+    await user.click(reload);
+    const pick = () => screen.findByRole('button', { name: common.common.keyLimits.useSaved });
+    await pick();
+    await user.click(reload);
+    expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+    expect(screen.getByRole('button', { name: a.saveAndDiscover })).toBeDisabled();
+    await user.click(limit);
+    await user.keyboard('{Enter}');
+    expect(mocks.putDriver).not.toHaveBeenCalled();
+    expect(mocks.models).not.toHaveBeenCalled();
+    await user.click(await pick());
+    expect(limit).toHaveValue('512');
+    expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+    expect(screen.getByRole('button', { name: a.discoverModels })).toBeEnabled();
+  });
+
   it('distinguishes an unfinished temperature from an empty option on save and model discovery', async () => {
     const saved = {
       ...driver,

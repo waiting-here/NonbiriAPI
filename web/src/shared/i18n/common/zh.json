@@ -3115,6 +3115,7 @@
       "diffAfter": "修改后",
       "diffOmitted": "已省略另外 {{count}} 行差异。",
       "compareSettings": "下方对照已保存的内容（−）和你的输入（+）。",
+      "driverSourceReview": "来源、模型与模型参数",
       "reviewEditedKey": "编辑密钥期间，这份配置有更新。请选择是否保留你的密钥改动。已保存的密钥不会显示。",
       "configRecovery": "读取后会合并互不冲突的改动。同一项两边都改过时，可选择要保留的值。",
       "restoreSaved": "还原已保存值",

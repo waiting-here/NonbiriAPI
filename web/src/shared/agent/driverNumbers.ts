@@ -1,7 +1,20 @@
 import type { DriverSettings } from './api';
 import type { DriverProvider } from './driversApi';
 
-type Source = DriverSettings & { provider?: DriverProvider; output_reserve_tokens?: number };
+export const driverNumberLabels = {
+  context_window: 'common.agent.contextWindow',
+  max_output_tokens: 'common.agent.maxOutput',
+  output_reserve_tokens: 'common.agent.drivers.outputReserve',
+  timeout_seconds: 'common.agent.timeout',
+  temperature: 'common.agent.temperature',
+  top_p: 'common.agent.topP',
+  concurrency: 'common.agent.concurrency',
+} as const;
+
+export type DriverSource = DriverSettings & {
+  provider?: DriverProvider;
+  output_reserve_tokens?: number;
+};
 
 export type DriverNumber =
   | 'context_window'
@@ -31,7 +44,7 @@ function numeric(text: string, whole: boolean): number | null {
   return value;
 }
 
-export function parseDriverNumbers<T extends Source>(source: T, edits: NumberEdits) {
+export function parseDriverNumbers<T extends DriverSource>(source: T, edits: NumberEdits) {
   const values = { ...source };
   const errors: Partial<Record<DriverNumber, { min: number; max: number }>> = {};
   const raw = (name: DriverNumber) => edits[name] ?? String(source[name] ?? '');

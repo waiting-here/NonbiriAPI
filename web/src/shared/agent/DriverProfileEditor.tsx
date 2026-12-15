@@ -1,6 +1,9 @@
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { useRef, useState } from 'react';
 import { useDriverNumbers } from './useDriverNumbers';
+import { useDriverReview } from './useDriverReview';
+import { SettingsReview } from './SettingsReview';
+import type { SettingChoice } from './settingsRevision';
 import { useTranslation } from 'react-i18next';
 import { Button, Field, Fields, FormActions, Fold, Note } from '@shared/components/ui';
 import { useOperation } from '@shared/operations/useOperation';
@@ -55,6 +58,49 @@ export function DriverProfileEditor({
   const [deleting, setDeleting] = useState(false);
   const keyRef = useRef<string | undefined>(undefined);
   const root = agentRoot('admin', account);
+  const review = useDriverReview(base.settings, draft.settings, {
+    edits: numbers.edits,
+    extra,
+    keyEdited: key !== undefined,
+    name: { before: base.name, mine: draft.name },
+  });
+  const discover = useOperation<string, never, string[]>({
+    authorityRoot: root,
+    execute: async (id, _secret, _operationKey, context) => {
+      const value = await discoverProfileModels(id, context.signal);
+      context.commit(() => {
+        setModels(value);
+        setModelsAt(Date.now());
+      });
+      return value;
+    },
+    reconcile: () => undefined,
+  });
+  const discardModels = () => {
+    discover.cancel();
+    discover.reset();
+    setModels([]);
+    setModelsAt(null);
+  };
+  const clearReview = () => {
+    setCurrent(null);
+    setCandidates([]);
+    setDeleting(false);
+    setError(null);
+    discardModels();
+  };
+  const update = (saved: DriverProfile, choice?: SettingChoice) => {
+    const merged = review.merge(saved.settings, saved.name, choice);
+    setBase(saved);
+    setDraft({ ...saved, name: merged.name ?? saved.name, settings: merged.values });
+    numbers.setEdits(merged.edits);
+    setExtra(merged.extra);
+    if (merged.clearKey) {
+      setKey(undefined);
+      keyRef.current = undefined;
+    }
+    clearReview();
+  };
   const accept = (value: DriverProfile) => {
     setBase(value);
     setDraft(value);
@@ -62,8 +108,8 @@ export function DriverProfileEditor({
     setExtra(JSON.stringify(value.settings.extra_parameters ?? {}, null, 2));
     setKey(undefined);
     keyRef.current = undefined;
-    setCurrent(null);
-    setCandidates([]);
+    review.reset();
+    clearReview();
   };
   const save = useOperation<Intent, string, DriverProfile | null>({
     authorityRoot: root,
@@ -96,8 +142,9 @@ export function DriverProfileEditor({
       const latest = await getDrivers(context.signal);
       context.commit(() => {
         onConfiguration(latest);
-        if (!failure || intent.action === 'delete') return;
-        if (intent.id)
+        if (!failure) return;
+        setDeleting(false);
+        if (intent.action === 'delete' || intent.id)
           setCurrent(latest.profiles.find((profile) => profile.id === intent.id) ?? null);
         else
           setCandidates(
@@ -118,30 +165,24 @@ export function DriverProfileEditor({
       }
     },
   });
-  const discover = useOperation<string, never, string[]>({
-    authorityRoot: root,
-    execute: async (id, _secret, _operationKey, context) => {
-      const value = await discoverProfileModels(id, context.signal);
-      context.commit(() => {
-        setModels(value);
-        setModelsAt(Date.now());
-      });
-      return value;
-    },
-    reconcile: () => undefined,
-  });
   const read = useOperation<string, never, void>({
     authorityRoot: root,
     execute: async (id, _secret, _operationKey, context) => {
       const latest = await getDrivers(context.signal);
       context.commit(() => {
         onConfiguration(latest);
-        setCurrent(latest.profiles.find((profile) => profile.id === id) ?? null);
+        const saved = latest.profiles.find((profile) => profile.id === id);
+        if (saved) {
+          update(saved);
+          save.reset();
+        }
       });
     },
     reconcile: () => undefined,
   });
   const unresolved = save.outcome === 'unknown' || save.outcome === 'conflict';
+  const busy = save.isPending || save.isChecking || read.isPending;
+  const blocked = busy || unresolved || !!current || review.blocked;
   const dirty =
     key !== undefined ||
     numbers.invalid ||
@@ -154,6 +195,7 @@ export function DriverProfileEditor({
     setDraft({ ...draft, settings: { ...draft.settings, [name]: value } });
   };
   const write = async () => {
+    setDeleting(false);
     const parsed: unknown = JSON.parse(extra);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
       throw new Error(t('common.agent.extraObject'));
@@ -173,12 +215,12 @@ export function DriverProfileEditor({
     );
   };
   const runSave = () => {
-    if (numbers.invalid || unresolved) return;
+    if (numbers.invalid || blocked) return;
     setError(null);
     void write().catch(setError);
   };
   const loadModels = async () => {
-    if (numbers.invalid || unresolved) return;
+    if (numbers.invalid || blocked || discover.isPending) return;
     setError(null);
     try {
       const value = dirty || !base.id ? await write() : base;
@@ -196,7 +238,7 @@ export function DriverProfileEditor({
         runSave();
       }}
     >
-      <fieldset disabled={save.isPending || read.isPending} className="nb-stack">
+      <fieldset disabled={busy} className="nb-stack">
         <Fields>
           <Field label={t('common.agent.drivers.name')}>
             {(props) => (
@@ -215,7 +257,7 @@ export function DriverProfileEditor({
                 {...props}
                 value={draft.settings.provider}
                 onChange={(event) => {
-                  discover.cancel();
+                  discardModels();
                   const provider = event.target.value as DriverProvider;
                   setDraft({
                     ...draft,
@@ -242,8 +284,6 @@ export function DriverProfileEditor({
                   setKey(undefined);
                   keyRef.current = undefined;
                   setExtra('{}');
-                  setModels([]);
-                  setModelsAt(null);
                 }}
               >
                 <option value="chat_completions">Chat Completions API</option>
@@ -262,7 +302,10 @@ export function DriverProfileEditor({
                     type="url"
                     value={draft.settings.base_url}
                     required
-                    onChange={(event) => field('base_url', event.target.value)}
+                    onChange={(event) => {
+                      discardModels();
+                      field('base_url', event.target.value);
+                    }}
                   />
                 )}
               </Field>
@@ -282,6 +325,7 @@ export function DriverProfileEditor({
                     autoComplete="new-password"
                     value={key ?? ''}
                     onChange={(event) => {
+                      discardModels();
                       const value = event.target.value || undefined;
                       setKey(value);
                       keyRef.current = value;
@@ -294,6 +338,7 @@ export function DriverProfileEditor({
                   type="button"
                   size="sm"
                   onClick={() => {
+                    discardModels();
                     const value = key === '' ? undefined : '';
                     setKey(value);
                     keyRef.current = value;
@@ -316,7 +361,7 @@ export function DriverProfileEditor({
           <Field label={t('common.connections.model')} help={t('common.agent.drivers.modelHelp')}>
             {(props) => (
               <SuggestInput
-                disabled={save.isPending || read.isPending}
+                disabled={busy}
                 {...props}
                 suggestions={models}
                 value={draft.settings.model}
@@ -328,14 +373,14 @@ export function DriverProfileEditor({
             provider={draft.settings.provider}
             value={extra}
             onChange={setExtra}
-            disabled={save.isPending || read.isPending}
+            disabled={busy}
           />
         </Fields>
         <FormActions>
           <Button
             type="button"
             variant="secondary"
-            disabled={unresolved || discover.isPending || numbers.invalid}
+            disabled={blocked || discover.isPending || numbers.invalid}
             onClick={(event) => {
               if (event.currentTarget.form?.reportValidity()) void loadModels();
             }}
@@ -362,7 +407,10 @@ export function DriverProfileEditor({
           </p>
         ) : null}
         {discover.error ? (
-          <AgentError error={discover.error} onRetry={() => void loadModels()} />
+          <AgentError
+            error={discover.error}
+            onRetry={blocked || numbers.invalid ? undefined : () => void loadModels()}
+          />
         ) : null}
         <Fold title={t('common.agent.advanced')} summary={numbers.summary}>
           <Fields>
@@ -411,18 +459,28 @@ export function DriverProfileEditor({
             </Field>
           </Fields>
         </Fold>
+        <SettingsReview {...review.fields} choose={(choice) => update(base, choice)} />
+        {review.compared && !unresolved && (
+          <Note>{t(dirty ? 'common.keyLimits.compared' : 'common.keyLimits.matched')}</Note>
+        )}
         <FormActions>
-          <Button type="submit" variant="primary" disabled={unresolved || numbers.invalid}>
+          <Button type="submit" variant="primary" disabled={blocked || numbers.invalid}>
             {t('common.save')}
           </Button>
           {base.id ? (
-            <Button type="button" onClick={() => void read.run(base.id).catch(() => undefined)}>
+            <Button
+              type="button"
+              onClick={() => {
+                setDeleting(false);
+                void read.run(base.id).catch(() => undefined);
+              }}
+            >
               {t('common.agent.loadCurrent')}
             </Button>
           ) : null}
           <Button
             type="button"
-            disabled={unresolved && !base.id}
+            disabled={unresolved || !!current}
             onClick={() => {
               accept(base);
               save.reset();
@@ -435,7 +493,12 @@ export function DriverProfileEditor({
             {t('common.close')}
           </Button>
           {base.id ? (
-            <Button type="button" variant="danger-outline" onClick={() => setDeleting(true)}>
+            <Button
+              type="button"
+              variant="danger-outline"
+              disabled={blocked}
+              onClick={() => setDeleting(true)}
+            >
               {t('common.connections.delete')}
             </Button>
           ) : null}
@@ -447,11 +510,13 @@ export function DriverProfileEditor({
               <Button
                 type="button"
                 variant="danger"
-                onClick={() =>
+                disabled={blocked}
+                onClick={() => {
+                  setDeleting(false);
                   void save
                     .run({ action: 'delete', id: base.id, revision: base.settings.revision })
-                    .catch(() => undefined)
-                }
+                    .catch(() => undefined);
+                }}
               >
                 {t('common.connections.delete')}
               </Button>
@@ -484,8 +549,7 @@ export function DriverProfileEditor({
               <Button
                 type="button"
                 onClick={() => {
-                  setBase(current);
-                  setCurrent(null);
+                  update(current);
                   save.reset();
                 }}
               >
@@ -513,7 +577,7 @@ export function DriverProfileEditor({
             ))}
           </Note>
         ) : null}
-        {save.isSuccess ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
+        {save.isSuccess && !dirty ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
       </fieldset>
     </form>
   );

@@ -2,17 +2,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field } from '@shared/components/ui';
 import type { DriverSettings } from './api';
-import { parseDriverNumbers, type DriverNumber, type NumberEdits } from './driverNumbers';
-
-const label = {
-  context_window: 'common.agent.contextWindow',
-  max_output_tokens: 'common.agent.maxOutput',
-  output_reserve_tokens: 'common.agent.drivers.outputReserve',
-  timeout_seconds: 'common.agent.timeout',
-  temperature: 'common.agent.temperature',
-  top_p: 'common.agent.topP',
-  concurrency: 'common.agent.concurrency',
-} as const;
+import {
+  driverNumberLabels as label,
+  parseDriverNumbers,
+  type DriverNumber,
+  type NumberEdits,
+} from './driverNumbers';
 
 export function useDriverNumbers<T extends DriverSettings>(draft: T) {
   const { t } = useTranslation();
@@ -48,6 +43,7 @@ export function useDriverNumbers<T extends DriverSettings>(draft: T) {
     values,
     field,
     invalid,
+    edits,
     setEdits,
     summary: firstError && t('common.agent.checkNumber', { field: t(label[firstError]) }),
   };

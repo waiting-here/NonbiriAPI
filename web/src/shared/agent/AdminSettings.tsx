@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useDriverNumbers } from './useDriverNumbers';
+import { useDriverReview } from './useDriverReview';
 import { LoadingState } from '@shared/components/States';
 import {
   captureStationSession,
@@ -296,6 +297,21 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
   const [models, setModels] = useState<string[]>([]);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const review = useDriverReview(base, draft, {
+    edits: numbers.edits,
+    extra,
+    keyEdited: key !== undefined,
+  });
+  const update = (saved: DriverSettings, choice?: SettingChoice) => {
+    const merged = review.merge(saved, undefined, choice);
+    setBase(saved);
+    setDraft(merged.values);
+    numbers.setEdits(merged.edits);
+    setExtra(merged.extra);
+    if (merged.clearKey) setKey(undefined);
+    setModels([]);
+    setError(null);
+  };
   const patch = (change: Partial<DriverSettings>) => setDraft((old) => ({ ...old, ...change }));
   const dirty =
     key !== undefined ||
@@ -327,6 +343,8 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
         ...(key !== undefined ? { api_key: key } : {}),
       });
       request.assertCurrent();
+      review.reset();
+      setError(null);
       setBase(value);
       setDraft(value);
       numbers.setEdits({});
@@ -337,7 +355,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
     },
   });
   const loadModels = async () => {
-    if (numbers.invalid) return;
+    if (numbers.invalid || review.blocked || busy) return;
     const request = guard();
     setReading(true);
     setError(null);
@@ -356,19 +374,23 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
     }
   };
   const reload = async () => {
+    setReading(true);
     const request = guard();
     setError(null);
     try {
       const current = await getDriver();
       request.assertCurrent();
-      setBase(current);
+      update(current);
       save.reset();
       client.setQueryData([...agentRoot('admin', account), 'driver'], current);
     } catch (failure) {
       if (request.current()) setError(failure);
+    } finally {
+      if (request.current()) setReading(false);
     }
   };
   const busy = save.isPending || reading;
+  const canSave = dirty && !busy && !numbers.invalid && !review.blocked;
   return (
     <Panel>
       <PanelHead title={t('common.agent.driver')} description={t('common.agent.driverHelp')} />
@@ -377,7 +399,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
           className="nb-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!busy && dirty && !numbers.invalid) save.mutate();
+            if (canSave) save.mutate();
           }}
         >
           <fieldset className="nb-stack" disabled={busy}>
@@ -392,14 +414,20 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                     {...props}
                     type="url"
                     value={draft.base_url}
-                    onChange={(event) => patch({ base_url: event.target.value })}
+                    onChange={(event) => {
+                      setModels([]);
+                      patch({ base_url: event.target.value });
+                    }}
                   />
                 )}
               </Field>
               <SecretField
                 hasKey={base.has_key}
                 value={key}
-                onChange={setKey}
+                onChange={(value) => {
+                  setModels([]);
+                  setKey(value);
+                }}
                 label={t('common.connections.secret')}
               />
               <div className="agent-template-row">
@@ -417,7 +445,13 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={busy || numbers.invalid || !draft.base_url || (!base.has_key && !key)}
+                  disabled={
+                    busy ||
+                    review.blocked ||
+                    numbers.invalid ||
+                    !draft.base_url ||
+                    !(key ?? base.has_key)
+                  }
                   onClick={(event) => {
                     if (event.currentTarget.form?.reportValidity()) void loadModels();
                   }}
@@ -469,8 +503,12 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 )}
               </Field>
             </Fold>
+            <SettingsReview {...review.fields} choose={(choice) => update(base, choice)} />
+            {review.compared && (
+              <Note>{t(dirty ? 'common.keyLimits.compared' : 'common.keyLimits.matched')}</Note>
+            )}
             <FormActions>
-              <Button variant="primary" type="submit" disabled={busy || !dirty || numbers.invalid}>
+              <Button variant="primary" type="submit" disabled={!canSave}>
                 {t('common.save')}
               </Button>
               <Button
@@ -486,6 +524,9 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 variant="secondary"
                 disabled={busy}
                 onClick={() => {
+                  setError(null);
+                  setModels([]);
+                  review.reset();
                   setDraft(base);
                   numbers.setEdits({});
                   setKey(undefined);
@@ -498,7 +539,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
             </FormActions>
             {save.error ? <AgentError error={save.error} /> : null}
             {error ? <AgentError error={error} /> : null}
-            {save.isSuccess ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
+            {save.isSuccess && !dirty ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
             <p className="nb-small nb-muted">{t('common.agent.configRecovery')}</p>
           </fieldset>
         </form>

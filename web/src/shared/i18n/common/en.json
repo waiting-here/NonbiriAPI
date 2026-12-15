@@ -3115,6 +3115,7 @@
       "diffAfter": "After",
       "diffOmitted": "{{count}} additional diff lines omitted.",
       "compareSettings": "Compare the saved version (−) with your draft (+).",
+      "driverSourceReview": "Source, model and model parameters",
       "reviewEditedKey": "This configuration changed while you were editing the key. Choose whether to keep your key edit. The saved key is hidden.",
       "configRecovery": "Load current values to merge separate edits. If the same setting changed in both places, choose which version to keep.",
       "restoreSaved": "Restore saved values",
