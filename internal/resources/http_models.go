@@ -257,12 +257,22 @@ func (api *httpAPI) patchModel(writer http.ResponseWriter, request *http.Request
 	writeMutation(writer, result)
 }
 
+type deleteModelRequest struct {
+	ExpectedRevision        requestField[string] `json:"expected_revision"`
+	ExpectedBindingRevision requestField[string] `json:"expected_binding_revision"`
+}
+
+type deleteModelCanonical struct {
+	ExpectedRevision        string  `json:"expected_revision"`
+	ExpectedBindingRevision *string `json:"expected_binding_revision,omitempty"`
+}
+
 func (api *httpAPI) deleteModel(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
 	modelID, ok := parsePathID(writer, request, "id")
 	if !ok || !requireEmptyQuery(writer, request) {
 		return
 	}
-	var body expectedRevisionRequest
+	var body deleteModelRequest
 	if _, ok := decodeStrictObject(writer, request, &body); !ok {
 		return
 	}
@@ -271,12 +281,24 @@ func (api *httpAPI) deleteModel(writer http.ResponseWriter, request *http.Reques
 		writeResourceError(writer, ErrInvalidRequest)
 		return
 	}
-	canonical := expectedRevisionCanonical{ExpectedRevision: body.ExpectedRevision.Value}
+	var bindingRevision *int64
+	if body.ExpectedBindingRevision.Set {
+		value, valid := canonicalExpectedGeneration(body.ExpectedBindingRevision)
+		if !valid {
+			writeResourceError(writer, ErrInvalidRequest)
+			return
+		}
+		bindingRevision = &value
+	}
+	canonical := deleteModelCanonical{
+		ExpectedRevision:        body.ExpectedRevision.Value,
+		ExpectedBindingRevision: optionalPointer(body.ExpectedBindingRevision),
+	}
 	mutation, ok := controlMutation(writer, request, routeModel, []int64{modelID}, canonical)
 	if !ok {
 		return
 	}
-	result, err := api.repository.DeleteModel(request.Context(), principal.UserID, modelID, mutation, revision)
+	result, err := api.repository.DeleteModel(request.Context(), principal.UserID, modelID, mutation, revision, bindingRevision)
 	if err != nil {
 		writeResourceError(writer, err)
 		return

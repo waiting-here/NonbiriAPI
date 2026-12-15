@@ -2900,7 +2900,7 @@
       "models.removeBindingBody": "此模型可能失去一个可用的来源。",
       "models.deleteModel": "删除模型",
       "models.deleteModelTitle": "删除此模型？",
-      "models.deleteModelBody": "此模型的全部来源都会被移除。",
+      "models.deleteModelBody": "将同时移除 {{total}} 个来源。",
       "account.title": "账户",
       "account.description": "管理账号资料、语言和浏览器显示偏好。",
       "account.profileTitle": "账户资料",

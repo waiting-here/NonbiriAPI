@@ -119,14 +119,29 @@ function ModelDetail({
   );
   const [editing, setEditing] = useState<Model | null>(null);
   const [preflightOpen, setPreflightOpen] = useState(false);
-  const removal = useRemovalReview<Pick<Model, 'full_name' | 'revision'>>();
+  const removal =
+    useRemovalReview<
+      Pick<Model, 'full_name' | 'revision' | 'binding_revision' | 'binding_count'>
+    >();
+  // A fresh source list can arrive independently of the model settings.
+  const newerSources =
+    model.data &&
+    bindings.data &&
+    BigInt(bindings.data.binding_revision) > BigInt(model.data.binding_revision)
+      ? bindings.data
+      : undefined;
+  const bindingRevision = newerSources?.binding_revision ?? model.data?.binding_revision;
   const permissionScope = `${accountId}\u0000${modelId}`;
   const [permissionLost, setPermissionLost] = useState<PermissionLoss | null>(null);
-  const operation = useRetainedOperation<{ expectedRevision: string }, void>(
+  const operation = useRetainedOperation<
+    { expectedRevision: string; expectedBindingRevision: string },
+    void
+  >(
     async (intent, key, context) => {
       await deleteModel(
         modelId,
         intent.expectedRevision,
+        intent.expectedBindingRevision,
         { idempotencyKey: key, actionId: key },
         context.signal,
       );
@@ -138,7 +153,9 @@ function ModelDetail({
         try {
           const current = await getModel(modelId, context.signal);
           context.assertCurrent();
-          retryAllowed = current.revision === intent.expectedRevision;
+          retryAllowed =
+            current.revision === intent.expectedRevision &&
+            current.binding_revision === intent.expectedBindingRevision;
           if (!retryAllowed) {
             removal.markChanged();
             storeConfirmedResource(queryClient, coreKeys.model(accountId, modelId), current);
@@ -149,7 +166,11 @@ function ModelDetail({
         }
       }
       context.assertCurrent();
-      void invalidateResourceDependents(queryClient, accountId);
+      void invalidateResourceDependents(
+        queryClient,
+        accountId,
+        !deleted && !retryAllowed ? { queryKeys: [coreKeys.bindings(accountId, modelId)] } : {},
+      );
       if (deleted) {
         context.commit(onDeleted);
         if (error) return { operationConfirmed: true };
@@ -176,7 +197,9 @@ function ModelDetail({
   const removalChanged = Boolean(
     removal.changed ||
     operation.outcome === 'conflict' ||
-    (removal.target && removal.target.revision !== model.data?.revision),
+    (removal.target &&
+      (removal.target.revision !== model.data?.revision ||
+        removal.target.binding_revision !== bindingRevision)),
   );
   const remove = async () => {
     if (!removal.open || !removal.target || busy || removalChanged) return;
@@ -190,7 +213,10 @@ function ModelDetail({
       return;
     }
     await operation
-      .mutateAsync({ expectedRevision: removal.target.revision })
+      .mutateAsync({
+        expectedRevision: removal.target.revision,
+        expectedBindingRevision: removal.target.binding_revision,
+      })
       .catch(() => undefined);
   };
 
@@ -271,6 +297,10 @@ function ModelDetail({
                     removal.begin({
                       full_name: model.data.full_name,
                       revision: model.data.revision,
+                      binding_revision: bindingRevision ?? model.data.binding_revision,
+                      binding_count: newerSources
+                        ? String(newerSources.bindings.length)
+                        : model.data.binding_count,
                     });
                   },
                 },
@@ -419,7 +449,9 @@ function ModelDetail({
         description={
           <div className="nb-stack nb-stack--sm">
             <strong>{textModel('deleteHelp', { name: removal.target?.full_name ?? '' })}</strong>
-            <span>{t('models.deleteModelBody')}</span>
+            {removal.target && removal.target.binding_count !== '0' && (
+              <span>{t('models.deleteModelBody', { total: removal.target.binding_count })}</span>
+            )}
           </div>
         }
         confirmLabel={replayAttempt ? t('common.retrySame') : t('models.deleteModel')}

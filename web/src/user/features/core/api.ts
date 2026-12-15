@@ -1221,14 +1221,19 @@ export async function patchModel(
 export async function deleteModel(
   modelId: string,
   expectedRevision: string,
+  expectedBindingRevision: string,
   operation: OperationIdentity,
   signal?: AbortSignal,
 ): Promise<void> {
   validateRevisionInput(expectedRevision, 'model revision', true);
+  validateRevisionInput(expectedBindingRevision, 'binding revision');
   const response = await coreRequest(`/api/models/${pathID(modelId, 'model id')}`, {
     method: 'DELETE',
     headers: operationHeaders(operation),
-    json: { expected_revision: expectedRevision },
+    json: {
+      expected_revision: expectedRevision,
+      expected_binding_revision: expectedBindingRevision,
+    },
     signal,
   });
   expectedStatus(response.status, 204, 'logical model deletion');

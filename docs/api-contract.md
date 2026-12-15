@@ -791,7 +791,7 @@ intervening change invalidates that stale claim.
 | `GET /api/models/{id}` | One owner model. |
 | `GET/PUT /api/models/{id}/request-adaptation` | Owner-only encrypted request settings, with independent revision and idempotency. |
 | `PATCH /api/models/{id}` | Partial business fields plus `expected_revision`. |
-| `DELETE /api/models/{id}` | `{expected_revision}`; 204. |
+| `DELETE /api/models/{id}` | `{expected_revision,expected_binding_revision?}` returns 204. The dashboard includes the reviewed `binding_revision` (a decimal string, including `"0"`). A change to either reviewed revision returns 409 and keeps the model and its sources. Omitting the binding revision preserves the previous model-only check. |
 | `GET /api/models/{id}/binding-candidates` | `endpoint_id,key_id,source=automatic|manual,q` plus `cursor,limit` or numbered `page,page_size`; safe candidate page, with numbered `pagination`. |
 | `GET /api/models/{id}/bindings` | Complete bindings plus `binding_revision`. |
 | `POST /api/models/{id}/bindings/batch` | Expected binding revision and selections; all-or-nothing 201. |

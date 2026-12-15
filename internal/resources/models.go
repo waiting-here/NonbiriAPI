@@ -400,8 +400,8 @@ WHERE id=? AND user_id=? AND revision=?`, provider, modelName, provider+"/"+mode
 	return out, nil
 }
 
-func (r *Repository) DeleteModel(ctx context.Context, userID, modelID int64, mutation ControlMutation, expectedRevision int64) (MutationResult[struct{}], error) {
-	if r == nil || userID <= 0 || modelID <= 0 || expectedRevision < 1 || mutation.Route != routeModel || mutation.Method != http.MethodDelete || !mutationPathIDs(mutation, modelID) || mutation.Query != "" {
+func (r *Repository) DeleteModel(ctx context.Context, userID, modelID int64, mutation ControlMutation, expectedRevision int64, expectedBindingRevision *int64) (MutationResult[struct{}], error) {
+	if r == nil || userID <= 0 || modelID <= 0 || expectedRevision < 1 || (expectedBindingRevision != nil && *expectedBindingRevision < 0) || mutation.Route != routeModel || mutation.Method != http.MethodDelete || !mutationPathIDs(mutation, modelID) || mutation.Query != "" {
 		return MutationResult[struct{}]{}, ErrInvalidRequest
 	}
 	now, err := r.nowUnix()
@@ -421,8 +421,13 @@ func (r *Repository) DeleteModel(ctx context.Context, userID, modelID int64, mut
 	if decision.Kind == idempotency.Replay {
 		return replayMutation[struct{}](decision)
 	}
-	if _, err := r.getModelTx(ctx, tx, userID, modelID); err != nil {
+	current, err := r.getModelTx(ctx, tx, userID, modelID)
+	if err != nil {
 		return MutationResult[struct{}]{}, err
+	}
+	if current.Revision != strconv.FormatInt(expectedRevision, 10) ||
+		(expectedBindingRevision != nil && current.BindingRevision != strconv.FormatInt(*expectedBindingRevision, 10)) {
+		return MutationResult[struct{}]{}, ErrConflict
 	}
 	if err := r.projection.PrepareModelDeletion(ctx, tx, userID, modelID, now); err != nil {
 		return MutationResult[struct{}]{}, fmt.Errorf("resources: prepare model projection deletion: %w", err)

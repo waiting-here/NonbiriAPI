@@ -4065,7 +4065,10 @@ describe('experimental policy and charity controls', () => {
     const dialog = screen.getByRole('alertdialog');
     await rendered.user.click(within(dialog).getByRole('button', { name: 'Delete model' }));
     await screen.findByText('No models');
-    expect(lastBody(fetchMock, 'DELETE', '/api/models/3')).toEqual({ expected_revision: '1' });
+    expect(lastBody(fetchMock, 'DELETE', '/api/models/3')).toEqual({
+      expected_revision: '1',
+      expected_binding_revision: '2',
+    });
   });
 
   test('invalidates the model list when a lost delete response reconciles directly to 404', async () => {
@@ -4121,12 +4124,20 @@ describe('experimental policy and charity controls', () => {
     expect(detailReads).toBe(2);
   });
 
-  test.each(['deleted', 'read failed', 'renamed', 'reread changed', 'retry'] as const)(
+  test.each([
+    'deleted',
+    'read failed',
+    'renamed',
+    'reread changed',
+    'sources changed',
+    'list changed',
+    'retry',
+  ] as const)(
     'checks the most recent result before repeating a model deletion (%s)',
     async (result) => {
       let detailReads = 0;
       let deleteCalls = 0;
-      const sent: { revision: string; key: string | null }[] = [];
+      const sent: { revision: string; bindings: string; key: string | null }[] = [];
       const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const path = requestPath(input);
         const method = (
@@ -4151,6 +4162,8 @@ describe('experimental policy and charity controls', () => {
             result === 'retry'
           )
             return jsonResponse(coreModel);
+          if (result === 'sources changed')
+            return jsonResponse({ ...coreModel, binding_revision: '3', binding_count: '0' });
           if (result === 'reread changed')
             return jsonResponse({
               ...coreModel,
@@ -4167,7 +4180,10 @@ describe('experimental policy and charity controls', () => {
           return jsonResponse({ error: { code: 'not_found', message: 'already deleted' } }, 404);
         }
         if (method === 'GET' && path === '/api/models/3/bindings') {
-          return jsonResponse({ bindings: [], binding_revision: '2' });
+          return jsonResponse({
+            bindings: [],
+            binding_revision: result === 'sources changed' && deleteCalls ? '3' : '2',
+          });
         }
         if (method === 'GET' && path === '/api/endpoints?page=1&page_size=20') {
           return jsonResponse(coreNumberedPage([]));
@@ -4176,6 +4192,7 @@ describe('experimental policy and charity controls', () => {
           deleteCalls += 1;
           sent.push({
             revision: JSON.parse(String(init?.body)).expected_revision,
+            bindings: JSON.parse(String(init?.body)).expected_binding_revision,
             key: new Headers(init?.headers).get('Idempotency-Key'),
           });
           if (result === 'retry' && deleteCalls === 2) return new Response(null, { status: 204 });
@@ -4197,6 +4214,21 @@ describe('experimental policy and charity controls', () => {
       await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
       const review = within(screen.getByRole('alertdialog'));
       expect(screen.getByRole('alertdialog')).toHaveTextContent('provider/model');
+      expect(screen.getByRole('alertdialog')).toHaveTextContent('Linked sources to remove (2)');
+      if (result === 'list changed') {
+        act(() => {
+          rendered.queryClient.setQueryData(coreKeys.bindings('1', '3'), {
+            bindings: [],
+            binding_revision: '3',
+          });
+        });
+        await waitFor(() =>
+          expect(review.getByRole('button', { name: 'Delete model' })).toBeDisabled(),
+        );
+        expect(review.getByText(/This item changed/)).toBeVisible();
+        expect(deleteCalls).toBe(0);
+        return;
+      }
       if (result === 'renamed') {
         act(() => {
           rendered.queryClient.setQueryData(coreKeys.model('1', '3'), {
@@ -4229,12 +4261,14 @@ describe('experimental policy and charity controls', () => {
         }),
       );
 
-      if (result === 'reread changed') {
+      if (result === 'reread changed' || result === 'sources changed') {
         await review.findByText(/This item changed/);
         expect(review.getByRole('button', { name: 'Retry the original action' })).toBeDisabled();
         await waitFor(() => expect(review.getByRole('button', { name: 'Cancel' })).toBeEnabled());
         await rendered.user.click(review.getByRole('button', { name: 'Cancel' }));
-        await screen.findByRole('heading', { name: 'provider/new' });
+        await screen.findByRole('heading', {
+          name: result === 'sources changed' ? 'provider/model' : 'provider/new',
+        });
         expect(deleteCalls).toBe(1);
         expect(screen.queryByRole('button', { name: 'Retry the original action' })).toBeNull();
         return;
@@ -4258,7 +4292,7 @@ describe('experimental policy and charity controls', () => {
         await screen.findByText('No models');
         expect(detailReads).toBe(4);
         expect(sent[0]?.key).toBeTruthy();
-        expect(sent).toEqual([{ revision: '1', key: sent[0]?.key }, sent[0]]);
+        expect(sent).toEqual([{ revision: '1', bindings: '2', key: sent[0]?.key }, sent[0]]);
         return;
       }
       if (result === 'read failed') {

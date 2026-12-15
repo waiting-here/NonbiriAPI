@@ -2900,7 +2900,7 @@
       "models.removeBindingBody": "The model may lose an available source.",
       "models.deleteModel": "Delete model",
       "models.deleteModelTitle": "Delete this model?",
-      "models.deleteModelBody": "All sources for this model will be removed.",
+      "models.deleteModelBody": "Linked sources to remove ({{total}})",
       "account.title": "Account",
       "account.description": "Manage your profile, account language and display preferences.",
       "account.profileTitle": "Profile",
