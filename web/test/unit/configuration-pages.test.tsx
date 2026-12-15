@@ -495,7 +495,7 @@ describe('authoritative site-config frontend', () => {
     let anthropicForm = anthropicInput.closest<HTMLElement>('.nb-setting');
     expect(anthropicForm).not.toBeNull();
     expect(anthropicInput).toBeDisabled();
-    await rendered.user.click(within(anthropicForm!).getByLabelText('Remove override'));
+    await rendered.user.click(within(anthropicForm!).getByLabelText('Use default'));
     expect(anthropicInput).toBeEnabled();
     for (const invalid of ['1e3', '0', '1.5', '01']) {
       fireEvent.change(anthropicInput, { target: { value: invalid } });
@@ -518,7 +518,7 @@ describe('authoritative site-config frontend', () => {
     );
     anthropicInput = await screen.findByLabelText('Default Anthropic max output tokens');
     anthropicForm = anthropicInput.closest<HTMLElement>('.nb-setting');
-    await rendered.user.click(within(anthropicForm!).getByLabelText('Remove override'));
+    await rendered.user.click(within(anthropicForm!).getByLabelText('Use default'));
     await rendered.user.click(screen.getByRole('button', { name: 'Save all changes' }));
     await waitFor(() => expect(server.patches.at(-1)?.value).toBeNull());
 
@@ -538,7 +538,7 @@ describe('authoritative site-config frontend', () => {
     expect(server.patches).toHaveLength(patchCount);
 
     fireEvent.change(timezoneInput, { target: { value: '-300' } });
-    await rendered.user.click(within(timezoneForm!).getByLabelText('Defaults and limits'));
+    await rendered.user.click(within(timezoneForm!).getByLabelText('Setting details'));
     expect(within(timezoneForm!).getByText('Preview: UTC-05:00')).toBeVisible();
     await rendered.user.click(screen.getByRole('button', { name: 'Save all changes' }));
     await waitFor(() => expect(server.patches.at(-1)?.value).toBe(-300));
@@ -634,7 +634,7 @@ describe('authoritative site-config frontend', () => {
     let textarea = screen.getByLabelText('Terms override (English)');
     let form = textarea.closest<HTMLElement>('.nb-setting');
     expect(form).not.toBeNull();
-    await rendered.user.click(within(form!).getByLabelText('Defaults and limits'));
+    await rendered.user.click(within(form!).getByLabelText('Setting details'));
     expect(within(form!).getByText('65536 / 65536 UTF-8 bytes')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Save all changes' })).not.toBeInTheDocument();
     expect(server.patches).toHaveLength(0);
@@ -700,8 +700,8 @@ describe('authoritative site-config frontend', () => {
     const durationDetails = screen
       .getByLabelText('RPM auto-ban duration')
       .closest<HTMLElement>('.nb-setting')!;
-    await rendered.user.click(within(amountDetails).getByLabelText('Defaults and limits'));
-    await rendered.user.click(within(durationDetails).getByLabelText('Defaults and limits'));
+    await rendered.user.click(within(amountDetails).getByLabelText('Setting details'));
+    await rendered.user.click(within(durationDetails).getByLabelText('Setting details'));
     expect(screen.getByLabelText('Check-in credit threshold')).toHaveValue('1234567.089');
     expect(
       within(amountDetails).getByText('credits', { selector: '.nb-affix__unit' }),

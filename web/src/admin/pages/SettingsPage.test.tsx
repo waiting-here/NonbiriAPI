@@ -71,6 +71,184 @@ beforeEach(() => {
   api.patchSiteSettings.mockClear();
 });
 
+function textEntry(
+  key: string,
+  title: string,
+  maximum: number,
+  group = 'identity',
+): SiteConfigCatalogEntry {
+  return {
+    ...entry(key, group, pair(title, title)),
+    type: 'string',
+    unit: key.startsWith('level_display_name_')
+      ? pair('characters', '字符')
+      : pair('UTF-8 bytes', 'UTF-8 字节'),
+    minimum: 0,
+    maximum,
+    step: null,
+    raw_default: '',
+    effective_fallback: '',
+  };
+}
+
+describe('site setting values and labels', () => {
+  it.each(['en', 'zh'] as const)(
+    'checks byte and character limits without clipping the draft in %s',
+    async (locale) => {
+      bundle.values = { site_name: 'After rain', site_logo_url: '', level_display_name_1: '' };
+      bundle.catalog = [
+        textEntry('site_name', 'Name', 256),
+        textEntry('site_logo_url', 'Logo', 2048),
+        { ...textEntry('level_display_name_1', 'Level', 64), effective_fallback: 'Lv. 1' },
+      ];
+      const view = await renderWithProviders(<SettingsPage />, {
+        station: 'admin',
+        role: 'admin',
+        locale,
+      });
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+      const defaultName = locale === 'en' ? 'When blank · NonbiriAPI' : '留空使用 NonbiriAPI';
+      const name = await screen.findByLabelText('Name');
+      const field = within(name.closest<HTMLElement>('.nb-setting')!);
+      await view.user.click(field.getByLabelText(view.i18n.t('admin.settings.fieldDetails')));
+      expect(field.getAllByText(defaultName)).toHaveLength(1);
+      expect(field.getByText(/site_name/)).toBeVisible();
+      expect(field.queryByText(/""|null/)).toBeNull();
+      expect(screen.getByText(/Lv\. 1/)).toBeVisible();
+      for (const [label, limit] of [
+        ['Name', '云'.repeat(84) + '𠮷'],
+        ['Logo', 'https://logo.test/' + '雪'.repeat(676) + 'oo'],
+        ['Level', '𠮷'.repeat(64)],
+      ]) {
+        const input = screen.getByLabelText(label);
+        const save = () =>
+          screen.getByRole('button', { name: view.i18n.t('admin.settings.saveAll') });
+        fireEvent.change(input, { target: { value: limit + 'x' } });
+        expect(input).toHaveValue(limit + 'x');
+        expect(input).toHaveAttribute('aria-invalid', 'true');
+        expect(save()).toBeDisabled();
+        fireEvent.change(input, { target: { value: limit } });
+        expect(save()).toBeEnabled();
+      }
+      expect(api.patchSiteSettings).not.toHaveBeenCalled();
+      await view.user.click(
+        field.getByRole('button', { name: view.i18n.t('admin.settings.restoreDefault') }),
+      );
+      expect(name).toHaveValue('');
+      await view.user.click(
+        screen.getByRole('button', { name: view.i18n.t('admin.settings.saveAll') }),
+      );
+      await screen.findByText(view.i18n.t('admin.settings.saved'));
+      expect(api.patchSiteSettings.mock.calls[0][0].values).toEqual({
+        site_name: '',
+        site_logo_url: 'https://logo.test/' + '雪'.repeat(676) + 'oo',
+        level_display_name_1: '𠮷'.repeat(64),
+      });
+    },
+  );
+
+  it('updates just the public name and logo after a confirmed save', async () => {
+    bundle.values = { site_name: 'Before', site_logo_url: '', default_endpoint_limit: 15 };
+    bundle.catalog = [
+      textEntry('site_name', 'Name', 256),
+      textEntry('site_logo_url', 'Logo', 2048),
+      entry('default_endpoint_limit', 'limits', pair('Limit', '上限')),
+    ];
+    const view = await renderWithProviders(<SettingsPage />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    const configKey = ['public-config', '/admin/api/config'];
+    const brandKey = ['admin-public-branding'];
+    const previous = { siteName: 'Before', siteLogoURL: '' };
+    view.queryClient.setQueryData(brandKey, previous);
+    view.queryClient.setQueryData(configKey, { ...previous, registrationOpen: true });
+    await view.user.click(await screen.findByRole('button', { name: 'Restore default' }));
+    const logo = screen.getByLabelText('Logo');
+    fireEvent.change(logo, { target: { value: '/unavailable-logo.svg' } });
+    expect(screen.getByText(/admin site cannot use this URL/)).toBeVisible();
+    expect(
+      within(logo.closest<HTMLElement>('.nb-setting')!).queryByRole('button', {
+        name: 'Restore default',
+      }),
+    ).toBeNull();
+    expect(view.queryClient.getQueryData(brandKey)).toEqual(previous);
+    const save = () => screen.getByRole('button', { name: 'Save all changes' });
+    await view.user.click(save());
+    await screen.findByText('Settings saved.');
+    expect(view.queryClient.getQueryData(brandKey)).toEqual({ siteName: '', siteLogoURL: '' });
+    expect(view.queryClient.getQueryData(configKey)).toEqual({
+      siteName: '',
+      siteLogoURL: '',
+      registrationOpen: true,
+    });
+    const valid = 'https://cdn.example.test/test.svg';
+    fireEvent.change(logo, { target: { value: valid } });
+    expect(screen.queryByText(/admin site cannot use this URL/)).toBeNull();
+    await view.user.click(save());
+    await screen.findByText('Settings saved.');
+    expect(view.queryClient.getQueryData(brandKey)).toEqual({ siteName: '', siteLogoURL: valid });
+  });
+
+  it('distinguishes an absent value from zero, false, and a literal text zero', async () => {
+    const offset = {
+      ...entry('site_timezone_offset_minutes', 'economy', pair('Offset', '偏移')),
+      minimum: -720,
+      maximum: 840,
+      step: 30,
+      raw_default: null,
+      effective_fallback: null,
+      nullable: true,
+      unit: pair('minutes', '分钟'),
+      null_semantics: pair('No timezone selected.', '未配置时区。'),
+    };
+    const choice: SiteConfigCatalogEntry = {
+      ...entry('registration_open', 'economy', pair('Allow registration', '允许注册')),
+      type: 'boolean',
+      raw_default: false,
+      effective_fallback: true,
+      unit: null,
+      minimum: null,
+      maximum: null,
+      step: null,
+      zero_semantics: pair('Registration is closed.', '注册已关闭。'),
+    };
+    const cap: SiteConfigCatalogEntry = {
+      ...entry('credits_cap_milli', 'economy', pair('Credits', '积分')),
+      type: 'amount',
+      raw_default: '0',
+      effective_fallback: '0',
+      minimum: '0',
+      maximum: '3000',
+      step: '0.001',
+      unit: pair('credits', '积分'),
+      zero_semantics: pair('No credit threshold.', '无积分门槛。'),
+    };
+    bundle.values = {
+      site_timezone_offset_minutes: null,
+      registration_open: false,
+      site_name: '0',
+      credits_cap_milli: '1',
+    };
+    bundle.catalog = [offset, choice, textEntry('site_name', 'Name', 256, 'economy'), cap];
+    const view = await renderWithProviders(<SettingsPage />, { station: 'admin', role: 'admin' });
+    const input = await screen.findByLabelText('Offset');
+    expect(screen.getByText('No timezone selected.')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(screen.getByText(/UTC\+00:00/)).toBeVisible();
+    expect(screen.queryByText('No timezone selected.')).toBeNull();
+    fireEvent.change(input, { target: { value: '' } });
+    expect(screen.getByText('No timezone selected.')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Credits'), { target: { value: '0.000' } });
+    for (const fold of screen.getAllByLabelText('Setting details')) await view.user.click(fold);
+    expect(screen.getByText('Registration is closed.')).toBeVisible();
+    expect(screen.getByText('No credit threshold.')).toBeVisible();
+    expect(screen.queryByText('Not allowed.')).toBeNull();
+    expect(screen.getByText('Default · Disabled')).toBeVisible();
+    expect(screen.getByText(/missing from storage.+Enabled/)).toBeVisible();
+  });
+});
+
 describe('Discord access rules', () => {
   const serverId = '112233445566778899';
   const roleId = '998877665544332211';
@@ -86,8 +264,11 @@ describe('Discord access rules', () => {
           'access',
           pair('Discord access rules', 'Discord 准入条件'),
         ),
-        type: 'text',
+        type: 'string',
+        minimum: 0,
         maximum: 65536,
+        step: null,
+        unit: pair('UTF-8 bytes', 'UTF-8 字节'),
         raw_default: '',
         effective_fallback: '',
       },

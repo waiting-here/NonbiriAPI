@@ -105,6 +105,73 @@ test('administrator artwork control persists and updates both public configurati
   }
 });
 
+test('administrator restores the built-in site name and sees both titles reflect a save', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const manager = await session(browser, 'admin');
+  type Snapshot = { revision: string; values: { site_name: string } };
+  const read = () => api<Snapshot>(manager, state.admin_url, '/admin/api/site-config');
+  const original = await read();
+  try {
+    const page = await manager.newPage();
+    await page.goto(state.admin_url + '/settings?group=identity');
+    const field = page.locator('#site-setting-site_name');
+    const name = field.getByRole('textbox', { name: 'Site name', exact: true });
+    const save = page.getByRole('button', { name: admin.admin.settings.saveAll, exact: true });
+    await expect(name).toHaveValue(original.values.site_name);
+    // 84 three-byte characters and one four-byte character fit exactly.
+    const limit = '云'.repeat(84) + '𠮷';
+    await name.fill(limit + 'x');
+    await expect(name).toHaveValue(limit + 'x');
+    await expect(save).toBeDisabled();
+    const saveAndRead = async (next: string) => {
+      const result = responseFor(page, 'PATCH', '/admin/api/site-config');
+      await save.click();
+      expect((await result).status()).toBe(200);
+      expect((await read()).values.site_name).toBe(next);
+      const branding = await api<{ site_name: string }>(
+        manager,
+        state.admin_url,
+        '/admin/api/branding',
+      );
+      expect(branding.site_name).toBe(next);
+      const display = next || common.app.name;
+      await expect(page).toHaveTitle(new RegExp(display));
+      const visitor = await manager.newPage();
+      const loaded = responseFor(visitor, 'GET', '/api/config');
+      await visitor.goto(state.user_url + '/');
+      const config = await loaded;
+      expect(config.status()).toBe(200);
+      expect((await config.json()).site_name).toBe(next);
+      await expect(visitor).toHaveTitle(new RegExp(display));
+      await visitor.close();
+    };
+    await name.fill(limit);
+    await saveAndRead(limit);
+    await page.reload();
+    await expect(name).toHaveValue(limit);
+    await field
+      .getByRole('button', { name: admin.admin.settings.restoreDefault, exact: true })
+      .click();
+    await expect(name).toHaveValue('');
+    expect((await read()).values.site_name).toBe(limit);
+    await saveAndRead('');
+    await page.reload();
+    await expect(name).toHaveValue('');
+    await expect(page).toHaveTitle(new RegExp(common.app.name));
+  } finally {
+    const current = await read();
+    if (current.values.site_name !== original.values.site_name) {
+      await api(manager, state.admin_url, '/admin/api/site-config', 'PATCH', {
+        expected_revision: current.revision,
+        values: { site_name: original.values.site_name },
+      });
+    }
+    await manager.close();
+  }
+});
+
 test('administrator edits separate light and heavy concurrency defaults', async ({
   browser,
 }, info) => {

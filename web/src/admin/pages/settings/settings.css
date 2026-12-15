@@ -162,8 +162,13 @@
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
 }
-.nb-setting__meta {
+.nb-setting__meta,
+.nb-setting__metadata > p {
   margin: 0;
+}
+.nb-setting__note {
+  flex-basis: 100%;
+  line-height: 1.55;
 }
 .setting-info__trigger {
   display: inline-flex;

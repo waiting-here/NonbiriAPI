@@ -169,7 +169,7 @@ export function AdminLayout() {
   const session = useAdminSession(!logoutRequested);
   const branding = useAdminBranding();
   const config = usePublicConfig(Boolean(session.data) && !logoutRequested, '/admin/api/config');
-  const siteName = config.data?.siteName || branding.data?.siteName || t('app.name');
+  const siteName = (config.data?.siteName ?? branding.data?.siteName) || t('app.name');
   const siteLogoURL = config.data?.siteLogoURL ?? branding.data?.siteLogoURL;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);

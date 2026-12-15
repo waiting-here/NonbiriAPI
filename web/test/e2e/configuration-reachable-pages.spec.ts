@@ -604,7 +604,7 @@ test('reachable admin settings consumes the bilingual catalog and rejects a 345-
   await expectStableDisclosure(timezoneForm.locator('summary'));
   await expect(timezoneInput).toHaveValue('345');
   await timezoneForm.locator('summary').click();
-  await expect(page.getByText(/Hard range -720–840 · step 30/)).toBeVisible();
+  await expect(page.getByText(/Allowed range -720–840 · step 30/)).toBeVisible();
   await page.getByRole('searchbox').fill('');
   await page.getByRole('searchbox').press('Enter');
   await page
