@@ -23,38 +23,44 @@ export function useResourceFilters(
   const scope = `${resourceNavigation(client).epoch}:${accountId}`;
   const state = (location.state ?? {}) as Record<string, unknown>;
   const stale = state.resourceSession !== undefined && state.resourceSession !== scope;
+  const filters: ResourceFilters = {};
   const raw: ResourceFilters = {};
-  for (const field of resourceFilterFields[kind]) {
+  const errors: Partial<Record<keyof ResourceFilters, 'repeated' | 'invalid'>> = {};
+  const fields = resourceFilterFields[kind];
+  for (const field of fields) {
+    if (stale) break;
     const values = params.getAll(prefix + field);
-    if (values.length === 1 && !stale) raw[field] = values[0];
+    if (values.length > 1) {
+      errors[field] = 'repeated';
+      continue;
+    }
+    if (!values[0]) continue;
+    raw[field] = values[0];
+    try {
+      Object.assign(filters, canonicalResourceFilters(kind, { [field]: values[0] }));
+    } catch {
+      errors[field] = 'invalid';
+    }
   }
-  let filters: ResourceFilters;
-  try {
-    filters = canonicalResourceFilters(kind, raw);
-  } catch {
-    filters = {};
-  }
+  const blocked = Object.keys(errors).length > 0;
   const identity = resourceFilterIdentity(kind, filters);
-  const canonical = new URLSearchParams(identity);
-  const needsNormalization = resourceFilterFields[kind].some(
-    (field) =>
-      params.getAll(prefix + field).length > 1 ||
-      (params.get(prefix + field) ?? '') !== (canonical.get(field) ?? ''),
+  const needsNormalization = fields.some(
+    (field) => !errors[field] && (params.get(prefix + field) ?? '') !== (filters[field] ?? ''),
   );
   useEffect(() => {
     if (
       !stale &&
       !needsNormalization &&
-      (state.resourceSession === scope || (!identity && !params.has(pageParam)))
+      (state.resourceSession === scope || (!identity && !blocked && !params.has(pageParam)))
     )
       return;
     setParams(
       (previous) => {
         const next = new URLSearchParams(previous);
-        for (const field of resourceFilterFields[kind]) {
-          next.delete(prefix + field);
-          const value = canonical.get(field);
-          if (value) next.set(prefix + field, value);
+        for (const field of fields) {
+          if (errors[field]) continue;
+          if (filters[field]) next.set(prefix + field, filters[field]);
+          else next.delete(prefix + field);
         }
         if (stale) next.set(pageParam, '1');
         return next;
@@ -65,22 +71,18 @@ export function useResourceFilters(
       },
     );
   });
-  const update = (value: ResourceFilters | ((current: ResourceFilters) => ResourceFilters)) => {
+  // Only edit fields the user chose. An unrelated select change cannot discard
+  // a malformed field or promote incomplete conditions to a real query.
+  const update = (patch: ResourceFilters, clearAll = false) => {
+    const cleaned = canonicalResourceFilters(kind, patch);
     setParams(
       (previous) => {
-        const current: ResourceFilters = {};
-        for (const field of resourceFilterFields[kind]) {
-          const values = previous.getAll(prefix + field);
-          if (values.length === 1 && !stale) current[field] = values[0];
-        }
-        const nextFilters = canonicalResourceFilters(
-          kind,
-          typeof value === 'function' ? value(current) : value,
-        );
         const next = new URLSearchParams(previous);
-        for (const field of resourceFilterFields[kind]) {
-          next.delete(prefix + field);
-          if (nextFilters[field]) next.set(prefix + field, nextFilters[field]);
+        for (const field of fields) {
+          if (!clearAll && !stale && !Object.hasOwn(patch, field)) continue;
+          const value = cleaned[field];
+          if (value) next.set(prefix + field, value);
+          else next.delete(prefix + field);
         }
         next.set(pageParam, '1');
         return next;
@@ -93,10 +95,14 @@ export function useResourceFilters(
     accountId,
     scope,
     filters,
+    errors,
+    blocked,
+    raw,
+    textIdentity: JSON.stringify([scope, kind, raw.q, errors.q, raw.provider, errors.provider]),
     identity,
     update,
-    clear: () => update({}),
-    active: identity !== '',
+    clear: () => update({}, true),
+    active: blocked || identity !== '',
   };
 }
 

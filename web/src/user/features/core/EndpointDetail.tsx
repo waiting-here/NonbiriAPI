@@ -1907,19 +1907,24 @@ export function EndpointDetail({
       accountId &&
       endpointId &&
       !focusKeyId &&
+      !filters.blocked &&
       (!followService || (endpoint.data && !endpoint.data.connection_id)),
     ),
     filters.filters,
   );
-  useResourceListScroll(accountId, Boolean(keys.data) && !keys.isPlaceholderData, !focusKeyId);
+  useResourceListScroll(
+    accountId,
+    !filters.blocked && Boolean(keys.data) && !keys.isPlaceholderData,
+    !focusKeyId,
+  );
   const previousFocus = useRef<string | null>(null);
   useEffect(() => {
     if (focusKeyId) previousFocus.current = focusKeyId;
-    else if (previousFocus.current && keys.data && !keys.isFetching) {
+    else if (previousFocus.current && !filters.blocked && keys.data && !keys.isFetching) {
       document.getElementById('key-models-' + previousFocus.current)?.focus();
       previousFocus.current = null;
     }
-  }, [focusKeyId, keys.data, keys.isFetching]);
+  }, [focusKeyId, filters.blocked, keys.data, keys.isFetching]);
   const [addingKey, setAddingKey] = useState(false);
   const [discoverKey, setDiscoverKey] = useState<string | null>(null);
   const [lastAddedKey, setLastAddedKey] = useState<string | null>(null);
@@ -2244,6 +2249,7 @@ export function EndpointDetail({
                 <button
                   type="button"
                   className="nb-btn nb-btn--ghost nb-btn--sm"
+                  disabled={filters.blocked}
                   onClick={() => setUsingModels(true)}
                 >
                   {endpoint.data.browse?.model_count ?? '—'}
@@ -2287,7 +2293,7 @@ export function EndpointDetail({
         <Link className="nb-btn nb-btn--secondary" to="/models">
           {t('models.title')}
         </Link>
-        {usingModels
+        {usingModels && !filters.blocked
           ? keys.data?.data.map((keyData) => (
               <section key={keyData.id}>
                 <h3>{keyData.note || t('endpoints.key')}</h3>
@@ -2355,17 +2361,17 @@ export function EndpointDetail({
       ) : null}
       {!focusKeyId ? (
         <section className="core-card" aria-busy={keys.isFetching}>
-          <QueryFeedback query={keys} />
+          {!filters.blocked ? <QueryFeedback query={keys} /> : null}
           <div className="core-card__header">
             <h2>{t('endpoints.key')}</h2>
           </div>
           {BigInt(endpoint.data.key_count) > 10n || filters.active ? (
             <ResourceFilterBar control={filters} />
           ) : null}
-          {keys.error && keys.data ? (
+          {!filters.blocked && keys.error && keys.data ? (
             <CoreErrorPanel compact error={keys.error} onRetry={() => void keys.refetch()} />
           ) : null}
-          {keys.isPending && !keys.data ? (
+          {filters.blocked ? null : keys.isPending && !keys.data ? (
             <CoreLoading />
           ) : !keys.data ? (
             <CoreErrorPanel
@@ -2437,7 +2443,7 @@ export function EndpointDetail({
               )}
             />
           )}
-          {keys.data ? (
+          {!filters.blocked && keys.data ? (
             <PagePagination
               metadata={keys.data.pagination}
               requestedPage={keyPager.page}

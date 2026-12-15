@@ -1,6 +1,9 @@
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { Button, Field, FilterBar } from '@shared/components/ui';
-import { useEffect, useId, useState } from 'react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useSearchError } from '@shared/operations/useSearchError';
+import { personalNameError } from './catalogInput';
 import { useCoreCopy } from './copy';
 import { CoreEmpty, ConnectorLabel } from './components';
 import { useEndpointCreateOptions } from './queries';
@@ -17,6 +20,8 @@ const pageCopyKeys = {
 function ConnectorFilter({ control }: { control: ResourceFilterControl }) {
   const { t } = useCoreCopy();
   const options = useEndpointCreateOptions(control.accountId);
+  const { t: copy } = useTranslation();
+  const invalid = control.errors.connector_type;
   const values = [
     ...new Set([
       ...(options.data?.base_connector_types ?? []),
@@ -24,15 +29,21 @@ function ConnectorFilter({ control }: { control: ResourceFilterControl }) {
     ]),
   ];
   return (
-    <Field label={t('endpoints.connector')}>
+    <Field
+      label={t('endpoints.connector')}
+      error={invalid ? copy('common.invalidFilterChoice') : undefined}
+    >
       {(props) => (
         <select
           {...props}
-          value={control.filters.connector_type ?? ''}
-          onChange={(event) =>
-            control.update((current) => ({ ...current, connector_type: event.target.value }))
-          }
+          value={invalid ? 'invalid' : (control.filters.connector_type ?? '')}
+          onChange={(event) => control.update({ connector_type: event.target.value })}
         >
+          {invalid ? (
+            <option value="invalid" disabled>
+              {copy('common.chooseFilter')}
+            </option>
+          ) : null}
           <option value="">{t('filters.all')}</option>
           {values.map((value) => (
             <option key={value} value={value}>
@@ -46,39 +57,69 @@ function ConnectorFilter({ control }: { control: ResourceFilterControl }) {
 }
 
 export function ResourceFilterBar({ control }: { control: ResourceFilterControl }) {
-  return (
-    <ResourceFilterForm
-      key={control.kind === 'models' ? `${control.scope}:${control.identity}` : control.scope}
-      control={control}
-    />
-  );
+  return <ResourceFilterForm key={control.textIdentity} control={control} />;
 }
 
 function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
   const { t } = useCoreCopy();
   const { t: ui } = useRegisteredCopy(pageCopyKeys);
-  const [query, setQuery] = useState(control.filters.q ?? '');
-  const [provider, setProvider] = useState(control.filters.provider ?? '');
-  const [invalid, setInvalid] = useState(false);
-  const errorId = useId();
-  const error = invalid ? <span id={errorId}>{t('filters.invalid')}</span> : undefined;
-  useEffect(() => {
-    if (control.kind !== 'models') setQuery(control.filters.q ?? '');
-  }, [control.identity, control.kind, control.filters.q]);
+  const { t: copy } = useTranslation();
+  const [draft, setQuery] = useState<string>();
+  const [prefixDraft, setProvider] = useState<string>();
+  const query = draft ?? control.raw.q ?? '';
+  const provider = prefixDraft ?? control.raw.provider ?? '';
+  const inputError = useSearchError(query.trim(), control.kind === 'models' ? 512 : 128);
+  const error =
+    control.errors.q === 'repeated' && draft === undefined
+      ? copy('common.repeatedFilter')
+      : inputError;
+  const providerError =
+    control.errors.provider === 'repeated' && prefixDraft === undefined
+      ? copy('common.repeatedFilter')
+      : personalNameError(copy, provider, true);
+  const invalidChoice = Object.keys(control.errors).some(
+    (field) => field !== 'q' && field !== 'provider',
+  );
+  const pending =
+    query.trim() !== (control.filters.q ?? '') ||
+    provider !== (control.filters.provider ?? '') ||
+    control.blocked;
+  const help =
+    pending && !error && !providerError && !invalidChoice
+      ? copy('common.searchNotApplied')
+      : undefined;
+  const reset = () => {
+    setQuery(undefined);
+    setProvider(undefined);
+    control.clear();
+  };
+  const submitDisabled = Boolean(error || providerError || invalidChoice);
+  const submit = () => {
+    if (submitDisabled) return;
+    control.update(control.kind === 'models' ? { q: query.trim(), provider } : { q: query.trim() });
+    setQuery(undefined);
+    setProvider(undefined);
+  };
   const select = (
     field: keyof ResourceFilters,
     label: string,
     values: readonly (readonly [string, string])[],
   ) => (
-    <Field label={label}>
+    <Field
+      label={label}
+      error={control.errors[field] ? copy('common.invalidFilterChoice') : undefined}
+    >
       {(props) => (
         <select
           {...props}
-          value={control.filters[field] ?? ''}
-          onChange={(event) =>
-            control.update((current) => ({ ...current, [field]: event.target.value }))
-          }
+          value={control.errors[field] ? 'invalid' : (control.filters[field] ?? '')}
+          onChange={(event) => control.update({ [field]: event.target.value })}
         >
+          {control.errors[field] ? (
+            <option value="invalid" disabled>
+              {copy('common.chooseFilter')}
+            </option>
+          ) : null}
           <option value="">{t('filters.all')}</option>
           {values.map(([value, text]) => (
             <option key={value} value={value}>
@@ -97,6 +138,7 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
       state: t('filters.state'),
       enabled: t('filters.enabled'),
       donated: t('filters.donated'),
+      credential_available: t('filters.credentialAvailable'),
       suspension_state: t('filters.security'),
     };
     const valueLabels: Record<string, string> = {
@@ -131,16 +173,18 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
             ? value === 'true'
               ? t('common.enabled')
               : t('common.disabled')
-            : key === 'donated'
+            : key === 'donated' || key === 'credential_available'
               ? value === 'true'
                 ? t('common.yes')
                 : t('common.no')
-              : (valueLabels[value] ?? value);
+              : key === 'q'
+                ? value
+                : (valueLabels[value] ?? value);
         return {
           key,
           label: `${labels[key]}: ${shown}`,
           removeLabel: ui('user.services.removeFilter', { label: labels[key] ?? key }),
-          onRemove: () => control.update((current) => ({ ...current, [key]: '' })),
+          onRemove: () => control.update({ [key]: '' }),
         };
       });
     return (
@@ -149,9 +193,11 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
           ariaLabel={t('filters.title')}
           persistKey={`user-resource-filters:${control.kind}:${control.scope}`}
           activeCount={chips.length}
+          revealSecondary={invalidChoice}
+          submitDisabled={submitDisabled}
           search={
             <>
-              <Field label={t('common.search')} error={error}>
+              <Field label={t('common.search')} error={error} help={help}>
                 {(props) => (
                   <input
                     {...props}
@@ -190,6 +236,10 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
                   ['true', t('common.yes')],
                   ['false', t('common.no')],
                 ])}
+                {select('credential_available', t('filters.credentialAvailable'), [
+                  ['true', t('common.yes')],
+                  ['false', t('common.no')],
+                ])}
                 {select('suspension_state', t('filters.security'), [
                   ['none', t('filters.securityNone')],
                   ['security_processing', t('filters.securityProcessing')],
@@ -198,15 +248,8 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
             )
           }
           chips={chips}
-          onReset={control.clear}
-          onSubmit={() => {
-            try {
-              control.update((current) => ({ ...current, q: query }));
-              setInvalid(false);
-            } catch {
-              setInvalid(true);
-            }
-          }}
+          onReset={reset}
+          onSubmit={submit}
         />
       </>
     );
@@ -229,11 +272,11 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
     .filter(([, value]) => Boolean(value))
     .map(([field, value]) => ({
       key: field,
-      label: `${labels[field as keyof typeof labels]}: ${choices[value as keyof typeof choices] ?? value}`,
+      label: `${labels[field as keyof typeof labels]}: ${field === 'provider' || field === 'q' ? value : (choices[value as keyof typeof choices] ?? value)}`,
       removeLabel: ui('user.services.removeFilter', {
         label: labels[field as keyof typeof labels],
       }),
-      onRemove: () => control.update((current) => ({ ...current, [field]: '' })),
+      onRemove: () => control.update({ [field]: '' }),
     }));
   return (
     <>
@@ -242,15 +285,12 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
         persistKey={`user-resource-filters:models:${control.scope}`}
         activeCount={chips.length}
         chips={chips}
-        onReset={() => {
-          setQuery('');
-          setProvider('');
-          setInvalid(false);
-          control.clear();
-        }}
+        revealSecondary={Boolean(providerError) || invalidChoice}
+        onReset={reset}
+        submitDisabled={submitDisabled}
         search={
           <>
-            <Field label={t('common.search')} error={error}>
+            <Field label={t('common.search')} error={error} help={help}>
               {(props) => (
                 <input
                   {...props}
@@ -265,14 +305,12 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
         }
         secondary={
           <>
-            <Field label={t('models.provider')}>
+            <Field label={t('models.provider')} error={providerError}>
               {(props) => (
                 <input
                   {...props}
                   value={provider}
                   placeholder={ui('user.models.providerPlaceholder')}
-                  aria-invalid={invalid}
-                  aria-describedby={invalid ? errorId : undefined}
                   onChange={(event) => setProvider(event.target.value)}
                 />
               )}
@@ -289,14 +327,7 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
             ])}
           </>
         }
-        onSubmit={() => {
-          try {
-            control.update((current) => ({ ...current, q: query, provider }));
-            setInvalid(false);
-          } catch {
-            setInvalid(true);
-          }
-        }}
+        onSubmit={submit}
       />
     </>
   );

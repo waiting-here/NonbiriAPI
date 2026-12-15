@@ -533,17 +533,17 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
   const models = useNumberedModels(
     user.id,
     { page: pager.page, pageSize: pager.pageSize },
-    scopeReady && !selectedModelId,
+    scopeReady && !selectedModelId && !filters.blocked,
     filters.filters,
   );
   useResourceListScroll(
     user.id,
-    Boolean(models.data) && !models.isPlaceholderData,
+    !filters.blocked && Boolean(models.data) && !models.isPlaceholderData,
     !selectedModelId,
   );
   const accessLossError =
     (permissionLost?.scope === user.id ? permissionLost.error : null) ??
-    (isAccessLoss(models.error) ? models.error : null);
+    (!filters.blocked && isAccessLoss(models.error) ? models.error : null);
 
   const setSelectedModelID = (modelId: string | null) => {
     setSearchParams((previous) => {
@@ -819,12 +819,12 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
         modelName={preflightModel?.full_name ?? null}
         modelTypes={preflightModel?.model_types}
       />
-      <QueryFeedback query={models} />
+      {!filters.blocked ? <QueryFeedback query={models} /> : null}
       {/* Filters are hidden until there is something to filter. */}
       {filters.active || (models.data && models.data.pagination.total_items !== '0') ? (
         <ResourceFilterBar control={filters} />
       ) : null}
-      {models.isPending && !models.data ? (
+      {filters.blocked ? null : models.isPending && !models.data ? (
         <CoreLoading />
       ) : models.error && !models.data ? (
         <CoreErrorPanel error={models.error} onRetry={() => void models.refetch()} />

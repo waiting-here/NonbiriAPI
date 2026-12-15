@@ -1,4 +1,5 @@
 import { ApiError } from '@shared/query/http';
+import { exactTextIssue } from '@shared/utils/textLimits';
 import { validateScalarInput } from './normalizers';
 
 export type ResourceListKind = 'endpoints' | 'keys' | 'models';
@@ -53,12 +54,16 @@ export function canonicalResourceFilters(
     const raw = value[field];
     if (raw === undefined || raw === '') continue;
     const max = field === 'q' ? (kind === 'models' ? 512 : 128) : 64;
-    const text = validateScalarInput(raw, max, 'resource filter', true);
-    const canonical = field === 'q' ? text.trim() : text;
+    const canonical = validateScalarInput(
+      field === 'q' && typeof raw === 'string' ? raw.trim() : raw,
+      max,
+      'resource filter',
+      true,
+    );
     if (!canonical) continue;
     if (
       (choices[field] && !choices[field]?.includes(canonical)) ||
-      (field === 'provider' && (canonical.trim() !== canonical || canonical.startsWith('[公益]')))
+      (field === 'provider' && (exactTextIssue(canonical, 64) || canonical.startsWith('[公益]')))
     )
       throw new ApiError('invalid_request', 'Invalid resource filter.', 400);
     out[field] = canonical;
