@@ -60,6 +60,7 @@ type BindingPresetInput struct {
 const presetChannelColumns = `c.id,c.name,e.connector_type,e.canonical_base_url,c.enabled,c.state,c.revision,COALESCE(p.revision,0),(SELECT COUNT(*) FROM channel_charity_binding_mappings WHERE channel_id=c.id)`
 const presetChannelFrom = ` FROM mainstream_channels c JOIN mainstream_channel_primary_entries e ON e.channel_id=c.id LEFT JOIN channel_charity_binding_presets p ON p.channel_id=c.id`
 const presetChannelSelect = `SELECT ` + presetChannelColumns + presetChannelFrom
+const presetChannelMatch = `(instr(lower(c.name),lower(?))>0 OR instr(lower(e.canonical_base_url),lower(?))>0)`
 
 func scanPresetChannel(scan func(...any) error) (BindingPresetChannel, error) {
 	var out BindingPresetChannel
@@ -109,8 +110,8 @@ func (s *Service) bindingPresets(ctx context.Context, role roleKind, actorID int
 		return out, err
 	}
 	defer tx.Rollback()
-	query := presetChannelSelect + ` WHERE instr(lower(c.name),lower(?))>0`
-	args := []any{q}
+	query := presetChannelSelect + ` WHERE ` + presetChannelMatch
+	args := []any{q, q}
 	if state != "all" {
 		query += ` AND c.state=?`
 		args = append(args, state)

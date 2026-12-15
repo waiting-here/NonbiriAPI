@@ -99,7 +99,7 @@ management pages keep their own pagination.
 | `donation_models` | Donation, key, model/name query and catalog-source filters; each result identifies its donation. Filter by `manual` (charity), `donor_manual` (donor), or `automatic` (last successful discovery). Automatic rows include the pending or approved scope, source ID, revision and current discovery state. Multiple sources may report the same model. This tool makes no upstream request. |
 | `review_history` | Donation and decision filters; each result identifies its donation. |
 | `charity_models` | Model and name-query filters; includes authorized bindings so a separate detail request is unnecessary. |
-| `charity_binding_presets` | Requires a donation ID; optional channel ID and channel-name query narrow the available saved presets. Custom sources can use other channels' templates, with address/protocol matches recommended first. Includes channel, donation and preset revisions, ordered mappings and current model binding revisions. Conversation only. |
+| `charity_binding_presets` | Requires a donation ID. Narrow the saved presets by channel ID or part of the channel name or primary URL. Custom sources can use other channels' templates, with address/protocol matches recommended first. Includes channel, donation and preset revisions, ordered mappings and current model binding revisions. Conversation only. |
 | `users` | Profile summaries with optional query; an exact user selection returns the full requested profile or authorized sensitive detail as an object. Sensitive detail still requires a target and the corresponding permission. |
 
 List summaries include the information needed to identify records and plan the

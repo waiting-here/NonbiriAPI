@@ -108,6 +108,52 @@ func TestCustomPresetCandidatesRecommendationsFiltersAndPagination(t *testing.T)
 	}
 }
 
+func TestPresetSearchMatchesTheDisplayedPrimaryAddress(t *testing.T) {
+	e, original, did, _, models := presetSourceFixture(t, false)
+	savePresetFixture(t, e, original, models)
+	const base = "https://lookup.routing.test/api"
+	for i := range 11 {
+		seedCandidatePresetChannel(t, e, fmt.Sprintf("Cloud %02d", i), base, contract.TypeOpenAICompatible, models[0])
+	}
+	// The secondary address matches the query but is not the address shown in the list.
+	second := seedCandidatePresetChannel(t, e, "Alternate", "https://other.routing.test", contract.TypeAnthropicCompatible, models[0])
+	services, _ := contract.DefaultNativeServices(contract.TypeOpenAICompatible)
+	presetExec(t, e, `INSERT INTO mainstream_channel_entries(channel_id,ord,connector_type,canonical_base_url,native_service_mask) VALUES(?,1,'openai-compatible',?,?)`, second, base, services.Mask())
+	disabled := seedCandidatePresetChannel(t, e, "Disabled", base, contract.TypeOpenAICompatible, models[0])
+	presetExec(t, e, `UPDATE mainstream_channels SET enabled=0 WHERE id=?`, disabled)
+	retired := seedCandidatePresetChannel(t, e, "Retired", base, contract.TypeOpenAICompatible, models[0])
+	presetExec(t, e, `UPDATE mainstream_channels SET state='retired',enabled=0,retired_at=? WHERE id=?`, routingTestNow, retired)
+
+	ctx := t.Context()
+	secondPage := pagination.Request{Page: 2, Size: 10}
+	global, err := e.service.bindingPresets(ctx, roleAdmin, 0, "LOOKUP.routing", "active", secondPage)
+	if err != nil || global.Pagination.TotalItems != "12" || len(global.Data) != 2 || global.Data[0].Name != "Cloud 10" || global.Data[1].ChannelID != disabled {
+		t.Errorf("active list by address: %+v, %v", global, err)
+	}
+	ended, err := e.service.bindingPresets(ctx, roleAdmin, 0, base, "retired", pagination.Default())
+	if err != nil || len(ended.Data) != 1 || ended.Data[0].ChannelID != retired {
+		t.Errorf("retired list by address: %+v, %v", ended, err)
+	}
+	eligible, err := e.service.donationBindingPresets(ctx, roleAdmin, 0, did, "lookup.ROUTING", "all", secondPage)
+	if err != nil || eligible.Pagination.TotalItems != "11" || len(eligible.Data) != 1 || eligible.Data[0].Name != "Cloud 10" {
+		t.Errorf("eligible list by address: %+v, %v", eligible, err)
+	}
+	noMatch, err := e.service.bindingPresets(ctx, roleAdmin, 0, "look%up", "all", pagination.Default())
+	if err != nil || len(noMatch.Data) != 0 {
+		t.Errorf("literal query: %+v, %v", noMatch, err)
+	}
+	actor := presetAgent(t, e)
+	tx, err := e.store.DB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	raw, err := e.service.AgentRead(ctx, tx, actor, "charity_binding_presets", json.RawMessage(fmt.Sprintf(`{"donation_id":"%d","query":"lookup.routing"}`, did)), allowAgent)
+	if err != nil || !strings.Contains(string(raw), `"total":"11"`) || !strings.Contains(string(raw), "Cloud 10") || strings.Contains(string(raw), "Disabled") {
+		t.Errorf("unexpected preset tool results: %v", err)
+	}
+}
+
 func presetSourceSnapshot(t *testing.T, e *routingTestEnv, did int64) []string {
 	t.Helper()
 	result := []string{}

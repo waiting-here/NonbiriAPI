@@ -160,7 +160,7 @@ function CustomPresetApply(props: {
                 <input
                   {...field}
                   type="search"
-                  placeholder={t('common.bindingPresets.candidateSearchPlaceholder')}
+                  placeholder={t('common.bindingPresets.searchPlaceholder')}
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />

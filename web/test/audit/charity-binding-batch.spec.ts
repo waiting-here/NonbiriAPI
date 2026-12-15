@@ -496,6 +496,47 @@ test('completed key binding returns to the donation list and reopens a fresh rev
   }
 });
 
+test('channel search restores the previous filter and finds the visible primary address', async ({
+  browser,
+}) => {
+  const state = fixture();
+  for (const role of ['admin', 6] as const) {
+    const context = await session(browser, role);
+    try {
+      const page = await context.newPage();
+      const origin = role === 'admin' ? state.admin_url : state.user_url;
+      if (role === 6) await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(origin + '/charity/channel-presets');
+      const search = page.getByRole('searchbox', { name: presets.searchChannels });
+      const channel = page.getByText('Custom preset browser service', { exact: true });
+      const unmatched = page.getByText(presets.noChannels, { exact: true });
+      await search.fill('Custom preset browser');
+      await search.press('Enter');
+      await expect(channel).toBeVisible();
+      await expect(page).toHaveURL(/q=Custom\+preset\+browser/);
+      await search.fill('nonexistent-channel');
+      await search.press('Enter');
+      await expect(unmatched).toBeVisible();
+      await page.goBack();
+      await expect(channel).toBeVisible();
+      await expect(search).toHaveValue('Custom preset browser');
+      await page.goForward();
+      await expect(unmatched).toBeVisible();
+      await expect(search).toHaveValue('nonexistent-channel');
+      await search.fill(' /CUSTOM-v1 ');
+      await search.press('Enter');
+      await expect(channel).toBeVisible();
+      await expect(page.getByText('Binding browser service', { exact: true })).toBeHidden();
+      await expect(search).toHaveValue('/CUSTOM-v1');
+      await page.reload();
+      await expect(channel).toBeVisible();
+      await expect(search).toHaveValue('/CUSTOM-v1');
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test('administrator and level 6 configure channel presets and apply missing or repeated items without stopping other keys', async ({
   browser,
 }, info) => {

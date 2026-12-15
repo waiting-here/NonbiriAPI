@@ -18,6 +18,7 @@ import {
   type PresetSaveInput,
 } from '@shared/operations/charityBindingBatch';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { usePagePager } from '@shared/operations/usePagePager';
@@ -61,7 +62,7 @@ export function ChannelBindingPresets({
       : params.get('state') === 'all'
         ? 'all'
         : 'active';
-  const [search, setSearch] = useState(q);
+  const [search, setSearch] = useSearchDraft(q);
   const selected = params.get('preset_channel') ?? '';
   const setChannel = (value: PresetChannel | null) =>
     setParams((current) => {
