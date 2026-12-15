@@ -5,11 +5,10 @@ import {
   adminCoreKeys,
   patchSiteSettings,
   type SiteConfigBundle,
+  type SettingsUpdate,
 } from '../../features/operations/core';
 import { useRetainedOperation } from '../../features/operations/useRetainedOperation';
 import { discordKey, discordStatusKey } from './discordRules';
-
-export type SettingsUpdate = { expected_revision: string; values: SiteConfigBundle['values'] };
 
 const configKey = publicConfigOptions('/admin/api/config').queryKey;
 function affectsBrand(values: SiteConfigBundle['values']) {
@@ -28,7 +27,7 @@ function affectsConfig(values: SiteConfigBundle['values']) {
 
 export function useSettingsSave(
   refetch: UseQueryResult<SiteConfigBundle>['refetch'],
-  clearDrafts: () => void,
+  clearDrafts: (input: SettingsUpdate) => void,
 ) {
   const client = useQueryClient();
   return useRetainedOperation(
@@ -84,7 +83,7 @@ export function useSettingsSave(
               },
           );
         }
-        clearDrafts();
+        clearDrafts(input);
       });
       return result;
     },

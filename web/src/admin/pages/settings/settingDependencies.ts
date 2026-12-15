@@ -2,6 +2,8 @@ import type { TFunction } from 'i18next';
 import type { SiteConfigBundle } from '../../features/operations/core';
 import { amountMilli } from './settingValues';
 
+export const DANGEROUS_GROUPS = new Set(['access', 'abuse', 'legal']);
+
 // These pairs are declared by the site configuration catalog's check-in bounds.
 export const REWARD_PAIRS = [
   ['checkin_award_min_milli', 'checkin_award_max_milli'],

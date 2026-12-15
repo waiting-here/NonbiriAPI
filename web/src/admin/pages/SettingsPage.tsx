@@ -11,40 +11,40 @@ import {
   Field,
   Fields,
   FilterBar,
-  Fold,
   Panel,
   PanelHead,
   PanelBody,
   SaveBar,
   Segmented,
 } from '@shared/components/ui';
-import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { MemoryDiff } from '@shared/agent/AgentParts';
+import { SettingsReview } from './settings/SettingsReview';
+import { settingsLimit, settingsLimitMessage } from './settings/settingsBatch';
 import './settings/settings.css';
-import { REWARD_PAIRS, LEVEL_THRESHOLDS, settingDependency } from './settings/settingDependencies';
+import {
+  DANGEROUS_GROUPS,
+  REWARD_PAIRS,
+  LEVEL_THRESHOLDS,
+  settingDependency,
+} from './settings/settingDependencies';
 import { SettingField, type EditorProps } from './settings/SettingField';
 import {
   catalogLocale,
   DONATION_NOTICE_KEYS,
   LEGAL_OVERRIDE_KEYS,
-  MULTILINE_KEYS,
   parsedDraft,
-  reviewSettingValue,
-  utf8Bytes,
   type CatalogValue,
   type SettingDraft,
 } from './settings/settingValues';
-import { useSettingsSave, type SettingsUpdate } from './settings/useSettingsSave';
-import { clearsDiscordChecks, discordKey, discordSummary } from './settings/discordRules';
+import { useSettingsSave } from './settings/useSettingsSave';
 import { MaintenancePanel } from '@shared/operations/MaintenancePanel';
 import {
   adminCoreKeys,
   getSiteConfigBundle,
   type SiteConfigCatalogEntry,
+  type SettingsUpdate,
 } from '../features/operations/core';
 import { LegalHoldPanel } from '../features/operations/LegalHoldPanel';
 
-const DANGEROUS_GROUPS = new Set(['access', 'abuse', 'legal']);
 const GROUP_LABEL_KEYS: Record<string, string> = {
   identity: 'admin.settings.groups.identity',
   legal: 'admin.settings.groups.legal',
@@ -309,7 +309,10 @@ export function SettingsPage() {
   const { t, i18n } = useTranslation();
   const [drafts, setDrafts] = useState<Record<string, SettingDraft>>({});
   const [params, setParams] = useSearchParams();
-  const [confirmation, setConfirmation] = useState<SettingsUpdate | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    request: SettingsUpdate;
+    choose: boolean;
+  } | null>(null);
   const resetField = (key: string) => {
     save.reset();
     setDrafts((current) =>
@@ -342,7 +345,13 @@ export function SettingsPage() {
       draft = { ...draft, original: saved };
     setDrafts((current) => ({ ...current, [key]: draft }));
   };
-  const save = useSettingsSave(authority.refetch, () => setDrafts({}));
+  const save = useSettingsSave(authority.refetch, (input) =>
+    setDrafts((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(([key]) => !Object.hasOwn(input.values, key)),
+      ),
+    ),
+  );
   const uncertain = save.outcome === 'unknown' ? save.variables : undefined;
   const pending: Record<string, CatalogValue> = {};
   const changedElsewhere: SiteConfigCatalogEntry[] = [];
@@ -524,32 +533,33 @@ export function SettingsPage() {
       field && field.getBoundingClientRect().height > window.innerHeight * 0.6 ? 'start' : 'center';
     field?.scrollIntoView?.({ block, behavior: 'instant' });
   }, [activeGroup, legalDoc, legalLang, noticeLang, search, locationKey]);
-  const correction = hiddenErrors[0]?.entry ?? dependencyField;
-  const onlyDiscord =
-    confirmation &&
-    Object.keys(confirmation.values).length === 1 &&
-    discordKey in confirmation.values;
-  const discordUpdate = confirmation?.values[discordKey];
-  const clearingRules = discordUpdate === '';
-  const clearingChecks =
-    typeof discordUpdate === 'string' &&
-    clearsDiscordChecks(String(authority.data?.values[discordKey] ?? ''), discordUpdate);
+  const request = authority.data
+    ? { expected_revision: authority.data.revision, values: pending }
+    : null;
+  const limit = request ? settingsLimit(request) : null;
+  // A rule set is normalized separately by the server. Offer a smaller selection
+  // after a definite rejection, even when the exact encoded size wasn't known.
+  const rejected =
+    save.error instanceof ApiError && (save.error.status === 400 || save.error.status === 413);
+  const canChoose = Boolean(limit || rejected) && Object.keys(pending).length > 1;
+  const singleOver = limit && !canChoose;
+  const overField = singleOver
+    ? authority.data?.catalog.find((entry) => Object.hasOwn(pending, entry.key))
+    : null;
+  const correction = hiddenErrors[0]?.entry ?? dependencyField ?? overField;
   const dangerousChanges = editedGroups.some((name) => DANGEROUS_GROUPS.has(name));
-  const confirmationChanged =
-    confirmation !== null && confirmation.expected_revision !== authority.data?.revision;
   const saveDisabled =
     Boolean(uncertain) ||
-    confirmationChanged ||
     invalidDrafts.length > 0 ||
-    Boolean(dependencyError) ||
+    Boolean(dependencyError && !canChoose) ||
+    singleOver ||
     changedElsewhere.length > 0 ||
     !Object.keys(pending).length ||
     Boolean(authority.error);
   const requestSave = () => {
-    if (!authority.data || saveDisabled || save.isPending) return;
-    const input = { expected_revision: authority.data.revision, values: pending };
-    if (dangerousChanges) setConfirmation(input);
-    else save.mutate(input);
+    if (!request || saveDisabled || save.isPending) return;
+    if (canChoose || dangerousChanges) setConfirmation({ request, choose: canChoose });
+    else save.mutate(request);
   };
   const editor = {
     values: authority.data?.values ?? {},
@@ -818,6 +828,9 @@ export function SettingsPage() {
                     ? 'admin.settings.newerSaved'
                     : 'admin.settings.saved',
                 )}
+                {pendingCount > 0 && (
+                  <> {t('admin.settings.batchRemaining', { remaining: pendingCount })}</>
+                )}
               </p>
             ) : null}
           </div>
@@ -854,7 +867,12 @@ export function SettingsPage() {
                   ) : (
                     editedGroups.map((name) => navigationLabel(t, name)).join(' · ')
                   )}
-                  {dangerousChanges && !changedElsewhere.length && !correction ? (
+                  {limit && !changedElsewhere.length && !invalidDrafts.length ? (
+                    <small className="settings-save-warning">
+                      {settingsLimitMessage(t, limit)}
+                      {singleOver && <> {t('admin.settings.batchShorten')}</>}
+                    </small>
+                  ) : dangerousChanges && !changedElsewhere.length && !correction ? (
                     <small className="settings-save-warning">
                       {t('admin.settings.confirmationHint', {
                         defaultValue: 'Settings requiring care will be confirmed before saving.',
@@ -870,98 +888,29 @@ export function SettingsPage() {
                 setDrafts({});
                 save.reset();
               }}
-              saveLabel={save.isPending ? t('common.working') : t('admin.settings.saveAll')}
+              saveLabel={
+                save.isPending
+                  ? t('common.working')
+                  : t(canChoose ? 'admin.settings.batchChoose' : 'admin.settings.saveAll')
+              }
               discardLabel={t('admin.settings.discardAll')}
               dirtyLabel={(count) => t('admin.settings.pendingChanges', { count })}
             />
           )}
-          <ConfirmDialog
-            open={confirmation !== null}
-            danger
-            title={
-              onlyDiscord
-                ? t('admin.discord.saveTitle')
-                : t('admin.settings.confirmTitle', {
-                    defaultValue: 'Save settings requiring care?',
-                  })
-            }
-            description={
-              <>
-                {confirmationChanged && (
-                  <strong className="field-error" role="alert">
-                    {t('admin.settings.confirmationChanged')}
-                  </strong>
-                )}
-                {clearingRules && (
-                  <strong className="dc-impact">{t('admin.discord.clearRulesHelp')}</strong>
-                )}
-                {clearingChecks && (
-                  <strong className="dc-impact">{t('admin.discord.clearChecks')}</strong>
-                )}
-                {!onlyDiscord && t('admin.settings.dangerousDescription')}
-                {onlyDiscord && !clearingRules && !clearingChecks && t('admin.discord.saveHelp')}
-              </>
-            }
-            confirmLabel={t('admin.settings.saveAll')}
-            confirmDisabled={saveDisabled}
-            busy={save.isPending}
-            onCancel={() => setConfirmation(null)}
-            onConfirm={() => {
-              if (!confirmation || saveDisabled) return;
-              save.mutate(confirmation);
-              setConfirmation(null);
-            }}
-          >
-            {confirmation && (
-              <dl className="settings-confirm-list">
-                {Object.entries(confirmation.values).map(([key, value]) => {
-                  const entry = authority.data?.catalog.find((item) => item.key === key);
-                  if (!entry) return null;
-                  const previous = authority.data?.values[key] ?? null;
-                  const beforeText = previous === null ? '' : String(previous);
-                  const afterText = value === null ? '' : String(value);
-                  const isLong =
-                    key === discordKey ||
-                    MULTILINE_KEYS.has(key) ||
-                    (typeof value === 'string' && (value.includes('\n') || value.length > 160)) ||
-                    (typeof previous === 'string' &&
-                      (previous.includes('\n') || previous.length > 160));
-                  return (
-                    <div
-                      key={key}
-                      className={`settings-confirm-item${isLong ? ' settings-confirm-item--long' : ''}`}
-                    >
-                      <dt>{catalogLabels[key] ?? key}</dt>
-                      <dd>
-                        {key === discordKey ? (
-                          <div className="dc-review">
-                            <strong>{t('admin.discord.before')}</strong>
-                            <p>{discordSummary(beforeText, t)}</p>
-                            <strong>{t('admin.discord.after')}</strong>
-                            <p>{discordSummary(afterText, t)}</p>
-                          </div>
-                        ) : isLong ? (
-                          <Fold
-                            plain
-                            defaultOpen={Object.keys(confirmation.values).length === 1}
-                            title={t('common.agent.changes')}
-                            meta={`${utf8Bytes(beforeText)} → ${utf8Bytes(afterText)} B`}
-                          >
-                            <MemoryDiff before={beforeText} after={afterText} />
-                          </Fold>
-                        ) : (
-                          <span className="settings-confirm-scalar">
-                            {reviewSettingValue(t, entry, previous)} →{' '}
-                            {reviewSettingValue(t, entry, value)}
-                          </span>
-                        )}
-                      </dd>
-                    </div>
-                  );
-                })}
-              </dl>
-            )}
-          </ConfirmDialog>
+          {confirmation && (
+            <SettingsReview
+              {...confirmation}
+              bundle={authority.data}
+              catalogLabels={catalogLabels}
+              disabled={saveDisabled}
+              busy={save.isPending}
+              onCancel={() => setConfirmation(null)}
+              onSubmit={(input) => {
+                save.mutate(input);
+                setConfirmation(null);
+              }}
+            />
+          )}
         </>
       ) : null}
     </div>

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { SettingsPage } from './SettingsPage';
+import { SettingsReview } from './settings/SettingsReview';
 import { ApiError } from '@shared/query/http';
 import {
   adminCoreKeys,
@@ -330,6 +331,120 @@ describe('saving from more than one settings page', () => {
       view.queryClient.setQueryData(adminCoreKeys.settings, structuredClone(bundle));
     });
   }
+  it('only submits reviewed documents and keeps the rest on this page', async () => {
+    const keys = [
+      'legal_privacy_override_en',
+      'legal_terms_override_en',
+      'legal_privacy_override_zh',
+      'legal_terms_override_zh',
+    ];
+    bundle.values = Object.fromEntries(keys.map((key) => [key, '']));
+    bundle.catalog = keys.map((key) => ({ ...textEntry(key, key, 65536, 'legal'), type: 'text' }));
+    const view = await open('/settings?group=legal');
+    await screen.findByLabelText(keys[0]!);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'legal_' } });
+    const docs = keys.map((_, index) => String(index).repeat(65536));
+    keys.forEach((key, i) =>
+      fireEvent.change(screen.getByLabelText(key), { target: { value: docs[i] } }),
+    );
+    const dialog = () => within(screen.getByRole('alertdialog'));
+    const choose = () => view.user.click(screen.getByRole('button', { name: 'Choose changes' }));
+    const review = () => dialog().getByRole('button', { name: 'Review selection' });
+    await choose();
+    expect(review()).toBeDisabled();
+    expect(dialog().getByText(/262300 bytes/)).toBeVisible();
+    await view.user.click(dialog().getByRole('checkbox', { name: keys[2] }));
+    await view.user.click(review());
+    expect(dialog().queryByText(keys[2]!)).toBeNull();
+    expect(dialog().getByText(keys[3]!)).toBeVisible();
+    await view.user.click(dialog().getByRole('button', { name: 'Back to selection' }));
+    expect(dialog().getByRole('checkbox', { name: keys[2] })).not.toBeChecked();
+    await view.user.click(review());
+    expect(api.patchSiteSettings).not.toHaveBeenCalled();
+    await view.user.click(dialog().getByRole('button', { name: 'Save selected' }));
+    await screen.findByText(/Unsaved changes on this page/);
+    expect(api.patchSiteSettings).toHaveBeenCalledTimes(1);
+    expect(api.patchSiteSettings.mock.calls[0][0]).toEqual({
+      expected_revision: '1',
+      values: { [keys[0]!]: docs[0], [keys[1]!]: docs[1], [keys[3]!]: docs[3] },
+    });
+    expect(screen.getByLabelText(keys[2]!)).toHaveValue(docs[2]);
+    await view.user.click(save());
+    expect(dialog().getByText(keys[2]!)).toBeVisible();
+    await view.user.click(dialog().getByRole('button', { name: 'Save all changes' }));
+    await waitFor(() => expect(api.patchSiteSettings).toHaveBeenCalledTimes(2));
+    expect(api.patchSiteSettings.mock.calls[1][0]).toEqual({
+      expected_revision: '2',
+      values: { [keys[2]!]: docs[2] },
+    });
+  });
+  it('lets a single document fit after shortening unusually dense markup', async () => {
+    const key = 'legal_terms_override_en';
+    bundle.values = { [key]: '' };
+    bundle.catalog = [{ ...textEntry(key, key, 65536, 'legal'), type: 'text' }];
+    const view = await open('/settings?group=legal');
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: key } });
+    const field = await screen.findByLabelText(key);
+    const heavy = '&'.repeat(43680);
+    fireEvent.change(field, { target: { value: heavy } });
+    expect(field).toHaveValue(heavy);
+    expect(save()).toBeDisabled();
+    expect(screen.getByText(/Shorten this entry/)).toBeVisible();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'other' } });
+    await view.user.click(screen.getByRole('button', { name: 'Go to ' + key }));
+    const shown = await screen.findByLabelText(key);
+    expect(shown).toHaveValue(heavy);
+    fireEvent.change(shown, { target: { value: heavy.slice(1) } });
+    expect(save()).toBeEnabled();
+    expect(api.patchSiteSettings).not.toHaveBeenCalled();
+  });
+  it('checks the selection against saved settings and pauses when another page saves', async () => {
+    const rows = [
+      'charity_enabled',
+      'donation_accept_enabled',
+      ...Array.from({ length: 63 }, (_, index) => 'option' + index),
+    ];
+    const values = Object.fromEntries(rows.map((key) => [key, true]));
+    bundle.catalog = rows.map((key) => ({
+      ...entry(key, 'limits', pair(key, key)),
+      type: 'boolean',
+    }));
+    bundle.values = Object.fromEntries(rows.map((key) => [key, false]));
+    const props = {
+      choose: true,
+      request: { expected_revision: '1', values },
+      catalogLabels: Object.fromEntries(rows.map((key) => [key, key])),
+      disabled: false,
+      busy: false,
+      onCancel: vi.fn(),
+      onSubmit: vi.fn(),
+    };
+    const view = await renderWithProviders(<SettingsReview {...props} bundle={bundle} />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    const dialog = within(screen.getByRole('alertdialog'));
+    const review = dialog.getByRole('button', { name: 'Review selection' });
+    expect(review).toBeDisabled();
+    expect(dialog.getByText(/65 settings selected/)).toBeVisible();
+    const toggle = (key: string) => view.user.click(dialog.getByRole('checkbox', { name: key }));
+    await toggle('charity_enabled');
+    expect(dialog.getByText(view.i18n.t('admin.settings.dependencies.donations'))).toBeVisible();
+    expect(review).toBeDisabled();
+    await toggle('donation_accept_enabled');
+    expect(review).toBeEnabled();
+    await view.user.click(review);
+    view.rerender(
+      <SettingsReview
+        {...props}
+        bundle={{ ...bundle, revision: '2', values: { ...bundle.values, option0: true } }}
+      />,
+    );
+    const current = within(screen.getByRole('alertdialog'));
+    expect(await current.findByText(/Settings changed while/)).toBeVisible();
+    expect(current.getByRole('button', { name: 'Save selected' })).toBeDisabled();
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  });
   it('refreshes unrelated changes without overwriting them on the next save', async () => {
     bundle.values.other_wait = 120;
     bundle.catalog.push(entry('other_wait', 'limits', pair('Other wait', '其他等待')));

@@ -172,6 +172,78 @@ test('administrator restores the built-in site name and sees both titles reflect
   }
 });
 
+test('administrator selects a smaller group of large documents without losing the others', async ({
+  browser,
+}) => {
+  const { admin_url: origin } = fixture();
+  const manager = await session(browser, 'admin');
+  const path = '/admin/api/site-config';
+  const read = () =>
+    api<{ revision: string; values: Record<string, string> }>(manager, origin, path);
+  const keys = [
+    'legal_privacy_override_en',
+    'legal_privacy_override_zh',
+    'legal_terms_override_en',
+    'legal_terms_override_zh',
+  ] as const;
+  const last = keys[3];
+  const original = await read();
+  const copy = admin.admin.settings;
+  const docs = Object.fromEntries(keys.map((key, i) => [key, String(i).repeat(65536)]));
+  try {
+    const page = await manager.newPage();
+    const requests: string[][] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PATCH' && new URL(request.url()).pathname === path)
+        requests.push(Object.keys(request.postDataJSON().values).sort());
+    });
+    const button = (scope: Page | Locator, name: string) =>
+      scope.getByRole('button', { name, exact: true });
+    const editor = (key: string) => page.locator('#site-setting-' + key + ' textarea');
+    await page.goto(origin + '/settings?group=legal');
+    await page.getByRole('searchbox', { name: common.common.search, exact: true }).fill('legal_');
+    for (const key of keys) await editor(key).fill(docs[key]!);
+    await button(page, copy.batchChoose).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(button(dialog, copy.batchReview)).toBeDisabled();
+    await dialog.getByRole('checkbox', { name: 'Terms override (Chinese)', exact: true }).uncheck();
+    await button(dialog, copy.batchReview).click();
+    await expect(dialog.getByText('Terms override (Chinese)', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText('Terms override (English)', { exact: true })).toBeVisible();
+    expect(requests).toEqual([]);
+    const submit = async (label: string) => {
+      const pending = responseFor(page, 'PATCH', path);
+      await button(dialog, label).click();
+      expect((await pending).status()).toBe(200);
+      await expect(dialog).toHaveCount(0);
+      return read();
+    };
+    const first = await submit(copy.batchSave);
+    expect(requests).toEqual([keys.slice(0, 3).sort()]);
+    expect(BigInt(first.revision)).toBe(BigInt(original.revision) + 1n);
+    for (const key of keys)
+      expect(first.values[key] === (key === last ? original.values[key] : docs[key])).toBe(true);
+    await expect(editor(last)).toHaveValue(docs[last]!);
+    await button(page, copy.saveAll).click();
+    const second = await submit(copy.saveAll);
+    expect(requests).toEqual([keys.slice(0, 3).sort(), [last]]);
+    expect(BigInt(second.revision)).toBe(BigInt(first.revision) + 1n);
+    for (const key of keys) expect(second.values[key] === docs[key]).toBe(true);
+    await page.reload();
+    await expect(page.locator('#site-setting-legal_privacy_override_en textarea')).toHaveValue(
+      docs[keys[0]]!,
+    );
+  } finally {
+    const latest = await read();
+    if (keys.some((key) => latest.values[key] !== original.values[key]))
+      await api(manager, origin, path, 'PATCH', {
+        expected_revision: latest.revision,
+        values: Object.fromEntries(keys.map((key) => [key, original.values[key]])),
+      });
+    await manager.close();
+  }
+});
+
 async function withConcurrentSettings(
   browser: Browser,
   check: (props: {

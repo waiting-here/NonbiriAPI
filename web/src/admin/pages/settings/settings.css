@@ -227,6 +227,46 @@
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-surface-alt);
 }
+.settings-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-2);
+}
+.settings-pick__summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-1);
+  padding-block: var(--nb-space-1);
+  background: var(--nb-color-surface-raised);
+  font-size: var(--nb-font-size-sm);
+  overflow-wrap: anywhere;
+}
+.settings-pick__summary .field-error {
+  flex-basis: 100%;
+}
+.settings-pick .nb-choice-row {
+  scroll-margin-block-start: 7rem;
+}
+.settings-pick__effect {
+  display: block;
+}
+.settings-pick__kept {
+  display: block;
+  margin-block-end: var(--nb-space-2);
+}
+@media (height <= 45rem), (width <= 26rem) {
+  .settings-pick__summary {
+    position: static;
+  }
+  .settings-pick .nb-choice-row {
+    scroll-margin-block-start: var(--nb-space-2);
+  }
+}
 .settings-confirm-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -245,6 +285,18 @@
 .settings-confirm-item:last-child {
   padding-bottom: 0;
   border-bottom: 0;
+}
+.settings-confirm-item .nb-fold > summary {
+  padding-inline-end: var(--nb-space-1);
+  flex-wrap: wrap;
+  gap: var(--nb-space-2);
+}
+.settings-confirm-item .nb-fold__meta {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.settings-confirm-item .nb-fold > summary::after {
+  flex: none;
 }
 .settings-confirm-item dt {
   font-weight: var(--nb-font-weight-semibold);

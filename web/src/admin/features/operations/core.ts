@@ -610,17 +610,21 @@ export function patchSiteSetting(
     idempotentOptions(key, { method: 'PATCH', json: { value } }),
   );
 }
+export type SettingsUpdate = { expected_revision: string; values: SiteConfigBundle['values'] };
+export const maxSettingsPerSave = 64;
 export function patchSiteSettings(
-  input: { expected_revision: string; values: SiteConfigBundle['values'] },
+  input: SettingsUpdate,
   key: string,
 ): Promise<{ revision: string; changed_keys: string[] }> {
   return decoded(
     '/admin/api/site-config',
     (payload) => {
       const root = record(payload, ['revision', 'changed_keys'], 'site configuration update');
-      const changed = array(root.changed_keys, 'changed configuration keys', 64).map((value) =>
-        string(value, 'configuration key', { min: 1, ascii: true }),
-      );
+      const changed = array(
+        root.changed_keys,
+        'changed configuration keys',
+        maxSettingsPerSave,
+      ).map((value) => string(value, 'configuration key', { min: 1, ascii: true }));
       if (
         changed.some((name) => !Object.hasOwn(input.values, name)) ||
         new Set(changed).size !== changed.length

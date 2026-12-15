@@ -646,7 +646,16 @@ describe('authoritative site-config frontend', () => {
     fireEvent.change(textarea, { target: { value: editedBrowserDocument } });
     const save = screen.getByRole('button', { name: 'Save all changes' });
     await rendered.user.click(save);
-    const confirmation = screen.getByRole('alertdialog', { name: 'Save settings requiring care?' });
+    const confirmation = screen.getByRole('alertdialog', { name: 'Save these settings?' });
+    expect(confirmation).toHaveAccessibleDescription(/terms and privacy policy/);
+    expect(confirmation).not.toHaveAccessibleDescription(/registration/);
+    expect(confirmation.querySelector('.agent-diff__add')?.textContent).toMatch(/y\s*$/);
+    await rendered.user.click(
+      within(confirmation).getByRole('button', { name: 'Show both texts in full' }),
+    );
+    const versions = confirmation.querySelectorAll('.agent-diff pre');
+    expect(versions[0]?.textContent === document).toBe(true);
+    expect(versions[1]?.textContent === editedDocument).toBe(true);
     await rendered.user.click(
       within(confirmation).getByRole('button', { name: 'Save all changes' }),
     );
