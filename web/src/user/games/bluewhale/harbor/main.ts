@@ -51,6 +51,7 @@ import { type Run, choiceInfo, trialBuilds, type BuildId, type Choice } from './
 import { techPage } from './tech';
 import { loadArt, paint } from './art';
 import { rememberPose } from './motion';
+import { writeHarborHint } from './statusText';
 import { defaultVolume, HarborAudio, type VolumeLevels } from './audio';
 import type { HarborTrack } from './music';
 
@@ -1651,10 +1652,10 @@ function updateTide(r: Run) {
     : r.challenge >= 12 && next >= 0
       ? '换区时中央排汽'
       : '';
-  readout('tide-now', now);
-  readout('tide-soon', soon);
-  readout('tide-anchor', cable);
-  readout('tide-steam', steam);
+  writeHarborHint($('tide-now'), now);
+  writeHarborHint($('tide-soon'), soon);
+  writeHarborHint($('tide-anchor'), cable);
+  writeHarborHint($('tide-steam'), steam);
 }
 function updateHud(force = false) {
   const r = run;
@@ -1763,15 +1764,15 @@ function updateHud(force = false) {
     String(r.dashCharges === r.maxCharges ? 1 : 1 - r.dashRecharge / r.dashCooldown),
   );
   const notice = r.lootTime > 0 ? r.lootNotice : '';
-  if ($('cargo-notice').textContent !== notice) $('cargo-notice').textContent = notice;
+  writeHarborHint($('cargo-notice'), notice);
   show('overdrive', r.overdrive > 0);
   if (r.overdrive > 0) readout('overdrive', '超频汽水 ⚡ ' + secondsLeft(r.overdrive) + ' 秒');
   show('contract-status', !!r.contract);
   if (r.contract) {
     const c = r.contract;
     const remain = Math.max(0, c.goal - c.hold);
-    readout(
-      'contract-status',
+    writeHarborHint(
+      $('contract-status'),
       contractDefs[c.kind].title +
         ' · 剩 ' +
         secondsLeft(c.ttl) +

@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from './test';
 import { mockJson, mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
+import { writeHarborHint } from '../../src/user/games/bluewhale/harbor/statusText';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import type { HarborProgress, RuleClosure, Voyage } from '../../src/user/games/bluewhale/platform';
 import type { ReplayBody } from '../../src/user/games/bluewhale/harbor/replay';
@@ -117,6 +118,72 @@ async function screenshot(page: Page, name: string) {
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: dir + '/bluewhale-' + name + '.png' });
 }
+
+test('harbor notices use the lane and wrap between complete clauses when it narrows', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { frame } = await setup(page, 'dark');
+  // Use a fixed set of server messages without relying on a random drop during a live round.
+  await frame.locator('#hud').evaluate((hud) => {
+    hud.removeAttribute('hidden');
+    hud.ownerDocument.getElementById('home')!.hidden = true;
+    hud.ownerDocument.getElementById('contract-status')!.hidden = false;
+  });
+  const notice = frame.locator('#cargo-notice');
+  const contract = frame.locator('#contract-status');
+  const bento = '船医便当 · 吃饱啦，便当挂闲鱼折现 +150 分';
+  const mail = '飞鱼溜了 · 带走 18 枚晶片，共 130 经验';
+  const long = '船壳抢修完毕！救援艇耐久 +20%，随船焊工顺手给你热了口汤！';
+  const countdown = '神秘 648 货柜 · 剩 18 秒 · 还需 3.5 秒';
+  const lines = (node: Element) => {
+    const area = node.closest('.flight-status')!.getBoundingClientRect();
+    const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const output: string[] = [];
+    let y = -Infinity;
+    for (let item = text.nextNode(); item; item = text.nextNode()) {
+      const copy = item.textContent!;
+      for (let i = 0; i < copy.length; i++) {
+        range.setStart(item, i);
+        range.setEnd(item, i + 1);
+        const r = range.getBoundingClientRect();
+        if (r.width < 0.1 && !copy[i].trim()) continue;
+        if (r.left < area.left - 1 || r.right > area.right + 1 || r.bottom > innerHeight + 1)
+          throw Error('Unreadable HUD text');
+        if (Math.abs(r.top - y) > 4) {
+          output.push('');
+          y = r.top;
+        }
+        output[output.length - 1] += copy[i];
+      }
+    }
+    return output;
+  };
+  await contract.evaluate(writeHarborHint, countdown);
+  await notice.evaluate(writeHarborHint, bento);
+  expect(await notice.evaluate(lines)).toEqual([bento]);
+  await page.setViewportSize({ width: 480, height: 320 });
+  await expect
+    .poll(() => notice.evaluate(lines))
+    .toEqual(['船医便当 · 吃饱啦，', '便当挂闲鱼折现 +150 分']);
+  expect((await contract.evaluate(lines)).join('|')).toContain('3.5 秒');
+  await notice.evaluate(writeHarborHint, mail);
+  const shortLines = (await notice.evaluate(lines)).join('|');
+  expect(shortLines).toContain('18 枚晶片');
+  expect(shortLines).toContain('130 经验');
+  await notice.evaluate(writeHarborHint, long);
+  const longLines = await notice.evaluate(lines);
+  expect(longLines.length).toBeGreaterThan(1);
+  expect(longLines.join('')).toEqual(long);
+  expect(longLines.join('|')).toContain('耐久 +20%');
+  expect(await notice.textContent()).toBe(long);
+  await notice.evaluate(writeHarborHint, '错峰谷电到账！<think> 深度思考直接拉满！');
+  await expect(notice).toContainText('<think>');
+  await expect(notice.locator('think')).toHaveCount(0);
+  await notice.evaluate(writeHarborHint, '');
+  await expect(notice).toBeHidden();
+});
 
 for (const [width, height] of [
   [1344, 900],
