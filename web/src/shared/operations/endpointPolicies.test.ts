@@ -133,7 +133,7 @@ describe('endpoint policy wire contracts', () => {
     expect(page.data[0]?.key_count).toBe('23');
     await getEndpointPolicy('admin', policy);
     expect(await getEndpointPolicyOptions('admin')).toEqual(['openai-compatible', 'google-gemini']);
-    await getCloudflareRoutes('steward');
+    await getCloudflareRoutes();
     const input = { ...endpoint, expected_revision: '2', rules: policy.rules };
     await saveEndpointPolicy('admin', input, 'original-request');
     await saveEndpointPolicy('admin', input, 'original-request');
@@ -149,7 +149,7 @@ describe('endpoint policy wire contracts', () => {
     ]);
     expect(requests[2]?.path).toBe('/admin/api/endpoint-backoff-options');
     expect(requests[3]).toMatchObject({
-      path: '/api/steward/egress/cloudflare-routes',
+      path: '/admin/api/egress/cloudflare-routes',
       body: null,
     });
     expect(requests[4]).toEqual({

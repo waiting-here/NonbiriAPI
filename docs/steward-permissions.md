@@ -88,7 +88,7 @@ their existing distinct errors.
 
 ## Actions and defaults
 
-A complete policy contains 56 booleans. The editor offers 55 actions. When
+A complete policy contains 55 booleans. The editor offers 54 actions. When
 replacing a policy through the API, copy the remaining field, `ai.memory.edit`,
 from the current policy. It cannot grant shared-memory writes to a steward.
 
@@ -145,7 +145,6 @@ from the current policy. It cannot grant shared-memory writes to a steward.
 | `announcements.manage` | Draft/preview/edit/publish/withdraw/delete announcements | false |
 | `maintenance.read` | Maintenance state | false |
 | `maintenance.enable` | Enable maintenance | false |
-| `egress.read` | Cloudflare route configuration reads | false |
 | `automation` | Steward CallerKey automation ingress | false |
 | `ai.chat` | Chat with the assistant, read shared memories and edit personal memory | true |
 | `ai.review.read` | Read automatic-review history and details | false |
@@ -308,9 +307,10 @@ neither endpoint action by default. `endpoints.read` allows
 `PUT`/`DELETE /api/steward/overview/endpoints/tag-rules`.
 `GET /api/steward/overview/endpoints/tag-rules` requires `endpoints.read`.
 The payloads, filters and pagination match the administrator routes.
-`charity.backoff` controls endpoint-backoff options, policy reads and updates;
-`egress.read` independently allows reading loaded Cloudflare route configuration.
-There is no route-configuration write API.
+`charity.backoff` controls endpoint-backoff options, policy reads and updates.
+Only the administrator can inspect outbound routes. The old `egress.read`
+grant no longer applies at either steward level. Reload the policy before
+editing. New submissions must omit the retired field, even if it was false.
 
 Endpoint tags support any combination of `abusive_third_party`,
 `community_charity`, `noncommercial_gateway`, `user_gateway` (User-built gateway),
@@ -351,6 +351,9 @@ account's history. Audit labels retain the actual acting level.
 
 The account export includes the owner's `steward_permissions` with
 `effective`, nullable `stored` and retained `history`, including donation scope.
+Only `effective` describes current permissions. An old route flag can remain
+in saved data and history. Schema 64 keeps the storage slot set to false on
+explicit replacement. Reads leave the saved data untouched.
 Each history entry
 contains `previous,next,created_at`; editor identities are excluded. Existing
 export size/collection limits apply. See [database upgrades](database-upgrades.md)

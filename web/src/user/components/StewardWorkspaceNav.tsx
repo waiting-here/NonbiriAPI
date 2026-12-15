@@ -58,10 +58,7 @@ export function StewardWorkspaceNav({ user }: { user: StewardNavUser | null | un
     {
       to: routes.policies,
       label: t('user.steward.workspaceNav.endpointPolicies'),
-      visible:
-        hasStewardPermission(user, 'charity.backoff') ||
-        hasStewardPermission(user, 'egress.read') ||
-        pathname === routes.policies,
+      visible: hasStewardPermission(user, 'charity.backoff'),
     },
     {
       to: routes.assistant,

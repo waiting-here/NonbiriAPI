@@ -110,7 +110,7 @@ has passed.
   Exercise an existing streak, repeated completion and transaction rollback.
 - Check account deletion with expired terminal logs and mixed settled/in-flight
   requests, preserving accounting, retained log snapshots and rollback.
-- Verify all 56 steward grants, whole-donation scopes and current target hierarchy
+- Verify all 55 steward policy flags, whole-donation scopes and current target hierarchy
   across sessions, CallerKeys, queued work and approved assistant plans. Check
   whole-plan rollback, human decisions, mode changes, tool-result budgets and
   restart recovery without duplicate operations.

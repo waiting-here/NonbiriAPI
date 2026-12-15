@@ -1815,7 +1815,7 @@ The browser routes below require a currently effective level-5 or level-6 user s
 | Announcements | The eight routes in §7.3 with `/api/steward/announcements` replacing `/admin/api/announcements` |
 | Failure reset | Shared batch and selection routes in §4.2 |
 | Endpoints | `GET /api/steward/overview/endpoints`, `GET /api/steward/overview/endpoints/users`, `GET /api/steward/overview/endpoints/tag-rules` (`endpoints.read`); `PATCH /api/steward/overview/endpoints/tags`, `PUT`/`DELETE /api/steward/overview/endpoints/tag-rules` (`endpoints.tags`) |
-| Endpoint policies | Backoff options, policy reads/updates (`charity.backoff`); loaded Cloudflare route reads (`egress.read`) |
+| Endpoint policies | Backoff options, policy reads and updates (`charity.backoff`) |
 | AI assistant | Shared `/api/steward/ai` conversation, automatic-review and memory routes in §7.8, with their corresponding grants |
 
 Authorized stewards can review and manage charity settings across donations according to their grants and source scope. They can enable but cannot disable maintenance, and have no report, legal-hold management, account-export or account-deletion route. They cannot change cumulative donation credit or grant level 6. User mutations and managed CallerKey reads/revocations require a target below the actor's actual level. Only actual level 6 may appoint/remove level-5 trainees or configure their permissions. Known-ID donation and request-log details under an active legal hold require the corresponding live read grant and record the exact steward identity in a separate read audit. Shared management does not widen owner exports.
@@ -2041,7 +2041,7 @@ endpoints can use the existing automatic-approval path when newly submitted or
 explicitly resubmitted, unless forced manual review applies. Adding a tag or rule
 does not process an existing pending backlog.
 
-Matching `GET /api/steward/overview/endpoints` and `GET /api/steward/overview/endpoints/users` require `endpoints.read` and share the administrator filters, paging and projections above. Level 6 has both endpoint actions; level 5 defaults to neither. Endpoint-policy reads/updates independently require `charity.backoff`, while loaded Cloudflare route reads require `egress.read`. No configuration write route is added.
+Matching `GET /api/steward/overview/endpoints` and `GET /api/steward/overview/endpoints/users` require `endpoints.read` and share the administrator filters, paging and projections above. Level 6 has both endpoint actions. Level 5 defaults to neither. Endpoint backoff reads and updates independently require `charity.backoff`. Only the administrator can inspect loaded outbound routes via `GET /admin/api/egress/cloudflare-routes`. There is no configuration write route.
 
 ### 7.2 Mainstream channels
 

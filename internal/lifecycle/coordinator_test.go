@@ -373,6 +373,7 @@ func TestExportKeepsStoredDonationScopeWhenEffectiveLevelChanges(t *testing.T) {
 	policy := authz.DefaultStewardPermissions(5)
 	policy.Revision = "1"
 	policy.DonationScope = authz.DonationScopeEnhanced
+	policy.Permissions["egress.read"] = true
 	grants, _ := json.Marshal(policy.Permissions)
 	limits, _ := json.Marshal(policy.Limits)
 	previous, _ := json.Marshal(authz.DefaultStewardPermissions(5))
@@ -398,6 +399,9 @@ func TestExportKeepsStoredDonationScopeWhenEffectiveLevelChanges(t *testing.T) {
 		tx.Rollback()
 		if err != nil || got.Effective.DonationScope != entry.scope || got.Stored == nil || got.Stored.DonationScope != authz.DonationScopeEnhanced || len(got.History) != 1 || got.History[0].Previous.DonationScope != authz.DonationScopeStandard || got.History[0].Next.DonationScope != authz.DonationScopeEnhanced {
 			t.Fatalf("scope export %+v %v", got, err)
+		}
+		if _, present := got.Effective.Permissions["egress.read"]; present || !got.Stored.Permissions["egress.read"] || !got.History[0].Next.Permissions["egress.read"] {
+			t.Fatal("historical route grants must be preserved separately from effective grants")
 		}
 	}
 }

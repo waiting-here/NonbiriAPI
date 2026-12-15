@@ -156,7 +156,7 @@ func replaceStewardPermissionsTx(ctx context.Context, tx *sql.Tx, actorID, userI
 		return authz.StewardPermissions{}, ErrConflict
 	}
 	p.Revision = strconv.FormatInt(expected+1, 10)
-	permissions, _ := json.Marshal(p.Permissions)
+	permissions, _ := json.Marshal(p.StorageGrants())
 	limits, _ := json.Marshal(p.Limits)
 	_, err := tx.ExecContext(ctx, `INSERT INTO steward_permissions(user_id,revision,permissions,limits,donation_scope,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,permissions=excluded.permissions,limits=excluded.limits,donation_scope=excluded.donation_scope,updated_at=excluded.updated_at`, userID, expected+1, string(permissions), string(limits), string(p.DonationScope), now, now)
 	if err != nil {

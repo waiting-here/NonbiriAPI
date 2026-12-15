@@ -175,6 +175,29 @@ func TestPreparedUserBatchRejectsAutomaticAndStaleBeforeGate(t *testing.T) {
 	}
 }
 
+func TestDelegationSchemaIncludesBackoffButNotRouteInspection(t *testing.T) {
+	var op struct {
+		Properties struct {
+			Permissions struct {
+				Properties map[string]json.RawMessage
+				Required   []string
+			}
+		}
+	}
+	if err := json.Unmarshal(OperationSchemas()["users.permissions"], &op); err != nil {
+		t.Fatal(err)
+	}
+	flags := op.Properties.Permissions
+	if len(flags.Required) != len(flags.Properties) || flags.Properties["charity.backoff"] == nil || flags.Properties["egress.read"] != nil {
+		t.Fatal("incorrect permission editor schema")
+	}
+	for _, key := range flags.Required {
+		if flags.Properties[key] == nil {
+			t.Fatal("missing property", key)
+		}
+	}
+}
+
 func TestAgentUserReadSchemaHasOptionalFiltersWithoutPagination(t *testing.T) {
 	var schema struct {
 		Properties map[string]any `json:"properties"`

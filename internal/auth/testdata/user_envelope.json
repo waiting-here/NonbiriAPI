@@ -94,7 +94,6 @@
         "announcements.manage": false,
         "maintenance.read": false,
         "maintenance.enable": false,
-        "egress.read": false,
         "automation": false,
         "endpoints.read": false,
         "endpoints.tags": false,

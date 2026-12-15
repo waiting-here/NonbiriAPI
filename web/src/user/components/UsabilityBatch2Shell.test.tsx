@@ -133,7 +133,6 @@ describe('v1.5.0 usability batch 2 shell components', () => {
     restricted.permissions['charity.presets'] = true;
     restricted.permissions['endpoints.read'] = false;
     restricted.permissions['charity.backoff'] = true;
-    restricted.permissions['egress.read'] = false;
 
     const view = await renderWithProviders(
       <StewardWorkspaceNav user={{ effective_level: 5, steward_permissions: restricted }} />,

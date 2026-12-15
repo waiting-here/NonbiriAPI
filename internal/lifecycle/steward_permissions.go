@@ -38,6 +38,11 @@ func exportStewardPermissions(ctx context.Context, tx *sql.Tx, userID int64) (St
 		if e != nil {
 			return out, e
 		}
+		// The saved snapshot reflects the validated row, including retired
+		// fields. Only Effective describes what the account can do today.
+		if err := json.Unmarshal([]byte(permissions), &p.Permissions); err != nil {
+			return out, ErrUnavailable
+		}
 		out.Stored = &p
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT previous_policy,next_policy,created_at FROM steward_permission_audits WHERE user_id=? ORDER BY id LIMIT ?`, userID, CollectionLimit+1)

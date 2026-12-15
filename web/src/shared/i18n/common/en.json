@@ -2309,6 +2309,7 @@
     "endpointPolicies": {
       "title": "Endpoint policies",
       "description": "Manage shared backoff rules and inspect loaded outbound routes.",
+      "backoffDescription": "Set how long donated keys using the same endpoint wait after a failure.",
       "backList": "Back to endpoints",
       "backManagement": "Back to management",
       "sections": "Endpoint policy sections",
@@ -4378,7 +4379,6 @@
         "announcements_manage": "Edit, publish, and delete announcements",
         "maintenance_read": "View maintenance state",
         "maintenance_enable": "Enable maintenance mode",
-        "egress_read": "View Cloudflare routing",
         "automation": "Use steward automation endpoints",
         "endpoints_read": "View site-wide endpoints",
         "endpoints_tags": "Edit endpoint tags",
@@ -4464,7 +4464,7 @@
         },
         "site": {
           "title": "Site operations",
-          "help": "Announcements, maintenance mode, egress and automation access."
+          "help": "Announcements, maintenance mode and automation access."
         },
         "assistant": {
           "title": "Assistant",

@@ -188,18 +188,19 @@ and [locations](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn
 
 ## View loaded configuration
 
-Administrators and stewards with `egress.read` can inspect the loaded configuration
-on the endpoint policies page. Refresh reads the running process without probing
+Only the administrator can inspect the loaded configuration on the endpoint
+policies page. Refresh reads the running process without probing
 any upstream. Changes still require deployment configuration and a restart.
 
-Session-authenticated `GET /admin/api/egress/cloudflare-routes` and
-`GET /api/steward/egress/cloudflare-routes` accept no query or body and return
-`{enabled,mode,worker_origin,routes}`. `mode` is `worker`, `legacy` or `direct`;
+Session-authenticated `GET /admin/api/egress/cloudflare-routes` accepts no
+query or body and returns `{enabled,mode,worker_origin,routes}`.
+`mode` is `worker`, `legacy` or `direct`.
 `worker_origin` contains only the configured Worker's scheme and host, or an
 empty string. `enabled` means either forwarding configuration is loaded.
 
 Each legacy route includes `source_base_url`, `gateway_origin`,
 `credential_header`, `credential_query_parameter` and `retain_credential_header`.
 These mappings are inactive when a Worker is configured. Tokens, secret variable
-names and full private forwarding paths are omitted. CallerKey and ordinary
-user access are rejected. Level-5 sessions require an explicit `egress.read` grant. Responses use `Cache-Control: no-store`.
+names and full private forwarding paths are omitted. Responses use
+`Cache-Control: no-store`. The former steward route is no longer registered.
+Stewards with `charity.backoff` can still manage shared backoff rules.

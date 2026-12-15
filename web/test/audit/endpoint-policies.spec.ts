@@ -314,17 +314,48 @@ test('a lost policy response retries the original operation without a second rev
   }
 });
 
+test('level 6 follows an old route bookmark to backoff rules without loading route data', async ({
+  browser,
+}) => {
+  const { context, origin, prefix } = await session(browser, 6);
+  try {
+    expect(
+      (await context.request.get(origin + prefix + '/egress/cloudflare-routes')).status(),
+    ).toBe(404);
+    const page = await context.newPage();
+    const routeReads: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/egress/cloudflare-routes')) routeReads.push(path);
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(
+      origin +
+        '/endpoint-policies?view=routes&routes_page=3&routes_page_size=10&page=2&page_size=10',
+    );
+    await expect(page.getByRole('button', { name: copy.edit, exact: true }).first()).toBeVisible();
+    await expect(page.getByText(copy.backoffDescription, { exact: true })).toBeVisible();
+    await expect(page.getByText(copy.routesTab, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(copy.routesHelp, { exact: true })).toHaveCount(0);
+    await expect.poll(() => new URL(page.url()).search).toBe('?page=2&page_size=10');
+    await page.reload();
+    await expect(page.getByRole('button', { name: copy.edit, exact: true }).first()).toBeVisible();
+    expect(routeReads).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
 test('default level 5 and ordinary users cannot read endpoint policies and routes', async ({
   browser,
 }) => {
   for (const role of [5, 1] as const) {
     const { context, origin, prefix } = await session(browser, role);
     try {
-      for (const path of [
-        '/endpoint-backoff-policies',
-        '/endpoint-backoff-options',
-        '/egress/cloudflare-routes',
-      ]) {
+      expect(
+        (await context.request.get(origin + prefix + '/egress/cloudflare-routes')).status(),
+      ).toBe(404);
+      for (const path of ['/endpoint-backoff-policies', '/endpoint-backoff-options']) {
         const response = await context.request.get(origin + prefix + path, {
           headers: { Origin: origin },
         });
@@ -336,11 +367,12 @@ test('default level 5 and ordinary users cannot read endpoint policies and route
         page.getByRole('heading', { name: 'Steward center', exact: true }),
       ).toBeVisible();
       await expect(page.getByRole('link', { name: copy.title, exact: true })).toHaveCount(0);
-      await page.goto(origin + '/endpoint-policies');
+      await page.goto(origin + '/endpoint-policies?view=routes');
       await expect(
         page.getByText(common.management.permissions.denied, { exact: true }),
       ).toBeVisible();
       await expect(page.getByRole('tab', { name: copy.rulesTab, exact: true })).toHaveCount(0);
+      await expect(page.getByText(copy.routesTab, { exact: true })).toHaveCount(0);
     } finally {
       await context.close();
     }

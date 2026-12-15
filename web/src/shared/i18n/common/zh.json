@@ -2309,6 +2309,7 @@
     "endpointPolicies": {
       "title": "端点策略",
       "description": "管理共用退避规则，查看当前加载的出站路由。",
+      "backoffDescription": "为使用同一端点的捐赠密钥设置失败后的等待时间。",
       "backList": "返回端点列表",
       "backManagement": "返回管理页",
       "sections": "端点策略分区",
@@ -4378,7 +4379,6 @@
         "announcements_manage": "编辑、发布与删除公告",
         "maintenance_read": "查看维护状态",
         "maintenance_enable": "开启维护模式",
-        "egress_read": "查看 Cloudflare 路由",
         "automation": "使用协管自动化接口",
         "endpoints_read": "查看全站端点",
         "endpoints_tags": "修改端点标签",
@@ -4464,7 +4464,7 @@
         },
         "site": {
           "title": "站点运维",
-          "help": "公告、维护模式、出口流量与自动化访问。"
+          "help": "公告、维护模式与自动化访问。"
         },
         "assistant": {
           "title": "助手",

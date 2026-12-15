@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import copy from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import type { ManagedResource } from '../../src/shared/operations/managedResources';
 
@@ -158,6 +158,79 @@ async function get(context: BrowserContext, origin: string, path: string) {
   return response.json();
 }
 
+test('two admin tabs compare a conflicting limit without losing unrelated edits', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const five = state.users.find((user) => user.level === 5)!;
+  const admin = await session(browser, state, 'admin');
+  const path = `/admin/api/users/${five.id}/steward-permissions`;
+  const read = async () => (await get(admin, state.admin_url, path)) as Policy;
+  const before = await read();
+  const labels = copy.management.permissions;
+  const limit = (page: Page) =>
+    page.getByRole('spinbutton', { name: labels.limits.users_rpm_limit_max });
+  const save = async (page: Page) => {
+    await page.getByRole('button', { name: labels.save, exact: true }).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: labels.save, exact: true })
+      .click();
+  };
+  try {
+    const first = await admin.newPage();
+    const second = await admin.newPage();
+    await first.goto(`${state.admin_url}/users?user_id=${five.id}`);
+    await first.locator('.user-list-grants:visible').click();
+    await expect(limit(first)).toHaveValue(before.limits['users.rpm_limit_max']!);
+    await second.goto(first.url());
+    await expect(limit(second)).toHaveValue(before.limits['users.rpm_limit_max']!);
+    await limit(first).fill('320');
+    await limit(second).fill('470');
+    await second
+      .getByRole('spinbutton', { name: labels.limits.users_endpoint_limit_max })
+      .fill('79');
+    await save(first);
+    await expect(first.getByText(copy.common.outcome.saved, { exact: true })).toBeVisible();
+    await save(second);
+    await second.getByRole('button', { name: copy.common.outcome.reload, exact: true }).click();
+    const conflict = second.locator('.perm-resolve');
+    await expect(conflict).toHaveCount(1);
+    await expect(conflict).toContainText('320');
+    await expect(conflict).toContainText('470');
+    await expect(second.getByRole('button', { name: labels.save, exact: true })).toBeDisabled();
+    await conflict.getByRole('button', { name: labels.take }).click();
+    await save(second);
+    await expect(second.getByText(copy.common.outcome.saved, { exact: true })).toBeVisible();
+    const after = await read();
+    expect(after.permissions).toEqual(before.permissions);
+    expect(after.permissions).not.toHaveProperty(['egress.read']);
+    expect(after.donation_scope).toBe(before.donation_scope);
+    expect(after.limits).toEqual({
+      ...before.limits,
+      'users.rpm_limit_max': '320',
+      'users.endpoint_limit_max': '79',
+    });
+    expect(BigInt(after.revision)).toBe(BigInt(before.revision) + 2n);
+  } finally {
+    try {
+      const current = await read();
+      const restore = await admin.request.put(state.admin_url + path, {
+        headers: { Origin: state.admin_url, 'Idempotency-Key': randomUUID() },
+        data: {
+          expected_revision: current.revision,
+          permissions: before.permissions,
+          donation_scope: before.donation_scope,
+          limits: before.limits,
+        },
+      });
+      expect(restore.ok()).toBe(true);
+    } finally {
+      await admin.close();
+    }
+  }
+});
+
 test('admin and level 6 configure actual level-5 permissions while the shared UI retains hierarchy', async ({
   browser,
 }) => {
@@ -273,6 +346,7 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
     await expect(page.getByText(copy.common.outcome.saved, { exact: true })).toBeVisible();
     const full = (await get(admin, state.admin_url, path)) as Policy;
     expect(full.donation_scope).toBe('full');
+    expect(Object.keys(full.permissions)).not.toContain('egress.read');
     expect(Object.keys(full.permissions).sort()).toEqual(Object.keys(original.permissions).sort());
     expect(
       Object.entries(full.permissions).every(([key, value]) =>
@@ -285,6 +359,13 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
       'ai.memory.edit': original.permissions['ai.memory.edit'],
       'risk.configure': true,
     });
+    await visitor.goto(`${state.user_url}/endpoint-policies?view=routes`);
+    await expect(
+      visitor.getByText(copy.common.endpointPolicies.backoffDescription, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      visitor.getByText(copy.common.endpointPolicies.routesTab, { exact: true }),
+    ).toHaveCount(0);
     await visitor.goto(`${state.user_url}/steward/endpoints`);
     await expect(
       visitor.getByRole('heading', { name: copy.management.endpoints.title, exact: true }),

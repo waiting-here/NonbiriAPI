@@ -57,7 +57,6 @@ export const STEWARD_PERMISSION_DEFAULTS = {
   'announcements.manage': false,
   'maintenance.read': false,
   'maintenance.enable': false,
-  'egress.read': false,
   automation: false,
 } as const;
 
@@ -126,7 +125,8 @@ export function hasStewardPermission(
   user: { effective_level: number; steward_permissions?: StewardPermissions } | null | undefined,
   key: StewardPermission,
 ): boolean {
-  if (!user || user.effective_level < 5) return false;
+  if (!user || user.effective_level < 5 || !Object.hasOwn(STEWARD_PERMISSION_DEFAULTS, key))
+    return false;
   if (user.effective_level === 6) return true;
   return (user.steward_permissions ?? defaultStewardPermissions(5)).permissions[key];
 }
