@@ -1296,6 +1296,7 @@
       "textValue": "文本",
       "notConfigured": "尚未配置",
       "catalogDefault": "默认 {{value}}",
+      "goToSetting": "前往「{{title}}」",
       "reviewConflicts": "核对 {{count}} 项冲突",
       "compare": "核对{{title}}",
       "savedValue": "最新保存值",

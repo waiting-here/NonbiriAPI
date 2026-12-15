@@ -463,6 +463,11 @@ func TestSiteConfigCatalogSemanticsMatchTypedValidatorsForEveryKnownKey(t *testi
 		})
 	}
 
+	for _, key := range []string{KeyCheckinMode, KeyGameCheckinMode} {
+		if !slices.Contains(byKey[key].IndependentGates, KeySiteTimezoneOffsetMinutes) {
+			t.Errorf("%s does not mention the required site timezone", key)
+		}
+	}
 	for _, key := range []string{KeyDefaultRPMPerUser, KeyGlobalRPM} {
 		if byKey[key].Unit == nil || byKey[key].Unit.En != "requests/minute" {
 			t.Fatalf("%s unit=%+v", key, byKey[key].Unit)

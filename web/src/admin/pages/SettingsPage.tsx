@@ -21,9 +21,9 @@ import {
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { MemoryDiff } from '@shared/agent/AgentParts';
 import './settings/settings.css';
+import { REWARD_PAIRS, LEVEL_THRESHOLDS, settingDependency } from './settings/settingDependencies';
 import { SettingField, type EditorProps } from './settings/SettingField';
 import {
-  amountMilli,
   catalogLocale,
   DONATION_NOTICE_KEYS,
   LEGAL_OVERRIDE_KEYS,
@@ -63,16 +63,6 @@ const GROUP_LABEL_KEYS: Record<string, string> = {
 const groupLabel = (t: TFunction, group: string) =>
   t(GROUP_LABEL_KEYS[group] ?? 'admin.settings.groups.unknown', { group });
 
-// These pairs are declared by the site configuration catalog's check-in bounds.
-const REWARD_PAIRS = [
-  ['checkin_award_min_milli', 'checkin_award_max_milli'],
-  ['game_checkin_award_min_milli', 'game_checkin_award_max_milli'],
-] as const;
-const LEVEL_THRESHOLDS = [
-  'level_threshold_2_milli',
-  'level_threshold_3_milli',
-  'level_threshold_4_milli',
-];
 const LEVEL_NAMES = Array.from({ length: 6 }, (_, index) => `level_display_name_${index + 1}`);
 const GROUP_ORDER = [
   'economy',
@@ -374,34 +364,10 @@ export function SettingsPage() {
       if (draft.original !== current) changedElsewhere.push(entry);
     }
   }
-  const proposed = { ...authority.data?.values, ...pending };
-  const configuredAmount = (key: string) => {
-    const value = proposed[key];
-    return value === undefined || value === null || value === ''
-      ? null
-      : amountMilli(String(value));
-  };
-  const invalidAward = REWARD_PAIRS.some(([minKey, maxKey]) => {
-    const min = configuredAmount(minKey),
-      max = configuredAmount(maxKey);
-    return min !== null && max !== null && min > max;
-  });
-  const levels = LEVEL_THRESHOLDS.map(configuredAmount).filter(
-    (value): value is bigint => value !== null && value > 0n,
-  );
-  const invalidLevels = levels.some((value, index) => index > 0 && levels[index - 1] >= value);
-  const dependencyError =
-    proposed.donation_accept_enabled && !proposed.charity_enabled
-      ? t('admin.settings.dependencies.donations')
-      : typeof proposed.checkin_mode === 'string' &&
-          proposed.checkin_mode !== 'disabled' &&
-          proposed.site_timezone_offset_minutes === null
-        ? t('admin.settings.dependencies.timezone')
-        : invalidAward
-          ? t('admin.settings.dependencies.checkinBounds')
-          : invalidLevels
-            ? t('admin.settings.dependencies.levels')
-            : null;
+  const dependency = settingDependency(t, { ...authority.data?.values, ...pending });
+  const dependencyError = dependency?.message;
+  const dependencyField =
+    dependency && authority.data?.catalog.find((entry) => entry.key === dependency.key);
   const errorMessages: Record<string, string> = {
     'Enable shared models before accepting donations.': t('admin.settings.dependencies.donations'),
     'The minimum check-in reward must not exceed the maximum.': t(
@@ -558,6 +524,7 @@ export function SettingsPage() {
       field && field.getBoundingClientRect().height > window.innerHeight * 0.6 ? 'start' : 'center';
     field?.scrollIntoView?.({ block, behavior: 'instant' });
   }, [activeGroup, legalDoc, legalLang, noticeLang, search, locationKey]);
+  const correction = hiddenErrors[0]?.entry ?? dependencyField;
   const onlyDiscord =
     confirmation &&
     Object.keys(confirmation.values).length === 1 &&
@@ -880,10 +847,14 @@ export function SettingsPage() {
                     >
                       {t('admin.settings.reviewConflicts', { count: changedElsewhere.length })}
                     </Button>
+                  ) : correction ? (
+                    <Button variant="link" size="sm" onClick={() => revealField(correction)}>
+                      {t('admin.settings.goToSetting', { title: catalogLabels[correction.key] })}
+                    </Button>
                   ) : (
                     editedGroups.map((name) => navigationLabel(t, name)).join(' · ')
                   )}
-                  {dangerousChanges && !changedElsewhere.length ? (
+                  {dangerousChanges && !changedElsewhere.length && !correction ? (
                     <small className="settings-save-warning">
                       {t('admin.settings.confirmationHint', {
                         defaultValue: 'Settings requiring care will be confirmed before saving.',

@@ -254,6 +254,60 @@ describe('site setting values and labels', () => {
   });
 });
 
+it.each(['checkin_mode', 'game_checkin_mode'])(
+  'links %s to an unset timezone and accepts UTC zero',
+  async (mode) => {
+    bundle.values = { site_timezone_offset_minutes: null, [mode]: 'disabled' };
+    bundle.catalog = [
+      {
+        ...entry(mode, 'economy', pair('Check-in', '签到')),
+        type: 'enum',
+        allowed_values: ['disabled', 'enabled', 'level_gated'],
+        raw_default: 'disabled',
+        effective_fallback: 'disabled',
+        minimum: null,
+        maximum: null,
+        step: null,
+        unit: null,
+      },
+      {
+        ...entry(
+          'site_timezone_offset_minutes',
+          'economy',
+          pair('Site timezone offset', '站点时区偏移'),
+        ),
+        minimum: -720,
+        maximum: 840,
+        step: 30,
+        raw_default: null,
+        effective_fallback: null,
+        nullable: true,
+        unit: pair('minutes', '分钟'),
+      },
+    ];
+    const view = await renderWithProviders(<SettingsPage />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    await screen.findByLabelText('Site timezone offset');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: mode } });
+    await view.user.click(screen.getByRole('radio', { name: 'Enabled' }));
+    const save = () => screen.getByRole('button', { name: 'Save all changes' });
+    expect(save()).toBeDisabled();
+    expect(screen.getByText('Set the site timezone before enabling check-in.')).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: 'Go to Site timezone offset' }));
+    const input = screen.getByLabelText('Site timezone offset');
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(screen.getByText(/UTC\+00:00/)).toBeVisible();
+    expect(save()).toBeEnabled();
+    await view.user.click(save());
+    await screen.findByText('Settings saved.');
+    expect(api.patchSiteSettings.mock.calls[0][0].values).toEqual({
+      site_timezone_offset_minutes: 0,
+      [mode]: 'enabled',
+    });
+  },
+);
+
 describe('saving from more than one settings page', () => {
   const save = () => screen.getByRole('button', { name: 'Save all changes' });
   const conflict = new ApiError('conflict', 'configuration conflict', 409);

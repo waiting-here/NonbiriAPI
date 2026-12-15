@@ -1296,6 +1296,7 @@
       "textValue": "text",
       "notConfigured": "Not configured",
       "catalogDefault": "Default · {{value}}",
+      "goToSetting": "Go to {{title}}",
       "reviewConflicts": "Review conflicts ({{count}})",
       "compare": "Compare {{title}}",
       "savedValue": "Saved value",
