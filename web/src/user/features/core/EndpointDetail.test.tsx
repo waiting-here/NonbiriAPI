@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, type ReactNode, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -761,6 +761,160 @@ describe('key model operation feedback', () => {
     );
     expect(writes).toBe(1);
   });
+  it('compares repeated catalog refreshes against the unsaved draft and never submits a choice', async () => {
+    const prefix = '🐬'.repeat(511);
+    let saved = { ...manualEntry };
+    let writes = 0;
+    const view = await renderKeyFeedback(async (input, init) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (init?.method && init.method !== 'GET') writes++;
+      if (url.pathname === '/api/endpoints/11/keys') return jsonResponse(keyPage(endpointKey));
+      if (url.pathname.endsWith('/bindings'))
+        return jsonResponse({
+          data: [],
+          next_cursor: null,
+          pagination: { page: '1', page_size: 100, total_items: '0', total_pages: '1' },
+        });
+      if (url.pathname.endsWith('/models'))
+        return jsonResponse(
+          catalogPage(url.searchParams.get('source') === 'manual' ? [saved] : []),
+        );
+      throw Error('Unexpected ' + url.pathname);
+    });
+    await view.user.click(screen.getByRole('button', { name: 'View models' }));
+    await view.user.click(screen.getByRole('tab', { name: 'Manual models' }));
+    const row = within((await screen.findByText('Vendor/Manual')).closest('li')!);
+    await view.user.click(row.getByRole('button', { name: 'Edit' }));
+    const upstream = row.getByLabelText('Provider model name');
+    const note = row.getByLabelText('Note (optional)');
+    const save = row.getByRole('button', { name: 'Update entry' });
+    const del = row.getByRole('button', { name: 'Delete entry' });
+    await waitFor(() => expect(del).toBeEnabled());
+    expect(save).toBeDisabled();
+    fireEvent.change(upstream, { target: { value: prefix + 'AA' } });
+    expect(upstream).toHaveAttribute('aria-invalid', 'true');
+    expect(save).toBeDisabled();
+    fireEvent.change(upstream, { target: { value: prefix + 'A' } });
+    fireEvent.change(note, { target: { value: '🌊'.repeat(129) } });
+    expect(note).toHaveAttribute('aria-invalid', 'true');
+    expect(save).toBeDisabled();
+    fireEvent.change(note, { target: { value: '' } });
+    expect(save).toBeEnabled();
+    const replace = async (letter: string, rev: string) => {
+      saved = {
+        ...saved,
+        upstream_model_id: prefix + letter,
+        provider: 'Updated ' + letter,
+        source_revision: rev,
+        pair_revision: rev,
+      };
+      await act(async () => {
+        await view.queryClient.invalidateQueries({
+          queryKey: coreQueries.coreKeys.catalogRoot('1', '11', '21'),
+        });
+      });
+      await row.findByText('Updated ' + letter, { selector: '.core-muted' });
+    };
+    await replace('B', '2');
+    expect(upstream).toHaveValue(prefix + 'A');
+    expect(note).toHaveValue('');
+    expect(save).toBeDisabled();
+    expect(del).toBeDisabled();
+    const useSaved = () =>
+      row.getAllByRole('button', { name: view.i18n.t('common.keyLimits.useSaved') });
+    const keep = () =>
+      row.getAllByRole('button', { name: view.i18n.t('common.keyLimits.keepMine') });
+    expect(useSaved()).toHaveLength(2);
+    await view.user.click(useSaved()[0]);
+    expect(useSaved()[0]).toHaveAttribute('aria-pressed', 'true');
+    await replace('C', '3');
+    expect(useSaved()[0]).toHaveAttribute('aria-pressed', 'false');
+    await view.user.click(row.getByRole('button', { name: 'Show full names' }));
+    expect(row.getByText(prefix + 'A', { selector: 'dd' })).toBeVisible();
+    expect(row.getByText(prefix + 'C', { selector: 'dd' })).toBeVisible();
+    await view.user.click(keep()[1]);
+    await view.user.click(useSaved()[0]);
+    expect(upstream).toHaveValue(prefix + 'C');
+    expect(note).toHaveValue('');
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(writes).toBe(0);
+  });
+
+  it('keeps the original draft after a manual model was renamed elsewhere and applies only reviewed changes', async () => {
+    const request: Record<string, unknown>[] = [];
+    let saved = { ...manualEntry };
+    const view = await renderKeyFeedback(async (input, init) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (url.pathname === '/api/endpoints/11/keys') return jsonResponse(keyPage(endpointKey));
+      if (url.pathname.endsWith('/bindings'))
+        return jsonResponse({
+          data: [],
+          next_cursor: null,
+          pagination: { page: '1', page_size: 100, total_items: '0', total_pages: '1' },
+        });
+      if (url.pathname.endsWith('/models/manual/41') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body));
+        request.push(body);
+        if (request.length === 1) {
+          saved = {
+            ...saved,
+            upstream_model_id: 'New name',
+            provider: 'Remote note',
+            pair_revision: '2',
+            source_revision: '2',
+          };
+          return jsonResponse({ error: { code: 'conflict', message: 'Request conflict' } }, 409);
+        }
+        saved = {
+          ...saved,
+          upstream_model_id: body.upstream_model_id,
+          provider: body.provider,
+          pair_revision: '3',
+          source_revision: '3',
+        };
+        return jsonResponse({ entries: [saved], affected_models: [] });
+      }
+      if (url.pathname.endsWith('/models'))
+        return jsonResponse(
+          catalogPage(url.searchParams.get('source') === 'manual' ? [saved] : []),
+        );
+      throw Error('Unexpected ' + url.pathname);
+    });
+    await view.user.click(screen.getByRole('button', { name: 'View models' }));
+    await view.user.click(screen.getByRole('tab', { name: 'Manual models' }));
+    const row = within((await screen.findByText('Vendor/Manual')).closest('li')!);
+    await view.user.click(row.getByRole('button', { name: 'Edit' }));
+    const upstream = row.getByLabelText('Provider model name');
+    const note = row.getByLabelText('Note (optional)');
+    const save = row.getByRole('button', { name: 'Update entry' });
+    const del = row.getByRole('button', { name: 'Delete entry' });
+    await waitFor(() => expect(del).toBeEnabled());
+    fireEvent.change(note, { target: { value: 'Local note' } });
+    await view.user.click(save);
+    await row.findByText('New name');
+    await waitFor(() => expect(save).toBeDisabled());
+    expect(del).toBeDisabled();
+    expect(upstream).toHaveValue('Vendor/Manual');
+    expect(note).toHaveValue('Local note');
+    await view.user.click(
+      row.getByRole('button', { name: view.i18n.t('common.keyLimits.keepMine') }),
+    );
+    expect(request).toHaveLength(1);
+    expect(row.getByText('New name')).toHaveFocus();
+    expect(upstream).toHaveValue('New name');
+    expect(note).toHaveValue('Local note');
+    await view.user.click(save);
+    await waitFor(() => expect(request).toHaveLength(2));
+    expect(request[1]).toEqual({
+      upstream_model_id: 'New name',
+      provider: 'Local note',
+      expected_pair_revision: '2',
+      replacements: [],
+    });
+    await waitFor(() => expect(row.queryByLabelText('Note (optional)')).not.toBeInTheDocument());
+    expect(row.getByText('Local note')).toBeVisible();
+  });
+
   it('previews exact distinct manual names and keeps invalid lines out of the request', async () => {
     const writes: { entries: { upstream_model_id: string; provider: string }[] }[] = [];
     const view = await renderKeyFeedback(async (input, init) => {

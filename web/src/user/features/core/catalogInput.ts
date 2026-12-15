@@ -1,5 +1,17 @@
 import type { TFunction } from 'i18next';
 import { canonicalJSONBytes, exactTextIssue } from '@shared/utils/textLimits';
+import type { CatalogEntry } from './types';
+
+export interface ManualDraft {
+  original: CatalogEntry;
+  values: Pick<CatalogEntry, 'upstream_model_id' | 'provider'>;
+  replacements: Record<string, string>;
+}
+
+export function manualDraft(entry: CatalogEntry): ManualDraft {
+  const { upstream_model_id, provider } = entry;
+  return { original: entry, values: { upstream_model_id, provider }, replacements: {} };
+}
 
 export function catalogTextError(t: TFunction, value: string, limit = 512) {
   switch (exactTextIssue(value, limit)) {

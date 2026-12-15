@@ -892,6 +892,8 @@ describe('experimental policy and charity controls', () => {
       name: 'Update entry',
     });
     expect(deleteButton).toBeDisabled();
+    expect(updateButton).toBeDisabled();
+    await rendered.user.type(within(entryRow).getByLabelText('Note (optional)'), ' updated');
     expect(updateButton).toBeEnabled();
 
     await rendered.user.clear(within(entryRow).getByLabelText('Provider model name'));

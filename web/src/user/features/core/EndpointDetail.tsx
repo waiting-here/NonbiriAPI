@@ -16,7 +16,15 @@ import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { useResourceFilters, useResourceListScroll } from './useResourceFilters';
 import { ResourceFilterBar, FilteredResourceEmpty } from './ResourceFilterControls';
-import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useOperation } from '@shared/operations/useOperation';
 import { readEndpointKey, readResourceResult, resourceStatus } from './resourceOperation';
@@ -60,7 +68,7 @@ import {
   SafeCopyValue,
   StatusPill,
 } from './components';
-import { manualBatch, catalogTextError } from './catalogInput';
+import { manualBatch, catalogTextError, manualDraft, type ManualDraft } from './catalogInput';
 import { useCoreCopy } from './copy';
 import {
   applyManualUpdateToCache,
@@ -73,11 +81,13 @@ import {
 import { useNumberedEndpointKeys } from './numberedQueries';
 import { applyConfirmedGrantChange } from './connections/credentialProjection';
 import type { NumberedCatalogView } from './pageTypes';
+import { ManualEntryReview } from './ManualEntryReview';
+import { exactTextIssue } from '@shared/utils/textLimits';
 import { useManualImpacts } from './manualImpacts';
 import { KeyBrowseSummary } from './ResourceBrowse';
 import { createOperationIdentity, isConflict, isOutcomeUnknown } from './request';
 import { endpointSecretDraftReducer, initialEndpointSecretDraftState } from './stateMachines';
-import { validateEndpointSecret, validateManualValue } from './normalizers';
+import { validateEndpointSecret } from './normalizers';
 import type {
   BindingReplacement,
   CatalogEntry,
@@ -388,6 +398,7 @@ function ManualEntryRow({
   onChanged: () => Promise<boolean>;
 }) {
   const { t } = useCoreCopy();
+  const { t: text } = useTranslation();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const impactQuery = useManualImpacts(
@@ -414,21 +425,28 @@ function ManualEntryRow({
     (impactPage - 1) * impactPager.pageSize,
     impactPage * impactPager.pageSize,
   );
-  const [model, setModel] = useState(entry.upstream_model_id);
-  const [provider, setProvider] = useState(entry.provider);
-  const [replacements, setReplacements] = useState<Record<string, string>>({});
+  const [pendingDraft, setDraft] = useState<ManualDraft>();
+  const draft = pendingDraft ?? manualDraft(entry);
+  const { original, values, replacements } = draft;
+  const { upstream_model_id: model, provider } = values;
+  const changed = model !== original.upstream_model_id || provider !== original.provider;
+  const nameError = catalogTextError(text, model);
+  const noteError = catalogTextError(text, provider, 128);
+  const closeEditor = () => {
+    setEditing(false);
+    setDraft(undefined);
+  };
   const replacementPayload = (): BindingReplacement[] =>
     impacts.map((impact) => ({
       binding_id: impact.bindingId,
       replacement_upstream_model_id: replacements[impact.bindingId] ?? '',
     }));
-  const replacementsReady = impacts.every((impact) => {
-    try {
-      return Boolean(validateManualValue(replacements[impact.bindingId] ?? '', 512, false));
-    } catch {
-      return false;
-    }
+  const incomplete = impacts.findIndex(({ bindingId }) => {
+    const value = replacements[bindingId];
+    return !value || Boolean(exactTextIssue(value, 512));
   });
+  const replacementsReady = incomplete < 0;
+  const incompletePage = Math.floor(incomplete / impactPager.pageSize) + 1;
   const updateNeedsReplacements = impacts.length > 0 && model !== entry.upstream_model_id;
   const updateImpactUnknown = !impactsKnown && model !== entry.upstream_model_id;
 
@@ -467,7 +485,7 @@ function ManualEntryRow({
           identity,
           context.signal,
         );
-      context.commit(() => setEditing(false));
+      context.commit(closeEditor);
     },
     async (intent, error, context) => {
       let confirmed = false;
@@ -496,16 +514,13 @@ function ManualEntryRow({
       if (!(await onChanged())) throw new Error(t('common.errorBody'));
       context.assertCurrent();
       if (confirmed) {
-        context.commit(() => setEditing(false));
+        context.commit(closeEditor);
         return { operationConfirmed: true };
       }
     },
     ['user', 'core'],
     {
-      clearSecrets: () => {
-        setEditing(false);
-        setReplacements({});
-      },
+      clearSecrets: closeEditor,
     },
   );
   const busy = operation.isPending;
@@ -517,6 +532,55 @@ function ManualEntryRow({
         : null;
   const retained = operation.outcome === 'unknown' ? operation.variables : undefined;
   const attemptKind = retained?.kind ?? null;
+  const review =
+    !retained &&
+    (original.pair_revision !== entry.pair_revision ||
+      original.upstream_model_id !== entry.upstream_model_id ||
+      original.provider !== entry.provider);
+  const applying = useRef(false);
+  const savedName = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!review && applying.current) {
+      applying.current = false;
+      savedName.current?.focus({ preventScroll: true });
+      savedName.current?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+    }
+  }, [review]);
+  const readFailed = outcome === 'conflict' && Boolean(operation.refreshError);
+  const locked = busy || Boolean(retained) || review;
+  const canUpdate =
+    !busy &&
+    (retained
+      ? attemptKind === 'update'
+      : !readFailed &&
+        !review &&
+        changed &&
+        model !== '' &&
+        !nameError &&
+        !noteError &&
+        !updateImpactUnknown &&
+        (!updateNeedsReplacements || replacementsReady));
+  const canDelete =
+    !busy &&
+    (retained
+      ? attemptKind === 'delete'
+      : !readFailed && !review && impactsKnown && replacementsReady);
+  const change = (next: ManualDraft) => {
+    if (operation.outcome !== 'idle' && !readFailed) operation.reset();
+    setDraft(next);
+  };
+  const toggle = () => {
+    if (editing) {
+      if (!changed && !Object.values(replacements).some(Boolean) && !review) closeEditor();
+      else setEditing(false);
+    } else {
+      if (!pendingDraft) {
+        operation.reset();
+        setDraft(manualDraft(entry));
+      }
+      setEditing(true);
+    }
+  };
   const run = async (intent: Intent) => {
     if (operation.outcome === 'refresh-failed') {
       await operation.refresh();
@@ -530,48 +594,25 @@ function ManualEntryRow({
     await operation.mutateAsync(intent).catch(() => undefined);
   };
   const update = async () => {
-    if (
-      busy ||
-      attemptKind === 'delete' ||
-      (!retained && (updateImpactUnknown || (updateNeedsReplacements && !replacementsReady)))
-    )
-      return;
+    if (!canUpdate) return;
     await run({
       kind: 'update',
       input: {
         upstream_model_id: model,
         provider,
-        expected_pair_revision: entry.pair_revision,
+        expected_pair_revision: original.pair_revision,
         replacements: updateNeedsReplacements ? replacementPayload() : [],
       },
     });
   };
   const remove = async () => {
-    if (
-      busy ||
-      attemptKind === 'update' ||
-      !impactsKnown ||
-      (!retained && impacts.length > 0 && !replacementsReady)
-    )
-      return;
+    if (!canDelete) return;
     await run({
       kind: 'delete',
-      expectedPairRevision: entry.pair_revision,
+      expectedPairRevision: original.pair_revision,
       replacements: replacementPayload(),
     });
   };
-  useEffect(() => {
-    let active = true;
-    queueMicrotask(() => {
-      if (active) {
-        setModel(entry.upstream_model_id);
-        setProvider(entry.provider);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [entry.pair_revision, entry.provider, entry.upstream_model_id]);
 
   if (isForbidden(impactQuery.error) || isUnauthorized(impactQuery.error))
     return (
@@ -588,14 +629,16 @@ function ManualEntryRow({
     <li className="core-manual-row">
       <div className="core-binding-row__top">
         <div>
-          <strong className="core-mono">{entry.upstream_model_id}</strong>
+          <strong className="core-mono" tabIndex={-1} ref={savedName}>
+            {entry.upstream_model_id}
+          </strong>
           <div className="core-muted">{entry.provider || t('common.notSet')}</div>
         </div>
         <button
           type="button"
           className="nb-btn nb-btn--secondary"
           disabled={busy || Boolean(attemptKind)}
-          onClick={() => setEditing((value) => !value)}
+          onClick={toggle}
         >
           {editing ? t('common.close') : t('common.edit')}
         </button>
@@ -628,32 +671,51 @@ function ManualEntryRow({
       ) : null}
       {editing ? (
         <div className="core-form">
+          {review && !busy && (
+            <ManualEntryReview
+              key={entry.pair_revision}
+              draft={draft}
+              entry={entry}
+              disabled={readFailed}
+              reveal={outcome === 'conflict'}
+              onApply={(next) => {
+                applying.current = true;
+                change(next);
+              }}
+            />
+          )}
           <Fields>
-            <Field label={t('endpoints.manualModel')}>
+            <Field label={t('endpoints.manualModel')} error={nameError}>
               {(props) => (
                 <input
                   {...props}
                   value={model}
-                  maxLength={1024}
-                  disabled={Boolean(attemptKind)}
-                  onChange={(event) => setModel(event.target.value)}
+                  disabled={locked}
+                  onChange={(event) =>
+                    change({
+                      ...draft,
+                      values: { ...values, upstream_model_id: event.target.value },
+                    })
+                  }
                 />
               )}
             </Field>
-            <Field label={t('endpoints.manualProvider')}>
+            <Field label={t('endpoints.manualProvider')} error={noteError}>
               {(props) => (
                 <input
                   {...props}
                   value={provider}
-                  maxLength={256}
-                  disabled={Boolean(attemptKind)}
-                  onChange={(event) => setProvider(event.target.value)}
+                  disabled={locked}
+                  onChange={(event) =>
+                    change({ ...draft, values: { ...values, provider: event.target.value } })
+                  }
                 />
               )}
             </Field>
             {visibleImpacts.map((impact) => (
               <Field
                 key={impact.bindingId}
+                error={catalogTextError(text, replacements[impact.bindingId] ?? '')}
                 label={t('endpoints.replacement', {
                   id: impact.bindingId,
                   model: impact.modelName,
@@ -663,14 +725,13 @@ function ManualEntryRow({
                   <input
                     {...props}
                     className="core-mono"
-                    maxLength={1024}
-                    disabled={Boolean(attemptKind)}
+                    disabled={locked}
                     value={replacements[impact.bindingId] ?? ''}
                     onChange={(event) =>
-                      setReplacements((current) => ({
-                        ...current,
-                        [impact.bindingId]: event.target.value,
-                      }))
+                      change({
+                        ...draft,
+                        replacements: { ...replacements, [impact.bindingId]: event.target.value },
+                      })
                     }
                   />
                 )}
@@ -691,23 +752,29 @@ function ManualEntryRow({
               onPageSizeChange={impactPager.setPageSize}
             />
           ) : null}
-          <OutcomeNotice
-            outcome={outcome}
-            error={operation.error}
-            savedRefreshFailed={operation.outcome === 'refresh-failed'}
-            onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
-            busy={busy}
-          />
+          {!locked && !replacementsReady && incompletePage !== impactPage && (
+            <button
+              type="button"
+              className="nb-btn nb-btn--link"
+              onClick={() => impactPager.setPage(String(incompletePage))}
+            >
+              {text('user.services.manualCheckPage', { page: incompletePage })}
+            </button>
+          )}
+          {(!review || readFailed) && (
+            <OutcomeNotice
+              outcome={outcome}
+              error={operation.error}
+              savedRefreshFailed={operation.outcome === 'refresh-failed'}
+              onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
+              busy={busy}
+            />
+          )}
           <FormActions>
             <button
               type="button"
               className="nb-btn nb-btn--danger-outline"
-              disabled={
-                busy ||
-                attemptKind === 'update' ||
-                !impactsKnown ||
-                (attemptKind !== 'delete' && impacts.length > 0 && !replacementsReady)
-              }
+              disabled={!canDelete}
               onClick={() => void remove()}
             >
               {attemptKind === 'delete' ? t('common.reconcile') : t('endpoints.deleteManual')}
@@ -715,12 +782,7 @@ function ManualEntryRow({
             <button
               type="button"
               className="nb-btn nb-btn--primary"
-              disabled={
-                busy ||
-                attemptKind === 'delete' ||
-                updateImpactUnknown ||
-                (attemptKind !== 'update' && updateNeedsReplacements && !replacementsReady)
-              }
+              disabled={!canUpdate}
               onClick={() => void update()}
             >
               {busy
