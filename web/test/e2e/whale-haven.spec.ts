@@ -1457,3 +1457,63 @@ test('retry an undelivered purchase under the original key and review without a 
   await expect(page.getByRole('alert')).toContainText('may have gone through');
   expect(writes).toBe(5);
 });
+
+test('a refused order can refresh and reprice the same quantity without submitting it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  let offline = false;
+  let purchases = 0;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'GET') {
+      if (offline) return route.abort('failed');
+      return route.fulfill({ json: profile });
+    }
+    const input = req.postDataJSON();
+    expect(input).toMatchObject({ type: 'buy_feed', feedId: 'silver_fish', quantity: 2 });
+    expect(input.expected_settings_revision).toBe(profile.settings_revision);
+    if (++purchases === 1) {
+      offline = true;
+      profile.settings_revision = '8';
+      profile.settings.values.feed_silver_fish_price_milli = 21000;
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'conflict', message: '小筑价格已有调整。' } },
+      });
+    }
+    profile.snapshot.revision++;
+    profile.snapshot.inventory.silver_fish = 2;
+    profile.snapshot.wallet.gameMilli = 58000;
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('背包').click();
+  const qty = page.getByRole('spinbutton', { name: /购买份数/ });
+  await qty.fill('2');
+  await button('购买口粮').click();
+  const order = page.getByRole('alertdialog');
+  await expect(order).toContainText('合计 38 积分');
+  await button('确认').click();
+  await expect(order).toContainText('旧进度');
+  offline = false;
+  await button('刷新进度').click();
+  await expect(order).toContainText('小筑规则已更新');
+  await expect(order).toContainText('原合计 38 积分');
+  await expect(order).toContainText('合计 42 积分');
+  await button('重新核对').click();
+  await expect(order).not.toContainText('原合计');
+  await expect(order).toContainText('合计 42 积分');
+  expect(purchases).toBe(1);
+  await button('确认').click();
+  await expect(order).toHaveCount(0);
+  await expect(qty).toHaveValue('2');
+  await expect(page.getByRole('status')).toContainText('已购入 热腾腾大碗白米饭 ×2');
+  expect(purchases).toBe(2);
+});

@@ -6,8 +6,11 @@ import { Link } from 'react-router';
 import { Amount } from '@shared/components/Amount';
 import { ApiError } from '@shared/query/http';
 import { useHavenRecovery } from './components/useHavenRecovery';
-import { FoodPayment } from './components/FoodPayment';
-import { ConfirmDialog } from '@shared/components/ConfirmDialog';
+import {
+  ActionConfirmation,
+  ChoiceDetails,
+  type PendingChoice,
+} from './components/ActionConfirmation';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { GameBackLink } from '../common/GameBackLink';
 import { UserPageGate } from '../../components/UserPageGate';
@@ -110,15 +113,7 @@ function WhaleGame() {
   const [departure, setDeparture] = useState<{ peer: NeighborStation; preset?: string } | null>(
     null,
   );
-  const [confirmation, setConfirmation] = useState<{
-    command: Action;
-    title: string;
-    description: ReactNode;
-    confirmLabel: string;
-    revision: string;
-    profileRevision: number;
-    error?: string;
-  } | null>(null);
+  const [confirmation, setConfirmation] = useState<PendingChoice | null>(null);
   const [impulse, setImpulse] = useState<RigImpulseEvent | null>(null);
   const nextImpulse = useRef(0);
   const small = useSmallViewport();
@@ -175,7 +170,7 @@ function WhaleGame() {
   async function commit(
     perform: (recover: Recover) => Promise<Profile | null>,
     message?: string,
-    onError?: (reason: string) => void,
+    onError?: (reason: string, code?: string) => void,
     summary?: ReactNode,
   ) {
     if (lock.current) return null;
@@ -231,7 +226,7 @@ function WhaleGame() {
                 '操作未完成，请刷新重试。',
                 'The action could not be completed. Refresh and retry.',
               );
-      if (onError) onError(reason);
+      if (onError) onError(reason, err instanceof ApiError ? err.code : undefined);
       else setFeedback({ message: reason, error: true });
       void data.refetch();
       return null;
@@ -288,19 +283,7 @@ function WhaleGame() {
       }
     }
   }
-  // Capture what was displayed at submission for any later result check.
-  const description =
-    confirmation?.command.type === 'buy_feed' && profile ? (
-      <FoodPayment
-        wallet={profile.snapshot.wallet}
-        unitPrice={feedPriceMilli(profile.settings.values, confirmation.command.feedId)}
-        quantity={confirmation.command.quantity ?? 1}
-      />
-    ) : (
-      confirmation?.description
-    );
-
-  async function dispatch(command: Action, onError?: (reason: string) => void) {
+  async function dispatch(command: Action, onError?: (reason: string, code?: string) => void) {
     if (!profile || lock.current) return false;
     if (command.type === 'interact') {
       const kind = command.zone === 'head' ? 'headpat' : 'poke';
@@ -315,7 +298,9 @@ function WhaleGame() {
       confirmation && (
         <>
           <strong>{confirmation.title}</strong>
-          <div>{description}</div>
+          <div>
+            <ChoiceDetails choice={confirmation} profile={prev} />
+          </div>
         </>
       ),
     );
@@ -370,6 +355,7 @@ function WhaleGame() {
         description,
         confirmLabel,
         revision: profile.settings_revision,
+        unitPrice: action.type === 'buy_feed' ? feedPriceMilli(values, action.feedId) : undefined,
         profileRevision: snapshot.revision,
       });
     if (command.type === 'use_feed' && command.feedId !== 'berry_teacake') {
@@ -412,12 +398,7 @@ function WhaleGame() {
         t('确认', 'Confirm'),
       );
     } else if (command.type === 'spin_conch_gacha') {
-      ask(
-        command,
-        t('转动海螺扭蛋', 'Draw a conch reward'),
-        t('本次花费 ', 'Cost ') + values.conch_cost_shards + t(' 海螺碎片', ' conch shards'),
-        t('确认', 'Confirm'),
-      );
+      ask(command, t('转动海螺扭蛋', 'Draw a conch reward'), null, t('确认', 'Confirm'));
     } else {
       void dispatch(command);
     }
@@ -760,37 +741,24 @@ function WhaleGame() {
         />
       )}
       {confirmation && !recovery.dialog && (
-        <ConfirmDialog
-          open
-          title={confirmation.title}
-          description={description}
-          confirmLabel={confirmation.confirmLabel}
+        <ActionConfirmation
+          choice={confirmation}
+          profile={profile}
           busy={busy}
-          confirmDisabled={
-            confirmation.revision !== profile.settings_revision ||
-            confirmation.profileRevision !== snap.revision
-          }
+          refreshing={data.isFetching}
+          refreshFailed={data.isError}
+          onRefresh={() => void data.refetch()}
+          onReview={choose}
           onCancel={() => setConfirmation(null)}
           onConfirm={async () => {
             if (
-              await dispatch(confirmation.command, (error) =>
-                setConfirmation({ ...confirmation, error }),
+              await dispatch(confirmation.command, (error, code) =>
+                setConfirmation({ ...confirmation, error, conflict: code === 'conflict' }),
               )
             )
               setConfirmation(null);
           }}
-        >
-          {confirmation.error && !busy && <p role="alert">{confirmation.error}</p>}
-          {(confirmation.revision !== profile.settings_revision ||
-            confirmation.profileRevision !== snap.revision) && (
-            <p>
-              {t(
-                '小筑规则或存档已变动，请取消后重新选择。',
-                'The haven rules or your saved game changed. Cancel and choose again.',
-              )}
-            </p>
-          )}
-        </ConfirmDialog>
+        />
       )}
       {recovery.dialog}
     </main>
