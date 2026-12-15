@@ -1,6 +1,9 @@
 import { TableCheckbox } from './ui/TableCheckbox';
 import { CreditNumber } from '@shared/components/CreditNumber';
-import { FilterBar } from '@shared/components/ui/FilterBar';
+import { TextFilterBar } from '@shared/components/ui/TextFilterBar';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
+import { validDiscordID, validUserID } from '@shared/utils/identifiers';
+import { validManagementSearch } from '@shared/utils/textLimits';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
 import { InferenceLimitFields, InferenceLimitSummary } from './userInferenceLimits';
 import { decimalAmount, scaledAmount } from '@shared/inactivity/amounts';
@@ -1433,28 +1436,27 @@ export function UserManagement({
   const rawAccountState = searchParams.get('account_state');
   const accountState: AccountState =
     rawAccountState === 'active' || rawAccountState === 'deleted' ? rawAccountState : 'all';
-  const query = searchParams.get('q') ?? '';
+  const query = (searchParams.get('q') ?? '').trim();
   const rawLevel = searchParams.get('level') ?? '';
   const level = ['1', '2', '3', '4', '5', '6'].includes(rawLevel) ? rawLevel : '';
-  const rawUserID = searchParams.get('user_id') ?? '';
-  const userID = rawUserID;
-  const invalidCommittedUserID = userID !== '' && !isPageNumber(userID, 9_223_372_036_854_775_807n);
+  const userID = searchParams.get('user_id') ?? '';
   const discordID = searchParams.get('discord_id') ?? '';
-  const invalidCommittedDiscordID =
-    discordID !== '' && !isPageNumber(discordID, 18_446_744_073_709_551_615n);
-  const selectedValue = searchParams.get('user');
-  const selected = isPageNumber(selectedValue, 9_223_372_036_854_775_807n) ? selectedValue : '';
+  const invalidIdentity =
+    (userID !== '' && !validUserID(userID)) || (discordID !== '' && !validDiscordID(discordID));
+  const filtersValid = !invalidIdentity && validManagementSearch(query, { bytes: 512 });
+  const selectedValue = searchParams.get('user') ?? '';
+  const selected = filtersValid && validUserID(selectedValue) ? selectedValue : '';
   const selectedDeletedValue = searchParams.get('deleted');
-  const selectedDeleted = isPageNumber(selectedDeletedValue, 9_223_372_036_854_775_807n)
-    ? selectedDeletedValue
-    : '';
-  const [queryDraft, setQueryDraft] = useState(query);
-  const [userIDDraft, setUserIDDraft] = useState(userID);
-  const [discordIDDraft, setDiscordIDDraft] = useState(discordID);
-  const invalidUserIDDraft =
-    userIDDraft !== '' && !isPageNumber(userIDDraft, 9_223_372_036_854_775_807n);
+  const selectedDeleted =
+    filtersValid && isPageNumber(selectedDeletedValue, 9_223_372_036_854_775_807n)
+      ? selectedDeletedValue
+      : '';
+  const [queryDraft, setQueryDraft] = useSearchDraft(query);
+  const [userIDDraft, setUserIDDraft] = useSearchDraft(userID);
+  const [discordIDDraft, setDiscordIDDraft] = useSearchDraft(discordID);
+  const invalidUserIDDraft = userIDDraft.trim() !== '' && !validUserID(userIDDraft.trim());
   const invalidDiscordIDDraft =
-    discordIDDraft !== '' && !isPageNumber(discordIDDraft, 18_446_744_073_709_551_615n);
+    discordIDDraft.trim() !== '' && !validDiscordID(discordIDDraft.trim());
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: `${role}.users`,
@@ -1489,10 +1491,9 @@ export function UserManagement({
         discordID,
       ),
     retry: false,
-    enabled: scopeReady && !invalidCommittedUserID && !invalidCommittedDiscordID,
+    enabled: scopeReady && filtersValid,
     placeholderData: (previous, previousQuery) =>
-      !invalidCommittedUserID &&
-      !invalidCommittedDiscordID &&
+      filtersValid &&
       previousQuery?.queryKey[3] === account &&
       previousQuery.queryKey[10] === accountState
         ? previous
@@ -1502,18 +1503,13 @@ export function UserManagement({
     queryKey: managedUserKeys.detail(role, account, selected),
     queryFn: ({ signal }) => getManagedUserDetail(role, selected, signal),
     retry: false,
-    enabled:
-      Boolean(selected) && scopeReady && !invalidCommittedUserID && !invalidCommittedDiscordID,
+    enabled: Boolean(selected) && scopeReady,
   });
   const deletedDetail = useQuery({
     queryKey: [...managementRoot(role), 'deleted-account', account, selectedDeleted],
     queryFn: ({ signal }) => getDeletedAccountDetail(role, selectedDeleted, signal),
     retry: false,
-    enabled:
-      Boolean(selectedDeleted) &&
-      scopeReady &&
-      !invalidCommittedUserID &&
-      !invalidCommittedDiscordID,
+    enabled: Boolean(selectedDeleted) && scopeReady,
   });
   const batchScope = JSON.stringify([
     account,
@@ -1567,22 +1563,6 @@ export function UserManagement({
     isManagementForbidden(deletedDetail.error) ||
     isNotFoundError(deletedDetail.error);
   useEffect(() => {
-    // Browser back/forward can change the committed filter while this draft
-    // remains mounted. Keep the input aligned with that URL state.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setQueryDraft(query);
-  }, [query]);
-  useEffect(() => {
-    // Keep the ID field aligned when browser history changes the URL.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setUserIDDraft(userID);
-  }, [userID]);
-  useEffect(() => {
-    // Keep the exact identity filter aligned with browser navigation.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDiscordIDDraft(discordID);
-  }, [discordID]);
-  useEffect(() => {
     if (
       isUnauthorized(users.error) ||
       isManagementForbidden(users.error) ||
@@ -1606,8 +1586,8 @@ export function UserManagement({
   ) => {
     if (batchBusy) return;
     if (
-      (nextUserID !== '' && !isPageNumber(nextUserID, 9_223_372_036_854_775_807n)) ||
-      (nextDiscordID !== '' && !isPageNumber(nextDiscordID, 18_446_744_073_709_551_615n))
+      (nextUserID !== '' && !validUserID(nextUserID)) ||
+      (nextDiscordID !== '' && !validDiscordID(nextDiscordID))
     )
       return;
     setSearchParams((previous) => {
@@ -1699,8 +1679,17 @@ export function UserManagement({
       <div className={`nb-md${selection ? ' has-selection' : ''}`}>
         <div className="nb-md__list nb-stack" ref={listRef} tabIndex={-1}>
           <Card>
-            <FilterBar
+            <TextFilterBar
               query={users}
+              label={t('management.users.searchAria')}
+              value={queryDraft}
+              onChange={setQueryDraft}
+              placeholder={t('management.users.searchPlaceholder')}
+              limit={{ bytes: 512 }}
+              trim
+              disabled={batchBusy}
+              submitDisabled={invalidUserIDDraft || invalidDiscordIDDraft}
+              secondaryAlwaysVisible={invalidIdentity}
               activeCount={
                 [userID, discordID, banned, level, accountState !== 'all'].filter(Boolean).length
               }
@@ -1711,54 +1700,47 @@ export function UserManagement({
                 setDiscordIDDraft('');
                 commitListState('', '', '', '', 'all', '');
               }}
-              onSubmit={() => {
+              onSubmit={(term) =>
                 commitListState(
-                  queryDraft.trim(),
+                  term,
                   banned,
                   level,
-                  userIDDraft,
+                  userIDDraft.trim(),
                   accountState,
-                  discordIDDraft,
-                );
-              }}
-              search={
-                <Field label={t('common.search')} size="medium">
-                  {(field) => (
-                    <input
-                      {...field}
-                      aria-label={t('management.users.searchAria')}
-                      placeholder={t('management.users.searchPlaceholder')}
-                      value={queryDraft}
-                      onChange={(event) => setQueryDraft(event.target.value)}
-                    />
-                  )}
-                </Field>
+                  discordIDDraft.trim(),
+                )
               }
               secondary={
                 <>
-                  <Field label={t('management.users.userId')} size="short">
+                  <Field
+                    label={t('management.users.userId')}
+                    size="short"
+                    error={invalidUserIDDraft ? t('management.users.userIdInvalid') : undefined}
+                  >
                     {(field) => (
                       <input
                         {...field}
                         aria-label={t('management.users.userId')}
-                        aria-invalid={invalidUserIDDraft}
+                        disabled={batchBusy}
                         placeholder="#ID"
                         inputMode="numeric"
-                        maxLength={64}
                         value={userIDDraft}
                         onChange={(event) => setUserIDDraft(event.target.value)}
                       />
                     )}
                   </Field>
-                  <Field label={t('management.users.discordId')} size="short">
+                  <Field
+                    label={t('management.users.discordId')}
+                    size="short"
+                    error={invalidDiscordIDDraft ? accountLabels.discordInvalid : undefined}
+                  >
                     {(field) => (
                       <input
                         {...field}
                         aria-label={t('management.users.discordId')}
-                        aria-invalid={invalidDiscordIDDraft}
+                        disabled={batchBusy}
                         placeholder="Discord ID"
                         inputMode="numeric"
-                        maxLength={20}
                         value={discordIDDraft}
                         onChange={(event) => setDiscordIDDraft(event.target.value)}
                       />
@@ -1824,16 +1806,6 @@ export function UserManagement({
                 </>
               }
             />
-            {invalidUserIDDraft ? (
-              <p className="field-error" role="alert">
-                {t('management.users.userIdInvalid')}
-              </p>
-            ) : null}
-            {invalidDiscordIDDraft ? (
-              <p className="field-error" role="alert">
-                {accountLabels.discordInvalid}
-              </p>
-            ) : null}
           </Card>
           <Card>
             {embedded ? <h2>{t('management.users.listTitle')}</h2> : null}
@@ -1863,13 +1835,7 @@ export function UserManagement({
                 }}
               />
             ) : null}
-            {invalidCommittedUserID || invalidCommittedDiscordID ? (
-              <p role="status">
-                {invalidCommittedUserID
-                  ? t('management.users.userIdInvalid')
-                  : accountLabels.discordInvalid}
-              </p>
-            ) : sessionError ? (
+            {!filtersValid ? null : sessionError ? (
               <ErrorState error={sessionError} />
             ) : users.isPending ? (
               <LoadingState />
@@ -2112,12 +2078,7 @@ export function UserManagement({
               {t('management.users.backToList')}
             </Button>
           ) : null}
-          {scopeReady &&
-          !sessionError &&
-          !invalidCommittedUserID &&
-          !invalidCommittedDiscordID &&
-          selected &&
-          !detailUnavailable ? (
+          {scopeReady && !sessionError && selected && !detailUnavailable ? (
             detail.isPending ? (
               <LoadingState />
             ) : detail.error && !detail.data ? (
@@ -2145,12 +2106,7 @@ export function UserManagement({
           {selected && detailUnavailable ? (
             <ErrorState error={detail.error ?? users.error} onRetry={closeUser} />
           ) : null}
-          {scopeReady &&
-          !sessionError &&
-          !invalidCommittedUserID &&
-          !invalidCommittedDiscordID &&
-          selectedDeleted &&
-          !detailUnavailable ? (
+          {scopeReady && !sessionError && selectedDeleted && !detailUnavailable ? (
             deletedDetail.isPending ? (
               <LoadingState />
             ) : deletedDetail.error ? (

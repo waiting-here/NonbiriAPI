@@ -17,7 +17,10 @@ import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { FilterBar } from '@shared/components/ui/FilterBar';
+import { TextFilterBar } from '@shared/components/ui/TextFilterBar';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
+import { validDiscordID, validUserID } from '@shared/utils/identifiers';
+import { exceedsCodePointLimit, validManagementSearch } from '@shared/utils/textLimits';
 import { Button, DataTable, MoreMenu } from '@shared/components/ui';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import './blacklist.css';
@@ -32,7 +35,6 @@ import {
   getBlacklist,
   getBlacklistEvents,
   removeBlacklist,
-  validDiscordID,
 } from '../features/operations/blacklist';
 
 export function BlacklistPage() {
@@ -78,8 +80,9 @@ export function BlacklistManagement({
     add: t('common.blacklist.add'),
     added: t('common.blacklist.added'),
     removed: t('common.blacklist.removed'),
-    invalid: t('common.blacklist.invalid'),
-    invalidID: t('common.blacklist.invalidID'),
+    invalidDiscord: t('common.account.discordInvalid'),
+    invalidUser: t('management.users.userIdInvalid'),
+    invalidReason: t('common.blacklist.reasonInvalid'),
     search: t('common.blacklist.search'),
     empty: t('common.blacklist.empty'),
     emptyBody: t('common.blacklist.emptyBody'),
@@ -105,10 +108,14 @@ export function BlacklistManagement({
   };
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const q = params.get('q') ?? '';
+  const q = (params.get('q') ?? '').trim();
   const actorKind = params.get('actor_kind') ?? '';
   const actorUserID = params.get('actor_user_id') ?? '';
   const filterDiscordID = params.get('discord_id') ?? '';
+  const invalidIdentity =
+    (actorUserID !== '' && !validUserID(actorUserID)) ||
+    (filterDiscordID !== '' && !validDiscordID(filterDiscordID));
+  const filtersValid = !invalidIdentity && validManagementSearch(q, { bytes: 512 });
   const listKeys = role === 'admin' ? ['admin', 'blacklist'] : ['user', 'steward', 'blacklist'];
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
@@ -140,15 +147,17 @@ export function BlacklistManagement({
         filterDiscordID,
         signal,
       ),
-    enabled: Boolean(accountID) && !sessionFetching,
+    enabled: Boolean(accountID) && !sessionFetching && filtersValid,
     retry: false,
   });
   const [panelOpen, setPanelOpen] = useState(false);
   const [discordID, setDiscordID] = useState('');
   const [reason, setReason] = useState('');
-  const [search, setSearch] = useState(q);
-  const [actorDraft, setActorDraft] = useState(actorUserID);
-  const [discordDraft, setDiscordDraft] = useState(filterDiscordID);
+  const [search, setSearch] = useSearchDraft(q);
+  const [actorDraft, setActorDraft] = useSearchDraft(actorUserID);
+  const [discordDraft, setDiscordDraft] = useSearchDraft(filterDiscordID);
+  const invalidActor = actorDraft.trim() !== '' && !validUserID(actorDraft.trim());
+  const invalidDiscord = discordDraft.trim() !== '' && !validDiscordID(discordDraft.trim());
   const eventID = params.get('event_account') ?? '';
   const selected = validDiscordID(eventID) ? eventID : '';
   const setSelected = (id: string) =>
@@ -173,7 +182,6 @@ export function BlacklistManagement({
     enabled: Boolean(accountID && selected) && !sessionError && !sessionFetching,
     retry: false,
   });
-  const [validation, setValidation] = useState('');
   const [notice, setNotice] = useState('');
   type BlacklistIntent = { id: string; reason: string; add: boolean };
   const [confirmation, setConfirmation] = useState<BlacklistIntent | null>(null);
@@ -216,33 +224,25 @@ export function BlacklistManagement({
     mutation.outcome === 'unknown' ||
     result.isFetching ||
     sessionFetching;
+  const id = discordID.trim();
+  const why = reason.replace(/\r\n?/g, '\n');
+  const invalidTarget = discordID !== '' && !validDiscordID(id);
+  const invalidReason =
+    reason !== '' &&
+    (!why.trim() ||
+      exceedsCodePointLimit(why, 2000) ||
+      !validManagementSearch(why.replace(/[\n\t]/g, ''), 2000));
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setValidation('');
+    if (!id || !why || invalidTarget || invalidReason || busy) return;
     setNotice('');
     mutation.reset();
-    const id = discordID.trim();
-    const why = reason.replace(/\r\n?/g, '\n');
-    if (!validDiscordID(id) || !why.trim() || [...why].length > 2000) {
-      setValidation(label.invalid);
-      return;
-    }
     setConfirmation({ id, reason: why, add: true });
   };
-  const applySearch = () => {
-    setValidation('');
-    if (
-      (discordDraft.trim() && !validDiscordID(discordDraft.trim())) ||
-      (actorDraft.trim() &&
-        (!/^[1-9][0-9]{0,18}$/.test(actorDraft.trim()) ||
-          BigInt(actorDraft.trim()) > 9223372036854775807n))
-    ) {
-      setValidation(label.invalidID);
-      return;
-    }
+  const applySearch = (term: string) => {
     setParams((previous) => {
       const next = new URLSearchParams(previous);
-      if (search.trim()) next.set('q', search.trim());
+      if (term) next.set('q', term);
       else next.delete('q');
       if (discordDraft.trim()) next.set('discord_id', discordDraft.trim());
       else next.delete('discord_id');
@@ -258,7 +258,6 @@ export function BlacklistManagement({
   };
   const feedback = (
     <>
-      {validation ? <p role="alert">{validation}</p> : null}
       {notice ? <p role="status">{notice}</p> : null}
       {mutation.error ? (
         <ErrorState
@@ -303,16 +302,13 @@ export function BlacklistManagement({
         busy={mutation.isPending}
       >
         <p className="blacklist-consequence">{label.description}</p>
-        <form
-          onSubmit={submit}
-          className="nb-stack"
-          onChange={() => {
-            setNotice('');
-            setValidation('');
-          }}
-        >
+        <form onSubmit={submit} className="nb-stack" onChange={() => setNotice('')}>
           <Fields>
-            <Field label="Discord ID" size="short">
+            <Field
+              label="Discord ID"
+              size="short"
+              error={invalidTarget ? label.invalidDiscord : undefined}
+            >
               {(field) => (
                 <input
                   {...field}
@@ -320,19 +316,21 @@ export function BlacklistManagement({
                   onChange={(event) => setDiscordID(event.target.value)}
                   inputMode="numeric"
                   autoComplete="off"
-                  maxLength={20}
                   required
                   disabled={busy}
                 />
               )}
             </Field>
-            <Field label={label.reason} size="long">
+            <Field
+              label={label.reason}
+              size="long"
+              error={invalidReason ? label.invalidReason : undefined}
+            >
               {(field) => (
                 <textarea
                   {...field}
                   value={reason}
                   onChange={(event) => setReason(event.target.value)}
-                  maxLength={8000}
                   required
                   disabled={busy}
                 />
@@ -340,7 +338,11 @@ export function BlacklistManagement({
             </Field>
           </Fields>
           <FormActions>
-            <Button type="submit" variant="danger" disabled={busy}>
+            <Button
+              type="submit"
+              variant="danger"
+              disabled={busy || invalidTarget || invalidReason}
+            >
               {label.add}
             </Button>
           </FormActions>
@@ -377,15 +379,22 @@ export function BlacklistManagement({
       />
       {!panelOpen ? feedback : null}
       <Card>
-        <FilterBar
+        <TextFilterBar
           query={result}
+          label={label.search}
+          value={search}
+          onChange={setSearch}
+          placeholder={t('common.blacklist.searchPlaceholder')}
+          limit={{ bytes: 512 }}
+          trim
+          secondaryAlwaysVisible={invalidIdentity}
+          submitDisabled={invalidActor || invalidDiscord}
           onSubmit={applySearch}
           activeCount={[actorKind, actorUserID, filterDiscordID].filter(Boolean).length}
           onReset={() => {
             setSearch('');
             setActorDraft('');
             setDiscordDraft('');
-            setValidation('');
             setParams((previous) => {
               const next = new URLSearchParams(previous);
               for (const key of [
@@ -401,22 +410,13 @@ export function BlacklistManagement({
               return next;
             });
           }}
-          search={
-            <Field label={label.search} size="medium">
-              {(field) => (
-                <input
-                  {...field}
-                  value={search}
-                  placeholder={t('common.blacklist.searchPlaceholder')}
-                  onChange={(event) => setSearch(event.target.value)}
-                  maxLength={512}
-                />
-              )}
-            </Field>
-          }
           secondary={
             <>
-              <Field label={label.exactDiscord} size="short">
+              <Field
+                label={label.exactDiscord}
+                size="short"
+                error={invalidDiscord ? label.invalidDiscord : undefined}
+              >
                 {(field) => (
                   <input
                     {...field}
@@ -424,7 +424,6 @@ export function BlacklistManagement({
                     placeholder="Discord ID"
                     onChange={(event) => setDiscordDraft(event.target.value)}
                     inputMode="numeric"
-                    maxLength={20}
                   />
                 )}
               </Field>
@@ -454,7 +453,11 @@ export function BlacklistManagement({
                   </select>
                 )}
               </Field>
-              <Field label={label.actorUserID} size="short">
+              <Field
+                label={label.actorUserID}
+                size="short"
+                error={invalidActor ? label.invalidUser : undefined}
+              >
                 {(field) => (
                   <input
                     {...field}
@@ -462,7 +465,6 @@ export function BlacklistManagement({
                     placeholder="#ID"
                     onChange={(event) => setActorDraft(event.target.value)}
                     inputMode="numeric"
-                    maxLength={19}
                   />
                 )}
               </Field>
@@ -471,7 +473,7 @@ export function BlacklistManagement({
         />
         {sessionError ? (
           <ErrorState error={sessionError} onRetry={refreshSession} />
-        ) : result.error ? (
+        ) : !filtersValid ? null : result.error ? (
           <ErrorState error={result.error} onRetry={() => void result.refetch()} />
         ) : !result.data ? (
           <LoadingState />

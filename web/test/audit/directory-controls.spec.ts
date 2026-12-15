@@ -310,7 +310,7 @@ test('administrator labels and filters non-commercial aggregation gateways in bo
 test('administrator submits user, blacklist and announcement list filters', async ({ browser }) => {
   const state = fixture(),
     admin = await session(browser, 'admin');
-  const discordID = '100000000000000999',
+  const discordID = '18446744073709551615',
     title = 'Directory filter announcement';
   try {
     const member = await read(
@@ -366,6 +366,19 @@ test('administrator submits user, blacklist and announcement list filters', asyn
         )
       ).data,
     ).toMatchObject([{ discord_id: discordID, first_actor_kind: 'admin' }]);
+    const applied = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === '/admin/api/users' && url.searchParams.get('discord_id') === discordID
+      );
+    });
+    await page.goto(state.admin_url + '/users?account_state=all&discord_id=' + discordID);
+    const exact = await applied;
+    expect(exact.status()).toBe(200);
+    expect((await exact.json()).data).toEqual([]);
+    await expect(page.getByLabel(commonEn.management.users.discordId, { exact: true })).toHaveValue(
+      discordID,
+    );
     await page.goto(state.admin_url + '/announcements');
     await page.getByLabel(commonEn.management.announcements.stateLabel).selectOption('draft');
     await expect(

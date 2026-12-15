@@ -1,3 +1,4 @@
+import { validDiscordID, validUserID } from '@shared/utils/identifiers';
 import { apiFetch } from '@shared/query/http';
 import { decoded, idempotentOptions, queryPath } from './api';
 import { normalizeAutomaticReason, type AutomaticReason } from './automaticReason';
@@ -405,7 +406,7 @@ export async function getManagedUsersPage(
   if (
     !['', 'true', 'false'].includes(banned) ||
     !['', '1', '2', '3', '4', '5', '6'].includes(level) ||
-    (userID !== '' && !isPageNumber(userID, 9_223_372_036_854_775_807n))
+    (userID !== '' && !validUserID(userID))
   )
     invalidRequest();
   return decoded(
@@ -449,8 +450,8 @@ export async function getManagedAccountsPage(
     !['all', 'active', 'deleted'].includes(state) ||
     !['', 'true', 'false'].includes(banned) ||
     !['', '1', '2', '3', '4', '5', '6'].includes(level) ||
-    (userID !== '' && !isPageNumber(userID, 9_223_372_036_854_775_807n)) ||
-    (discordID !== '' && !isPageNumber(discordID, 18_446_744_073_709_551_615n))
+    (userID !== '' && !validUserID(userID)) ||
+    (discordID !== '' && !validDiscordID(discordID))
   )
     invalidRequest();
   return decoded(
@@ -513,8 +514,7 @@ export function getDeletionDuelAborts(
   signal?: AbortSignal,
 ): Promise<NumberedPage<DeletionDuelAbort>> {
   validateWindow(page, 20);
-  if (!/^[1-9][0-9]{0,19}$/.test(discordID) || BigInt(discordID) > (1n << 64n) - 1n)
-    invalidRequest();
+  if (!validDiscordID(discordID)) invalidRequest();
   return decoded(
     queryPath('/admin/api/users/deletion-duel-aborts', {
       discord_id: discordID,

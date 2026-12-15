@@ -292,6 +292,145 @@ test('all alert filters and retained details accept current deletion snapshots a
   errors.assertNone();
 });
 
+test('blacklist review never offers a different Discord ID after a long paste', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await setup(page);
+  let writes = 0;
+  await page.route('**/admin/api/blacklist**', async (route) => {
+    if (route.request().method() !== 'GET') writes++;
+    await route.fulfill({
+      json: {
+        data: [],
+        next_cursor: null,
+        pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+      },
+    });
+  });
+  await page.goto(`${ADMIN_ORIGIN}/blacklist`);
+  await page.getByRole('button', { name: 'Add to blacklist', exact: true }).click();
+  const id = page.getByLabel('Discord ID', { exact: true });
+  const reason = page.getByLabel('Reason', { exact: true });
+  const submit = page.getByRole('button', { name: 'Add and permanently ban' });
+  const dialog = page.getByRole('alertdialog');
+  const allowed = '12345678901234567890';
+  await reason.fill('Manual review');
+  await id.focus();
+  await page.keyboard.insertText(allowed + '7');
+  await id.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(id).toHaveValue(allowed + '7');
+  await expect(id).toHaveAttribute('aria-invalid', 'true');
+  await expect(submit).toBeDisabled();
+  await id.fill(allowed);
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(dialog).toContainText(allowed);
+  await expect(dialog).toContainText('Manual review');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(id).toHaveValue(allowed);
+  expect(writes).toBe(0);
+  errors.assertNone();
+});
+
+test('blacklist searches keep complete filters and follow a full Discord ID into user management', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await setup(page);
+  const fullID = '18446744073709551615';
+  const actor = '9223372036854775807';
+  const reads: URL[] = [];
+  const users: URL[] = [];
+  const row = {
+    discord_id: fullID,
+    reason: 'An earlier review',
+    user_id: '7',
+    created_at: 1_800_000_000,
+    first_actor_kind: 'steward6',
+    first_actor_user_id: actor,
+  };
+  await page.route('**/admin/api/blacklist**', async (route) => {
+    const url = new URL(route.request().url());
+    reads.push(url);
+    const data = url.searchParams.has('q') ? [] : [row];
+    await route.fulfill({
+      json: {
+        data,
+        next_cursor: null,
+        pagination: {
+          page: '1',
+          page_size: 20,
+          total_items: String(data.length),
+          total_pages: '1',
+        },
+      },
+    });
+  });
+  await page.route('**/admin/api/users?**', async (route) => {
+    users.push(new URL(route.request().url()));
+    await route.fulfill({
+      json: {
+        data: [],
+        next_cursor: null,
+        pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+      },
+    });
+  });
+  await page.goto(`${ADMIN_ORIGIN}/blacklist`);
+  const link = page.getByRole('link', { name: 'Account #7', exact: true });
+  await expect(link).toBeVisible();
+  const bar = page.locator('.blacklist-management .nb-filter');
+  const search = bar.getByLabel('Search Discord ID or first note');
+  const submit = bar.getByRole('button', { name: 'Search', exact: true });
+  const limit = '查'.repeat(170) + 'ab';
+  const initial = reads.length;
+  await search.focus();
+  await page.keyboard.insertText(limit + 'c');
+  await expect(search).toHaveAccessibleDescription(/512 bytes/);
+  await expect(submit).toBeDisabled();
+  await search.press('Enter');
+  expect(reads).toHaveLength(initial);
+  await search.fill('  ' + limit + '  ');
+  await submit.click();
+  await expect(page.getByRole('heading', { name: 'No matching blacklist entries' })).toBeVisible();
+  expect(reads.at(-1)!.searchParams.get('q')).toBe(limit);
+  await page.goBack();
+  await expect(link).toBeVisible();
+  await expect(search).toHaveValue('');
+  const discord = bar.getByLabel('Exact Discord ID');
+  if (!(await discord.isVisible())) await bar.locator('summary').click();
+  const staff = bar.getByLabel('First actor user ID');
+  await discord.focus();
+  await page.keyboard.insertText(fullID + '0');
+  await expect(discord).toHaveValue(fullID + '0');
+  await expect(submit).toBeDisabled();
+  await discord.fill(fullID);
+  await staff.focus();
+  await page.keyboard.insertText(actor + '0');
+  await expect(staff).toHaveValue(actor + '0');
+  await expect(submit).toBeDisabled();
+  await staff.fill(actor);
+  await submit.click();
+  await expect.poll(() => reads.at(-1)?.searchParams.get('actor_user_id')).toBe(actor);
+  expect(reads.at(-1)!.searchParams.get('discord_id')).toBe(fullID);
+  await link.click();
+  await expect.poll(() => users.at(-1)?.searchParams.get('discord_id')).toBe(fullID);
+  const list = page.locator('.user-management .nb-filter');
+  const exact = list.getByLabel('Discord ID', { exact: true });
+  if (!(await exact.isVisible())) await list.locator('summary').click();
+  await expect(exact).toHaveValue(fullID);
+  await exact.focus();
+  await page.keyboard.insertText('0');
+  await expect(exact).toHaveValue(fullID + '0');
+  await expect(list.getByRole('button', { name: 'Search', exact: true })).toBeDisabled();
+  await exact.press('Enter');
+  expect(users.every((url) => url.searchParams.get('discord_id') === fullID)).toBe(true);
+  errors.assertNone();
+});
+
 test('blacklist add and remove work on desktop and narrow screens', async ({ page }) => {
   const errors = collectConsoleViolations(page);
   await setup(page);

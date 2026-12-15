@@ -1,3 +1,4 @@
+import { validManagementSearch } from '@shared/utils/textLimits';
 import { ApiError } from '@shared/query/http';
 import { array, invalidResponse, record } from './wire';
 import {
@@ -48,14 +49,7 @@ export function validateText(value: string, maxBytes: number, allowEmpty: boolea
   if (
     typeof value !== 'string' ||
     (!allowEmpty && !value) ||
-    value.length > maxBytes ||
-    new TextEncoder().encode(value).byteLength > maxBytes
+    !validManagementSearch(value, { bytes: maxBytes })
   )
     invalidRequest();
-  for (const character of value) {
-    const code = character.codePointAt(0)!;
-    if (code < 0x20 || (code >= 0x7f && code <= 0x9f) || (code >= 0xd800 && code <= 0xdfff)) {
-      invalidRequest();
-    }
-  }
 }

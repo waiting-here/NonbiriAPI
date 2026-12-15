@@ -1,3 +1,4 @@
+import { validDiscordID } from '@shared/utils/identifiers';
 import { apiFetch } from '@shared/query/http';
 import type { ManagementRole } from '@shared/operations/managedUsers';
 import { decoded, idempotentOptions, queryPath } from '@shared/operations/api';
@@ -16,9 +17,6 @@ import {
   type PageSize,
 } from '@shared/operations/pageNumbers';
 
-export function validDiscordID(value: string): boolean {
-  return /^[1-9][0-9]{0,19}$/.test(value) && BigInt(value) <= (1n << 64n) - 1n;
-}
 export interface BlacklistEntry {
   discord_id: string;
   reason: string;

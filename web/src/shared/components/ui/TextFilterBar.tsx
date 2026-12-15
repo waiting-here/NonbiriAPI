@@ -1,6 +1,10 @@
 import type { ComponentProps, ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { exceedsCodePointLimit, validManagementSearch } from '@shared/utils/textLimits';
+import {
+  exceedsSearchLimit,
+  validManagementSearch,
+  type SearchLimit,
+} from '@shared/utils/textLimits';
 import { Field } from './Field';
 import { FilterBar } from './FilterBar';
 
@@ -10,7 +14,7 @@ type Props = Omit<ComponentProps<typeof FilterBar>, 'search' | 'onSubmit'> & {
   value: string;
   onChange: (value: string) => void;
   onSubmit: (query: string) => void;
-  limit?: number;
+  limit?: SearchLimit;
   trim?: boolean;
   disabled?: boolean;
   inputRef?: Ref<HTMLInputElement>;
@@ -35,8 +39,10 @@ export function TextFilterBar({
   const query = trim ? value.trim() : value;
   const error = validManagementSearch(query, limit)
     ? undefined
-    : exceedsCodePointLimit(query, limit)
-      ? t('common.searchTooLong', { limit })
+    : exceedsSearchLimit(query, limit)
+      ? typeof limit === 'number'
+        ? t('common.searchTooLong', { limit })
+        : t('common.searchTooManyBytes', { limit: limit.bytes })
       : t('common.searchCharacters');
   return (
     <FilterBar

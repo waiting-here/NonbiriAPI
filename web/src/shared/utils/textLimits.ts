@@ -15,8 +15,15 @@ export function exceedsCodePointLimit(value: string, maximum: number): boolean {
   return codePointEnd(value, maximum) !== value.length;
 }
 
+export type SearchLimit = number | { bytes: number };
+
+export function exceedsSearchLimit(value: string, limit: SearchLimit): boolean {
+  if (typeof limit === 'number') return exceedsCodePointLimit(value, limit);
+  return value.length > limit.bytes || new TextEncoder().encode(value).byteLength > limit.bytes;
+}
+
 /** A management search accepts printable Unicode scalars, including astral characters. */
-export function validManagementSearch(value: string, maximum = 128): boolean {
+export function validManagementSearch(value: string, maximum: SearchLimit = 128): boolean {
   // eslint-disable-next-line no-control-regex -- Search fields reject C0, C1 and unpaired surrogates.
-  return !exceedsCodePointLimit(value, maximum) && !/[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value);
+  return !exceedsSearchLimit(value, maximum) && !/[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value);
 }

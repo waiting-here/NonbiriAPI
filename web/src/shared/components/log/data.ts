@@ -1,3 +1,7 @@
+import {
+  validDiscordID as validLogDiscordID,
+  validUserID as validLogResourceID,
+} from '@shared/utils/identifiers';
 import { MODEL_TYPES, type ModelType } from '@shared/modelTypes';
 import { NATIVE_SERVICES, type NativeService } from '@shared/nativeServices';
 import { normalizeRouteDecision, type RouteDecision } from './routeDecision';
@@ -975,13 +979,7 @@ export function logRequestID(value: unknown): string | null {
   return typeof value === 'string' && /^req_[A-Za-z0-9_-]{21}[AQgw]$/.test(value) ? value : null;
 }
 
-export function validLogDiscordID(value: string): boolean {
-  return /^[1-9][0-9]{0,19}$/.test(value) && BigInt(value) <= 18_446_744_073_709_551_615n;
-}
-
-export function validLogResourceID(value: string): boolean {
-  return /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9_223_372_036_854_775_807n;
-}
+export { validLogDiscordID, validLogResourceID };
 
 export function isLogOutcome(
   role: LogRole,

@@ -32,6 +32,54 @@ const deleted = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each(['admin', 'steward'] as const)(
+  'preserves a twenty-digit Discord lookup for %s and rejects a longer paste without dropping the filter',
+  async (role) => {
+    const fullID = '18446744073709551615';
+    const seen: URL[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+          window.location.origin,
+        );
+        seen.push(url);
+        return Response.json({
+          data: [],
+          next_cursor: null,
+          pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+        });
+      }),
+    );
+    const admin = role === 'admin';
+    const view = await renderWithProviders(
+      <UserManagement role={role} account="9" scopeReady sessionError={null} />,
+      {
+        station: admin ? 'admin' : 'user',
+        role: admin ? 'admin' : 'level6',
+        route: (admin ? '/users?' : '/steward?tab=users&') + 'discord_id=' + fullID,
+        locale: 'en',
+      },
+    );
+    await waitFor(() => expect(seen.at(-1)?.searchParams.get('discord_id')).toBe(fullID));
+    await view.user.click(screen.getByText(/More filters/));
+    const lookup = screen.getByLabelText('Discord ID');
+    expect(lookup).toHaveValue(fullID);
+    await view.user.type(lookup, '6{Enter}');
+    expect(lookup).toHaveValue(fullID + '6');
+    expect(lookup).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    expect(seen).toHaveLength(1);
+    await view.user.clear(lookup);
+    await view.user.type(lookup, '18446744073709551616');
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    await view.user.clear(lookup);
+    await view.user.type(lookup, '7{Enter}');
+    await waitFor(() => expect(seen.at(-1)?.searchParams.get('discord_id')).toBe('7'));
+  },
+);
+
 it('shows a former account to a steward without management actions or administrator abort data', async () => {
   const paths: string[] = [];
   vi.stubGlobal(

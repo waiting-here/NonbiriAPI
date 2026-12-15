@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { installNativeDialog } from '../../../test/unit/nativeDialog';
 import { BlacklistManagement, BlacklistPage } from './BlacklistPage';
-import { validDiscordID } from '../features/operations/blacklist';
+import { validDiscordID } from '@shared/utils/identifiers';
 
 installNativeDialog();
 afterEach(() => vi.unstubAllGlobals());
