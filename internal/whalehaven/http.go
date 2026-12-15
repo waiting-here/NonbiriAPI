@@ -127,7 +127,11 @@ func writeFailure(w http.ResponseWriter, err error) {
 
 func (s *Service) Register(reg resources.UserRouteRegistrar) error {
 	const prefix = "/api/games/whale-haven/"
-	for _, route := range []struct{ method, path string }{{"GET", "availability"}, {"GET", "profile"}, {"GET", "neighbors/search"}, {"GET", "neighbors/house"}, {"POST", "exchange/quote"}, {"POST", "exchange"}, {"POST", "actions"}} {
+	for _, route := range []struct{ method, path string }{
+		{"GET", "availability"}, {"GET", "profile"}, {"GET", "neighbors/search"}, {"GET", "neighbors/house"},
+		{"POST", "exchange/quote"}, {"POST", "exchange"}, {"POST", "actions"},
+		{"POST", "exchange/receipt"}, {"POST", "actions/receipt"},
+	} {
 		if err := reg.RegisterUserRoute(route.method, prefix+route.path, func(out http.ResponseWriter, req *http.Request, user resources.UserPrincipal) {
 			value, err := s.handle(req, user.UserID, route.path)
 			if err != nil {
@@ -147,7 +151,12 @@ func (s *Service) Register(reg resources.UserRouteRegistrar) error {
 
 func (s *Service) handle(req *http.Request, id int64, route string) (any, error) {
 	ctx := req.Context()
-	isWrite := route == "actions" || route == "exchange"
+	lookup := route == "actions/receipt" || route == "exchange/receipt"
+	if lookup {
+		route = strings.TrimSuffix(route, "/receipt")
+	}
+	hasOperation := route == "actions" || route == "exchange"
+	isWrite := hasOperation && !lookup
 	mutateDB := s.store.ReadDB()
 	if isWrite {
 		mutateDB = s.store.DB()
@@ -174,7 +183,7 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 		return nil, err
 	}
 	defer tx.Rollback()
-	if isWrite {
+	if hasOperation {
 		if err = s.auth.AuthorizeUserMutation(ctx, tx, id); err != nil {
 			return nil, err
 		}
@@ -208,7 +217,7 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 	on := w.master && w.config.Enabled
 	var kh, hash [32]byte
 	var operation string
-	if isWrite {
+	if hasOperation {
 		if len(req.Header.Values("Idempotency-Key")) != 1 {
 			return nil, invalid("请为本次操作提供一个幂等键。")
 		}
@@ -238,10 +247,19 @@ func (s *Service) handle(req *http.Request, id int64, route string) (any, error)
 			if e = w.settle(r); e != nil {
 				return nil, e
 			}
-			return w.actionProfile(r, operation, action.Type)
+			profile, err := w.actionProfile(r, operation, action.Type)
+			if lookup && err == nil {
+				return map[string]any{"receipt": profile}, nil
+			}
+			return profile, err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
+		}
+		// A missing receipt can also mean the original write is still in flight.
+		// A lookup must never fall through to the action, even after expiry.
+		if lookup {
+			return map[string]any{"receipt": nil}, nil
 		}
 	}
 	if !on {
