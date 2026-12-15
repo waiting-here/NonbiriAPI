@@ -58,7 +58,7 @@
 }
 .nb-markdown table {
   border-collapse: collapse;
-  min-width: 24rem;
+  min-width: min(24rem, 100%);
   width: auto;
 }
 .nb-markdown :is(th, td) {

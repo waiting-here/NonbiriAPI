@@ -67,14 +67,33 @@
 }
 @media (width < 64rem) {
   .legal-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--nb-space-4);
+    display: block;
   }
   .legal-toc--desktop {
     display: none;
   }
   .legal-toc--mobile {
     display: block;
+    position: sticky;
+    top: 0;
+    z-index: var(--nb-z-sticky);
+    padding-block: var(--nb-space-2);
+    margin-block-end: var(--nb-space-2);
+    background: var(--nb-color-bg);
+  }
+  .legal-toc--mobile .nb-fold {
+    background: var(--nb-color-surface);
+  }
+  .legal-toc--mobile .nb-fold > summary {
+    padding-block: var(--nb-space-3);
+  }
+  .legal-toc--mobile nav {
+    max-height: min(50dvh, 24rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .legal-layout__body :is(h2, h3, a) {
+    scroll-margin-top: 5rem;
   }
   .legal-toc a {
     min-height: 40px;

@@ -107,6 +107,7 @@ export function LegalLayout({ documentKey, children }: DocumentProps) {
   const { t, i18n } = useTranslation();
   const body = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<Heading[]>([]);
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   useLayoutEffect(() => {
     const nodes = Array.from(body.current?.querySelectorAll<HTMLHeadingElement>('h2, h3') ?? []);
     // New named sections should not renumber previously shared links.
@@ -115,6 +116,9 @@ export function LegalLayout({ documentKey, children }: DocumentProps) {
       const id = heading.dataset.legalAnchor ?? `${documentKey}-section-${++ordinal}`;
       const text = heading.textContent ?? '';
       heading.id = id;
+      heading.tabIndex = -1;
+      // The nested permalink has its own accessible name.
+      heading.setAttribute('aria-label', text);
       const anchor = document.createElement('a');
       anchor.href = `#${id}`;
       anchor.className = 'legal-heading-anchor';
@@ -129,11 +133,29 @@ export function LegalLayout({ documentKey, children }: DocumentProps) {
     return () =>
       nodes.forEach((heading) => heading.querySelector('.legal-heading-anchor')?.remove());
   }, [children, documentKey, i18n.resolvedLanguage]);
+  useLayoutEffect(() => {
+    // On a direct visit the browser can try the fragment before the site text
+    // arrives. Wait until both the headings and the directory occupy space.
+    const section = headings.find(({ id }) => window.location.hash === '#' + id);
+    if (!section) return;
+    const target = document.getElementById(section.id);
+    if (!target || !body.current?.contains(target)) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView?.({ block: 'start' });
+  }, [headings]);
   const links = (
     <ol>
       {headings.map((heading) => (
         <li key={heading.id} className={heading.level === 'H3' ? 'legal-toc__sub' : undefined}>
-          <a href={`#${heading.id}`}>{heading.text}</a>
+          <a
+            href={`#${heading.id}`}
+            onClick={(event) => {
+              if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+                setDirectoryOpen(false);
+            }}
+          >
+            {heading.text}
+          </a>
         </li>
       ))}
     </ol>
@@ -147,7 +169,11 @@ export function LegalLayout({ documentKey, children }: DocumentProps) {
             {links}
           </nav>
           <div className="legal-toc legal-toc--mobile">
-            <Fold title={t('user.legal.contents')}>
+            <Fold
+              title={t('user.legal.contents')}
+              open={directoryOpen}
+              onOpenChange={setDirectoryOpen}
+            >
               <nav aria-label={t('user.legal.contents')}>{links}</nav>
             </Fold>
           </div>

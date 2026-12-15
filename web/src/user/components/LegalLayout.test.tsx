@@ -22,6 +22,8 @@ describe('legal navigation', () => {
       locale: 'en',
     });
     await waitFor(() => expect(screen.getAllByRole('link', { name: 'Data' })).toHaveLength(3));
+    expect(screen.getByRole('heading', { name: 'Data' })).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('heading', { name: 'Retention' })).toBeVisible();
     expect(screen.getByText('Safe <script> text')).toBeVisible();
     expect(view.container.querySelector('script')).toBeNull();
     expect(view.container.querySelector('.legal-markdown strong')).toHaveTextContent(
