@@ -115,6 +115,18 @@
 .user-authority .user-identity {
   margin-bottom: 0;
 }
+.user-action-identity {
+  display: block;
+  color: var(--nb-color-text);
+  overflow-wrap: anywhere;
+  margin-block-end: var(--nb-space-2);
+}
+
+.user-action-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .user-save-result {
   margin-top: var(--nb-space-4);
 }

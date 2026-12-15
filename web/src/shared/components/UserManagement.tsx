@@ -3,7 +3,10 @@ import { CreditNumber } from '@shared/components/CreditNumber';
 import { TextFilterBar } from '@shared/components/ui/TextFilterBar';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { validDiscordID, validUserID } from '@shared/utils/identifiers';
-import { validManagementSearch } from '@shared/utils/textLimits';
+import { managementReason, validManagementSearch } from '@shared/utils/textLimits';
+import { ManagedUserRestrictions } from './ManagedUserRestrictions';
+import { UserActionDescription } from './UserActionDescription';
+import { UserReasonField } from './UserReasonField';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
 import { InferenceLimitFields, InferenceLimitSummary } from './userInferenceLimits';
 import { decimalAmount, scaledAmount } from '@shared/inactivity/amounts';
@@ -74,11 +77,9 @@ import { accountCopy, accountHistoryCopy } from './accountCopy';
 import { formatCredits } from '../../user/games/common/strict';
 import { DeletedAccountCard } from './DeletedAccountCard';
 import {
-  banManagedUser,
   getManagedCallerKey,
   revokeManagedCallerKey,
   mutateManagedUser,
-  unbanManagedUser,
   getManagedUserDetail,
   getManagedAccountsPage,
   getDeletedAccountDetail,
@@ -105,13 +106,11 @@ interface UserDraft {
   economyDirection: 'increase' | 'decrease';
   economyAmount: string;
   economyReason: string;
-  banReason: string;
-  banDuration: string;
-  banDurationUnit: 'days' | 'seconds';
 }
 
 interface EconomyIntent {
   revision: string;
+  beforeBalance: string;
   body: {
     mode: 'economy';
     target: UserDraft['economyTarget'];
@@ -136,9 +135,6 @@ const draftFor = (user: AdminUser): UserDraft => ({
   economyDirection: 'increase',
   economyAmount: '',
   economyReason: '',
-  banReason: '',
-  banDuration: '',
-  banDurationUnit: 'days',
 });
 
 function projectedBalance(current: string, amount: string, direction: 'increase' | 'decrease') {
@@ -289,7 +285,11 @@ function ManagedCallerKeyControl({
         open={confirmGeneration !== null}
         danger
         title={t('management.users.callerKeyConfirmTitle')}
-        description={t('management.users.callerKeyConfirmBody', { user: user.username })}
+        description={
+          <UserActionDescription user={user}>
+            {t('management.users.callerKeyConfirmBody')}
+          </UserActionDescription>
+        }
         confirmLabel={t('management.users.callerKeyRevoke')}
         onCancel={() => setConfirmGeneration(null)}
         onConfirm={() => {
@@ -384,8 +384,12 @@ function UserAuthority({
   };
   const [penaltiesVisited, setPenaltiesVisited] = useState(false);
   const [coordinating, setCoordinating] = useState(false);
-  const [confirm, setConfirm] = useState<'ban' | 'unban' | null>(null);
-  const [economyConfirm, setEconomyConfirm] = useState<EconomyIntent | null>(null);
+  const [economyReview, setEconomyReview] = useState<{
+    intent: EconomyIntent;
+    retry: boolean;
+  } | null>(null);
+  const economyConfirm = economyReview?.intent;
+  const retryingAdjustment = !!economyReview?.retry;
   const editable =
     role === 'admin' ||
     (!user.is_admin && user.id !== account && user.level.effective < actorLevel);
@@ -418,7 +422,6 @@ function UserAuthority({
     (role === 'admin' || (user.id !== account && user.level.effective < actorLevel));
   const canBan = editable && may('users.ban');
   const canUnban = editable && may('users.unban');
-  const banActionAllowed = user.is_banned ? canUnban : canBan;
   const canManagePermissions = mayEditGrants(user, role, actorLevel, account);
   const tab: UserTab = grantsRequested && canManagePermissions ? 'permissions' : selectedTab;
   const [lostGrantAccess, setLostGrantAccess] = useState(false);
@@ -452,30 +455,9 @@ function UserAuthority({
     reconcile,
     root,
   );
-  const ban = useRetainedOperation(
-    (input: { revision: string; reason: string; duration_seconds: number | null }, key) =>
-      banManagedUser(
-        role,
-        user.id,
-        {
-          reason: input.reason,
-          duration_seconds: input.duration_seconds,
-          expected_revision: input.revision,
-        },
-        key,
-      ),
-    reconcile,
-    root,
-  );
-  const unban = useRetainedOperation(
-    (input: { revision: string }, key) => unbanManagedUser(role, user.id, input.revision, key),
-    reconcile,
-    root,
-  );
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setConfirm(null);
-    setEconomyConfirm(null);
+    setEconomyReview(null);
   }, [user.revision]);
   const endpoint = nullableLimit(draft.endpointLimit, endpointMax < 10000 ? 1 : 0, endpointMax);
   const inferenceLimits = Object.fromEntries(
@@ -556,28 +538,17 @@ function UserAuthority({
       setCoordinating(false);
     }
   };
-  const secondsUnit = maxBanSeconds < 86_400 || draft.banDurationUnit === 'seconds';
-  const duration = draft.banDuration.trim();
-  const banSeconds = duration ? Number(duration) * (secondsUnit ? 1 : 86_400) : undefined;
-  const validBan =
-    Boolean(draft.banReason.trim()) &&
-    (banSeconds === undefined
-      ? may('users.ban_permanent')
-      : /^[1-9][0-9]*$/.test(duration) &&
-        Number.isSafeInteger(banSeconds) &&
-        banSeconds <= maxBanSeconds);
-  const banDurationLabel = duration
-    ? secondsUnit
-      ? t('management.users.banSecondsLabel', { seconds: duration })
-      : t('management.users.banPresetLabel', { days: duration })
-    : t('management.users.banPermanent');
-  const mutationError =
-    patch.error ?? profile.error ?? manualLevel.error ?? ban.error ?? unban.error;
+  const mutationError = patch.error ?? profile.error ?? manualLevel.error;
+  const economyReason = managementReason(draft.economyReason);
   useEffect(() => {
     if (isUnauthorized(mutationError) || isForbidden(mutationError)) onAuthorityLoss?.();
   }, [mutationError, onAuthorityLoss]);
   const economyUnknown = patch.outcome === 'unknown';
+  const originalAdjustment = economyUnknown ? patch.variables : undefined;
   const economyLocked = patch.isPending || economyUnknown;
+  const canReviewAdjustment = (intent: EconomyIntent) =>
+    economyTargets.includes(intent.body.target) &&
+    (intent === originalAdjustment || intent.revision === user.revision);
   const checkEconomy = () => void (patch.isSuccess ? patch.refresh() : patch.check());
   const economyFeedback =
     patch.outcome !== 'idle' && patch.outcome !== 'pending' ? (
@@ -599,102 +570,12 @@ function UserAuthority({
             body={economyUnknown ? t('management.users.economyUnknown') : undefined}
           />
         )}
-        {patch.error && patch.outcome !== 'conflict' ? <ErrorState error={patch.error} /> : null}
+        {patch.outcome === 'failed' && patch.error ? <ErrorState error={patch.error} /> : null}
         {patch.refreshError ? (
           <ErrorState error={patch.refreshError} onRetry={checkEconomy} />
         ) : null}
       </div>
     ) : null;
-
-  const banControls = banActionAllowed ? (
-    <Card>
-      <h2>{t('management.users.banSectionTitle')}</h2>
-      {!user.is_banned && (
-        <Fields>
-          <Field label={t('management.users.banReason')} size="long">
-            {(field) => (
-              <input
-                {...field}
-                maxLength={1024}
-                value={draft.banReason}
-                onChange={(event) => setDraft({ ...draft, banReason: event.target.value })}
-              />
-            )}
-          </Field>
-          {maxBanSeconds >= 86_400 && (
-            <Field label={t('management.users.banDurationUnit')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={draft.banDurationUnit}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      banDurationUnit: event.target.value === 'seconds' ? 'seconds' : 'days',
-                    })
-                  }
-                >
-                  <option value="days">{t('management.users.durationUnitDays')}</option>
-                  <option value="seconds">{t('management.users.durationUnitSeconds')}</option>
-                </select>
-              )}
-            </Field>
-          )}
-          <Field
-            label={
-              may('users.ban_permanent')
-                ? t(
-                    secondsUnit
-                      ? 'management.users.banDurationSeconds'
-                      : 'management.users.banDurationDays',
-                  )
-                : t(
-                    secondsUnit
-                      ? 'management.users.temporaryBanSeconds'
-                      : 'management.users.temporaryBanDays',
-                  )
-            }
-            size="short"
-            help={
-              limits
-                ? t('common.governance.ceiling', {
-                    max: secondsUnit ? maxBanSeconds : Math.floor(maxBanSeconds / 86_400),
-                  })
-                : undefined
-            }
-          >
-            {(field) => (
-              <input
-                {...field}
-                type="number"
-                min="1"
-                max={secondsUnit ? maxBanSeconds : Math.floor(maxBanSeconds / 86_400)}
-                value={draft.banDuration}
-                onChange={(event) => setDraft({ ...draft, banDuration: event.target.value })}
-              />
-            )}
-          </Field>
-        </Fields>
-      )}
-      <FormActions>
-        {user.is_banned ? (
-          <Button variant="danger-outline" type="button" onClick={() => setConfirm('unban')}>
-            {t('management.users.unban')}
-          </Button>
-        ) : (
-          <Button
-            variant="danger-outline"
-            type="button"
-            disabled={!validBan}
-            onClick={() => setConfirm('ban')}
-          >
-            {t('management.users.ban')}
-          </Button>
-        )}
-      </FormActions>
-      {ban.error || unban.error ? <ErrorState error={ban.error ?? unban.error} /> : null}
-    </Card>
-  ) : null;
 
   return (
     <div className="nb-stack user-authority">
@@ -1049,203 +930,162 @@ function UserAuthority({
         </>
       )}
       {editable ? (
-        <>
-          <section
-            role="tabpanel"
-            id={`${tabID}-economy-panel`}
-            aria-labelledby={`${tabID}-economy`}
-            hidden={tab !== 'economy'}
-          >
-            <Card>
-              <h2>{t('management.users.economyTitle')}</h2>
-              {economyTargets.length === 0 ? (
-                <StewardPermissionNotice />
-              ) : (
-                <>
-                  <p>{t('management.users.economyPositiveHint')}</p>
-                  <Fields columns={2}>
-                    <Fields columns={1} legend={t('management.users.economyTarget')}>
-                      <Segmented
-                        label={t('management.users.economyTarget')}
-                        value={target ?? 'balance'}
-                        disabled={economyLocked}
-                        options={economyTargets.map((value) => ({
-                          value,
-                          label: t(economyTargetLabels[value]),
-                        }))}
-                        onChange={(economyTarget) => setDraft({ ...draft, economyTarget })}
-                      />
-                    </Fields>
-                    <Fields columns={1} legend={t('management.users.economyDirection')}>
-                      <Segmented
-                        label={t('management.users.economyDirection')}
-                        value={draft.economyDirection}
-                        disabled={economyLocked}
-                        options={[
-                          { value: 'increase', label: t('management.users.economyIncrease') },
-                          { value: 'decrease', label: t('management.users.economyDecrease') },
-                        ]}
-                        onChange={(economyDirection) => setDraft({ ...draft, economyDirection })}
-                      />
-                    </Fields>
+        <section
+          role="tabpanel"
+          id={`${tabID}-economy-panel`}
+          aria-labelledby={`${tabID}-economy`}
+          hidden={tab !== 'economy'}
+        >
+          <Card>
+            <h2>{t('management.users.economyTitle')}</h2>
+            {economyTargets.length === 0 ? (
+              <StewardPermissionNotice />
+            ) : (
+              <>
+                <p>{t('management.users.economyPositiveHint')}</p>
+                <Fields columns={2}>
+                  <Fields columns={1} legend={t('management.users.economyTarget')}>
+                    <Segmented
+                      label={t('management.users.economyTarget')}
+                      value={target ?? 'balance'}
+                      disabled={economyLocked}
+                      options={economyTargets.map((value) => ({
+                        value,
+                        label: t(economyTargetLabels[value]),
+                      }))}
+                      onChange={(economyTarget) => setDraft({ ...draft, economyTarget })}
+                    />
                   </Fields>
-                  <Fields columns={1}>
-                    <Field
-                      label={t('management.users.economyPositiveAmount')}
-                      size="medium"
-                      help={
-                        amountMax !== null
-                          ? t('common.governance.ceiling', {
-                              max: decimalAmount(amountMax.toString(), 3),
-                            })
-                          : undefined
-                      }
-                    >
-                      {(field) => (
-                        <Affix
-                          {...field}
-                          aria-label={t('management.users.economyPositiveAmount')}
-                          unit={t(economyTargetLabels[target ?? 'balance'])}
-                          inputMode="decimal"
-                          value={draft.economyAmount}
-                          disabled={economyLocked}
-                          placeholder="1.5"
-                          onChange={(event) =>
-                            setDraft({ ...draft, economyAmount: event.target.value })
-                          }
-                        />
-                      )}
-                    </Field>
-                    <Field
-                      label={t('management.users.economyReason')}
-                      size="long"
-                      help={t('management.users.reasonRequired')}
-                    >
-                      {(field) => (
-                        <input
-                          {...field}
-                          aria-label={t('management.users.economyReason')}
-                          required
-                          maxLength={1024}
-                          value={draft.economyReason}
-                          disabled={economyLocked}
-                          onChange={(event) =>
-                            setDraft({ ...draft, economyReason: event.target.value })
-                          }
-                        />
-                      )}
-                    </Field>
+                  <Fields columns={1} legend={t('management.users.economyDirection')}>
+                    <Segmented
+                      label={t('management.users.economyDirection')}
+                      value={draft.economyDirection}
+                      disabled={economyLocked}
+                      options={[
+                        { value: 'increase', label: t('management.users.economyIncrease') },
+                        { value: 'decrease', label: t('management.users.economyDecrease') },
+                      ]}
+                      onChange={(economyDirection) => setDraft({ ...draft, economyDirection })}
+                    />
                   </Fields>
-                  <FormActions>
-                    <Button
-                      variant="primary"
-                      type="button"
-                      disabled={
-                        patch.isPending || !amountValid || !target || !draft.economyReason.trim()
-                      }
-                      onClick={() =>
-                        setEconomyConfirm(
-                          economyUnknown && patch.variables
-                            ? patch.variables
-                            : {
-                                revision: user.revision,
-                                body: {
-                                  mode: 'economy',
-                                  target: target ?? 'balance',
-                                  direction: draft.economyDirection,
-                                  amount: draft.economyAmount,
-                                  reason: draft.economyReason.trim(),
-                                },
-                              },
-                        )
-                      }
-                    >
-                      {t(
-                        economyUnknown
-                          ? 'management.users.economyRetry'
-                          : 'management.users.economySubmit',
-                      )}
-                    </Button>
-                  </FormActions>
-                  {!economyConfirm ? economyFeedback : null}
-                </>
-              )}
-            </Card>
-          </section>
-          <section
-            role="tabpanel"
-            id={`${tabID}-penalties-panel`}
-            aria-labelledby={`${tabID}-penalties`}
-            hidden={tab !== 'penalties'}
-          >
-            {penaltiesVisited && may('users.penalties.read') ? (
-              <Card>
-                <PenaltyHistory inline role={role} account={account} userID={user.id} />
-              </Card>
-            ) : null}
-            {banControls}
-          </section>
-          {(tab === 'overview' || tab === 'penalties') && (banActionAllowed || renderDeletion) ? (
-            <Card className="user-danger">
-              <h2>{t('management.users.dangerTitle')}</h2>
-              {banActionAllowed && (
-                <div className="user-danger-row">
-                  <p>{t('management.users.banConsequence')}</p>
+                </Fields>
+                <Fields columns={1}>
+                  <Field
+                    label={t('management.users.economyPositiveAmount')}
+                    size="medium"
+                    help={
+                      amountMax !== null
+                        ? t('common.governance.ceiling', {
+                            max: decimalAmount(amountMax.toString(), 3),
+                          })
+                        : undefined
+                    }
+                  >
+                    {(field) => (
+                      <Affix
+                        {...field}
+                        aria-label={t('management.users.economyPositiveAmount')}
+                        unit={t(economyTargetLabels[target ?? 'balance'])}
+                        inputMode="decimal"
+                        value={draft.economyAmount}
+                        disabled={economyLocked}
+                        placeholder="1.5"
+                        onChange={(event) =>
+                          setDraft({ ...draft, economyAmount: event.target.value })
+                        }
+                      />
+                    )}
+                  </Field>
+                  <UserReasonField
+                    label={t('management.users.economyReason')}
+                    help={t('management.users.reasonRequired')}
+                    value={draft.economyReason}
+                    disabled={economyLocked}
+                    onChange={(economyReason) => setDraft({ ...draft, economyReason })}
+                  />
+                </Fields>
+                <FormActions>
                   <Button
-                    variant="danger-outline"
+                    variant="primary"
                     type="button"
+                    disabled={
+                      patch.isPending ||
+                      (economyUnknown
+                        ? !originalAdjustment || !canReviewAdjustment(originalAdjustment)
+                        : !amountValid || !target || !economyReason)
+                    }
                     onClick={() => {
-                      if (user.is_banned) setConfirm('unban');
-                      else {
-                        setTab('penalties');
-                        setPenaltiesVisited(true);
+                      if (originalAdjustment)
+                        setEconomyReview({ intent: originalAdjustment, retry: true });
+                      else if (target && amountValid && economyReason) {
+                        patch.reset();
+                        setEconomyReview({
+                          retry: false,
+                          intent: {
+                            revision: user.revision,
+                            beforeBalance: user[target],
+                            body: {
+                              mode: 'economy',
+                              target,
+                              direction: draft.economyDirection,
+                              amount: draft.economyAmount,
+                              reason: economyReason,
+                            },
+                          },
+                        });
                       }
                     }}
                   >
                     {t(
-                      user.is_banned
-                        ? 'management.users.unbanAction'
-                        : 'management.users.banAction',
+                      economyUnknown
+                        ? 'management.users.economyRetry'
+                        : 'management.users.economySubmit',
                     )}
                   </Button>
-                </div>
-              )}
-              {renderDeletion ? (
-                <div className="user-danger-row">
-                  <p>{t('management.users.deleteConsequence')}</p>
-                  {renderDeletion(user, refresh)}
-                </div>
-              ) : null}
-            </Card>
-          ) : null}
-        </>
+                </FormActions>
+                {!economyConfirm ? economyFeedback : null}
+              </>
+            )}
+          </Card>
+        </section>
       ) : (
-        <>
-          <section
-            role="tabpanel"
-            id={`${tabID}-economy-panel`}
-            aria-labelledby={`${tabID}-economy`}
-            hidden={tab !== 'economy'}
-          >
-            <Card>
-              <p>{t('management.users.readOnly')}</p>
-            </Card>
-          </section>
-          <section
-            role="tabpanel"
-            id={`${tabID}-penalties-panel`}
-            aria-labelledby={`${tabID}-penalties`}
-            hidden={tab !== 'penalties'}
-          >
-            {penaltiesVisited && may('users.penalties.read') ? (
-              <Card>
-                <PenaltyHistory inline role={role} account={account} userID={user.id} />
-              </Card>
-            ) : null}
-            {banControls}
-          </section>
-        </>
+        <section
+          role="tabpanel"
+          id={`${tabID}-economy-panel`}
+          aria-labelledby={`${tabID}-economy`}
+          hidden={tab !== 'economy'}
+        >
+          <Card>
+            <p>{t('management.users.readOnly')}</p>
+          </Card>
+        </section>
       )}
+      <ManagedUserRestrictions
+        role={role}
+        user={user}
+        tabID={tabID}
+        limits={{ maxSeconds: maxBanSeconds, permanent: may('users.ban_permanent') }}
+        canBan={canBan}
+        canUnban={canUnban}
+        onAuthorityLoss={onAuthorityLoss}
+        overview={tab === 'overview'}
+        visible={tab === 'penalties'}
+        refresh={refresh}
+        onShow={() => {
+          setTab('penalties');
+          setPenaltiesVisited(true);
+        }}
+        history={
+          !may('users.penalties.read') ? (
+            <StewardPermissionNotice permission="users.penalties.read" />
+          ) : penaltiesVisited ? (
+            <Card>
+              <PenaltyHistory inline role={role} account={account} userID={user.id} />
+            </Card>
+          ) : null
+        }
+        deletion={editable && renderDeletion ? renderDeletion(user, refresh) : null}
+      />
       {tab === 'donations' ? (
         <section
           role="tabpanel"
@@ -1303,52 +1143,34 @@ function UserAuthority({
           />
         </section>
       ) : null}
-      {confirm ? (
-        <ConfirmDialog
-          open
-          title={t(confirm === 'ban' ? 'management.users.banTitle' : 'management.users.unbanTitle')}
-          description={
-            confirm === 'ban'
-              ? t('management.users.banSummary', { duration: banDurationLabel })
-              : t('management.users.unbanBody')
-          }
-          confirmLabel={t(
-            confirm === 'ban' ? 'management.users.banConfirm' : 'management.users.unbanConfirm',
-          )}
-          danger
-          busy={ban.isPending || unban.isPending}
-          confirmDisabled={confirm === 'ban' ? !canBan || !validBan : !canUnban}
-          onCancel={() => setConfirm(null)}
-          onConfirm={() => {
-            if (confirm === 'ban' && canBan && validBan)
-              ban.mutate(
-                {
-                  revision: user.revision,
-                  reason: draft.banReason.trim(),
-                  duration_seconds: banSeconds ?? null,
-                },
-                { onSuccess: () => setConfirm(null) },
-              );
-            else if (confirm === 'unban' && canUnban)
-              unban.mutate({ revision: user.revision }, { onSuccess: () => setConfirm(null) });
-          }}
-        />
-      ) : null}
       {economyConfirm ? (
         <ConfirmDialog
           open
           danger={economyConfirm.body.direction === 'decrease'}
-          title={t('management.users.economyConfirmTitle')}
-          description={t('management.users.economyConfirmBody', { user: user.username })}
+          title={t(
+            retryingAdjustment
+              ? 'management.users.economyRetryTitle'
+              : 'management.users.economyConfirmTitle',
+          )}
+          description={
+            <UserActionDescription user={user}>
+              {t(
+                retryingAdjustment
+                  ? 'management.users.economyRetryBody'
+                  : 'management.users.economyConfirmBody',
+              )}
+            </UserActionDescription>
+          }
           confirmLabel={t(
-            economyUnknown ? 'management.users.economyRetry' : 'management.users.economySubmit',
+            retryingAdjustment ? 'management.users.economyRetry' : 'management.users.economySubmit',
           )}
           busy={patch.isPending}
-          onCancel={() => setEconomyConfirm(null)}
+          confirmDisabled={!canReviewAdjustment(economyConfirm)}
+          onCancel={() => setEconomyReview(null)}
           onConfirm={() =>
             patch.mutate(economyConfirm, {
               onSuccess: () => {
-                setEconomyConfirm(null);
+                setEconomyReview(null);
                 setDraft((value) => ({ ...value, economyAmount: '', economyReason: '' }));
               },
             })
@@ -1376,9 +1198,9 @@ function UserAuthority({
             <div>
               <dt>{t('management.users.balances')}</dt>
               <dd>
-                {user[economyConfirm.body.target]} →{' '}
+                {economyConfirm.beforeBalance} →{' '}
                 {projectedBalance(
-                  user[economyConfirm.body.target],
+                  economyConfirm.beforeBalance,
                   economyConfirm.body.amount,
                   economyConfirm.body.direction,
                 )}
@@ -1386,7 +1208,9 @@ function UserAuthority({
             </div>
             <div>
               <dt>{t('management.users.economyReason')}</dt>
-              <dd>{economyConfirm.body.reason}</dd>
+              <dd className="user-action-reason">
+                <bdi>{economyConfirm.body.reason}</bdi>
+              </dd>
             </div>
           </dl>
           {economyFeedback}

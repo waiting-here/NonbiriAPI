@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
+import { UserActionDescription } from '@shared/components/UserActionDescription';
 import { ErrorState } from '@shared/components/States';
 import { Button, Field } from '@shared/components/ui';
 import { elevateAdmin } from '@shared/operations/api';
@@ -75,7 +76,11 @@ export function UserDeletion({
         <ConfirmDialog
           open
           title={t('management.users.deleteTitle')}
-          description={t('management.users.deleteRefreshOnlyBody', { user: user.username })}
+          description={
+            <UserActionDescription user={user}>
+              {t('management.users.deleteRefreshOnlyBody')}
+            </UserActionDescription>
+          }
           confirmLabel={t('management.users.deleteConfirm')}
           confirmDisabled={!password}
           danger

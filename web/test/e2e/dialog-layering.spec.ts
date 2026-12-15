@@ -183,7 +183,7 @@ for (const { station, design } of [
                 Array.from({ length: 20 }, (_, i) => ({
                   ...target,
                   id: String(i + 7),
-                  username: i ? `Member ${i}` : target.username,
+                  username: i > 1 ? `Member ${i}` : target.username,
                 })),
               ),
             });
@@ -198,8 +198,18 @@ for (const { station, design } of [
           origin + (station === 'admin' ? '/users?user=7' : '/steward?tab=users&user=7'),
         );
         await page.getByRole('tab', { name: copy.tabPenalties, exact: true }).click();
-        await page.getByLabel(copy.banReason, { exact: true }).fill('Synthetic review');
+        const reason = page.getByLabel(copy.banReason, { exact: true });
+        await reason.fill('Synthetic review');
         const trigger = page.getByRole('button', { name: copy.ban, exact: true });
+        await expect(page.getByRole('button', { name: copy.banAction, exact: true })).toHaveCount(
+          0,
+        );
+        const duration = page.getByLabel(copy.banDurationDays, { exact: true });
+        await expect(trigger).toBeDisabled();
+        await duration.pressSequentially('1e');
+        await expect(duration).toHaveValue('1e');
+        await expect(trigger).toBeDisabled();
+        await duration.fill('2');
         await expect(
           page.getByText(
             language === 'zh'
@@ -211,6 +221,10 @@ for (const { station, design } of [
         await trigger.click();
         const dialog = page.getByRole('alertdialog', { name: copy.banTitle });
         await expect(dialog).toBeVisible();
+        await expect(dialog).toContainText(target.username);
+        await expect(dialog).toContainText('#7');
+        await expect(dialog).toContainText('Synthetic review');
+        await expect(dialog).toContainText(copy.banPresetLabel.replace('{{days}}', '2'));
         if (width === 1440) {
           // Keep the real sticky table header crossing the confirmation, as when
           // the page is scrolled independently from its user-detail column.
@@ -252,6 +266,8 @@ for (const { station, design } of [
         await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden();
         await expect(trigger).toBeFocused();
+        await expect(reason).toHaveValue('Synthetic review');
+        await expect(duration).toHaveValue('2');
         await trigger.click();
         await dialog
           .getByRole('button', { name: language === 'zh' ? '取消' : 'Cancel', exact: true })
@@ -263,6 +279,9 @@ for (const { station, design } of [
         await page.getByRole('button', { name: copy.economySubmit, exact: true }).click();
         const economy = page.getByRole('alertdialog', { name: copy.economyConfirmTitle });
         await expectUnobscured(economy);
+        await expect(economy).toContainText(target.username);
+        await expect(economy).toContainText('#7');
+        await expect(economy).toContainText('Synthetic review');
         if (width === 390) await expectReadableConfirmation(page, economy, 'economy');
         await economy
           .getByRole('button', { name: language === 'zh' ? '取消' : 'Cancel', exact: true })
@@ -272,6 +291,8 @@ for (const { station, design } of [
           await page.getByRole('button', { name: copy.delete, exact: true }).click();
           const deletion = page.getByRole('alertdialog', { name: copy.deleteTitle });
           await expectUnobscured(deletion);
+          await expect(deletion).toContainText(target.username);
+          await expect(deletion).toContainText('#7');
           if (width === 390) await expectReadableConfirmation(page, deletion, 'deletion');
           await expect(deletion.getByLabel(copy.elevatedPassword)).toBeVisible();
           await expect(

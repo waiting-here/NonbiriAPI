@@ -22,8 +22,18 @@ export function exceedsSearchLimit(value: string, limit: SearchLimit): boolean {
   return value.length > limit.bytes || new TextEncoder().encode(value).byteLength > limit.bytes;
 }
 
-/** A management search accepts printable Unicode scalars, including astral characters. */
-export function validManagementSearch(value: string, maximum: SearchLimit = 128): boolean {
-  // eslint-disable-next-line no-control-regex -- Search fields reject C0, C1 and unpaired surrogates.
+/** Management text fields accept Unicode scalars and reject control characters. */
+function validManagementText(value: string, maximum: SearchLimit): boolean {
+  // eslint-disable-next-line no-control-regex -- C0, C1 and unpaired surrogates.
   return !exceedsSearchLimit(value, maximum) && !/[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value);
+}
+
+export function validManagementSearch(value: string, maximum: SearchLimit = 128): boolean {
+  return validManagementText(value, maximum);
+}
+
+/** Validate the exact string used for review and submission. */
+export function managementReason(value: string, maximum = 1024): string | null {
+  const reason = value.trim();
+  return reason && validManagementText(reason, maximum) ? reason : null;
 }
