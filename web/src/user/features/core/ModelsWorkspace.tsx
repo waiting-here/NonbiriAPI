@@ -120,7 +120,6 @@ function ModelDetail({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const permissionScope = `${accountId}\u0000${modelId}`;
   const [permissionLost, setPermissionLost] = useState<PermissionLoss | null>(null);
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<{ expectedRevision: string }, void>(
     async (intent, key, context) => {
       await deleteModel(
@@ -131,13 +130,12 @@ function ModelDetail({
       );
     },
     async (intent, error, context) => {
+      let retryAllowed = false;
       let deleted = !error;
       if (error) {
         try {
           const current = await getModel(modelId, context.signal);
-          context.commit(() => {
-            retryAllowed.current = current.revision === intent.expectedRevision;
-          });
+          retryAllowed = current.revision === intent.expectedRevision;
         } catch (caught) {
           if (isNotFoundError(caught)) deleted = true;
           else throw caught;
@@ -149,6 +147,7 @@ function ModelDetail({
         context.commit(onDeleted);
         if (error) return { operationConfirmed: true };
       }
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
@@ -158,7 +157,7 @@ function ModelDetail({
       },
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || operation.isChecking;
   const outcome: VisibleOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -167,15 +166,14 @@ function ModelDetail({
         : null;
   const reconciliationRequired = operation.outcome === 'refresh-failed';
   const replayAttempt = operation.outcome === 'unknown' ? (operation.variables ?? null) : null;
-  const reconcileDeletion = () => (operation.isSuccess ? operation.refresh() : operation.check());
   const remove = async () => {
     if (reconciliationRequired) {
       await operation.refresh();
       return;
     }
     if (replayAttempt) {
-      await operation.check();
-      if (retryAllowed.current) await operation.mutateAsync(replayAttempt).catch(() => undefined);
+      if (await operation.checkForRetry())
+        await operation.mutateAsync(replayAttempt).catch(() => undefined);
       return;
     }
     if (model.data)
@@ -294,18 +292,7 @@ function ModelDetail({
             busy,
             operation.outcome === 'refresh-failed',
           )}
-          {reconciliationRequired ? (
-            <div>
-              <button
-                type="button"
-                className="nb-btn nb-btn--secondary"
-                disabled={busy}
-                onClick={() => void reconcileDeletion()}
-              >
-                {t('common.reconcile')}
-              </button>
-            </div>
-          ) : replayAttempt && !deleteOpen ? (
+          {replayAttempt && !deleteOpen ? (
             <div>
               <button
                 type="button"
@@ -313,7 +300,7 @@ function ModelDetail({
                 disabled={busy || reconciliationRequired}
                 onClick={() => void remove()}
               >
-                {t('common.reconcile')}
+                {t('common.retrySame')}
               </button>
             </div>
           ) : null}
@@ -405,7 +392,7 @@ function ModelDetail({
         open={deleteOpen}
         title={t('models.deleteModelTitle')}
         description={`${t('models.deleteModelBody')} ${textModel('deleteHelp', { name: model.data.full_name })}`}
-        confirmLabel={replayAttempt ? t('common.reconcile') : t('models.deleteModel')}
+        confirmLabel={replayAttempt ? t('common.retrySame') : t('models.deleteModel')}
         danger
         busy={busy}
         onCancel={() => {

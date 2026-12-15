@@ -11,7 +11,7 @@ import { PagePagination } from '@shared/operations/PagePagination';
 import { usePagePager } from '@shared/operations/usePagePager';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useReducer, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useReducer, useState, type DragEvent } from 'react';
 import { addBindings, deleteBinding, getBindings, orderBindings } from '../api';
 import { CoreErrorPanel, CoreLoading, MutationNotice } from '../components';
 import { useCoreCopy } from '../copy';
@@ -91,7 +91,6 @@ function BindingSelector({
   };
 
   type Intent = { revision: string; selections: BindingSelection[] };
-  const retryAllowed = useRef(false);
   const [bindingChanged, setBindingChanged] = useState(false);
   const publish = (response: BindingsResponse, intent: Intent) => {
     applyBindingsResponse(queryClient, accountId, model.id, response);
@@ -145,12 +144,12 @@ function BindingSelector({
       }
     },
     async (intent, error, context) => {
-      retryAllowed.current = false;
+      let retryAllowed = false;
       let status: ResourceStatus | undefined;
       if (error && isOutcomeUnknown(error) && context.operationKey) {
         status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
-        retryAllowed.current = status.status === 'not_recorded';
+        retryAllowed = status.status === 'not_recorded';
       }
       const response = await getBindings(model.id, context.signal);
       context.commit(() =>
@@ -172,6 +171,7 @@ function BindingSelector({
         // the conflict without replaying an already committed operation.
         context.commit(() => setBindingChanged(true));
       }
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
@@ -186,6 +186,7 @@ function BindingSelector({
       },
     },
   );
+  const busy = operation.isPending || operation.isChecking;
   const operationStatus = bindingChanged
     ? 'conflict'
     : operation.outcome === 'failed'
@@ -204,8 +205,8 @@ function BindingSelector({
       return;
     }
     if (replayAttempt) {
-      await operation.check();
-      if (retryAllowed.current) await operation.mutateAsync(replayAttempt).catch(() => undefined);
+      if (await operation.checkForRetry())
+        await operation.mutateAsync(replayAttempt).catch(() => undefined);
       return;
     }
     if (!draft.selections.length) return;
@@ -255,7 +256,7 @@ function BindingSelector({
         selected={selected}
         bound={bound}
         onToggle={toggleCandidate}
-        locked={!bindingsKnown || operation.isPending || Boolean(replayAttempt)}
+        locked={!bindingsKnown || busy || Boolean(replayAttempt)}
         focusSearch={focusSearch}
         onSearchFocused={onSearchFocused}
         onAccessLoss={setReadAccessError}
@@ -298,14 +299,14 @@ function BindingSelector({
                           [candidateIdentity(candidate)]: value,
                         }))
                       }
-                      disabled={operation.isPending || Boolean(replayAttempt)}
+                      disabled={busy || Boolean(replayAttempt)}
                     />
                   </Fold>
                 ) : null}
                 <button
                   type="button"
                   className="nb-btn nb-btn--ghost"
-                  disabled={operation.isPending || Boolean(replayAttempt)}
+                  disabled={busy || Boolean(replayAttempt)}
                   onClick={() =>
                     dispatch({ type: 'candidate-invalid', accountId, modelId: model.id, candidate })
                   }
@@ -321,7 +322,7 @@ function BindingSelector({
         <button
           type="button"
           className="nb-btn nb-btn--ghost"
-          disabled={operation.isPending || Boolean(replayAttempt)}
+          disabled={busy || Boolean(replayAttempt)}
           onClick={() => {
             for (const candidate of draft.selections)
               dispatch({ type: 'candidate-invalid', accountId, modelId: model.id, candidate });
@@ -335,7 +336,7 @@ function BindingSelector({
       ) : null}
       <MutationNotice
         onCheck={() => void reconcileAuthority()}
-        busy={operation.isPending}
+        busy={busy}
         outcome={
           replayAttempt
             ? 'unknown'
@@ -347,23 +348,13 @@ function BindingSelector({
         }
       />
       <FormActions>
-        {operationStatus === 'conflict' || operationStatus === 'unknown' ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            onClick={() => void reconcileAuthority()}
-          >
-            {t('common.reconcile')}
-          </button>
-        ) : (
-          <span />
-        )}
+        <span />
         <button
           type="button"
           className="nb-btn nb-btn--primary"
           disabled={
             !bindingsKnown ||
-            operation.isPending ||
+            busy ||
             (!replayAttempt &&
               (draft.selections.length === 0 ||
                 draft.selections.some(
@@ -374,10 +365,10 @@ function BindingSelector({
           }
           onClick={() => void submit()}
         >
-          {operation.isPending
+          {busy
             ? t('common.working')
             : replayAttempt
-              ? t('common.reconcile')
+              ? t('common.retrySame')
               : t('models.addSelected', { count: draft.selections.length })}
         </button>
       </FormActions>
@@ -428,7 +419,6 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
   type Intent =
     | { kind: 'order'; expectedRevision: string; order: string[] }
     | { kind: 'delete'; expectedRevision: string; bindingId: string };
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, BindingsResponse>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
@@ -459,7 +449,6 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
       const current = await getBindings(model.id, context.signal);
       context.commit(() => {
         applyBindingsResponse(queryClient, accountId, model.id, current);
-        retryAllowed.current = current.binding_revision === intent.expectedRevision;
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: coreKeys.model(accountId, model.id) }),
@@ -478,6 +467,7 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
           else setDraftOrder(null);
         });
       if (error && confirmed) return { operationConfirmed: true };
+      return { retryAllowed: current.binding_revision === intent.expectedRevision };
     },
     ['user', 'core'],
     {
@@ -487,7 +477,7 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
       },
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || operation.isChecking;
   const outcome: VisibleOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -524,15 +514,14 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
     if (BigInt(pager.page) > BigInt(pagination.total_pages)) pager.setPage(pagination.page);
   }, [pager, pagination.page, pagination.total_pages]);
 
-  const reconcile = () => (operation.isSuccess ? operation.refresh() : operation.check());
   const run = async (intent: Intent) => {
     if (reconciliationRequired) {
       await operation.refresh();
       return;
     }
     if (replayAttempt) {
-      await operation.check();
-      if (retryAllowed.current) await operation.mutateAsync(replayAttempt).catch(() => undefined);
+      if (await operation.checkForRetry())
+        await operation.mutateAsync(replayAttempt).catch(() => undefined);
       return;
     }
     await operation.mutateAsync(intent).catch(() => undefined);
@@ -733,18 +722,7 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
             {textModel('discard')}
           </button>
         ) : null}
-        {reconciliationRequired ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            disabled={busy}
-            onClick={() => void reconcile()}
-          >
-            {t('common.reconcile')}
-          </button>
-        ) : (
-          <span />
-        )}
+        <span />
         <button
           type="button"
           className="nb-btn nb-btn--primary"
@@ -760,7 +738,7 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
           {busy
             ? t('common.working')
             : replayAttempt?.kind === 'order'
-              ? t('common.reconcile')
+              ? t('common.retrySame')
               : t('models.saveOrder')}
         </button>
       </FormActions>
@@ -769,7 +747,7 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
         title={t('models.removeBindingTitle')}
         description={t('models.removeBindingBody')}
         confirmLabel={
-          replayAttempt?.kind === 'delete' ? t('common.reconcile') : t('models.removeBinding')
+          replayAttempt?.kind === 'delete' ? t('common.retrySame') : t('models.removeBinding')
         }
         danger
         busy={busy}

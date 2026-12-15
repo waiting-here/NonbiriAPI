@@ -755,10 +755,11 @@ describe('key model operation feedback', () => {
     expect(feedback).toHaveClass('core-key-feedback');
     expect(feedback.querySelector('td')).toHaveAttribute('colspan', '6');
     await waitFor(() =>
-      expect(
-        within(feedback).getAllByRole('button', { name: 'Check again' }).length,
-      ).toBeGreaterThan(0),
+      expect(within(feedback).getByRole('button', { name: 'Check again' })).toBeEnabled(),
     );
+    expect(
+      within(feedback).getByRole('button', { name: 'Retry the original action' }),
+    ).toBeVisible();
     expect(writes).toBe(1);
   });
   it('compares repeated catalog refreshes against the unsaved draft and never submits a choice', async () => {
@@ -889,7 +890,8 @@ describe('key model operation feedback', () => {
     await waitFor(() => expect(checked).toHaveLength(1));
     expect(key).toBeTruthy();
     expect(note).toHaveValue('Same note');
-    const check = () => row.getAllByRole('button', { name: 'Check again' })[0];
+    const check = () => row.getByRole('button', { name: 'Check again' });
+    expect(row.getByRole('button', { name: 'Retry the original action' })).toBeVisible();
     await waitFor(() => expect(check()).toBeEnabled());
     await view.user.click(check());
     await waitFor(() => expect(checked).toHaveLength(2));

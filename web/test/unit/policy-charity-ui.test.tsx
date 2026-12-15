@@ -1134,7 +1134,7 @@ describe('experimental policy and charity controls', () => {
     await rendered.user.click(screen.getByRole('button', { name: 'Save' }));
     await expect(screen.findByText(/Could not confirm the result/)).resolves.toBeVisible();
     expect(modelReads).toBeGreaterThan(1);
-    const check = screen.getByRole('button', { name: 'Check result' });
+    const check = screen.getByRole('button', { name: 'Retry the original action' });
     expect(check).toBeVisible();
     expect(rendered.queryClient.getQueryData(coreKeys.model('1', '3'))).toMatchObject({
       transport_rule: 'passthrough',
@@ -4100,70 +4100,87 @@ describe('experimental policy and charity controls', () => {
     expect(detailReads).toBe(2);
   });
 
-  test('invalidates the model list when manual deletion reconciliation later confirms 404', async () => {
-    let detailReads = 0;
-    let deleteCalls = 0;
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const path = requestPath(input);
-      const method = (
-        init?.method ?? (input instanceof Request ? input.method : 'GET')
-      ).toUpperCase();
-      if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
-      if (method === 'GET' && path === '/api/models?page=1&page_size=20') {
-        return jsonResponse(coreNumberedPage(detailReads >= 3 ? [] : [coreModel]));
-      }
-      if (method === 'GET' && path === '/api/models/3') {
-        detailReads += 1;
-        if (detailReads === 1) return jsonResponse(coreModel);
-        if (detailReads === 2) {
+  test.each(['deleted', 'read failed'] as const)(
+    'checks the most recent result before repeating a model deletion (%s)',
+    async (result) => {
+      let detailReads = 0;
+      let deleteCalls = 0;
+      const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const path = requestPath(input);
+        const method = (
+          init?.method ?? (input instanceof Request ? input.method : 'GET')
+        ).toUpperCase();
+        if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
+        if (method === 'GET' && path === '/api/models?page=1&page_size=20') {
           return jsonResponse(
-            { error: { code: 'internal', message: 'authority unavailable' } },
-            503,
+            coreNumberedPage(result === 'deleted' && detailReads >= 3 ? [] : [coreModel]),
           );
         }
-        return jsonResponse({ error: { code: 'not_found', message: 'already deleted' } }, 404);
-      }
-      if (method === 'GET' && path === '/api/models/3/bindings') {
-        return jsonResponse({ bindings: [], binding_revision: '2' });
-      }
-      if (method === 'GET' && path === '/api/endpoints?page=1&page_size=20') {
-        return jsonResponse(coreNumberedPage([]));
-      }
-      if (method === 'DELETE' && path === '/api/models/3') {
-        deleteCalls += 1;
-        throw new TypeError('connection reset before authority was readable');
-      }
-      if (method === 'GET' && path.startsWith('/api/models/3/binding-candidates?'))
-        return jsonResponse({
-          ...coreNumberedPage([]),
-          pagination: { page: '1', page_size: 10, total_items: '0', total_pages: '1' },
-        });
-      throw new Error(`Unexpected fixture request: ${method} ${path}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
-    rendered.queryClient.setQueryDefaults(coreKeys.modelsRoot('1'), { staleTime: Infinity });
-    await screen.findByRole('heading', { name: 'My models' });
-    await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
-    await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
-    await rendered.user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', {
-        name: 'Delete model',
-      }),
-    );
+        if (method === 'GET' && path === '/api/models/3') {
+          detailReads += 1;
+          if (detailReads === 1 || (result === 'read failed' && detailReads === 2))
+            return jsonResponse(coreModel);
+          if (detailReads === 2 || result === 'read failed') {
+            return jsonResponse(
+              { error: { code: 'internal', message: 'authority unavailable' } },
+              503,
+            );
+          }
+          return jsonResponse({ error: { code: 'not_found', message: 'already deleted' } }, 404);
+        }
+        if (method === 'GET' && path === '/api/models/3/bindings') {
+          return jsonResponse({ bindings: [], binding_revision: '2' });
+        }
+        if (method === 'GET' && path === '/api/endpoints?page=1&page_size=20') {
+          return jsonResponse(coreNumberedPage([]));
+        }
+        if (method === 'DELETE' && path === '/api/models/3') {
+          deleteCalls += 1;
+          throw new TypeError('connection reset before authority was readable');
+        }
+        if (method === 'GET' && path.startsWith('/api/models/3/binding-candidates?'))
+          return jsonResponse({
+            ...coreNumberedPage([]),
+            pagination: { page: '1', page_size: 10, total_items: '0', total_pages: '1' },
+          });
+        throw new Error(`Unexpected fixture request: ${method} ${path}`);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
+      rendered.queryClient.setQueryDefaults(coreKeys.modelsRoot('1'), { staleTime: Infinity });
+      await screen.findByRole('heading', { name: 'My models' });
+      await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
+      await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
+      await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
+      await rendered.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'Delete model',
+        }),
+      );
 
-    expect(await screen.findByText(/Could not confirm the result/)).toBeVisible();
-    await rendered.user.click(screen.getByRole('button', { name: 'Cancel' }));
-    await rendered.user.click(
-      within(screen.getByText(/Could not confirm the result/).closest('[role="alert"]')!).getByRole(
-        'button',
-        { name: 'Check again' },
-      ),
-    );
+      expect(await screen.findByText(/Could not confirm the result/)).toBeVisible();
+      if (result === 'read failed') {
+        const dialog = within(screen.getByRole('alertdialog'));
+        const retry = dialog.getByRole('button', { name: 'Retry the original action' });
+        await waitFor(() => expect(retry).toBeEnabled());
+        expect(deleteCalls).toBe(1);
+        expect(detailReads).toBe(2);
+        await rendered.user.click(retry);
+        await waitFor(() => expect(detailReads).toBeGreaterThanOrEqual(3));
+        await waitFor(() => expect(retry).toBeEnabled());
+        expect(deleteCalls).toBe(1);
+        return;
+      }
+      await rendered.user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await rendered.user.click(
+        within(
+          screen.getByText(/Could not confirm the result/).closest('[role="alert"]')!,
+        ).getByRole('button', { name: 'Check again' }),
+      );
 
-    expect(await screen.findByText('No models')).toBeVisible();
-    expect(deleteCalls).toBe(1);
-    expect(detailReads).toBe(3);
-  });
+      expect(await screen.findByText('No models')).toBeVisible();
+      expect(deleteCalls).toBe(1);
+      expect(detailReads).toBe(3);
+    },
+  );
 });

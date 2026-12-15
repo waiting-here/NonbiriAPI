@@ -160,7 +160,9 @@ describe('personal managed session headers', () => {
     await view.user.type(screen.getByLabelText('Idle expiry (seconds)'), '0');
     await view.user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.getByLabelText('Header 1 name')).toBeDisabled());
-    await view.user.click(screen.getByRole('button', { name: 'Check result' }));
+    await view.user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(calls).toHaveLength(1);
+    await view.user.click(screen.getByRole('button', { name: 'Retry the original action' }));
     await waitFor(() => expect(view.saved).toHaveBeenCalled());
     expect(calls).toHaveLength(2);
     expect(calls[1].body).toBe(calls[0].body);

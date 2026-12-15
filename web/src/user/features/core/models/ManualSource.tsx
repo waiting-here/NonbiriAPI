@@ -3,7 +3,7 @@ import { catalogTextError } from '../catalogInput';
 import { Field, OutcomeNote } from '@shared/components/ui';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createManualEntries } from '../api';
 import { useCoreCopy } from '../copy';
 import { coreKeys, invalidateResourceDependents } from '../queries';
@@ -36,7 +36,6 @@ export function ManualSource({
   const noteError = catalogTextError(message, provider, 128);
   const ready = Boolean(upstreamModel && !nameError && !noteError);
   type Intent = { upstream_model_id: string; provider: string };
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, void>(
     async (input, key, context) => {
       const response = await createManualEntries(
@@ -52,11 +51,11 @@ export function ManualSource({
     },
     async (input, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       if (error && isOutcomeUnknown(error) && context.operationKey) {
         const status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
-        retryAllowed.current = status.status === 'not_recorded';
+        retryAllowed = status.status === 'not_recorded';
         confirmed = Boolean(
           await readResourceResult(
             { kind: 'manual', endpointId, keyId, entries: [input] },
@@ -76,6 +75,7 @@ export function ManualSource({
         });
         return { operationConfirmed: true };
       }
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
@@ -85,7 +85,7 @@ export function ManualSource({
       },
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || operation.isChecking;
   const outcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -103,8 +103,7 @@ export function ManualSource({
       return;
     }
     if (operation.outcome === 'unknown' && operation.variables) {
-      await operation.check();
-      if (retryAllowed.current)
+      if (await operation.checkForRetry())
         await operation.mutateAsync(operation.variables).catch(() => undefined);
       return;
     }
@@ -169,7 +168,7 @@ export function ManualSource({
         disabled={busy || !keyId || (!hasAttempt && !ready)}
         onClick={() => void create()}
       >
-        {busy ? t('common.working') : hasAttempt ? t('common.reconcile') : t('endpoints.manualAdd')}
+        {busy ? t('common.working') : hasAttempt ? t('common.retrySame') : t('endpoints.manualAdd')}
       </button>
     </div>
   );

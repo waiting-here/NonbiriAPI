@@ -124,6 +124,81 @@ describe('retained operation station authority', () => {
     hook.unmount();
     client.clear();
   });
+  it('allows only the current unresolved action to use an explicit result of a fresh read', async () => {
+    const { client, wrapper } = setup();
+    const execute = vi.fn(async (input: { id: string }) => {
+      expect(input.id).toBeTruthy();
+      throw new ApiError('network_error', 'Unknown', 0);
+    });
+    const reconcile = vi
+      .fn()
+      .mockResolvedValueOnce({ retryAllowed: true })
+      .mockRejectedValueOnce(new Error('Read failed'))
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ retryAllowed: true })
+      .mockResolvedValue({ operationConfirmed: true, retryAllowed: true });
+    const hook = renderHook(() => useRetainedOperation(execute, reconcile), { wrapper });
+    await act(async () => {
+      await hook.result.current.mutateAsync({ id: '9' }).catch(() => undefined);
+    });
+    for (const allowed of [false, false, true, false]) {
+      await act(async () => {
+        expect(await hook.result.current.checkForRetry()).toBe(allowed);
+      });
+    }
+    expect(hook.result.current.outcome).toBe('confirmed');
+    expect(execute).toHaveBeenCalledOnce();
+    hook.unmount();
+    client.clear();
+  });
+
+  it.each(['cancel', 'reset', 'unmount', 'replace'] as const)(
+    'drops a late retry decision after %s',
+    async (boundary) => {
+      const { client, wrapper } = setup();
+      const execute = vi.fn(async (input: { id: string }) => {
+        expect(input.id).toBeTruthy();
+        throw new ApiError('network_error', 'Unknown', 0);
+      });
+      let release!: () => void;
+      const reconcile = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockImplementationOnce(async () => {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          return { retryAllowed: true };
+        });
+      const hook = renderHook(() => useRetainedOperation(execute, reconcile), { wrapper });
+      await act(async () => {
+        await hook.result.current.mutateAsync({ id: '9' }).catch(() => undefined);
+      });
+      let pending!: Promise<boolean>;
+      act(() => {
+        pending = hook.result.current.checkForRetry();
+      });
+      expect(hook.result.current.isChecking).toBe(true);
+      expect(await hook.result.current.checkForRetry()).toBe(false);
+      expect(reconcile).toHaveBeenCalledTimes(2);
+      if (boundary === 'unmount') hook.unmount();
+      else if (boundary === 'replace')
+        await act(async () => {
+          await hook.result.current.mutateAsync({ id: '10' }).catch(() => undefined);
+        });
+      else
+        act(() => {
+          hook.result.current[boundary]();
+        });
+      await act(async () => {
+        release();
+        expect(await pending).toBe(false);
+      });
+      if (boundary !== 'unmount') hook.unmount();
+      client.clear();
+    },
+  );
+
   it('captures an immutable click snapshot and coalesces duplicate clicks', async () => {
     const { client, wrapper } = setup();
     let finish!: (value: string) => void;

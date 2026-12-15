@@ -2651,7 +2651,7 @@
       "common.available": "Available",
       "common.blocked": "Blocked",
       "common.reconcile": "Check again",
-      "common.retrySame": "Retry",
+      "common.retrySame": "Retry the original action",
       "common.created": "Created",
       "common.updated": "Updated",
       "common.refresh": "Refresh",
@@ -3747,7 +3747,6 @@
       "cancelled": "Cast cancelled on server restart"
     },
     "quickstart": {
-      "checkResult": "Check result",
       "expired": "This result has expired. Look for the saved item in My services before adding it again.",
       "secretAgain": "Re-enter the same key to continue the previous save.",
       "useExistingRecovery": "Continue from saved items"

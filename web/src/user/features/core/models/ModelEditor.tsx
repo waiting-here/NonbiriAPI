@@ -112,11 +112,9 @@ export function ModelEditor({
   const roleResult = buildRolePolicy(roleDraft);
   const textModel = useModelText();
   const formRef = useRef<HTMLFormElement>(null);
-  const { t: text } = useTranslation();
   const [validation, setValidation] = useState(false);
   const [permissionLost, setPermissionLost] = useState<unknown>(null);
   const savedResult = useRef<Model | null>(null);
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<ModelCreateInput | ModelPatchInput, Model>(
     async (input, key, context) => {
       try {
@@ -140,11 +138,11 @@ export function ModelEditor({
     },
     async (input, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       if (error && !initial && isOutcomeUnknown(error) && context.operationKey) {
         const status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
-        retryAllowed.current = status.status === 'not_recorded';
+        retryAllowed = status.status === 'not_recorded';
         const result = await readResourceResult(
           { kind: 'model', row: '', input: input as ModelCreateInput },
           status,
@@ -165,7 +163,7 @@ export function ModelEditor({
         const current = await getModel(initial.id, context.signal);
         context.assertCurrent();
         const patch = input as ModelPatchInput;
-        retryAllowed.current = current.revision === patch.expected_revision;
+        retryAllowed = current.revision === patch.expected_revision;
         confirmed =
           BigInt(current.revision) > BigInt(patch.expected_revision) &&
           Object.entries(patch).every(
@@ -193,6 +191,7 @@ export function ModelEditor({
         if (saved) context.commit(() => onSaved(saved));
       }
       if (confirmed) return { operationConfirmed: true };
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
@@ -201,7 +200,7 @@ export function ModelEditor({
       },
     },
   );
-  const busy = operation.isPending,
+  const busy = operation.isPending || operation.isChecking,
     hasAttempt = busy || operation.outcome === 'unknown';
   const outcome: VisibleOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
@@ -217,8 +216,7 @@ export function ModelEditor({
       return;
     }
     if (operation.outcome === 'unknown' && operation.variables) {
-      await operation.check();
-      if (retryAllowed.current)
+      if (await operation.checkForRetry())
         await operation.mutateAsync(operation.variables).catch(() => undefined);
       return;
     }
@@ -487,11 +485,7 @@ export function ModelEditor({
                 (!!roleResult.error || headersInvalid || (Boolean(initial) && dirtyCount === 0)))
             }
           >
-            {busy
-              ? t('common.working')
-              : hasAttempt
-                ? text('user.quickstart.checkResult')
-                : t('common.save')}
+            {busy ? t('common.working') : hasAttempt ? t('common.retrySame') : t('common.save')}
           </button>
         </FormActions>
       )}

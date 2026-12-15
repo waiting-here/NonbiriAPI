@@ -110,6 +110,8 @@ export function AccountLanguageForm({ user }: { user: UserProfile }) {
         return { operationConfirmed: true };
       }
       context.commit(() => setLanguage(confirmed ?? user.lang));
+      if (refreshed.error) throw refreshed.error;
+      return { retryAllowed: confirmed !== undefined && refreshed.data?.user.id === user.id };
     },
     ['user', 'core'],
     { clearSecrets: () => setLanguage(user.lang === '' ? '' : original) },
@@ -129,6 +131,7 @@ export function AccountLanguageForm({ user }: { user: UserProfile }) {
     };
   }, [original, user.id, user.lang, resetOperation]);
 
+  const busy = operation.isPending || operation.isChecking;
   const pendingIntent = operation.outcome === 'unknown' ? operation.variables : undefined;
   const outcome =
     operation.outcome === 'unknown'
@@ -155,7 +158,7 @@ export function AccountLanguageForm({ user }: { user: UserProfile }) {
             { value: 'zh', label: t('account.zh') },
             { value: 'en', label: t('account.en') },
           ]}
-          disabled={operation.isPending || Boolean(pendingIntent)}
+          disabled={busy || Boolean(pendingIntent)}
           onChange={(next) => {
             if (next === language && user.lang === next) return;
             setLanguage(next);
@@ -165,7 +168,7 @@ export function AccountLanguageForm({ user }: { user: UserProfile }) {
         />
       </div>
       <OutcomeNote
-        busy={operation.isPending}
+        busy={busy}
         outcome={
           operation.outcome === 'refresh-failed'
             ? { kind: 'savedRefreshFailed', recheck: () => void operation.refresh() }
@@ -184,8 +187,10 @@ export function AccountLanguageForm({ user }: { user: UserProfile }) {
         <button
           type="button"
           className="nb-btn nb-btn--secondary"
-          disabled={operation.isPending}
-          onClick={() => operation.mutate(pendingIntent)}
+          disabled={busy}
+          onClick={async () => {
+            if (await operation.checkForRetry()) operation.mutate(pendingIntent);
+          }}
         >
           {t('common.retrySame')}
         </button>

@@ -2651,7 +2651,7 @@
       "common.available": "可用",
       "common.blocked": "已阻止",
       "common.reconcile": "重新检查",
-      "common.retrySame": "重试",
+      "common.retrySame": "重试原操作",
       "common.created": "创建时间",
       "common.updated": "更新时间",
       "common.refresh": "刷新",
@@ -3747,7 +3747,6 @@
       "cancelled": "服务重启，本次抛竿已取消"
     },
     "quickstart": {
-      "checkResult": "核对结果",
       "expired": "这次操作已无法查询。先到「我的服务」查找刚才保存的内容，避免重复添加。",
       "secretAgain": "请重新输入刚才那把密钥，继续上次保存。",
       "useExistingRecovery": "从已保存的内容继续"

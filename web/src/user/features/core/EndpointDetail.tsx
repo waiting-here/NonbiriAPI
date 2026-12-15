@@ -180,7 +180,6 @@ function AddEndpointKeyForm({
   const [maxRPM, setMaxRPM] = useState('0');
   const [queue, setQueue] = useState(() => keyQueueDraft());
   const limits = keyLimitChanges({ concurrency: maxConcurrency, rpm: maxRPM, queue });
-  const retryAllowed = useRef(false);
   const [needsSecret, setNeedsSecret] = useState(false);
   const { t: text } = useTranslation();
   const savedKey = useRef<EndpointKey | null>(null);
@@ -205,11 +204,11 @@ function AddEndpointKeyForm({
     },
     reconcile: async (input, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       if (error && context.operationKey && isOutcomeUnknown(error)) {
         const status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
-        retryAllowed.current = status.status === 'not_recorded';
+        retryAllowed = status.status === 'not_recorded';
         context.commit(() => setNeedsSecret(status.status === 'not_recorded'));
         const result = await readResourceResult(
           { kind: 'key', endpointId: endpoint.id, input },
@@ -234,9 +233,10 @@ function AddEndpointKeyForm({
         context.commit(() => onSaved(saved));
       }
       if (confirmed) return { operationConfirmed: true };
+      return { retryAllowed };
     },
   });
-  const busy = operation.isPending,
+  const busy = operation.isPending || operation.isChecking,
     hasAttempt = busy || operation.outcome === 'unknown';
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
@@ -255,8 +255,7 @@ function AddEndpointKeyForm({
       return;
     }
     if (operation.outcome === 'unknown') {
-      await operation.check();
-      if (!retryAllowed.current) return;
+      if (!(await operation.checkForRetry())) return;
     }
     if (!limits && !(operation.outcome === 'unknown' && operation.variables)) return;
     try {
@@ -380,7 +379,7 @@ function AddEndpointKeyForm({
           {busy
             ? t('common.working')
             : hasAttempt
-              ? text('user.quickstart.checkResult')
+              ? t('common.retrySame')
               : t('endpoints.addKeyStep')}
         </button>
       </FormActions>
@@ -466,7 +465,6 @@ function ManualEntryRow({
         };
       }
     | { kind: 'delete'; expectedPairRevision: string; replacements: BindingReplacement[] };
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
@@ -495,8 +493,7 @@ function ManualEntryRow({
     },
     async (intent, error, context) => {
       let confirmed = false;
-      let canRetry = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       if (error && isOutcomeUnknown(error) && context.operationKey) {
         const status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
@@ -507,23 +504,23 @@ function ManualEntryRow({
           entry.id,
           intent.kind === 'update' ? intent.input.replacements : intent.replacements,
         );
-        canRetry = status.status === 'not_recorded';
+        retryAllowed = status.status === 'not_recorded';
       }
       context.assertCurrent();
       if (!(await onChanged())) throw new Error(t('common.errorBody'));
       context.assertCurrent();
-      retryAllowed.current = canRetry;
       if (confirmed) {
         context.commit(closeEditor);
         return { operationConfirmed: true };
       }
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
       clearSecrets: closeEditor,
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || operation.isChecking;
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -587,8 +584,8 @@ function ManualEntryRow({
       return;
     }
     if (retained) {
-      await operation.check();
-      if (retryAllowed.current) await operation.mutateAsync(retained).catch(() => undefined);
+      if (await operation.checkForRetry())
+        await operation.mutateAsync(retained).catch(() => undefined);
       return;
     }
     await operation.mutateAsync(intent).catch(() => undefined);
@@ -778,7 +775,7 @@ function ManualEntryRow({
               disabled={!canDelete}
               onClick={() => void remove()}
             >
-              {attemptKind === 'delete' ? t('common.reconcile') : t('endpoints.deleteManual')}
+              {attemptKind === 'delete' ? t('common.retrySame') : t('endpoints.deleteManual')}
             </button>
             <button
               type="button"
@@ -789,7 +786,7 @@ function ManualEntryRow({
               {busy
                 ? t('common.working')
                 : attemptKind === 'update'
-                  ? t('common.reconcile')
+                  ? t('common.retrySame')
                   : t('endpoints.updateManual')}
             </button>
           </FormActions>
@@ -823,7 +820,6 @@ export function PairManualCatalog({
   );
   const noteError = catalogTextError(text, provider, 128);
   type Intent = { entries: { upstream_model_id: string; provider: string }[] };
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, void>(
     async (input, key, context) => {
       await createManualEntries(
@@ -840,11 +836,11 @@ export function PairManualCatalog({
     },
     async (input, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       if (error && isOutcomeUnknown(error) && context.operationKey) {
         const status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
-        retryAllowed.current = status.status === 'not_recorded';
+        retryAllowed = status.status === 'not_recorded';
         confirmed = Boolean(
           await readResourceResult(
             { kind: 'manual', endpointId, keyId, entries: input.entries },
@@ -870,6 +866,7 @@ export function PairManualCatalog({
         });
         return { operationConfirmed: true };
       }
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
@@ -879,7 +876,7 @@ export function PairManualCatalog({
       },
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || operation.isChecking;
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -904,8 +901,7 @@ export function PairManualCatalog({
       return;
     }
     if (operation.outcome === 'unknown' && operation.variables) {
-      await operation.check();
-      if (retryAllowed.current)
+      if (await operation.checkForRetry())
         await operation.mutateAsync(operation.variables).catch(() => undefined);
       return;
     }
@@ -992,7 +988,7 @@ export function PairManualCatalog({
             {busy
               ? t('common.working')
               : hasAttempt
-                ? t('common.reconcile')
+                ? t('common.retrySame')
                 : t('endpoints.manualAdd')}
           </button>
         </FormActions>
@@ -1134,7 +1130,6 @@ function EndpointKeyCard({
     | { kind: 'patch'; input: EndpointKeyPatchInput; fromEditor?: true }
     | { kind: 'delete'; expectedRevision: string }
     | { kind: 'purge'; credentialId: string };
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
@@ -1180,14 +1175,14 @@ function EndpointKeyCard({
     },
     async (intent, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       // Only an explicit reread can rebase a locally edited key.
       if (intent.kind === 'patch' && intent.fromEditor && isConflict(error)) return;
       if (error && isOutcomeUnknown(error)) {
         if (intent.kind === 'refresh' && context.operationKey) {
           const status = await resourceStatus(context.operationKey, context.signal);
           context.assertCurrent();
-          retryAllowed.current = status.status === 'not_recorded';
+          retryAllowed = status.status === 'not_recorded';
           confirmed = Boolean(
             await readResourceResult(
               { kind: 'refresh', endpointId: endpoint.id, keyId: keyData.id },
@@ -1199,7 +1194,7 @@ function EndpointKeyCard({
           try {
             await connectionAPI.credential(intent.credentialId, context.signal);
             context.assertCurrent();
-            retryAllowed.current = true;
+            retryAllowed = true;
           } catch (caught) {
             if (isNotFoundError(caught)) confirmed = true;
             else throw caught;
@@ -1208,7 +1203,7 @@ function EndpointKeyCard({
           try {
             const current = await readEndpointKey(endpoint.id, keyData.id, context.signal);
             context.assertCurrent();
-            retryAllowed.current =
+            retryAllowed =
               current.revision ===
               (intent.kind === 'patch'
                 ? intent.input.expected_revision
@@ -1261,6 +1256,7 @@ function EndpointKeyCard({
         });
         return { operationConfirmed: true };
       }
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
@@ -1272,7 +1268,7 @@ function EndpointKeyCard({
       },
     },
   );
-  const busy = operation.isPending || reading;
+  const busy = operation.isPending || operation.isChecking || reading;
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -1300,15 +1296,14 @@ function EndpointKeyCard({
       setReading(false);
     }
   };
-  const reconcile = () => operation.refresh();
   const run = async (intent: Intent) => {
     if (reconciliationRequired) {
       await operation.refresh();
       return;
     }
     if (replayAttempt) {
-      await operation.check();
-      if (retryAllowed.current) await operation.mutateAsync(replayAttempt).catch(() => undefined);
+      if (await operation.checkForRetry())
+        await operation.mutateAsync(replayAttempt).catch(() => undefined);
       return;
     }
     await operation.mutateAsync(intent).catch(() => undefined);
@@ -1627,16 +1622,6 @@ function EndpointKeyCard({
                 onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
                 busy={busy}
               />
-              {reconciliationRequired ? (
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--secondary"
-                  disabled={busy}
-                  onClick={() => void reconcile()}
-                >
-                  {t('common.reconcile')}
-                </button>
-              ) : null}
               {replayAttempt && (replayAttempt.kind !== 'delete' || !deleteOpen) ? (
                 <button
                   type="button"
@@ -1644,7 +1629,7 @@ function EndpointKeyCard({
                   disabled={busy || reconciliationRequired}
                   onClick={() => void run(replayAttempt)}
                 >
-                  {t('common.reconcile')}
+                  {t('common.retrySame')}
                 </button>
               ) : null}
             </div>
@@ -1817,7 +1802,6 @@ export function EndpointDetail({
       : (donationReturnTo ?? listReturnPath(location.state, '/endpoints', '/issues', '/models'));
   type Intent =
     { kind: 'patch'; input: EndpointPatchInput } | { kind: 'delete'; expectedRevision: string };
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
@@ -1834,12 +1818,12 @@ export function EndpointDetail({
     },
     async (intent, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       if (error && isOutcomeUnknown(error)) {
         try {
           const current = await getEndpoint(endpointId, context.signal);
           context.assertCurrent();
-          retryAllowed.current =
+          retryAllowed =
             current.revision ===
             (intent.kind === 'patch' ? intent.input.expected_revision : intent.expectedRevision);
           if (intent.kind === 'patch')
@@ -1870,6 +1854,7 @@ export function EndpointDetail({
         if (!error || confirmed) context.commit(() => setEntryScopeOpen(false));
       }
       if (confirmed) return { operationConfirmed: true };
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
@@ -1880,7 +1865,7 @@ export function EndpointDetail({
       },
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || operation.isChecking;
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -1889,15 +1874,14 @@ export function EndpointDetail({
         : null;
   const reconciliationRequired = operation.outcome === 'refresh-failed';
   const replayAttempt = operation.outcome === 'unknown' ? (operation.variables ?? null) : null;
-  const reconcile = () => operation.refresh();
   const runEndpointAction = async (intent: Intent) => {
     if (reconciliationRequired) {
       await operation.refresh();
       return;
     }
     if (replayAttempt) {
-      await operation.check();
-      if (retryAllowed.current) await operation.mutateAsync(replayAttempt).catch(() => undefined);
+      if (await operation.checkForRetry())
+        await operation.mutateAsync(replayAttempt).catch(() => undefined);
       return;
     }
     await operation.mutateAsync(intent).catch(() => undefined);
@@ -2113,16 +2097,6 @@ export function EndpointDetail({
             onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
             busy={busy}
           />
-          {reconciliationRequired ? (
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={busy}
-              onClick={() => void reconcile()}
-            >
-              {t('common.reconcile')}
-            </button>
-          ) : null}
           {replayAttempt && (replayAttempt.kind !== 'delete' || !deleteOpen) ? (
             <button
               type="button"
@@ -2130,7 +2104,7 @@ export function EndpointDetail({
               disabled={busy || reconciliationRequired}
               onClick={() => void runEndpointAction(replayAttempt)}
             >
-              {t('common.reconcile')}
+              {t('common.retrySame')}
             </button>
           ) : null}
         </div>

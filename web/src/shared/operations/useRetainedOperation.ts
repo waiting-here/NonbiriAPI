@@ -69,6 +69,8 @@ export function useRetainedOperation<TVariables, TResult>(
     clearSecrets.current = options.clearSecrets;
   }, [options.clearSecrets]);
   const active = useRef(new Set<PreparedOperation<TVariables>>());
+  const checking = useRef<PreparedOperation<TVariables> | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
   const identities = useRef(new Map<string, string>());
   const identitySubject = useRef<string | undefined>(undefined);
   const confirmed = useRef<PreparedOperation<TVariables> | null>(null);
@@ -202,10 +204,51 @@ export function useRetainedOperation<TVariables, TResult>(
       }
       setRefreshError(null);
       if (error === null) setOutcome('confirmed');
+      return Boolean(
+        result &&
+        typeof result === 'object' &&
+        'retryAllowed' in result &&
+        result.retryAllowed === true,
+      );
     } catch (failure) {
       if (!current(input)) return;
       setRefreshError(failure);
       if (error === null) setOutcome('refresh-failed');
+    }
+  };
+  // A retry decision belongs to this read only. Even a positive decision
+  // cannot authorize a write after confirmation, cancellation, or a new intent.
+  const checkPending = async (): Promise<boolean> => {
+    const previous = latest.current;
+    if (
+      !mounted.current ||
+      !previous ||
+      !sameActor(previous) ||
+      inFlight.current ||
+      checking.current
+    )
+      return false;
+    const input = prepare(previous.variables);
+    input.operationKey = previous.operationKey;
+    active.current.add(input);
+    checking.current = input;
+    setIsChecking(true);
+    try {
+      const allowed = await refresh(
+        input,
+        new ApiError('result_unknown', 'Check the original action result.', 0),
+      );
+      return (
+        allowed === true &&
+        current(input) &&
+        latest.current === previous &&
+        Boolean(input.operationKey) &&
+        identities.current.get(signature(input)) === input.operationKey
+      );
+    } finally {
+      active.current.delete(input);
+      checking.current = null;
+      if (mounted.current) setIsChecking(false);
     }
   };
   const mutation = useMutation<TResult, Error, PreparedOperation<TVariables>>({
@@ -303,6 +346,7 @@ export function useRetainedOperation<TVariables, TResult>(
         new ApiError('operation_in_progress', 'This action is still being processed.', 409),
       );
     }
+    checking.current?.controller.abort();
     const promise = mutation.mutateAsync(input, callbacks(options)).then((result) => {
       contextFor(input).assertCurrent();
       return result;
@@ -323,6 +367,7 @@ export function useRetainedOperation<TVariables, TResult>(
   const resetMutation = mutation.reset;
   const reset = useCallback(() => {
     if (inFlight.current) return;
+    checking.current?.controller.abort();
     resetMutation();
     setOutcome('idle');
     setRefreshError(null);
@@ -332,6 +377,7 @@ export function useRetainedOperation<TVariables, TResult>(
     outcome,
     refreshError,
     isPending: isRunning,
+    isChecking,
     isSuccess: outcome === 'confirmed' || outcome === 'refresh-failed',
     isError: outcome === 'failed' || outcome === 'unknown' || outcome === 'conflict',
     data: outcome === 'idle' ? undefined : mutation.data,
@@ -359,19 +405,8 @@ export function useRetainedOperation<TVariables, TResult>(
       if (confirmed.current && current(confirmed.current)) await refresh(confirmed.current, null);
     },
     check: async () => {
-      const previous = latest.current;
-      if (!previous || !sameActor(previous)) return;
-      const input = prepare(previous.variables);
-      input.operationKey = previous.operationKey;
-      active.current.add(input);
-      try {
-        await refresh(
-          input,
-          new ApiError('result_unknown', 'Check the original action result.', 0),
-        );
-      } finally {
-        active.current.delete(input);
-      }
+      await checkPending();
     },
+    checkForRetry: checkPending,
   };
 }
