@@ -459,6 +459,8 @@
       "reloadFailed": "The latest settings could not be loaded. Your input is still here. Refresh to try again.",
       "chooseConcurrency": "Choose concurrency settings",
       "chooseRPM": "Choose RPM settings",
+      "showNotes": "Show full notes",
+      "showDifference": "Show first difference",
       "chooseNote": "Choose the key note",
       "beforeEdit": "Before you started",
       "latest": "Latest saved value",

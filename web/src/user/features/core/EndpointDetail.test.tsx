@@ -495,6 +495,39 @@ describe('editing an existing key while its settings change elsewhere', () => {
     },
   );
 
+  it('shows the first difference in long notes and saves the chosen note in full', async () => {
+    const prefix = 'Same 🐬'.repeat(85);
+    const suffix = 'same suffix'.repeat(14);
+    const mine = prefix + '🐋 MINE ' + suffix,
+      saved = prefix + '🌿 SAVED ' + suffix;
+    let reads = 0;
+    const updates: unknown[] = [];
+    const view = await renderKeyFeedback(async (_input, init) => {
+      if (init?.method === 'PATCH') updates.push(JSON.parse(String(init.body)));
+      if (++reads === 1) return jsonResponse(endpointKey);
+      return jsonResponse({
+        ...endpointKey,
+        note: updates.length ? mine : saved,
+        revision: updates.length ? '7' : '5',
+      });
+    }, path);
+    change('Key note', mine);
+    await view.user.click(refresh());
+    const cmp = within(await screen.findByRole('group', { name: 'Choose the key note' }));
+    expect(cmp.getByText(/🌿 SAVED/).textContent?.length).toBeLessThan(60);
+    expect(cmp.getByText(/🐋 MINE/).textContent?.length).toBeLessThan(60);
+    await view.user.click(cmp.getByRole('button', { name: 'Show full notes' }));
+    expect(cmp.getByText(saved)).toBeVisible();
+    expect(cmp.getByText(mine)).toBeVisible();
+    await view.user.click(cmp.getByRole('button', { name: 'Show first difference' }));
+    expect(cmp.queryByText(mine)).not.toBeInTheDocument();
+    await view.user.click(cmp.getByRole('button', { name: 'Keep my edits' }));
+    expect(within(region()).getByLabelText('Key note')).toHaveValue(mine);
+    expect(updates).toHaveLength(0);
+    await view.user.click(save());
+    await waitFor(() => expect(updates).toEqual([{ expected_revision: '5', note: mine }]));
+  });
+
   it('keeps editing the same key when a new note stops matching the filter', async () => {
     let listReads = 0,
       detailReads = 0;

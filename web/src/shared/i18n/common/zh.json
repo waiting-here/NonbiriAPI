@@ -459,6 +459,8 @@
       "reloadFailed": "暂时读不到最新设置，输入已保留。请再点一次刷新。",
       "chooseConcurrency": "选择要保留的并发设置",
       "chooseRPM": "选择要保留的每分钟请求设置",
+      "showNotes": "展开完整备注",
+      "showDifference": "只看首处差异附近",
       "chooseNote": "选择要保留的密钥备注",
       "beforeEdit": "开始编辑时",
       "latest": "目前已保存",
