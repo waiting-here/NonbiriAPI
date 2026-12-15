@@ -752,7 +752,6 @@ describe('experimental policy and charity controls', () => {
     await rendered.user.click(within(limitsForm).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(lastBody(fetchMock, 'PATCH', '/api/endpoints/1/keys/2')).toEqual({
-        note: coreEndpointKey.note,
         max_concurrency: 3,
         max_rpm: 50,
         concurrency_overflow: 'queue',
