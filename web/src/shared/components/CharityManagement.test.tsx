@@ -313,7 +313,7 @@ function pendingDonation(): AdminDonation {
   };
 }
 
-function installDonationFetch(initial: AdminDonation) {
+function installDonationFetch(initial: AdminDonation, offset: number | null = 0) {
   let current = initial;
   const keyBodies: Record<string, unknown>[] = [];
   const reviewBodies: Record<string, unknown>[] = [];
@@ -325,7 +325,7 @@ function installDonationFetch(initial: AdminDonation) {
     if (method === 'GET' && path === '/api/session') return jsonResponse(stewardSession);
     if (method === 'GET' && path === '/admin/api/session') return jsonResponse(adminSession);
     if (method === 'GET' && path === '/admin/api/time-context')
-      return jsonResponse(siteTimeContext);
+      return jsonResponse({ mode: 'site', offset_minutes: offset });
     if (method === 'GET' && (path === '/admin/api/time-zones' || path === '/api/time-zones'))
       return jsonResponse({
         version: 'go1.26.6-zoneinfo',
@@ -1101,6 +1101,33 @@ describe('CharityManagement corrective controls', () => {
       ],
     });
   });
+  it('keeps the exact approved expiry when editing a reserve without a site offset', async () => {
+    const expiry = 2044444444;
+    const requests = installDonationFetch(
+      approvedDonation(managedKey({ expires_at: expiry, authorized_expires_at: expiry })),
+      null,
+    );
+    const view = await renderWithProviders(<SessionBackedManagement frame="admin" />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    await view.user.click(await screen.findByRole('button', { name: 'Review' }));
+    await view.user.click(
+      await screen.findByText('Quota and reserve', { selector: 'summary strong' }),
+    );
+    expect(screen.getByLabelText('Effective expiry')).toBeDisabled();
+    expect(await screen.findByText(/The donor set an end date/)).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'No expiry' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Token reserve', { exact: true }), {
+      target: { value: '64' },
+    });
+    const submit = screen.getByRole('button', { name: 'Save key limits' });
+    expect(submit).toBeEnabled();
+    await view.user.click(submit);
+    await waitFor(() => expect(requests.keyBodies).toHaveLength(1));
+    expect(requests.keyBodies[0]).toMatchObject({ token_reserve: 64, expires_at: expiry });
+  });
+
   it.each(['pending', 'approved'] as const)(
     'keeps partial token reserves distinct from an explicit zero on a %s donation',
     async (status) => {

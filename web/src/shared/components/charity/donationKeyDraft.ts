@@ -3,7 +3,7 @@ import type {
   ManagedDonationKey,
   StewardDonation,
 } from '@shared/operations/charity';
-import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
+import { createTimeDraft, timeDraftValueOrOriginal, type TimeDraft } from '@shared/time';
 import {
   MAX_UNIX_SECOND,
   validAmount,
@@ -83,7 +83,7 @@ export function splitReservations(value: Omit<KeySettingsDraft, 'enabled'>) {
 }
 
 function effectiveExpiry(value: Omit<KeySettingsDraft, 'enabled'>): number | null | undefined {
-  return value.no_expiry ? null : timeDraftValue(value.expiry);
+  return value.no_expiry ? null : timeDraftValueOrOriginal(value.expiry);
 }
 
 export function keySettingsError(

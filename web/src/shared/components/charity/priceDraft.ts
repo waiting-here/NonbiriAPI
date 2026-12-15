@@ -5,7 +5,12 @@ import {
 } from '@shared/operations/recurringDiscount';
 import type { CharityPriceConfig, ModalityPricing, TokenPrices } from '@shared/operations/charity';
 import { wholeNumberInput } from '@shared/utils/numberInput';
-import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
+import {
+  createTimeDraft,
+  timeDraftSignature,
+  timeDraftValueOrOriginal,
+  type TimeDraft,
+} from '@shared/time';
 import { MAX_UNIX_SECOND, validAmount, validTokenReserveCredits } from './managementFields';
 
 export interface PriceDraft {
@@ -95,27 +100,14 @@ function hasModalities(value: ModalityPricing) {
   );
 }
 
-function priceTimeValue(draft: TimeDraft): number | null | undefined {
-  // An unchanged timestamp needs no conversion, even before site time is configured.
-  if (
-    draft.mode === 'site' &&
-    draft.siteOffsetMinutes === null &&
-    !draft.siteOffsetChanged &&
-    !draft.invalidInput &&
-    draft.text === draft.originalText
-  )
-    return draft.originalEpoch;
-  return timeDraftValue(draft);
-}
-
 export function fixedDiscountPercent(raw: string) {
   return wholeNumberInput(raw, 0, 100);
 }
 
 export function draftPriceConfig(draft: PriceDraft): CharityPriceConfig | null {
   const percent = fixedDiscountPercent(draft.discountPercent);
-  const start = priceTimeValue(draft.discountStart);
-  const end = priceTimeValue(draft.discountEnd);
+  const start = timeDraftValueOrOriginal(draft.discountStart);
+  const end = timeDraftValueOrOriginal(draft.discountEnd);
   if (percent === null || start === undefined || end === undefined) return null;
   return {
     pricing: {
@@ -212,14 +204,6 @@ export function snapshotPriceDraft(draft: PriceDraft): PriceDraft {
   );
 }
 
-function timeDraftSignature(draft: TimeDraft) {
-  if (!draft.invalidInput && draft.text === draft.originalText) return draft.originalEpoch;
-  const value = timeDraftValue(draft);
-  return value === undefined
-    ? { text: draft.text, zone: draft.zone, invalidInput: draft.invalidInput }
-    : value;
-}
-
 /** Compare editable values without treating automatic time-zone hydration as an edit. */
 export function priceDraftSignature<T extends PriceDraft>(draft: T): string {
   return JSON.stringify({
@@ -273,8 +257,8 @@ export function priceDraftError(
   if (prices.some((value) => !validAmount(value))) return 'modelPrices';
   if (!validTokenReserveCredits(draft.tokenReserveCredits)) return 'tokenReserveCredits';
   if (fixedDiscountPercent(draft.discountPercent) === null) return 'discountPercent';
-  const start = priceTimeValue(draft.discountStart);
-  const end = priceTimeValue(draft.discountEnd);
+  const start = timeDraftValueOrOriginal(draft.discountStart);
+  const end = timeDraftValueOrOriginal(draft.discountEnd);
   if (
     start === undefined ||
     end === undefined ||

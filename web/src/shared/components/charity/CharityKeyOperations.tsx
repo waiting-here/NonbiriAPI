@@ -14,7 +14,7 @@ import {
 } from '@shared/operations/charity';
 import { getScopedDonationKey } from '@shared/operations/scopedDonationKey';
 import { ApiError, isManagementForbidden, isUnauthorized } from '@shared/query/http';
-import type { TimeStation } from '@shared/time';
+import { timeDraftSignature, type TimeStation } from '@shared/time';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -108,9 +108,11 @@ export function KeyExpiryEditor({
       <small className="muted">
         {authorizedExpiresAt === null
           ? t('common.operations.charity.permanentAuthorizationHint')
-          : t('common.operations.charity.authorizedExpiryHint', {
-              value: formatDateTime(authorizedExpiresAt),
-            })}
+          : draft.expiry.mode === 'site' && draft.expiry.siteOffsetMinutes === null
+            ? t('common.operations.charity.authorizationLimited')
+            : t('common.operations.charity.authorizedExpiryHint', {
+                value: formatDateTime(authorizedExpiresAt),
+              })}
       </small>
     </div>
   );
@@ -310,10 +312,13 @@ function DonationKeySettings({
     const merged = { ...draft };
     let changedBoth = false;
     for (const field of Object.keys(next) as (keyof KeyManagementDraft)[]) {
-      const comparable = (source: KeyManagementDraft) =>
-        field === 'token_reserve'
-          ? tokenReserveInput(source.token_reserve)
-          : JSON.stringify(source[field]);
+      const comparable = (source: KeyManagementDraft) => {
+        if (field === 'token_reserve') return tokenReserveInput(source.token_reserve);
+        if (field === 'expiry' || field === 'no_expiry') {
+          return source.no_expiry ? null : JSON.stringify(timeDraftSignature(source.expiry));
+        }
+        return source[field];
+      };
       const before = comparable(prior.draft),
         latest = comparable(next),
         local = comparable(draft);

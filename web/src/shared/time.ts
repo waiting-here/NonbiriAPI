@@ -358,7 +358,11 @@ export function rezoneSiteTimeDraft(draft: TimeDraft, offsetMinutes: number | nu
     draft.lastSiteOffsetMinutes !== null &&
     draft.lastSiteOffsetMinutes !== offsetMinutes;
   const originalText =
-    offsetMinutes === null ? '' : localInputText(draft.originalEpoch, zone, draft.precision);
+    offsetMinutes === null
+      ? edited
+        ? draft.originalText
+        : ''
+      : localInputText(draft.originalEpoch, zone, draft.precision);
   return {
     ...draft,
     mode: 'site',
@@ -414,6 +418,34 @@ export function timeDraftValue(
   if (draft.text === '') return null;
   if (draft.needsUTCConfirmation) return undefined;
   return draft.resolved?.key === timeDraftKey(draft) ? draft.resolved.value.instant : undefined;
+}
+
+/** A form may resubmit a saved instant without converting a wall clock. */
+export function timeDraftValueOrOriginal(draft: TimeDraft): number | null | undefined {
+  if (
+    draft.mode === 'site' &&
+    draft.siteOffsetMinutes === null &&
+    !draft.siteOffsetChanged &&
+    !draft.invalidInput &&
+    draft.text === draft.originalText
+  )
+    return draft.originalEpoch;
+  return timeDraftValue(draft);
+}
+
+/** Compare edited instants without treating initial zone resolution as user input. */
+export function timeDraftSignature(draft: TimeDraft) {
+  if (!draft.invalidInput && !draft.siteOffsetChanged && draft.text === draft.originalText)
+    return draft.originalEpoch;
+  const value = timeDraftValue(draft);
+  return value === undefined
+    ? {
+        text: draft.text,
+        zone: draft.zone,
+        invalidInput: draft.invalidInput,
+        siteOffsetChanged: draft.siteOffsetChanged,
+      }
+    : value;
 }
 
 export type TimeDraftUpdate = (current: TimeDraft) => TimeDraft;

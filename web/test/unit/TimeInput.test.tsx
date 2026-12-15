@@ -240,7 +240,9 @@ describe('wall-clock input', () => {
     await waitFor(() => expect(complete).toBeTypeOf('function'));
     await act(async () => complete(json({ mode: 'site', offset_minutes: null })));
     expect(input).toBeDisabled();
-    expect(await screen.findByText(/not configured/)).toBeVisible();
+    expect(await screen.findByText(/saved time is hidden/)).toBeVisible();
+    expect(input).toHaveAccessibleDescription(/saved time is hidden/);
+    expect(screen.queryByText(/not configured/)).not.toBeInTheDocument();
 
     act(() =>
       view.queryClient.setQueryData(['user', 'steward', 'time-context'], {
@@ -249,6 +251,7 @@ describe('wall-clock input', () => {
       }),
     );
     await waitFor(() => expect(input).toHaveValue('2030-01-01T05:30'));
+    expect(screen.queryByText(/saved time is hidden/)).not.toBeInTheDocument();
     expect(input).toBeEnabled();
     fireEvent.change(input, { target: { value: '2030-01-01T06:00' } });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
