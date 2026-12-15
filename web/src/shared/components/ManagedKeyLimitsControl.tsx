@@ -11,12 +11,18 @@ import { KeyLimitFields, KeyLimitSummary } from './KeyRoutingLimits';
 import { ErrorState } from './States';
 import { Button } from './ui/Button';
 import {
-  keyQueueDraft,
   keyLimitChanges,
   type KeyQueueConfig,
-  type KeyLimitsDraft,
   type KeyLimitsProjection,
 } from '@shared/operations/keyQueue';
+import { KeyLimitReview } from './KeyLimitReview';
+import {
+  compareLimits,
+  editLimits,
+  hasLimitEdits,
+  needsReview,
+  resolveLimits,
+} from '@shared/operations/keyLimitReview';
 
 interface LimitsChange extends Partial<KeyQueueConfig> {
   expected_revision: string;
@@ -45,24 +51,6 @@ const authorityBaseline = ({
   limits: item,
 });
 
-interface LimitsDraft extends KeyLimitsDraft {
-  baseline: LimitsBaseline;
-}
-
-const newDraft = (baseline: LimitsBaseline): LimitsDraft => ({
-  baseline,
-  concurrency: baseline.limits.max_concurrency?.toString() ?? '',
-  rpm: baseline.limits.max_rpm?.toString() ?? '',
-  queue: keyQueueDraft(baseline.limits),
-});
-
-function isDirty(draft: LimitsDraft) {
-  const baseline = draft.baseline.limits;
-  if (baseline.max_concurrency == null || baseline.max_rpm == null) return false;
-  const changes = keyLimitChanges(draft, baseline);
-  return !changes || Object.keys(changes).length > 0;
-}
-
 export function ManagedKeyLimitsControl({
   item,
   donation,
@@ -82,11 +70,15 @@ export function ManagedKeyLimitsControl({
     () => authorityBaseline({ item, donationRevision: donation.revision }),
     [donation.revision, item],
   );
-  const [draft, setDraft] = useState(() => newDraft(incoming));
+  const [draft, setDraft] = useState(() => editLimits(incoming));
+  const [compared, setCompared] = useState(false);
   const [observed, setObserved] = useState(incoming);
   if (observed !== incoming) {
     setObserved(incoming);
-    if (!isDirty(draft)) setDraft(newDraft(incoming));
+    if (!hasLimitEdits(draft)) {
+      setDraft(editLimits(incoming));
+      setCompared(false);
+    }
   }
   const { baseline, concurrency, rpm, queue } = draft;
   const [readError, setReadError] = useState<unknown>(null);
@@ -101,14 +93,14 @@ export function ManagedKeyLimitsControl({
       setReading(true);
       try {
         const authority = await refresh('reconcile');
-        if (error === null && authority) setDraft(newDraft(authorityBaseline(authority)));
+        if (error === null && authority) setDraft(editLimits(authorityBaseline(authority)));
       } finally {
         setReading(false);
       }
     },
   );
-  const error = save.error ?? readError;
-  const lost = [error, save.refreshError].some(
+  const error = readError ?? (save.outcome === 'conflict' ? null : save.error);
+  const lost = [readError, save.error, save.refreshError].some(
     (failure) =>
       isUnauthorized(failure) ||
       isForbidden(failure) ||
@@ -130,14 +122,17 @@ export function ManagedKeyLimitsControl({
   const refreshFailed = save.outcome === 'refresh-failed';
   const locked = unavailable || lost || reading || save.isPending || unknown || refreshFailed;
   const changes = keyLimitChanges(draft, baseline.limits);
-  const changed = changes !== null && Object.keys(changes).length > 0;
+  const pendingChoice = needsReview(draft);
+  const changed = changes !== null && Object.keys(changes).length > 0 && !pendingChoice;
   const reread = async () => {
+    setCompared(false);
     setReading(true);
     setReadError(null);
     try {
       const authority = await refresh('compare');
       if (!authority) return;
-      setDraft((current) => ({ ...current, baseline: authorityBaseline(authority) }));
+      setDraft((current) => compareLimits(current, authorityBaseline(authority)));
+      setCompared(true);
       save.reset();
     } catch (error) {
       setReadError(error);
@@ -148,7 +143,7 @@ export function ManagedKeyLimitsControl({
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <section className="nb-stack">
-      <DraftLeaveGuard dirty={isDirty(draft) && !lost} />
+      <DraftLeaveGuard dirty={hasLimitEdits(draft) && !lost} />
       <KeyLimitSummary concurrency={item.max_concurrency} rpm={item.max_rpm} queue={item} />
       <p className="muted">{t('common.keyLimits.managedHint')}</p>
       <KeyLimitFields
@@ -156,21 +151,35 @@ export function ManagedKeyLimitsControl({
         rpm={rpm}
         queue={queue}
         onQueue={(value) => {
+          setCompared(false);
           if (!conflict) save.reset();
           setDraft((current) => ({ ...current, queue: value }));
         }}
         disabled={locked}
         onConcurrency={(value) => {
+          setCompared(false);
           if (!conflict) save.reset();
           setDraft((current) => ({ ...current, concurrency: value }));
         }}
         onRPM={(value) => {
+          setCompared(false);
           if (!conflict) save.reset();
           setDraft((current) => ({ ...current, rpm: value }));
         }}
       />
+      {!unavailable && (
+        <KeyLimitReview
+          edit={draft}
+          conflict={conflict}
+          compared={compared}
+          disabled={locked}
+          onChoose={(group, choice) => {
+            setCompared(true);
+            setDraft((current) => resolveLimits(current, group, choice));
+          }}
+        />
+      )}
       {unavailable ? <p>{t('common.keyLimits.unavailable')}</p> : null}
-      {conflict ? <p role="status">{t('common.keyLimits.conflict')}</p> : null}
       {error ? <ErrorState error={error} /> : null}
       {save.refreshError ? (
         <ErrorState
@@ -207,7 +216,8 @@ export function ManagedKeyLimitsControl({
               save.mutate(save.variables);
               return;
             }
-            if (!changed || !baseline.keyRevision) return;
+            if (!changed || locked || conflict || !baseline.keyRevision) return;
+            setCompared(false);
             save.mutate({
               expected_revision: baseline.donationRevision,
               expected_key_limits_revision: baseline.keyRevision,
@@ -217,11 +227,13 @@ export function ManagedKeyLimitsControl({
         >
           {t(unknown ? 'common.donationReview.retrySame' : 'common.keyLimits.save')}
         </Button>
-        {isDirty(draft) && !locked && (
+        {hasLimitEdits(draft) && !locked && (
           <Button
             type="button"
             onClick={() => {
-              setDraft(newDraft(incoming));
+              setCompared(false);
+              setReadError(null);
+              setDraft(editLimits(incoming));
               save.reset();
             }}
           >

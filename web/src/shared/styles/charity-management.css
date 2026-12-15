@@ -10,6 +10,12 @@
 .charity-management :is(.charity-model-editor, .donation-key-editor) {
   width: 100%;
 }
+.charity-management .charity-donations__panes > .nb-detail-target .nb-btn,
+.charity-management .donation-key-editor .nb-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .charity-management .donation-key-editor h5 {
   font-size: 1rem;
   margin-block: 1rem 0.5rem;
