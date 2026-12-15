@@ -245,6 +245,80 @@ test('unknown exchange reuses its receipt after the game closes', async ({ brows
   await ctx.close();
   await admin.close();
 });
+test('two tabs check a changed cast before resuming and preserve moves on pause', async ({
+  browser,
+}) => {
+  const admin = await context(browser, true),
+    ctx = await context(browser, false, 2);
+  const first = await ctx.newPage(),
+    second = await ctx.newPage();
+  const game = fixture().user_url + '/games/lake-notes';
+  const overlay = first.locator('.lake-original #overlayButton');
+  const other = second.locator('.lake-original #overlayButton');
+  const note = first.locator('.lake-save-note');
+  const writes: string[] = [];
+  first.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path.startsWith(base + '/casts/'))
+      writes.push(path.split('/').at(-1)!);
+  });
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await configure(admin);
+    await first.goto(game);
+    await first.route(
+      '**/casts/*/checkpoint',
+      async (route) => {
+        await delayed;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await first.locator('.lake-original #startButton').click();
+    await expect.poll(() => writes).toEqual(['checkpoint']);
+    await second.goto(game);
+    await expect(other).toHaveText(u.takeOver);
+    const takeover = second.waitForResponse('**/casts/*/resume');
+    await other.click();
+    expect((await takeover).status()).toBe(200);
+    await expect(other).toBeHidden();
+    const pause = second.waitForResponse('**/casts/*/pause');
+    await second.locator('.lake-platform-controls').getByRole('button', { name: u.pause }).click();
+    expect((await pause).status()).toBe(200);
+    const saved = (await profile(ctx)).cast!;
+    expect(saved.ack_tick).toBeGreaterThan(0);
+    expect(saved.paused).toBe(true);
+
+    release();
+    await expect(overlay).toHaveText(u.checkSaved);
+    await expect(note).toContainText(u.controllerLost);
+    await first.route('**/casts/' + saved.id, (route) => route.abort('failed'), { times: 1 });
+    await overlay.click();
+    await expect(note).toContainText(u.readFailed);
+    await expect(note).not.toContainText(u.saved);
+    await overlay.click();
+    await expect(overlay).toHaveText(u.resume);
+    await expect(note).toContainText(u.saved);
+    expect(writes).toEqual(['checkpoint']);
+    const resume = first.waitForResponse('**/casts/*/resume');
+    await overlay.click();
+    const response = await resume;
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON()).toMatchObject({
+      generation: saved.generation,
+      expected_revision: saved.revision,
+    });
+    await expect(overlay).toBeHidden();
+  } finally {
+    release();
+    await ctx.close();
+    await admin.close();
+  }
+});
+
 test('game layout, menus and cover fit both themes and small screens', async ({ browser }) => {
   const admin = await context(browser, true);
   await configure(admin);

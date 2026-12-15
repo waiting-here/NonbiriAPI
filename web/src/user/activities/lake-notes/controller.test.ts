@@ -164,6 +164,8 @@ describe('Lake cast control', () => {
     controller.adopt(result);
     controller.subscribe(notice);
     const pending = controller.readCurrent();
+    expect(controller.snapshot().status).toBe('checking');
+    notice.mockClear();
     controller.dispose();
     finish(fixture(19));
     await pending;
@@ -171,6 +173,73 @@ describe('Lake cast control', () => {
     expect(saved).not.toHaveBeenCalled();
     expect(notice).not.toHaveBeenCalled();
     expect(server.pause).not.toHaveBeenCalled();
+  });
+
+  it('never replaces unconfirmed input or a pending save with a read', async () => {
+    const result = fixture(),
+      server = transport(result),
+      controller = new LakeController(server);
+    controller.adopt(result, true);
+    controller.tick();
+    await controller.readCurrent();
+    controller.tick();
+    expect(controller.queuedTicks()).toBe(2);
+    vi.mocked(server.checkpoint).mockRejectedValueOnce(new ApiError('network_error', 'Lost', 0));
+    await expect(controller.pause()).rejects.toThrow();
+    expect(controller.snapshot().status).toBe('unknown');
+    await controller.readCurrent();
+    expect(server.read).not.toHaveBeenCalled();
+    await controller.retry();
+    const [first, retry] = vi.mocked(server.checkpoint).mock.calls;
+    expect(retry).toEqual(first);
+    expect(controller.snapshot().status).toBe('paused');
+    expect(controller.snapshot().result?.cast.ack_tick).toBe(2);
+  });
+
+  it('keeps the last confirmed cast visible on a failed read and allows a fresh read', async () => {
+    const result = fixture(),
+      saved = vi.fn(),
+      server = transport(fixture(12)),
+      controller = new LakeController(server, saved);
+    controller.adopt(result);
+    vi.mocked(server.read).mockRejectedValueOnce(new ApiError('network_error', 'Lost', 0));
+    await expect(controller.readCurrent()).rejects.toThrow();
+    expect(controller.snapshot()).toMatchObject({ status: 'readFailed', result });
+    expect(saved).not.toHaveBeenCalled();
+    await controller.readCurrent();
+    expect(controller.snapshot().status).toBe('readonly');
+    expect(controller.snapshot().result?.cast.ack_tick).toBe(12);
+    expect(saved).toHaveBeenCalledOnce();
+    expect(server.pause).not.toHaveBeenCalled();
+  });
+
+  it('ignores duplicate reads and late replies after taking control', async () => {
+    const saved = vi.fn(),
+      server = transport(fixture()),
+      controller = new LakeController(server, saved);
+    controller.adopt(fixture());
+    const read = controller.readCurrent();
+    const duplicate = controller.readCurrent();
+    controller.adopt(fixture(13), true);
+    await Promise.all([read, duplicate]);
+    expect(server.read).toHaveBeenCalledOnce();
+    expect(saved).not.toHaveBeenCalled();
+    expect(controller.snapshot().status).toBe('running');
+    expect(controller.snapshot().result?.cast.ack_tick).toBe(13);
+  });
+
+  it('distinguishes an explicit save rejection from an acknowledged pause', async () => {
+    const result = fixture(),
+      server = transport(result),
+      controller = new LakeController(server);
+    controller.adopt(result, true);
+    vi.mocked(server.pause).mockRejectedValueOnce(new ApiError('rate_limit', 'Wait', 429));
+    await expect(controller.pause()).rejects.toThrow();
+    expect(controller.snapshot().status).toBe('saveFailed');
+    await controller.retry();
+    expect(server.pause).toHaveBeenCalledOnce();
+    await controller.readCurrent();
+    expect(controller.snapshot().status).toBe('readonly');
   });
 
   it('confirms a terminal tail accumulated while an earlier checkpoint was in flight', async () => {
@@ -399,7 +468,7 @@ describe('Lake cast control', () => {
     controller.adopt(result, true);
     controller.setHeld(true);
     for (let i = 0; i < 19; i++) controller.tick();
-    await controller.pause();
+    await Promise.all([controller.pause(), controller.pause()]);
     expect(server.checkpoint).toHaveBeenCalledOnce();
     expect(vi.mocked(server.checkpoint).mock.calls[0][1].to_tick).toBe(19);
     expect(server.pause).toHaveBeenCalledOnce();

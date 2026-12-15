@@ -15,7 +15,16 @@ export interface CastTransport {
   read(id: string): Promise<CastResult>;
 }
 export type ControllerStatus =
-  'readonly' | 'running' | 'saving' | 'paused' | 'unknown' | 'conflict' | 'terminal';
+  | 'readonly'
+  | 'running'
+  | 'saving'
+  | 'paused'
+  | 'unknown'
+  | 'conflict'
+  | 'terminal'
+  | 'checking'
+  | 'readFailed'
+  | 'saveFailed';
 export interface ControllerSnapshot {
   result: CastResult | null;
   status: ControllerStatus;
@@ -181,7 +190,7 @@ export class LakeController {
           this.rebase();
           this.controlling = false;
           this.publish(
-            error instanceof ApiError && error.status === 409 ? 'conflict' : 'paused',
+            error instanceof ApiError && error.status === 409 ? 'conflict' : 'saveFailed',
             error,
           );
         }
@@ -210,33 +219,27 @@ export class LakeController {
     if (next) await this.send(next);
   }
   async pause() {
-    if (!this.controlling) return;
+    if (!this.controlling || this.pausing) return;
     this.held = false;
     this.pausing = true;
-    if (this.inFlight) await this.inFlight;
-    if (this.attempt) return;
-    while (
-      this.inputs.length &&
-      this.confirmed &&
-      !this.confirmed.cast.paused &&
-      !terminalPhase(this.confirmed.cast.phase)
-    )
-      await this.flush();
-    this.running = false;
-    if (!this.confirmed || this.confirmed.cast.paused || terminalPhase(this.confirmed.cast.phase)) {
+    try {
+      if (this.inFlight) await this.inFlight;
+      if (this.attempt) return;
+      while (this.inputs.length && this.controlling) await this.flush();
+      this.running = false;
+      if (!this.confirmed || !this.controlling) return;
+      await this.send({
+        kind: 'pause',
+        id: this.confirmed.cast.id,
+        input: controlInput(this.confirmed.cast),
+        key: operationKey(),
+      });
+    } finally {
       this.pausing = false;
-      return;
     }
-    await this.send({
-      kind: 'pause',
-      id: this.confirmed.cast.id,
-      input: controlInput(this.confirmed.cast),
-      key: operationKey(),
-    });
-    this.pausing = false;
   }
   async retry() {
-    if (!this.attempt) return;
+    if (!this.attempt || this.inFlight) return;
     const previous = this.attempt;
     await this.send(previous);
     // A recovered connection never silently restarts input from an old device.
@@ -245,13 +248,29 @@ export class LakeController {
     await this.pause();
   }
   async readCurrent() {
-    this.running = false;
-    this.held = false;
-    this.controlling = false;
-    if (this.inFlight || !this.confirmed) return;
-    const result = await this.transport.read(this.confirmed.cast.id);
+    // A read must never discard local input or an unconfirmed mutation.
+    const previous = this.confirmed;
+    if (
+      !previous ||
+      this.stopped ||
+      this.controlling ||
+      this.attempt ||
+      this.inFlight ||
+      this.value.status === 'checking'
+    )
+      return;
+    this.publish('checking');
+    let result: CastResult;
+    try {
+      result = await this.transport.read(previous.cast.id);
+    } catch (error) {
+      if (this.stopped || this.confirmed !== previous) return;
+      this.publish('readFailed', error);
+      throw error;
+    }
+    if (this.stopped || this.confirmed !== previous) return;
     this.adopt(result, false);
-    if (!this.stopped) this.saved(result);
+    this.saved(result);
   }
   dispose() {
     this.stopped = true;

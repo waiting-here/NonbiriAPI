@@ -23,6 +23,7 @@ import { useUserSession } from '../../data';
 import { economySessionRequest } from '../../features/economy/queries';
 import { type Action } from './rules';
 import { LakeController } from './controller';
+import { castProgress } from './progress';
 import { NativeLake } from './NativeLake';
 import { nativeEnglish } from './native-language';
 import { useLakeCopy, type LakeText } from './copy';
@@ -358,7 +359,7 @@ function LakeContent({ account }: { account: string }) {
       query.isSuccess &&
       query.isFetchedAfterMount &&
       view?.cast &&
-      !['running', 'saving', 'unknown'].includes(status)
+      !['running', 'saving', 'unknown', 'checking'].includes(status)
     )
       controller.adopt({ profile: view, cast: view.cast });
   }, [query.data, query.isSuccess, query.isFetchedAfterMount, controller]);
@@ -440,6 +441,7 @@ function LakeContent({ account }: { account: string }) {
   const view = query.data,
     unfinished = Boolean(view.cast && !terminalPhase(view.cast.phase));
   const locked =
+    state.status === 'checking' ||
     collection.isPending ||
     collection.outcome === 'unknown' ||
     query.isFetching ||
@@ -452,15 +454,27 @@ function LakeContent({ account }: { account: string }) {
     if (blocked) return;
     return action.mutateAsync({ ...input, expected_profile_revision: view.revision });
   };
+  const progress = state.result ? castProgress(state.status, view.readonly) : null;
+  const saveAction =
+    progress?.action === 'takeOver' || progress?.action === 'resume'
+      ? 'checkSaved'
+      : progress?.action;
+  const checkSaved = () => void controller.readCurrent().catch(() => undefined);
+  const pause = () => void controller.pause().catch(() => undefined);
   const resume = () => {
-    if (controller.snapshot().status === 'unknown') {
+    if (locked) return;
+    const current = controller.snapshot();
+    const next = castProgress(current.status, view.readonly).action;
+    if (next === 'checkSaved') return checkSaved();
+    if (next === 'retry') {
       void controller.retry().catch(() => undefined);
       return;
     }
-    const cast = controller.snapshot().result?.cast ?? view.cast;
-    if (cast && !locked && !view.readonly)
+    const cast = current.result?.cast;
+    if (cast && (next === 'resume' || next === 'takeOver'))
       control.mutate({ kind: 'resume', id: cast.id, input: controlInput(cast) });
   };
+  const showStateError = state.status === 'saveFailed' ? state.error : null;
   return (
     <div className="page lake-page">
       <PageHeader
@@ -505,9 +519,7 @@ function LakeContent({ account }: { account: string }) {
               control.mutate({ kind: 'start', expected_profile_revision: view.revision });
           },
           resume,
-          pause: () => {
-            void controller.pause().catch(() => undefined);
-          },
+          pause,
           blocked: () => blocked,
           busy: () => locked,
           readonly: () => view.readonly,
@@ -529,35 +541,20 @@ function LakeContent({ account }: { account: string }) {
           </button>
         ) : null}
         <p className="lake-save-note">
-          {text('saveHelp')}{' '}
-          <span role="status">
-            {state.status === 'unknown'
-              ? text('reconnecting')
-              : state.status === 'saving'
-                ? text('saving')
-                : text('saved')}
-          </span>
+          {text('saveHelp')} <span role="status">{progress ? text(progress.hint) : null}</span>
         </p>
-        {unfinished && state.status !== 'saving' ? (
+        {saveAction && (unfinished || saveAction === 'retry') ? (
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
-            onClick={() => void controller.readCurrent().catch(() => undefined)}
+            disabled={locked}
+            onClick={saveAction === 'pause' ? pause : saveAction === 'retry' ? resume : checkSaved}
           >
-            {text('checkSaved')}
+            {text(saveAction)}
           </button>
         ) : null}
-        {state.status === 'unknown' ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            onClick={() => void controller.retry().catch(() => undefined)}
-          >
-            {text('retry')}
-          </button>
-        ) : null}
-        {state.error || action.error || control.error ? (
-          <ErrorState error={state.error ?? action.error ?? control.error} />
+        {showStateError || action.error || control.error ? (
+          <ErrorState error={showStateError ?? action.error ?? control.error} />
         ) : null}
         {action.outcome === 'unknown' || control.outcome === 'unknown' ? (
           <div role="status">

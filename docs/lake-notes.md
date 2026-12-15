@@ -47,7 +47,9 @@ Routes use the cookie session at `/api/games/lake-notes`. Mutations require the 
 | `POST /casts/{id}/checkpoint` | `generation,expected_revision,from_tick,to_tick,initial_held,edges:[{tick,held}]` |
 | `POST /casts/{id}/pause` or `/resume` | `generation,expected_revision` |
 
-The frontend animates the shared deterministic rules immediately; the server verifies inputs and commits rewards. Cast leases stop offline progress. Resume takes control of the saved cast without resampling its encounter. Read-only state and pause remain available during maintenance.
+The browser animates each move immediately. The server verifies inputs and commits rewards. Cast leases stop offline progress. Read-only state and pause remain available during maintenance.
+
+Use **Pause and save** before switching devices. This sends any moves since the last automatic save, then pauses the cast. If confirmation is missing, **Retry the same action** reuses the original request. If the cast changed, **Check latest progress** loads the saved state without taking control. Continuing on this device stops other pages from controlling the cast and keeps the same encounter.
 
 Each checkpoint advances at most 120 ticks at 60 Hz, with a six-second lease.
 The server reuses values within that checkpoint's transaction when building its
