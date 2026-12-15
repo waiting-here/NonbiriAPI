@@ -1328,6 +1328,44 @@ for (const station of ['admin', 'user'] as const) {
   );
 
   test(
+    station + ' shows the selected workspace tabs after resizing and enlarging text',
+    async ({ context, page }) => {
+      const setup = await prepareStation(context, page, station, 1280);
+      await installManagementRoutes(page, station, initialState());
+      const entry = station === 'admin' ? '/charity?' : '/steward?tab=charity&';
+      await page.goto(
+        setup.origin +
+          entry +
+          'charity_section=sources&source_scope=active&source_q=detail&sources_page=2&sources_page_size=10',
+      );
+      await expect(sourceListItem(page)).toBeVisible();
+      const selected = page.getByRole('tab', { selected: true });
+      await expect(selected).toHaveCount(station === 'admin' ? 1 : 2);
+      for (const width of [640, 744, 390, 1133]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.evaluate(async () => {
+          document.documentElement.style.fontSize = '32px';
+          await document.fonts.ready;
+        });
+        const hidden = await selected.evaluateAll((tabs) =>
+          tabs.flatMap((tab) => {
+            const list = tab.closest('[role="tablist"]');
+            if (!list) throw new Error('Selected tab has no tab list');
+            const box = list.getBoundingClientRect();
+            const rect = tab.getBoundingClientRect();
+            return rect.left < Math.max(0, box.left) - 1 ||
+              rect.right > Math.min(innerWidth, box.right) + 1
+              ? [tab.textContent]
+              : [];
+          }),
+        );
+        expect(hidden, 'Selected tabs outside the visible row at ' + width).toEqual([]);
+      }
+      await assertStationClean(page, setup);
+    },
+  );
+
+  test(
     station + ' returns focus from a source-group detail to the paginated source row',
     async ({ context, page }) => {
       const setup = await prepareStation(context, page, station);

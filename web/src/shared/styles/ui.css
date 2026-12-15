@@ -1799,6 +1799,19 @@ button.nb-row:hover {
   box-shadow: var(--nb-focus-ring);
   border-radius: var(--nb-radius-sm);
 }
+/* Workspace labels can outgrow both rows even at tablet and desktop widths. */
+.nb-tabs--wrap {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+.nb-tabs--wrap [role='tab'] {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 /* Narrow screens: wrap instead of hiding tabs behind an invisible horizontal scroll. */
 @media (width < 40rem) {
   .nb-tabs {

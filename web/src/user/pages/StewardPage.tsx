@@ -291,6 +291,7 @@ export function StewardPage() {
           </Link>
         )}
         <Tabs
+          className="nb-tabs nb-tabs--wrap"
           label={t('user.steward.sectionsLabel')}
           value={section}
           onChange={setSection}
