@@ -522,6 +522,7 @@ export function MultiTargetBindingWorkflow({
       ) : (
         <>
           <TextFilterBar
+            appliedValue={q}
             query={models}
             activeCount={q ? 1 : 0}
             onReset={() => {

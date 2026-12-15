@@ -1504,6 +1504,10 @@ export function UserManagement({
         <div className="nb-md__list nb-stack" ref={listRef} tabIndex={-1}>
           <Card>
             <TextFilterBar
+              appliedValue={query}
+              otherFiltersChanged={
+                userIDDraft.trim() !== userID || discordIDDraft.trim() !== discordID
+              }
               query={users}
               label={t('management.users.searchAria')}
               value={queryDraft}

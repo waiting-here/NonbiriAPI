@@ -139,6 +139,7 @@ export function ChannelBindingPresets({
           <Panel>
             <PanelBody>
               <TextFilterBar
+                appliedValue={q}
                 query={list}
                 activeCount={q ? 1 : 0}
                 onReset={() => {
@@ -643,6 +644,7 @@ function PresetTargetPicker({
     <section className="nb-form" aria-label={t('common.bindingPresets.chooseTarget')}>
       <h3>{t('common.bindingPresets.chooseTarget')}</h3>
       <TextFilterBar
+        appliedValue={q}
         query={models}
         activeCount={q ? 1 : 0}
         onReset={() => {

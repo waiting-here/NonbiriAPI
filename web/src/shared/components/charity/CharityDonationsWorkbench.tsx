@@ -1006,7 +1006,8 @@ export function DonationsPanel({
   const [queryDraft, setQueryDraft] = useSearchDraft(rawQuery);
   const [userDraft, setUserDraft] = useSearchDraft(rawUser, 'donor_user_id');
   const [discordDraft, setDiscordDraft] = useSearchDraft(rawDiscord, 'donor_discord_id');
-  const pendingSearch = query !== queryDraft || userID !== userDraft || discordID !== discordDraft;
+  const pendingIdentity = userID !== userDraft || discordID !== discordDraft;
+  const pendingSearch = query !== queryDraft || pendingIdentity;
   const canSelect = filtersValid && !pendingSearch;
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
@@ -1315,6 +1316,8 @@ export function DonationsPanel({
             </div>
             <div className="charity-donation-toolbar">
               <TextFilterBar
+                appliedValue={query}
+                otherFiltersChanged={pendingIdentity}
                 query={filtersValid ? list : undefined}
                 onReset={resetFilters}
                 revealSecondary={!userValid || !discordValid || invalidHandling || invalidStatus}
@@ -1322,13 +1325,6 @@ export function DonationsPanel({
                   rawQuery === null && !queryDraft ? (
                     <RepeatedFilterError onClear={() => updateFilters({ q: '' })} />
                   ) : undefined
-                }
-                footer={
-                  pendingSearch && (
-                    <p className="nb-small" role="status">
-                      {t('common.searchNotApplied')}
-                    </p>
-                  )
                 }
                 activeCount={
                   [handling, status, userValid && userID, discordValid && discordID].filter(Boolean)

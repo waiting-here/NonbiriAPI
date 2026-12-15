@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useLocation, useNavigationType } from 'react-router';
 import { pendingFilterValues } from './useSearchState';
 
@@ -25,19 +25,22 @@ export function useSearchDraft(applied: string | null, name = 'q') {
       after && after.from !== location.key && navigation !== 'POP' && after.submitted === applied;
     setDraft({ applied, value: newer ? draft.value : (applied ?? '') });
   }
-  function edit(value: string) {
-    // Read on input, before the router commits. Only this field matters:
-    // another control can update pagination during the same transition.
-    const values = pendingFilterValues(location, name);
-    const submitted = values && (values.length > 1 ? null : (values[0] ?? ''));
-    setDraft({
-      applied,
-      value,
-      afterSubmit:
-        submitted !== undefined && submitted !== applied
-          ? { from: location.key, submitted }
-          : undefined,
-    });
-  }
+  const edit = useCallback(
+    (value: string) => {
+      // Read on input, before the router commits. Only this field matters:
+      // another control can update pagination during the same transition.
+      const values = pendingFilterValues(location, name);
+      const submitted = values && (values.length > 1 ? null : (values[0] ?? ''));
+      setDraft({
+        applied,
+        value,
+        afterSubmit:
+          submitted !== undefined && submitted !== applied
+            ? { from: location.key, submitted }
+            : undefined,
+      });
+    },
+    [location, name, applied],
+  );
   return [draft.value, edit] as const;
 }

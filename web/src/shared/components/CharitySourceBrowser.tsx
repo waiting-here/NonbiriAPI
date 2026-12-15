@@ -9,6 +9,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { Fold } from '@shared/components/ui/Fold';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
 import { DonationKeyNotes } from './DonationControlFacts';
@@ -546,8 +547,11 @@ export function CharitySourceBrowser({
   const [revoked, setRevoked] = useState(false);
   const capabilityNotified = useRef(false);
   const identityRef = useRef(identity);
-  const [sourceSearchDraft, setSourceSearchDraft] = useState(sourceSearch.value);
-  const [keySearchDraft, setKeySearchDraft] = useState(keySearch.value);
+  const [sourceSearchDraft, setSourceSearchDraft] = useSearchDraft(
+    sourceSearch.value,
+    SOURCE_QUERY_PARAM,
+  );
+  const [keySearchDraft, setKeySearchDraft] = useSearchDraft(keySearch.value, KEY_QUERY_PARAM);
   const sourcePager = useUrlPagePager({
     station,
     listType: SOURCE_LIST_TYPE,
@@ -702,17 +706,7 @@ export function CharitySourceBrowser({
       }
       return next;
     });
-  }, [client, identity, setSearchParams]);
-
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    setSourceSearchDraft(sourceSearch.value);
-  }, [sourceSearch.value]);
-
-  useEffect(() => {
-    setKeySearchDraft(keySearch.value);
-  }, [keySearch.value]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  }, [client, identity, setSearchParams, setSourceSearchDraft, setKeySearchDraft]);
 
   useEffect(() => {
     if (
@@ -888,6 +882,7 @@ export function CharitySourceBrowser({
       </header>
       <div className="charity-source-browser__filters">
         <TextFilterBar
+          appliedValue={sourceSearch.value}
           query={sources}
           activeCount={
             [sourceSearch.value, handling.value, keyState === 'all' ? '' : keyState].filter(Boolean)
@@ -1051,6 +1046,7 @@ export function CharitySourceBrowser({
                 </Button>
               </header>
               <TextFilterBar
+                appliedValue={keySearch.value}
                 query={sourceKeys}
                 activeCount={[keySearch.value, idle.value].filter(Boolean).length}
                 onReset={() => {

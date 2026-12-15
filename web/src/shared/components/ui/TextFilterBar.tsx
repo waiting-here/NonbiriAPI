@@ -9,6 +9,8 @@ type Props = Omit<ComponentProps<typeof FilterBar>, 'search' | 'onSubmit'> & {
   label: string;
   placeholder?: string;
   value: string;
+  appliedValue: string;
+  otherFiltersChanged?: boolean;
   onChange: (value: string) => void;
   onSubmit: (query: string) => void;
   searchError?: ReactNode;
@@ -36,6 +38,8 @@ export function TextFilterBar({
   label,
   placeholder,
   value,
+  appliedValue,
+  otherFiltersChanged = false,
   onChange,
   onSubmit,
   searchError,
@@ -46,12 +50,24 @@ export function TextFilterBar({
   children,
   ...filters
 }: Props) {
+  const { t } = useTranslation();
   const query = trim ? value.trim() : value;
   const inputError = useSearchError(query, limit);
   const error = searchError ?? inputError;
+  const changed = otherFiltersChanged || query !== appliedValue;
   return (
     <FilterBar
       {...filters}
+      footer={
+        <>
+          {changed && !error && !disabled && !filters.submitDisabled && (
+            <p className="nb-small" role="status">
+              {t('common.searchNotApplied')}
+            </p>
+          )}
+          {filters.footer}
+        </>
+      }
       submitDisabled={disabled || filters.submitDisabled || Boolean(error)}
       resetDisabled={disabled || filters.resetDisabled}
       onSubmit={() => onSubmit(query)}

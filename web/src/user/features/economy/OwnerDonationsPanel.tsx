@@ -229,6 +229,7 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
         }
       >
         <TextFilterBar
+          appliedValue={q}
           query={query}
           onReset={() => {
             setDraft('');

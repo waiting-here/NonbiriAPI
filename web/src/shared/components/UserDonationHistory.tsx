@@ -114,6 +114,7 @@ export function UserDonationHistory({
       ) : (
         <>
           <TextFilterBar
+            appliedValue={query}
             query={list}
             onReset={reset}
             activeCount={[query, status].filter(Boolean).length}

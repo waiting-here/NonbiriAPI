@@ -388,6 +388,10 @@ export function BlacklistManagement({
       {!panelOpen ? feedback : null}
       <Card className="blacklist-results">
         <TextFilterBar
+          appliedValue={q}
+          otherFiltersChanged={
+            actorDraft.trim() !== actorUserID || discordDraft.trim() !== filterDiscordID
+          }
           query={result}
           label={label.search}
           value={search}

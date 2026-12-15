@@ -695,6 +695,7 @@ export function DonationResourcePicker({
 
   const endpointSearchForm = (
     <TextFilterBar
+      appliedValue={endpointSearch}
       query={endpointQuery}
       activeCount={endpointSearch ? 1 : 0}
       label={t('user.charity.resourcePicker.endpointSearch')}
@@ -713,6 +714,7 @@ export function DonationResourcePicker({
 
   const keySearchForm = (
     <TextFilterBar
+      appliedValue={keySearch}
       query={keyQuery}
       activeCount={keySearch ? 1 : 0}
       label={t('user.charity.resourcePicker.keySearch')}

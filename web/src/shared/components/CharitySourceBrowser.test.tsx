@@ -1,5 +1,5 @@
 import { useLocation } from 'react-router';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { CharitySourceBrowser } from './CharitySourceBrowser';
@@ -322,6 +322,30 @@ describe('CharitySourceBrowser', () => {
           request.pathname === '/admin/api/donation-sources' && !request.searchParams.has('q'),
       ).length,
     ).toBeGreaterThan(0);
+  });
+
+  it('keeps a newer source draft while loading a just-submitted search', async () => {
+    const { requests } = installFetch();
+    const view = await renderWithProviders(
+      <BrowserHarness role="admin" accountId="admin:one" enabled onOpenDonation={vi.fn()} />,
+      { station: 'admin', role: 'admin', route: '/charity' },
+    );
+    const input = await screen.findByRole('searchbox', { name: 'Search service sources' });
+    await screen.findByRole('button', { name: /Custom endpoint: https:\/\/source-0/ });
+    const submit = view.getByRole('button', { name: 'Search' });
+    fireEvent.change(input, { target: { value: 'coral' } });
+    act(() => {
+      fireEvent.click(submit);
+      fireEvent.change(input, { target: { value: 'reef' } });
+    });
+    await waitFor(() => expect(currentSearch()).toContain('source_q=coral'));
+    expect(input).toHaveValue('reef');
+    expect(requests.some((request) => request.searchParams.get('q') === 'reef')).toBe(false);
+    const hint = /changes haven.t been applied/i;
+    expect(screen.getByText(hint)).toBeVisible();
+    await view.user.click(submit);
+    await waitFor(() => expect(currentSearch()).toContain('source_q=reef'));
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
   });
 
   it('does not discard an overlong source filter before the operator can fix it', async () => {

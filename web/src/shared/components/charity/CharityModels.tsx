@@ -1697,6 +1697,7 @@ export function ModelsPanel({
       {canRead && !selectedId && !creating ? (
         <Card className="nb-wide-table-region">
           <TextFilterBar
+            appliedValue={query}
             query={models}
             activeCount={[query, enabled].filter(Boolean).length}
             onReset={() => {

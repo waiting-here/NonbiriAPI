@@ -181,6 +181,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
         <Panel>
           <PanelBody>
             <TextFilterBar
+              appliedValue={q}
               query={list}
               activeCount={q ? 1 : 0}
               onReset={() => {

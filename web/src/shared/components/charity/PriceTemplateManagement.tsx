@@ -201,6 +201,7 @@ export function PriceTemplateManagement({
       <Panel>
         <PanelBody>
           <TextFilterBar
+            appliedValue={q}
             query={list}
             activeCount={state === 'all' ? 0 : 1}
             onReset={() => {

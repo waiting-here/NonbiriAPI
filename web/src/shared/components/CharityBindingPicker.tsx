@@ -508,6 +508,7 @@ function CharityBindingPickerBody({
           {!selectedSource ? (
             <>
               <TextFilterBar
+                appliedValue={sourceQuery}
                 query={sources}
                 activeCount={
                   Number(Boolean(sourceQuery)) +
@@ -621,6 +622,7 @@ function CharityBindingPickerBody({
               {!selectedKey ? (
                 <>
                   <TextFilterBar
+                    appliedValue={keyQuery}
                     query={sourceKeys}
                     activeCount={keyQuery ? 1 : 0}
                     disabled={interactionBlocked}
@@ -724,6 +726,7 @@ function CharityBindingPickerBody({
                     />
                   ) : null}
                   <TextFilterBar
+                    appliedValue={candidateQuery}
                     query={candidates}
                     activeCount={[candidateQuery, candidateSource].filter(Boolean).length}
                     disabled={interactionBlocked}

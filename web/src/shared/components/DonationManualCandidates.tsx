@@ -134,6 +134,7 @@ export function DonationManualCandidates({
       <h4>{t('common.manualCandidates.title')}</h4>
       <p>{t('common.manualCandidates.help')}</p>
       <TextFilterBar
+        appliedValue={q}
         query={query}
         activeCount={q ? 1 : 0}
         onReset={() => {

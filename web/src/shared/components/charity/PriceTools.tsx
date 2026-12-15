@@ -81,6 +81,7 @@ function ModelPriceReference({ role, onApply, onCapabilityLoss }: PriceToolsProp
     <div className="nb-form">
       <Note>{t('common.workflow.referenceHelp')}</Note>
       <TextFilterBar
+        appliedValue={q}
         query={query}
         activeCount={q ? 1 : 0}
         label={t('common.search')}
@@ -198,6 +199,7 @@ function PriceTemplates({
   return (
     <div className="nb-form">
       <TextFilterBar
+        appliedValue={q}
         query={query}
         activeCount={q ? 1 : 0}
         label={t('common.search')}
