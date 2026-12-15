@@ -187,6 +187,57 @@ it('does not replace an invalid ticket quantity on blur or when switching ticket
   );
 });
 
+it('requires a fresh price after a rejected exchange without buying on reload', async () => {
+  const state = snapshot();
+  state.credits = { general: '100000', game: '0' };
+  const fresh = structuredClone(state);
+  fresh.shop.revision++;
+  fresh.shop.permanent_price = '15000';
+  const load = vi
+    .fn<GachaPort['load']>()
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockRejectedValueOnce(new TypeError('still offline'))
+    .mockResolvedValue(fresh);
+  const act = vi.fn<GachaPort['act']>(async (input) => {
+    if (input.action === 'buy' && input.revision === state.shop.revision)
+      throw new Error('price-changed');
+    return { snapshot: input.action === 'enter' ? state : fresh };
+  });
+  render(
+    <GachaApp
+      port={{ scope: 'user:new-price', load, act, history: async () => ({ items: [] }) }}
+    />,
+  );
+  fireEvent.click(await screen.findByTitle('兑换常驻抽奖券'));
+  const dialog = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  fireEvent.change(dialog.getByLabelText('兑换数量'), { target: { value: '3' } });
+  fireEvent.click(dialog.getByRole('button', { name: '兑换 3 张' }));
+  const reload = await dialog.findByRole('button', { name: '刷新价格' });
+  expect(dialog.queryByText('本次花费')).not.toBeInTheDocument();
+  expect(dialog.queryByRole('button', { name: '兑换 3 张' })).not.toBeInTheDocument();
+  fireEvent.click(reload);
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(reload).toBeEnabled());
+  fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+  fireEvent.click(screen.getByRole('button', { name: '刷新价格' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: '刷新价格' })).not.toBeInTheDocument(),
+  );
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(act).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByTitle('兑换常驻抽奖券'));
+  const updated = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  expect(updated.getByLabelText('兑换数量')).toHaveValue('3');
+  expect(updated.getByText('本次花费').nextElementSibling).toHaveTextContent('45,000 积分');
+  fireEvent.click(updated.getByRole('button', { name: '兑换 3 张' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(act).toHaveBeenCalledTimes(3);
+  expect(act).toHaveBeenLastCalledWith(
+    { action: 'buy', ticket: 'permanent', quantity: 3, revision: fresh.shop.revision },
+    expect.any(String),
+  );
+});
+
 it('keeps rendering when an authoritative purchase response changes a wallet below zero', async () => {
   const state = snapshot();
   const act = vi.fn<GachaPort['act']>(async (input) => {

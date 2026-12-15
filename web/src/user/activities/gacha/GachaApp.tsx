@@ -134,6 +134,7 @@ export function GachaApp({
   const [draw, setDraw] = useState<DrawReceipt | null>(null),
     [history, setHistory] = useState<DrawReceipt[]>([]);
   const [replay, setReplay] = useState<DrawReceipt | null>(null);
+  const [shopStale, setShopStale] = useState(false);
   const [openAttempt, setOpenAttempt] = useState(0);
   const [working, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -182,6 +183,7 @@ export function GachaApp({
   function accept(snapshot: Snapshot) {
     setReceivedAt(Date.now());
     setState(snapshot);
+    setShopStale(false);
   }
   function remember(value: PendingAction | null) {
     pending.current = value;
@@ -268,8 +270,34 @@ export function GachaApp({
     const timer = window.setTimeout(() => setNotice(''), 4500);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  async function refreshAfterRejection(priceChanged: boolean) {
+    if (priceChanged) {
+      setShopStale(true);
+      setError('');
+    }
+    try {
+      const fresh = await port.load();
+      if (!mounted.current) return;
+      accept(fresh);
+      if (priceChanged) setError(t(...errorCopy['price-changed']));
+    } catch {
+      // A rejected price must stay unavailable until we get a new snapshot.
+    }
+  }
+  async function reloadPrices() {
+    if (inFlight.current || pending.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await refreshAfterRejection(true);
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
   async function act(input: Action, message = '') {
     if (inFlight.current) return;
+    if (shopStale && (input.action === 'buy' || input.action === 'redeem')) return;
     if (pending.current && JSON.stringify(pending.current.input) !== JSON.stringify(input)) return;
     const operation = pending.current ?? {
       input,
@@ -326,12 +354,7 @@ export function GachaApp({
                 'This action was not completed. Refresh and try again.',
               ),
         );
-        try {
-          const fresh = await port.load();
-          if (mounted.current) accept(fresh);
-        } catch {
-          /* Retain the last visible snapshot. */
-        }
+        await refreshAfterRejection(code === 'price-changed');
       }
     } finally {
       inFlight.current = false;
@@ -441,6 +464,23 @@ export function GachaApp({
         </Button>
       </Note>
     ) : null;
+  const priceNotice = shopStale ? (
+    <Note tone="warn">
+      {working ? (
+        <p role="status">{t('正在刷新价格…', 'Reloading prices…')}</p>
+      ) : (
+        <>
+          <p>
+            {t(
+              '价格变了，本次没有兑换。请刷新价格后再确认。',
+              'Prices changed. Nothing was exchanged. Reload prices before confirming.',
+            )}
+          </p>
+          <Button onClick={() => void reloadPrices()}>{t('刷新价格', 'Reload prices')}</Button>
+        </>
+      )}
+    </Note>
+  ) : null;
   const payment = ticketPayment(quantity, unitPrice, ticket === 'permanent' ? availableGame : 0n);
   return (
     <div className={'gacha-app' + (preferences.reduced ? ' gacha-static' : '')}>
@@ -562,7 +602,7 @@ export function GachaApp({
           tabIndex={0}
         >
           {error && <Note tone="bad">{error}</Note>}
-          {dialog !== 'buy' && recovery}
+          {dialog !== 'buy' && (recovery ?? priceNotice)}
           {page === 'pools' && (
             <>
               <div className="gacha-pool-nav">
@@ -908,7 +948,7 @@ export function GachaApp({
               viewGroup={setGroup}
             />
           )}
-          {page === 'shop' && (
+          {page === 'shop' && !shopStale && (
             <Shop
               state={currentState}
               english={english}
@@ -1077,6 +1117,8 @@ export function GachaApp({
             ) : (
               recovery
             )
+          ) : priceNotice ? (
+            priceNotice
           ) : (
             <Tabs
               label={t('票券类型', 'Ticket type')}
