@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
+import { ModelPair } from './models/RoutePreview';
+import type { ManualImpact } from './manualImpacts';
 import { EditVersions } from '@shared/components/EditVersions';
 import { Button } from '@shared/components/ui';
 import type { CatalogEntry } from './types';
@@ -10,16 +13,60 @@ type Field = keyof Values;
 
 const fields: Field[] = ['upstream_model_id', 'provider'];
 
+export function ManualReplacements({
+  impacts,
+  replacements,
+  links = false,
+}: {
+  impacts: readonly ManualImpact[];
+  replacements: ManualDraft['replacements'];
+  links?: boolean;
+}) {
+  const { t } = useTranslation();
+  const selected = impacts.filter(({ bindingId }) => replacements[bindingId]);
+  if (!selected.length) return null;
+  return (
+    <details open={selected.length <= 3} className="nb-stack nb-stack--sm">
+      <summary>{t('user.services.manualTargets', { total: selected.length })}</summary>
+      <ul className="core-manual-list">
+        {selected.map(({ bindingId, modelId, modelName }) => (
+          <li key={bindingId}>
+            <ModelPair
+              name={
+                links ? (
+                  <Link
+                    to={'/models?model_id=' + modelId}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={t('user.services.manualViewCurrent')}
+                  >
+                    {modelName}
+                  </Link>
+                ) : (
+                  modelName
+                )
+              }
+              upstream={replacements[bindingId]!}
+            />
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function ManualEntryReview({
   draft,
   entry,
   onApply,
+  targetsChanged,
   disabled,
   reveal,
 }: {
   draft: ManualDraft;
   entry: CatalogEntry;
   onApply: (draft: ManualDraft) => void;
+  targetsChanged: boolean;
   disabled: boolean;
   reveal: boolean;
 }) {
@@ -48,16 +95,30 @@ export function ManualEntryReview({
     for (const key of fields) {
       if (original[key] !== values[key]) next.values[key] = picked[key] ?? values[key];
     }
-    if (!changedSource) next.replacements = replacements;
+    if (!changedSource && !targetsChanged) {
+      next.replacements = replacements;
+      next.previousImpacts = draft.previousImpacts;
+    }
     onApply(next);
   }
   return (
     <div className="nb-stack">
       <p className="core-inline-warning" role="alert" tabIndex={-1} ref={warning}>
-        {t('user.services.manualChanged')}
+        {targetsChanged && !changedSource
+          ? t('user.services.manualTargetsChanged')
+          : t('user.services.manualChanged')}
       </p>
-      {changedSource && Object.values(replacements).some(Boolean) && (
-        <p className="core-muted">{t('user.services.manualReplacementChanged')}</p>
+      {(changedSource || targetsChanged) && Object.values(replacements).some(Boolean) && (
+        <>
+          {changedSource && (
+            <p className="core-muted">{t('user.services.manualReplacementChanged')}</p>
+          )}
+          <ManualReplacements
+            links
+            impacts={draft.previousImpacts ?? []}
+            replacements={replacements}
+          />
+        </>
       )}
       {conflicts.length ? (
         conflicts.map((key) => {

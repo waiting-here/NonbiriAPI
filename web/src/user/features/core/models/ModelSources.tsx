@@ -13,7 +13,7 @@ import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useReducer, useState, type DragEvent } from 'react';
 import { addBindings, deleteBinding, getBindings, orderBindings } from '../api';
-import { CoreErrorPanel, CoreLoading, MutationNotice } from '../components';
+import { CoreErrorPanel, CoreLoading, MutationNotice, PendingCheck } from '../components';
 import { useCoreCopy } from '../copy';
 import { getBindingCandidatesPage } from '../pageApi';
 import { applyBindingsResponse, coreKeys, useBindings } from '../queries';
@@ -334,19 +334,17 @@ function BindingSelector({
       {invalidSelection ? (
         <p className="core-inline-warning">{t('models.selectionInvalid')}</p>
       ) : null}
-      <MutationNotice
-        onCheck={() => void reconcileAuthority()}
-        busy={busy}
-        outcome={
-          replayAttempt
-            ? 'unknown'
-            : operationStatus === 'conflict' ||
-                operationStatus === 'unknown' ||
-                operationStatus === 'error'
-              ? operationStatus
-              : null
-        }
-      />
+      {operationStatus === 'unknown' ? (
+        <PendingCheck operation={operation} />
+      ) : (
+        <MutationNotice
+          onCheck={() => void reconcileAuthority()}
+          busy={busy}
+          outcome={
+            operationStatus === 'conflict' || operationStatus === 'error' ? operationStatus : null
+          }
+        />
+      )}
       <FormActions>
         <span />
         <button
@@ -401,9 +399,53 @@ function localBindingPagination(
   };
 }
 
+function BindingPath({ binding }: { binding: Binding }) {
+  const copy = useBindingCopy();
+  return (
+    <span className="model-source-main">
+      {binding.targets.length > 1 ? (
+        <strong>
+          {copy.combination} · {binding.targets.length} {copy.combinationCount}
+        </strong>
+      ) : null}
+      {!binding.targets.length ? (
+        <SourcePath
+          source={{
+            service: binding.endpoint_note || binding.endpoint_base_url,
+            label: binding.endpoint_key_note,
+            head: binding.endpoint_key_display_head,
+            tail: binding.endpoint_key_display_tail,
+            upstream: binding.upstream_model_id,
+          }}
+        />
+      ) : null}
+      {binding.targets.map((target, index) => (
+        <SourcePath
+          key={target.id}
+          source={{
+            service:
+              target.connection_name ||
+              target.endpoint_note ||
+              (index === 0 ? binding.endpoint_note : '') ||
+              target.base_url,
+            label:
+              target.credential_note ||
+              target.key_note ||
+              (index === 0 ? binding.endpoint_key_note : undefined),
+            head:
+              target.display_head ?? (index === 0 ? binding.endpoint_key_display_head : undefined),
+            tail:
+              target.display_tail ?? (index === 0 ? binding.endpoint_key_display_tail : undefined),
+            upstream: target.upstream_model_id,
+          }}
+        />
+      ))}
+    </span>
+  );
+}
+
 function BindingOrder({ accountId, model }: { accountId: string; model: Model }) {
   const { t } = useCoreCopy();
-  const copy = useBindingCopy();
   const textModel = useModelText();
   const queryClient = useQueryClient();
   const bindings = useBindings(accountId, model.id);
@@ -415,7 +457,11 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
   });
   const [draftOrder, setDraftOrder] = useState<{ revision: string; ids: string[] } | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<Binding | null>(null);
+  const [removing, setRemoving] = useState<{
+    binding: Binding;
+    revision: string;
+    open: boolean;
+  } | null>(null);
   type Intent =
     | { kind: 'order'; expectedRevision: string; order: string[] }
     | { kind: 'delete'; expectedRevision: string; bindingId: string };
@@ -486,6 +532,9 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
         : null;
   const reconciliationRequired = operation.outcome === 'refresh-failed';
   const replayAttempt = operation.outcome === 'unknown' ? (operation.variables ?? null) : null;
+  const removalChanged = Boolean(
+    removing && bindings.data && removing.revision !== bindings.data.binding_revision,
+  );
 
   const byId = useMemo(
     () => new Map((bindings.data?.bindings ?? []).map((binding) => [binding.id, binding])),
@@ -536,11 +585,18 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
     });
   };
   const remove = async () => {
-    if (!bindings.data || !removing || busy || replayAttempt?.kind === 'order') return;
+    if (
+      !bindings.data ||
+      !removing?.open ||
+      removalChanged ||
+      busy ||
+      replayAttempt?.kind === 'order'
+    )
+      return;
     await run({
       kind: 'delete',
-      expectedRevision: bindings.data.binding_revision,
-      bindingId: removing.id,
+      expectedRevision: removing.revision,
+      bindingId: removing.binding.id,
     });
   };
 
@@ -601,47 +657,7 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
                     onDrop={(event) => drop(event, binding.id)}
                   >
                     <span className="model-source-number">{absoluteIndex + 1}</span>
-                    <span className="model-source-main">
-                      {binding.targets.length > 1 ? (
-                        <strong>
-                          {copy.combination} · {binding.targets.length} {copy.combinationCount}
-                        </strong>
-                      ) : null}
-                      {!binding.targets.length ? (
-                        <SourcePath
-                          source={{
-                            service: binding.endpoint_note || binding.endpoint_base_url,
-                            label: binding.endpoint_key_note,
-                            head: binding.endpoint_key_display_head,
-                            tail: binding.endpoint_key_display_tail,
-                            upstream: binding.upstream_model_id,
-                          }}
-                        />
-                      ) : null}
-                      {binding.targets.map((target, index) => (
-                        <SourcePath
-                          key={target.id}
-                          source={{
-                            service:
-                              target.connection_name ||
-                              target.endpoint_note ||
-                              (index === 0 ? binding.endpoint_note : '') ||
-                              target.base_url,
-                            label:
-                              target.credential_note ||
-                              target.key_note ||
-                              (index === 0 ? binding.endpoint_key_note : undefined),
-                            head:
-                              target.display_head ??
-                              (index === 0 ? binding.endpoint_key_display_head : undefined),
-                            tail:
-                              target.display_tail ??
-                              (index === 0 ? binding.endpoint_key_display_tail : undefined),
-                            upstream: target.upstream_model_id,
-                          }}
-                        />
-                      ))}
-                    </span>
+                    <BindingPath binding={binding} />
                     {model.browse?.preview.find((entry) => entry.id === binding.id)?.state ? (
                       <span className="nb-badge">
                         {t(
@@ -680,7 +696,14 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
                           label: t('models.removeBinding'),
                           danger: true,
                           disabled: busy || reconciliationRequired || Boolean(replayAttempt),
-                          onSelect: () => setRemoving(binding),
+                          onSelect: () => {
+                            if (bindings.data)
+                              setRemoving({
+                                binding,
+                                revision: bindings.data.binding_revision,
+                                open: true,
+                              });
+                          },
                         },
                       ]}
                     />
@@ -698,12 +721,14 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
           />
         </>
       )}
-      {asNotice(
-        outcome,
-        () => void (operation.isSuccess ? operation.refresh() : operation.check()),
-        busy,
-        operation.outcome === 'refresh-failed',
-      )}
+      {replayAttempt
+        ? !removing?.open && <PendingCheck operation={operation} />
+        : asNotice(
+            outcome,
+            () => void (operation.isSuccess ? operation.refresh() : operation.check()),
+            busy,
+            operation.outcome === 'refresh-failed',
+          )}
       {staleOrder ? (
         <p role="status" className="core-inline-warning">
           {textModel('orderChanged')}
@@ -722,7 +747,18 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
             {textModel('discard')}
           </button>
         ) : null}
-        <span />
+        {replayAttempt?.kind === 'delete' && removing && !removing.open ? (
+          <button
+            type="button"
+            className="nb-btn nb-btn--danger-outline"
+            disabled={busy}
+            onClick={() => setRemoving({ ...removing, open: true })}
+          >
+            {t('models.removeBinding')}
+          </button>
+        ) : (
+          <span />
+        )}
         <button
           type="button"
           className="nb-btn nb-btn--primary"
@@ -743,19 +779,37 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
         </button>
       </FormActions>
       <ConfirmDialog
-        open={Boolean(removing)}
+        open={Boolean(removing?.open)}
         title={t('models.removeBindingTitle')}
-        description={t('models.removeBindingBody')}
+        description={
+          <div className="nb-stack nb-stack--sm">
+            <strong>{t('models.removeFrom', { name: model.full_name })}</strong>
+            {removing && <BindingPath binding={removing.binding} />}
+            <span>{t('models.removeBindingBody')}</span>
+          </div>
+        }
         confirmLabel={
           replayAttempt?.kind === 'delete' ? t('common.retrySame') : t('models.removeBinding')
         }
         danger
         busy={busy}
+        confirmDisabled={removalChanged || !bindings.data}
         onCancel={() => {
-          if (!busy) setRemoving(null);
+          if (busy) return;
+          if (removalChanged) operation.reset();
+          setRemoving(
+            removing && replayAttempt && !removalChanged ? { ...removing, open: false } : null,
+          );
         }}
         onConfirm={() => void remove()}
-      />
+      >
+        {removalChanged && (
+          <p className="core-inline-warning" role="alert">
+            {t('common.removeChanged')}
+          </p>
+        )}
+        {replayAttempt && <PendingCheck operation={operation} />}
+      </ConfirmDialog>
     </section>
   );
 }

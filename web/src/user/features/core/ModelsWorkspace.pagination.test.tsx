@@ -1093,7 +1093,7 @@ describe('ModelsWorkspace numbered pagination', () => {
       const note = screen.getByRole('textbox', {
         name: view.i18n.t('user.core.endpoints.manualProvider'),
       });
-      const add = screen.getByRole('button', { name: 'Add manual entry' });
+      const add = screen.getByRole('button', { name: 'Add by name' });
       expect(upstream).not.toHaveAttribute('maxlength');
       expect(note).not.toHaveAttribute('maxlength');
       for (const value of [' vendor', 'vendor ', 'name\tcolumn', '🐬'.repeat(513)]) {

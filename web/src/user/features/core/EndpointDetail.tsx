@@ -68,11 +68,18 @@ import {
   CoreErrorPanel,
   CoreLoading,
   MutationNotice,
+  PendingCheck,
   CoreTime,
   SafeCopyValue,
   StatusPill,
 } from './components';
-import { manualBatch, catalogTextError, manualDraft, type ManualDraft } from './catalogInput';
+import {
+  manualBatch,
+  catalogTextError,
+  manualDraft,
+  sameManualImpacts,
+  type ManualDraft,
+} from './catalogInput';
 import { useCoreCopy } from './copy';
 import {
   applyManualUpdateToCache,
@@ -85,9 +92,9 @@ import {
 import { useNumberedEndpointKeys } from './numberedQueries';
 import { applyConfirmedGrantChange } from './connections/credentialProjection';
 import type { NumberedCatalogView } from './pageTypes';
-import { ManualEntryReview } from './ManualEntryReview';
+import { ManualEntryReview, ManualReplacements } from './ManualEntryReview';
 import { exactTextIssue } from '@shared/utils/textLimits';
-import { useManualImpacts } from './manualImpacts';
+import { useManualImpacts, type ManualImpact } from './manualImpacts';
 import { KeyBrowseSummary } from './ResourceBrowse';
 import { createOperationIdentity, isConflict, isOutcomeUnknown } from './request';
 import { endpointSecretDraftReducer, initialEndpointSecretDraftState } from './stateMachines';
@@ -398,12 +405,17 @@ function ManualEntryRow({
   endpointId: string;
   keyId: string;
   entry: CatalogEntry;
-  onChanged: () => Promise<boolean>;
+  onChanged: () => Promise<CatalogEntry[]>;
 }) {
   const { t } = useCoreCopy();
   const { t: text } = useTranslation();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [removal, setRemoval] = useState<{
+    entry: CatalogEntry;
+    impacts: ManualImpact[];
+    replacements: ManualDraft['replacements'];
+  }>();
   const impactQuery = useManualImpacts(
     accountId,
     endpointId,
@@ -437,6 +449,7 @@ function ManualEntryRow({
   const noteError = catalogTextError(text, provider, 128);
   const closeEditor = () => {
     setEditing(false);
+    setRemoval(undefined);
     setDraft(undefined);
   };
   const replacementPayload = (): BindingReplacement[] =>
@@ -507,13 +520,33 @@ function ManualEntryRow({
         retryAllowed = status.status === 'not_recorded';
       }
       context.assertCurrent();
-      if (!(await onChanged())) throw new Error(t('common.errorBody'));
+      const fresh = await onChanged();
       context.assertCurrent();
       if (confirmed) {
         context.commit(closeEditor);
         return { operationConfirmed: true };
       }
-      return { retryAllowed };
+      if (!retryAllowed) return;
+      const current = fresh.find((item) => item.id === entry.id);
+      const revision =
+        intent.kind === 'delete'
+          ? intent.expectedPairRevision
+          : intent.input.expected_pair_revision;
+      if (!current || current.pair_revision !== revision) return;
+      if (
+        intent.kind === 'delete' ||
+        intent.input.upstream_model_id !== original.upstream_model_id
+      ) {
+        const check = await impactQuery.refetch({ cancelRefetch: false });
+        context.assertCurrent();
+        if (check.error) throw check.error;
+        if (
+          check.data?.state !== 'complete' ||
+          !sameManualImpacts(draft.previousImpacts ?? [], check.data.impacts)
+        )
+          return;
+      }
+      return { retryAllowed: true };
     },
     ['user', 'core'],
     {
@@ -529,11 +562,20 @@ function ManualEntryRow({
         : null;
   const retained = operation.outcome === 'unknown' ? operation.variables : undefined;
   const attemptKind = retained?.kind ?? null;
+  const needsTargets =
+    retained?.kind === 'delete' ||
+    (retained?.kind === 'update' &&
+      retained.input.upstream_model_id !== original.upstream_model_id);
+  const targetsChanged = Boolean(
+    impactsKnown &&
+    (needsTargets || draft.previousImpacts) &&
+    !sameManualImpacts(draft.previousImpacts ?? [], impacts),
+  );
   const review =
-    !retained &&
-    (original.pair_revision !== entry.pair_revision ||
-      original.upstream_model_id !== entry.upstream_model_id ||
-      original.provider !== entry.provider);
+    targetsChanged ||
+    original.pair_revision !== entry.pair_revision ||
+    original.upstream_model_id !== entry.upstream_model_id ||
+    original.provider !== entry.provider;
   const applying = useRef(false);
   const savedName = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -547,10 +589,10 @@ function ManualEntryRow({
   const locked = busy || Boolean(retained) || review;
   const canUpdate =
     !busy &&
+    !review &&
     (retained
       ? attemptKind === 'update'
       : !readFailed &&
-        !review &&
         changed &&
         model !== '' &&
         !nameError &&
@@ -559,9 +601,8 @@ function ManualEntryRow({
         (!updateNeedsReplacements || replacementsReady));
   const canDelete =
     !busy &&
-    (retained
-      ? attemptKind === 'delete'
-      : !readFailed && !review && impactsKnown && replacementsReady);
+    !review &&
+    (retained ? attemptKind === 'delete' : !readFailed && impactsKnown && replacementsReady);
   const change = (next: ManualDraft) => {
     if (operation.outcome !== 'idle' && !readFailed) operation.reset();
     setDraft(next);
@@ -603,12 +644,23 @@ function ManualEntryRow({
       },
     });
   };
+  const removalChanged = Boolean(
+    removal &&
+    (removal.entry.pair_revision !== entry.pair_revision ||
+      removal.entry.upstream_model_id !== entry.upstream_model_id ||
+      removal.entry.provider !== entry.provider ||
+      (impactsKnown && !sameManualImpacts(removal.impacts, impacts))),
+  );
   const remove = async () => {
-    if (!canDelete) return;
+    if (!canDelete || !removal || !impactsKnown || removalChanged) return;
+    setRemoval(undefined);
     await run({
       kind: 'delete',
-      expectedPairRevision: original.pair_revision,
-      replacements: replacementPayload(),
+      expectedPairRevision: removal.entry.pair_revision,
+      replacements: removal.impacts.map(({ bindingId }) => ({
+        binding_id: bindingId,
+        replacement_upstream_model_id: removal.replacements[bindingId]!,
+      })),
     });
   };
 
@@ -673,9 +725,10 @@ function ManualEntryRow({
             <ManualEntryReview
               key={entry.pair_revision}
               draft={draft}
+              targetsChanged={targetsChanged}
               entry={entry}
               disabled={readFailed}
-              reveal={outcome === 'conflict'}
+              reveal={outcome === 'conflict' || outcome === 'unknown'}
               onApply={(next) => {
                 applying.current = true;
                 change(next);
@@ -728,6 +781,7 @@ function ManualEntryRow({
                     onChange={(event) =>
                       change({
                         ...draft,
+                        previousImpacts: impacts,
                         replacements: { ...replacements, [impact.bindingId]: event.target.value },
                       })
                     }
@@ -759,39 +813,82 @@ function ManualEntryRow({
               {text('user.services.manualCheckPage', { page: incompletePage })}
             </button>
           )}
-          {(!review || readFailed) && (
-            <OutcomeNotice
-              outcome={outcome}
-              error={operation.error}
-              savedRefreshFailed={operation.outcome === 'refresh-failed'}
-              onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
-              busy={busy}
-            />
+          {retained ? (
+            <PendingCheck operation={operation} />
+          ) : (
+            (!review || readFailed) && (
+              <OutcomeNotice
+                outcome={outcome}
+                error={operation.error}
+                savedRefreshFailed={operation.outcome === 'refresh-failed'}
+                onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
+                busy={busy}
+              />
+            )
           )}
-          <FormActions>
-            <button
-              type="button"
-              className="nb-btn nb-btn--danger-outline"
-              disabled={!canDelete}
-              onClick={() => void remove()}
-            >
-              {attemptKind === 'delete' ? t('common.retrySame') : t('endpoints.deleteManual')}
-            </button>
-            <button
-              type="button"
-              className="nb-btn nb-btn--primary"
-              disabled={!canUpdate}
-              onClick={() => void update()}
-            >
-              {busy
-                ? t('common.working')
-                : attemptKind === 'update'
-                  ? t('common.retrySame')
-                  : t('endpoints.updateManual')}
-            </button>
-          </FormActions>
+          {!(review && retained) && (
+            <FormActions>
+              <button
+                type="button"
+                className="nb-btn nb-btn--danger-outline"
+                disabled={!canDelete}
+                onClick={() => {
+                  if (canDelete) setRemoval({ entry, impacts, replacements });
+                }}
+              >
+                {t('endpoints.deleteManual')}
+              </button>
+              <button
+                type="button"
+                className="nb-btn nb-btn--primary"
+                disabled={!canUpdate}
+                onClick={() => void update()}
+              >
+                {busy
+                  ? t('common.working')
+                  : attemptKind === 'update'
+                    ? t('common.retrySame')
+                    : t('endpoints.updateManual')}
+              </button>
+            </FormActions>
+          )}
         </div>
       ) : null}
+      {removal && (
+        <ConfirmDialog
+          open
+          title={text('user.services.manualDeleteTitle')}
+          description={
+            <div className="nb-stack nb-stack--sm">
+              <strong className="core-mono">
+                <bdi>{removal.entry.upstream_model_id}</bdi>
+              </strong>
+              {removal.entry.provider && <span>{removal.entry.provider}</span>}
+              <span>{text('user.services.manualDeleteHelp')}</span>
+              <ManualReplacements impacts={removal.impacts} replacements={removal.replacements} />
+            </div>
+          }
+          danger
+          busy={busy}
+          confirmLabel={
+            attemptKind === 'delete' ? t('common.retrySame') : t('endpoints.deleteManual')
+          }
+          confirmDisabled={!canDelete || !impactsKnown || removalChanged}
+          onConfirm={() => void remove()}
+          onCancel={() => setRemoval(undefined)}
+        >
+          {removalChanged && (
+            <p className="core-inline-warning" role="alert">
+              {t('common.removeChanged')}
+            </p>
+          )}
+          {!impactsKnown && !impactQuery.isFetching && (
+            <p className="core-inline-warning" role="alert">
+              {t('endpoints.manualImpactUnknown')}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
     </li>
   );
 }
@@ -884,15 +981,18 @@ export function PairManualCatalog({
         ? 'error'
         : null;
   const hasAttempt = busy || operation.outcome === 'unknown';
-  const refresh = async (): Promise<boolean> => {
+  const refresh = async () => {
     void invalidateResourceDependents(queryClient, accountId, { endpointId, modelIds: 'all' });
-    await queryClient.invalidateQueries({
-      queryKey: coreKeys.catalogRoot(accountId, endpointId, keyId),
-    });
-    return !queryClient
-      .getQueryCache()
-      .findAll({ queryKey: coreKeys.catalogRoot(accountId, endpointId, keyId) })
-      .some((query) => query.state.status === 'error');
+    const current = catalog.refetch();
+    await queryClient.invalidateQueries(
+      {
+        queryKey: coreKeys.catalogRoot(accountId, endpointId, keyId),
+      },
+      { cancelRefetch: false },
+    );
+    const page = await current;
+    if (page.error || !page.data) throw page.error ?? new Error(t('common.errorBody'));
+    return page.data.manual_entries;
   };
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -918,7 +1018,6 @@ export function PairManualCatalog({
       <div className="core-card__header">
         <div>
           <h3>{t('endpoints.manualTitle')}</h3>
-          <p className="core-muted">{t('endpoints.manualAlways')}</p>
         </div>
       </div>
       <p className="nb-small nb-muted">{text('user.services.manualBulkHelp')}</p>

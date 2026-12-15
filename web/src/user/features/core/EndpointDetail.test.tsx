@@ -891,8 +891,11 @@ describe('key model operation feedback', () => {
     expect(key).toBeTruthy();
     expect(note).toHaveValue('Same note');
     const check = () => row.getByRole('button', { name: 'Check again' });
-    expect(row.getByRole('button', { name: 'Retry the original action' })).toBeVisible();
     await waitFor(() => expect(check()).toBeEnabled());
+    expect(
+      row.queryByRole('button', { name: 'Retry the original action' }),
+    ).not.toBeInTheDocument();
+    expect(row.getByText(view.i18n.t('user.services.manualChanged'))).toBeVisible();
     await view.user.click(check());
     await waitFor(() => expect(checked).toHaveLength(2));
     expect(note).toBeVisible();
@@ -1003,7 +1006,7 @@ describe('key model operation feedback', () => {
     await view.user.click(screen.getByRole('tab', { name: 'Manual models' }));
     const input = await screen.findByRole('textbox', { name: 'Provider model name' });
     const note = screen.getByRole('textbox', { name: 'Note (optional)' });
-    const add = screen.getByRole('button', { name: 'Add manual entry' });
+    const add = screen.getByRole('button', { name: 'Add by name' });
     const batch = (char: string) =>
       Array.from({ length: 100 }, (_, i) => char.repeat(509) + String(i).padStart(3, '0'));
     const names = batch('🐬');
@@ -1078,12 +1081,12 @@ describe('key model operation feedback', () => {
     const input = await screen.findByRole('textbox', { name: 'Provider model name' });
     await view.user.type(input, 'Vendor/Manual');
     await view.user.type(screen.getByRole('textbox', { name: 'Note (optional)' }), 'Vendor');
-    await view.user.click(screen.getByRole('button', { name: 'Add manual entry' }));
+    await view.user.click(screen.getByRole('button', { name: 'Add by name' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The model identifier is unavailable. Choose another identifier.',
     );
     expect(input).toHaveValue('Vendor/Manual');
-    await view.user.click(screen.getByRole('button', { name: 'Add manual entry' }));
+    await view.user.click(screen.getByRole('button', { name: 'Add by name' }));
     await waitFor(() => expect(input).toHaveValue(''));
     expect(await screen.findByText('Vendor/Manual')).toBeVisible();
     expect(writes).toBe(2);

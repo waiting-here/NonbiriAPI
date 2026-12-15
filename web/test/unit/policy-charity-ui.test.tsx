@@ -1496,71 +1496,92 @@ describe('experimental policy and charity controls', () => {
     );
   });
 
-  test('keeps authoritative binding deletion available when the candidate endpoint page is empty', async () => {
-    const binding = coreBinding('10', 'gpt-a', 0);
-    const oneBindingModel = { ...coreModel, binding_count: '1' };
-    let deleted = false;
-    const fallback = installJsonFetchFixtures([
-      { method: 'GET', path: '/api/session', body: coreSession },
-      {
-        method: 'GET',
-        path: '/api/models?page=1&page_size=20',
-        body: coreNumberedPage([oneBindingModel]),
-      },
-      { method: 'GET', path: '/api/models/3', body: oneBindingModel },
-      {
-        method: 'GET',
-        path: '/api/models/3/bindings',
-        body: { bindings: [binding], binding_revision: '2' },
-      },
-      {
-        method: 'GET',
-        path: '/api/endpoints?page=1&page_size=20',
-        body: coreNumberedPage([]),
-      },
-      {
-        method: 'DELETE',
-        path: '/api/models/3/bindings/10',
-        body: { binding_revision: '3' },
-      },
-    ]);
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const path = requestPath(input);
-      const method = (
-        init?.method ?? (input instanceof Request ? input.method : 'GET')
-      ).toUpperCase();
-      if (method === 'DELETE' && path === '/api/models/3/bindings/10') {
-        deleted = true;
-        return jsonResponse({ binding_revision: '3' });
+  test.each([false, true])(
+    'checks the displayed binding before removal with no endpoint candidates (updated: %s)',
+    async (updated) => {
+      const binding = coreBinding('10', 'gpt-a', 0);
+      const oneBindingModel = { ...coreModel, binding_count: '1' };
+      let deleted = false;
+      const fallback = installJsonFetchFixtures([
+        { method: 'GET', path: '/api/session', body: coreSession },
+        {
+          method: 'GET',
+          path: '/api/models?page=1&page_size=20',
+          body: coreNumberedPage([oneBindingModel]),
+        },
+        { method: 'GET', path: '/api/models/3', body: oneBindingModel },
+        {
+          method: 'GET',
+          path: '/api/models/3/bindings',
+          body: { bindings: [binding], binding_revision: '2' },
+        },
+        {
+          method: 'GET',
+          path: '/api/endpoints?page=1&page_size=20',
+          body: coreNumberedPage([]),
+        },
+        {
+          method: 'DELETE',
+          path: '/api/models/3/bindings/10',
+          body: { binding_revision: '3' },
+        },
+      ]);
+      const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const path = requestPath(input);
+        const method = (
+          init?.method ?? (input instanceof Request ? input.method : 'GET')
+        ).toUpperCase();
+        if (method === 'DELETE' && path === '/api/models/3/bindings/10') {
+          deleted = true;
+          return jsonResponse({ binding_revision: '3' });
+        }
+        if (method === 'GET' && path === '/api/models/3/bindings')
+          return jsonResponse(
+            deleted
+              ? { bindings: [], binding_revision: '3' }
+              : { bindings: [binding], binding_revision: '2' },
+          );
+        return fallback(input, init);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
+      await screen.findByRole('heading', { name: 'My models' });
+      await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
+      await rendered.user.click(
+        await screen.findByRole('button', { name: 'Source actions for gpt-a' }),
+      );
+      const remove = await screen.findByRole('menuitem', { name: 'Remove source' });
+      expect(remove).toBeEnabled();
+      await rendered.user.click(remove);
+      const dialog = screen.getByRole('alertdialog');
+      expect(within(dialog).getByText('gpt-a')).toBeVisible();
+      expect(within(dialog).getByText(/provider\/model/)).toBeVisible();
+      const confirm = within(dialog).getByRole('button', { name: 'Remove source' });
+      if (updated) {
+        const key = coreKeys.bindings('1', '3');
+        const previous = rendered.queryClient.getQueryData<{ binding_revision: string }>(key);
+        expect(previous?.binding_revision).toBe('2');
+        act(() => {
+          rendered.queryClient.setQueryData(key, { ...previous, binding_revision: '3' });
+        });
+        await waitFor(() => expect(confirm).toBeDisabled());
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('This item changed');
+        await rendered.user.click(confirm);
+        expect(deleted).toBe(false);
+        await rendered.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        return;
       }
-      if (method === 'GET' && path === '/api/models/3/bindings')
-        return jsonResponse(
-          deleted
-            ? { bindings: [], binding_revision: '3' }
-            : { bindings: [binding], binding_revision: '2' },
-        );
-      return fallback(input, init);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
-    await screen.findByRole('heading', { name: 'My models' });
-    await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    await rendered.user.click(
-      await screen.findByRole('button', { name: 'Source actions for gpt-a' }),
-    );
-    const remove = await screen.findByRole('menuitem', { name: 'Remove source' });
-    expect(remove).toBeEnabled();
-    await rendered.user.click(remove);
-    const dialog = screen.getByRole('alertdialog');
-    await rendered.user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
-    await waitFor(() =>
-      expect(lastBody(fetchMock, 'DELETE', '/api/models/3/bindings/10')).toEqual({
-        expected_binding_revision: '2',
-        response: 'receipt',
-      }),
-    );
-    await waitFor(() => expect(screen.queryByText('gpt-a')).toBeNull());
-  });
+      await rendered.user.click(confirm);
+      await waitFor(() =>
+        expect(lastBody(fetchMock, 'DELETE', '/api/models/3/bindings/10')).toEqual({
+          expected_binding_revision: '2',
+          response: 'receipt',
+        }),
+      );
+      await waitFor(() => expect(screen.queryByText('gpt-a')).toBeNull());
+    },
+  );
 
   test('submits an existing owned key with all protocol services and exact credential authorization', async () => {
     const capability = {

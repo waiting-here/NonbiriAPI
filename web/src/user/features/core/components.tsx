@@ -290,6 +290,26 @@ export function DiscoveryStatus({
   return <DiscoveryFailureNotice failure={evidence.safe_class} hint={failureHint} />;
 }
 
+export function PendingCheck({
+  operation,
+}: {
+  operation: {
+    isPending: boolean;
+    isChecking: boolean;
+    refreshError: unknown;
+    check: () => Promise<void>;
+  };
+}) {
+  const { t } = useCoreCopy();
+  return (
+    <OutcomeNote
+      busy={operation.isPending || operation.isChecking}
+      outcome={{ kind: 'unknown', recheck: () => void operation.check() }}
+      body={operation.refreshError ? t('common.checkFailed') : undefined}
+    />
+  );
+}
+
 export function MutationNotice({
   outcome,
   onCheck,

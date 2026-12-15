@@ -1,11 +1,25 @@
 import type { TFunction } from 'i18next';
 import { canonicalJSONBytes, exactTextIssue } from '@shared/utils/textLimits';
+import type { ManualImpact } from './manualImpacts';
 import type { CatalogEntry } from './types';
 
 export interface ManualDraft {
   original: CatalogEntry;
   values: Pick<CatalogEntry, 'upstream_model_id' | 'provider'>;
   replacements: Record<string, string>;
+  previousImpacts?: ManualImpact[];
+}
+
+export function sameManualImpacts(before: readonly ManualImpact[], after: readonly ManualImpact[]) {
+  return (
+    before.length === after.length &&
+    before.every(
+      (item, index) =>
+        item.bindingId === after[index]?.bindingId &&
+        item.modelId === after[index]?.modelId &&
+        item.modelName === after[index]?.modelName,
+    )
+  );
 }
 
 export function manualDraft(entry: CatalogEntry): ManualDraft {
