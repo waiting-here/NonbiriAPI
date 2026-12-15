@@ -49,7 +49,7 @@ export function DonationManualCandidates({
   const prefix = `key_candidates_${keyId}`;
   const q = (params.get(`${prefix}_q`) ?? '').trim();
   const queryValid = validManagementSearch(q, 512);
-  const [search, setSearch] = useSearchDraft(q);
+  const [search, setSearch] = useSearchDraft(q, `${prefix}_q`);
   const [names, setNames] = useState('');
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',

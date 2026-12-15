@@ -1470,7 +1470,7 @@ export function ModelsPanel({
   const managingKey = Boolean(selectedId && managedDonation && managedKey && !origin);
   const creating = oneParam(params, 'model_workspace') === 'new' && !selectedId;
   const [createdNotice, setCreatedNotice] = useState('');
-  const [queryDraft, setQueryDraft] = useSearchDraft(query);
+  const [queryDraft, setQueryDraft] = useSearchDraft(query, 'model_q');
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'managed-charity-models',

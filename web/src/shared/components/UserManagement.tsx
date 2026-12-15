@@ -1276,8 +1276,8 @@ export function UserManagement({
       ? selectedDeletedValue
       : '';
   const [queryDraft, setQueryDraft] = useSearchDraft(query);
-  const [userIDDraft, setUserIDDraft] = useSearchDraft(userID);
-  const [discordIDDraft, setDiscordIDDraft] = useSearchDraft(discordID);
+  const [userIDDraft, setUserIDDraft] = useSearchDraft(userID, 'user_id');
+  const [discordIDDraft, setDiscordIDDraft] = useSearchDraft(discordID, 'discord_id');
   const invalidUserIDDraft = userIDDraft.trim() !== '' && !validUserID(userIDDraft.trim());
   const invalidDiscordIDDraft =
     discordIDDraft.trim() !== '' && !validDiscordID(discordIDDraft.trim());

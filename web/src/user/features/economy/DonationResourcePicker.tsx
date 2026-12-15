@@ -348,8 +348,11 @@ export function DonationResourcePicker({
 
   const endpointSearch = accountTransition ? '' : (searchParams.get(ENDPOINT_SEARCH_PARAM) ?? '');
   const keySearch = accountTransition ? '' : (searchParams.get(KEY_SEARCH_PARAM) ?? '');
-  const [endpointSearchDraft, setEndpointSearchDraft] = useSearchDraft(endpointSearch);
-  const [keySearchDraft, setKeySearchDraft] = useSearchDraft(keySearch);
+  const [endpointSearchDraft, setEndpointSearchDraft] = useSearchDraft(
+    endpointSearch,
+    ENDPOINT_SEARCH_PARAM,
+  );
+  const [keySearchDraft, setKeySearchDraft] = useSearchDraft(keySearch, KEY_SEARCH_PARAM);
   const rawActiveEndpointId = accountTransition
     ? undefined
     : (searchParams.get(ACTIVE_ENDPOINT_PARAM) ?? undefined);

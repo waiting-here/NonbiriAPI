@@ -13,6 +13,10 @@ interface PendingSearchUpdate {
 
 const pending = new WeakMap<ReturnType<typeof useLocation>, PendingSearchUpdate>();
 
+export function pendingFilterValues(location: ReturnType<typeof useLocation>, name: string) {
+  return pending.get(location)?.params.getAll(name);
+}
+
 export function discardPendingSearchState(location: ReturnType<typeof useLocation>): void {
   pending.delete(location);
 }

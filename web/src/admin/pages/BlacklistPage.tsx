@@ -156,8 +156,8 @@ export function BlacklistManagement({
   const [discordID, setDiscordID] = useState('');
   const [reason, setReason] = useState('');
   const [search, setSearch] = useSearchDraft(q);
-  const [actorDraft, setActorDraft] = useSearchDraft(actorUserID);
-  const [discordDraft, setDiscordDraft] = useSearchDraft(filterDiscordID);
+  const [actorDraft, setActorDraft] = useSearchDraft(actorUserID, 'actor_user_id');
+  const [discordDraft, setDiscordDraft] = useSearchDraft(filterDiscordID, 'discord_id');
   const invalidActor = actorDraft.trim() !== '' && !validUserID(actorDraft.trim());
   const invalidDiscord = discordDraft.trim() !== '' && !validDiscordID(discordDraft.trim());
   const eventID = params.get('event_account') ?? '';

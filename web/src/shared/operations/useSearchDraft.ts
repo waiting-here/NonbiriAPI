@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useLocation, useNavigationType } from 'react-router';
+import { pendingFilterValues } from './useSearchState';
 
 /** Empty fields can be cleared. Repeated fields need an explicit choice. */
 export function singleFilter(params: URLSearchParams, name: string): string | null {
@@ -6,9 +8,36 @@ export function singleFilter(params: URLSearchParams, name: string): string | nu
   return values.length > 1 ? null : (values[0] ?? '');
 }
 
-/** Follow an applied search on back/forward, keeping drafts on unrelated page changes. */
-export function useSearchDraft(applied: string | null) {
-  const [draft, setDraft] = useState({ applied, value: applied ?? '' });
-  if (draft.applied !== applied) setDraft({ applied, value: applied ?? '' });
-  return [draft.value, (value: string) => setDraft({ applied, value })] as const;
+interface SearchDraft {
+  applied: string | null;
+  value: string;
+  afterSubmit?: { from: string; submitted: string | null };
+}
+
+/** Follow history, but don't overwrite text typed after the last search was submitted. */
+export function useSearchDraft(applied: string | null, name = 'q') {
+  const location = useLocation();
+  const navigation = useNavigationType();
+  const [draft, setDraft] = useState<SearchDraft>({ applied, value: applied ?? '' });
+  const after = draft.afterSubmit;
+  if (draft.applied !== applied || (after && after.from !== location.key)) {
+    const newer =
+      after && after.from !== location.key && navigation !== 'POP' && after.submitted === applied;
+    setDraft({ applied, value: newer ? draft.value : (applied ?? '') });
+  }
+  function edit(value: string) {
+    // Read on input, before the router commits. Only this field matters:
+    // another control can update pagination during the same transition.
+    const values = pendingFilterValues(location, name);
+    const submitted = values && (values.length > 1 ? null : (values[0] ?? ''));
+    setDraft({
+      applied,
+      value,
+      afterSubmit:
+        submitted !== undefined && submitted !== applied
+          ? { from: location.key, submitted }
+          : undefined,
+    });
+  }
+  return [draft.value, edit] as const;
 }

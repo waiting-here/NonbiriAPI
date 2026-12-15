@@ -70,7 +70,7 @@ export function PriceTemplateManagement({
   const state = rawState === 'enabled' || rawState === 'disabled' ? rawState : 'all';
   const target =
     oneParam(params, 'price_template') === 'new' ? 'new' : selectedID(params, 'price_template');
-  const [searchText, setSearch] = useSearchDraft(q);
+  const [searchText, setSearch] = useSearchDraft(q, 'template_q');
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'price-template-management',

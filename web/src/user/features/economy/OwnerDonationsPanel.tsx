@@ -142,7 +142,7 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
     ? (rawStatus as DonationDisplayStatus | '')
     : '';
   const expanded = donationID(single(params, 'donation_expanded'));
-  const [draft, setDraft] = useSearchDraft(q);
+  const [draft, setDraft] = useSearchDraft(q, 'donation_q');
   const pager = useUrlPagePager({
     station: 'user',
     listType: 'owner-donations',

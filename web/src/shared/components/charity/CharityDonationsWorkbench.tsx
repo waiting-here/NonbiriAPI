@@ -1004,8 +1004,8 @@ export function DonationsPanel({
   const selected = selectedID(searchParams, 'donation_id');
   const binding = Boolean(selected && selectedID(searchParams, 'binding_key'));
   const [queryDraft, setQueryDraft] = useSearchDraft(rawQuery);
-  const [userDraft, setUserDraft] = useSearchDraft(rawUser);
-  const [discordDraft, setDiscordDraft] = useSearchDraft(rawDiscord);
+  const [userDraft, setUserDraft] = useSearchDraft(rawUser, 'donor_user_id');
+  const [discordDraft, setDiscordDraft] = useSearchDraft(rawDiscord, 'donor_discord_id');
   const pendingSearch = query !== queryDraft || userID !== userDraft || discordID !== discordDraft;
   const canSelect = filtersValid && !pendingSearch;
   const pager = useUrlPagePager({
