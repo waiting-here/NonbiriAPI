@@ -1112,6 +1112,14 @@
 .nb-chips__clear {
   font-size: var(--nb-font-size-sm);
 }
+@container nb-filter (width < 12rem) {
+  .nb-filter__more > summary {
+    max-width: 100%;
+    padding-inline: 0.3rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 @media (width < 48rem) {
   .nb-filter__more {
     display: contents;

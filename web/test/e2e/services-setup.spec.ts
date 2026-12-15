@@ -716,6 +716,32 @@ for (const locale of ['en', 'zh'] as const) {
         page.locator('.core-key-card strong').filter({ hasText: /^Primary key$/ }),
       ).toBeVisible();
       await shot(`detail-${n}`);
+      if (n === 1) {
+        const size = page.viewportSize()!;
+        for (const [width, font] of [
+          [305, 32],
+          [320, 24],
+          [320, 32],
+          [390, 32],
+          [480, 32],
+        ]) {
+          await page.setViewportSize({ width, height: 800 });
+          const overflow = await page.evaluate((px) => {
+            document.documentElement.style.fontSize = px + 'px';
+            const items = document.querySelectorAll(
+              '.core-key-card,.core-key-card td,.core-key-card button,.core-key-card .nb-badge,.nb-filter__more > summary,.core-row-actions > button',
+            );
+            return [document.documentElement, ...items]
+              .filter((node) => node.clientWidth > 1 && node.scrollWidth > node.clientWidth + 1)
+              .map((node) => node.tagName + '.' + node.className);
+          }, font);
+          expect(overflow, `endpoint keys at ${width}px and ${font}px text`).toEqual([]);
+        }
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '';
+        });
+        await page.setViewportSize(size);
+      }
     }
     const openPrimaryModels = page
       .getByRole('row')

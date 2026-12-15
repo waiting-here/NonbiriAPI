@@ -699,6 +699,12 @@
     inline-size: 100%;
   }
 
+  .core-row-actions > .nb-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding-inline: min(1rem, 4vw);
+  }
+
   .core-copy-value {
     align-items: stretch;
   }
@@ -1099,10 +1105,6 @@
   .services-key-table td:nth-child(5) {
     grid-column: 2;
   }
-  .services-key-table td:nth-child(4)::before,
-  .services-key-table td:nth-child(5)::before {
-    min-width: 0;
-  }
   .services-detail .nb-facts > div:first-child {
     grid-column: 1 / -1;
   }
@@ -1167,6 +1169,36 @@
     padding: var(--nb-space-3);
     gap: var(--nb-space-1);
     padding-block: var(--nb-space-2);
+  }
+}
+
+/* A compact key card can be much narrower than the viewport once nested
+ * in the endpoint details. Use the actual space left for its contents. */
+@container nb-card-table (width < 24rem) {
+  .services-key-table .nb-table .core-key-card td[data-cell='meta'][data-label]::before {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+@container nb-card-table (width < 16rem) {
+  .services-key-table .nb-table tr.core-key-card {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 0;
+    gap: var(--nb-space-2);
+  }
+  .services-key-table tr.core-key-card td[data-cell] {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: stretch;
+  }
+  .services-key-table .services-key-actions > *,
+  .services-key-table .nb-badge {
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .services-key-table .services-key-actions > .nb-btn {
+    padding-inline: min(0.5rem, 3vw);
   }
 }
 
