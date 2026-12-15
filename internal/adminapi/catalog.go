@@ -68,8 +68,8 @@ var catalogMetadataByKey = map[string]catalogMetadata{
 	KeyGatewayUserAttributionEnabled: {"connector", catalogText("发送 Gateway 费用归因标签", "Send Gateway cost attribution"), catalogText("默认不发送。开启后，Gateway 聊天和向量请求携带可关联同一用户的伪名，仅供网关费用归因。", "Off by default. When enabled, Gateway chat and embedding requests carry a pseudonym that links requests from the same user for gateway cost attribution."), unitNone, nil},
 	KeyNonStreamKeepaliveEnabled:     {"connector", catalogText("非流式 JSON 保活", "Keep non-streaming JSON requests alive"), catalogText("默认关闭。开启后，已受理的非流式 JSON 请求会定期发送空白。首次保活后 HTTP 状态为 200，后续错误写入 JSON；客户端须读取错误内容并设置足够长的总超时。音频接口不适用。", "Off by default. Accepted non-streaming JSON requests periodically send whitespace. After the first keepalive, HTTP status stays 200 and later errors are returned in JSON. Clients must inspect errors and allow enough total request time. Audio routes are excluded."), unitNone, nil},
 	KeyNonStreamKeepaliveInterval:    {"connector", catalogText("非流式保活间隔", "Non-streaming keepalive interval"), catalogText("首次及后续保活的等待时间，默认 60 秒，范围 5–120 秒。首次保活前仍返回真实 HTTP 错误状态。间隔须低于代理的空闲超时，并留出网络延迟余量；120 秒余量较小。保存后对新受理请求生效。", "Delay before the first and each later keepalive: 60 seconds by default, from 5 to 120. Errors before the first keepalive retain their HTTP status. Keep this below the proxy idle timeout with room for network delays; 120 seconds leaves little margin. Changes apply to newly accepted requests."), catalogText("秒", "seconds"), []string{KeyNonStreamKeepaliveEnabled}},
-	KeySiteName:                      {"identity", catalogText("站点名称", "Site name"), catalogText("显示在双站标题中。未设置时使用默认名称；自定义名称必须填写，不能保存为空。", "Shown in both station titles. The default name is used until configured; enter a name to customize it. An empty name cannot be saved."), unitNone, nil},
-	KeySiteLogoURL:                   {"identity", catalogText("站点标志地址", "Site logo URL"), catalogText("可选的公开站点标志地址；留空不显示远端标志。", "Optional public logo URL; leave empty to show no remote logo."), unitNone, nil},
+	KeySiteName:                      {"identity", catalogText("站点名称", "Site name"), catalogText("显示在用户站和管理站的页头及浏览器标签页。", "Appears in the header and browser tab of both sites."), unitNone, nil},
+	KeySiteLogoURL:                   {"identity", catalogText("站点标志地址", "Site logo URL"), catalogText("使用来自其他网站的公开 HTTPS 图片。", "Use a public HTTPS image hosted on another site."), unitNone, nil},
 	KeyLegalPrivacyOverrideZh:        {"legal", catalogText("隐私政策覆盖（中文）", "Privacy override (Chinese)"), catalogText("覆盖内置中文隐私政策，保留段落与制表符。", "Custom text for the built-in Chinese privacy policy."), unitNone, nil},
 	KeyLegalPrivacyOverrideEn:        {"legal", catalogText("隐私政策覆盖（英文）", "Privacy override (English)"), catalogText("覆盖内置英文隐私政策，保留段落与制表符。", "Custom text for the built-in English privacy policy."), unitNone, nil},
 	KeyLegalTermsOverrideZh:          {"legal", catalogText("服务条款覆盖（中文）", "Terms override (Chinese)"), catalogText("覆盖内置中文服务条款，保留段落与制表符。", "Custom text for the built-in Chinese terms."), unitNone, nil},
@@ -145,7 +145,7 @@ var catalogMetadataByKey = map[string]catalogMetadata{
 	KeyCharitySuspendThreshold:          {"abuse", catalogText("公益暂停阈值", "Charity suspension threshold"), catalogText("窗口内达到该拒绝次数后暂停用户公益资格。", "Denial count that suspends a user's charity eligibility."), unitCount, nil},
 	KeyCharitySuspendDurationSeconds:    {"abuse", catalogText("公益暂停时长", "Charity suspension duration"), catalogText("公益资格自动暂停的时长。", "Duration of an automatic charity eligibility suspension."), unitSecond, nil},
 
-	KeyAnthropicDefaultMaxTokens: {"connector", catalogText("Anthropic 默认最大输出 Token", "Default Anthropic max output tokens"), catalogText("调用方未指定输出上限时使用；默认值不是上限。", "Used when the caller omits an output limit; the fallback is not a cap."), unitToken, nil},
+	KeyAnthropicDefaultMaxTokens: {"connector", catalogText("Anthropic 默认最大输出 Token", "Default Anthropic max output tokens"), catalogText("调用方未指定输出上限时使用。调用方可以指定更大的值。", "Used when the caller omits an output limit. Callers may specify a higher value."), unitToken, nil},
 
 	KeyGamesEnabled:                {"games", catalogText("小游戏总开关", "Games master switch"), catalogText("控制是否允许开始新的小游戏局。", "Controls whether new game rounds may start."), unitNone, nil},
 	KeyGameFishingEnabled:          {"games", catalogText("池塘垂钓开关", "Pond fishing switch"), catalogText("控制是否允许开始新的垂钓局。", "Controls whether new fishing rounds may start."), unitNone, nil},
@@ -327,6 +327,9 @@ func catalogSemantics(key string, spec keySpec) (zero *localizedCatalogText, nul
 	switch spec.kind {
 	case kindText, kindMultilineText, kindLocale, kindLocaleOpt, kindEnum, kindOpaqueID:
 		zero = nil
+		if spec.allowEmpty {
+			empty = catalogTextPtr("保存为空文本。", "Saves an empty string.")
+		}
 	case kindBool:
 		empty = catalogTextPtr("请选择开启或关闭。", "Choose on or off.")
 	}
@@ -367,7 +370,7 @@ func catalogSemantics(key string, spec keySpec) (zero *localizedCatalogText, nul
 	case KeyAnthropicDefaultMaxTokens:
 		zero = nil
 		nullValue = catalogText("未设置时使用 65536 Token。", "Uses 65536 tokens when not configured.")
-		empty = catalogTextPtr("留空恢复默认的 65536 Token。", "Leave empty to restore the default of 65536 tokens.")
+		empty = catalogTextPtr("移除自定义设置后恢复为 65536 Token。", "Remove the override to restore the default of 65536 tokens.")
 	case KeyGamesEnabled:
 		zero = catalogTextPtr("关闭小游戏总开关，不允许开始新局。", "Turns off the games master switch and prevents new rounds.")
 	case KeyGameFishingEnabled:
@@ -418,9 +421,9 @@ func catalogSemantics(key string, spec keySpec) (zero *localizedCatalogText, nul
 
 	switch key {
 	case KeySiteName:
-		empty = catalogTextPtr("未设置时显示默认名称；自定义名称不能保存为空。", "The default name is shown until configured. A custom name cannot be saved empty.")
+		empty = catalogTextPtr("留空后，两站都显示 NonbiriAPI。", "Leave blank to show NonbiriAPI on both sites.")
 	case KeySiteLogoURL:
-		empty = catalogTextPtr("不显示远程站点标志。", "Shows no remote site logo.")
+		empty = catalogTextPtr("留空使用内置标志。", "Leave blank to use the built-in logo.")
 	case KeyDiscordAccessRules:
 		empty = catalogTextPtr("未配置时，注册和未豁免用户的登录暂停。", "An empty rule prevents registration and sign-in without an exemption.")
 	case KeyLegalPrivacyOverrideZh, KeyLegalPrivacyOverrideEn, KeyLegalTermsOverrideZh, KeyLegalTermsOverrideEn:
@@ -501,9 +504,14 @@ func siteConfigCatalogEntryFor(key string, spec keySpec, metadata catalogMetadat
 		emptyValue = *empty
 	}
 	var unit *localizedCatalogText
-	if metadata.unit != unitNone {
+	switch {
+	case metadata.unit != unitNone:
 		value := metadata.unit
 		unit = &value
+	case spec.maxRunes > 0:
+		unit = catalogTextPtr("字符", "characters")
+	case spec.kind == kindText || spec.kind == kindMultilineText:
+		unit = catalogTextPtr("UTF-8 字节", "UTF-8 bytes")
 	}
 	return siteConfigCatalogEntry{
 		Key: key, Group: metadata.group, ValueType: catalogValueType(spec.kind),
