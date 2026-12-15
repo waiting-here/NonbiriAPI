@@ -145,6 +145,16 @@ const coreEndpoint = {
   updated_at: 1_700_000_001,
 };
 
+const coreEndpointReview = {
+  endpoint_id: '1',
+  revision: '1',
+  key_count: '1',
+  manual_count: '1',
+  model_count: '0',
+  donation_count: '0',
+  scope: 'a'.repeat(64),
+};
+
 const coreEndpointKey = {
   ...credentialGrant,
   id: '2',
@@ -3918,6 +3928,8 @@ describe('experimental policy and charity controls', () => {
       ).toUpperCase();
       if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
       if (method === 'GET' && path === '/api/endpoints/1') return jsonResponse(coreEndpoint);
+      if (method === 'GET' && path === '/api/endpoints/1?view=deletion')
+        return jsonResponse(coreEndpointReview);
       if (method === 'GET' && path === '/api/endpoints/1/keys?page=1&page_size=20') {
         return jsonResponse(coreNumberedPage([]));
       }
@@ -3947,6 +3959,11 @@ describe('experimental policy and charity controls', () => {
 
     await screen.findByRole('heading', { name: 'primary' });
     await rendered.user.click(screen.getByRole('button', { name: 'Delete endpoint' }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete endpoint' }),
+      ).toBeEnabled(),
+    );
     await rendered.user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete endpoint' }),
     );
@@ -3957,6 +3974,7 @@ describe('experimental policy and charity controls', () => {
     });
     expect(lastBody(fetchMock, 'DELETE', '/api/endpoints/1')).toEqual({
       expected_revision: '1',
+      expected_scope: coreEndpointReview.scope,
     });
   });
 
@@ -3969,9 +3987,10 @@ describe('experimental policy and charity controls', () => {
         init?.method ?? (input instanceof Request ? input.method : 'GET')
       ).toUpperCase();
       if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
-      if (method === 'GET' && path === '/api/endpoints/1') {
+      if (method === 'GET' && path === '/api/endpoints/1') return jsonResponse(coreEndpoint);
+      if (method === 'GET' && path === '/api/endpoints/1?view=deletion') {
         detailReads += 1;
-        if (detailReads === 1) return jsonResponse(coreEndpoint);
+        if (detailReads === 1) return jsonResponse(coreEndpointReview);
         if (detailReads === 2) {
           return jsonResponse(
             { error: { code: 'internal', message: 'authority unavailable' } },
@@ -4008,11 +4027,19 @@ describe('experimental policy and charity controls', () => {
 
     await screen.findByRole('heading', { name: 'primary' });
     await rendered.user.click(screen.getByRole('button', { name: 'Delete endpoint' }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete endpoint' }),
+      ).toBeEnabled(),
+    );
     await rendered.user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete endpoint' }),
     );
 
-    expect(await screen.findByText(/Could not confirm the result/)).toBeVisible();
+    expect(
+      await within(screen.getByRole('alertdialog')).findByText(/Could not confirm the result/),
+    ).toBeVisible();
+    expect(screen.getAllByText(/Could not confirm the result/)).toHaveLength(1);
     await rendered.user.click(screen.getByRole('button', { name: 'Cancel' }));
     await rendered.user.click(
       within(screen.getByText(/Could not confirm the result/).closest('[role="alert"]')!).getByRole(

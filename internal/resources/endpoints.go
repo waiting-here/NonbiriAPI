@@ -545,6 +545,10 @@ WHERE id=? AND user_id=? AND revision=?`, note, boolInt(enabled), now, connectio
 }
 
 func (r *Repository) DeleteEndpoint(ctx context.Context, userID, endpointID int64, mutation ControlMutation, expectedRevision int64) (MutationResult[struct{}], error) {
+	return r.deleteEndpoint(ctx, userID, endpointID, mutation, expectedRevision, "")
+}
+
+func (r *Repository) deleteEndpoint(ctx context.Context, userID, endpointID int64, mutation ControlMutation, expectedRevision int64, scope string) (MutationResult[struct{}], error) {
 	if r == nil || userID <= 0 || endpointID <= 0 || expectedRevision < 1 || mutation.Route != routeEndpoint || mutation.Method != http.MethodDelete || !mutationPathIDs(mutation, endpointID) || mutation.Query != "" {
 		return MutationResult[struct{}]{}, ErrInvalidRequest
 	}
@@ -564,6 +568,15 @@ func (r *Repository) DeleteEndpoint(ctx context.Context, userID, endpointID int6
 	}
 	if decision.Kind == idempotency.Replay {
 		return replayMutation[struct{}](decision)
+	}
+	if scope != "" {
+		review, err := endpointDeletionReviewTx(ctx, tx, userID, endpointID)
+		if err != nil {
+			return MutationResult[struct{}]{}, err
+		}
+		if review.Scope != scope {
+			return MutationResult[struct{}]{}, ErrConflict
+		}
 	}
 	if err := r.deleteEndpointInTransaction(ctx, tx, userID, endpointID, expectedRevision, now); err != nil {
 		return MutationResult[struct{}]{}, err

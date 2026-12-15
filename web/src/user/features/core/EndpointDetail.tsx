@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { DataTable, Field, Fields, FormActions, Toggle } from '@shared/components/ui';
 import { KeyRemovalDialog } from './KeyRemovalDialog';
 import { useKeyRemovalReview } from './useKeyRemovalReview';
+import { useEndpointRemovalReview } from './useEndpointRemovalReview';
 import { CredentialGrantForm } from './connections/CredentialGrantForm';
 import { connectionAPI } from './connections/api';
 import { connectionKeys } from './connections/ResourceList';
@@ -53,6 +54,7 @@ import {
 } from '@shared/query/http';
 import {
   getEndpoint,
+  getEndpointDeletionReview,
   getEndpointKey,
   createEndpointKey,
   createManualEntries,
@@ -127,6 +129,10 @@ const pageCopyKeys = {
   'user.services.adaptationNone': 'user.services.adaptationNone',
   'user.services.blockedAction': 'user.services.blockedAction',
   'user.services.deleteImpact': 'user.services.deleteImpact',
+  'user.services.removeKeyEntries': 'user.services.removeKeyEntries',
+  'user.services.removeManualEntries': 'user.services.removeManualEntries',
+  'user.services.affectedPersonalModels': 'user.services.affectedPersonalModels',
+  'user.services.affectedDonations': 'user.services.affectedDonations',
   'user.services.donated': 'user.services.donated',
   'user.services.editKey': 'user.services.editKey',
   'user.workflows.editService': 'user.services.endpointSettings',
@@ -1917,7 +1923,7 @@ export function EndpointDetail({
   const [addingKey, setAddingKey] = useState(false);
   const [discoverKey, setDiscoverKey] = useState<string | null>(null);
   const [lastAddedKey, setLastAddedKey] = useState<string | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const removal = useEndpointRemovalReview(endpoint.data);
   const donorReturn = location.state?.donationReturnTo;
   const donationReturnTo =
     typeof donorReturn === 'string' && /^\/charity(?:\/donations\/[1-9]\d*)?$/.test(donorReturn)
@@ -1928,7 +1934,8 @@ export function EndpointDetail({
       ? listReturnPath(location.state, '/charity')
       : (donationReturnTo ?? listReturnPath(location.state, '/endpoints', '/issues', '/models'));
   type Intent =
-    { kind: 'patch'; input: EndpointPatchInput } | { kind: 'delete'; expectedRevision: string };
+    | { kind: 'patch'; input: EndpointPatchInput }
+    | { kind: 'delete'; expectedRevision: string; expectedScope: string };
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
@@ -1937,10 +1944,17 @@ export function EndpointDetail({
         context.commit(() =>
           storeConfirmedResource(queryClient, coreKeys.endpoint(accountId, endpointId), saved),
         );
-      } else await deleteEndpoint(endpointId, intent.expectedRevision, identity, context.signal);
+      } else
+        await deleteEndpoint(
+          endpointId,
+          intent.expectedRevision,
+          intent.expectedScope,
+          identity,
+          context.signal,
+        );
       context.commit(() => {
         if (intent.kind === 'patch') setEntryScopeOpen(false);
-        else setDeleteOpen(false);
+        else removal.close();
       });
     },
     async (intent, error, context) => {
@@ -1948,18 +1962,24 @@ export function EndpointDetail({
       let retryAllowed = false;
       if (error && isOutcomeUnknown(error)) {
         try {
-          const current = await getEndpoint(endpointId, context.signal);
-          context.assertCurrent();
-          retryAllowed =
-            current.revision ===
-            (intent.kind === 'patch' ? intent.input.expected_revision : intent.expectedRevision);
-          if (intent.kind === 'patch')
+          if (intent.kind === 'delete') {
+            const current = await getEndpointDeletionReview(endpointId, context.signal);
+            context.assertCurrent();
+            retryAllowed =
+              current.revision === intent.expectedRevision &&
+              current.scope === intent.expectedScope;
+            if (!retryAllowed) removal.markChanged();
+          } else {
+            const current = await getEndpoint(endpointId, context.signal);
+            context.assertCurrent();
+            retryAllowed = current.revision === intent.input.expected_revision;
             confirmed =
               BigInt(current.revision) > BigInt(intent.input.expected_revision) &&
               Object.entries(intent.input).every(
                 ([field, value]) =>
                   field === 'expected_revision' || current[field as keyof Endpoint] === value,
               );
+          }
         } catch (caught) {
           if (intent.kind === 'delete' && isNotFoundError(caught)) confirmed = true;
           else throw caught;
@@ -1986,7 +2006,7 @@ export function EndpointDetail({
     ['user', 'core'],
     {
       clearSecrets: () => {
-        setDeleteOpen(false);
+        removal.close();
         setEntryScopeOpen(false);
         setAddingKey(false);
       },
@@ -2052,17 +2072,40 @@ export function EndpointDetail({
     );
   }
 
+  const retryRemoval = replayAttempt?.kind === 'delete';
+  const removalChanged = removal.changed || operation.outcome === 'conflict';
   const removeEndpoint = async () => {
-    if (busy || reconciliationRequired || replayAttempt?.kind === 'patch') return;
+    if (
+      !removal.open ||
+      !removal.data ||
+      !removal.target ||
+      removalChanged ||
+      busy ||
+      reconciliationRequired ||
+      replayAttempt?.kind === 'patch'
+    )
+      return;
     await runEndpointAction(
-      replayAttempt?.kind === 'delete'
+      retryRemoval
         ? replayAttempt
         : {
             kind: 'delete',
-            expectedRevision: endpoint.data.revision,
+            expectedRevision: removal.target.revision,
+            expectedScope: removal.data.scope,
           },
     );
   };
+  const feedback = retryRemoval ? (
+    <PendingCheck operation={operation} />
+  ) : (
+    <OutcomeNotice
+      outcome={outcome}
+      error={operation.error}
+      savedRefreshFailed={operation.outcome === 'refresh-failed'}
+      onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
+      busy={busy}
+    />
+  );
 
   const chooseConnection = () => {
     setEntryScopeOpen(true);
@@ -2217,14 +2260,8 @@ export function EndpointDetail({
               onOpenChange={setEntryScopeOpen}
             />
           </div>
-          <OutcomeNotice
-            outcome={outcome}
-            error={operation.error}
-            savedRefreshFailed={operation.outcome === 'refresh-failed'}
-            onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
-            busy={busy}
-          />
-          {replayAttempt && (replayAttempt.kind !== 'delete' || !deleteOpen) ? (
+          {!removal.open && !retryRemoval && feedback}
+          {replayAttempt && !retryRemoval ? (
             <button
               type="button"
               className="nb-btn nb-btn--secondary"
@@ -2442,32 +2479,87 @@ export function EndpointDetail({
             models: endpoint.data.browse?.model_count ?? '—',
           })}
         </p>
+        {retryRemoval && !removal.open && feedback}
         <div className="core-row-actions">
           <span />
           <button
             type="button"
             className="nb-btn nb-btn--danger-outline"
-            disabled={busy || reconciliationRequired || Boolean(replayAttempt)}
-            onClick={() => setDeleteOpen(true)}
+            disabled={busy || reconciliationRequired || replayAttempt?.kind === 'patch'}
+            onClick={() => {
+              if (retryRemoval) {
+                removal.reopen();
+                return;
+              }
+              operation.reset();
+              removal.begin();
+            }}
           >
             {t('endpoints.deleteEndpoint')}
           </button>
         </div>
       </section>
       <ConfirmDialog
-        open={deleteOpen}
+        open={removal.open}
         title={t('endpoints.deleteEndpointTitle')}
-        description={t('endpoints.deleteEndpointBody')}
-        confirmLabel={
-          replayAttempt?.kind === 'delete' ? t('common.retrySame') : t('endpoints.deleteEndpoint')
+        description={
+          removal.target && (
+            <div className="nb-stack nb-stack--sm">
+              {removal.target.note && (
+                <strong>
+                  <bdi>{removal.target.note}</bdi>
+                </strong>
+              )}
+              <bdi>{removal.target.base_url}</bdi>
+              {removal.data && removal.data.key_count !== '0' && (
+                <dl className="nb-facts nb-facts--inline">
+                  {(
+                    [
+                      ['user.services.removeKeyEntries', removal.data.key_count],
+                      ['user.services.removeManualEntries', removal.data.manual_count],
+                      ['user.services.affectedPersonalModels', removal.data.model_count],
+                      ['user.services.affectedDonations', removal.data.donation_count],
+                    ] as const
+                  ).map(([key, count]) =>
+                    count === '0' ? null : (
+                      <div key={key}>
+                        <dt>{ui(key)}</dt>
+                        <dd>{count}</dd>
+                      </div>
+                    ),
+                  )}
+                </dl>
+              )}
+              <span>{t('endpoints.deleteEndpointBody')}</span>
+            </div>
+          )
         }
+        confirmLabel={retryRemoval ? t('common.retrySame') : t('endpoints.deleteEndpoint')}
         danger
         busy={busy}
+        confirmDisabled={!removal.data || removalChanged}
         onCancel={() => {
-          if (!busy) setDeleteOpen(false);
+          if (busy) return;
+          const keep = retryRemoval && !removalChanged;
+          if (!keep) operation.reset();
+          if (removal.data && removal.data.revision !== endpoint.data.revision)
+            void endpoint.refetch();
+          removal.close(keep);
         }}
         onConfirm={() => void removeEndpoint()}
-      />
+      >
+        {removalChanged ? (
+          <p className="core-inline-warning" role="alert">
+            {t('common.removeChanged')}
+          </p>
+        ) : removal.error ? (
+          <CoreErrorPanel compact error={removal.error} onRetry={removal.begin} />
+        ) : !removal.data ? (
+          <CoreLoading />
+        ) : (
+          feedback
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

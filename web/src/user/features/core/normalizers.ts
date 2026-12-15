@@ -45,6 +45,7 @@ import {
   type DiscoveryEvidence,
   type DiscoverySafeClass,
   type Endpoint,
+  type EndpointDeletionReview,
   type EndpointBrowse,
   type EndpointBrowseState,
   type EndpointCreateOptions,
@@ -1003,6 +1004,41 @@ function normalizeModelBrowse(value: unknown, modelID: string, bindingCount: str
     invalid('model browse parent');
   }
   return { available_binding_count: availableBindingCount, preview };
+}
+
+export function isEndpointDeletionScope(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+}
+
+export function normalizeEndpointDeletionReview(
+  value: unknown,
+  endpointId: string,
+): EndpointDeletionReview {
+  const record = responseRecord(
+    value,
+    [
+      'endpoint_id',
+      'revision',
+      'scope',
+      'key_count',
+      'manual_count',
+      'model_count',
+      'donation_count',
+    ],
+    [],
+    'endpoint deletion review',
+  );
+  if (record.endpoint_id !== endpointId || !isEndpointDeletionScope(record.scope))
+    invalid('endpoint deletion review');
+  return {
+    endpoint_id: endpointId,
+    revision: decimal(record.revision, 'endpoint revision', true),
+    scope: record.scope,
+    key_count: decimal(record.key_count, 'key count'),
+    manual_count: decimal(record.manual_count, 'manual model count'),
+    model_count: decimal(record.model_count, 'personal model count'),
+    donation_count: decimal(record.donation_count, 'donation count'),
+  };
 }
 
 export function normalizeEndpoint(value: unknown): Endpoint {

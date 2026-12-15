@@ -107,6 +107,15 @@ function Wrapper({ children }: { children: ReactNode }) {
 }
 
 const endpoint = fixture('internal/resources/testdata/endpoint.json');
+const endpointReview = {
+  endpoint_id: '11',
+  revision: '3',
+  key_count: '1',
+  manual_count: '2',
+  model_count: '1',
+  donation_count: '0',
+  scope: 'b'.repeat(64),
+};
 const endpointKey = {
   ...fixture('internal/resources/testdata/endpoint_key.json'),
   browse: {
@@ -314,6 +323,90 @@ describe('endpoint detail numbered resource panels', () => {
     expect(search.get('manual_22_page')).toBe('3');
   });
 
+  it.each(['timeout', 'malformed', 'wrong endpoint', 'renamed', 'changed scope'] as const)(
+    'keeps an endpoint review fixed and recoverable (%s)',
+    async (scenario) => {
+      let reviews = 0;
+      const sent: unknown[] = [];
+      const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+          window.location.origin,
+        );
+        if (url.pathname === '/api/endpoints/11/keys')
+          return jsonResponse({
+            data: [],
+            next_cursor: null,
+            pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+          });
+        if (url.pathname === '/api/endpoints/11' && url.search === '?view=deletion') {
+          reviews++;
+          if (scenario === 'timeout' && reviews === 1)
+            return jsonResponse({ error: { code: 'internal', message: 'Unavailable' } }, 503);
+          if (scenario === 'wrong endpoint' && reviews === 1)
+            return jsonResponse({ ...endpointReview, endpoint_id: '12' });
+          if (scenario === 'malformed' && reviews === 1)
+            return jsonResponse({ ...endpointReview, scope: 'bad' });
+          return jsonResponse(
+            reviews > 1 && scenario === 'changed scope'
+              ? { ...endpointReview, scope: 'd'.repeat(64) }
+              : endpointReview,
+          );
+        }
+        if (init?.method === 'DELETE') {
+          sent.push(JSON.parse(String(init.body)));
+          throw new TypeError('response lost');
+        }
+        throw new Error('Unexpected request ' + url.pathname);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const ui = () => <EndpointDetail accountId="1" endpointId="11" />;
+      const view = await renderWithProviders(ui(), {
+        station: 'user',
+        role: 'user',
+        route: '/endpoints/11',
+      });
+      view.queryClient.setQueryData(coreQueries.coreKeys.session, session);
+      const open = await screen.findByRole('button', { name: 'Delete endpoint' });
+      expect(reviews).toBe(0);
+      await view.user.click(open);
+      const dialog = within(screen.getByRole('alertdialog'));
+      const confirm = dialog.getByRole('button', { name: 'Delete endpoint' });
+      if (scenario === 'timeout' || scenario === 'malformed' || scenario === 'wrong endpoint') {
+        const retry = await dialog.findByRole('button', { name: 'Retry' });
+        expect(confirm).toBeDisabled();
+        await view.user.click(retry);
+        await waitFor(() => expect(confirm).toBeEnabled());
+        expect(reviews).toBe(2);
+        expect(sent).toEqual([]);
+        return;
+      }
+      await waitFor(() => expect(confirm).toBeEnabled());
+      expect(dialog.getByText('endpoint note')).toBeVisible();
+      expect(dialog.getByText('Manual models to remove').nextElementSibling).toHaveTextContent('2');
+      expect(dialog.queryByText('Donations affected')).toBeNull();
+      if (scenario === 'renamed') {
+        vi.mocked(coreQueries.useEndpoint).mockReturnValue({
+          data: { ...endpoint, note: 'Different endpoint name', revision: '4' },
+          isPending: false,
+          error: null,
+          refetch: vi.fn(),
+        } as unknown as ReturnType<typeof coreQueries.useEndpoint>);
+        view.rerender(ui());
+        await dialog.findByText(/This item changed/);
+        expect(dialog.getByText('endpoint note')).toBeVisible();
+        expect(confirm).toBeDisabled();
+        expect(sent).toHaveLength(0);
+      } else {
+        await view.user.click(confirm);
+        await dialog.findByText(/This item changed/);
+        expect(dialog.getByRole('button', { name: 'Retry the original action' })).toBeDisabled();
+        expect(sent).toEqual([{ expected_revision: '3', expected_scope: endpointReview.scope }]);
+        expect(reviews).toBe(2);
+      }
+    },
+  );
+
   it('returns to the validated list context after an endpoint delete', async () => {
     const requests: Array<{ path: string; method: string; body: string | undefined }> = [];
     const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit) => {
@@ -332,6 +425,8 @@ describe('endpoint detail numbered resource panels', () => {
           }),
         );
       }
+      if (path === '/api/endpoints/11?view=deletion')
+        return Promise.resolve(jsonResponse(endpointReview));
       if (path === '/api/endpoints/11' && init?.method === 'DELETE') {
         return Promise.resolve(new Response(null, { status: 204 }));
       }
@@ -352,6 +447,11 @@ describe('endpoint detail numbered resource panels', () => {
     expect(await screen.findByRole('heading', { name: 'endpoint note' })).toBeVisible();
     await rendered.user.click(screen.getByRole('button', { name: 'Delete endpoint' }));
     const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('endpoint note');
+    expect(dialog).toHaveTextContent('https://example.com/v1');
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Delete endpoint' })).toBeEnabled(),
+    );
     await rendered.user.click(within(dialog).getByRole('button', { name: 'Delete endpoint' }));
     await waitFor(() =>
       expect(screen.getByTestId('location')).toHaveTextContent('/endpoints?page=3&page_size=50'),
@@ -360,7 +460,10 @@ describe('endpoint detail numbered resource panels', () => {
       (request) => request.path === '/api/endpoints/11' && request.method === 'DELETE',
     );
     expect(deletion).toBeDefined();
-    expect(JSON.parse(deletion?.body ?? '{}')).toMatchObject({ expected_revision: '3' });
+    expect(JSON.parse(deletion?.body ?? '{}')).toEqual({
+      expected_revision: '3',
+      expected_scope: endpointReview.scope,
+    });
   });
 });
 

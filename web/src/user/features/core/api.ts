@@ -17,6 +17,8 @@ import {
   normalizeCallerKeySecret,
   normalizeCatalogView,
   normalizeDiscoveryAccepted,
+  isEndpointDeletionScope,
+  normalizeEndpointDeletionReview,
   normalizeEndpoint,
   normalizeEndpointCreateOptions,
   normalizeEndpointKey,
@@ -423,6 +425,15 @@ export async function getEndpoint(endpointId: string, signal?: AbortSignal): Pro
   return endpoint;
 }
 
+export async function getEndpointDeletionReview(endpointId: string, signal?: AbortSignal) {
+  const response = await coreRequest(
+    `/api/endpoints/${pathID(endpointId, 'endpoint id')}?view=deletion`,
+    { signal },
+  );
+  expectedStatus(response.status, 200, 'endpoint deletion review');
+  return normalizeEndpointDeletionReview(response.payload, endpointId);
+}
+
 export async function getEndpointCreateOptions(
   signal?: AbortSignal,
   matchBaseURL?: string,
@@ -553,14 +564,17 @@ export async function patchEndpoint(
 export async function deleteEndpoint(
   endpointId: string,
   expectedRevision: string,
+  expectedScope: string,
   operation: OperationIdentity,
   signal?: AbortSignal,
 ): Promise<void> {
   validateRevisionInput(expectedRevision, 'endpoint revision', true);
+  if (!isEndpointDeletionScope(expectedScope))
+    throw new ApiError('invalid_request', 'Invalid endpoint deletion scope.', 400);
   const response = await coreRequest(`/api/endpoints/${pathID(endpointId, 'endpoint id')}`, {
     method: 'DELETE',
     headers: operationHeaders(operation),
-    json: { expected_revision: expectedRevision },
+    json: { expected_revision: expectedRevision, expected_scope: expectedScope },
     signal,
   });
   expectedStatus(response.status, 204, 'endpoint deletion');

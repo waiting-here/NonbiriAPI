@@ -68,6 +68,16 @@ type expectedRevisionCanonical struct {
 	ExpectedRevision string `json:"expected_revision"`
 }
 
+type deleteEndpointRequest struct {
+	ExpectedRevision requestField[string] `json:"expected_revision"`
+	ExpectedScope    requestField[string] `json:"expected_scope"`
+}
+
+type deleteEndpointCanonical struct {
+	ExpectedRevision string  `json:"expected_revision"`
+	ExpectedScope    *string `json:"expected_scope,omitempty"`
+}
+
 type createEndpointKeyRequest struct {
 	CredentialID          requestField[string]                   `json:"credential_id"`
 	NativeServices        requestField[[]contract.NativeService] `json:"native_services"`
@@ -223,7 +233,24 @@ func (api *httpAPI) createEndpoint(writer http.ResponseWriter, request *http.Req
 
 func (api *httpAPI) getEndpoint(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
 	endpointID, ok := parsePathID(writer, request, "id")
-	if !ok || !requireEmptyQuery(writer, request) || !requireNoBody(writer, request) {
+	if !ok || !requireNoBody(writer, request) {
+		return
+	}
+	values, parsed := requestQuery(writer, request)
+	if !parsed {
+		return
+	}
+	if len(values) != 0 {
+		if !exactQuery(values, "view") || values.Get("view") != "deletion" {
+			writeResourceError(writer, ErrInvalidRequest)
+			return
+		}
+		review, err := api.repository.reviewEndpointDeletion(request.Context(), principal.UserID, endpointID)
+		if err != nil {
+			writeResourceError(writer, err)
+			return
+		}
+		writeJSON(writer, http.StatusOK, review)
 		return
 	}
 	endpoint, err := api.repository.GetEndpointWithBrowse(request.Context(), principal.UserID, endpointID)
@@ -278,7 +305,7 @@ func (api *httpAPI) deleteEndpoint(writer http.ResponseWriter, request *http.Req
 	if !ok || !requireEmptyQuery(writer, request) {
 		return
 	}
-	var body expectedRevisionRequest
+	var body deleteEndpointRequest
 	if _, ok := decodeStrictObject(writer, request, &body); !ok {
 		return
 	}
@@ -287,12 +314,16 @@ func (api *httpAPI) deleteEndpoint(writer http.ResponseWriter, request *http.Req
 		writeResourceError(writer, ErrInvalidRequest)
 		return
 	}
-	canonical := expectedRevisionCanonical{ExpectedRevision: body.ExpectedRevision.Value}
+	if body.ExpectedScope.Set && !validEndpointDeletionScope(body.ExpectedScope.Value) {
+		writeResourceError(writer, ErrInvalidRequest)
+		return
+	}
+	canonical := deleteEndpointCanonical{ExpectedRevision: body.ExpectedRevision.Value, ExpectedScope: optionalPointer(body.ExpectedScope)}
 	mutation, ok := controlMutation(writer, request, routeEndpoint, []int64{endpointID}, canonical)
 	if !ok {
 		return
 	}
-	result, err := api.repository.DeleteEndpoint(request.Context(), principal.UserID, endpointID, mutation, revision)
+	result, err := api.repository.deleteEndpoint(request.Context(), principal.UserID, endpointID, mutation, revision, body.ExpectedScope.Value)
 	if err != nil {
 		writeResourceError(writer, err)
 		return

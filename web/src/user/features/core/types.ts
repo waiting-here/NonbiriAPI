@@ -177,6 +177,16 @@ export interface Endpoint {
   browse?: EndpointBrowse;
 }
 
+export interface EndpointDeletionReview {
+  endpoint_id: string;
+  revision: string;
+  key_count: string;
+  manual_count: string;
+  model_count: string;
+  donation_count: string;
+  scope: string;
+}
+
 export interface EndpointKey extends Partial<KeyQueueConfig> {
   credential_available: boolean;
   discovery_source_id: string | null;
