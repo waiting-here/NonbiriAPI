@@ -304,6 +304,108 @@ it('keeps audit-only identifiers visible and never links them to user profiles',
   expect(screen.queryByRole('link', { name: /User / })).not.toBeInTheDocument();
 });
 
+it.each([true, false])(
+  'describes what the current browser search can match with profile access %s',
+  async (profiles) => {
+    fetchBrowsers.mockResolvedValue({
+      can_read_users: profiles,
+      items: [],
+      page: '1',
+      page_size: 20,
+      total_items: '0',
+      total_pages: '1',
+    });
+    const view = await renderWithProviders(<RiskAuditPanel role="steward" canRead scopeKey="5" />, {
+      station: 'user',
+      role: 'level5',
+      route: '/steward?tab=risk&audit_tab=browsers&audit_browser_q=Harbor',
+    });
+    await screen.findByText('No matching browser groups');
+    expect(!!screen.queryByText(/only supports exact site IDs/)).toBe(!profiles);
+    const input = screen.getByRole('searchbox');
+    await view.user.clear(input);
+    expect(screen.getByText(/Select Search to use them/)).toBeVisible();
+    await view.user.type(input, '42{Enter}');
+    await waitFor(() => expect(fetchBrowsers.mock.lastCall?.[4]?.q).toBe('42'));
+    expect(screen.queryByText(/only supports exact site IDs/)).toBeNull();
+    expect(screen.queryByText(/Select Search to use them/)).toBeNull();
+  },
+);
+
+it.each(['0', '1', '2'])(
+  'shows the effective two-account minimum for an old %s link',
+  async (value) => {
+    await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/abuse-audit?audit_tab=browsers&audit_browser_min=' + value,
+    });
+    await waitFor(() => expect(fetchBrowsers).toHaveBeenCalled());
+    expect(fetchBrowsers.mock.lastCall?.[4]?.min_users).toBeUndefined();
+    expect(screen.getByLabelText('Minimum accounts')).toHaveValue('2');
+  },
+);
+
+it.each(['1e', '1e2', '3.5', '-1', '9223372036854775808'])(
+  'keeps invalid account minimum %s editable without searching',
+  async (value) => {
+    const view = await renderWithProviders(<RiskAuditPanel role="steward" canRead scopeKey="5" />, {
+      station: 'user',
+      role: 'level5',
+      route:
+        '/steward?tab=risk&audit_tab=browsers&audit_browser_q=Harbor&audit_browser_min=' + value,
+    });
+    const input = await screen.findByLabelText('Minimum accounts');
+    const form = input.closest('form')!;
+    expect(input).toHaveValue(value);
+    expect(input).toHaveAccessibleDescription(
+      value.length === 19 ? /9,223,372,036,854,775,807/ : /whole number/,
+    );
+    expect(within(form).getByRole('button', { name: 'Search' })).toBeDisabled();
+    fireEvent.submit(form);
+    expect(fetchBrowsers).not.toHaveBeenCalled();
+    await view.user.clear(input);
+    await view.user.paste('0003.000');
+    await view.user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(fetchBrowsers.mock.lastCall?.[4]).toMatchObject({ q: 'Harbor', min_users: '3' }),
+    );
+    expect(screen.getByLabelText('Minimum accounts')).toHaveValue('3');
+  },
+);
+it('keeps the exact account count, rejects fractions and only resets the minimum when cleared', async () => {
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+    station: 'admin',
+    role: 'admin',
+    route:
+      '/abuse-audit?audit_tab=browsers&audit_browser_min=009007199254740993.00&audit_browser_q=Harbor',
+  });
+  await waitFor(() =>
+    expect(fetchBrowsers.mock.lastCall?.[4]).toMatchObject({
+      q: 'Harbor',
+      min_users: '9007199254740993',
+    }),
+  );
+  const input = screen.getByLabelText('Minimum accounts');
+  const calls = fetchBrowsers.mock.calls.length;
+  await view.user.clear(input);
+  await view.user.paste('3.000000000000000000000000000001');
+  await view.user.keyboard('{Enter}');
+  expect(input).toHaveAccessibleDescription(/whole number/);
+  expect(fetchBrowsers).toHaveBeenCalledTimes(calls);
+  await view.user.clear(input);
+  await view.user.paste('9223372036854775807');
+  await view.user.keyboard('{Enter}');
+  await waitFor(() =>
+    expect(fetchBrowsers.mock.lastCall?.[4]?.min_users).toBe('9223372036854775807'),
+  );
+  await view.user.clear(screen.getByLabelText('Minimum accounts'));
+  await view.user.keyboard('{Enter}');
+  await waitFor(() => expect(fetchBrowsers.mock.lastCall?.[4]?.min_users).toBeUndefined());
+  expect(fetchBrowsers.mock.lastCall?.[4]?.q).toBe('Harbor');
+  expect(screen.getByLabelText('Minimum accounts')).toHaveValue('2');
+});
+
 it('applies group filters before paging and restores the applied controls from the URL', async () => {
   const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
     station: 'admin',
@@ -313,7 +415,7 @@ it('applies group filters before paging and restores the applied controls from t
   });
   expect(await screen.findByRole('searchbox')).toHaveValue('Harbor');
   expect(screen.getByLabelText('Member added within')).toHaveValue('168');
-  expect(screen.getByLabelText('Minimum accounts')).toHaveValue(3);
+  expect(screen.getByLabelText('Minimum accounts')).toHaveValue('3');
   await view.user.selectOptions(screen.getByLabelText('Sort by'), 'active');
   await waitFor(() =>
     expect(fetchBrowsers).toHaveBeenLastCalledWith(

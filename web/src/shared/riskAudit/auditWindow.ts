@@ -1,3 +1,4 @@
+import { validResourceID } from '@shared/utils/identifiers';
 import { exceedsSearchLimit } from '@shared/utils/textLimits';
 import type { Filters, TaskKind, TaskScan } from './api';
 
@@ -116,6 +117,17 @@ export function clearAccount(p: URLSearchParams) {
     p.delete('audit_' + key);
 }
 
-export function validAccount(id: string) {
-  return /^[1-9][0-9]{0,18}$/.test(id) && BigInt(id) <= 9223372036854775807n;
+export { validUserID as validAccount } from '@shared/utils/identifiers';
+
+export function browserMinimum(
+  raw: string,
+):
+  | { value: string; error?: undefined }
+  | { value: null; error: 'minimumError' | 'minimumTooLarge' } {
+  const value = raw.trim();
+  if (!value) return { value: '2' };
+  const count = /^([0-9]+)(?:\.0+)?$/.exec(value)?.[1].replace(/^0+/, '');
+  if (!count || count === '1') return { value: null, error: 'minimumError' };
+  // Preserve all digits through the signed 64-bit wire limit.
+  return validResourceID(count) ? { value: count } : { value: null, error: 'minimumTooLarge' };
 }

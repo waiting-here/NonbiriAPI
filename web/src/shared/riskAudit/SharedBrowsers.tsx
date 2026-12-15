@@ -18,7 +18,7 @@ import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCount } from '@shared/utils/formatNumber';
 import type { RiskRole } from './api';
 import { getSharedBrowsers } from './browserAPI';
-import { validAccount, type Inspect } from './auditWindow';
+import { browserMinimum, validAccount, type Inspect } from './auditWindow';
 import { BrowserAccounts } from './BrowserAccounts';
 
 export function SharedBrowsers({
@@ -36,10 +36,14 @@ export function SharedBrowsers({
   const [params, setParams] = useSearchState();
   const location = useLocation();
   const restored = useRef<string | undefined>(undefined);
+  const rawMinimum = params.get('audit_browser_min') ?? '';
+  // Older direct links may request zero or one. The repository always requires at least two accounts.
+  const minimum = rawMinimum === '0' || rawMinimum === '1' ? '2' : browserMinimum(rawMinimum).value;
+  const invalidMinimum = minimum === null;
   const filters: Filters = {
     sort: params.get('audit_browser_sort') || undefined,
     lookback_hours: params.get('audit_browser_hours') || undefined,
-    min_users: params.get('audit_browser_min') || undefined,
+    min_users: minimum === '2' ? undefined : (minimum ?? rawMinimum),
     user_id: params.get('audit_browser_user') || undefined,
     q: params.get('audit_browser_q') || undefined,
   };
@@ -83,6 +87,7 @@ export function SharedBrowsers({
   ];
   const query = useQuery({
     queryKey: [...queryScope, page, size],
+    enabled: !invalidMinimum,
     placeholderData: retainQueryScope(queryScope),
     queryFn: ({ signal }) => getSharedBrowsers(role, page, size, signal, filters),
     retry: false,
@@ -115,7 +120,7 @@ export function SharedBrowsers({
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
-            disabled={query.isFetching}
+            disabled={invalidMinimum || query.isFetching}
             onClick={() =>
               void Promise.all([
                 query.refetch(),
@@ -130,7 +135,7 @@ export function SharedBrowsers({
           </button>
         }
       />
-      <QueryFeedback query={query} />
+      {!invalidMinimum && <QueryFeedback query={query} />}
       <Note>{t('common.audit.browsers.help')}</Note>
       {filters.user_id ? (
         <div className="review-section-line review-association-scope">
@@ -155,6 +160,7 @@ export function SharedBrowsers({
         </div>
       ) : null}
       <NarrowFilters
+        key={invalidMinimum ? 'invalid' : 'applied'}
         label={t('common.auditReview.browserOptions')}
         defaultOpen={Boolean(
           filters.q || filters.min_users || filters.sort || filters.lookback_hours,
@@ -162,7 +168,7 @@ export function SharedBrowsers({
       >
         {controls}
       </NarrowFilters>
-      {query.error ? (
+      {invalidMinimum ? null : query.error ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : query.data ? (
         <>
@@ -171,7 +177,11 @@ export function SharedBrowsers({
               title={t(filtered ? 'common.audit.browsers.noMatch' : 'common.audit.browsers.empty')}
               illustration={filtered ? 'search' : 'empty'}
               body={t(
-                filtered ? 'common.audit.browsers.noMatchHelp' : 'common.audit.browsers.emptyHelp',
+                filters.q && !query.data.can_read_users && !validAccount(filters.q.trim())
+                  ? 'common.audit.browsers.onlyID'
+                  : filtered
+                    ? 'common.audit.browsers.noMatchHelp'
+                    : 'common.audit.browsers.emptyHelp',
               )}
             />
           ) : (
