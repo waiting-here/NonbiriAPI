@@ -3893,6 +3893,7 @@
       "purgeKeyTitle": "Delete this key from every endpoint in this service?",
       "purgeKeyBody": "This permanently removes the key, its model lists and related sources from this service. Revoke the key at the provider if you also want it to stop working elsewhere.",
       "unlinkVsPurgeHint": "If you no longer use this key anywhere in the service, choose “Delete key from service” below.",
+      "cleanUnavailableBody": "This removes the unavailable key’s entry and its links on this endpoint.",
       "cleanUnavailableKey": "Clean stale entry",
       "keyEndpointMatrix": "Key access by endpoint",
       "pagedGrantsHelp": "Open an endpoint to add or remove its keys. To delete a key from the entire service, select it in the list above.",

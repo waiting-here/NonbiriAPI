@@ -4,7 +4,9 @@ import { EndpointKeyLimitsForm } from './EndpointKeyLimitsForm';
 import { EntryScope, KeyCredentialScope } from './connections/EntryScope';
 import { ServiceModelSetup } from './connections/ServiceModelSetup';
 import { useTranslation } from 'react-i18next';
-import { DataTable, Field, Fields, FormActions, Note, Toggle } from '@shared/components/ui';
+import { DataTable, Field, Fields, FormActions, Toggle } from '@shared/components/ui';
+import { KeyRemovalDialog } from './KeyRemovalDialog';
+import { useKeyRemovalReview } from './useKeyRemovalReview';
 import { CredentialGrantForm } from './connections/CredentialGrantForm';
 import { connectionAPI } from './connections/api';
 import { connectionKeys } from './connections/ResourceList';
@@ -134,10 +136,7 @@ const pageCopyKeys = {
   'user.services.more': 'user.services.more',
   'user.services.viewModels': 'user.services.viewModels',
   'user.services.purgeKey': 'user.services.purgeKey',
-  'user.services.purgeKeyTitle': 'user.services.purgeKeyTitle',
-  'user.services.purgeKeyBody': 'user.services.purgeKeyBody',
   'user.services.donateThisKey': 'user.services.donateThisKey',
-  'user.services.unlinkVsPurgeHint': 'user.services.unlinkVsPurgeHint',
   'user.services.cleanUnavailableKey': 'user.services.cleanUnavailableKey',
 } as const;
 
@@ -1226,8 +1225,7 @@ function EndpointKeyCard({
   const queryClient = useQueryClient();
   const evidence = keyData.browse?.discovery;
   const discoveredCount = evidence?.state === 'succeeded' ? evidence.count : null;
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [purgeOpen, setPurgeOpen] = useState(false);
+  const removal = useKeyRemovalReview(endpoint, keyData);
   const [editing, setEditing] = useState(initialEditing && keyData.suspension_state === 'none');
   const [editorVisited, setEditorVisited] = useState(false);
   if (editing && !editorVisited) setEditorVisited(true);
@@ -1275,7 +1273,7 @@ function EndpointKeyCard({
     | { kind: 'refresh'; evidenceRevision: string }
     | { kind: 'patch'; input: EndpointKeyPatchInput; fromEditor?: true }
     | { kind: 'delete'; expectedRevision: string }
-    | { kind: 'purge'; credentialId: string };
+    | { kind: 'purge'; credentialId: string; expectedRevision: string };
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
@@ -1297,10 +1295,9 @@ function EndpointKeyCard({
           ),
         );
       } else if (intent.kind === 'purge') {
-        const cred = await connectionAPI.credential(intent.credentialId, context.signal);
         await connectionAPI.purgeCredential(
           intent.credentialId,
-          cred.revision,
+          intent.expectedRevision,
           key,
           context.signal,
         );
@@ -1315,8 +1312,7 @@ function EndpointKeyCard({
       context.commit(() => {
         if (intent.kind === 'refresh') openModels();
         if (intent.kind === 'patch' && intent.fromEditor) setEditing(false);
-        if (intent.kind === 'delete') setDeleteOpen(false);
-        if (intent.kind === 'purge') setPurgeOpen(false);
+        if (intent.kind === 'delete' || intent.kind === 'purge') removal.close();
       });
     },
     async (intent, error, context) => {
@@ -1338,9 +1334,11 @@ function EndpointKeyCard({
           );
         } else if (intent.kind === 'purge') {
           try {
-            await connectionAPI.credential(intent.credentialId, context.signal);
+            const current = await connectionAPI.credential(intent.credentialId, context.signal);
             context.assertCurrent();
-            retryAllowed = true;
+            retryAllowed =
+              current.id === intent.credentialId && current.revision === intent.expectedRevision;
+            if (!retryAllowed) removal.markChanged();
           } catch (caught) {
             if (isNotFoundError(caught)) confirmed = true;
             else throw caught;
@@ -1356,6 +1354,7 @@ function EndpointKeyCard({
                 : intent.kind === 'delete'
                   ? intent.expectedRevision
                   : '');
+            if (intent.kind === 'delete' && !retryAllowed) removal.markChanged();
             if (intent.kind === 'patch')
               confirmed =
                 BigInt(current.revision) > BigInt(intent.input.expected_revision) &&
@@ -1397,8 +1396,7 @@ function EndpointKeyCard({
       if (confirmed) {
         context.commit(() => {
           if (intent.kind === 'patch' && intent.fromEditor) setEditing(false);
-          if (intent.kind === 'delete') setDeleteOpen(false);
-          if (intent.kind === 'purge') setPurgeOpen(false);
+          if (intent.kind === 'delete' || intent.kind === 'purge') removal.close();
         });
         return { operationConfirmed: true };
       }
@@ -1407,8 +1405,7 @@ function EndpointKeyCard({
     ['user', 'core'],
     {
       clearSecrets: (reason) => {
-        setDeleteOpen(false);
-        setPurgeOpen(false);
+        removal.close();
         // A development remount should still honor the link to this non-secret form.
         if (reason !== 'cleanup') setEditing(false);
       },
@@ -1460,8 +1457,7 @@ function EndpointKeyCard({
     endpoint.enabled &&
     keyData.enabled &&
     keyData.suspension_state === 'none';
-  const keyName =
-    (keyData as EndpointKey & { credential_note?: string }).credential_note || keyData.note;
+  const keyName = keyData.credential_note || keyData.note;
   const display =
     `${keyData.display_head}${keyData.display_head && keyData.display_tail ? '…' : ''}${keyData.display_tail}` ||
     t('common.notSet');
@@ -1472,6 +1468,41 @@ function EndpointKeyCard({
     reconciliationRequired ||
     Boolean(replayAttempt) ||
     keyData.suspension_state !== 'none';
+  const removalChanged =
+    removal.changed || operation.outcome === 'conflict' || keyData.suspension_state !== 'none';
+  const beginRemoval = (kind: 'delete' | 'purge') => {
+    if (actionBlocked) return;
+    operation.reset();
+    removal.begin(kind, keyName || t('endpoints.key'), display);
+  };
+  const retryRemoval = replayAttempt?.kind === 'delete' || replayAttempt?.kind === 'purge';
+  const confirmRemoval = () => {
+    const target = removal.target;
+    if (!target || !removal.open || busy || removalChanged || reconciliationRequired) return;
+    if (replayAttempt) {
+      if (replayAttempt.kind === target.kind) void run(replayAttempt);
+      return;
+    }
+    if (target.kind === 'delete')
+      void run({ kind: 'delete', expectedRevision: target.keyRevision });
+    else if (removal.credential)
+      void run({
+        kind: 'purge',
+        credentialId: target.credentialId,
+        expectedRevision: removal.credential.revision,
+      });
+  };
+  const feedback = replayAttempt ? (
+    <PendingCheck operation={operation} />
+  ) : (
+    <OutcomeNotice
+      outcome={outcome}
+      error={operation.error}
+      savedRefreshFailed={reconciliationRequired}
+      onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
+      busy={busy}
+    />
+  );
   const blockTitle =
     keyData.suspension_state !== 'none' ? ui('user.services.blockedAction') : undefined;
   const hasCatalog = Boolean(keyData.discovery_source_id);
@@ -1589,7 +1620,7 @@ function EndpointKeyCard({
                 type="button"
                 className="nb-btn nb-btn--danger-outline nb-btn--sm"
                 disabled={actionBlocked}
-                onClick={() => void run({ kind: 'delete', expectedRevision: keyData.revision })}
+                onClick={() => beginRemoval('delete')}
               >
                 {ui('user.services.cleanUnavailableKey')}
               </button>
@@ -1671,7 +1702,7 @@ function EndpointKeyCard({
                   label: <span title={blockTitle}>{t('endpoints.deleteKey')}…</span>,
                   disabled: actionBlocked,
                   danger: true,
-                  onSelect: () => setDeleteOpen(true),
+                  onSelect: () => beginRemoval('delete'),
                 },
                 ...(keyData.credential_id && keyData.credential_available !== false
                   ? [
@@ -1679,105 +1710,55 @@ function EndpointKeyCard({
                         label: <span title={blockTitle}>{ui('user.services.purgeKey')}…</span>,
                         disabled: actionBlocked,
                         danger: true,
-                        onSelect: () => setPurgeOpen(true),
+                        onSelect: () => beginRemoval('purge'),
                       },
                     ]
                   : []),
               ]}
             />
           </div>
-          <ConfirmDialog
-            open={deleteOpen}
-            title={t('endpoints.deleteKeyTitle')}
-            description={t('endpoints.deleteKeyBody')}
-            confirmLabel={
-              replayAttempt?.kind === 'delete' ? t('common.retrySame') : t('endpoints.deleteKey')
-            }
-            danger
+          <KeyRemovalDialog
+            review={removal}
+            changed={removalChanged}
+            retrying={retryRemoval}
             busy={busy}
+            begin={beginRemoval}
             onCancel={() => {
-              if (!busy) setDeleteOpen(false);
+              if (busy) return;
+              const keep = Boolean(retryRemoval && !removalChanged);
+              if (!keep) operation.reset();
+              removal.close(keep);
+              if (removalChanged) void readLatest();
             }}
-            onConfirm={() =>
-              void run(
-                replayAttempt?.kind === 'delete'
-                  ? replayAttempt
-                  : {
-                      kind: 'delete',
-                      expectedRevision: keyData.revision,
-                    },
-              )
-            }
+            onConfirm={confirmRemoval}
           >
-            {keyData.credential_id && keyData.credential_available !== false ? (
-              <div className="nb-stack nb-stack--sm">
-                <Note>{ui('user.services.unlinkVsPurgeHint')}</Note>
-                <div>
-                  <button
-                    type="button"
-                    className="nb-btn nb-btn--danger-outline nb-btn--sm"
-                    disabled={busy}
-                    onClick={() => {
-                      setDeleteOpen(false);
-                      setPurgeOpen(true);
-                    }}
-                  >
-                    {ui('user.services.purgeKey')}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </ConfirmDialog>
-          {keyData.credential_id ? (
-            <ConfirmDialog
-              open={purgeOpen}
-              title={ui('user.services.purgeKeyTitle')}
-              description={ui('user.services.purgeKeyBody')}
-              confirmLabel={
-                replayAttempt?.kind === 'purge'
-                  ? t('common.retrySame')
-                  : ui('user.services.purgeKey')
-              }
-              danger
-              busy={busy}
-              onCancel={() => {
-                if (!busy) setPurgeOpen(false);
-              }}
-              onConfirm={() =>
-                void run(
-                  replayAttempt?.kind === 'purge'
-                    ? replayAttempt
-                    : {
-                        kind: 'purge',
-                        credentialId: keyData.credential_id!,
-                      },
-                )
-              }
-            />
-          ) : null}
+            {feedback}
+          </KeyRemovalDialog>
         </td>
       </tr>
-      {!editConflict && (outcome || operation.error || reconciliationRequired || replayAttempt) ? (
+      {!removal.open &&
+      !editConflict &&
+      (outcome || operation.error || reconciliationRequired || replayAttempt) ? (
         <tr className="core-key-panels core-key-feedback">
           <td colSpan={6}>
             <div className="nb-stack nb-stack--sm">
-              <OutcomeNotice
-                outcome={outcome}
-                error={operation.error}
-                savedRefreshFailed={reconciliationRequired}
-                onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
-                busy={busy}
-              />
-              {replayAttempt && (replayAttempt.kind !== 'delete' || !deleteOpen) ? (
+              {feedback}
+              {replayAttempt && (
                 <button
                   type="button"
-                  className="nb-btn nb-btn--secondary"
+                  className={
+                    retryRemoval ? 'nb-btn nb-btn--danger-outline' : 'nb-btn nb-btn--secondary'
+                  }
                   disabled={busy || reconciliationRequired}
-                  onClick={() => void run(replayAttempt)}
+                  onClick={() => (retryRemoval ? removal.reopen() : void run(replayAttempt))}
                 >
-                  {t('common.retrySame')}
+                  {replayAttempt.kind === 'purge'
+                    ? ui('user.services.purgeKey')
+                    : replayAttempt.kind === 'delete'
+                      ? t('endpoints.deleteKey')
+                      : t('common.retrySame')}
                 </button>
-              ) : null}
+              )}
             </div>
           </td>
         </tr>

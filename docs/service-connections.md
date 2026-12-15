@@ -292,8 +292,15 @@ bindings in one transaction, **Purge credential everywhere** (`POST /api/credent
 removes both the credential and its endpoint key grants so no stale
 `credential_available:false` rows remain. Legacy `DELETE /api/credentials/{id}`
 remains supported for compatibility; if any legacy `credential_available:false`
-endpoint key exists, the endpoint detail view offers one-click cleanup. The
-donation picker refreshes its candidates after credential changes, while current
+endpoint key exists, the endpoint detail view offers cleanup after confirmation.
+
+From the endpoint view, confirm the name, masked key and scope before removal.
+A service-wide removal uses the revision returned with the reviewed credential.
+An endpoint removal uses the revision of its own key entry. If another tab edits
+the target, reopen the review. Checking an interrupted request does not repeat
+it. An explicit retry retains the original action, revision and request identity.
+
+The donation picker refreshes its candidates after credential changes, while current
 backend authorization also rejects a stale selection submitted directly. Other
 valid choices remain usable; no deletion restores an old credential.
 

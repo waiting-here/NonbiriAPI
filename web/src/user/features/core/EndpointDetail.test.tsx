@@ -383,6 +383,153 @@ async function renderKeyFeedback(fetchMock: typeof fetch, route = '/endpoints/11
   return view;
 }
 
+describe('reviewing the key and the scope of removal', () => {
+  const credential = {
+    id: '7',
+    connection_id: '9',
+    credential_version: '2',
+    enabled: true,
+    revision: '12',
+    note: 'Whole service name',
+    display_head: 'test',
+    display_tail: 'tail',
+    created_at: 1,
+    updated_at: 1,
+  };
+  const purge = 'Delete key from service';
+  const detach = 'Remove key from endpoint';
+  const launch = async (action: string) => {
+    await screen.findByRole('button', { name: 'More actions · key note' });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions · key note' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: action + '…' }));
+    return within(await screen.findByRole('alertdialog'));
+  };
+  const review = () => within(screen.getByRole('alertdialog'));
+  const button = (name: string) => review().getByRole('button', { name });
+  const start = async (read: () => Response, write: () => Response, available = true) => {
+    const bodies: Array<{ path: string; key: string | null; revision: string }> = [];
+    const row = { ...endpointKey, credential_available: available };
+    const view = await renderKeyFeedback(async (input, init) => {
+      const url = new URL(String(input), 'https://example.test');
+      if (init?.method === 'POST' || init?.method === 'DELETE') {
+        bodies.push({
+          path: url.pathname,
+          key: new Headers(init.headers).get('Idempotency-Key'),
+          revision: JSON.parse(String(init.body)).expected_revision,
+        });
+        return write();
+      }
+      if (url.pathname === '/api/endpoints/11/keys') return jsonResponse(keyPage(row));
+      if (url.pathname === '/api/credentials/7') return read();
+      if (url.pathname === '/api/endpoints/11/keys/21') return jsonResponse(row);
+      if (url.pathname.endsWith('/models')) return jsonResponse(catalogPage([]));
+      throw Error('Unexpected ' + url.pathname);
+    });
+    return { view, bodies };
+  };
+  it('shows the reviewed key and sends only that revision even if the service changes', async () => {
+    let value = credential;
+    const { view, bodies } = await start(
+      () => jsonResponse(value),
+      () => jsonResponse({ error: { code: 'conflict', message: 'Updated' } }, 409),
+    );
+    const dialog = await launch(purge);
+    await dialog.findByText(/Whole service name/);
+    value = { ...credential, note: 'Second tab', revision: '13' };
+    await view.user.click(button(purge));
+    expect(await dialog.findByText(/This item changed/)).toBeVisible();
+    expect(button(purge)).toBeDisabled();
+    expect(bodies).toMatchObject([{ path: '/api/credentials/7/purge', revision: '12' }]);
+    await view.user.click(button('Cancel'));
+    await launch(purge);
+    await review().findByText(/Second tab/);
+    expect(button(purge)).toBeEnabled();
+  });
+  it.each(['same', 'changed', 'read failed'])(
+    'checks an interrupted whole-service removal before retry (%s)',
+    async (mode) => {
+      let reads = 0;
+      const { view, bodies } = await start(
+        () => {
+          reads++;
+          if (reads < 3 || mode === 'same') return jsonResponse(credential);
+          if (mode === 'changed') return jsonResponse({ ...credential, revision: '13' });
+          return jsonResponse({ error: { code: 'internal', message: 'No connection' } }, 503);
+        },
+        () => {
+          throw new TypeError('offline');
+        },
+      );
+      const dialog = await launch(purge);
+      await waitFor(() => expect(button(purge)).toBeEnabled());
+      await view.user.click(button(purge));
+      const retry = await dialog.findByRole('button', { name: 'Retry the original action' });
+      await waitFor(() => expect(retry).toBeEnabled());
+      expect(reads).toBe(2);
+      expect(button('Check again')).toBeEnabled();
+      await view.user.click(retry);
+      if (mode === 'changed') expect(await dialog.findByText(/This item changed/)).toBeVisible();
+      if (mode === 'read failed')
+        expect(await dialog.findByText(/Nothing was resubmitted/)).toBeVisible();
+      await waitFor(() => expect(button('Cancel')).toBeEnabled());
+      expect(bodies).toHaveLength(mode === 'same' ? 2 : 1);
+      expect(bodies[0]?.key).toBeTruthy();
+      expect(bodies[0]?.revision).toBe('12');
+      if (mode === 'same') expect(bodies[1]).toEqual(bodies[0]);
+    },
+  );
+  it('makes failed lookups readable without authorizing deletion', async () => {
+    let reads = 0;
+    const { view, bodies } = await start(
+      () =>
+        ++reads === 1
+          ? jsonResponse({ error: { code: 'internal', message: 'Not available' } }, 503)
+          : jsonResponse(credential),
+      () => new Response(null, { status: 204 }),
+    );
+    const dialog = await launch(purge);
+    await dialog.findByRole('alert');
+    expect(button(purge)).toBeDisabled();
+    await view.user.click(button('Cancel'));
+    await launch(purge);
+    await review().findByText(/Whole service name/);
+    expect(button(purge)).toBeEnabled();
+    expect(bodies).toHaveLength(0);
+  });
+  it('cannot switch an interrupted endpoint removal to whole-service deletion', async () => {
+    const { view, bodies } = await start(
+      () => jsonResponse(credential),
+      () => {
+        throw new TypeError('offline');
+      },
+    );
+    const dialog = await launch(detach);
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('key note');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('endpoint note');
+    await view.user.click(button(detach));
+    const readOnly = await dialog.findByRole('button', { name: 'Check again' });
+    await waitFor(() => expect(readOnly).toBeEnabled());
+    expect(dialog.queryByRole('button', { name: purge })).toBeNull();
+    await view.user.click(readOnly);
+    await view.user.click(button('Cancel'));
+    await view.user.click(screen.getByRole('button', { name: detach }));
+    expect(button('Retry the original action')).toBeEnabled();
+    expect(bodies).toMatchObject([{ path: '/api/endpoints/11/keys/21', revision: '4' }]);
+  });
+  it('allows cancellation before cleaning an unavailable key', async () => {
+    const { view, bodies } = await start(
+      () => jsonResponse(credential),
+      () => new Response(null, { status: 204 }),
+      false,
+    );
+    await view.user.click(screen.getByRole('button', { name: 'Clean stale entry' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('key note');
+    expect(review().queryByRole('button', { name: purge })).toBeNull();
+    await view.user.click(button('Cancel'));
+    expect(bodies).toHaveLength(0);
+  });
+});
+
 describe('editing an existing key while its settings change elsewhere', () => {
   const path = '/endpoints/11?focus_key_id=21&edit_key=1';
   const region = () => screen.getByRole('region', { name: 'Edit note and limits' });

@@ -3893,6 +3893,7 @@
       "purgeKeyTitle": "从这个服务的所有端点删除密钥？",
       "purgeKeyBody": "这把密钥、专属模型列表和相关来源都会从本服务移除，无法撤销。要让密钥本身失效，请另到服务商处撤销。",
       "unlinkVsPurgeHint": "如果这把密钥在整个服务里都不用了，可以改选下方的「从整个服务删除密钥」。",
+      "cleanUnavailableBody": "只清理这个端点上的失效记录和相关关联。",
       "cleanUnavailableKey": "清理失效记录",
       "keyEndpointMatrix": "各端点使用的密钥",
       "pagedGrantsHelp": "打开端点可以添加或移除密钥。要从整个服务删除密钥，请在上方的列表里选中它。",
