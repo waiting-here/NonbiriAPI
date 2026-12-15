@@ -1182,10 +1182,11 @@ function EndpointKeyCard({
     },
     ['user', 'core'],
     {
-      clearSecrets: () => {
+      clearSecrets: (reason) => {
         setDeleteOpen(false);
         setPurgeOpen(false);
-        setEditing(false);
+        // A development remount should still honor the link to this non-secret form.
+        if (reason !== 'cleanup') setEditing(false);
       },
     },
   );

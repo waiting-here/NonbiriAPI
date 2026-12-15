@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { StrictMode, type ReactNode, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
@@ -390,6 +390,38 @@ describe('editing an existing key while its settings change elsewhere', () => {
   const save = () => within(region()).getByRole('button', { name: 'Save' });
   const change = (name: string, value: string) =>
     fireEvent.change(within(region()).getByLabelText(name), { target: { value } });
+
+  it.each(['cancel', 'forbidden'])(
+    'keeps a linked editor open across effect cleanup and closes it on %s',
+    async (action) => {
+      let patches = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_input, init) => {
+          if (init?.method !== 'PATCH') return jsonResponse(endpointKey);
+          patches++;
+          return jsonResponse({ error: { code: 'forbidden', message: 'Unavailable' } }, 403);
+        }),
+      );
+      const view = await renderWithProviders(
+        <StrictMode>
+          <EndpointDetail accountId="1" endpointId="11" />
+        </StrictMode>,
+        { station: 'user', role: 'user', route: path },
+      );
+      view.queryClient.setQueryData(['user', 'session'], session);
+      await screen.findAllByText('key note');
+      change('Maximum RPM', '65');
+      await view.user.click(
+        action === 'cancel' ? within(region()).getByRole('button', { name: 'Cancel' }) : save(),
+      );
+      await waitFor(() => expect(screen.queryByDisplayValue('65')).not.toBeInTheDocument());
+      expect(
+        screen.queryByRole('region', { name: 'Edit note and limits' }),
+      ).not.toBeInTheDocument();
+      expect(patches).toBe(action === 'cancel' ? 0 : 1);
+    },
+  );
 
   it('loads one key after a conflict and writes only the still edited fields', async () => {
     const updates: unknown[] = [];

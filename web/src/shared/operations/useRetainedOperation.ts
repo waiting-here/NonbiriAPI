@@ -9,7 +9,12 @@ import {
   type CharityManagementFrame,
   type StationSessionSnapshot,
 } from '@shared/charityManagement';
-import { ApiError, isForbidden, isStewardPermissionDenied, isUnauthorized } from '@shared/query/http';
+import {
+  ApiError,
+  isForbidden,
+  isStewardPermissionDenied,
+  isUnauthorized,
+} from '@shared/query/http';
 import { conflictOrUnknown, operationKey, responseOutcomeUnknown } from './api';
 
 export interface OperationContext {
@@ -24,7 +29,8 @@ export interface OperationContext {
 export type OperationOutcome =
   'idle' | 'pending' | 'confirmed' | 'unknown' | 'conflict' | 'failed' | 'refresh-failed';
 export interface RetainedOperationOptions {
-  clearSecrets?: () => void;
+  /** Always discard sensitive values. Effect cleanup can also run on a fresh mount. */
+  clearSecrets?: (reason: 'authority-lost' | 'cancel' | 'cleanup') => void;
 }
 interface PreparedOperation<T> {
   variables: T;
@@ -158,7 +164,7 @@ export function useRetainedOperation<TVariables, TResult>(
       if (changed) {
         inFlight.current = null;
         setIsRunning(false);
-        clearSecrets.current?.();
+        clearSecrets.current?.('authority-lost');
         setOutcome('idle');
         setRefreshError(null);
       }
@@ -171,7 +177,7 @@ export function useRetainedOperation<TVariables, TResult>(
       inFlight.current?.input.controller.abort();
       setIsRunning(false);
       confirmed.current = null;
-      clearSecrets.current?.();
+      clearSecrets.current?.('cleanup');
     };
     // Account authority is checked from the live QueryClient, not render data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -251,10 +257,10 @@ export function useRetainedOperation<TVariables, TResult>(
         unknown ? 'unknown' : input.dispatched && conflictOrUnknown(error) ? 'conflict' : 'failed',
       );
       if (input.frame === 'steward' && isStewardPermissionDenied(error)) {
-        void client.invalidateQueries({queryKey: ['user', 'session'], exact: true});
+        void client.invalidateQueries({ queryKey: ['user', 'session'], exact: true });
       }
       if (isFinalAuthorityLoss(error)) {
-        clearSecrets.current?.();
+        clearSecrets.current?.('authority-lost');
         if (input.frame && isUnauthorized(error)) clearStationSession(client, input.frame);
         else {
           void client.cancelQueries({ queryKey: authorityRoot });
@@ -345,7 +351,7 @@ export function useRetainedOperation<TVariables, TResult>(
       inFlight.current?.input.controller.abort();
       setIsRunning(false);
       confirmed.current = null;
-      clearSecrets.current?.();
+      clearSecrets.current?.('cancel');
       // Abort does not prove that a dispatched server transaction rolled back.
       if (inFlight.current) setOutcome(inFlight.current.input.dispatched ? 'unknown' : 'idle');
     },
