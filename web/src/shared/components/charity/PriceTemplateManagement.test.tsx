@@ -177,6 +177,66 @@ describe('independent price-template management', () => {
       name: 'Full token prices updated',
     });
   });
+  it.each(['admin', 'steward'] as const)(
+    'lets %s cancel a price reset and keeps discounts and reserves on confirmation',
+    async (role) => {
+      const writes = fixtures(async (body) => json({ ...template, ...body, revision: '5' }));
+      const view = await open('/?charity_section=templates&price_template=3', role);
+      const mode = await screen.findByRole('combobox', { name: 'Pricing mode' });
+      const output = screen.getByLabelText('Output user price');
+      fireEvent.change(output, { target: { value: '41.325' } });
+      await view.user.selectOptions(mode, 'per_request');
+      const warning = screen.getByRole('alertdialog', { name: 'Switch to “Per request”?' });
+      expect(warning).toHaveTextContent('reset to zero');
+      expect(warning).toHaveTextContent('discounts');
+      const cancel = within(warning).getByRole('button', { name: 'Cancel' });
+      await waitFor(() => expect(cancel).toHaveFocus());
+      await view.user.keyboard('{Escape}');
+      expect(mode).toHaveValue('per_token');
+      expect(output).toHaveValue('41.325');
+      expect(screen.getByDisplayValue('30')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('120')).toBeInTheDocument();
+      expect(screen.getByDisplayValue('500')).toBeInTheDocument();
+      expect(writes).toHaveLength(0);
+      await view.user.selectOptions(mode, 'per_request');
+      await view.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'Switch and reset prices',
+        }),
+      );
+      expect(mode).toHaveValue('per_request');
+      expect(screen.getByLabelText('Request user price')).toHaveValue('0');
+      expect(screen.getByLabelText('Request donor reward')).toHaveValue('0');
+      expect(writes).toHaveLength(0);
+      await view.user.click(
+        screen.getByRole('button', { name: 'Save template “Full token prices”' }),
+      );
+      await waitFor(() => expect(writes).toHaveLength(1));
+      const body = JSON.parse(String(writes[0]!.body));
+      expect(body.pricing).toEqual({ mode: 'per_request', user_price: '0', donor_reward: '0' });
+      expect(body.token_reserve_credits).toBe('25.125');
+      expect(body.discount).toEqual(template.discount);
+      expect(body.recurring_discount).toEqual(template.recurring_discount);
+    },
+  );
+  it('switches an empty draft directly but protects an unfinished amount', async () => {
+    const writes = fixtures(async () => json(template));
+    const view = await open('/?charity_section=templates&price_template=new');
+    const mode = screen.getByRole('combobox', { name: 'Pricing mode' });
+    await view.user.selectOptions(mode, 'per_search_unit');
+    expect(mode).toHaveValue('per_search_unit');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await view.user.selectOptions(mode, 'per_request');
+    const amount = screen.getByLabelText('Request user price');
+    fireEvent.change(amount, { target: { value: '1.' } });
+    await view.user.selectOptions(mode, 'per_token');
+    await view.user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+    );
+    expect(amount).toHaveValue('1.');
+    expect(mode).toHaveValue('per_request');
+    expect(writes).toHaveLength(0);
+  });
   it('edits every complete-price field independently, then deletes its fixed target', async () => {
     const writes = fixtures(async (body, init) =>
       init.method === 'DELETE'

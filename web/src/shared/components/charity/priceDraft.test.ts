@@ -5,6 +5,7 @@ import {
   priceDraft,
   priceDraftError,
   priceDraftSignature,
+  priceModeWouldReset,
   snapshotPriceDraft,
   switchPriceMode,
 } from './priceDraft';
@@ -146,6 +147,34 @@ describe('complete charity price snapshots', () => {
     expect(draftPriceConfig(reverted)).toEqual(token);
   });
 
+  it('only warns for prices or context rules that a change of billing unit would reset', () => {
+    const empty = priceDraft();
+    expect(priceModeWouldReset(empty)).toBe(false);
+    expect(
+      priceModeWouldReset({
+        ...empty,
+        discountEnabled: true,
+        discountPercent: '35',
+        tokenReserveCredits: '9',
+      }),
+    ).toBe(false);
+    expect(priceModeWouldReset(priceDraft(token))).toBe(true);
+    for (const edit of [
+      { requestDonor: '2.125' },
+      { requestUser: '' },
+      { longEnabled: true, longThreshold: '8000' },
+      { penaltyFine: '5' },
+      { penaltyEnabled: true },
+      { longDonorOverride: true },
+      { longDonorRequest: '18' },
+      { userModalities: { input_enabled: true, output_enabled: false } },
+      { longDonorModalities: { input_enabled: false, output_enabled: false } },
+    ]) {
+      const draft = { ...empty, ...edit };
+      expect(priceModeWouldReset(draft)).toBe(true);
+      expect(priceModeWouldReset(switchPriceMode(draft, 'per_token'))).toBe(false);
+    }
+  });
   it('manual mode switches cannot revive hidden token or context prices', () => {
     const request = switchPriceMode(priceDraft(token), 'per_request');
     const back = switchPriceMode(request, 'per_token');

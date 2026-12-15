@@ -172,10 +172,8 @@ export function draftPriceConfig(draft: PriceDraft): CharityPriceConfig | null {
   };
 }
 
-export function switchPriceMode<T extends PriceDraft>(draft: T, mode: PriceDraft['mode']): T {
+function emptyModePrices() {
   return {
-    ...draft,
-    mode,
     userModalities: emptyModalities(),
     donorModalities: emptyModalities(),
     longUserModalities: emptyModalities(),
@@ -195,6 +193,17 @@ export function switchPriceMode<T extends PriceDraft>(draft: T, mode: PriceDraft
     penaltyThreshold: '',
     penaltyFine: '0',
   };
+}
+
+export function priceModeWouldReset(draft: PriceDraft) {
+  const empty = emptyModePrices();
+  return (Object.keys(empty) as (keyof typeof empty)[]).some(
+    (field) => JSON.stringify(draft[field]) !== JSON.stringify(empty[field]),
+  );
+}
+
+export function switchPriceMode<T extends PriceDraft>(draft: T, mode: PriceDraft['mode']): T {
+  return { ...draft, mode, ...emptyModePrices() };
 }
 
 export function snapshotPriceDraft(draft: PriceDraft): PriceDraft {

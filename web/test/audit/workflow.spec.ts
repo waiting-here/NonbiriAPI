@@ -766,6 +766,10 @@ test('edit keeps its identity through complete template and model-reference fill
     await templateEditor
       .getByLabel(priceLabels.pricingMode, { exact: true })
       .selectOption('per_token');
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: workflow.changePriceModeConfirm, exact: true })
+      .click();
     for (const [field, userLabel, rewardLabel] of [
       [
         'uncached_input',

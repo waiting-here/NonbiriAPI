@@ -1802,6 +1802,15 @@ describe('CharityManagement corrective controls', () => {
         editor.getByRole('combobox', { name: fixture.pricingLabel }),
         'per_request',
       );
+      await view.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: fixture.locale === 'zh' ? '切换并重置价格' : 'Switch and reset prices',
+        }),
+      );
+      expect(editor.getByRole('combobox', { name: fixture.pricingLabel })).toHaveValue(
+        'per_request',
+      );
+      expect(patchBodies).toHaveLength(0);
       expect(editor.getByLabelText(fixture.reserveLabel)).toHaveValue('0');
       expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeDisabled();
       fireEvent.change(reserve, { target: { value: '2.345' } });
@@ -1921,6 +1930,17 @@ describe('CharityManagement corrective controls', () => {
 
     const pricing = screen.getByRole('combobox', { name: 'Pricing mode' });
     await view.user.selectOptions(pricing, 'per_token');
+    const switchMode = screen.getByRole('alertdialog', { name: 'Switch to “Per token”?' });
+    await view.user.click(within(switchMode).getByRole('button', { name: 'Cancel' }));
+    expect(price).toHaveValue('1');
+    expect(reward).toHaveValue('0.5');
+    await view.user.selectOptions(pricing, 'per_token');
+    await view.user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Switch and reset prices',
+      }),
+    );
+    expect(createBodies).toHaveLength(0);
     const hiddenReserve = screen.getByLabelText('Usage reserve (credits)');
     fireEvent.change(hiddenReserve, { target: { value: '0' } });
     expect(screen.getByRole('button', { name: 'Add charity model' })).toBeDisabled();

@@ -509,7 +509,7 @@ function ModelForm({
           >
             <div className="nb-workflow-price-editor">
               <PriceConfigFields
-                disabled={fieldsDisabled}
+                disabled={fieldsDisabled || !canEditPricing}
                 allowSearchUnits={draft.modelTypes.length === 1 && draft.modelTypes[0] === 'rerank'}
                 value={draft}
                 role={role}

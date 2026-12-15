@@ -1657,6 +1657,13 @@ for (const scenario of [
       await editor
         .getByLabel(locale === 'en' ? 'Pricing mode' : '计价模式')
         .selectOption('per_token');
+      await page
+        .getByRole('alertdialog')
+        .getByRole('button', {
+          name: locale === 'en' ? 'Switch and reset prices' : '切换并重置价格',
+          exact: true,
+        })
+        .click();
       for (const width of [1440, 1920, 2560, 3440, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 1000 });
         await expect(editor.locator('.charity-price-grid .nb-fields')).toHaveCount(2);

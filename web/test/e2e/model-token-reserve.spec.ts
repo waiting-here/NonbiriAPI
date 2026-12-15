@@ -379,6 +379,23 @@ async function exerciseScenario(
   await reserve.fill('0');
   await expect(save).toBeDisabled();
   await pricing.selectOption('per_request');
+  const resetMode = page.getByRole('alertdialog');
+  await expect(
+    resetMode.getByRole('button', {
+      name: scenario.locale === 'zh' ? '取消' : 'Cancel',
+      exact: true,
+    }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(pricing).toHaveValue('per_token');
+  await expect(pricing).toBeFocused();
+  await pricing.selectOption('per_request');
+  await resetMode
+    .getByRole('button', {
+      name: scenario.locale === 'zh' ? '切换并重置价格' : 'Switch and reset prices',
+      exact: true,
+    })
+    .click();
   await expect(reserve).toHaveValue('0');
   await expect(save).toBeDisabled();
   await expect(

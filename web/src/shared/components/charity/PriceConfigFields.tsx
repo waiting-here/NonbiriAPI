@@ -5,12 +5,18 @@ import { useTranslation } from 'react-i18next';
 import type { CharityRole, TokenPrices } from '@shared/operations/charity';
 import { halfPrice } from '@shared/operations/charityScope';
 import { Button, Field, Fields, Fold, Toggle } from '../ui';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { TimeContextNotice } from '../TimeContext';
 import { TimeInput } from '../TimeInput';
 import { charityControlCopy } from '../charityControlCopy';
 import { ContextPricingFields } from './ContextPricingFields';
 import { charityCopyKey, tokenPriceCopyKey } from './managementFields';
-import { fixedDiscountPercent, switchPriceMode, type PriceDraft } from './priceDraft';
+import {
+  fixedDiscountPercent,
+  priceModeWouldReset,
+  switchPriceMode,
+  type PriceDraft,
+} from './priceDraft';
 
 export function PriceConfigFields({
   value,
@@ -37,6 +43,12 @@ export function PriceConfigFields({
   const copy = charityControlCopy(i18n.language);
   const inputs = useRef<Record<string, HTMLInputElement | null>>({});
   const [halfError, setHalfError] = useState(false);
+  const [pendingMode, setPendingMode] = useState<PriceDraft['mode'] | null>(null);
+  const modeLabels = {
+    per_request: t(charityCopyKey(role, 'perRequest')),
+    per_token: t(charityCopyKey(role, 'perToken')),
+    per_search_unit: t('common.modalityPricing.perSearchUnit'),
+  };
   const [recurringOpen, setRecurringOpen] = useState(value.recurringDiscount.enabled);
   const [discountOpen, setDiscountOpen] = useState(value.discountEnabled);
   const percent = fixedDiscountPercent(value.discountPercent);
@@ -56,19 +68,41 @@ export function PriceConfigFields({
             <select
               {...props}
               ref={modeRef}
+              disabled={disabled}
               value={value.mode}
-              onChange={(event) =>
-                set(switchPriceMode(value, event.target.value as PriceDraft['mode']))
-              }
+              onChange={(event) => {
+                const mode = event.target.value as PriceDraft['mode'];
+                if (mode === value.mode) return;
+                if (priceModeWouldReset(value)) {
+                  // Native pickers can change a selection without moving focus.
+                  event.currentTarget.focus({ preventScroll: true });
+                  setPendingMode(mode);
+                } else set(switchPriceMode(value, mode));
+              }}
             >
-              <option value="per_request">{t(charityCopyKey(role, 'perRequest'))}</option>
-              <option value="per_token">{t(charityCopyKey(role, 'perToken'))}</option>
+              <option value="per_request">{modeLabels.per_request}</option>
+              <option value="per_token">{modeLabels.per_token}</option>
               {(allowSearchUnits || value.mode === 'per_search_unit') && (
-                <option value="per_search_unit">{t('common.modalityPricing.perSearchUnit')}</option>
+                <option value="per_search_unit">{modeLabels.per_search_unit}</option>
               )}
             </select>
           )}
         </Field>
+        {pendingMode && (
+          <ConfirmDialog
+            open
+            danger
+            title={t('common.workflow.changePriceMode', { mode: modeLabels[pendingMode] })}
+            description={t('common.workflow.changePriceModeHelp')}
+            confirmLabel={t('common.workflow.changePriceModeConfirm')}
+            confirmDisabled={disabled || (pendingMode === 'per_search_unit' && !allowSearchUnits)}
+            onCancel={() => setPendingMode(null)}
+            onConfirm={() => {
+              set(switchPriceMode(value, pendingMode));
+              setPendingMode(null);
+            }}
+          />
+        )}
         {value.mode === 'per_token' &&
           (value.userModalities.input_enabled ||
             value.userModalities.output_enabled ||

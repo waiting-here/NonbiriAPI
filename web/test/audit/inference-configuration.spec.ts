@@ -581,6 +581,10 @@ test('modality prices, long-context rewards, template application and search-uni
     expect((await read<CharityModel>(context, origin, path)).pricing).toEqual(updated.pricing);
 
     await page.getByLabel('Pricing mode', { exact: true }).selectOption('per_search_unit');
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: workflow.changePriceModeConfirm, exact: true })
+      .click();
     await page.getByLabel(prices.searchCharge, { exact: true }).fill('1.125');
     await page.getByLabel(prices.searchReward, { exact: true }).fill('0.25');
     await expect(page.getByRole('switch', { name: prices.input, exact: true })).toHaveCount(0);
