@@ -13,6 +13,7 @@ import { ContextPricingFields } from './ContextPricingFields';
 import { charityCopyKey, tokenPriceCopyKey } from './managementFields';
 import {
   fixedDiscountPercent,
+  normalizeModalities,
   priceModeWouldReset,
   switchPriceMode,
   type PriceDraft,
@@ -134,7 +135,7 @@ export function PriceConfigFields({
                 const donorRewards = { ...value.userPrices };
                 for (const key of Object.keys(donorRewards) as (keyof TokenPrices)[])
                   donorRewards[key] = halfPrice(value.userPrices[key])!;
-                const donorModalities = structuredClone(value.userModalities);
+                const donorModalities = normalizeModalities(value.userModalities);
                 for (const m of ['text', 'image', 'audio', 'video'] as const)
                   if (donorModalities[m])
                     for (const k of Object.keys(donorModalities[m]) as (keyof TokenPrices)[])

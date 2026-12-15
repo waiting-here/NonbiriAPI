@@ -1,8 +1,8 @@
 import { modalityNameKeys, modalityRateKeys } from '@shared/operations/modalityCopy';
 import { useTranslation } from 'react-i18next';
 import { Field, Fields, Fold, Toggle } from '../ui';
-import { MODALITIES, type ModalityPricing, type TokenPrices } from '@shared/operations/charity';
-import { emptyPrices } from './priceDraft';
+import { MODALITIES, type TokenPrices } from '@shared/operations/charity';
+import { configureModality, type ModalityDraft } from './priceDraft';
 
 export function ModalityPricingFields({
   value,
@@ -11,8 +11,8 @@ export function ModalityPricingFields({
   title,
 }: {
   disabled?: boolean;
-  value: ModalityPricing;
-  onChange: (value: ModalityPricing) => void;
+  value: ModalityDraft;
+  onChange: (value: ModalityDraft) => void;
   title: string;
 }) {
   const { t } = useTranslation();
@@ -41,12 +41,7 @@ export function ModalityPricingFields({
                 label={t('common.modalityPricing.configure')}
                 description={t('common.modalityPricing.configureHelp')}
                 checked={value[modality] !== undefined}
-                onChange={(enabled) => {
-                  const next = { ...value };
-                  if (enabled) next[modality] = emptyPrices();
-                  else delete next[modality];
-                  onChange(next);
-                }}
+                onChange={(enabled) => onChange(configureModality(value, modality, enabled))}
               />
               {value[modality] && (
                 <Fields>

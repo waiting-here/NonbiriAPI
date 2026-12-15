@@ -238,6 +238,73 @@ describe('independent price-template management', () => {
     expect(writes).toHaveLength(0);
   });
   it.each(['admin', 'steward'] as const)(
+    'keeps unfinished %s modality prices in this draft and omits unconfigured rates on save',
+    async (role) => {
+      const original = {
+        ...template,
+        pricing: {
+          ...template.pricing,
+          user_modalities: {
+            input_enabled: true,
+            output_enabled: true,
+            image: {
+              uncached_input: '3',
+              cache_write_input: '2',
+              cache_read_input: '1',
+              output: '7',
+            },
+            video: {
+              uncached_input: '0',
+              cache_write_input: '0',
+              cache_read_input: '0',
+              output: '0',
+            },
+          },
+        },
+      };
+      const writes = fixtures(
+        async (body) => json({ ...template, ...body, revision: '5' }),
+        () => json(original),
+      );
+      const { user } = await open(undefined, role);
+      await screen.findByDisplayValue('Full token prices');
+      const panel = within(screen.getByText('Charge by modality').closest('details')!);
+      const group = (name: string) => within(panel.getByRole('group', { name }));
+      const toggle = (name: string) =>
+        user.click(group(name).getByRole('switch', { name: 'Set prices for this modality' }));
+      const output = () => group('Image').getByLabelText('Output (credits / million tokens)');
+      const save = () =>
+        screen.queryByRole('button', { name: 'Save template “Full token prices”' });
+      expect(save()).toBeNull();
+      fireEvent.change(output(), { target: { value: '7.' } });
+      expect(save()).toBeDisabled();
+      await toggle('Image');
+      expect(save()).toBeEnabled();
+      await toggle('Video');
+      await toggle('Image');
+      expect(output()).toHaveValue('7.');
+      expect(save()).toBeDisabled();
+      expect(group('Image').getByDisplayValue('2')).toBeInTheDocument();
+      await toggle('Video');
+      fireEvent.change(output(), { target: { value: '7.000' } });
+      expect(save()).toBeNull();
+      await toggle('Image');
+      expect(writes).toHaveLength(0);
+      await user.click(save()!);
+      await screen.findByText('Editing “Full token prices” · revision 5');
+      expect(writes).toHaveLength(1);
+      expect(JSON.parse(String(writes[0]!.body)).pricing.user_modalities).toEqual({
+        input_enabled: true,
+        output_enabled: true,
+        video: original.pricing.user_modalities.video,
+      });
+      await toggle('Image');
+      expect(output()).toHaveValue('0');
+      expect(group('Image').queryByDisplayValue('2')).toBeNull();
+    },
+  );
+
+  it.each(['admin', 'steward'] as const)(
     'keeps the full %s context draft only until a disabled rule is saved',
     async (role) => {
       let current = template;

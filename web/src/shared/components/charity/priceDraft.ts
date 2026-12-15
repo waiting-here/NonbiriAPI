@@ -18,16 +18,44 @@ import {
 } from '@shared/time';
 import { MAX_UNIX_SECOND, validAmount, validTokenReserveCredits } from './managementFields';
 
+type Modality = (typeof MODALITIES)[number];
+
+export interface ModalityDraft extends ModalityPricing {
+  // These edits belong only to this draft and must never count as configured rates.
+  inactive?: Partial<Record<Modality, TokenPrices>>;
+}
+
+export function configureModality(
+  draft: ModalityDraft,
+  modality: Modality,
+  enabled: boolean,
+): ModalityDraft {
+  const current = draft[modality];
+  if (enabled === !!current) return draft;
+  const next = { ...draft };
+  const inactive = { ...draft.inactive };
+  if (current) {
+    inactive[modality] = current;
+    delete next[modality];
+  } else {
+    next[modality] = inactive[modality] ?? emptyPrices();
+    delete inactive[modality];
+  }
+  if (Object.keys(inactive).length) next.inactive = inactive;
+  else delete next.inactive;
+  return next;
+}
+
 export interface PriceDraft {
   mode: 'per_request' | 'per_token' | 'per_search_unit';
-  userModalities: ModalityPricing;
-  donorModalities: ModalityPricing;
+  userModalities: ModalityDraft;
+  donorModalities: ModalityDraft;
   longDonorOverride: boolean;
   longDonorRequest: string;
   longDonorRewards: TokenPrices;
-  longUserModalities: ModalityPricing;
+  longUserModalities: ModalityDraft;
   longDonorModalitiesEnabled: boolean;
-  longDonorModalities: ModalityPricing;
+  longDonorModalities: ModalityDraft;
   requestUser: string;
   requestDonor: string;
   userPrices: TokenPrices;
@@ -118,8 +146,11 @@ function normalizeRates(prices: TokenPrices) {
   return copy;
 }
 
-function normalizeModalities(prices: ModalityPricing) {
-  const copy = { ...prices };
+export function normalizeModalities(prices: ModalityPricing): ModalityPricing {
+  const copy: ModalityPricing = {
+    input_enabled: prices.input_enabled,
+    output_enabled: prices.output_enabled,
+  };
   for (const m of MODALITIES) {
     const rates = prices[m];
     if (rates) copy[m] = normalizeRates(rates);
@@ -260,6 +291,12 @@ function emptyModePrices() {
 }
 
 export function priceModeWouldReset(raw: PriceDraft) {
+  if (
+    [raw.userModalities, raw.donorModalities, raw.longUserModalities, raw.longDonorModalities].some(
+      (group) => group.inactive,
+    )
+  )
+    return true;
   const draft = normalizeAmounts(raw);
   const empty = emptyModePrices();
   return (Object.keys(empty) as (keyof typeof empty)[]).some(

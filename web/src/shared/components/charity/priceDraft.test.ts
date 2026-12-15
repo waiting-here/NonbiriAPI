@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CharityPriceConfig } from '@shared/operations/charity';
 import {
+  configureModality,
   draftPriceConfig,
   priceDraft,
   priceDraftError,
@@ -435,6 +436,44 @@ it('preserves modality absence, explicit free rates and optional long reward ove
     longDonorModalitiesEnabled: false,
     longDonorModalities: { input_enabled: false, output_enabled: false },
   });
+});
+
+it('keeps unconfigured rates local to the editor without changing the comparison or reward fallback', () => {
+  const base = priceDraft(token);
+  const draft = {
+    ...base,
+    userModalities: { input_enabled: true, output_enabled: true },
+    longDonorModalitiesEnabled: true,
+  };
+  for (const place of [
+    'userModalities',
+    'donorModalities',
+    'longUserModalities',
+    'longDonorModalities',
+  ] as const) {
+    for (const category of ['text', 'image', 'audio', 'video'] as const) {
+      const raw = {
+        uncached_input: '3.',
+        cache_write_input: '2',
+        cache_read_input: '0',
+        output: '1.00',
+      };
+      const changed = { ...draft[place], [category]: raw };
+      const next = configureModality(changed, category, false);
+      const off = { ...draft, [place]: next };
+      expect(priceDraftError({ ...draft, [place]: changed })).toBe('modelPrices');
+      expect(priceDraftError(off)).toBeNull();
+      expect(priceDraftSignature(off)).toBe(priceDraftSignature(draft));
+      expect(draftPriceConfig(off)).toEqual(draftPriceConfig(draft));
+      const again = configureModality(snapshotPriceDraft(off)[place], category, true);
+      expect(again[category]).toEqual(raw);
+      expect(again).toEqual(changed);
+      const fresh = priceDraft(draftPriceConfig(off)!);
+      expect(configureModality(fresh[place], category, true)[category]?.uncached_input).toBe('0');
+      const reset = switchPriceMode(off, 'per_request');
+      expect(configureModality(reset[place], category, true)[category]?.output).toBe('0');
+    }
+  }
 });
 
 it('round trips a search-unit template without token prices', () => {

@@ -485,6 +485,12 @@ test('modality prices, long-context rewards, template application and search-uni
     const longDonor = await modality(long, prices.longDonor, prices.audio, false, true, {
       output: '13.000',
     });
+    const audio = longDonor.getByRole('group', { name: prices.audio, exact: true });
+    const useAudio = audio.getByRole('switch', { name: prices.configure, exact: true });
+    await setControlChecked(useAudio, false);
+    await expect(audio.getByLabel(prices.outputRate, { exact: true })).toHaveCount(0);
+    await setControlChecked(useAudio, true);
+    await expect(audio.getByLabel(prices.outputRate, { exact: true })).toHaveValue('13.000');
     for (const name of [prices.longDonorOverride, prices.longReward, operations.context.long]) {
       const control = long.getByRole('switch', { name, exact: true });
       await setControlChecked(control, false);
