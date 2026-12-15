@@ -121,6 +121,11 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
               )
             : undefined,
         output: {
+          // Keep imported, content-hashed media separate from stable public URLs.
+          assetFileNames: ({ names }) =>
+            /\.(webp|png|svg|woff2|wav|flac)$/.test(names[0] ?? '')
+              ? 'assets/media/[name]-[hash:8][extname]'
+              : 'assets/[name]-[hash][extname]',
           codeSplitting: {
             groups: [
               {

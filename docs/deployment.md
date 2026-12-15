@@ -319,8 +319,10 @@ Raw error retention defaults to 30 days, 1 MiB per event and a 1 GiB raw-payload
 ### Artwork caching
 
 Preserve the application's cache headers at the reverse proxy and CDN on
-**both** hosts. Content-hashed JavaScript and CSS can be cached for one year.
-HTML and SPA fallbacks use `no-store`. Fixed-path artwork needs revalidation.
+**both** hosts. Content-hashed JavaScript, CSS, MP3s and built files under
+`/assets/media/` can be cached for one year. Reserve that directory for
+bundler output. HTML and SPA fallbacks use `no-store`. Fixed-path artwork
+needs revalidation.
 
 Route `/assets/gacha/` through the application so the current
 [R-18 setting](gacha.md#artwork-availability) applies to direct requests,

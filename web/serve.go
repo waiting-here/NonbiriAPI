@@ -27,9 +27,12 @@ const (
 // implementation backs them (stub placeholders vs. real dist output) is chosen
 // by the build tag in embed_stub.go / embed_dist.go.
 var (
-	adminFS      = embeddedAdmin()
-	userFS       = embeddedUser()
-	hashedBundle = regexp.MustCompile(`^assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|css|mp3)$`)
+	adminFS = embeddedAdmin()
+	userFS  = embeddedUser()
+	// Vite emits imported media here. Files copied from public/ keep their
+	// stable paths and must still revalidate, even with hash-like filenames.
+	hashedBundle = regexp.MustCompile(`^assets/([^/]+-[A-Za-z0-9_-]{8}\.(js|css|mp3)|` +
+		`media/[^/]+-[A-Za-z0-9_-]{8}\.(webp|png|svg|woff2|wav|flac))$`)
 )
 
 func siteFS(site Site) fs.FS {
