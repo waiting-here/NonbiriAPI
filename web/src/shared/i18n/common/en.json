@@ -10,6 +10,7 @@
     "themeLight": "Light",
     "themeDark": "Dark",
     "themeSystem": "System",
+    "menuTitle": "Menu",
     "openMenu": "Open navigation",
     "closeMenu": "Close navigation",
     "accountMenu": "Account actions"

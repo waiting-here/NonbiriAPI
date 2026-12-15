@@ -117,11 +117,12 @@
   right: 0;
   z-index: var(--nb-z-drawer);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-2);
-  width: min(18rem, calc(100vw - 2rem));
+  width: 100%;
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
-  padding: var(--nb-space-3);
+  padding: min(var(--nb-space-3), 12px);
   background: var(--nb-color-surface-raised);
   box-shadow: var(--nb-elevation-overlay);
 }
@@ -136,9 +137,19 @@
 
 .nb-account-menu__actions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: var(--nb-space-2);
   border-top: 1px solid var(--nb-color-border);
   padding-top: var(--nb-space-3);
+}
+
+.nb-account-menu__actions :is(.nb-btn, select) {
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: min(0.6rem, 2vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .nb-account-wrap {

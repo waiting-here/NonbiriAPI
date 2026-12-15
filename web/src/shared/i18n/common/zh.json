@@ -10,6 +10,7 @@
     "themeLight": "浅色",
     "themeDark": "深色",
     "themeSystem": "跟随系统",
+    "menuTitle": "导航",
     "openMenu": "打开导航",
     "closeMenu": "关闭导航",
     "accountMenu": "账号操作"

@@ -106,8 +106,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-1);
-  margin: var(--nb-space-1) 0 var(--nb-space-2) var(--nb-space-6);
-  padding: 0 0 0 var(--nb-space-3);
+  margin: var(--nb-space-1) 0 var(--nb-space-2) min(var(--nb-space-6), 5vw);
+  padding: 0 0 0 min(var(--nb-space-3), 2vw);
   border-left: 2px solid var(--nb-color-border);
   list-style: none;
 }
@@ -117,7 +117,9 @@
   align-items: center;
   min-height: 2.5rem;
   border-radius: var(--nb-radius-control);
-  padding: var(--nb-space-1) var(--nb-space-3);
+  padding: var(--nb-space-1) min(var(--nb-space-3), 3vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
   font-weight: var(--nb-font-weight-medium);
@@ -221,7 +223,7 @@
     overflow-y: auto;
     scroll-padding-block-start: var(--nb-drawer-heading-height, 0px);
     z-index: var(--nb-z-drawer);
-    width: min(21rem, calc(100vw - 3.5rem));
+    width: min(21rem, calc(100% - clamp(44px, 14vw, 56px)));
     /* Keep the closed drawer's box inside the viewport. Moving a fixed
        element off the right edge changes document.scrollWidth on narrow
        screens even though the page itself has no horizontal content. */
@@ -246,9 +248,9 @@
 
   .nb-user-header .nb-user-header__nav .nb-user-header__nav-list {
     flex: none;
-    padding: var(--nb-space-4);
+    padding: var(--nb-space-4) min(var(--nb-space-4), 3vw);
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     justify-content: stretch;
     gap: var(--nb-space-1);
   }
@@ -258,7 +260,9 @@
     width: 100%;
     min-height: 2.9rem;
     border-radius: var(--nb-radius-control);
-    padding-inline: var(--nb-space-3);
+    padding-inline: min(var(--nb-space-3), 3vw);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .nb-user-header__actions {

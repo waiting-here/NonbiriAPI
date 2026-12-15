@@ -36,11 +36,14 @@ async function expectHeaderControls(page: Page) {
   expect(overlaps).toEqual([]);
 }
 
-async function checkLandscapeMenus(page: Page) {
-  await page.setViewportSize({ width: 568, height: 320 });
+async function checkDrawerMenus(page: Page, width = 568, height = 320) {
+  await page.setViewportSize({ width, height });
   const toggle = page.locator('.nb-menu-button');
   await toggle.click();
   const drawer = page.locator('#admin-navigation.is-open, #user-navigation.is-open');
+  await expect
+    .poll(() => drawer.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
   const first = drawer.getByRole('link').first();
   await expect(first).toBeFocused();
   await expect(first).toBeInViewport({ ratio: 1 });
@@ -62,11 +65,16 @@ async function checkLandscapeMenus(page: Page) {
   await account.click();
   const menu = page.locator('.nb-account-popover');
   const signOut = menu.getByRole('button').last();
+  await expect
+    .poll(() => menu.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
   await signOut.click({ trial: true });
   await expect(signOut).toBeInViewport({ ratio: 1 });
   expect(
     await menu.evaluate(
-      (el) => el.scrollTop > 0 && el.getBoundingClientRect().bottom <= innerHeight,
+      (el) =>
+        (el.scrollHeight <= el.clientHeight || el.scrollTop > 0) &&
+        el.getBoundingClientRect().bottom <= innerHeight,
     ),
   ).toBe(true);
   await page.keyboard.press('Escape');
@@ -451,10 +459,12 @@ for (const locale of ['en', 'zh'] as const) {
         await page.setViewportSize({ width, height: 800 });
         await expectHeaderControls(page);
       }
+      await checkDrawerMenus(page, 320, 640);
+      await checkDrawerMenus(page);
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '22px';
       });
-      await checkLandscapeMenus(page);
+      await checkDrawerMenus(page);
       await page.setViewportSize({ width: 1120, height: 900 });
       await toggle.click();
       await page.evaluate(() => {
@@ -599,7 +609,14 @@ for (const locale of ['en', 'zh'] as const) {
           }
         }
       }
-      if (role === 'admin') await checkLandscapeMenus(page);
+      if (role === 'admin') {
+        await checkDrawerMenus(page);
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '32px';
+        });
+        await checkDrawerMenus(page, 320, 640);
+        await checkDrawerMenus(page);
+      }
     });
   }
 }

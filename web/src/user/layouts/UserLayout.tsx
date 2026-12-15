@@ -439,7 +439,7 @@ export function UserLayout() {
                   </li>
                 )}
               </ul>
-              {menuOpen && <DrawerHeader title={t('user.shell.navLabel')} onClose={closeMenu} />}
+              {menuOpen && <DrawerHeader onClose={closeMenu} />}
             </nav>
           </FocusScope>
           {signedIn && menuOpen ? (

@@ -375,7 +375,7 @@ export function AdminLayout() {
             aria-label={t('admin.shell.navLabel')}
           >
             <AdminNavigation key={toastIdentity} accountId={toastIdentity} onNavigate={closeMenu} />
-            {menuOpen && <DrawerHeader title={t('admin.shell.navLabel')} onClose={closeMenu} />}
+            {menuOpen && <DrawerHeader onClose={closeMenu} />}
           </aside>
         </FocusScope>
         <main id="main" className="nb-admin-content" tabIndex={-1}>

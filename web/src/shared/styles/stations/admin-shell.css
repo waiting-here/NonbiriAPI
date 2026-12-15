@@ -402,7 +402,7 @@
     inset: 0 auto auto 0;
     height: 100dvh;
     z-index: var(--nb-z-drawer);
-    width: min(20rem, calc(100vw - 3.5rem));
+    width: min(20rem, calc(100% - clamp(44px, 14vw, 56px)));
     transform: translateX(-110%);
     visibility: hidden;
     backdrop-filter: none;
@@ -419,6 +419,12 @@
   .nb-admin-sidebar__nav {
     flex: none;
     padding-block-start: var(--nb-space-2);
+    padding-inline: min(var(--nb-space-3), 2.5vw);
+  }
+
+  .nb-admin-sidebar__link {
+    gap: min(var(--nb-space-3), 3vw);
+    padding-inline: min(0.85rem, 2vw);
   }
 
   .nb-admin-sidebar__link,
@@ -503,7 +509,25 @@
   font-weight: var(--nb-font-weight-medium);
   font-size: var(--nb-font-size-xs);
 }
-@media (pointer: coarse) {
+@media (height <= 26rem), (width < 28rem) {
+  .nb-admin-sidebar.is-open .nb-admin-sidebar__nav {
+    padding-top: 8px;
+    gap: 8px;
+  }
+  .nb-nav-lookup__input,
+  .nb-nav-lookup__input :is(input, button) {
+    min-height: clamp(44px, 2.75rem, 56px);
+  }
+  .nb-nav-lookup__input button {
+    width: clamp(44px, 2.75rem, 56px);
+  }
+  .nb-nav-lookup__input {
+    gap: 4px;
+    padding-inline-start: 6px;
+  }
+}
+
+@media (pointer: coarse), (height <= 26rem), (width < 28rem) {
   .nb-nav-lookup kbd {
     display: none;
   }

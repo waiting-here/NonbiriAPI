@@ -2136,7 +2136,9 @@ span.nb-inline {
   z-index: var(--nb-z-dialog);
 }
 .nb-account-popover {
+  width: min(18rem, calc(100vw - 32px));
   overflow-y: auto;
+  scroll-padding-block: var(--nb-space-1);
   overscroll-behavior: contain;
 }
 .nb-account-popover .nb-account-menu {
@@ -2195,7 +2197,7 @@ span.nb-inline {
 
 .nb-user-header .nb-user-header__nav.is-open,
 .nb-admin-sidebar.is-open {
-  --nb-drawer-heading-height: max(56px, 3.5rem);
+  --nb-drawer-heading-height: clamp(56px, 3.5rem, 72px);
   display: flex;
   flex-direction: column;
   overscroll-behavior: contain;
@@ -2212,7 +2214,7 @@ span.nb-inline {
   justify-content: space-between;
   min-height: var(--nb-drawer-heading-height);
   gap: var(--nb-space-2);
-  padding-inline: var(--nb-space-4) var(--nb-space-2);
+  padding-inline: min(var(--nb-space-4), 4vw) min(var(--nb-space-2), 2vw);
   border-bottom: 1px solid var(--nb-color-border);
   background: var(--nb-color-surface-raised);
   font-size: var(--nb-font-size-sm);
@@ -2222,8 +2224,8 @@ span.nb-inline {
 
 .nb-drawer-heading .nb-drawer-close {
   flex: none;
-  width: max(44px, 2.5rem);
-  min-height: max(44px, 2.5rem);
+  width: clamp(44px, 2.5rem, 56px);
+  min-height: clamp(44px, 2.5rem, 56px);
   padding-inline: 0;
 }
 
