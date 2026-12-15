@@ -7,8 +7,8 @@ import { TimeContextNotice } from '@shared/components/TimeContext';
 import { createTimeDraft, timeDraftValue, type TimeDraft, type TimeStation } from '@shared/time';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import './logs.css';
-import { logRequestID, validLogDiscordID, validLogResourceID } from './data';
-import type { LogUrlState } from './useLogUrlState';
+import { logRequestID, logFilterIssue, logFilterText } from './data';
+import { isLogTimeParam, type LogUrlState } from './useLogUrlState';
 
 export interface LogFilterField {
   name: string;
@@ -16,7 +16,6 @@ export interface LogFilterField {
   ariaLabel: string;
   inputMode?: 'numeric';
   placeholder?: string;
-  maxLength?: number;
   suggestions?: readonly string[];
   options?: readonly { value: string; label: string }[];
 }
@@ -28,43 +27,37 @@ const QUICK_RANGES = [
   { key: 'logs.range7d', compact: 'logs.shortRange7d', value: '7d' },
 ] as const;
 
-type FilterState = Pick<LogUrlState, 'filters' | 'fromUnix' | 'toUnix' | 'range'>;
+type FilterState = Pick<LogUrlState, 'rejected' | 'filters' | 'fromUnix' | 'toUnix' | 'range'>;
 interface LogFiltersProps {
   station: TimeStation;
   fields: readonly LogFilterField[];
   state: FilterState;
   onApply: (next: FilterState, keepFilters?: readonly string[]) => void;
-  linkErrors?: Record<string, string>;
   onOpenRequest?: (id: string) => void;
 }
 
-export function LogFilters({
-  station,
-  fields,
-  state,
-  onApply,
-  linkErrors,
-  onOpenRequest,
-}: LogFiltersProps) {
+export function LogFilters({ station, fields, state, onApply, onOpenRequest }: LogFiltersProps) {
   const { t } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
   const form = useRef<HTMLFormElement>(null);
   const [lookupReset, setLookupReset] = useState(0);
-  const keyLinkError = Boolean(linkErrors?.endpoint_key_id);
+  const initialDrafts = () => ({ ...state.filters, ...state.rejected });
+  const initialFrom = state.fromUnix ?? (state.rejected?.from ? Number(state.rejected.from) : null);
+  const initialTo = state.toUnix ?? (state.rejected?.to ? Number(state.rejected.to) : null);
   useEffect(() => {
-    if (!keyLinkError) return;
-    const field = form.current?.elements.namedItem('endpoint_key_id');
-    const disclosure = field instanceof HTMLElement && field.closest('details');
-    if (disclosure) disclosure.open = true;
-  }, [keyLinkError]);
-  const [drafts, setDrafts] = useState<Record<string, string>>(() => ({ ...state.filters }));
-  const [draftFrom, setDraftFrom] = useState<TimeDraft>(() =>
-    createTimeDraft(state.fromUnix ?? null),
-  );
-  const [draftTo, setDraftTo] = useState<TimeDraft>(() => createTimeDraft(state.toUnix ?? null));
+    for (const name of Object.keys(state.rejected ?? {})) {
+      const field = form.current?.elements.namedItem(name === 'range' ? 'from' : name);
+      const disclosure = field instanceof HTMLElement && field.closest('details');
+      if (disclosure) disclosure.open = true;
+    }
+  }, [state.rejected]);
+  const [drafts, setDrafts] = useState<Record<string, string>>(initialDrafts);
+  const [draftFrom, setDraftFrom] = useState<TimeDraft>(() => createTimeDraft(initialFrom));
+  const [draftTo, setDraftTo] = useState<TimeDraft>(() => createTimeDraft(initialTo));
   const [submitted, setSubmitted] = useState(false);
   const seed = (value: FilterState) =>
     JSON.stringify([
+      Object.entries(value.rejected ?? {}).sort(([a], [b]) => a.localeCompare(b)),
       Object.entries(value.filters).sort(([a], [b]) => a.localeCompare(b)),
       value.fromUnix,
       value.toUnix,
@@ -83,43 +76,74 @@ export function LogFilters({
     setPendingOwnSeed(null);
     setSeededFor(stateSeed);
     setSubmitted(false);
-    setDrafts({ ...state.filters });
-    setDraftFrom(createTimeDraft(state.fromUnix ?? null));
-    setDraftTo(createTimeDraft(state.toUnix ?? null));
+    setDrafts(initialDrafts());
+    setDraftFrom(createTimeDraft(initialFrom));
+    setDraftTo(createTimeDraft(initialTo));
   }
 
-  const apply = (next: FilterState, partial = false) => {
-    // Selects and quick ranges do not submit unfinished text searches.
-    setPendingOwnSeed(seed(next));
-    // Keep malformed deep-link IDs on unrelated edits until the operator repairs or resets them.
-    if (partial && linkErrors) onApply(next, Object.keys(linkErrors));
+  const apply = (next: FilterState, partial = false, corrected?: string) => {
+    // A shortcut only changes its own field. Keep unfinished drafts and
+    // require the operator to resolve any other invalid fields in a link.
+    const keep = partial
+      ? Object.entries(state.rejected ?? {}).filter(([key]) =>
+          corrected === 'range' ? !isLogTimeParam(key) : key !== corrected,
+        )
+      : [];
+    setPendingOwnSeed(seed({ ...next, rejected: Object.fromEntries(keep) }));
+    if (keep.length)
+      onApply(
+        next,
+        keep.map(([name]) => name),
+      );
     else onApply(next);
   };
+  function fieldError(field: LogFilterField) {
+    const key = field.name;
+    const raw = drafts[key] ?? '';
+    const value = logFilterText(key, raw);
+    const linked = state.rejected?.[key] !== undefined;
+    if (linked && field.options) return t('logs.invalidOption');
+    if (!value && !linked) return;
+    const issue = logFilterIssue(key, value, station);
+    if (key === 'endpoint_key_id' && linked && issue)
+      return t('common.operations.logs.invalidKeyFilter');
+    if (typeof issue === 'number') return t('logs.maxFilterBytes', { limit: issue });
+    switch (issue) {
+      case 'discord':
+        return t('common.operations.logs.invalidDiscordFilter');
+      case 'id':
+        return t('logs.invalidNumericID');
+      case 'status':
+        return t('logs.invalidStatus');
+      case 'code':
+        return t('logs.invalidCode');
+      case 'characters':
+        return t('common.searchCharacters');
+      case 'choice':
+        return t('logs.invalidOption');
+    }
+    if (!value && linked) return t('logs.invalidLinkFilter');
+  }
   const readDraft = () => {
     const filters: Record<string, string> = {};
     const errors: Record<string, string> = {};
     for (const field of fields) {
-      const value = (drafts[field.name] ?? '').trim();
-      if (!value) {
-        if (linkErrors?.[field.name]) errors[field.name] = linkErrors[field.name];
-        continue;
-      }
-      if (field.name === 'discord_id' && !validLogDiscordID(value))
-        errors[field.name] = t('common.operations.logs.invalidDiscordFilter');
-      if (
-        (field.name === 'user_id' || field.name === 'endpoint_key_id') &&
-        !validLogResourceID(value)
-      )
-        errors[field.name] = t('logs.invalidNumericID');
-      if (field.name === 'status' && !/^[1-5][0-9]{2}$/.test(value))
-        errors[field.name] = t('logs.invalidStatus');
-      filters[field.name] = value;
+      const value = logFilterText(field.name, drafts[field.name] ?? '');
+      const error = fieldError(field);
+      if (error) errors[field.name] = error;
+      else if (value) filters[field.name] = value;
     }
     const from = timeDraftValue(draftFrom);
     const to = timeDraftValue(draftTo);
-    if (from === undefined) errors.from = t('logs.checkTime');
+    if (
+      (state.rejected?.from === '' && from === null) ||
+      (state.rejected?.range !== undefined && from === initialFrom && to === initialTo)
+    )
+      errors.from = t('logs.invalidLinkTime');
+    else if (from === undefined) errors.from = t('logs.checkTime');
+    if (state.rejected?.to === '' && to === null) errors.to = t('logs.invalidLinkTime');
     else if (to === undefined) errors.to = t('logs.checkTime');
-    else if (from !== null && to !== null && from >= to) errors.to = t('logs.invalidTimeRange');
+    else if (from != null && to !== null && from >= to) errors.to = t('logs.invalidTimeRange');
     return { filters, from, to, errors };
   };
   const submit = () => {
@@ -127,8 +151,9 @@ export function LogFilters({
     if (Object.keys(errors).length) {
       setSubmitted(true);
       const invalid = Array.from(form.current?.elements ?? []).find(
-        (control): control is HTMLInputElement =>
-          control instanceof HTMLInputElement && Boolean(errors[control.name]),
+        (control): control is HTMLInputElement | HTMLSelectElement =>
+          (control instanceof HTMLInputElement || control instanceof HTMLSelectElement) &&
+          Boolean(errors[control.name]),
       );
       const disclosure = invalid?.closest('details');
       if (disclosure) disclosure.open = true;
@@ -155,14 +180,22 @@ export function LogFilters({
   };
   const primaryNames = ['outcome', 'operation', 'discord_id', 'model', 'charity_model'];
   const appliedRange = QUICK_RANGES.find((option) => option.value === state.range);
-  const errors: Record<string, string> = submitted ? readDraft().errors : {};
-  for (const [name, error] of Object.entries(linkErrors ?? {})) {
-    if (!drafts[name]?.trim()) errors[name] = error;
+  const errors: Record<string, string> = submitted || state.rejected ? readDraft().errors : {};
+  if (!submitted) {
+    for (const key of Object.keys(errors)) {
+      if (
+        state.rejected?.[key] === undefined &&
+        !(key === 'from' && state.rejected?.range !== undefined)
+      )
+        delete errors[key];
+    }
   }
   const pendingFields = fields
     .filter(
       (field) =>
-        !field.options && (drafts[field.name] ?? '').trim() !== (state.filters[field.name] ?? ''),
+        !field.options &&
+        (drafts[field.name] ?? '').trim() !==
+          (state.filters[field.name] ?? state.rejected?.[field.name] ?? ''),
     )
     .map((field) => field.label);
   const timeBounds = [
@@ -190,7 +223,8 @@ export function LogFilters({
       !bound.draft.invalidInput && bound.draft.text === bound.draft.originalText
         ? bound.draft.originalEpoch
         : timeDraftValue(bound.draft);
-    if (value !== (bound.epoch ?? null)) pendingFields.push(bound.label);
+    if (value !== (bound.name === 'from' ? initialFrom : initialTo))
+      pendingFields.push(bound.label);
   }
   const renderFields = (values: readonly LogFilterField[]) =>
     values.map((field) => (
@@ -206,7 +240,11 @@ export function LogFilters({
               <select
                 {...props}
                 name={field.name}
-                value={state.filters[field.name] ?? ''}
+                value={
+                  state.rejected?.[field.name] !== undefined
+                    ? '__invalid'
+                    : (state.filters[field.name] ?? '')
+                }
                 aria-label={field.ariaLabel}
                 onChange={(event) => {
                   const value = event.target.value;
@@ -214,9 +252,18 @@ export function LogFilters({
                   const filters = { ...state.filters };
                   if (value) filters[field.name] = value;
                   else delete filters[field.name];
-                  apply({ ...state, filters }, true);
+                  apply({ ...state, filters }, true, field.name);
                 }}
               >
+                {state.rejected?.[field.name] !== undefined && (
+                  <option value="__invalid" disabled>
+                    {t('logs.checkOption')}
+                  </option>
+                )}
+                {state.filters[field.name] &&
+                  !field.options.some((o) => o.value === state.filters[field.name]) && (
+                    <option value={state.filters[field.name]}>{state.filters[field.name]}</option>
+                  )}
                 {field.options.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
@@ -229,7 +276,6 @@ export function LogFilters({
                 name={field.name}
                 value={drafts[field.name] ?? ''}
                 suggestions={field.suggestions}
-                maxLength={field.maxLength ?? 512}
                 onChange={(value) => setDrafts((old) => ({ ...old, [field.name]: value }))}
                 aria-label={field.ariaLabel}
                 placeholder={field.placeholder ?? field.label}
@@ -240,7 +286,6 @@ export function LogFilters({
                 type="text"
                 name={field.name}
                 value={drafts[field.name] ?? ''}
-                maxLength={field.inputMode === 'numeric' ? undefined : (field.maxLength ?? 512)}
                 inputMode={field.inputMode}
                 onChange={(event) =>
                   setDrafts((old) => ({ ...old, [field.name]: event.target.value }))
@@ -280,6 +325,7 @@ export function LogFilters({
                     range: range.value,
                   },
                   true,
+                  'range',
                 );
               }}
             >
@@ -354,7 +400,16 @@ export function LogFilters({
               .filter((field) => state.filters[field.name])
               .map((field) => ({
                 key: field.name,
-                label: `${field.label}: ${field.options?.find((option) => option.value === state.filters[field.name])?.label ?? state.filters[field.name]}`,
+                label: (
+                  <AppliedFilter
+                    key={state.filters[field.name]}
+                    label={field.label}
+                    value={
+                      field.options?.find((option) => option.value === state.filters[field.name])
+                        ?.label ?? state.filters[field.name]
+                    }
+                  />
+                ),
                 removeLabel: t('logs.removeFilter', { field: field.label }),
                 onRemove: () => {
                   const filters = { ...state.filters };
@@ -383,6 +438,37 @@ export function LogFilters({
       </form>
       <TimeContextNotice station={station} />
     </div>
+  );
+}
+
+function AppliedFilter({ label, value }: { label: string; value: string }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const letters = Array.from(value);
+  if (letters.length <= 64) return `${label}: ${value}`;
+  return (
+    <>
+      <button
+        className="log-filters__value"
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <span>
+          {label}
+          {!expanded && (
+            <>
+              {' '}
+              <bdi>
+                {letters.slice(0, 14).join('')}…{letters.slice(-8).join('')}
+              </bdi>
+            </>
+          )}
+        </span>
+        <span>{t(expanded ? 'logs.collapseValue' : 'logs.showValue')}</span>
+      </button>
+      {expanded && <bdi className="log-filters__full">{value}</bdi>}
+    </>
   );
 }
 

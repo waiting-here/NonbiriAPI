@@ -174,6 +174,79 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
   return { origin, guard };
 }
 
+for (const role of ['user', 'admin', 'steward'] as const) {
+  test(
+    role + ' log filters keep complete pasted values and block invalid links',
+    async ({ page }) => {
+      const { origin, guard } = await prepare(
+        page,
+        role,
+        'en',
+        role === 'user' ? 360 : role === 'admin' ? 1280 : 390,
+      );
+      const path =
+        role === 'user' ? '/api/logs' : role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
+      const link = origin + (role === 'steward' ? '/steward?tab=logs&' : '/logs?');
+      const queries: URLSearchParams[] = [];
+      await page.route(origin + path + '?*', async (route) => {
+        queries.push(new URL(route.request().url()).searchParams);
+        await route.fulfill({
+          json: { data: [], next_cursor: null, pagination: windowFor(0, 1, 20) },
+        });
+      });
+      const field =
+        role === 'user' ? 'model' : role === 'admin' ? 'endpoint_base_url' : 'upstream_model';
+      const value =
+        role === 'user'
+          ? '🐳'.repeat(128)
+          : role === 'admin'
+            ? 'https://test.example/' + 'x'.repeat(600)
+            : '模'.repeat(682) + 'ab';
+      const form = page.getByTestId('log-filters');
+      const box = form.locator('input[name="' + field + '"]');
+      await page.goto(link + (role === 'user' ? 'status=66' : 'user_id=7&user_id=8'));
+      const error = form.locator(role === 'user' ? 'input[name=status]' : 'input[name=user_id]');
+      await expect(error).toBeVisible();
+      await expect(error).toHaveAttribute('aria-invalid', 'true');
+      await expect(page.getByText('Export ▾')).toHaveCount(0);
+      expect(queries).toEqual([]);
+      await error.fill(role === 'user' ? '200' : '8');
+      await box.focus();
+      await page.keyboard.insertText(value);
+      await expect(box).toHaveValue(value);
+      await box.press('Enter');
+      await expect.poll(() => queries.at(-1)?.get(field)).toBe(value);
+      expect(queries.every((q) => q.get(field) === value)).toBe(true);
+      expect(new URL(page.url()).searchParams.has(field)).toBe(false);
+      await expectPageToFit(page);
+      const preview = form.getByRole('button', { name: /Show full value/ });
+      await expect(preview).toHaveAttribute('aria-expanded', 'false');
+      await preview.click();
+      await expect(form.getByText(value, { exact: true })).toBeVisible();
+      await expectPageToFit(page);
+      await form.getByRole('button', { name: /Collapse/ }).click();
+      await expect(preview).toHaveAttribute('aria-expanded', 'false');
+      await page.getByText('Export ▾').click();
+      for (const format of ['csv', 'json']) {
+        const target = await page
+          .locator('a[download][href*="logs/export.' + format + '"]')
+          .getAttribute('href');
+        expect(new URL(target!, origin).searchParams.get(field)).toBe(value);
+      }
+      await page.goBack();
+      await expect(error).toHaveAttribute('aria-invalid', 'true');
+      await expect(page.getByText('Export ▾')).toHaveCount(0);
+      await page.goForward();
+      await expect(box).toHaveValue(value);
+      await page.reload();
+      await expect(box).toHaveValue(value);
+      await expectPageToFit(page);
+      expect(queries.every((q) => q.get(field) === value)).toBe(true);
+      guard.assertNone();
+    },
+  );
+}
+
 test('cold opening personal logs replaces a legacy private model once and restores it on forward', async ({
   page,
 }) => {

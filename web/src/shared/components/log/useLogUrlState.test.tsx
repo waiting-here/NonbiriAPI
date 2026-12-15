@@ -4,13 +4,12 @@ import { createMemoryRouter, RouterProvider, useLocation, useNavigate } from 're
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useLogUrlState, type LogUrlState } from './useLogUrlState';
 
-const fields = ['model', 'operation'] as const;
 const now = 1_800_000_000;
 
 function mount(search = '', scope = '') {
   const observations: LogUrlState[] = [];
   function Probe() {
-    const { state, patch } = useLogUrlState(fields, 20, scope);
+    const { state, patch } = useLogUrlState('user', 20, scope);
     const location = useLocation();
     const navigate = useNavigate();
     observations.push(state);
@@ -170,12 +169,21 @@ describe('log time range', () => {
     expect(query().has('to')).toBe(false);
   });
 
-  it('keeps an ignored reversed link range out of the applied filters', () => {
+  it.each(['?from=9&from=9', '?to=1.5', '?range=3s', '?range=15m&range=24h', '?to=10&range=7d'])(
+    'marks an ambiguous time as requiring correction: %s',
+    (search) => {
+      mount(search);
+      const state = JSON.parse(screen.getByTestId('range').textContent!);
+      expect(state.rejected).toBeDefined();
+    },
+  );
+  it('keeps both reversed bounds for correction without activating either one', () => {
     mount('?from=456&to=123&model=shared');
     const state = JSON.parse(screen.getByTestId('range').textContent!);
     expect(state.filters.model).toBe('shared');
     expect(state).not.toHaveProperty('fromUnix');
     expect(state).not.toHaveProperty('toUnix');
+    expect(state.rejected).toEqual({ from: '456', to: '123' });
     expect(query().get('from')).toBe('456');
   });
 });

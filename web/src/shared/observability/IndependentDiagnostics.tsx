@@ -292,8 +292,8 @@ function ScopedDiagnostics({
               error={
                 badUser
                   ? words(
-                      'Enter a user ID between 1 and 9223372036854775807.',
-                      '请输入 1 到 9223372036854775807 之间的用户 ID。',
+                      'Check the user ID. Use up to 19 digits with no leading zero.',
+                      '请核对站内用户 ID，最多 19 位，不能以 0 开头。',
                     )
                   : undefined
               }

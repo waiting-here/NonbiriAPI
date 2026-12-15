@@ -1,5 +1,4 @@
 import { abortReason, throwIfAborted, withSignal } from '@shared/query/cancellation';
-import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { normalizeDelivery, type DeliveryDiagnostics } from '@shared/observability/failure';
 import { normalizeRouteDecision } from './routeDecision';
 import {
@@ -27,17 +26,16 @@ import {
   type PageSize,
 } from '@shared/operations/pageNumbers';
 import {
+  LOG_FILTER_KEYS,
+  logFilterText,
   normalizeAdminLogAttempt,
   normalizeAdminLogRow,
   normalizeStewardLogAttempt,
   normalizeStewardLogRow,
   normalizeUserLogAttempt,
   normalizeUserLogRow,
-  validLogDiscordID,
-  validLogResourceID,
   logRequestID,
-  isLogOperation,
-  isLogOutcome,
+  logFilterIssue,
   type AdminLogAttempt,
   type AdminLogDetail,
   type CallerIdentity,
@@ -96,60 +94,10 @@ const ROLE_PATHS: Record<LogRole, string> = {
   admin: '/admin/api/logs',
 };
 
-const LOG_FILTER_KEYS: Record<LogRole, readonly (keyof LogFiltersValue)[]> = {
-  user: ['outcome', 'operation', 'model', 'error_code', 'status', 'from', 'to', 'phase'],
-  steward: [
-    'operation',
-    'user_id',
-    'discord_id',
-    'endpoint_key_id',
-    'endpoint_base_url',
-    'upstream_model',
-    'charity_model',
-    'error_code',
-    'status',
-    'from',
-    'to',
-    'phase',
-    'usage_total_mismatch',
-    'outcome',
-    'error_category',
-    'error_phase',
-  ],
-  admin: [
-    'operation',
-    'user_id',
-    'discord_id',
-    'endpoint_key_id',
-    'endpoint_base_url',
-    'upstream_model',
-    'charity_model',
-    'error_code',
-    'status',
-    'from',
-    'to',
-    'phase',
-    'usage_total_mismatch',
-    'outcome',
-    'error_category',
-    'error_phase',
-  ],
-};
 const MAX_LOG_UNIX_SECOND = 253_402_300_799;
 
 function invalidRequest(label: string): never {
   throw new ApiError('invalid_request', `Invalid ${label}.`, 400);
-}
-
-function requestString(value: unknown, label: string, maximum: number): string {
-  if (typeof value !== 'string' || value.length === 0 || exceedsCodePointLimit(value, maximum)) {
-    invalidRequest(label);
-  }
-  for (const character of value) {
-    const code = character.codePointAt(0) ?? 0;
-    if (code < 0x20 || code === 0x7f) invalidRequest(label);
-  }
-  return value.trim();
 }
 
 function requestFilter(role: LogRole, value: LogFiltersValue): LogFiltersValue {
@@ -174,20 +122,13 @@ function requestFilter(role: LogRole, value: LogFiltersValue): LogFiltersValue {
       continue;
     }
     if (key === 'usage_total_mismatch') {
-      if (raw !== true) invalidRequest('log usage total mismatch filter');
-      result.usage_total_mismatch = true;
+      if (typeof raw !== 'boolean') invalidRequest('log usage total mismatch filter');
+      result.usage_total_mismatch = raw;
       continue;
     }
-    if (key === 'outcome' && !isLogOutcome(role, raw)) invalidRequest('log outcome filter');
-    if (key === 'operation' && !isLogOperation(raw)) invalidRequest('log operation filter');
-    const text = requestString(raw, `log ${key} filter`, key === 'status' ? 3 : 512);
-    if (text === '') continue;
-    if (key === 'phase' && text !== 'handler' && text !== 'pre_handler')
-      invalidRequest('log phase filter');
-    if (key === 'discord_id' && !validLogDiscordID(text)) invalidRequest('log Discord ID filter');
-    if (key === 'status' && !/^[1-5][0-9]{2}$/.test(text)) invalidRequest('log status filter');
-    if ((key === 'user_id' || key === 'endpoint_key_id') && !validLogResourceID(text))
-      invalidRequest(`log ${key} filter`);
+    if (typeof raw !== 'string' || !raw.trim()) invalidRequest(`log ${key} filter`);
+    const text = logFilterText(key, raw);
+    if (logFilterIssue(key, text, role)) invalidRequest(`log ${key} filter`);
     result[key] = text as never;
   }
   if (result.from !== undefined && result.to !== undefined && result.from >= result.to)

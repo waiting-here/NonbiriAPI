@@ -46,8 +46,7 @@ import { CallerIdentity } from './CallerIdentity';
 import {
   roleLogExportPath,
   validateLogFilter,
-  validLogDiscordID,
-  validLogResourceID,
+  LOG_FILTER_KEYS,
   logRequestID,
   type LogFiltersValue,
   type LogResultClass,
@@ -687,44 +686,12 @@ function ScopedRoleLogPanel({
   const station = role === 'admin' ? 'admin' : role === 'steward' ? 'steward' : 'user';
   // Preserve pagination storage while time inputs use the steward context.
   const pageStation = role === 'admin' ? 'admin' : 'user';
-  const keyParams = searchParams.getAll('endpoint_key_id');
-  const invalidKeyFilter =
-    role !== 'user' &&
-    keyParams.length > 0 &&
-    (keyParams.length !== 1 || !validLogResourceID(keyParams[0]));
-  const discordParams = searchParams.getAll('discord_id');
-  const invalidDiscordFilter =
-    role !== 'user' &&
-    discordParams.length > 0 &&
-    (discordParams.length !== 1 || !validLogDiscordID(discordParams[0]));
-  const invalidFilter = invalidKeyFilter || invalidDiscordFilter;
-  const textParams = useMemo(
-    () =>
-      role === 'user'
-        ? (['outcome', 'operation', 'model', 'error_code', 'status', 'phase'] as const)
-        : ([
-            'operation',
-            'user_id',
-            'discord_id',
-            'endpoint_key_id',
-            'endpoint_base_url',
-            'upstream_model',
-            'charity_model',
-            'error_code',
-            'status',
-            'phase',
-            'usage_total_mismatch',
-            'outcome',
-            'error_category',
-            'error_phase',
-          ] as const),
-    [role],
-  );
   const { state: urlState, patch: patchUrlState } = useLogUrlState(
-    textParams,
+    role,
     LOG_DEFAULT_PAGE_SIZE,
     scopeReady && accountID ? role + ':' + accountID : '',
   );
+  const invalidFilter = Boolean(urlState.rejected);
   const [relativeWindow, setRelativeWindow] = useState(() => ({
     range: urlState.range,
     end: Math.floor(Date.now() / 1000),
@@ -903,7 +870,6 @@ function ScopedRoleLogPanel({
         label: t('common.model'),
         ariaLabel: t('common.model'),
         placeholder: t('common.operations.logs.presentation.modelPlaceholder'),
-        maxLength: 133,
       });
     if (role !== 'user')
       values.push({
@@ -948,6 +914,7 @@ function ScopedRoleLogPanel({
         options: [
           { value: '', label: t('common.operations.logs.usageTotalMismatchAll') },
           { value: 'true', label: t('common.operations.logs.usageTotalMismatchOnly') },
+          { value: 'false', label: t('common.operations.logs.noUsageMismatch') },
         ],
       });
       values.push({
@@ -960,28 +927,24 @@ function ScopedRoleLogPanel({
         name: 'endpoint_base_url',
         label: t('logs.endpointBaseUrl'),
         ariaLabel: t('logs.endpointBaseUrl'),
-        maxLength: 512,
       });
       values.push({
         name: 'upstream_model',
         label: t('logs.upstreamModel'),
         ariaLabel: t('logs.upstreamModel'),
         placeholder: t('common.operations.logs.presentation.upstreamPlaceholder'),
-        maxLength: 512,
       });
       values.push({
         name: 'charity_model',
         label: t('common.operations.logs.charityModelFilter'),
         ariaLabel: t('common.operations.logs.charityModelFilter'),
         placeholder: t('common.operations.logs.charityModelFilterHint'),
-        maxLength: 512,
       });
     }
     values.push({
       name: 'error_code',
       label: t('logs.errorCode'),
       ariaLabel: t('logs.errorCode'),
-      maxLength: 96,
     });
     values.push({
       name: 'status',
@@ -1079,7 +1042,7 @@ function ScopedRoleLogPanel({
   };
 
   const filterBy = (field: string, value: string) => {
-    if (!textParams.some((name) => name === field)) return;
+    if (!LOG_FILTER_KEYS[role].some((name) => name === field)) return;
     applyFilters({ ...urlState, filters: { ...urlState.filters, [field]: value } });
   };
   const routeSummary = (route: LogRouteKind) =>
@@ -1765,18 +1728,6 @@ function ScopedRoleLogPanel({
           station={station}
           fields={fields}
           state={urlState}
-          linkErrors={
-            invalidFilter
-              ? {
-                  ...(invalidDiscordFilter
-                    ? { discord_id: t('common.operations.logs.invalidDiscordFilter') }
-                    : {}),
-                  ...(invalidKeyFilter
-                    ? { endpoint_key_id: t('common.operations.logs.invalidKeyFilter') }
-                    : {}),
-                }
-              : undefined
-          }
           onApply={applyFilters}
         />
         {role !== 'user' && filter.endpoint_key_id ? (
