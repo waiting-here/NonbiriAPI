@@ -137,17 +137,35 @@ function Executor({
         {authorizer.role ? <small className="nb-muted"> · {role(authorizer)}</small> : null}
       </span>
     );
-  if (source === 'ai_auto' || source === 'mainstream_rule')
-    return <span>{t(`admin.managementHistory.sources.${source}`)}</span>;
+  const channel = t(`admin.managementHistory.sources.${source}`, { defaultValue: source });
+  if (source === 'ai_auto' || source === 'mainstream_rule') {
+    const subject = source === 'ai_auto' ? authorizer : actor;
+    const name = subject.name || subject.id;
+    return (
+      <span className="management-history__executor">
+        <span>{channel}</span>
+        {name && (
+          <small className="nb-muted">
+            {source === 'ai_auto'
+              ? t('admin.managementHistory.autoOwner', { name })
+              : t('admin.managementHistory.ruleDonor', { name })}
+          </small>
+        )}
+      </span>
+    );
+  }
   const user = targetLink('user', actor.id);
   return (
-    <span>
+    <span className="management-history__executor">
       {user ? (
         <Link to={user.to}>{actor.name || actor.id}</Link>
       ) : (
         actor.name || actor.id || t('admin.managementHistory.unidentified')
       )}
-      {actor.role ? <small className="nb-muted"> · {role(actor)}</small> : null}
+      <small className="nb-muted">
+        {actor.role ? role(actor) + ' · ' : ''}
+        {channel}
+      </small>
     </span>
   );
 }
@@ -357,17 +375,6 @@ export function ManagementHistory({ account }: { account: string }) {
       render: (row: Group) => <Executor value={row} />,
     },
     {
-      key: 'source',
-      header: t('admin.managementHistory.fields.source'),
-      mobileLabel: t('admin.managementHistory.fields.source'),
-      cell: 'meta' as const,
-      render: (row: Group) => (
-        <span>
-          {t(`admin.managementHistory.sources.${row.source}`, { defaultValue: row.source })}
-        </span>
-      ),
-    },
-    {
       key: 'outcome',
       header: t('admin.managementHistory.fields.outcome'),
       cell: 'status' as const,
@@ -479,7 +486,7 @@ export function ManagementHistory({ account }: { account: string }) {
               </p>
             )}
             <div
-              className="nb-tab-content"
+              className="nb-tab-content nb-wide-table-region"
               role="tabpanel"
               id="management-history-results"
               aria-labelledby={'management-history-tab-' + (query.data?.view ?? view)}
@@ -688,11 +695,6 @@ function OperationDetail({
           </div>
           <div className="management-history__byline nb-small">
             <Executor value={detail.data} />
-            <span>
-              {t(`admin.managementHistory.sources.${detail.data.source}`, {
-                defaultValue: detail.data.source,
-              })}
-            </span>
             <AgentTime value={detail.data.created_at} />
           </div>
           <CountDetails value={detail.data} />
@@ -721,6 +723,22 @@ function OperationDetail({
               <dd>{detail.data.domain}</dd>
               <dt>{t('admin.managementHistory.fields.action')}</dt>
               <dd>{detail.data.action}</dd>
+              {detail.data.actor.id && (
+                <>
+                  <dt>
+                    {detail.data.source === 'mainstream_rule'
+                      ? t('admin.managementHistory.donorId')
+                      : t('admin.managementHistory.fields.actor_id')}
+                  </dt>
+                  <dd>{detail.data.actor.id}</dd>
+                </>
+              )}
+              {detail.data.authorizer.id && (
+                <>
+                  <dt>{t('admin.managementHistory.fields.authorizer_id')}</dt>
+                  <dd>{detail.data.authorizer.id}</dd>
+                </>
+              )}
               {detail.data.authorization_ref ? (
                 <>
                   <dt>{t('admin.managementHistory.authorization')}</dt>

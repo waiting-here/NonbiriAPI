@@ -157,6 +157,48 @@
 .management-history__counts > span {
   white-space: nowrap;
 }
+.management-history__executor {
+  display: grid;
+  gap: var(--nb-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.management-history .nb-wide-table-region td {
+  overflow-wrap: anywhere;
+}
+@container nb-card-table (width >= 34rem) {
+  .management-history .nb-wide-table-region td[data-column='time'] {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: center;
+  }
+  .management-history .nb-wide-table-region td[data-cell='action'] {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    padding: 0;
+  }
+}
+@container nb-card-table (width < 23rem) {
+  .management-history .nb-wide-table-region td[data-cell='title'] {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+  .management-history .nb-wide-table-region td[data-cell='status'] {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+@container nb-card-table (width < 17rem) {
+  .management-history .nb-wide-table-region .nb-table tbody tr {
+    padding-inline: var(--nb-space-2);
+  }
+  .management-history__counts > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 .management-history__facts {
   display: grid;
   grid-template-columns: auto 1fr;

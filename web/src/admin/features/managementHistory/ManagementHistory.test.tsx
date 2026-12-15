@@ -92,6 +92,67 @@ beforeEach(() => {
 });
 
 describe('management history workflows', () => {
+  it('distinguishes automatic approvals by their recorded authorizer without repeating the source', async () => {
+    const auto = {
+      ...group,
+      source: 'ai_auto',
+      actor: { id: 'ai', name: 'AI', role: 'ai' },
+      authorizer: { id: '37', name: 'First name', role: 'admin' },
+      action: 'review.execute',
+      domain: 'ai',
+      outcome: 'succeeded',
+    };
+    const other = {
+      ...auto,
+      key: 'previous-name',
+      authorizer: { ...auto.authorizer, name: 'Later name' },
+    };
+    mocks.list.mockResolvedValue({ ...history(), groups: [auto, other], total: '2' });
+    mocks.detail.mockResolvedValue({ ...operation, ...auto });
+    const { user } = await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/management-operations?mh_detail=' + operation.id,
+    });
+    await screen.findAllByRole('button', { name: 'Open 123' });
+    const rows = screen
+      .getAllByRole('row')
+      .filter((row) => within(row).queryByRole('button', { name: 'Open 123' }));
+    expect(rows).toHaveLength(2);
+    for (const [index, row] of rows.entries()) {
+      expect(row).toHaveTextContent(index === 0 ? 'First name' : 'Later name');
+      expect(row).toHaveTextContent('Run an automatic AI review');
+      expect(within(row).getAllByText('Automatic AI Agent action')).toHaveLength(1);
+    }
+    const references = await screen.findByText('Event ID and action codes');
+    await user.click(references);
+    const details = within(references.parentElement!);
+    expect(details.getByText('Authorizer ID').nextElementSibling).toHaveTextContent('37');
+    expect(details.getByText('Operator ID').nextElementSibling).toHaveTextContent('ai');
+  });
+  it('labels the donor for a rule separately from the operator and keeps the actual source on each event', async () => {
+    const rows = [
+      {
+        ...operation,
+        source: 'mainstream_rule',
+        actor: { id: '41', name: 'Example donor', role: 'user' },
+        authorizer: {},
+      },
+      { ...operation, id: '2', source: 'caller_key', authorizer: {} },
+      { ...operation, id: '3', source: 'web', authorizer: {} },
+    ];
+    mocks.list.mockResolvedValue({ ...history('operations'), operations: rows, total: '3' });
+    await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/management-operations?mh_view=operations',
+    });
+    const table = await screen.findByRole('table');
+    expect(table).toHaveTextContent('Donor · Example donor');
+    expect(table).toHaveTextContent('Mainstream channel auto-approval');
+    expect(table).toHaveTextContent('Web console');
+    expect(table).toHaveTextContent('CallerKey automation');
+  });
   it('keeps a target ID while prompting for its missing type', async () => {
     const { user } = await renderWithProviders(<ManagementHistory account="synthetic" />, {
       station: 'admin',

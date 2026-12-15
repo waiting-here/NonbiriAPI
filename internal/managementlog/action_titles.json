@@ -1,4 +1,7 @@
 {
+  "ai/plan.execute": {"zh": "执行已批准的 AI 操作计划", "en": "Execute an approved AI plan"},
+  "ai/plan.reject": {"zh": "拒绝 AI 操作计划", "en": "Reject an AI plan"},
+  "ai/review.execute": {"zh": "执行 AI 自动审核", "en": "Run an automatic AI review"},
   "credit-fund/create": {"zh": "调整平台积分与专款", "en": "Manage platform credits and funds"},
   "credit-fund/pool_transfer": {"zh": "在平台与活动奖池之间划转积分", "en": "Transfer credits between the platform and an activity pool"},
   "credit-fund/settings": {"zh": "调整公益留存比例或专款上限", "en": "Set fee retention or the award fund limit"},
