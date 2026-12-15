@@ -84,6 +84,19 @@ const errorCopy: Record<string, [string, string]> = {
     'Prices changed. Review the current price and try again.',
   ],
 };
+
+// Never trim a quantity to a prefix, clamp it or round a fraction to a
+// whole ticket. Accept leading zeroes and exact whole-number decimals.
+function ticketPayment(input: string, unitPrice: string, spendableGame: bigint) {
+  const value = input.trim();
+  if (!/^[0-9]+(?:\.0+)?$/.test(value)) return null;
+  const quantity = Number(value);
+  if (quantity < 1 || quantity > 100) return null;
+  const total = creditsToMilli(unitPrice) * BigInt(quantity);
+  const game = spendableGame < total ? spendableGame : total;
+  return { quantity, total, game, general: total - game };
+}
+
 export function GachaApp({
   port,
   english = false,
@@ -377,9 +390,7 @@ export function GachaApp({
       !state.claimed.includes(theme.id) &&
       cards.filter((c) => c.theme === theme.id).every((c) => !!state.owned[c.id]),
   ).length;
-  const quantityValue = Math.max(1, Math.min(100, Number.parseInt(quantity) || 1));
   const unitPrice = state.shop[ticket === 'permanent' ? 'permanent_price' : 'limited_price'];
-  const totalMilli = creditsToMilli(unitPrice) * BigInt(quantityValue);
   const pointText = (milli: bigint) => {
     const integer = milli / 1000n,
       fraction = (milli % 1000n).toString().padStart(3, '0').replace(/0+$/, '');
@@ -414,9 +425,7 @@ export function GachaApp({
         </Button>
       </Note>
     ) : null;
-  const gameSpend =
-    ticket === 'permanent' ? (availableGame < totalMilli ? availableGame : totalMilli) : 0n;
-  const generalSpend = totalMilli - gameSpend;
+  const payment = ticketPayment(quantity, unitPrice, ticket === 'permanent' ? availableGame : 0n);
   return (
     <div className={'gacha-app' + (preferences.reduced ? ' gacha-static' : '')}>
       <PageHeader
@@ -1060,17 +1069,39 @@ export function GachaApp({
             </p>
             <Field
               label={t('兑换数量', 'Quantity')}
-              help={t('每次 1–100 张', '1–100 tickets per exchange')}
+              help={payment ? t('每次 1–100 张', '1–100 tickets per exchange') : undefined}
+              error={
+                payment
+                  ? undefined
+                  : t(
+                      '请填写 1 到 100 的整数，例如 10。',
+                      'Enter a whole number from 1 to 100, such as 10.',
+                    )
+              }
             >
               {(props) => (
                 <input
                   {...props}
-                  type="number"
-                  min="1"
-                  max="100"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  required
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
-                  onBlur={() => setQuantity(String(quantityValue))}
+                  onPaste={(event) => {
+                    // Browsers strip line breaks, turning two rows into one larger count.
+                    const text = event.clipboardData.getData('text');
+                    if (!/[\r\n]/.test(text)) return;
+                    event.preventDefault();
+                    const field = event.currentTarget;
+                    field.setRangeText(
+                      text.trim().replace(/[\r\n]+/g, ' '),
+                      field.selectionStart ?? 0,
+                      field.selectionEnd ?? 0,
+                      'end',
+                    );
+                    setQuantity(field.value);
+                  }}
                 />
               )}
             </Field>
@@ -1083,24 +1114,30 @@ export function GachaApp({
               <dd>
                 <CreditNumber value={formatCredits(state.credits.general)} /> {t('积分', 'credits')}
               </dd>
-              <dt>{t('本次花费', 'Total cost')}</dt>
-              <dd>
-                <CreditNumber value={pointText(totalMilli)} /> {t('积分', 'credits')}
-              </dd>
-            </dl>
-            <p>
-              {ticket === 'permanent' ? (
+              {payment ? (
                 <>
-                  {t('优先消耗游戏积分：', 'Game credits first: ')}
-                  <CreditNumber value={pointText(gameSpend)} />
-                  {t(' 游戏积分 + ', ' game + ')}
-                  <CreditNumber value={pointText(generalSpend)} />
-                  {t(' 通用积分', ' general')}
+                  <dt>{t('本次花费', 'Total cost')}</dt>
+                  <dd>
+                    <CreditNumber value={pointText(payment.total)} /> {t('积分', 'credits')}
+                  </dd>
                 </>
-              ) : (
-                t('仅消耗通用积分。', 'Uses general credits only.')
-              )}
-            </p>
+              ) : null}
+            </dl>
+            {payment ? (
+              <p>
+                {ticket === 'permanent' ? (
+                  <>
+                    {t('优先消耗游戏积分：', 'Game credits first: ')}
+                    <CreditNumber value={pointText(payment.game)} />
+                    {t(' 游戏积分 + ', ' game + ')}
+                    <CreditNumber value={pointText(payment.general)} />
+                    {t(' 通用积分', ' general')}
+                  </>
+                ) : (
+                  t('仅消耗通用积分。', 'Uses general credits only.')
+                )}
+              </p>
+            ) : null}
             <p>
               {t(
                 '票券永久有效，兑换后不能换回积分。',
@@ -1112,17 +1149,27 @@ export function GachaApp({
             <Button
               variant="primary"
               block
-              disabled={busy || !quantity || generalSpend > availableGeneral}
-              onClick={() =>
+              disabled={busy || !payment || payment.general > availableGeneral}
+              onClick={() => {
+                if (!payment || payment.general > availableGeneral) return;
                 void act(
-                  { action: 'buy', ticket, quantity: quantityValue, revision: state.shop.revision },
+                  {
+                    action: 'buy',
+                    ticket,
+                    quantity: payment.quantity,
+                    revision: state.shop.revision,
+                  },
                   t('抽奖券已到账', 'Tickets added'),
-                )
-              }
+                );
+              }}
             >
-              {generalSpend > availableGeneral
-                ? t('积分不足', 'Not enough credits')
-                : t('兑换 ', 'Exchange for ') + quantityValue + t(' 张', ' tickets')}
+              {!payment
+                ? t('请检查张数', 'Check quantity')
+                : payment.general > availableGeneral
+                  ? t('积分不足', 'Not enough credits')
+                  : t('兑换 ', 'Exchange for ') +
+                    payment.quantity +
+                    t(' 张', payment.quantity === 1 ? ' ticket' : ' tickets')}
             </Button>
           </Tabs>
         </GachaDialog>

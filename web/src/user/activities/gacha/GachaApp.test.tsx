@@ -112,7 +112,7 @@ it.each([
     render(<GachaApp port={port} />);
     fireEvent.click(await screen.findByTitle('兑换常驻抽奖券'));
     const dialog = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
-    fireEvent.change(dialog.getByRole('spinbutton', { name: '兑换数量' }), {
+    fireEvent.change(dialog.getByLabelText('兑换数量'), {
       target: { value: '1' },
     });
     expect(dialog.getByText(/优先消耗游戏积分：/)).toHaveTextContent('优先消耗游戏积分：' + split);
@@ -136,6 +136,57 @@ it.each([
   },
 );
 
+it('does not replace an invalid ticket quantity on blur or when switching tickets', async () => {
+  const state = snapshot();
+  state.credits = { game: '10000', general: '10000000' };
+  const act = vi.fn<GachaPort['act']>(async () => ({ snapshot: state }));
+  render(
+    <GachaApp
+      port={{
+        scope: 'user:ticket-count',
+        load: async () => state,
+        act,
+        history: async () => ({ items: [] }),
+      }}
+    />,
+  );
+  fireEvent.click(await screen.findByTitle('兑换常驻抽奖券'));
+  const dialog = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  const count = () => dialog.getByLabelText('兑换数量');
+  for (const value of ['0', '-1', '101', '1e2', '1e', '2.5', '1.0000000000000001', '']) {
+    fireEvent.change(count(), { target: { value } });
+    fireEvent.blur(count());
+    expect(dialog.getByRole('alert')).toHaveTextContent('整数');
+    expect(count()).toHaveAttribute('aria-invalid', 'true');
+    expect(count()).toHaveValue(value);
+    expect(dialog.queryByText('本次花费')).not.toBeInTheDocument();
+    expect(dialog.queryByText(/优先消耗游戏积分/)).not.toBeInTheDocument();
+    const button = dialog.getByRole('button', { name: '请检查张数' });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+  }
+  fireEvent.change(count(), { target: { value: '' } });
+  fireEvent.paste(count(), { clipboardData: { getData: () => '1\r\n2' } });
+  expect(count()).toHaveValue('1 2');
+  expect(dialog.getByRole('button', { name: '请检查张数' })).toBeDisabled();
+  expect(act.mock.calls.filter(([input]) => input.action === 'buy')).toHaveLength(0);
+  fireEvent.change(count(), { target: { value: '2.5' } });
+  fireEvent.click(dialog.getByRole('tab', { name: '限定抽奖券' }));
+  expect(count()).toHaveValue('2.5');
+  expect(dialog.getByRole('button', { name: '请检查张数' })).toBeDisabled();
+  fireEvent.change(count(), { target: { value: '0002.00' } });
+  fireEvent.blur(count());
+  expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
+  expect(dialog.getByText('本次花费').nextElementSibling).toHaveTextContent('20,000 积分');
+  fireEvent.click(dialog.getByRole('button', { name: '兑换 2 张' }));
+  await waitFor(() =>
+    expect(act).toHaveBeenCalledWith(
+      { action: 'buy', ticket: 'limited', quantity: 2, revision: state.shop.revision },
+      expect.any(String),
+    ),
+  );
+});
+
 it('keeps rendering when an authoritative purchase response changes a wallet below zero', async () => {
   const state = snapshot();
   const act = vi.fn<GachaPort['act']>(async (input) => {
@@ -156,7 +207,7 @@ it('keeps rendering when an authoritative purchase response changes a wallet bel
     />,
   );
   fireEvent.click(await screen.findByTitle('兑换常驻抽奖券'));
-  fireEvent.change(screen.getByRole('spinbutton', { name: '兑换数量' }), {
+  fireEvent.change(screen.getByLabelText('兑换数量'), {
     target: { value: '1' },
   });
   fireEvent.click(screen.getByRole('button', { name: '兑换 1 张' }));

@@ -275,7 +275,14 @@ for (const theme of ['light', 'dark'] as const)
       guard.assertNone();
       await page.getByTitle('兑换常驻抽奖券', { exact: true }).click();
       const purchase = page.getByRole('dialog', { name: '兑换抽奖券' });
-      await purchase.getByRole('spinbutton', { name: '兑换数量' }).fill('1');
+      const quantity = purchase.getByLabel('兑换数量');
+      for (const wrong of ['101', '1e2', '2.5', '', '0']) {
+        await quantity.fill(wrong);
+        await quantity.press('Tab');
+        await expect(quantity).toHaveValue(wrong);
+        await expect(purchase.getByRole('button', { name: '请检查张数' })).toBeDisabled();
+      }
+      await quantity.fill('1');
       await expect(purchase).toContainText('-1 积分');
       await expect(purchase.getByRole('button', { name: '兑换 1 张' })).toBeEnabled();
       await purchase.getByRole('tab', { name: '限定抽奖券' }).click();
