@@ -1,3 +1,4 @@
+import { imageUrl } from '../imageUrl';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@shared/components/ui/Button';
@@ -71,7 +72,7 @@ export function MomentPicker() {
         <div className="nb-moment-picker__selection">
           <ArtworkImage
             artworkKey={momentArtworkKeys(current)}
-            src={current.art}
+            src={imageUrl(current.art)}
             alt={name(current)}
             className="nb-moment-picker__preview"
           />
@@ -162,7 +163,7 @@ export function MomentPicker() {
                 />
                 <ArtworkImage
                   artworkKey={momentArtworkKeys(item)}
-                  src={item.thumb}
+                  src={imageUrl(item.thumb)}
                   alt=""
                   loading="lazy"
                 />

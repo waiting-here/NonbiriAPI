@@ -1,3 +1,4 @@
+import { imageUrl } from '../../imageUrl';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { artSourceSet } from './art-resolution';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
@@ -624,9 +625,9 @@ export function GachaApp({
                 >
                   <ArtworkImage
                     artworkKey={'cover:' + pool.cover}
-                    fallbackSrc="/assets/gacha/covers/permanent.webp"
+                    fallbackSrc={imageUrl('/assets/gacha/covers/permanent.webp')}
                     className="gacha-banner__back"
-                    src={'/assets/gacha/covers/' + pool.cover + '.webp'}
+                    src={imageUrl('/assets/gacha/covers/' + pool.cover + '.webp')}
                     srcSet={artSourceSet(
                       '/assets/gacha/covers/' + pool.cover + '.webp',
                       ['l', 'm'].includes(pool.cover) ? 1600 : 1672,
@@ -725,7 +726,7 @@ export function GachaApp({
                         >
                           <ArtworkImage
                             artworkKey={'card:' + c.id}
-                            src={c.thumb}
+                            src={imageUrl(c.thumb)}
                             alt={c.character}
                           />
                           <ArtworkBadge artworkKey={'card:' + c.id} />

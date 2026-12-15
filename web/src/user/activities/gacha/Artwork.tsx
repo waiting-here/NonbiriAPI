@@ -1,3 +1,4 @@
+import { imageUrl } from '../../imageUrl';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isRare } from './catalog';
@@ -80,7 +81,7 @@ export function Artwork({
         <ArtworkPlaceholder name={name} rarity={card.rarity} />
       ) : (
         <img
-          src={full ? card.art : card.thumb}
+          src={imageUrl(full ? card.art : card.thumb)}
           srcSet={full ? artSourceSet(card.art, 1024, 2560) : undefined}
           sizes={full ? '(width < 40rem) 90vw, 56vh' : undefined}
           alt={name}

@@ -1,3 +1,4 @@
+import { imageUrl } from '../../../imageUrl';
 import type {
   DecorCatalogItem,
   DecorItemId,
@@ -160,7 +161,7 @@ export function pickRandomCuteWhaleName(excludeCurrent?: string): string {
 }
 
 export function getSceneAssetUrl(path: string) {
-  return '/assets/whale-haven/' + path;
+  return imageUrl('/assets/whale-haven/' + path);
 }
 export function getSpriteUrl(expr: WhaleExpression) {
   return getSceneAssetUrl('sprites/whale-' + expr + '.webp');

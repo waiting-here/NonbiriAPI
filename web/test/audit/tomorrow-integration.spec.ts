@@ -121,7 +121,7 @@ test('Tomorrow unlocks through its limited pool, collection reward and account a
     await page.getByRole('button', { name: name + ' · ChatGPT, Collected', exact: true }).click();
     await expect(page.locator('.gacha-spotlight__stage img')).toHaveAttribute(
       'src',
-      '/assets/gacha/cards/r-chatgpt.webp',
+      /^\/assets\/gacha\/cards\/r-chatgpt\.webp\?v=[0-9a-f]{16}$/,
     );
     await page.getByRole('button', { name: 'Replay first encounter', exact: true }).click();
     await expect(page.locator('.gacha-draw-prelude')).toHaveAttribute('data-card-id', 'r-chatgpt');

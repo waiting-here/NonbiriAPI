@@ -1,14 +1,20 @@
 import { useWhaleText, whaleNameProblem } from '../copy';
-import { useState } from 'react';
+import { type CSSProperties, useState } from 'react';
 import { Dices, Sparkles } from './Icons';
 import { soundEngine } from '../audio/soundEngine';
 import {
   DEFAULT_WHALE_NAME,
   WHALE_LORE_PROFILE,
+  getSceneAssetUrl,
   getSpriteUrl,
   pickRandomCuteWhaleName,
 } from '../game/catalog';
 import { NoticeHeading } from './UiMotifs';
+
+const cabinBackgrounds = {
+  '--cabin-wide': `url("${getSceneAssetUrl('backgrounds/cabin-desktop.webp')}")`,
+  '--cabin-narrow': `url("${getSceneAssetUrl('backgrounds/cabin-mobile.webp')}")`,
+} as CSSProperties;
 
 interface WhaleNamingModalProps {
   initialName?: string;
@@ -48,7 +54,7 @@ export function WhaleNamingModal({
   };
 
   return (
-    <div className="whale-adoption">
+    <div className="whale-adoption" style={cabinBackgrounds}>
       <form
         className="modal-panel"
         aria-labelledby="whale-naming-title"

@@ -1,3 +1,4 @@
+import { imageUrl } from '../../imageUrl';
 import { useState } from 'react';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
 import { useArtworkPolicy } from '@shared/artwork/context';
@@ -246,7 +247,7 @@ export function Collection({
                         >
                           <ArtworkImage
                             artworkKey={'card:' + c.id}
-                            src={c.thumb}
+                            src={imageUrl(c.thumb)}
                             alt={c.character}
                             loading="lazy"
                           />

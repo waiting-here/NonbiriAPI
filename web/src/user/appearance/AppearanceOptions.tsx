@@ -1,3 +1,4 @@
+import { imageUrl } from '../imageUrl';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Sheet } from '@shared/components/ui/Sheet';
@@ -192,7 +193,7 @@ export function AppearanceOptions({
                     {'card' in item && item.card && (
                       <ArtworkImage
                         artworkKey={keys(item.id)}
-                        src={cardById[item.card].thumb}
+                        src={imageUrl(cardById[item.card].thumb)}
                         alt=""
                         loading="lazy"
                       />
@@ -200,9 +201,9 @@ export function AppearanceOptions({
                     {item.id === 'heart-moment' && (
                       <ArtworkImage
                         artworkKey={keys(item.id)}
-                        src={
-                          (momentByKey.get(appearance.state.moment ?? '') ?? defaultMoment).thumb
-                        }
+                        src={imageUrl(
+                          (momentByKey.get(appearance.state.moment ?? '') ?? defaultMoment).thumb,
+                        )}
                         alt=""
                         loading="lazy"
                       />

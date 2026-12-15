@@ -1,3 +1,4 @@
+import { imageRevisions } from './image-revisions.ts';
 import { lakeNotesDefine } from './lake-notes-copy.ts';
 import { cp, readdir } from 'node:fs/promises';
 import { copyFileSync, linkSync, mkdirSync, readdirSync } from 'node:fs';
@@ -54,11 +55,14 @@ function stationFor(mode: string): StationConfig {
   );
 }
 
-export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
+export default defineConfig(({ mode, command }: ConfigEnv): UserConfig => {
   const station = stationFor(mode);
   return {
     root: station.root,
-    define: mode === 'user' ? lakeNotesDefine : undefined,
+    define:
+      mode === 'user'
+        ? { ...lakeNotesDefine, ...(command === 'build' ? imageRevisions() : {}) }
+        : undefined,
     publicDir: fileURLToPath(new URL('./public/', import.meta.url)),
     plugins: [
       stationCopy(),

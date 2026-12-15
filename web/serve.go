@@ -110,6 +110,18 @@ func stableAssetETags(fsys fs.FS) map[string]string {
 	return tags
 }
 
+// A version in an old document is not evidence about the current file.
+// Only an exact match against the embedded build manifest is immutable.
+func versionedImage(name, query, tag string) bool {
+	if !strings.HasSuffix(name, ".webp") && !strings.HasSuffix(name, ".png") {
+		return false
+	}
+	const prefix = `"sha256:`
+	const versionLength = 16
+	return len(tag) == len(prefix)+64+1 && strings.HasPrefix(tag, prefix) &&
+		query == "v="+tag[len(prefix):len(prefix)+versionLength]
+}
+
 func spaHandlerWithArtworkPolicy(fsys fs.FS, catalog *artwork.Catalog, disabled func() bool) http.Handler {
 	fileServer := http.FileServer(http.FS(fsys))
 	tags := stableAssetETags(fsys)
@@ -137,11 +149,14 @@ func spaHandlerWithArtworkPolicy(fsys fs.FS, catalog *artwork.Catalog, disabled 
 		}
 		if clean == "index.html" {
 			w.Header().Set("Cache-Control", "no-store")
-		} else if hashedBundle.MatchString(clean) {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else if tag := tags[clean]; tag != "" && w.Header().Get("Cache-Control") != "no-store" {
-			w.Header().Set("Cache-Control", "public, no-cache")
-			w.Header().Set("ETag", tag)
+		} else if w.Header().Get("Cache-Control") != "no-store" {
+			tag := tags[clean]
+			if hashedBundle.MatchString(clean) || versionedImage(clean, r.URL.RawQuery, tag) {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else if tag != "" {
+				w.Header().Set("Cache-Control", "public, no-cache")
+				w.Header().Set("ETag", tag)
+			}
 		}
 		fileServer.ServeHTTP(w, r)
 	})

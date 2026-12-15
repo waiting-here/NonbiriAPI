@@ -224,7 +224,7 @@ for (const theme of ['light', 'dark'] as const)
       expect(Math.abs(entry.width - grid.width)).toBeLessThan(2);
       await expect(main.locator('img')).toHaveAttribute(
         'src',
-        '/assets/gacha/covers/permanent.webp',
+        /^\/assets\/gacha\/covers\/permanent\.webp\?v=[0-9a-f]{16}$/,
       );
       await expect(main).toContainText('捐赠回馈');
       await expect(main).toContainText('主题装扮');
@@ -234,7 +234,10 @@ for (const theme of ['light', 'dark'] as const)
         .filter({ has: page.getByRole('heading', { name: '星月神话', exact: true }) });
       await expect(special).toContainText('ChatGPT');
       await expect(special.locator('.gacha-pool-entry__schedule')).toBeVisible();
-      await expect(special.locator('img')).toHaveAttribute('src', '/assets/gacha/covers/l.webp');
+      await expect(special.locator('img')).toHaveAttribute(
+        'src',
+        /^\/assets\/gacha\/covers\/l\.webp\?v=[0-9a-f]{16}$/,
+      );
       expect(enters).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,

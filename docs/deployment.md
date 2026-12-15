@@ -322,7 +322,9 @@ Preserve the application's cache headers at the reverse proxy and CDN on
 **both** hosts. Content-hashed JavaScript, CSS, MP3s and built files under
 `/assets/media/` can be cached for one year. Reserve that directory for
 bundler output. HTML and SPA fallbacks use `no-store`. Fixed-path artwork
-needs revalidation.
+needs revalidation unless the application confirms the image version in the
+URL against the current build manifest. Include the query string in the cache
+key and retain the application's response headers.
 
 Route `/assets/gacha/` through the application so the current
 [R-18 setting](gacha.md#artwork-availability) applies to direct requests,

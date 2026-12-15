@@ -373,7 +373,10 @@ test('game layout, menus and cover fit both themes and small screens', async ({ 
     await expect(card).toBeVisible();
     await noOverflow(page);
     const shared = language === 'zh' ? commonZh.common.lakeNotes : c;
-    await page.route('**/assets/lake-notes/cover.png', (route) => route.abort('failed'));
+    await page.route(
+      (url) => url.pathname === '/assets/lake-notes/cover.png',
+      (route) => route.abort('failed'),
+    );
     await page.reload();
     await card.scrollIntoViewIfNeeded();
     await expect(page.getByRole('img', { name: shared.coverAlt, exact: true })).toBeVisible();

@@ -1,3 +1,4 @@
+import { imageUrl } from '../../imageUrl';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
@@ -16,7 +17,7 @@ export function GachaEntry() {
     <section className="gacha-entry" aria-labelledby="gacha-entry-title">
       <ArtworkImage
         artworkKey="cover:permanent"
-        src="/assets/gacha/covers/permanent.webp"
+        src={imageUrl('/assets/gacha/covers/permanent.webp')}
         alt=""
         loading="lazy"
       />
@@ -61,7 +62,9 @@ function GachaPoolBanner({ pool, english }: { pool: GachaPoolEntry; english: boo
     return card ? [english ? card.name_en : card.name] : [];
   });
   const href = '/activities/gacha?pool=' + encodeURIComponent(pool.id);
-  const cover = <ArtworkImage artworkKey={artworkKey} src={src} alt={name} loading="lazy" />;
+  const cover = (
+    <ArtworkImage artworkKey={artworkKey} src={imageUrl(src)} alt={name} loading="lazy" />
+  );
   const copy = (
     <>
       <h3>{name}</h3>

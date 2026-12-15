@@ -1,3 +1,4 @@
+import { imageUrl } from '../../imageUrl';
 import { LakeCover } from '../../activities/lake-notes/LakeCover';
 import fishingHero from '@shared/assets/game-heroes/fishing.webp';
 import linkLinkHero from '@shared/assets/game-heroes/linklink.webp';
@@ -9,9 +10,9 @@ import likesHero from '@shared/assets/game-heroes/likes.webp';
 import catchHero from '@shared/assets/game-heroes/steadycatch.webp';
 
 const heroSources = {
-  whalehaven: '/assets/whale-haven/backgrounds/cabin-desktop.webp',
+  whalehaven: imageUrl('/assets/whale-haven/backgrounds/cabin-desktop.webp'),
   lakenotes: '',
-  bluewhale: '/assets/bluewhale/cover.webp',
+  bluewhale: imageUrl('/assets/bluewhale/cover.webp'),
   steadycatch: catchHero,
   fishing: fishingHero,
   linklink: linkLinkHero,
@@ -29,7 +30,11 @@ export function GameHero({ kind }: { kind: GameHeroKind }) {
     return (
       <div className="game-whale-cover" aria-hidden="true">
         <img alt="" loading="lazy" src={heroSources.whalehaven} />
-        <img alt="" loading="lazy" src="/assets/whale-haven/sprites/whale-cheerful.webp" />
+        <img
+          alt=""
+          loading="lazy"
+          src={imageUrl('/assets/whale-haven/sprites/whale-cheerful.webp')}
+        />
       </div>
     );
   if (kind === 'lakenotes') return <LakeCover />;
@@ -39,7 +44,7 @@ export function GameHero({ kind }: { kind: GameHeroKind }) {
         {['openai', 'deepseek', 'claude', 'gemini'].map((faction) => (
           <img
             key={faction}
-            src={`/assets/gwent/cards/${faction}_leader-cg-v1.webp`}
+            src={imageUrl(`/assets/gwent/cards/${faction}_leader-cg-v1.webp`)}
             alt=""
             loading="lazy"
             decoding="async"
