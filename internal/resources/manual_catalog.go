@@ -105,7 +105,7 @@ func (r *Repository) CreateManualEntries(ctx context.Context, userID, endpointID
 		return MutationResult[ManualEntriesResponse]{}, err
 	}
 	if decision.Kind == idempotency.Replay {
-		return replayMutation[ManualEntriesResponse](decision)
+		return replayManualCreate(decision, entries)
 	}
 	if _, err := discoveryOwnerTx(ctx, tx, userID, endpointID, keyID); err != nil {
 		return MutationResult[ManualEntriesResponse]{}, err
@@ -156,7 +156,7 @@ VALUES(0,?,'manual',?,?,?,?,?,?)`, keyID, input.UpstreamModelID, input.UpstreamM
 		return MutationResult[ManualEntriesResponse]{}, err
 	}
 	response := ManualEntriesResponse{Entries: created}
-	out, err := finishJSONMutation(ctx, tx, decision, http.StatusCreated, response)
+	out, err := finishManualCreate(ctx, tx, decision, response)
 	if err != nil {
 		return MutationResult[ManualEntriesResponse]{}, err
 	}
