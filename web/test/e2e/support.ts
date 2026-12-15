@@ -12,28 +12,67 @@ const ALLOWED_WEBSOCKET_ORIGINS = new Set(
 );
 const URL_OBSERVER_BINDING = '__NONBIRI_REPORT_URL_HIT__';
 
-export async function assertResponsiveOperationTables(page: Page): Promise<void> {
-  if (!(await page.locator('.ops-table--responsive tbody tr').count())) return;
+export async function assertResponsiveOperationTables(
+  page: Page,
+  { required = false } = {},
+): Promise<void> {
+  const tables = page.locator('.nb-table-wrap > table.nb-table:visible').filter({
+    has: page.locator('tbody > tr'),
+  });
+  if (!required && !(await tables.count())) return;
   const original = page.viewportSize();
+  const resize = async (size: { width: number; height: number }) => {
+    await page.setViewportSize(size);
+    // Fixed menus follow the resized trigger on the next layout pass.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+  };
   try {
-    for (const width of [320, 390, 768, 959, 960, 961, 1935]) {
-      await page.setViewportSize({ width, height: 1000 });
-      const problems = await page.locator('.ops-table--responsive').evaluateAll((tables) =>
-        tables.flatMap((table) => {
-          if (!table.getClientRects().length) return [];
+    for (const width of [320, 390, 767, 768, 769, 959, 960, 961, 1440, 1935]) {
+      await resize({ width, height: 1000 });
+      if (required) await expect(tables.first()).toBeVisible();
+      const problems = await tables.evaluateAll((nodes) =>
+        nodes.flatMap((table) => {
+          const frame = table.parentElement!;
           const result: string[] = [];
-          if (table.scrollWidth > table.clientWidth + 1)
+          const caption = table.querySelector('caption')?.textContent;
+          const bounds = frame.getBoundingClientRect();
+          const start = frame.scrollLeft;
+          frame.scrollTo({ left: frame.scrollWidth, behavior: 'instant' });
+          const end = frame.scrollLeft;
+          frame.scrollTo({ left: start, behavior: 'instant' });
+          if (Math.abs(start) > 1 || Math.abs(end) > 1 || frame.scrollLeft !== start)
+            result.push(`horizontal scroll: ${start} to ${end} to ${frame.scrollLeft}`);
+          if (
+            frame.scrollWidth > frame.clientWidth + 1 ||
+            table.scrollWidth > table.clientWidth + 1
+          )
             result.push(
-              `table content overflows (${table.clientWidth}/${table.scrollWidth}): ${table.querySelector('thead')?.textContent}`,
+              `frame ${frame.clientWidth}/${frame.scrollWidth}, table ${table.clientWidth}/${table.scrollWidth}`,
             );
-          for (const cell of table.querySelectorAll('td')) {
+          for (const cell of table.querySelectorAll(':scope > tbody > tr > td')) {
             if (!cell.getClientRects().length) continue;
+            const name = cell.getAttribute('data-column') ?? cell.getAttribute('data-label');
             if (cell.scrollWidth > cell.clientWidth + 1)
-              result.push(`cell overflow: ${cell.getAttribute('data-label')}`);
-            if (!cell.hasAttribute('colspan') && !cell.hasAttribute('data-label'))
-              result.push('missing mobile field label');
+              result.push(`cell ${name} overflows (${cell.clientWidth}/${cell.scrollWidth})`);
+            if (cell.matches('[data-cell="meta"]') && !cell.hasAttribute('data-label'))
+              result.push(`missing mobile label for ${name}`);
+            const rect = cell.getBoundingClientRect();
+            if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1)
+              result.push(`cell ${name} outside table`);
+            if (!cell.matches('[data-cell="action"], .is-action')) continue;
+            for (const action of cell.querySelectorAll('button, a')) {
+              if (!action.getClientRects().length || action.closest('table') !== table) continue;
+              const button = action.getBoundingClientRect();
+              if (button.left < rect.left - 1 || button.right > rect.right + 1)
+                result.push(`control outside ${name} (${button.width} in ${rect.width})`);
+            }
           }
-          return result;
+          return [...new Set(result)].map((issue) => `${caption}: ${issue}`);
         }),
       );
       expect(problems, `table layout at ${width}px on ${page.url()}`).toEqual([]);
@@ -61,7 +100,7 @@ export async function assertResponsiveOperationTables(page: Page): Promise<void>
       ).toBe(true);
     }
   } finally {
-    if (original) await page.setViewportSize(original);
+    if (original) await resize(original);
   }
 }
 const URL_OBSERVER_SURFACES = new Set([

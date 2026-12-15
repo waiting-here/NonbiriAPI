@@ -484,7 +484,7 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
       <Panel>
         <PanelHead title={t('admin.reports.detail.targetsTitle')} />
         <PanelBody>
-          <div className="nb-stack" aria-busy={targetList.isFetching}>
+          <div className="nb-stack nb-wide-table-region" aria-busy={targetList.isFetching}>
             {targetList.isPending ? (
               <LoadingState />
             ) : targetList.error ? (
@@ -656,7 +656,7 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
                   sequence: displayedLineageTarget?.target_seq ?? effectiveLineageTargetId,
                 })}
               </p>
-              <div className="nb-stack" aria-busy={targetDonations.isFetching}>
+              <div className="nb-stack nb-wide-table-region" aria-busy={targetDonations.isFetching}>
                 {targetDonations.isPending ? (
                   <LoadingState />
                 ) : targetDonations.error ? (

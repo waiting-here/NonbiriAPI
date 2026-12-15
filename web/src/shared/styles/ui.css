@@ -1276,6 +1276,7 @@
 @media (width < 48rem) {
   .nb-table-wrap {
     container: nb-card-table / inline-size;
+    overflow-x: visible;
   }
 }
 /* Dense lists also opt into these semantic rows when their own content area narrows. */
@@ -2017,11 +2018,6 @@ span.nb-inline {
   .nb-more__menu [role^='menuitem'],
   .nb-tabs [role='tab'] {
     min-height: 2.5rem;
-  }
-}
-@media (width <= 48rem) {
-  .nb-table-wrap {
-    overflow-x: visible;
   }
 }
 

@@ -1641,6 +1641,7 @@
       "add": "Add and permanently ban",
       "added": "Added to the blacklist. Any existing account is permanently banned.",
       "removed": "Removed from the blacklist. To restore an existing account, lift the ban in user management.",
+      "fullReason": "Full reason",
       "reasonInvalid": "Enter a reason of up to 2,000 characters. Line breaks and tabs are allowed. Remove other control characters.",
       "search": "Search Discord ID or first note",
       "emptyInitial": "No blacklist entries yet",

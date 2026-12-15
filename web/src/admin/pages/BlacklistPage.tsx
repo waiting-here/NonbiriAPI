@@ -18,6 +18,8 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { TextFilterBar } from '@shared/components/ui/TextFilterBar';
+import { TextSummary } from '@shared/components/TextSummary';
+import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { validDiscordID, validUserID } from '@shared/utils/identifiers';
 import { exceedsCodePointLimit, validManagementSearch } from '@shared/utils/textLimits';
@@ -182,6 +184,12 @@ export function BlacklistManagement({
     enabled: Boolean(accountID && selected) && !sessionError && !sessionFetching,
     retry: false,
   });
+  // Selecting the open account again should move back to its notes after the menu closes.
+  const [visit, setVisit] = useState(0);
+  const { listRef, detailRef, remember } = useDetailNavigation(
+    selected ? `${selected}:${visit}` : '',
+    !sessionFetching && (!filtersValid || !result.isPending),
+  );
   const [notice, setNotice] = useState('');
   type BlacklistIntent = { id: string; reason: string; add: boolean };
   const [confirmation, setConfirmation] = useState<BlacklistIntent | null>(null);
@@ -378,7 +386,7 @@ export function BlacklistManagement({
         }}
       />
       {!panelOpen ? feedback : null}
-      <Card>
+      <Card className="blacklist-results">
         <TextFilterBar
           query={result}
           label={label.search}
@@ -493,101 +501,110 @@ export function BlacklistManagement({
                 }
               />
             ) : (
-              <DataTable
-                caption={label.title}
-                rows={result.data.data}
-                rowKey={(item) => item.discord_id}
-                columns={[
-                  {
-                    key: 'discord',
-                    header: 'Discord ID',
-                    cell: 'title',
-                    render: (item) => (
-                      <div className="blacklist-identity">
-                        <code>{item.discord_id}</code>
-                        {item.user_id ? (
-                          <Link
-                            to={
-                              role === 'admin'
-                                ? `/users?account_state=all&discord_id=${encodeURIComponent(item.discord_id)}`
-                                : `/steward?tab=users&account_state=all&discord_id=${encodeURIComponent(item.discord_id)}`
-                            }
-                          >
-                            {label.account} #{item.user_id}
-                          </Link>
-                        ) : (
-                          <small>{label.noAccount}</small>
-                        )}
-                      </div>
-                    ),
-                  },
-                  {
-                    key: 'reason',
-                    header: label.reason,
-                    cell: 'meta',
-                    mobileLabel: label.reason,
-                    render: (item) => (
-                      <span className="blacklist-first-reason" title={item.reason}>
-                        {item.reason}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'actor',
-                    header: label.firstActor,
-                    cell: 'meta',
-                    mobileLabel: label.firstActor,
-                    render: (item) => (
-                      <>
-                        {actorLabels[item.first_actor_kind]}
-                        {item.first_actor_user_id ? ` #${item.first_actor_user_id}` : ''}
-                      </>
-                    ),
-                  },
-                  {
-                    key: 'time',
-                    header: label.created,
-                    cell: 'hide-m',
-                    render: (item) => formatDateTime(item.created_at),
-                  },
-                  {
-                    key: 'action',
-                    header: label.action,
-                    cell: 'action',
-                    render: (item) => (
-                      <MoreMenu
-                        label={`${label.action}: ${item.discord_id}`}
-                        items={[
-                          {
-                            label: label.events,
-                            disabled: busy,
-                            onSelect: () => {
-                              setSelected(item.discord_id);
+              <div ref={listRef} tabIndex={-1} onFocusCapture={remember}>
+                <DataTable
+                  caption={label.title}
+                  rows={result.data.data}
+                  rowKey={(item) => item.discord_id}
+                  columns={[
+                    {
+                      key: 'discord',
+                      header: 'Discord ID',
+                      cell: 'title',
+                      render: (item) => (
+                        <div className="blacklist-identity">
+                          <code>{item.discord_id}</code>
+                          {item.user_id ? (
+                            <Link
+                              to={
+                                role === 'admin'
+                                  ? `/users?account_state=all&discord_id=${encodeURIComponent(item.discord_id)}`
+                                  : `/steward?tab=users&account_state=all&discord_id=${encodeURIComponent(item.discord_id)}`
+                              }
+                            >
+                              {label.account} #{item.user_id}
+                            </Link>
+                          ) : (
+                            <small>{label.noAccount}</small>
+                          )}
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'reason',
+                      header: label.reason,
+                      cell: 'meta',
+                      mobileLabel: label.reason,
+                      render: (item) => (
+                        <div>
+                          <TextSummary
+                            className="blacklist-first-reason"
+                            text={item.reason}
+                            moreLabel={t('common.blacklist.fullReason')}
+                          />
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'actor',
+                      header: label.firstActor,
+                      cell: 'meta',
+                      mobileLabel: label.firstActor,
+                      render: (item) => (
+                        <>
+                          {actorLabels[item.first_actor_kind]}
+                          {item.first_actor_user_id ? ` #${item.first_actor_user_id}` : ''}
+                        </>
+                      ),
+                    },
+                    {
+                      key: 'time',
+                      header: label.created,
+                      cell: 'meta',
+                      mobileLabel: label.created,
+                      render: (item) => formatDateTime(item.created_at),
+                    },
+                    {
+                      key: 'action',
+                      header: label.action,
+                      cell: 'action',
+                      render: (item) => (
+                        <MoreMenu
+                          label={`${label.action}: ${item.discord_id}`}
+                          items={[
+                            {
+                              label: label.events,
+                              disabled: busy,
+                              onSelect: () => {
+                                if (selected === item.discord_id)
+                                  setVisit((previous) => previous + 1);
+                                else setSelected(item.discord_id);
+                              },
                             },
-                          },
-                          ...(role === 'admin'
-                            ? [
-                                {
-                                  label: label.remove,
-                                  danger: true,
-                                  disabled: busy,
-                                  onSelect: () => {
-                                    setNotice('');
-                                    setConfirmation({
-                                      id: item.discord_id,
-                                      reason: item.reason,
-                                      add: false,
-                                    });
+                            ...(role === 'admin'
+                              ? [
+                                  {
+                                    label: label.remove,
+                                    danger: true,
+                                    disabled: busy,
+                                    onSelect: () => {
+                                      setNotice('');
+                                      setConfirmation({
+                                        id: item.discord_id,
+                                        reason: item.reason,
+                                        add: false,
+                                      });
+                                    },
                                   },
-                                },
-                              ]
-                            : []),
-                        ]}
-                      />
-                    ),
-                  },
-                ]}
-              />
+                                ]
+                              : []),
+                          ]}
+                        />
+                      ),
+                    },
+                  ]}
+                />
+              </div>
             )}
             <PagePagination
               metadata={result.data.pagination}
@@ -600,42 +617,51 @@ export function BlacklistManagement({
         )}
       </Card>
       {selected && accountID && !sessionError && !sessionFetching ? (
-        <Card>
-          <SectionHead
-            title={`${label.events}: ${selected}`}
-            actions={
-              <Button variant="ghost" onClick={() => setSelected('')}>
-                {t('common.blacklist.close')}
-              </Button>
-            }
-          />
-          {events.isPending ? (
-            <LoadingState />
-          ) : events.error ? (
-            <ErrorState error={events.error} onRetry={() => void events.refetch()} />
-          ) : events.data.data.length === 0 ? (
-            <p>{label.noEvents}</p>
-          ) : (
-            <ul>
-              {events.data.data.map((event) => (
-                <li key={event.id}>
-                  {formatDateTime(event.created_at)} · {actorLabels[event.actor_kind]}
-                  {event.actor_user_id ? ` #${event.actor_user_id}` : ''} · {label.eventNote}:{' '}
-                  <ReasonText reason={event.safe_note} reasonCodes={event.reason_codes} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {events.data && (
-            <PagePagination
-              metadata={events.data.pagination}
-              requestedPage={eventPager.page}
-              onPageChange={eventPager.setPage}
-              onPageSizeChange={eventPager.setPageSize}
-              busy={events.isFetching}
+        <div
+          className="blacklist-events"
+          tabIndex={-1}
+          ref={detailRef}
+          role="region"
+          aria-label={`${label.events}: ${selected}`}
+          aria-busy={events.isFetching}
+        >
+          <Card>
+            <SectionHead
+              title={`${label.events}: ${selected}`}
+              actions={
+                <Button variant="ghost" onClick={() => setSelected('')}>
+                  {t('common.blacklist.close')}
+                </Button>
+              }
             />
-          )}
-        </Card>
+            {events.isPending ? (
+              <LoadingState />
+            ) : events.error ? (
+              <ErrorState error={events.error} onRetry={() => void events.refetch()} />
+            ) : events.data.data.length === 0 ? (
+              <p>{label.noEvents}</p>
+            ) : (
+              <ul>
+                {events.data.data.map((event) => (
+                  <li key={event.id}>
+                    {formatDateTime(event.created_at)} · {actorLabels[event.actor_kind]}
+                    {event.actor_user_id ? ` #${event.actor_user_id}` : ''} · {label.eventNote}:{' '}
+                    <ReasonText reason={event.safe_note} reasonCodes={event.reason_codes} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {events.data && (
+              <PagePagination
+                metadata={events.data.pagination}
+                requestedPage={eventPager.page}
+                onPageChange={eventPager.setPage}
+                onPageSizeChange={eventPager.setPageSize}
+                busy={events.isFetching}
+              />
+            )}
+          </Card>
+        </div>
       ) : null}
     </div>
   );

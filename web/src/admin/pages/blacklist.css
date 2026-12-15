@@ -1,34 +1,83 @@
 .blacklist-identity {
   display: grid;
+  min-width: 0;
   gap: var(--nb-space-1);
+  overflow-wrap: anywhere;
 }
 .blacklist-identity code {
   font-family: var(--nb-font-mono);
-  overflow-wrap: anywhere;
 }
 .blacklist-identity small,
 .blacklist-identity a {
   font-size: var(--nb-font-size-xs);
 }
-.blacklist-first-reason {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
 .blacklist-consequence {
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
 }
-.blacklist-management .nb-table {
-  table-layout: fixed;
+.blacklist-results {
+  container: blacklist / inline-size;
 }
-.blacklist-management .nb-table th:first-child {
-  width: 24%;
+.blacklist-events,
+.blacklist-results .nb-more > button {
+  scroll-margin-block: 6rem 2rem;
 }
-@media (width < 40rem) {
-  .blacklist-management .nb-table {
-    table-layout: auto;
+.blacklist-results .nb-more > button {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+}
+.blacklist-results .nb-table td {
+  overflow-wrap: anywhere;
+}
+@container blacklist (width >= 53rem) {
+  .blacklist-results .nb-table {
+    table-layout: fixed;
+  }
+  .blacklist-results th[data-column='discord'] {
+    width: clamp(13.5rem, 21cqi, 18rem);
+  }
+  .blacklist-results th[data-column='actor'] {
+    width: clamp(10.5rem, 17cqi, 15rem);
+  }
+  .blacklist-results th[data-column='time'] {
+    width: clamp(11.5rem, 18cqi, 16rem);
+  }
+  .blacklist-results .nb-table .is-action {
+    width: 6rem;
+    text-align: center;
+  }
+}
+@container blacklist (width < 53rem) {
+  .blacklist-results .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
+}
+@container nb-card-table (width >= 0rem) {
+  .blacklist-results .nb-table td[data-cell='meta'] {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    align-items: baseline;
+  }
+  .blacklist-results .nb-table td[data-cell='action'] {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    padding: 0;
+  }
+  .blacklist-identity code {
+    font-size: var(--nb-font-size-sm);
+  }
+}
+@container nb-card-table (width < 17rem) {
+  .blacklist-results .nb-table tbody tr {
+    padding-inline: var(--nb-space-2);
+    column-gap: var(--nb-space-2);
+  }
+  .blacklist-identity code {
+    font-size: var(--nb-font-size-xs);
+  }
+  .blacklist-results .nb-table td[data-cell='meta'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-1);
   }
 }

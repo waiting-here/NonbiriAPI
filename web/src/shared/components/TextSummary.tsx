@@ -9,10 +9,12 @@ export function TextSummary({
   text,
   className = '',
   children,
+  moreLabel,
 }: {
   text: string;
   className?: string;
   children?: ReactNode;
+  moreLabel?: string;
 }) {
   const { t } = useTranslation();
   const summary = useRef<HTMLSpanElement>(null);
@@ -41,7 +43,7 @@ export function TextSummary({
               plain
               lazy
               className="nb-text-summary-more"
-              title={t('common.operations.management.details')}
+              title={moreLabel ?? t('common.operations.management.details')}
             >
               <p className="nb-text-summary-full nb-small">{text}</p>
             </Fold>
