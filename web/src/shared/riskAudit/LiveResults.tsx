@@ -244,6 +244,12 @@ function LivePage<T>({
                     : t('common.auditScans.allUsers')}
             </span>
           )}
+          {kind === 'client_hits' && (
+            <span>
+              {kindLabel(filters.kind ?? 'total', c)} · {c.model}{' '}
+              <bdi>{filters.model || t('common.auditScans.any')}</bdi>
+            </span>
+          )}
           {status && <strong role="status">{status}</strong>}
           {!pending && !limited && !missing && items.length > 0 && !pages.length && !next && (
             <span className="nb-muted">

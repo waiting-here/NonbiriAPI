@@ -1057,6 +1057,12 @@ it('keeps an oversized client model visible without widening a read-only search'
   await view.user.paste(exact);
   await view.user.click(search);
   await waitFor(() => expect(api.clients.mock.lastCall?.[0].model).toBe(exact));
+  const matches = await screen.findByRole('group', { name: 'Matches' });
+  expect(matches).toHaveTextContent(exact);
+  await view.user.clear(model);
+  await view.user.type(model, 'next-query');
+  expect(matches).toHaveTextContent(exact);
+  expect(matches).not.toHaveTextContent('next-query');
   const count = api.clients.mock.calls.length;
   await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
   expect(model).toHaveValue(tooLong);
@@ -1066,6 +1072,7 @@ it('keeps an oversized client model visible without widening a read-only search'
   await waitFor(() => expect(api.clients.mock.calls.length).toBeGreaterThan(count));
   expect(api.clients.mock.lastCall?.[0].model).toBeUndefined();
   expect(model).toHaveValue('');
+  expect(await screen.findByRole('group', { name: 'Matches' })).toHaveTextContent('Model Any');
 });
 
 it('lets reviewers correct a multi-byte detail link before reading the account', async () => {
