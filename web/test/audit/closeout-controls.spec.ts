@@ -172,6 +172,174 @@ test('administrator restores the built-in site name and sees both titles reflect
   }
 });
 
+async function withConcurrentSettings(
+  browser: Browser,
+  check: (props: {
+    first: Page;
+    second: Page;
+    read: () => Promise<{ revision: string; values: Record<string, number> }>;
+    keys: readonly [string, string];
+    row: (page: Page, index: number) => Locator;
+    save: (page: Page) => Locator;
+  }) => Promise<void>,
+) {
+  const { admin_url: origin } = fixture();
+  const manager = await session(browser, 'admin');
+  const path = '/admin/api/site-config';
+  const read = () =>
+    api<{ revision: string; values: Record<string, number> }>(manager, origin, path);
+  const keys = ['default_light_concurrency_per_user', 'default_concurrency_per_user'] as const;
+  const row = (page: Page, index: number) => page.locator('#site-setting-' + keys[index]);
+  const save = (page: Page) =>
+    page.getByRole('button', { name: admin.admin.settings.saveAll, exact: true });
+  const original = await read();
+  try {
+    const first = await manager.newPage(),
+      second = await manager.newPage();
+    for (const page of [first, second]) {
+      await page.goto(origin + '/settings?group=limits');
+      await expect(row(page, 0).getByRole('spinbutton')).toHaveValue(
+        String(original.values[keys[0]]),
+      );
+    }
+    await check({ first, second, read, keys, row, save });
+  } finally {
+    const current = await read();
+    if (keys.some((key) => current.values[key] !== original.values[key]))
+      await api(manager, origin, path, 'PATCH', {
+        expected_revision: current.revision,
+        values: Object.fromEntries(keys.map((key) => [key, original.values[key]])),
+      });
+    await manager.close();
+  }
+}
+
+test('administrator compares conflicting changes across tabs before saving individual choices', async ({
+  browser,
+}) => {
+  await withConcurrentSettings(browser, async ({ first, second, read, keys, row, save }) => {
+    const path = '/admin/api/site-config';
+    const writes: unknown[] = [];
+    const draftLight = row(first, 0),
+      draftHeavy = row(first, 1);
+    await draftLight.getByRole('spinbutton').fill('17');
+    await draftHeavy.getByRole('spinbutton').fill('9');
+    await row(second, 0).getByRole('spinbutton').fill('21');
+    await row(second, 1).getByRole('spinbutton').fill('7');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await first.route('**' + path, async (route) => {
+      if (route.request().method() === 'PATCH') {
+        writes.push(route.request().postDataJSON());
+        await held;
+      }
+      await route.continue();
+    });
+    const delayed = responseFor(first, 'PATCH', path);
+    try {
+      await save(first).click();
+      await expect.poll(() => writes.length).toBe(1);
+      const accepted = responseFor(second, 'PATCH', path);
+      await save(second).click();
+      expect((await accepted).status()).toBe(200);
+    } finally {
+      release();
+    }
+    expect((await delayed).status()).toBe(409);
+    const current = await read();
+    expect(keys.map((k) => current.values[k])).toEqual([21, 7]);
+    await expect(draftLight.getByRole('spinbutton')).toHaveValue('17');
+    await expect(draftHeavy.getByRole('spinbutton')).toHaveValue('9');
+    await expect(save(first)).toBeDisabled();
+    await first
+      .getByRole('searchbox', { name: 'Search', exact: true })
+      .fill('no-matches-in-this-group');
+    await expect(draftLight).toHaveCount(0);
+    await first
+      .getByRole('button', { name: /Limits.+Default light concurrency per user/ })
+      .click({ timeout: 4000 });
+    await expect(draftLight.getByRole('spinbutton')).toBeFocused();
+    await expect(draftLight.getByText('21', { exact: true })).toBeVisible();
+    await draftLight.getByRole('button', { name: 'Use saved value' }).click();
+    await expect(draftLight.getByRole('spinbutton')).toHaveValue('21');
+    await expect(save(first)).toBeDisabled();
+    await draftHeavy.getByRole('button', { name: 'Keep my edit' }).click();
+    await expect(draftHeavy.getByRole('spinbutton')).toHaveValue('9');
+    await expect(save(first)).toBeEnabled();
+    expect((await read()).revision).toBe(current.revision);
+    expect(writes).toHaveLength(1);
+    const saved = responseFor(first, 'PATCH', path);
+    await save(first).click();
+    expect((await saved).status()).toBe(200);
+    expect(writes[1]).toEqual({ expected_revision: current.revision, values: { [keys[1]]: 9 } });
+    const after = await read();
+    expect(keys.map((k) => after.values[k])).toEqual([21, 9]);
+    await first.reload();
+    await expect(row(first, 1).getByRole('spinbutton')).toHaveValue('9');
+  });
+});
+
+test('administrator checks a missing settings reply without repeating its change', async ({
+  browser,
+}) => {
+  await withConcurrentSettings(browser, async ({ first, second, read, keys, row, save }) => {
+    const path = '/admin/api/site-config';
+    const initial = await read();
+    const field = row(first, 0).getByRole('spinbutton');
+    await field.fill('24');
+    let original = '',
+      identity = '',
+      writes = 0,
+      same = false;
+    await first.route('**' + path, async (route) => {
+      const req = route.request();
+      if (req.method() !== 'PATCH') return route.continue();
+      writes++;
+      const key = req.headers()['idempotency-key'];
+      if (writes === 1) {
+        original = req.postData() ?? '';
+        identity = key;
+        const committed = await route.fetch();
+        expect(committed.status()).toBe(200);
+        return route.fulfill({
+          status: 503,
+          json: { error: { code: 'service_unavailable', message: 'Missing reply' } },
+        });
+      }
+      same = Boolean(identity) && key === identity && original === req.postData();
+      return route.continue();
+    });
+    await save(first).click();
+    const retry = first.getByRole('button', { name: 'Retry original save' });
+    await expect(retry).toBeVisible({ timeout: 5000 });
+    await expect(field).toBeDisabled();
+    expect((await read()).values[keys[0]]).toBe(24);
+    expect(writes).toBe(1);
+    // Change the same value after the first write but before its replay.
+    await second.reload();
+    await expect(row(second, 0).getByRole('spinbutton')).toHaveValue('24');
+    await row(second, 0).getByRole('spinbutton').fill('25');
+    const newer = responseFor(second, 'PATCH', path);
+    await save(second).click();
+    expect((await newer).status()).toBe(200);
+    const latest = await read();
+    expect(BigInt(latest.revision)).toBe(BigInt(initial.revision) + 2n);
+    const replay = responseFor(first, 'PATCH', path);
+    await retry.click();
+    expect((await replay).status()).toBe(200);
+    await expect(field).toBeEnabled();
+    await expect(field).toHaveValue('25');
+    await expect(retry).toHaveCount(0);
+    expect(writes).toBe(2);
+    expect(same).toBe(true);
+    const final = await read();
+    expect(final.revision).toBe(latest.revision);
+    expect(final.values[keys[0]]).toBe(25);
+  });
+});
+
 test('administrator edits separate light and heavy concurrency defaults', async ({
   browser,
 }, info) => {

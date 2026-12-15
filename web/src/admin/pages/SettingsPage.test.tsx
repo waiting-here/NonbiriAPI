@@ -1,9 +1,14 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { SettingsPage } from './SettingsPage';
-import type { SiteConfigBundle, SiteConfigCatalogEntry } from '../features/operations/core';
+import { ApiError } from '@shared/query/http';
+import {
+  adminCoreKeys,
+  type SiteConfigBundle,
+  type SiteConfigCatalogEntry,
+} from '../features/operations/core';
 
 const api = vi.hoisted(() => ({ getSiteConfigBundle: vi.fn(), patchSiteSettings: vi.fn() }));
 vi.mock('../features/operations/core', async (original) => ({
@@ -246,6 +251,149 @@ describe('site setting values and labels', () => {
     expect(screen.queryByText('Not allowed.')).toBeNull();
     expect(screen.getByText('Default · Disabled')).toBeVisible();
     expect(screen.getByText(/missing from storage.+Enabled/)).toBeVisible();
+  });
+});
+
+describe('saving from more than one settings page', () => {
+  const save = () => screen.getByRole('button', { name: 'Save all changes' });
+  const conflict = new ApiError('conflict', 'configuration conflict', 409);
+  async function open(route = '/settings?group=limits') {
+    const view = await renderWithProviders(<SettingsPage />, {
+      station: 'admin',
+      role: 'admin',
+      route,
+    });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    return view;
+  }
+  function publish(
+    view: Awaited<ReturnType<typeof open>>,
+    revision: string,
+    changes: SiteConfigBundle['values'],
+  ) {
+    bundle = { ...bundle, revision, values: { ...bundle.values, ...changes } };
+    act(() => {
+      view.queryClient.setQueryData(adminCoreKeys.settings, structuredClone(bundle));
+    });
+  }
+  it('refreshes unrelated changes without overwriting them on the next save', async () => {
+    bundle.values.other_wait = 120;
+    bundle.catalog.push(entry('other_wait', 'limits', pair('Other wait', '其他等待')));
+    const view = await open();
+    const field = await screen.findByLabelText('Response wait');
+    fireEvent.change(field, { target: { value: '145' } });
+    bundle.revision = '2';
+    bundle.values.other_wait = 175;
+    api.patchSiteSettings.mockRejectedValueOnce(conflict);
+    await view.user.click(save());
+    await screen.findByText(/Other settings changed/);
+    expect(screen.getByLabelText('Other wait')).toHaveValue(175);
+    expect(field).toHaveValue(145);
+    expect(api.patchSiteSettings).toHaveBeenCalledTimes(1);
+    await view.user.click(save());
+    await screen.findByText('Settings saved.');
+    expect(api.patchSiteSettings.mock.calls[1][0]).toEqual({
+      expected_revision: '2',
+      values: { response_wait_seconds: 145 },
+    });
+  });
+
+  it('reveals the right hidden legal document, keeps the whole draft, and rechecks after another change', async () => {
+    const terms = 'legal_terms_override_zh';
+    const saved = 'The other page\n' + 'second paragraph '.repeat(90) + 'at the end.';
+    const mine = 'First line\n' + 'My long draft. '.repeat(80) + 'My last line.';
+    bundle.values = {
+      legal_privacy_override_en: 'Privacy',
+      [terms]: 'Old terms',
+      legal_terms_override_en: 'Terms',
+      legal_privacy_override_zh: 'Other privacy',
+    };
+    bundle.catalog = Object.keys(bundle.values).map((key) => ({
+      ...textEntry(key, key, 65536, 'legal'),
+      type: 'text',
+    }));
+    const view = await open('/settings?group=legal');
+    await screen.findByLabelText('legal_privacy_override_en');
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: terms } });
+    fireEvent.change(screen.getByLabelText(terms), { target: { value: mine } });
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.queryByLabelText(terms)).toBeNull();
+    publish(view, '2', { [terms]: saved });
+    await view.user.click(await screen.findByRole('button', { name: 'Review conflicts (1)' }));
+    const editor = await screen.findByLabelText(terms);
+    expect(editor).toHaveValue(mine);
+    expect(editor).toHaveFocus();
+    const compare = within(screen.getByRole('group', { name: 'Compare ' + terms }));
+    expect(compare.getByText(/at the end\./).textContent).toEqual(saved);
+    expect(compare.getByText(/My last line\./).textContent).toEqual(mine);
+    expect(save()).toBeDisabled();
+    await view.user.click(compare.getByRole('button', { name: 'Keep my edit' }));
+    await view.user.click(save());
+    const review = within(screen.getByRole('alertdialog'));
+    publish(view, '3', { legal_terms_override_en: 'Another change' });
+    expect(await review.findByText(/Settings changed while this window/)).toBeVisible();
+    expect(review.getByRole('button', { name: 'Save all changes' })).toBeDisabled();
+    await view.user.keyboard('{Escape}');
+    expect(screen.getByLabelText(terms)).toHaveValue(mine);
+    publish(view, '4', { [terms]: 'Newer terms' });
+    await waitFor(() => expect(save()).toBeDisabled());
+    await view.user.click(screen.getByRole('button', { name: 'Use saved value' }));
+    expect(screen.getByLabelText(terms)).toHaveValue('Newer terms');
+    expect(screen.queryByRole('button', { name: 'Save all changes' })).toBeNull();
+    expect(api.patchSiteSettings).not.toHaveBeenCalled();
+  });
+
+  it('does not restore a draft edited back to its starting value when another tab saves', async () => {
+    const view = await open();
+    const field = await screen.findByLabelText('Response wait');
+    fireEvent.change(field, { target: { value: '132' } });
+    fireEvent.change(field, { target: { value: '130' } });
+    publish(view, '2', { response_wait_seconds: 200 });
+    await waitFor(() => expect(field).toHaveValue(200));
+    expect(screen.queryByRole('button', { name: 'Save all changes' })).toBeNull();
+  });
+
+  it('retries only the read if a confirmed update could not be refreshed', async () => {
+    const view = await open();
+    const field = await screen.findByLabelText('Response wait');
+    fireEvent.change(field, { target: { value: '145' } });
+    api.getSiteConfigBundle.mockRejectedValueOnce(
+      new ApiError('service_unavailable', 'No current values', 503),
+    );
+    await view.user.click(save());
+    await screen.findByText(/Your changes were saved/);
+    expect(field).toHaveValue(145);
+    expect(screen.queryByRole('button', { name: 'Retry original save' })).toBeNull();
+    await view.user.click(screen.getByRole('button', { name: view.i18n.t('common.retry') }));
+    expect(await screen.findByText('Settings saved.')).toBeVisible();
+    expect(api.patchSiteSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the original operation after a lost reply and never replaces a later known value', async () => {
+    const view = await open();
+    const field = await screen.findByLabelText('Response wait');
+    fireEvent.change(field, { target: { value: '145' } });
+    api.patchSiteSettings.mockRejectedValueOnce(new ApiError('network_error', 'Lost reply', 0));
+    bundle.values.response_wait_seconds = 145;
+    bundle.revision = '2';
+    await view.user.click(save());
+    const retry = await screen.findByRole('button', { name: 'Retry original save' });
+    expect(field).toBeDisabled();
+    publish(view, '3', { response_wait_seconds: 165 });
+    const seen: number[] = [];
+    const unsubscribe = view.queryClient.getQueryCache().subscribe(() => {
+      const latest = view.queryClient.getQueryData<SiteConfigBundle>(adminCoreKeys.settings);
+      if (latest) seen.push(Number(latest.values.response_wait_seconds));
+    });
+    api.patchSiteSettings.mockResolvedValueOnce({ revision: '2' });
+    await view.user.click(retry);
+    await screen.findByText(/including later changes/);
+    unsubscribe();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set([165]));
+    expect(field).toHaveValue(165);
+    expect(api.patchSiteSettings.mock.calls[1]).toEqual(api.patchSiteSettings.mock.calls[0]);
   });
 });
 

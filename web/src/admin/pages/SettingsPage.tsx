@@ -327,12 +327,35 @@ export function SettingsPage() {
     );
   };
   const editField = (key: string, draft: SettingDraft) => {
+    const saved = authority.data?.values[key];
+    // A field changed back to its original text is no longer a local edit.
+    if (
+      !draft.discord &&
+      saved !== undefined &&
+      (draft.isNull
+        ? saved === null && !draft.text
+        : saved !== null && draft.text === String(saved))
+    ) {
+      resetField(key);
+      return;
+    }
     save.reset();
+    const previous = drafts[key];
+    const entry = authority.data?.catalog.find((item) => item.key === key);
+    if (
+      previous &&
+      entry &&
+      saved !== undefined &&
+      previous.original !== saved &&
+      parsedDraft(entry, previous, t).value === saved
+    )
+      draft = { ...draft, original: saved };
     setDrafts((current) => ({ ...current, [key]: draft }));
   };
   const save = useSettingsSave(authority.refetch, () => setDrafts({}));
+  const uncertain = save.outcome === 'unknown' ? save.variables : undefined;
   const pending: Record<string, CatalogValue> = {};
-  const changedElsewhere: string[] = [];
+  const changedElsewhere: SiteConfigCatalogEntry[] = [];
   const invalidDrafts: { entry: SiteConfigCatalogEntry; message: string }[] = [];
   let pendingCount = 0;
   for (const entry of authority.data?.catalog ?? []) {
@@ -348,8 +371,7 @@ export function SettingsPage() {
     if (parsed.value !== current) {
       pendingCount += 1;
       pending[entry.key] = parsed.value;
-      if (draft.original !== current)
-        changedElsewhere.push(entry.title[catalogLocale(i18n.language)]);
+      if (draft.original !== current) changedElsewhere.push(entry);
     }
   }
   const proposed = { ...authority.data?.values, ...pending };
@@ -511,16 +533,31 @@ export function SettingsPage() {
       return next;
     });
   };
+  const revealField = (entry: SiteConfigCatalogEntry) => {
+    pendingFocus.current = { key: entry.key, group: entry.group };
+    if (entry.key.startsWith('legal_privacy_')) setLegalDoc('privacy');
+    else if (entry.key.startsWith('legal_terms_')) setLegalDoc('terms');
+    const lang = entry.key.endsWith('_zh') ? 'zh' : entry.key.endsWith('_en') ? 'en' : null;
+    if (lang && LEGAL_OVERRIDE_KEYS.includes(entry.key as never)) setLegalLang(lang);
+    if (lang && DONATION_NOTICE_KEYS.includes(entry.key as never)) setNoticeLang(lang);
+    selectGroup(entry.group);
+  };
   useEffect(() => {
     const target = pendingFocus.current;
     if (!target || search.trim() || target.group !== activeGroup) return;
     const field = document.getElementById(`site-setting-${target.key}`);
-    const control = field?.querySelector<HTMLElement>('input, textarea, select, button');
+    const control = field?.querySelector<HTMLElement>(
+      'input:enabled,textarea:enabled,select:enabled,button:enabled',
+    );
     if (!control) return;
     pendingFocus.current = null;
-    control.focus();
-    field?.scrollIntoView?.({ block: 'center' });
-  }, [activeGroup, legalDoc, legalLang, noticeLang, search]);
+    control.focus({ preventScroll: true });
+    // A long document and its comparison can be taller than the viewport.
+    // Centering the whole field would hide the focused editor above the header.
+    const block =
+      field && field.getBoundingClientRect().height > window.innerHeight * 0.6 ? 'start' : 'center';
+    field?.scrollIntoView?.({ block, behavior: 'instant' });
+  }, [activeGroup, legalDoc, legalLang, noticeLang, search, locationKey]);
   const onlyDiscord =
     confirmation &&
     Object.keys(confirmation.values).length === 1 &&
@@ -531,7 +568,11 @@ export function SettingsPage() {
     typeof discordUpdate === 'string' &&
     clearsDiscordChecks(String(authority.data?.values[discordKey] ?? ''), discordUpdate);
   const dangerousChanges = editedGroups.some((name) => DANGEROUS_GROUPS.has(name));
+  const confirmationChanged =
+    confirmation !== null && confirmation.expected_revision !== authority.data?.revision;
   const saveDisabled =
+    Boolean(uncertain) ||
+    confirmationChanged ||
     invalidDrafts.length > 0 ||
     Boolean(dependencyError) ||
     changedElsewhere.length > 0 ||
@@ -546,7 +587,7 @@ export function SettingsPage() {
   const editor = {
     values: authority.data?.values ?? {},
     drafts,
-    busy: save.isPending,
+    busy: save.isPending || Boolean(uncertain),
     onEdit: editField,
     onReset: resetField,
     language: i18n.language,
@@ -564,9 +605,9 @@ export function SettingsPage() {
   const initialFailure = !authority.data && authority.error;
 
   return (
-    <div className="page">
+    <div className="page settings-page">
       <DraftLeaveGuard
-        dirty={pendingCount > 0}
+        dirty={pendingCount > 0 || Boolean(uncertain) || save.isPending}
         allowNavigation={({ currentLocation, nextLocation }) =>
           currentLocation.pathname === nextLocation.pathname
         }
@@ -606,7 +647,17 @@ export function SettingsPage() {
       ) : authority.data ? (
         <>
           {authority.error ? (
-            <ErrorState error={authority.error} onRetry={() => void authority.refetch()} />
+            <>
+              {save.outcome === 'refresh-failed' && (
+                <p role="status">{t('admin.settings.savedRefreshFailed')}</p>
+              )}
+              <ErrorState
+                error={authority.error}
+                onRetry={() =>
+                  save.outcome === 'refresh-failed' ? void save.refresh() : void authority.refetch()
+                }
+              />
+            </>
           ) : null}
           {requestedGroup && requestedGroup !== activeGroup && !search && (
             <p className="nb-muted" role="status">
@@ -746,22 +797,7 @@ export function SettingsPage() {
                 <ul>
                   {hiddenErrors.map(({ entry, message }) => (
                     <li key={entry.key}>
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          pendingFocus.current = { key: entry.key, group: entry.group };
-                          if (entry.key.startsWith('legal_privacy_')) setLegalDoc('privacy');
-                          else if (entry.key.startsWith('legal_terms_')) setLegalDoc('terms');
-                          if (entry.key.endsWith('_zh')) {
-                            setLegalLang('zh');
-                            setNoticeLang('zh');
-                          } else if (entry.key.endsWith('_en')) {
-                            setLegalLang('en');
-                            setNoticeLang('en');
-                          }
-                          selectGroup(entry.group);
-                        }}
-                      >
+                      <Button variant="ghost" onClick={() => revealField(entry)}>
                         {navigationLabel(t, entry.group)} · {catalogLabels[entry.key]}
                       </Button>
                       <span>{message}</span>
@@ -776,31 +812,78 @@ export function SettingsPage() {
                 {dependencyError}
               </p>
             ) : null}
-            {changedElsewhere.length ? (
-              <p role="alert" className="field-error">
-                {t('admin.settings.changedElsewhere', { fields: changedElsewhere.join(', ') })}
-              </p>
+            {changedElsewhere.length && !uncertain ? (
+              <div role="alert" className="settings-errors">
+                <p>{t('admin.settings.changedElsewhere')}</p>
+                <ul>
+                  {changedElsewhere.map((entry) => (
+                    <li key={entry.key}>
+                      <Button variant="ghost" onClick={() => revealField(entry)}>
+                        {navigationLabel(t, entry.group)} · {catalogLabels[entry.key]}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
-            {save.error ? (
+            {save.error && !uncertain ? (
               errorMessages[saveErrorMessage] ? (
                 <p role="alert" className="field-error">
                   {errorMessages[saveErrorMessage]}
                 </p>
+              ) : save.outcome === 'conflict' &&
+                saveErrorMessage === 'configuration conflict' &&
+                !authority.error &&
+                save.variables?.expected_revision !== authority.data.revision ? (
+                changedElsewhere.length ? null : (
+                  <p role="status">
+                    {t(pendingCount ? 'admin.settings.refreshed' : 'admin.settings.alreadySaved')}
+                  </p>
+                )
               ) : (
                 <ErrorState error={save.error} />
               )
             ) : null}
-            {save.isSuccess ? <p role="status">{t('admin.settings.saved')}</p> : null}
+            {save.isSuccess && !save.isPending && !authority.error ? (
+              <p role="status">
+                {t(
+                  save.data && BigInt(authority.data.revision) > BigInt(save.data.revision)
+                    ? 'admin.settings.newerSaved'
+                    : 'admin.settings.saved',
+                )}
+              </p>
+            ) : null}
           </div>
-          {!search.trim() && EXTRA_GROUP_LABELS[activeGroup] ? (
+          {uncertain ? (
+            <div className="nb-savebar" role="alert">
+              <p>{t('admin.settings.unconfirmed')}</p>
+              <Button
+                variant="primary"
+                disabled={save.isPending}
+                onClick={() => save.mutate(uncertain)}
+              >
+                {t('admin.settings.retryOriginal')}
+              </Button>
+            </div>
+          ) : !search.trim() && EXTRA_GROUP_LABELS[activeGroup] ? (
             <p className="field-help">{t('admin.audit.settingsSavedSeparately')}</p>
           ) : (
             <SaveBar
               dirtyCount={pendingCount}
               scope={
                 <>
-                  {editedGroups.map((name) => navigationLabel(t, name)).join(' · ')}
-                  {dangerousChanges ? (
+                  {changedElsewhere.length ? (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      onClick={() => revealField(changedElsewhere[0])}
+                    >
+                      {t('admin.settings.reviewConflicts', { count: changedElsewhere.length })}
+                    </Button>
+                  ) : (
+                    editedGroups.map((name) => navigationLabel(t, name)).join(' · ')
+                  )}
+                  {dangerousChanges && !changedElsewhere.length ? (
                     <small className="settings-save-warning">
                       {t('admin.settings.confirmationHint', {
                         defaultValue: 'Settings requiring care will be confirmed before saving.',
@@ -833,6 +916,11 @@ export function SettingsPage() {
             }
             description={
               <>
+                {confirmationChanged && (
+                  <strong className="field-error" role="alert">
+                    {t('admin.settings.confirmationChanged')}
+                  </strong>
+                )}
                 {clearingRules && (
                   <strong className="dc-impact">{t('admin.discord.clearRulesHelp')}</strong>
                 )}

@@ -6,7 +6,7 @@ import { isPublicLogoURL } from '@shared/query/publicConfig';
 import { humanReadableSeconds } from '@shared/utils/humanReadableSeconds';
 import type { SiteConfigCatalogEntry } from '../../features/operations/core';
 import { DiscordEditor } from './DiscordEditor';
-import { discordKey, readDiscordDraft } from './discordRules';
+import { discordKey, discordSummary, readDiscordDraft } from './discordRules';
 import {
   catalogLocale,
   countsBytes,
@@ -57,6 +57,7 @@ export function SettingField({
   };
   const parsed = parsedDraft(entry, draft, t);
   const dirty = Boolean(drafts[entry.key]) && (parsed.error !== null || parsed.value !== value);
+  const conflict = dirty && draft.original !== value && parsed.error === null;
   const differsFromDefault = (parsed.error === null ? parsed.value : value) !== entry.raw_default;
   const locale = catalogLocale(language);
   const levelThreshold = /^level_threshold_([234])_milli$/.exec(entry.key);
@@ -199,6 +200,43 @@ export function SettingField({
           {control}
         </Field>
       )}
+      {conflict && parsed.value !== undefined ? (
+        <div
+          className="settings-conflict"
+          role="group"
+          aria-label={t('admin.settings.compare', { title })}
+        >
+          <dl>
+            {[value, parsed.value].map((version, index) => {
+              const label = t(index === 0 ? 'admin.settings.savedValue' : 'admin.settings.myEdit');
+              const text =
+                entry.key === discordKey
+                  ? discordSummary(String(version ?? ''), t)
+                  : reviewSettingValue(t, entry, version);
+              return (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd dir="auto" tabIndex={text.length > 80 || text.includes('\n') ? 0 : undefined}>
+                    {text}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+          <div className="settings-conflict__actions">
+            <Button size="sm" disabled={busy} onClick={() => onReset(entry.key)}>
+              {t('admin.settings.takeSaved')}
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => onEdit(entry.key, { ...draft, original: value })}
+            >
+              {t('admin.settings.keepMine')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <div className="nb-setting__metadata">
         {dirty ? (
           <span className="nb-badge nb-badge--warn">{t('admin.settings.unsaved')}</span>
@@ -317,13 +355,13 @@ export function SettingField({
               : t('admin.settings.remoteLogoWarning')}
           </p>
         )}
-        {dirty ? (
+        {dirty && !conflict ? (
           <Button variant="ghost" disabled={busy} onClick={() => onReset(entry.key)}>
             {longOriginal
               ? t('admin.settings.restoreAuthorityValue')
               : `${t('admin.settings.original', {
                   defaultValue: 'Previously {{value}}',
-                  value: reviewSettingValue(t, entry, draft.original),
+                  value: reviewSettingValue(t, entry, value),
                 })} · ${t('admin.settings.restoreAuthorityValue')}`}
           </Button>
         ) : null}
