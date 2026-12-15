@@ -1676,6 +1676,26 @@ button.nb-row:hover {
   color: var(--nb-color-success);
 }
 
+/* A long action must wrap below the explanation before it crowds out the text. */
+.nb-note:has(> .nb-btn:last-child) {
+  display: flex;
+  flex-wrap: wrap;
+  padding-inline: min(var(--nb-space-4), 6%);
+}
+.nb-note:has(> .nb-btn:last-child) > div {
+  flex: 1 1 min(18em, calc(100% - 2em));
+  min-width: 0;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.nb-note > .nb-btn:last-child {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
 @media (width < 40rem) {
   .nb-note {
     grid-template-columns: auto minmax(0, 1fr);
@@ -1689,6 +1709,10 @@ button.nb-row:hover {
     min-width: 0;
     max-width: 100%;
     white-space: normal;
+  }
+  .nb-note > .nb-btn:last-child {
+    flex: 1 1 100%;
+    padding-inline: min(0.65rem, 4%);
   }
 }
 

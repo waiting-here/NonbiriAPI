@@ -2294,8 +2294,8 @@
     },
     "bindingPresets": {
       "title": "渠道绑定预设",
-      "help": "配置精确的上游模型 ID 与公益模型映射，再为一份捐赠的全部密钥应用。",
-      "multipleChannels": "链接指定了多个渠道，请从列表重新选择。",
+      "help": "填写上游模型的完整 ID，选择对应的公益模型。整份捐赠的密钥可以一起用这份预设。",
+      "multipleChannels": "链接里有多个渠道，请选一个。",
       "channelOffPage": "本页没有链接指定的渠道。请检查筛选条件或换页查找。",
       "clearSelection": "清除选择",
       "backChannels": "返回渠道列表",
