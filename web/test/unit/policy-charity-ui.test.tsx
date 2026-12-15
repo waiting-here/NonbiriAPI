@@ -4121,11 +4121,12 @@ describe('experimental policy and charity controls', () => {
     expect(detailReads).toBe(2);
   });
 
-  test.each(['deleted', 'read failed'] as const)(
+  test.each(['deleted', 'read failed', 'renamed', 'reread changed', 'retry'] as const)(
     'checks the most recent result before repeating a model deletion (%s)',
     async (result) => {
       let detailReads = 0;
       let deleteCalls = 0;
+      const sent: { revision: string; key: string | null }[] = [];
       const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const path = requestPath(input);
         const method = (
@@ -4134,13 +4135,29 @@ describe('experimental policy and charity controls', () => {
         if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
         if (method === 'GET' && path === '/api/models?page=1&page_size=20') {
           return jsonResponse(
-            coreNumberedPage(result === 'deleted' && detailReads >= 3 ? [] : [coreModel]),
+            coreNumberedPage(
+              (result === 'deleted' && detailReads >= 3) ||
+                (result === 'retry' && deleteCalls === 2)
+                ? []
+                : [coreModel],
+            ),
           );
         }
         if (method === 'GET' && path === '/api/models/3') {
           detailReads += 1;
-          if (detailReads === 1 || (result === 'read failed' && detailReads === 2))
+          if (
+            detailReads === 1 ||
+            (result === 'read failed' && detailReads === 2) ||
+            result === 'retry'
+          )
             return jsonResponse(coreModel);
+          if (result === 'reread changed')
+            return jsonResponse({
+              ...coreModel,
+              model: 'new',
+              full_name: 'provider/new',
+              revision: '2',
+            });
           if (detailReads === 2 || result === 'read failed') {
             return jsonResponse(
               { error: { code: 'internal', message: 'authority unavailable' } },
@@ -4157,6 +4174,11 @@ describe('experimental policy and charity controls', () => {
         }
         if (method === 'DELETE' && path === '/api/models/3') {
           deleteCalls += 1;
+          sent.push({
+            revision: JSON.parse(String(init?.body)).expected_revision,
+            key: new Headers(init?.headers).get('Idempotency-Key'),
+          });
+          if (result === 'retry' && deleteCalls === 2) return new Response(null, { status: 204 });
           throw new TypeError('connection reset before authority was readable');
         }
         if (method === 'GET' && path.startsWith('/api/models/3/binding-candidates?'))
@@ -4173,13 +4195,72 @@ describe('experimental policy and charity controls', () => {
       await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
       await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
       await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
+      const review = within(screen.getByRole('alertdialog'));
+      expect(screen.getByRole('alertdialog')).toHaveTextContent('provider/model');
+      if (result === 'renamed') {
+        act(() => {
+          rendered.queryClient.setQueryData(coreKeys.model('1', '3'), {
+            ...coreModel,
+            revision: '2',
+            model: 'new',
+            full_name: 'provider/new',
+          });
+        });
+        await waitFor(() =>
+          expect(review.getByRole('button', { name: 'Delete model' })).toBeDisabled(),
+        );
+        expect(review.getByText(/This item changed/)).toBeVisible();
+        expect(screen.getByRole('alertdialog')).toHaveTextContent('provider/model');
+        expect(deleteCalls).toBe(0);
+        await rendered.user.click(review.getByRole('button', { name: 'Cancel' }));
+        await rendered.user.click(
+          await screen.findByRole('button', { name: 'More model actions' }),
+        );
+        await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
+        expect(screen.getByRole('alertdialog')).toHaveTextContent('provider/new');
+        expect(
+          within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete model' }),
+        ).toBeEnabled();
+        return;
+      }
       await rendered.user.click(
         within(screen.getByRole('alertdialog')).getByRole('button', {
           name: 'Delete model',
         }),
       );
 
-      expect(await screen.findByText(/Could not confirm the result/)).toBeVisible();
+      if (result === 'reread changed') {
+        await review.findByText(/This item changed/);
+        expect(review.getByRole('button', { name: 'Retry the original action' })).toBeDisabled();
+        await waitFor(() => expect(review.getByRole('button', { name: 'Cancel' })).toBeEnabled());
+        await rendered.user.click(review.getByRole('button', { name: 'Cancel' }));
+        await screen.findByRole('heading', { name: 'provider/new' });
+        expect(deleteCalls).toBe(1);
+        expect(screen.queryByRole('button', { name: 'Retry the original action' })).toBeNull();
+        return;
+      }
+      expect(await review.findByText(/Could not confirm the result/)).toBeVisible();
+      const readOnly = review.getByRole('button', { name: 'Check again' });
+      await waitFor(() => expect(readOnly).toBeEnabled());
+      expect(screen.getAllByText(/Could not confirm the result/)).toHaveLength(1);
+      if (result === 'retry') {
+        await rendered.user.click(readOnly);
+        await waitFor(() => expect(readOnly).toBeEnabled());
+        expect(detailReads).toBe(3);
+        await rendered.user.click(review.getByRole('button', { name: 'Cancel' }));
+        await rendered.user.click(screen.getByRole('button', { name: 'Delete model' }));
+        expect(deleteCalls).toBe(1);
+        await rendered.user.click(
+          within(screen.getByRole('alertdialog')).getByRole('button', {
+            name: 'Retry the original action',
+          }),
+        );
+        await screen.findByText('No models');
+        expect(detailReads).toBe(4);
+        expect(sent[0]?.key).toBeTruthy();
+        expect(sent).toEqual([{ revision: '1', key: sent[0]?.key }, sent[0]]);
+        return;
+      }
       if (result === 'read failed') {
         const dialog = within(screen.getByRole('alertdialog'));
         const retry = dialog.getByRole('button', { name: 'Retry the original action' });
@@ -4189,6 +4270,7 @@ describe('experimental policy and charity controls', () => {
         await rendered.user.click(retry);
         await waitFor(() => expect(detailReads).toBeGreaterThanOrEqual(3));
         await waitFor(() => expect(retry).toBeEnabled());
+        expect(dialog.getByText(/Nothing was resubmitted/)).toBeVisible();
         expect(deleteCalls).toBe(1);
         return;
       }

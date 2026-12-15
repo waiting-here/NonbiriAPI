@@ -28,13 +28,15 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { useTranslation } from 'react-i18next';
 import { deleteModel, getModel } from './api';
-import { CoreEmpty, CoreErrorPanel, CoreLoading } from './components';
+import { CoreEmpty, CoreErrorPanel, CoreLoading, PendingCheck } from './components';
+import { useRemovalReview } from './useRemovalReview';
 import { useCoreCopy } from './copy';
 import { useNumberedModels } from './modelNumberedQueries';
 import { useModelText } from './models/copy';
 import { validateResourceId } from './normalizers';
 import {
   coreKeys,
+  storeConfirmedResource,
   invalidateResourceDependents,
   useBindings,
   useCoreSession,
@@ -117,7 +119,7 @@ function ModelDetail({
   );
   const [editing, setEditing] = useState<Model | null>(null);
   const [preflightOpen, setPreflightOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const removal = useRemovalReview<Pick<Model, 'full_name' | 'revision'>>();
   const permissionScope = `${accountId}\u0000${modelId}`;
   const [permissionLost, setPermissionLost] = useState<PermissionLoss | null>(null);
   const operation = useRetainedOperation<{ expectedRevision: string }, void>(
@@ -135,7 +137,12 @@ function ModelDetail({
       if (error) {
         try {
           const current = await getModel(modelId, context.signal);
+          context.assertCurrent();
           retryAllowed = current.revision === intent.expectedRevision;
+          if (!retryAllowed) {
+            removal.markChanged();
+            storeConfirmedResource(queryClient, coreKeys.model(accountId, modelId), current);
+          }
         } catch (caught) {
           if (isNotFoundError(caught)) deleted = true;
           else throw caught;
@@ -152,7 +159,7 @@ function ModelDetail({
     ['user', 'core'],
     {
       clearSecrets: () => {
-        setDeleteOpen(false);
+        removal.close();
         setEditing(null);
       },
     },
@@ -166,7 +173,13 @@ function ModelDetail({
         : null;
   const reconciliationRequired = operation.outcome === 'refresh-failed';
   const replayAttempt = operation.outcome === 'unknown' ? (operation.variables ?? null) : null;
+  const removalChanged = Boolean(
+    removal.changed ||
+    operation.outcome === 'conflict' ||
+    (removal.target && removal.target.revision !== model.data?.revision),
+  );
   const remove = async () => {
+    if (!removal.open || !removal.target || busy || removalChanged) return;
     if (reconciliationRequired) {
       await operation.refresh();
       return;
@@ -176,8 +189,9 @@ function ModelDetail({
         await operation.mutateAsync(replayAttempt).catch(() => undefined);
       return;
     }
-    if (model.data)
-      await operation.mutateAsync({ expectedRevision: model.data.revision }).catch(() => undefined);
+    await operation
+      .mutateAsync({ expectedRevision: removal.target.revision })
+      .catch(() => undefined);
   };
 
   const accessLossError =
@@ -251,7 +265,14 @@ function ModelDetail({
                   label: t('models.deleteModel'),
                   danger: true,
                   disabled: busy || reconciliationRequired || Boolean(replayAttempt),
-                  onSelect: () => setDeleteOpen(true),
+                  onSelect: () => {
+                    if (!model.data || replayAttempt || busy) return;
+                    operation.reset();
+                    removal.begin({
+                      full_name: model.data.full_name,
+                      revision: model.data.revision,
+                    });
+                  },
                 },
               ]}
             />
@@ -284,26 +305,30 @@ function ModelDetail({
           />
         ) : null}
       </Sheet>
-      {outcome || reconciliationRequired || replayAttempt ? (
+      {!removal.open && (outcome || reconciliationRequired) ? (
         <div className="nb-stack nb-stack--sm">
-          {asNotice(
-            outcome,
-            () => void (operation.isSuccess ? operation.refresh() : operation.check()),
-            busy,
-            operation.outcome === 'refresh-failed',
+          {replayAttempt ? (
+            <>
+              <PendingCheck operation={operation} />
+              <div>
+                <button
+                  type="button"
+                  className="nb-btn nb-btn--danger-outline"
+                  disabled={busy}
+                  onClick={removal.reopen}
+                >
+                  {t('models.deleteModel')}
+                </button>
+              </div>
+            </>
+          ) : (
+            asNotice(
+              outcome,
+              () => void (operation.isSuccess ? operation.refresh() : operation.check()),
+              busy,
+              reconciliationRequired,
+            )
           )}
-          {replayAttempt && !deleteOpen ? (
-            <div>
-              <button
-                type="button"
-                className="nb-btn nb-btn--secondary"
-                disabled={busy || reconciliationRequired}
-                onClick={() => void remove()}
-              >
-                {t('common.retrySame')}
-              </button>
-            </div>
-          ) : null}
         </div>
       ) : null}
       <div className="core-card personal-model-summary-bar">
@@ -389,17 +414,36 @@ function ModelDetail({
         </div>
       </Tabs>
       <ConfirmDialog
-        open={deleteOpen}
+        open={removal.open}
         title={t('models.deleteModelTitle')}
-        description={`${t('models.deleteModelBody')} ${textModel('deleteHelp', { name: model.data.full_name })}`}
+        description={
+          <div className="nb-stack nb-stack--sm">
+            <strong>{textModel('deleteHelp', { name: removal.target?.full_name ?? '' })}</strong>
+            <span>{t('models.deleteModelBody')}</span>
+          </div>
+        }
         confirmLabel={replayAttempt ? t('common.retrySame') : t('models.deleteModel')}
         danger
         busy={busy}
+        confirmDisabled={removalChanged}
         onCancel={() => {
-          if (!busy) setDeleteOpen(false);
+          if (busy) return;
+          const keep = Boolean(replayAttempt && !removalChanged);
+          if (!keep) operation.reset();
+          removal.close(keep);
         }}
         onConfirm={() => void remove()}
-      />
+      >
+        {removalChanged ? (
+          <p className="core-inline-warning" role="alert">
+            {t('common.removeChanged')}
+          </p>
+        ) : replayAttempt ? (
+          <PendingCheck operation={operation} />
+        ) : (
+          asNotice(outcome, () => void operation.refresh(), busy, reconciliationRequired)
+        )}
+      </ConfirmDialog>
     </div>
   );
 }
