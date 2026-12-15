@@ -13,6 +13,7 @@ export function FilterBar({
   secondary,
   secondaryLabel,
   secondaryAlwaysVisible = false,
+  revealSecondary = false,
   activeCount,
   footer,
   chips,
@@ -42,6 +43,8 @@ export function FilterBar({
   /** Defaults to “More filters”. */
   secondaryLabel?: string;
   secondaryAlwaysVisible?: boolean;
+  /** Open the secondary fields when a link contains an error, including on history navigation. */
+  revealSecondary?: boolean;
   activeCount: number;
   /** Actions or search feedback following all fields, including the disclosure. */
   footer?: ReactNode;
@@ -74,6 +77,11 @@ export function FilterBar({
       return false;
     }
   });
+  const [revealed, setRevealed] = useState(false);
+  if (revealed !== revealSecondary) {
+    setRevealed(revealSecondary);
+    if (revealSecondary) setOpen(true);
+  }
   return (
     <FilterFieldLayoutContext value>
       <Tag

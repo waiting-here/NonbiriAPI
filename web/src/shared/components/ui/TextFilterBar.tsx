@@ -14,12 +14,25 @@ type Props = Omit<ComponentProps<typeof FilterBar>, 'search' | 'onSubmit'> & {
   value: string;
   onChange: (value: string) => void;
   onSubmit: (query: string) => void;
+  searchError?: ReactNode;
   limit?: SearchLimit;
   trim?: boolean;
   disabled?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   children?: ReactNode;
 };
+
+export function RepeatedFilterError({ onClear }: { onClear: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {t('common.repeatedFilter')}{' '}
+      <button type="button" className="nb-btn nb-btn--ghost nb-btn--sm" onClick={onClear}>
+        {t('common.clearSingleFilter')}
+      </button>
+    </>
+  );
+}
 
 /** Keep a pasted query intact. Native maxLength counts UTF-16 units and can submit a prefix. */
 export function TextFilterBar({
@@ -28,6 +41,7 @@ export function TextFilterBar({
   value,
   onChange,
   onSubmit,
+  searchError,
   limit = 128,
   trim = false,
   disabled,
@@ -37,13 +51,15 @@ export function TextFilterBar({
 }: Props) {
   const { t } = useTranslation();
   const query = trim ? value.trim() : value;
-  const error = validManagementSearch(query, limit)
-    ? undefined
-    : exceedsSearchLimit(query, limit)
-      ? typeof limit === 'number'
-        ? t('common.searchTooLong', { limit })
-        : t('common.searchTooManyBytes', { limit: limit.bytes })
-      : t('common.searchCharacters');
+  const error =
+    searchError ??
+    (validManagementSearch(query, limit)
+      ? undefined
+      : exceedsSearchLimit(query, limit)
+        ? typeof limit === 'number'
+          ? t('common.searchTooLong', { limit })
+          : t('common.searchTooManyBytes', { limit: limit.bytes })
+        : t('common.searchCharacters'));
   return (
     <FilterBar
       {...filters}

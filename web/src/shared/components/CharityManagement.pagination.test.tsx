@@ -219,6 +219,145 @@ it.each(['admin', 'steward'] as const)(
 );
 
 it.each(['admin', 'steward'] as const)(
+  'keeps unresolved %s donation links out of lists and batch selection',
+  async (role) => {
+    const fixture = install(true, role);
+    const view = await renderWithProviders(
+      <>
+        <CharityManagement frame={role} accountId="queue-filter-errors" />
+        <Probe />
+      </>,
+      {
+        station: role === 'admin' ? 'admin' : 'user',
+        role: role === 'admin' ? 'admin' : 'level5',
+        locale: 'en',
+        route:
+          '/charity?charity_section=donations&q=Shared&donations_page=2&donations_page_size=10&keep=x' +
+          '&donor_user_id=9223372036854775808&donor_discord_id=100000000000000000000&handling=archived&donation_status=approved&donation_status=closed',
+      },
+    );
+    const lists = () => fixture.requests.filter((url) => url.pathname.endsWith('/donations'));
+    const params = () => new URLSearchParams(screen.getByTestId('url').textContent ?? '');
+    const site = await screen.findByRole('textbox', { name: 'Site user ID' });
+    const discord = screen.getByRole('textbox', { name: 'Discord ID' });
+    expect(site).toBeVisible();
+    expect(site).toHaveValue('9223372036854775808');
+    expect(site).toHaveAccessibleDescription(/too large/);
+    expect(discord).toHaveValue('100000000000000000000');
+    expect(discord).toHaveAccessibleDescription(/20 digits/);
+    expect(lists()).toHaveLength(0);
+    expect(screen.queryByText('Shared donation')).toBeNull();
+    await view.user.click(screen.getByRole('button', { name: 'Batch actions' }));
+    const reset = screen.getByRole('menuitem', { name: 'Reset failure streaks' });
+    expect(reset).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(reset);
+    expect(view.container.querySelector('.failure-reset-control')).toBeNull();
+    await view.user.keyboard('{Escape}');
+    await view.user.clear(site);
+    await view.user.type(site, '9223372036854775807');
+    await view.user.clear(discord);
+    await view.user.type(discord, '99999999999999999999');
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    await view.user.selectOptions(
+      screen.getByRole('combobox', { name: 'Handling status' }),
+      'pending',
+    );
+    expect(params().getAll('donation_status')).toEqual(['approved', 'closed']);
+    expect(params().get('donor_user_id')).toBe('9223372036854775808');
+    const status = screen
+      .getAllByRole('combobox')
+      .find((field) => field.getAttribute('aria-invalid') === 'true')!;
+    await view.user.selectOptions(status, 'approved');
+    expect(site).toHaveValue('9223372036854775807');
+    expect(discord).toHaveValue('99999999999999999999');
+    expect(lists()).toHaveLength(0);
+    await view.user.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findAllByText('Shared donation');
+    expect(lists()).toHaveLength(1);
+    expect(Object.fromEntries(lists()[0]!.searchParams)).toEqual({
+      handling: 'pending',
+      review_status: 'approved',
+      q: 'Shared',
+      page: '1',
+      page_size: '10',
+      user_id: '9223372036854775807',
+      discord_id: '99999999999999999999',
+    });
+    expect(params().get('keep')).toBe('x');
+    await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
+    await waitFor(() => expect(site).toHaveValue('9223372036854775808'));
+    expect(screen.queryByText('Shared donation')).toBeNull();
+    expect(lists()).toHaveLength(1);
+  },
+);
+
+it('can clear just one repeated filter and keeps a pending donor out of batch selection', async () => {
+  const fixture = install(true);
+  const view = await renderWithProviders(
+    <>
+      <CharityManagement frame="admin" accountId="queue-duplicates" />
+      <Probe />
+    </>,
+    {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route:
+        '/charity?charity_section=donations&q=First&q=Second&donor_user_id=7&donor_user_id=8&donor_discord_id=840000000000000001&handling=processed',
+    },
+  );
+  const lists = () => fixture.requests.filter((url) => url.pathname.endsWith('/donations'));
+  const search = await screen.findByRole('searchbox');
+  expect(search).toHaveAttribute('aria-invalid', 'true');
+  const site = screen.getByRole('textbox', { name: 'Site user ID' });
+  expect(site).toHaveAttribute('aria-invalid', 'true');
+  await view.user.click(
+    within(search.closest('.nb-field')! as HTMLElement).getByRole('button', {
+      name: 'Clear this filter',
+    }),
+  );
+  expect(screen.getByTestId('url')).toHaveTextContent('donor_user_id=7&donor_user_id=8');
+  expect(lists()).toHaveLength(0);
+  await view.user.type(site, '7{Enter}');
+  await screen.findAllByText('Shared donation');
+  expect(lists()).toHaveLength(1);
+  expect(Object.fromEntries(lists()[0]!.searchParams)).toMatchObject({
+    handling: 'processed',
+    user_id: '7',
+    discord_id: '840000000000000001',
+  });
+  expect(lists()[0]!.searchParams.has('q')).toBe(false);
+  await view.user.click(screen.getByRole('button', { name: 'Batch actions' }));
+  await view.user.click(screen.getByRole('menuitem', { name: 'Reset failure streaks' }));
+  const reset = screen.getByRole('button', { name: 'Reset all matching keys' });
+  expect(reset).toBeEnabled();
+  await view.user.type(site, '0');
+  expect(screen.getByText(/changes haven’t been applied/)).toBeVisible();
+  expect(reset).toBeDisabled();
+  await view.user.selectOptions(screen.getByRole('combobox', { name: 'Queue order' }), 'newest');
+  await waitFor(() => expect(lists().at(-1)?.searchParams.get('sort')).toBe('newest'));
+  expect(lists().at(-1)?.searchParams.get('user_id')).toBe('7');
+  expect(site).toHaveValue('70');
+  expect(reset).toBeDisabled();
+  await view.user.click(screen.getByRole('button', { name: 'Search' }));
+  await waitFor(() => expect(lists().at(-1)?.searchParams.get('user_id')).toBe('70'));
+  expect(fixture.requests.some((url) => url.pathname.includes('failure-streak-reset'))).toBe(false);
+});
+
+it('keeps a valid donation review available when the queue link needs a correction', async () => {
+  const fixture = install(true);
+  await renderWithProviders(<CharityManagement frame="admin" accountId="queue-independent" />, {
+    station: 'admin',
+    role: 'admin',
+    locale: 'en',
+    route: '/charity?charity_section=donations&donor_user_id=0007&donation_id=7',
+  });
+  expect(await screen.findByRole('heading', { name: 'Donation review' })).toBeVisible();
+  expect(fixture.requests.some((url) => url.pathname.endsWith('/donations/7'))).toBe(true);
+  expect(fixture.requests.some((url) => url.pathname.endsWith('/donations'))).toBe(false);
+});
+
+it.each(['admin', 'steward'] as const)(
   'applies exact donor IDs and clears both in the %s review queue',
   async (role) => {
     const fixture = install(true, role);

@@ -13,6 +13,7 @@ import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/S
 import {
   DataTable,
   TextFilterBar,
+  RepeatedFilterError,
   Fold,
   MoreMenu,
   Segmented,
@@ -30,7 +31,7 @@ import {
   reviewManagedDonation,
   type CharityRole,
 } from '@shared/operations/charity';
-import { validManagementSearch } from '@shared/operations/charityModelPages';
+import { managementResourceID, validManagementSearch } from '@shared/operations/charityModelPages';
 import {
   getManagedDonationKeysPage,
   getManagedDonationsPage,
@@ -40,7 +41,7 @@ import {
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { usePagePager } from '@shared/operations/usePagePager';
-import { useSearchDraft } from '@shared/operations/useSearchDraft';
+import { singleFilter, useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { ApiError, isManagementForbidden, isUnauthorized } from '@shared/query/http';
@@ -893,12 +894,8 @@ function DonationKeyPages({
   );
 }
 
-function validDonorFilters(userID: string, discordID: string): boolean {
-  return (
-    (!userID ||
-      (/^[1-9][0-9]{0,18}$/.test(userID) && BigInt(userID) <= 9_223_372_036_854_775_807n)) &&
-    (!discordID || /^[1-9][0-9]{0,19}$/.test(discordID))
-  );
+function validDonorDiscord(value: string): boolean {
+  return !value || /^[1-9][0-9]{0,19}$/.test(value);
 }
 
 function NextPendingReview({
@@ -962,35 +959,42 @@ export function DonationsPanel({
   const resetBatchRef = useRef<HTMLDivElement>(null);
   const client = useQueryClient();
   const [searchParams, setSearchParams] = useSearchState();
-  const rawHandling = oneParam(searchParams, 'handling');
-  const handling = ['pending', 'processed', 'legacy', 'closed'].includes(rawHandling)
-    ? rawHandling
-    : '';
-  const query = oneParam(searchParams, 'q');
-  const queryValid = validManagementSearch(query);
-  const sort = oneParam(searchParams, 'donation_sort') === 'newest' ? 'newest' : 'oldest';
-  const formatDateTime = useDateTimeFormatter();
-  const rawStatus = oneParam(searchParams, 'donation_status');
+  const rawHandling = singleFilter(searchParams, 'handling');
+  const handling =
+    rawHandling && ['pending', 'processed', 'legacy', 'closed'].includes(rawHandling)
+      ? rawHandling
+      : '';
+  const rawStatus = singleFilter(searchParams, 'donation_status');
   const status =
-    rawStatus === 'any_pending' ||
-    (DONATION_DISPLAY_STATUSES as readonly string[]).includes(rawStatus)
+    rawStatus &&
+    (rawStatus === 'any_pending' ||
+      (DONATION_DISPLAY_STATUSES as readonly string[]).includes(rawStatus))
       ? rawStatus
       : '';
-  const userID = selectedID(searchParams, 'donor_user_id');
-  const rawDiscordID = oneParam(searchParams, 'donor_discord_id');
-  const discordID = /^[1-9][0-9]{0,19}$/.test(rawDiscordID) ? rawDiscordID : '';
+  const rawSort = singleFilter(searchParams, 'donation_sort');
+  const sort = rawSort === 'newest' ? 'newest' : 'oldest';
+  const invalidSort = rawSort !== '' && rawSort !== sort;
+  const invalidHandling = rawHandling !== handling;
+  const invalidStatus = rawStatus !== status;
+  const invalidChoice = invalidSort || invalidHandling || invalidStatus;
+  const formatDateTime = useDateTimeFormatter();
+  const rawQuery = singleFilter(searchParams, 'q');
+  const rawUser = singleFilter(searchParams, 'donor_user_id');
+  const rawDiscord = singleFilter(searchParams, 'donor_discord_id');
+  const query = rawQuery ?? '';
+  const userID = rawUser ?? '';
+  const discordID = rawDiscord ?? '';
+  const queryValid = rawQuery !== null && validManagementSearch(query);
+  const userValid = rawUser !== null && (!userID || managementResourceID(userID));
+  const discordValid = rawDiscord !== null && validDonorDiscord(discordID);
+  const filtersValid = !invalidChoice && userValid && discordValid && queryValid;
   const selected = selectedID(searchParams, 'donation_id');
   const binding = Boolean(selected && selectedID(searchParams, 'binding_key'));
-  const [queryDraft, setQueryDraft] = useSearchDraft(query);
-  const [donorDraft, setDonorDraft] = useState({
-    userID,
-    discordID,
-    user: userID,
-    discord: discordID,
-  });
-  const userDraft = donorDraft.userID === userID ? donorDraft.user : userID;
-  const discordDraft = donorDraft.discordID === discordID ? donorDraft.discord : discordID;
-  const donorValid = validDonorFilters(userDraft, discordDraft);
+  const [queryDraft, setQueryDraft] = useSearchDraft(rawQuery);
+  const [userDraft, setUserDraft] = useSearchDraft(rawUser);
+  const [discordDraft, setDiscordDraft] = useSearchDraft(rawDiscord);
+  const pendingSearch = query !== queryDraft || userID !== userDraft || discordID !== discordDraft;
+  const canSelect = filtersValid && !pendingSearch;
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'managed-donations',
@@ -998,22 +1002,24 @@ export function DonationsPanel({
     pageParam: 'donations_page',
     pageSizeParam: 'donations_page_size',
   });
+  // A shortcut changes its own fields only. Never clear a second error or
+  // silently submit a partially entered search when switching queues.
   const updateFilters = (
-    nextHandling: string,
-    nextQuery: string,
-    nextStatus = status,
-    nextUserID = userID,
-    nextDiscordID = discordID,
+    changes: Partial<
+      Record<
+        | 'handling'
+        | 'donation_status'
+        | 'q'
+        | 'donor_user_id'
+        | 'donor_discord_id'
+        | 'donation_sort',
+        string
+      >
+    >,
   ) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      for (const [name, value] of [
-        ['handling', nextHandling],
-        ['q', nextQuery],
-        ['donation_status', nextStatus],
-        ['donor_user_id', nextUserID],
-        ['donor_discord_id', nextDiscordID],
-      ]) {
+      for (const [name, value] of Object.entries(changes)) {
         if (value) next.set(name, value);
         else next.delete(name);
       }
@@ -1021,6 +1027,41 @@ export function DonationsPanel({
       return next;
     });
   };
+  const resetFilters = () => {
+    setQueryDraft('');
+    setUserDraft('');
+    setDiscordDraft('');
+    updateFilters({
+      handling: '',
+      q: '',
+      donation_status: '',
+      donor_user_id: '',
+      donor_discord_id: '',
+      ...(invalidSort && { donation_sort: '' }),
+    });
+  };
+  const choiceError = t('common.invalidFilterChoice');
+  const choicePrompt = (
+    <option value="invalid" disabled>
+      {t('common.chooseFilter')}
+    </option>
+  );
+  const userError =
+    rawUser === null && !userDraft ? (
+      <RepeatedFilterError onClear={() => updateFilters({ donor_user_id: '' })} />
+    ) : !userDraft || managementResourceID(userDraft) ? undefined : /^[1-9][0-9]*$/.test(
+        userDraft,
+      ) ? (
+      t('common.donationHistory.donorUserRange')
+    ) : (
+      t('common.donationHistory.invalidDonorUser')
+    );
+  const discordError =
+    rawDiscord === null && !discordDraft ? (
+      <RepeatedFilterError onClear={() => updateFilters({ donor_discord_id: '' })} />
+    ) : validDonorDiscord(discordDraft) ? undefined : (
+      t('common.donationHistory.invalidDonorDiscord')
+    );
   const setSelected = (id: string) => {
     if (id) remember();
     setSearchParams((current) => {
@@ -1043,33 +1084,16 @@ export function DonationsPanel({
     });
   };
   useEffect(() => {
-    const desired = {
-      handling,
-      q: query,
-      donation_status: status,
-      donation_id: selected,
-      donor_user_id: userID,
-      donor_discord_id: discordID,
-    };
-    if (
-      Object.entries(desired).every(
-        ([name, value]) =>
-          searchParams.getAll(name).length <= 1 && (searchParams.get(name) ?? '') === value,
-      )
-    )
-      return;
+    if (!searchParams.has('donation_id') || selected) return;
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
-        for (const [name, value] of Object.entries(desired)) {
-          next.delete(name);
-          if (value) next.set(name, value);
-        }
+        next.delete('donation_id');
         return next;
       },
       { replace: true },
     );
-  }, [handling, query, status, selected, userID, discordID, searchParams, setSearchParams]);
+  }, [selected, searchParams, setSearchParams]);
   const listKey = [
     ...charityKeys.root(role),
     'donation-pages',
@@ -1085,7 +1109,7 @@ export function DonationsPanel({
   ] as const;
   const list = useQuery({
     queryKey: listKey,
-    enabled: queryValid,
+    enabled: filtersValid,
     queryFn: ({ signal }) =>
       getManagedDonationsPage(
         role,
@@ -1111,13 +1135,14 @@ export function DonationsPanel({
     enabled: Boolean(selected),
     retry: false,
   });
-  const listReady = !queryValid || (!list.isPending && !list.isFetching);
+  const listReady = !filtersValid || (!list.isPending && !list.isFetching);
   const navigationReady = listReady && (!selected || (!detail.isPending && !detail.isFetching));
   const { listRef, detailRef, remember } = useDetailNavigation(selected, navigationReady);
   const capabilityLost =
     isManagementForbidden(list.error) || isUnauthorized(list.error) || isUnauthorized(detail.error);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const hasWaitingRows =
+    filtersValid &&
     !selected &&
     list.data?.data.some(
       (row) => row.review_submitted_at !== undefined || row.status === 'pending',
@@ -1183,7 +1208,7 @@ export function DonationsPanel({
           }
         />
       ) : null}
-      {queryValid && (receipt || useReceipt) && (
+      {canSelect && (receipt || useReceipt) && (
         <NextPendingReview
           key={searchParams.toString()}
           findNext={async (signal) => {
@@ -1222,26 +1247,27 @@ export function DonationsPanel({
               <Segmented
                 label={t('common.governance.queueViewLabel')}
                 value={
-                  !status && !handling
-                    ? 'all'
-                    : status === 'any_pending' && !handling
-                      ? 'review'
-                      : handling === 'pending' && !status
-                        ? 'handling'
-                        : ('' as 'all' | 'review' | 'handling')
+                  invalidHandling || invalidStatus
+                    ? ('' as 'all' | 'review' | 'handling')
+                    : !status && !handling
+                      ? 'all'
+                      : status === 'any_pending' && !handling
+                        ? 'review'
+                        : handling === 'pending' && !status
+                          ? 'handling'
+                          : ('' as 'all' | 'review' | 'handling')
                 }
                 options={[
                   { value: 'all', label: t('common.governance.queueViewAll') },
                   { value: 'review', label: t('common.governance.queueViewReview') },
                   { value: 'handling', label: t('common.governance.queueViewHandling') },
                 ]}
-                onChange={(view) => {
-                  if (view === 'all') updateFilters('', query, '', userID, discordID);
-                  else if (view === 'review')
-                    updateFilters('', query, 'any_pending', userID, discordID);
-                  else if (view === 'handling')
-                    updateFilters('pending', query, '', userID, discordID);
-                }}
+                onChange={(view) =>
+                  updateFilters({
+                    handling: view === 'handling' ? 'pending' : '',
+                    donation_status: view === 'review' ? 'any_pending' : '',
+                  })
+                }
               />
               <div className="charity-batch-menu">
                 <MoreMenu
@@ -1263,7 +1289,7 @@ export function DonationsPanel({
                       label: t('common.operations.charity.batchFailureReset', {
                         defaultValue: 'Reset failure streaks',
                       }),
-                      disabled: !queryValid || !list.data || list.isFetching || Boolean(list.error),
+                      disabled: !canSelect || !list.data || list.isFetching || Boolean(list.error),
                       onSelect: () => {
                         setBatch('reset');
                         const details = resetBatchRef.current?.querySelector('details');
@@ -1276,76 +1302,64 @@ export function DonationsPanel({
             </div>
             <div className="charity-donation-toolbar">
               <TextFilterBar
-                query={list}
-                onReset={() => {
-                  setQueryDraft('');
-                  setDonorDraft({ userID: '', discordID: '', user: '', discord: '' });
-                  updateFilters('', '', '', '', '');
-                }}
-                activeCount={[handling, status, userID, discordID].filter(Boolean).length}
+                query={filtersValid ? list : undefined}
+                onReset={resetFilters}
+                revealSecondary={!userValid || !discordValid || invalidHandling || invalidStatus}
+                searchError={
+                  rawQuery === null && !queryDraft ? (
+                    <RepeatedFilterError onClear={() => updateFilters({ q: '' })} />
+                  ) : undefined
+                }
+                footer={
+                  pendingSearch && (
+                    <p className="nb-small" role="status">
+                      {t('common.searchNotApplied')}
+                    </p>
+                  )
+                }
+                activeCount={
+                  [handling, status, userValid && userID, discordValid && discordID].filter(Boolean)
+                    .length
+                }
                 label={t('common.donationHandling.search')}
                 placeholder={t('common.donationHandling.searchPlaceholder')}
                 value={queryDraft}
                 onChange={setQueryDraft}
                 secondary={
                   <>
-                    <Field
-                      label={t('common.donationHistory.userId')}
-                      error={
-                        validDonorFilters(userDraft, '')
-                          ? undefined
-                          : t('common.donationHistory.invalidId')
-                      }
-                    >
+                    <Field label={t('common.donationHistory.userId')} error={userError}>
                       {(field) => (
                         <input
                           {...field}
                           inputMode="numeric"
                           placeholder={t('common.donationHistory.userIdPlaceholder')}
                           value={userDraft}
-                          onChange={(event) =>
-                            setDonorDraft({
-                              userID,
-                              discordID,
-                              user: event.target.value.trim(),
-                              discord: discordDraft,
-                            })
-                          }
+                          onChange={(event) => setUserDraft(event.target.value.trim())}
                         />
                       )}
                     </Field>
-                    <Field
-                      label="Discord ID"
-                      error={
-                        validDonorFilters('', discordDraft)
-                          ? undefined
-                          : t('common.donationHistory.invalidId')
-                      }
-                    >
+                    <Field label="Discord ID" error={discordError}>
                       {(field) => (
                         <input
                           {...field}
                           inputMode="numeric"
                           placeholder={t('common.donationHistory.discordIdPlaceholder')}
                           value={discordDraft}
-                          onChange={(event) =>
-                            setDonorDraft({
-                              userID,
-                              discordID,
-                              user: userDraft,
-                              discord: event.target.value.trim(),
-                            })
-                          }
+                          onChange={(event) => setDiscordDraft(event.target.value.trim())}
                         />
                       )}
                     </Field>
-                    <Field label={t('common.donationHandling.filter')}>
+                    <Field
+                      label={t('common.donationHandling.filter')}
+                      error={invalidHandling ? choiceError : undefined}
+                    >
                       {(field) => (
                         <select
                           {...field}
-                          value={handling}
-                          onChange={(event) => updateFilters(event.target.value, query)}
+                          value={invalidHandling ? 'invalid' : handling}
+                          onChange={(event) => updateFilters({ handling: event.target.value })}
                         >
+                          {invalidHandling && choicePrompt}
                           <option value="">{t('common.donationHandling.all')}</option>
                           {(['pending', 'processed', 'closed', 'legacy'] as const).map((state) => (
                             <option key={state} value={state}>
@@ -1355,15 +1369,19 @@ export function DonationsPanel({
                         </select>
                       )}
                     </Field>
-                    <Field label={t(charityCopyKey(role, 'statusFilter'))}>
+                    <Field
+                      label={t(charityCopyKey(role, 'statusFilter'))}
+                      error={invalidStatus ? choiceError : undefined}
+                    >
                       {(field) => (
                         <select
                           {...field}
-                          value={status}
-                          onChange={(event) => {
-                            updateFilters(handling, query, event.target.value);
-                          }}
+                          value={invalidStatus ? 'invalid' : status}
+                          onChange={(event) =>
+                            updateFilters({ donation_status: event.target.value })
+                          }
                         >
+                          {invalidStatus && choicePrompt}
                           <option value="">{t(charityCopyKey(role, 'allStatuses'))}</option>
                           <option value="any_pending">{t('common.governance.reviewOnly')}</option>
                           {DONATION_DISPLAY_STATUSES.map((value) => (
@@ -1378,22 +1396,23 @@ export function DonationsPanel({
                 }
                 chips={[
                   ...[
-                    { value: userID, name: 'user', label: t('common.donationHistory.userId') },
-                    { value: discordID, name: 'discord', label: 'Discord ID' },
+                    {
+                      value: userValid && userID,
+                      name: 'donor_user_id',
+                      label: t('common.donationHistory.userId'),
+                    },
+                    {
+                      value: discordValid && discordID,
+                      name: 'donor_discord_id',
+                      label: 'Discord ID',
+                    },
                   ]
                     .filter((item) => item.value)
                     .map((item) => ({
                       key: item.name,
                       label: `${item.label}: ${item.value}`,
                       removeLabel: t('common.resetFilter'),
-                      onRemove: () =>
-                        updateFilters(
-                          handling,
-                          query,
-                          status,
-                          item.name === 'user' ? '' : userID,
-                          item.name === 'discord' ? '' : discordID,
-                        ),
+                      onRemove: () => updateFilters({ [item.name]: '' }),
                     })),
                   ...(handling
                     ? [
@@ -1404,7 +1423,7 @@ export function DonationsPanel({
                               handling as keyof typeof donationHandlingStateKey
                             ],
                           ),
-                          onRemove: () => updateFilters('', query, status),
+                          onRemove: () => updateFilters({ handling: '' }),
                           removeLabel: t('common.resetFilter'),
                         },
                       ]
@@ -1417,7 +1436,7 @@ export function DonationsPanel({
                             status === 'any_pending'
                               ? t('common.governance.reviewOnly')
                               : t(`common.connections.donationStates.${status}`),
-                          onRemove: () => updateFilters(handling, query, ''),
+                          onRemove: () => updateFilters({ donation_status: '' }),
                           removeLabel: t('common.resetFilter'),
                         },
                       ]
@@ -1427,36 +1446,35 @@ export function DonationsPanel({
                         {
                           key: 'query',
                           label: query,
-                          onRemove: () => updateFilters(handling, '', status),
+                          onRemove: () => updateFilters({ q: '' }),
                           removeLabel: t('common.resetFilter'),
                         },
                       ]
                     : []),
                 ]}
-                onClearAll={() => {
-                  setQueryDraft('');
-                  setDonorDraft({ userID: '', discordID: '', user: '', discord: '' });
-                  updateFilters('', '', '', '', '');
-                }}
+                onClearAll={resetFilters}
                 clearAllLabel={t('common.resetFilter')}
-                submitDisabled={!donorValid}
-                onSubmit={(term) => updateFilters(handling, term, status, userDraft, discordDraft)}
+                submitDisabled={Boolean(userError || discordError || invalidChoice)}
+                onSubmit={(term) =>
+                  updateFilters({
+                    q: term,
+                    donor_user_id: userDraft,
+                    donor_discord_id: discordDraft,
+                  })
+                }
               >
-                <Field label={t('common.governance.queueOrder')} size="short">
+                <Field
+                  label={t('common.governance.queueOrder')}
+                  size="short"
+                  error={invalidSort ? choiceError : undefined}
+                >
                   {(props) => (
                     <select
                       {...props}
-                      value={sort}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setSearchParams((current) => {
-                          const next = new URLSearchParams(current);
-                          next.set('donation_sort', value);
-                          next.set('donations_page', '1');
-                          return next;
-                        });
-                      }}
+                      value={invalidSort ? 'invalid' : sort}
+                      onChange={(event) => updateFilters({ donation_sort: event.target.value })}
                     >
+                      {invalidSort && choicePrompt}
                       <option value="oldest">{t('common.governance.oldest')}</option>
                       <option value="newest">{t('common.governance.newest')}</option>
                     </select>
@@ -1473,7 +1491,7 @@ export function DonationsPanel({
               />
             </div>
             <div hidden={batch !== 'reset'} ref={resetBatchRef} className="charity-batch-section">
-              {queryValid && list.data ? (
+              {filtersValid && list.data ? (
                 <FailureResetControl
                   key={`${role}:${accountId}:${status}:${handling}:${query}:${userID}:${discordID}`}
                   role={role}
@@ -1487,7 +1505,7 @@ export function DonationsPanel({
                       ...(discordID ? { discord_id: discordID } : {}),
                     } as ManagedDonationPageFilters),
                   }}
-                  disabled={list.isFetching || Boolean(list.error)}
+                  disabled={!canSelect || list.isFetching || Boolean(list.error)}
                   onCapabilityLoss={onCapabilityLoss}
                   choices={list.data.data.map((item) => ({
                     id: item.id,
@@ -1502,7 +1520,7 @@ export function DonationsPanel({
                 {t('common.close')}
               </button>
             ) : null}
-            {!queryValid ? null : list.isPending ? (
+            {!filtersValid ? null : list.isPending ? (
               <LoadingState />
             ) : list.error ? (
               <ErrorState error={list.error} onRetry={() => void list.refetch()} />
@@ -1635,7 +1653,7 @@ export function DonationsPanel({
                 />
               </>
             )}
-            {queryValid && list.data && !list.error ? (
+            {filtersValid && list.data && !list.error ? (
               <PagePagination
                 metadata={list.data.pagination}
                 requestedPage={pager.page}
