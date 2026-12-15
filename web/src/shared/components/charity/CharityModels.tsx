@@ -85,7 +85,6 @@ import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { isForbidden, isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import { buildRolePolicy, draftFromRolePolicy, type RolePolicyDraft } from '@shared/rolePolicy';
 import '@shared/styles/charity-management.css';
-import { timeDraftValue } from '@shared/time';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -157,9 +156,8 @@ function modelBody(
   includeAffinityTTL: boolean,
   includeHeaders: boolean,
 ) {
-  const start = timeDraftValue(draft.discountStart);
-  const end = timeDraftValue(draft.discountEnd);
-  if (start === undefined || end === undefined) throw new Error('Time is not ready');
+  const config = draftPriceConfig(draft);
+  if (!config) throw new Error('Pricing is not ready');
   const rolePolicy = buildRolePolicy(draft.rolePolicy);
   if (rolePolicy.error) throw new Error('Role fields are not ready');
   const body = {
@@ -176,14 +174,9 @@ function modelBody(
     enabled: draft.enabled,
     allowed_levels: MODEL_LEVELS.filter((level) => draft.allowedLevels.includes(level)),
     public_description: normalizePublicDescriptionInput(draft.publicDescription),
-    pricing: draftPriceConfig(draft)!.pricing,
-    recurring_discount: structuredClone(draft.recurringDiscount),
-    discount: {
-      enabled: draft.discountEnabled,
-      percent: draft.discountPercent,
-      start_at: start,
-      end_at: end,
-    },
+    pricing: config.pricing,
+    recurring_discount: config.recurring_discount,
+    discount: config.discount,
     flatten_tool_calls: draft.flatten,
   };
   return {

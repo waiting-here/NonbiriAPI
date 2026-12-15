@@ -11,10 +11,25 @@ import { ModelsPanel } from './CharityModels';
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
 
-it('allows a new model with no scheduled dates before the site time zone is configured', async () => {
+it('submits a new model with no scheduled dates before the site time zone is configured', async () => {
+  const writes: unknown[] = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn((path: string) => {
+    vi.fn((path: string, init?: RequestInit) => {
+      if (path === '/admin/api/charity-models' && init?.method === 'POST') {
+        writes.push(JSON.parse(String(init.body)));
+        return Promise.resolve(
+          Response.json(
+            {
+              error: {
+                code: 'invalid_argument',
+                message: 'Test stops after inspecting the request',
+              },
+            },
+            { status: 400 },
+          ),
+        );
+      }
       if (path.endsWith('/time-context'))
         return Promise.resolve(json({ mode: 'site', offset_minutes: null }));
       throw new Error('Unexpected request: ' + path);
@@ -33,6 +48,7 @@ it('allows a new model with no scheduled dates before the site time zone is conf
       route: '/charity?charity_section=models&model_workspace=new',
     },
   );
+  view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
   fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'preview' } });
   fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'charity-chat' } });
   await waitFor(() => {
@@ -43,6 +59,13 @@ it('allows a new model with no scheduled dates before the site time zone is conf
     expect(screen.getByRole('button', { name: 'Add charity model' })).toBeEnabled();
   });
   expect(view.container.querySelector('.field-error')).not.toBeInTheDocument();
+  await view.user.click(screen.getByRole('button', { name: 'Add charity model' }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    provider: 'preview',
+    model: 'charity-chat',
+    discount: { enabled: false, percent: 0, start_at: null, end_at: null },
+  });
 });
 
 function EditDuringTimeHydration({

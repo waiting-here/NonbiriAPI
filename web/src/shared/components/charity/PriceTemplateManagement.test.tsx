@@ -105,6 +105,37 @@ describe('independent price-template management', () => {
     expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled();
   });
 
+  it.each(['admin', 'steward'] as const)(
+    'only saves an explicit zero charge in the %s template editor',
+    async (role) => {
+      const writes = fixtures(async (body) => json({ ...template, ...body, revision: '5' }));
+      const view = await open(
+        (role === 'admin' ? '/charity?' : '/steward?tab=charity&') +
+          'charity_section=templates&price_template=3',
+        role,
+      );
+      await screen.findByDisplayValue('Full token prices');
+      const field = screen.getByLabelText(/Percentage of full price to charge/);
+      const save = () => screen.getByRole('button', { name: 'Save template “Full token prices”' });
+      for (const raw of ['', '+', '-', '1e', '1e2', '10.5', '101']) {
+        fireEvent.change(field, { target: { value: raw } });
+        expect(field).toHaveValue(raw);
+        expect(field).toHaveAttribute('aria-invalid', 'true');
+        expect(save()).toBeDisabled();
+        expect(screen.queryByText('Users pay 0% of the full price')).not.toBeInTheDocument();
+      }
+      expect(writes).toHaveLength(0);
+      fireEvent.change(field, { target: { value: '0' } });
+      expect(screen.getByText('Users pay 0% of the full price')).toBeVisible();
+      await view.user.click(save());
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(JSON.parse(String(writes[0]!.body))).toMatchObject({
+        discount: { ...template.discount, percent: 0 },
+        recurring_discount: template.recurring_discount,
+      });
+    },
+  );
+
   it('edits and saves the same complete template through the steward station', async () => {
     const writes = fixtures(async (body) => json({ ...template, ...body, revision: '5' }));
     const view = await open(

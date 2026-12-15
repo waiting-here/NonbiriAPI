@@ -4,6 +4,7 @@ import {
   type RecurringDiscount,
 } from '@shared/operations/recurringDiscount';
 import type { CharityPriceConfig, ModalityPricing, TokenPrices } from '@shared/operations/charity';
+import { wholeNumberInput } from '@shared/utils/numberInput';
 import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
 import { MAX_UNIX_SECOND, validAmount, validTokenReserveCredits } from './managementFields';
 
@@ -30,7 +31,7 @@ export interface PriceDraft {
   penaltyFine: string;
   recurringDiscount: RecurringDiscount;
   discountEnabled: boolean;
-  discountPercent: number;
+  discountPercent: string;
   discountStart: TimeDraft;
   discountEnd: TimeDraft;
 }
@@ -80,7 +81,7 @@ export function priceDraft(config?: CharityPriceConfig): PriceDraft {
     penaltyFine: pricing?.context_penalty?.fine ?? '0',
     recurringDiscount: structuredClone(config?.recurring_discount ?? defaultRecurringDiscount()),
     discountEnabled: config?.discount.enabled ?? false,
-    discountPercent: config?.discount.percent ?? 0,
+    discountPercent: String(config?.discount.percent ?? 0),
     discountStart: createTimeDraft(config?.discount.start_at ?? null, 'second'),
     discountEnd: createTimeDraft(config?.discount.end_at ?? null, 'second'),
   };
@@ -107,10 +108,15 @@ function priceTimeValue(draft: TimeDraft): number | null | undefined {
   return timeDraftValue(draft);
 }
 
+export function fixedDiscountPercent(raw: string) {
+  return wholeNumberInput(raw, 0, 100);
+}
+
 export function draftPriceConfig(draft: PriceDraft): CharityPriceConfig | null {
+  const percent = fixedDiscountPercent(draft.discountPercent);
   const start = priceTimeValue(draft.discountStart);
   const end = priceTimeValue(draft.discountEnd);
-  if (start === undefined || end === undefined) return null;
+  if (percent === null || start === undefined || end === undefined) return null;
   return {
     pricing: {
       ...(draft.mode !== 'per_token'
@@ -167,7 +173,7 @@ export function draftPriceConfig(draft: PriceDraft): CharityPriceConfig | null {
     recurring_discount: structuredClone(draft.recurringDiscount),
     discount: {
       enabled: draft.discountEnabled,
-      percent: draft.discountPercent,
+      percent,
       start_at: start,
       end_at: end,
     },
@@ -218,6 +224,7 @@ function timeDraftSignature(draft: TimeDraft) {
 export function priceDraftSignature<T extends PriceDraft>(draft: T): string {
   return JSON.stringify({
     ...draft,
+    discountPercent: fixedDiscountPercent(draft.discountPercent) ?? draft.discountPercent,
     discountStart: timeDraftSignature(draft.discountStart),
     discountEnd: timeDraftSignature(draft.discountEnd),
   });
@@ -265,12 +272,7 @@ export function priceDraftError(
     return 'contextThreshold';
   if (prices.some((value) => !validAmount(value))) return 'modelPrices';
   if (!validTokenReserveCredits(draft.tokenReserveCredits)) return 'tokenReserveCredits';
-  if (
-    !Number.isInteger(draft.discountPercent) ||
-    draft.discountPercent < 0 ||
-    draft.discountPercent > 100
-  )
-    return 'discountPercent';
+  if (fixedDiscountPercent(draft.discountPercent) === null) return 'discountPercent';
   const start = priceTimeValue(draft.discountStart);
   const end = priceTimeValue(draft.discountEnd);
   if (

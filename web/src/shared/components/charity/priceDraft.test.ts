@@ -68,6 +68,30 @@ describe('complete charity price snapshots', () => {
     }
   });
 
+  it('separates invalid fixed rates from deliberate zero and full price, even while disabled', () => {
+    const initial = priceDraft(token);
+    for (const enabled of [true, false]) {
+      for (const raw of ['', ' ', '1e', '1e2', '1.25', '+', '-1', '101']) {
+        const draft = { ...initial, discountPercent: raw, discountEnabled: enabled };
+        expect(priceDraftError(draft)).toBe('discountPercent');
+        expect(draftPriceConfig(draft)).toBeNull();
+      }
+      for (const [raw, expected] of [
+        ['0', 0],
+        [' 080 ', 80],
+        ['100', 100],
+      ] as const) {
+        const draft = { ...initial, discountPercent: raw, discountEnabled: enabled };
+        expect(priceDraftError(draft)).toBeNull();
+        expect(draftPriceConfig(draft)?.discount).toEqual({
+          ...token.discount,
+          enabled,
+          percent: expected,
+        });
+      }
+    }
+  });
+
   it('round trips all token prices, rewards, reserve, context settings, and discount', () => {
     expect(draftPriceConfig(priceDraft(token))).toEqual(token);
     const draft = priceDraft(token);

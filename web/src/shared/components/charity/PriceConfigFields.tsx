@@ -10,7 +10,7 @@ import { TimeInput } from '../TimeInput';
 import { charityControlCopy } from '../charityControlCopy';
 import { ContextPricingFields } from './ContextPricingFields';
 import { charityCopyKey, tokenPriceCopyKey } from './managementFields';
-import { switchPriceMode, type PriceDraft } from './priceDraft';
+import { fixedDiscountPercent, switchPriceMode, type PriceDraft } from './priceDraft';
 
 export function PriceConfigFields({
   value,
@@ -39,6 +39,9 @@ export function PriceConfigFields({
   const [halfError, setHalfError] = useState(false);
   const [recurringOpen, setRecurringOpen] = useState(value.recurringDiscount.enabled);
   const [discountOpen, setDiscountOpen] = useState(value.discountEnabled);
+  const percent = fixedDiscountPercent(value.discountPercent);
+  const percentError =
+    percent === null ? t('common.operations.charity.validation.discountPercent') : undefined;
   const set = (fields: Partial<PriceDraft>) => {
     setHalfError(false);
     onChange(fields);
@@ -219,11 +222,13 @@ export function PriceConfigFields({
       <Fold
         title={t('common.recurringDiscount.fixedTitle')}
         summary={
-          value.discountEnabled
-            ? t('common.operations.charity.discountSummary', { percent: value.discountPercent })
-            : t('common.disabled')
+          percent === null
+            ? undefined
+            : value.discountEnabled
+              ? t('common.operations.charity.discountSummary', { percent })
+              : t('common.disabled')
         }
-        open={discountOpen || discountError}
+        open={discountOpen || discountError || percent === null}
         onOpenChange={setDiscountOpen}
       >
         <TimeContextNotice station={role === 'admin' ? 'admin' : 'steward'} />
@@ -234,15 +239,20 @@ export function PriceConfigFields({
           onChange={(discountEnabled) => set({ discountEnabled })}
         />
         <Fields>
-          <Field size="short" label={t(charityCopyKey(role, 'discountPercent'))}>
+          <Field
+            size="short"
+            label={t(charityCopyKey(role, 'discountPercent'))}
+            error={percentError}
+          >
             {(props) => (
               <input
                 {...props}
-                type="number"
-                min="0"
-                max="100"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                required
                 value={value.discountPercent}
-                onChange={(event) => set({ discountPercent: Number(event.target.value) })}
+                onChange={(event) => set({ discountPercent: event.target.value })}
               />
             )}
           </Field>
