@@ -1,10 +1,53 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Binding, BindingTargetInput } from './types';
 import { matchesBindingReceipt } from './models/bindingIdentity';
-import { resourceStatus, readResourceResult, type ResourceStatus } from './resourceOperation';
+import {
+  matchesManualChange,
+  resourceStatus,
+  readResourceResult,
+  type ResourceStatus,
+} from './resourceOperation';
 
 afterEach(() => vi.unstubAllGlobals());
 describe('Resource operation recovery', () => {
+  it('matches a manual change to the exact saved row and ordered routing choices', () => {
+    const result = {
+      endpoint_id: '11',
+      endpoint_key_id: '21',
+      catalog_entry_ids: ['31'],
+      binding_ids: ['51', '53'],
+    };
+    const receipt = { status: 'recorded', stage: 'catalog_manual', result } as const;
+    const choices = result.binding_ids.map((binding_id) => ({
+      binding_id,
+      replacement_upstream_model_id: 'New',
+    }));
+    const matches = (status: ResourceStatus) =>
+      matchesManualChange(status, '11', '21', '31', choices);
+    expect(matches(receipt)).toBe(true);
+    for (const wrong of [
+      { endpoint_id: '12' },
+      { endpoint_key_id: '22' },
+      { catalog_entry_ids: ['31', '32'] },
+      { catalog_entry_ids: [] },
+      { binding_ids: ['53', '51'] },
+      { binding_ids: ['51'] },
+      { binding_ids: ['51', '51'] },
+      { binding_ids: '51' },
+    ])
+      expect(matches({ ...receipt, result: { ...result, ...wrong } })).toBe(false);
+    expect(matches({ ...receipt, status: 'in_progress' })).toBe(false);
+    expect(matches({ ...receipt, stage: 'binding_batch' })).toBe(false);
+    expect(matches({ status: 'expired' })).toBe(false);
+    expect(matches({ status: 'not_recorded' })).toBe(false);
+    const note = {
+      ...receipt,
+      result: { endpoint_id: '11', endpoint_key_id: '21', catalog_entry_ids: ['31'] },
+    };
+    expect(matches(note)).toBe(false);
+    expect(matchesManualChange(note, '11', '21', '31', [])).toBe(true);
+  });
+
   it('queries only the original key without starting a new write identity', async () => {
     const fetcher = vi.fn(
       async () => new Response(JSON.stringify({ status: 'not_recorded' }), { status: 200 }),

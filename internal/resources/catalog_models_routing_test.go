@@ -120,6 +120,8 @@ func TestManualPairRevisionsAtomicReplacementBindingOrderAndRoutingSnapshot(t *t
 		t.Fatalf("UpdateManualEntry replacement = %#v, %v", updated, err)
 	}
 
+	change := &ResourceOperationResult{EndpointID: endpoint.ID, EndpointKeyID: key.ID, CatalogEntryIDs: []string{created.Value.Entries[0].ID}, BindingIDs: []string{bindings.Value.Bindings[0].ID}}
+	assertOperationStatus(t, environment, userID, resourceTestKey('f'), "recorded", "catalog_manual", change)
 	providerOnly := resourceTestMutation(t, resourceTestKey('g'), "PATCH", routeManualEntry, []int64{endpointID, keyID, entryBID}, updateManualCanonical{
 		UpstreamModelID: "vendor/B", Provider: "Provider B", ExpectedPairRevision: "1", Replacements: []bindingReplacementCanonical{},
 	})
@@ -130,6 +132,7 @@ func TestManualPairRevisionsAtomicReplacementBindingOrderAndRoutingSnapshot(t *t
 		t.Fatalf("provider-only manual update = %#v, %v", providerUpdated, err)
 	}
 
+	assertOperationStatus(t, environment, userID, resourceTestKey('g'), "recorded", "catalog_manual", &ResourceOperationResult{EndpointID: endpoint.ID, EndpointKeyID: key.ID, CatalogEntryIDs: []string{created.Value.Entries[1].ID}})
 	deleteWithoutReplacement := resourceTestMutation(t, resourceTestKey('h'), "DELETE", routeManualEntry, []int64{endpointID, keyID, entryAID}, deleteManualCanonical{
 		ExpectedPairRevision: "2", Replacements: []bindingReplacementCanonical{},
 	})
@@ -141,6 +144,7 @@ func TestManualPairRevisionsAtomicReplacementBindingOrderAndRoutingSnapshot(t *t
 		t.Fatalf("catalog changed after failed delete: %#v, %v", view, err)
 	}
 
+	assertOperationStatus(t, environment, userID, resourceTestKey('h'), "not_recorded", "", nil)
 	deleteWithReplacement := resourceTestMutation(t, resourceTestKey('i'), "DELETE", routeManualEntry, []int64{endpointID, keyID, entryAID}, deleteManualCanonical{
 		ExpectedPairRevision: "2", Replacements: []bindingReplacementCanonical{{BindingID: bindings.Value.Bindings[0].ID, ReplacementUpstreamModelID: "vendor/B"}},
 	})
@@ -150,6 +154,7 @@ func TestManualPairRevisionsAtomicReplacementBindingOrderAndRoutingSnapshot(t *t
 	if err != nil || deleted.Status != 204 {
 		t.Fatalf("DeleteManualEntry with replacement = %#v, %v", deleted, err)
 	}
+	assertOperationStatus(t, environment, userID, resourceTestKey('i'), "recorded", "catalog_manual", change)
 	authoritative, err := environment.repository.ListBindings(context.Background(), userID, modelID)
 	if err != nil || authoritative.BindingRevision != "3" || len(authoritative.Bindings) != 1 || authoritative.Bindings[0].UpstreamModelID != "vendor/B" {
 		t.Fatalf("bindings after manual delete = %#v, %v", authoritative, err)

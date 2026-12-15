@@ -17,6 +17,7 @@ import {
   refreshDiscovery,
 } from './api';
 import type {
+  BindingReplacement,
   BindingSelection,
   BindingsResponse,
   CatalogView,
@@ -85,6 +86,29 @@ export async function resourceStatus(key: string, signal?: AbortSignal): Promise
   });
   if (response.status !== 200) invalid();
   return response.payload as ResourceStatus;
+}
+
+// Two tabs can save the same name with different routing choices. Only the
+// original operation and the full set of checked binding IDs identify this edit.
+export function matchesManualChange(
+  status: ResourceStatus,
+  endpointId: string,
+  keyId: string,
+  entryId: string,
+  replacements: readonly BindingReplacement[],
+): boolean {
+  if (status.status !== 'recorded' || status.stage !== 'catalog_manual') return false;
+  const result = status.result;
+  if (result?.endpoint_id !== endpointId || result.endpoint_key_id !== keyId) return false;
+  const entries = result.catalog_entry_ids;
+  if (!Array.isArray(entries) || entries.length !== 1 || entries[0] !== entryId) return false;
+  const bindings = result.binding_ids;
+  if (bindings === undefined) return replacements.length === 0;
+  return (
+    Array.isArray(bindings) &&
+    bindings.length === replacements.length &&
+    replacements.every(({ binding_id }, i) => bindings[i] === binding_id)
+  );
 }
 
 export { getEndpointKey as readEndpointKey };

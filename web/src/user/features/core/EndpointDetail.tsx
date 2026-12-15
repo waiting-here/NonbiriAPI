@@ -27,7 +27,12 @@ import {
 } from 'react';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useOperation } from '@shared/operations/useOperation';
-import { readEndpointKey, readResourceResult, resourceStatus } from './resourceOperation';
+import {
+  matchesManualChange,
+  readEndpointKey,
+  readResourceResult,
+  resourceStatus,
+} from './resourceOperation';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Navigate, Link, useLocation, useNavigate } from 'react-router';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
@@ -47,7 +52,6 @@ import {
 import {
   getEndpoint,
   getEndpointKey,
-  getCatalog,
   createEndpointKey,
   createManualEntries,
   deleteEndpoint,
@@ -491,30 +495,24 @@ function ManualEntryRow({
     },
     async (intent, error, context) => {
       let confirmed = false;
+      let canRetry = false;
       retryAllowed.current = false;
-      if (error && isOutcomeUnknown(error)) {
-        let cursor: string | undefined, current: CatalogEntry | undefined;
-        do {
-          const page = await getCatalog(endpointId, keyId, cursor, context.signal);
-          current = page.manual_entries.find((item) => item.id === entry.id);
-          cursor = page.next_cursor ?? undefined;
-          if (current) break;
-        } while (cursor);
+      if (error && isOutcomeUnknown(error) && context.operationKey) {
+        const status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
-        if (intent.kind === 'delete') {
-          confirmed = !current;
-          retryAllowed.current = current?.pair_revision === intent.expectedPairRevision;
-        } else if (current) {
-          confirmed =
-            BigInt(current.pair_revision) > BigInt(intent.input.expected_pair_revision) &&
-            current.upstream_model_id === intent.input.upstream_model_id &&
-            current.provider === intent.input.provider;
-          retryAllowed.current = current.pair_revision === intent.input.expected_pair_revision;
-        }
+        confirmed = matchesManualChange(
+          status,
+          endpointId,
+          keyId,
+          entry.id,
+          intent.kind === 'update' ? intent.input.replacements : intent.replacements,
+        );
+        canRetry = status.status === 'not_recorded';
       }
       context.assertCurrent();
       if (!(await onChanged())) throw new Error(t('common.errorBody'));
       context.assertCurrent();
+      retryAllowed.current = canRetry;
       if (confirmed) {
         context.commit(closeEditor);
         return { operationConfirmed: true };

@@ -389,6 +389,9 @@ WHERE id=? AND endpoint_key_id=? AND source_type='manual'`, input.UpstreamModelI
 	if err != nil {
 		return MutationResult[ManualUpdateResponse]{}, err
 	}
+	if err := recordManualChange(ctx, tx, userID, endpointID, keyID, entryID, mutation, input.Replacements); err != nil {
+		return MutationResult[ManualUpdateResponse]{}, err
+	}
 	if err := commitTx(tx, &committed); err != nil {
 		return MutationResult[ManualUpdateResponse]{}, err
 	}
@@ -462,6 +465,9 @@ func (r *Repository) DeleteManualEntry(ctx context.Context, userID, endpointID, 
 	if err != nil {
 		return MutationResult[struct{}]{}, err
 	}
+	if err := recordManualChange(ctx, tx, userID, endpointID, keyID, entryID, mutation, input.Replacements); err != nil {
+		return MutationResult[struct{}]{}, err
+	}
 	if err := commitTx(tx, &committed); err != nil {
 		return MutationResult[struct{}]{}, err
 	}
@@ -496,6 +502,17 @@ WHERE endpoint_key_id=? AND normalized_model_id=? AND automatic_supports=0 AND m
 		return fmt.Errorf("resources: clean catalog pair: %w", err)
 	}
 	return nil
+}
+
+func recordManualChange(ctx context.Context, tx *sql.Tx, userID, endpointID, keyID, entryID int64, mutation ControlMutation, replacements []BindingReplacement) error {
+	ids := make([]string, len(replacements))
+	for i, replacement := range replacements {
+		ids[i] = strconv.FormatInt(replacement.BindingID, 10)
+	}
+	return recordResourceOperation(ctx, tx, userID, mutation, idempotency.ScopeControlMutation, "catalog_manual", ResourceOperationResult{
+		EndpointID: strconv.FormatInt(endpointID, 10), EndpointKeyID: strconv.FormatInt(keyID, 10),
+		CatalogEntryIDs: []string{strconv.FormatInt(entryID, 10)}, BindingIDs: ids,
+	})
 }
 
 func validReplacements(replacements []BindingReplacement) bool {

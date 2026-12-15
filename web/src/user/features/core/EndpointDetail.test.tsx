@@ -840,6 +840,66 @@ describe('key model operation feedback', () => {
     expect(writes).toBe(0);
   });
 
+  it('distinguishes a matching catalog row in another tab from the receipt for this edit', async () => {
+    let saved = { ...manualEntry };
+    let writes = 0;
+    let key: string | null = null;
+    const checked: string[] = [];
+    const view = await renderKeyFeedback(async (input, init) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (url.pathname === '/api/endpoints/11/keys') return jsonResponse(keyPage(endpointKey));
+      if (url.pathname.endsWith('/bindings'))
+        return jsonResponse({
+          data: [],
+          next_cursor: null,
+          pagination: { page: '1', page_size: 100, total_items: '0', total_pages: '1' },
+        });
+      if (url.pathname.endsWith('/models/manual/41') && init?.method === 'PATCH') {
+        writes++;
+        key = new Headers(init.headers).get('Idempotency-Key');
+        saved = { ...saved, provider: 'Same note', pair_revision: '2', source_revision: '2' };
+        throw new TypeError('Response lost');
+      }
+      if (url.pathname === '/api/resource-operation-status') {
+        checked.push(JSON.parse(String(init?.body)).operation_key);
+        if (checked.length === 1) return jsonResponse({ status: 'not_recorded' });
+        return jsonResponse({
+          status: 'recorded',
+          stage: 'catalog_manual',
+          result: {
+            endpoint_id: '11',
+            endpoint_key_id: '21',
+            catalog_entry_ids: [checked.length === 2 ? '42' : '41'],
+          },
+        });
+      }
+      if (url.pathname.endsWith('/models'))
+        return jsonResponse(
+          catalogPage(url.searchParams.get('source') === 'automatic' ? [] : [saved]),
+        );
+      throw Error('Unexpected ' + url.pathname);
+    });
+    await view.user.click(screen.getByRole('button', { name: 'View models' }));
+    await view.user.click(screen.getByRole('tab', { name: 'Manual models' }));
+    const row = within((await screen.findByText('Vendor/Manual')).closest('li')!);
+    await view.user.click(row.getByRole('button', { name: 'Edit' }));
+    const note = row.getByLabelText('Note (optional)');
+    fireEvent.change(note, { target: { value: 'Same note' } });
+    await view.user.click(row.getByRole('button', { name: 'Update entry' }));
+    await waitFor(() => expect(checked).toHaveLength(1));
+    expect(key).toBeTruthy();
+    expect(note).toHaveValue('Same note');
+    const check = () => row.getAllByRole('button', { name: 'Check again' })[0];
+    await waitFor(() => expect(check()).toBeEnabled());
+    await view.user.click(check());
+    await waitFor(() => expect(checked).toHaveLength(2));
+    expect(note).toBeVisible();
+    await view.user.click(check());
+    await waitFor(() => expect(note).not.toBeInTheDocument());
+    expect(writes).toBe(1);
+    expect(checked).toEqual([key, key, key]);
+  });
+
   it('keeps the original draft after a manual model was renamed elsewhere and applies only reviewed changes', async () => {
     const request: Record<string, unknown>[] = [];
     let saved = { ...manualEntry };

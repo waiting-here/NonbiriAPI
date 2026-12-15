@@ -115,7 +115,8 @@ func TestManualUpdateReceiptIgnoresUnrelatedBindingSize(t *testing.T) {
 	ctx := t.Context()
 	env := newResourceTestEnvironment(t)
 	user := env.seedUser(t, "catalog-replacement-owner")
-	endpointID := resourceTestID(t, env.createEndpoint(t, user, resourceTestKey('a')).ID)
+	endpoint := env.createEndpoint(t, user, resourceTestKey('a'))
+	endpointID := resourceTestID(t, endpoint.ID)
 	key := env.createEndpointKey(t, user, endpointID, resourceTestKey('b'))
 	keyID := resourceTestID(t, key.ID)
 	rows := make([]ManualCatalogInput, 50)
@@ -156,11 +157,25 @@ func TestManualUpdateReceiptIgnoresUnrelatedBindingSize(t *testing.T) {
 	if _, err := env.repository.UpdateManualEntry(ctx, user, endpointID, keyID, entryID, full, input); !errors.Is(err, ErrResourceLimit) {
 		t.Fatalf("full projection: %v", err)
 	}
+	assertOperationStatus(t, env, user, resourceTestKey('f'), "not_recorded", "", nil)
 	mode := "receipt"
 	body.Response = &mode
 	mutation := resourceTestMutation(t, resourceTestKey('f'), "PATCH", routeManualEntry, path, body)
 	run := func() (MutationResult[ManualUpdateResponse], error) {
 		return env.repository.updateManualEntry(ctx, user, endpointID, keyID, entryID, mutation, input, true)
+	}
+	if _, err := env.store.DB().Exec(`CREATE TRIGGER reject_manual_receipt BEFORE INSERT ON resource_operation_status WHEN NEW.stage='catalog_manual' BEGIN SELECT RAISE(ABORT,'receipt rejected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(); err == nil || !strings.Contains(err.Error(), "receipt rejected") {
+		t.Fatalf("failed status write: %v", err)
+	}
+	if _, err := env.store.DB().Exec(`DROP TRIGGER reject_manual_receipt`); err != nil {
+		t.Fatal(err)
+	}
+	assertOperationStatus(t, env, user, resourceTestKey('f'), "not_recorded", "", nil)
+	if rolledBack, err := env.repository.ListBindings(ctx, user, modelID); err != nil || !reflect.DeepEqual(rolledBack, bindings) {
+		t.Fatalf("bindings changed on receipt failure: %v", err)
 	}
 	got, err := run()
 	if err != nil || got.Status != 200 || got.Replayed || len(got.Body) > 1024 || bytes.Contains(got.Body, []byte("affected_models")) || bytes.Contains(got.Body, []byte("界")) {
@@ -177,9 +192,10 @@ func TestManualUpdateReceiptIgnoresUnrelatedBindingSize(t *testing.T) {
 		t.Fatalf("changed response mode: %v", err)
 	}
 	replay, err := run()
-	if err != nil || !replay.Replayed || !bytes.Equal(got.Body, replay.Body) {
+	if err != nil || !replay.Replayed || replay.Status != 200 || !bytes.Equal(got.Body, replay.Body) {
 		t.Fatalf("receipt replay: %v", err)
 	}
+	assertOperationStatus(t, env, user, resourceTestKey('f'), "recorded", "catalog_manual", &ResourceOperationResult{EndpointID: endpoint.ID, EndpointKeyID: key.ID, CatalogEntryIDs: []string{first.ID}, BindingIDs: []string{id}})
 	after, err := env.repository.ListBindings(ctx, user, modelID)
 	if err != nil || len(after.Bindings) != 50 || after.BindingRevision != "2" || after.Bindings[0].UpstreamModelID != "new" || !reflect.DeepEqual(bindings.Bindings[1:], after.Bindings[1:]) {
 		t.Fatalf("unexpected binding changes: %v", err)
