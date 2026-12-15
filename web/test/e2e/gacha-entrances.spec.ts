@@ -98,6 +98,38 @@ async function ratedFixture(page: Page, theme: 'light' | 'dark', disabled = fals
   return () => enters;
 }
 
+test('a fixed draw bar cannot cover the last mobile navigation link', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const entries = await ratedFixture(page, 'dark');
+  await page.goto(USER_ORIGIN + '/activities/gacha');
+  const actions = page.locator('.gacha-draw-actions');
+  await expect(actions).toBeInViewport();
+  const toggle = page.locator('.nb-menu-button');
+  await toggle.click();
+  const drawer = page.locator('#user-navigation.is-open');
+  await expect(drawer.getByRole('link').first()).toBeFocused();
+  await page.evaluate(() => document.fonts.ready);
+  await drawer.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  const last = drawer.getByRole('link').last();
+  await expect(last).toBeInViewport({ ratio: 1 });
+
+  // Inert buttons can still obscure an active link. Check the actual pixels
+  // with and without the bar, in the same viewport and rendering engine.
+  const painted = await last.screenshot({ animations: 'disabled' });
+  const unobstructed = await last.screenshot({
+    animations: 'disabled',
+    style: '.gacha-draw-actions { visibility: hidden !important; }',
+  });
+  expect(painted.equals(unobstructed), 'Navigation must paint over the draw bar').toBe(true);
+  await last.click({ trial: true });
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await actions.getByRole('button').first().click({ trial: true });
+  expect(entries()).toBe(1);
+});
+
 async function expectBlurred(cover: Locator) {
   const image = cover.locator('img');
   await expect(image).toBeVisible();

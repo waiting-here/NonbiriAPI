@@ -145,6 +145,12 @@
   min-width: 0;
 }
 
+/* Inert page actions still paint. Keep fixed bars and notices below the
+   header's stacking context only while its navigation is open. */
+.nb-user-header:has(.nb-user-header__nav.is-open) ~ .nb-user-shell__main {
+  isolation: isolate;
+}
+
 .nb-user-drawer-overlay {
   position: fixed;
   inset: 0;
