@@ -20,7 +20,7 @@ html[data-appearance]:where(:not([data-appearance='default'])) .gacha-preview {
 }
 html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-header {
   background: var(--nb-color-surface);
-  backdrop-filter: blur(16px);
+  --nb-user-header-filter: blur(16px);
 }
 .nb-appearance-control {
   display: contents;
@@ -126,13 +126,6 @@ html[data-appearance]:where(:not([data-appearance='default']))
   background: var(--nb-color-surface);
   border-radius: var(--nb-radius-sm);
   padding: var(--nb-space-4);
-}
-
-/* Matches the user station drawer breakpoint (--nb-shell-breakpoint). */
-@media (width < 70rem) {
-  html[data-appearance]:where(:not([data-appearance='default'])) .nb-user-header {
-    backdrop-filter: none;
-  }
 }
 
 html[data-appearance]:where(:not([data-appearance='default']))

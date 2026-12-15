@@ -105,13 +105,8 @@ export type DesignToken = {
 
 export const cssVar = (token: DesignToken): `var(${string})` => `var(${token})`;
 
-/**
- * Drawer breakpoints are shared by shell CSS and focus/media-query behavior.
- * Keep the values in one typed place so expanding a viewport always closes a
- * drawer before its trigger becomes hidden.
- */
+// The administrator drawer follows the viewport. The user station checks
+// its rendered menu button because enlarged text can also trigger a drawer.
 export const SHELL_DRAWER_MEDIA_QUERY = {
-  // Matches --nb-shell-breakpoint: below 70rem the user station uses the drawer.
-  user: '(max-width: 69.999rem)',
   admin: '(max-width: 64rem)',
 } as const;

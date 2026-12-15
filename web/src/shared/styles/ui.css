@@ -2117,6 +2117,10 @@ span.nb-inline {
   inset: 0;
   z-index: var(--nb-z-dialog);
 }
+.nb-account-popover {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .nb-account-popover .nb-account-menu {
   position: relative;
   inset: auto;
@@ -2171,15 +2175,38 @@ span.nb-inline {
   min-width: 0;
 }
 
-.nb-drawer-close {
-  position: absolute;
-  inset-block-start: 0.5rem;
-  inset-inline-end: 0.5rem;
-}
-
 .nb-user-header .nb-user-header__nav.is-open,
 .nb-admin-sidebar.is-open {
-  padding-block-start: 3.5rem;
+  --nb-drawer-heading-height: max(56px, 3.5rem);
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+
+.nb-drawer-heading {
+  order: -1;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--nb-drawer-heading-height);
+  gap: var(--nb-space-2);
+  padding-inline: var(--nb-space-4) var(--nb-space-2);
+  border-bottom: 1px solid var(--nb-color-border);
+  background: var(--nb-color-surface-raised);
+  font-size: var(--nb-font-size-sm);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.nb-drawer-heading .nb-drawer-close {
+  flex: none;
+  width: max(44px, 2.5rem);
+  min-height: max(44px, 2.5rem);
+  padding-inline: 0;
 }
 
 @media (prefers-reduced-transparency: reduce) {

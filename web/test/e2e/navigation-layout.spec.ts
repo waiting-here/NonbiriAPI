@@ -8,7 +8,44 @@ import {
   mockRoleSession,
   userSession,
 } from './support';
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
+
+async function checkLandscapeMenus(page: Page) {
+  await page.setViewportSize({ width: 568, height: 320 });
+  const toggle = page.locator('.nb-menu-button');
+  await toggle.click();
+  const drawer = page.locator('#admin-navigation.is-open, #user-navigation.is-open');
+  const first = drawer.getByRole('link').first();
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  expect(
+    await first.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return el.contains(
+        document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+      );
+    }),
+  ).toBe(true);
+  await drawer.getByRole('link').last().click({ trial: true });
+  const close = drawer.locator('.nb-drawer-close');
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.click();
+  await expect(toggle).toBeFocused();
+
+  const account = page.locator('.nb-account-trigger');
+  await account.click();
+  const menu = page.locator('.nb-account-popover');
+  const signOut = menu.getByRole('button').last();
+  await signOut.click({ trial: true });
+  await expect(signOut).toBeInViewport({ ratio: 1 });
+  expect(
+    await menu.evaluate(
+      (el) => el.scrollTop > 0 && el.getBoundingClientRect().bottom <= innerHeight,
+    ),
+  ).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(account).toBeFocused();
+}
 
 test('user management separates identifiers and copies Discord IDs exactly at desktop and mobile sizes', async ({
   page,
@@ -284,7 +321,7 @@ for (const locale of ['en', 'zh'] as const) {
           return firstLeft - lastRight;
         });
         expect(spaces, `room for header actions at ${width}px`).toBeGreaterThanOrEqual(4);
-        // The user station switches to the drawer below the 70rem shell breakpoint.
+        // Both standard and large text still fit at 1120px.
         if (width >= 1120) {
           await expect(toggle).toBeHidden();
           await expect(nav).toBeVisible();
@@ -352,6 +389,41 @@ for (const locale of ['en', 'zh'] as const) {
       await toggle.click();
       await expect(nav).toBeVisible();
       await page.setViewportSize({ width: 1120, height: 900 });
+      await expect(toggle).toBeHidden();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(await page.evaluate(() => document.documentElement.style.overflow)).not.toBe('hidden');
+
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '22px';
+      });
+      // A 320px window with a persistent scrollbar leaves about 305px for the page.
+      for (const width of [305, 320, 375, 1120, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        const edges = await page.locator('.nb-user-header').evaluate((el) => {
+          const acct = el.querySelector('.nb-account-trigger')!.getBoundingClientRect();
+          return { right: acct.right, overflow: el.scrollWidth - el.clientWidth };
+        });
+        expect(edges.right).toBeLessThanOrEqual(width);
+        expect(edges.overflow).toBeLessThanOrEqual(1);
+        if (width === 1440) {
+          await expect(toggle).toBeHidden();
+          await expect(nav).toBeVisible();
+        } else {
+          await toggle.click();
+          await expect(nav.locator('a').first()).toBeFocused();
+          await expect(nav.locator('a').first()).toBeInViewport();
+          await expect(nav).toHaveCSS('top', '0px');
+          await nav.locator('a').last().click({ trial: true });
+          await page.keyboard.press('Escape');
+          await expect(toggle).toBeFocused();
+        }
+      }
+      await checkLandscapeMenus(page);
+      await page.setViewportSize({ width: 1120, height: 900 });
+      await toggle.click();
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
       await expect(toggle).toBeHidden();
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       expect(await page.evaluate(() => document.documentElement.style.overflow)).not.toBe('hidden');
@@ -467,11 +539,12 @@ for (const locale of ['en', 'zh'] as const) {
       const header = page.locator('.nb-admin-header');
       await expect(header.locator('.nb-admin-header__suffix')).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
-      for (const font of ['default', 'large']) {
+      for (const font of ['default', 'large', '22px', '24px']) {
         await page.evaluate((v) => {
-          document.documentElement.dataset.fontSize = v;
+          if (v.endsWith('px')) document.documentElement.style.fontSize = v;
+          else document.documentElement.dataset.fontSize = v;
         }, font);
-        for (const width of [320, 390]) {
+        for (const width of [305, 320, 375, 390, 641]) {
           await page.setViewportSize({ width, height: 850 });
           const { gap, overflow } = await header.evaluate((el) => {
             const label = el.querySelector('.nb-admin-header__suffix')!.getBoundingClientRect();
@@ -480,8 +553,16 @@ for (const locale of ['en', 'zh'] as const) {
           });
           expect(gap, `${width}px ${font}`).toBeGreaterThanOrEqual(4);
           expect(overflow, `${width}px ${font}`).toBeLessThanOrEqual(1);
+          if (role === 'anonymous') {
+            expect(
+              await page
+                .locator('#admin-login-title')
+                .evaluate((el) => el.scrollWidth - el.clientWidth),
+            ).toBeLessThanOrEqual(1);
+          }
         }
       }
+      if (role === 'admin') await checkLandscapeMenus(page);
     });
   }
 }
@@ -501,8 +582,18 @@ for (const locale of ['en', 'zh'] as const) {
     const language = (await page.locator('.nb-user-header .lang-switcher').boundingBox())!;
     expect(mark.x + mark.width).toBeLessThan(language.x);
     expect(language.height).toBeLessThanOrEqual(48);
-    expect(
-      await page.locator('.nb-user-header').evaluate((el) => el.scrollWidth <= el.clientWidth),
-    ).toBe(true);
+    for (const font of ['22px', '24px']) {
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+      }, font);
+      for (const width of [305, 320, 353, 375, 416, 425, 466]) {
+        await page.setViewportSize({ width, height: 800 });
+        const header = page.locator('.nb-user-header');
+        const logo = (await header.locator('.nb-brand__mark').boundingBox())!;
+        const languages = (await header.locator('.lang-switcher').boundingBox())!;
+        expect(logo.x + logo.width).toBeLessThan(languages.x);
+        expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      }
+    }
   });
 }

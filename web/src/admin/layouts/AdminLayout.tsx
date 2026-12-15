@@ -1,5 +1,6 @@
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
+import { DrawerHeader } from '@shared/components/DrawerHeader';
 import { useDrawerOverlay } from '@shared/components/OverlaySurface';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -374,16 +375,7 @@ export function AdminLayout() {
             aria-label={t('admin.shell.navLabel')}
           >
             <AdminNavigation key={toastIdentity} accountId={toastIdentity} onNavigate={closeMenu} />
-            {menuOpen && (
-              <button
-                type="button"
-                className="nb-btn nb-btn--secondary nb-drawer-close"
-                aria-label={t('shell.closeMenu')}
-                onClick={closeMenu}
-              >
-                <Icon name="close" />
-              </button>
-            )}
+            {menuOpen && <DrawerHeader title={t('admin.shell.navLabel')} onClose={closeMenu} />}
           </aside>
         </FocusScope>
         <main id="main" className="nb-admin-content" tabIndex={-1}>

@@ -840,6 +840,13 @@ tr:first-child td {
 .login-card {
   width: min(100%, 30rem);
   max-width: 30rem;
+  overflow-wrap: anywhere;
+}
+
+@media (width <= 32rem) {
+  .login-card h1 {
+    font-size: clamp(1.25rem, 9vw, 1.75rem);
+  }
 }
 
 .login-form {
@@ -859,8 +866,8 @@ tr:first-child td {
 
 .shell-overlay {
   position: fixed;
-  inset: 3.85rem 0 0;
-  z-index: 14;
+  inset: 0;
+  z-index: calc(var(--nb-z-drawer) - 1);
   border: 0;
   background: var(--nb-color-scrim-soft);
 }
