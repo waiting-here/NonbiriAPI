@@ -139,6 +139,10 @@
     flex-wrap: wrap;
   }
 
+  .nb-price-config-fields .nb-fold:not(.nb-fold--plain) > :is(summary, .nb-fold__body) {
+    padding-inline: var(--nb-space-2);
+  }
+
   .nb-workflow-prices > div {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -147,6 +151,7 @@
 .nb-price-fields-section,
 .charity-management .nb-price-fields-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
   min-width: 0;
   border: 0;
@@ -187,7 +192,7 @@
   flex-wrap: wrap;
 }
 
-.nb-template-editor .nb-savebar__actions .nb-btn {
+.nb-template-editor .nb-btn {
   min-width: 0;
   max-width: 100%;
   white-space: normal;

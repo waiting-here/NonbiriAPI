@@ -2,7 +2,8 @@ import { ModalityPricingFields } from './ModalityPricingFields';
 import { RecurringDiscountFields } from './RecurringDiscountFields';
 import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CharityRole, TokenPrices } from '@shared/operations/charity';
+import { MODALITIES, type CharityRole, type TokenPrices } from '@shared/operations/charity';
+import { PriceInputField } from './PriceInputField';
 import { halfPrice } from '@shared/operations/charityScope';
 import { Button, Field, Fields, Fold, Toggle } from '../ui';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -10,7 +11,12 @@ import { TimeContextNotice } from '../TimeContext';
 import { TimeInput } from '../TimeInput';
 import { charityControlCopy } from '../charityControlCopy';
 import { ContextPricingFields } from './ContextPricingFields';
-import { charityCopyKey, tokenPriceCopyKey } from './managementFields';
+import {
+  charityCopyKey,
+  tokenPriceCopyKey,
+  validTokenReserveCredits,
+  focusPriceInput,
+} from './managementFields';
 import {
   fixedDiscountPercent,
   normalizeModalities,
@@ -25,6 +31,7 @@ export function PriceConfigFields({
   role,
   onChange,
   modeRef,
+  rootRef,
   actions,
   discountError = false,
   recurringError = false,
@@ -35,6 +42,7 @@ export function PriceConfigFields({
   role: CharityRole;
   onChange: (fields: Partial<PriceDraft>) => void;
   modeRef?: Ref<HTMLSelectElement>;
+  rootRef?: Ref<HTMLDivElement>;
   actions?: ReactNode;
   discountError?: boolean;
   recurringError?: boolean;
@@ -60,7 +68,7 @@ export function PriceConfigFields({
     onChange(fields);
   };
   return (
-    <div className="nb-form nb-price-config-fields">
+    <div className="nb-form nb-price-config-fields" ref={rootRef}>
       <fieldset className="nb-price-fields-section">
         <legend>{copy.pricingRewards}</legend>
         {actions}
@@ -120,14 +128,17 @@ export function PriceConfigFields({
                   ? [['request', value.requestUser]]
                   : [
                       ...Object.entries(value.userPrices),
-                      ...(['text', 'image', 'audio', 'video'] as const).flatMap((m) =>
-                        value.userModalities[m] ? Object.entries(value.userModalities[m]) : [],
+                      ...MODALITIES.flatMap((modality) =>
+                        Object.entries(value.userModalities[modality] ?? {}).map(([key, price]) => [
+                          `${modality}.${key}`,
+                          price,
+                        ]),
                       ),
                     ];
               const invalid = prices.find(([, amount]) => halfPrice(amount) === null);
               if (invalid) {
                 setHalfError(true);
-                inputs.current[invalid[0]]?.focus();
+                focusPriceInput(inputs.current[invalid[0]]);
                 return;
               }
               if (value.mode !== 'per_token') set({ requestDonor: halfPrice(value.requestUser)! });
@@ -136,7 +147,7 @@ export function PriceConfigFields({
                 for (const key of Object.keys(donorRewards) as (keyof TokenPrices)[])
                   donorRewards[key] = halfPrice(value.userPrices[key])!;
                 const donorModalities = normalizeModalities(value.userModalities);
-                for (const m of ['text', 'image', 'audio', 'video'] as const)
+                for (const m of MODALITIES)
                   if (donorModalities[m])
                     for (const k of Object.keys(donorModalities[m]) as (keyof TokenPrices)[])
                       donorModalities[m][k] = halfPrice(donorModalities[m][k])!;
@@ -152,59 +163,46 @@ export function PriceConfigFields({
             </p>
           ) : null}
         </div>
-        <Fold title={t('common.operations.charity.quotaReserve')}>
-          <Field
+        <Fold
+          title={t('common.operations.charity.quotaReserve')}
+          summary={
+            !validTokenReserveCredits(value.tokenReserveCredits)
+              ? t('common.workflow.checkPrices')
+              : undefined
+          }
+        >
+          <PriceInputField
+            kind="reserve"
             label={t('common.operations.charity.tokenReserveCredits')}
             help={t('common.operations.charity.tokenReserveCreditsHelp')}
-          >
-            {(props) => (
-              <input
-                {...props}
-                inputMode="decimal"
-                value={value.tokenReserveCredits ?? ''}
-                onChange={(event) => set({ tokenReserveCredits: event.target.value || null })}
-              />
-            )}
-          </Field>
+            value={value.tokenReserveCredits ?? ''}
+            onChange={(raw) => set({ tokenReserveCredits: raw || null })}
+          />
           {value.mode === 'per_request' ? <p>{t('common.workflow.reserveLater')}</p> : null}
         </Fold>
         {value.mode !== 'per_token' ? (
           <Fields>
-            <Field
+            <PriceInputField
               label={t(
                 value.mode === 'per_search_unit'
                   ? 'common.modalityPricing.searchCharge'
                   : charityCopyKey(role, 'request_user_price_milli'),
               )}
-            >
-              {(props) => (
-                <input
-                  {...props}
-                  inputMode="decimal"
-                  value={value.requestUser}
-                  ref={(node) => {
-                    inputs.current.request = node;
-                  }}
-                  onChange={(event) => set({ requestUser: event.target.value })}
-                />
-              )}
-            </Field>
-            <Field
+              value={value.requestUser}
+              inputRef={(node) => {
+                inputs.current.request = node;
+              }}
+              onChange={(requestUser) => set({ requestUser })}
+            />
+            <PriceInputField
               label={t(
                 value.mode === 'per_search_unit'
                   ? 'common.modalityPricing.searchReward'
                   : charityCopyKey(role, 'request_donor_reward_milli'),
               )}
-            >
-              {(props) => (
-                <input
-                  {...props}
-                  inputMode="decimal"
-                  value={value.requestDonor}
-                  onChange={(event) => set({ requestDonor: event.target.value })}
-                />
-              )}
-            </Field>
+              value={value.requestDonor}
+              onChange={(requestDonor) => set({ requestDonor })}
+            />
           </Fields>
         ) : (
           <div className="charity-price-grid">
@@ -216,21 +214,16 @@ export function PriceConfigFields({
                 )}
               >
                 {(Object.keys(value[side]) as (keyof TokenPrices)[]).map((field) => (
-                  <Field size="short" key={field} label={t(tokenPriceCopyKey(role, side, field))}>
-                    {(props) => (
-                      <input
-                        {...props}
-                        inputMode="decimal"
-                        value={value[side][field]}
-                        ref={(node) => {
-                          if (side === 'userPrices') inputs.current[field] = node;
-                        }}
-                        onChange={(event) =>
-                          set({ [side]: { ...value[side], [field]: event.target.value } })
-                        }
-                      />
-                    )}
-                  </Field>
+                  <PriceInputField
+                    key={field}
+                    size="short"
+                    label={t(tokenPriceCopyKey(role, side, field))}
+                    value={value[side][field]}
+                    inputRef={(node) => {
+                      if (side === 'userPrices') inputs.current[field] = node;
+                    }}
+                    onChange={(amount) => set({ [side]: { ...value[side], [field]: amount } })}
+                  />
                 ))}
               </Fields>
             ))}
@@ -243,6 +236,9 @@ export function PriceConfigFields({
             disabled={disabled}
             title={t('common.modalityPricing.user')}
             value={value.userModalities}
+            registerInput={(key, node) => {
+              inputs.current[key] = node;
+            }}
             onChange={(userModalities) => set({ userModalities })}
           />
           <ModalityPricingFields

@@ -237,6 +237,92 @@ describe('independent price-template management', () => {
     expect(mode).toHaveValue('per_request');
     expect(writes).toHaveLength(0);
   });
+  it('opens the exact price even after switching its side off and collapsing both sections', async () => {
+    const original = {
+      ...template,
+      pricing: {
+        ...template.pricing,
+        user_modalities: {
+          input_enabled: true,
+          output_enabled: true,
+          image: {
+            uncached_input: '2',
+            cache_write_input: '2',
+            cache_read_input: '3',
+            output: '4',
+          },
+        },
+      },
+    };
+    const writes = fixtures(
+      async (body) => json({ ...template, ...body, revision: '5' }),
+      () => json(original),
+    );
+    const { user } = await open();
+    await screen.findByDisplayValue('Full token prices');
+    const title = screen.getByText('Charge by modality');
+    const panel = within(title.closest('details')!);
+    const group = () => within(panel.getByRole('group', { name: 'Image' }));
+    const output = () => group().getByLabelText('Output (credits / million tokens)');
+    const half = screen.getByRole('button', { name: 'Fill rewards with half the price' });
+    const locate = () => screen.getByRole('button', { name: 'Go to pricing error' });
+    fireEvent.change(output(), { target: { value: '1.' } });
+    expect(output()).toHaveAttribute('aria-invalid', 'true');
+    await user.click(panel.getByRole('switch', { name: 'Use output modality prices' }));
+    expect(output()).toHaveValue('1.');
+    await user.click(group().getByText('Inactive prices'));
+    await user.click(title);
+    await user.click(locate());
+    const checkFocus = async () =>
+      waitFor(() => {
+        expect(output()).toBeVisible();
+        expect(output()).toHaveFocus();
+        expect(output()).toHaveAccessibleDescription(
+          /Charge by modality.*Image.*three decimal places/,
+        );
+      });
+    await checkFocus();
+    await user.click(group().getByText('Inactive prices'));
+    await user.click(title);
+    await user.click(half);
+    await checkFocus();
+    expect(screen.getByLabelText('Output user price')).toHaveValue('60');
+    expect(screen.getByLabelText('Output donor reward')).toHaveValue('30');
+    expect(panel.getByRole('switch', { name: 'Use output modality prices' })).not.toBeChecked();
+    fireEvent.change(output(), { target: { value: '1.250' } });
+    expect(output()).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByRole('button', { name: 'Go to pricing error' })).toBeNull();
+    expect(writes).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Save template “Full token prices”' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(JSON.parse(String(writes[0]!.body)).pricing.user_modalities).toMatchObject({
+      output_enabled: false,
+      image: { output: '1.25' },
+    });
+  });
+
+  it('reveals a collapsed threshold and reserve without discarding either input', async () => {
+    const writes = fixtures(async () => json(template));
+    const { user } = await open();
+    await screen.findByDisplayValue('Full token prices');
+    const locate = () => screen.getByRole('button', { name: 'Go to pricing error' });
+    const threshold = screen.getByLabelText('Long-context threshold (input tokens)');
+    const reserve = screen.getByLabelText('Usage reserve (credits)');
+    fireEvent.change(threshold, { target: { value: '9223372036854775808' } });
+    await user.click(threshold.closest('details')!.querySelector('summary')!);
+    expect(threshold).not.toBeVisible();
+    await user.click(locate());
+    expect(threshold).toHaveFocus();
+    expect(threshold).toHaveAccessibleDescription(/9,223,372,036,854,775,807/);
+    fireEvent.change(threshold, { target: { value: '9223372036854775807' } });
+    fireEvent.change(reserve, { target: { value: '0.000' } });
+    await user.click(locate());
+    expect(reserve).toHaveFocus();
+    expect(reserve).toHaveValue('0.000');
+    expect(reserve).toHaveAccessibleDescription(/0.001/);
+    expect(writes).toHaveLength(0);
+  });
+
   it.each(['admin', 'steward'] as const)(
     'keeps unfinished %s modality prices in this draft and omits unconfigured rates on save',
     async (role) => {

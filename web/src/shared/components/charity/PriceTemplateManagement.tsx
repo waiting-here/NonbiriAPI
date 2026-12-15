@@ -36,8 +36,15 @@ import {
   Toggle,
 } from '../ui';
 import { PriceConfigFields } from './PriceConfigFields';
+import { PriceErrorLink } from './PriceInputField';
 import { PriceConfigBrief } from './PriceConfigSummary';
-import { draftPriceConfig, priceDraft, priceDraftError, priceDraftSignature } from './priceDraft';
+import {
+  isPriceInputError,
+  draftPriceConfig,
+  priceDraft,
+  priceDraftError,
+  priceDraftSignature,
+} from './priceDraft';
 import { applySavedFields, mergePriceEdits, type RevisionChange } from './priceRevision';
 import { PriceRevisionReview, ReloadPriceDraft } from './PriceRevisionReview';
 import { oneParam, selectedID } from './managementFields';
@@ -345,6 +352,7 @@ function PriceTemplateEditor({
   const [deleting, setDeleting] = useState(false);
   const [latestLoaded, setLatestLoaded] = useState(false);
   const heading = useRef<HTMLDivElement>(null);
+  const pricingRoot = useRef<HTMLDivElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
@@ -550,6 +558,7 @@ function PriceTemplateEditor({
               }}
             />
             <PriceConfigFields
+              rootRef={pricingRoot}
               disabled={locked}
               role={role}
               value={draft}
@@ -564,7 +573,9 @@ function PriceTemplateEditor({
           </fieldset>
         </PanelBody>
       </Panel>
-      {validation ? (
+      {isPriceInputError(validation) ? (
+        <PriceErrorLink root={pricingRoot} />
+      ) : validation ? (
         <Note tone="bad">
           {validation === 'recurringDiscount'
             ? t('common.operations.charity.validation.recurringDiscount')

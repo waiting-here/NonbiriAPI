@@ -337,6 +337,40 @@ export function priceDraftSignature<T extends PriceDraft>(draft: T): string {
   return JSON.stringify(comparablePriceDraft(draft));
 }
 
+function invalidRates(prices: TokenPrices) {
+  return Object.values(prices).some((rate) => !validPriceInput(rate));
+}
+
+export function invalidModalities(prices: ModalityPricing) {
+  return MODALITIES.some((m) => {
+    const rates = prices[m];
+    return rates !== undefined && invalidRates(rates);
+  });
+}
+
+export function isPriceInputError(error: string | null) {
+  return error === 'contextThreshold' || error === 'modelPrices' || error === 'tokenReserveCredits';
+}
+
+export function contextPriceError(draft: PriceDraft): 'contextThreshold' | 'modelPrices' | null {
+  if (
+    (draft.longEnabled && !validContextThreshold(draft.longThreshold)) ||
+    (draft.penaltyEnabled && !validContextThreshold(draft.penaltyThreshold))
+  )
+    return 'contextThreshold';
+  if (draft.penaltyEnabled && !validPriceInput(draft.penaltyFine)) return 'modelPrices';
+  if (!draft.longEnabled) return null;
+  const invalid =
+    draft.mode === 'per_token'
+      ? invalidRates(draft.longPrices) ||
+        invalidModalities(draft.longUserModalities) ||
+        (draft.longDonorOverride && invalidRates(draft.longDonorRewards)) ||
+        (draft.longDonorModalitiesEnabled && invalidModalities(draft.longDonorModalities))
+      : !validPriceInput(draft.longRequest) ||
+        (draft.longDonorOverride && !validPriceInput(draft.longDonorRequest));
+  return invalid ? 'modelPrices' : null;
+}
+
 export function priceDraftError(
   draft: PriceDraft,
   storedRecurring?: RecurringDiscount,
@@ -348,40 +382,17 @@ export function priceDraftError(
   | 'discountDates'
   | 'recurringDiscount'
   | null {
-  const prices =
-    draft.mode !== 'per_token'
-      ? [draft.requestUser, draft.requestDonor]
-      : [...Object.values(draft.userPrices), ...Object.values(draft.donorRewards)];
-  if (draft.longEnabled)
-    prices.push(
-      ...(draft.mode !== 'per_token' ? [draft.longRequest] : Object.values(draft.longPrices)),
-    );
-  if (draft.longEnabled && draft.longDonorOverride)
-    prices.push(
-      ...(draft.mode === 'per_request'
-        ? [draft.longDonorRequest]
-        : Object.values(draft.longDonorRewards)),
-    );
-  if (draft.mode === 'per_token')
-    for (const p of [
-      draft.userModalities,
-      draft.donorModalities,
-      ...(draft.longEnabled
-        ? [
-            draft.longUserModalities,
-            draft.longDonorModalitiesEnabled ? draft.longDonorModalities : null,
-          ]
-        : []),
-    ]) {
-      for (const key of MODALITIES) if (p?.[key]) prices.push(...Object.values(p[key]));
-    }
-  if (draft.penaltyEnabled) prices.push(draft.penaltyFine);
+  const contextError = contextPriceError(draft);
+  if (contextError) return contextError;
   if (
-    (draft.longEnabled && !validContextThreshold(draft.longThreshold)) ||
-    (draft.penaltyEnabled && !validContextThreshold(draft.penaltyThreshold))
+    draft.mode === 'per_token'
+      ? invalidRates(draft.userPrices) ||
+        invalidRates(draft.donorRewards) ||
+        invalidModalities(draft.userModalities) ||
+        invalidModalities(draft.donorModalities)
+      : !validPriceInput(draft.requestUser) || !validPriceInput(draft.requestDonor)
   )
-    return 'contextThreshold';
-  if (prices.some((value) => !validPriceInput(value))) return 'modelPrices';
+    return 'modelPrices';
   if (!validTokenReserveCredits(draft.tokenReserveCredits)) return 'tokenReserveCredits';
   if (fixedDiscountPercent(draft.discountPercent) === null) return 'discountPercent';
   const start = timeDraftValueOrOriginal(draft.discountStart);

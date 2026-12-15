@@ -101,6 +101,19 @@ export function validPublicDescription(value: string): boolean {
   }
 }
 
+export function focusPriceInput(input: HTMLInputElement | null | undefined) {
+  if (!input) return;
+  for (
+    let fold = input.closest('details');
+    fold;
+    fold = fold.parentElement?.closest('details') ?? null
+  ) {
+    fold.open = true;
+  }
+  input.focus({ preventScroll: true });
+  input.scrollIntoView?.({ block: 'center' });
+}
+
 export function validCount(value: string | null): boolean {
   if (value === null) return true;
   if (!CANONICAL_DECIMAL.test(value)) return false;

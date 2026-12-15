@@ -1,12 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import { Field } from '@shared/components/ui/Field';
+import { PriceInputField } from './PriceInputField';
 import { Fields } from '@shared/components/ui/Fields';
 import { Toggle } from '@shared/components/ui/Toggle';
 import { Fold } from '@shared/components/ui/Fold';
 import type { CharityRole, TokenPrices } from '@shared/operations/charity';
 import { tokenPriceCopyKey } from './managementFields';
 
-import type { PriceDraft } from './priceDraft';
+import { contextPriceError, type PriceDraft } from './priceDraft';
 import { ModalityPricingFields } from './ModalityPricingFields';
 type ContextDraft = PriceDraft;
 
@@ -25,6 +25,7 @@ export function ContextPricingFields({
   return (
     <Fold
       title={t('common.operations.charity.context.settings')}
+      summary={contextPriceError(value) ? t('common.workflow.checkPrices') : undefined}
       defaultOpen={value.longEnabled || value.penaltyEnabled}
     >
       <div className="nb-form">
@@ -40,46 +41,31 @@ export function ContextPricingFields({
         )}
         {value.longEnabled && value.mode !== 'per_search_unit' && (
           <Fields>
-            <Field size="short" label={t('common.operations.charity.context.longThreshold')}>
-              {(props) => (
-                <input
-                  {...props}
-                  inputMode="numeric"
-                  value={value.longThreshold}
-                  onChange={(e) => onChange({ longThreshold: e.target.value })}
-                />
-              )}
-            </Field>
+            <PriceInputField
+              size="short"
+              label={t('common.operations.charity.context.longThreshold')}
+              kind="threshold"
+              value={value.longThreshold}
+              onChange={(longThreshold) => onChange({ longThreshold })}
+            />
             {value.mode === 'per_request' ? (
-              <Field label={t('common.operations.charity.context.requestPrice')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    inputMode="decimal"
-                    value={value.longRequest}
-                    onChange={(e) => onChange({ longRequest: e.target.value })}
-                  />
-                )}
-              </Field>
+              <PriceInputField
+                label={t('common.operations.charity.context.requestPrice')}
+                value={value.longRequest}
+                onChange={(longRequest) => onChange({ longRequest })}
+              />
             ) : (
               (Object.keys(value.longPrices) as (keyof TokenPrices)[]).map((field) => (
-                <Field
+                <PriceInputField
                   key={field}
                   label={t('common.workflow.longPriceField', {
                     field: t(tokenPriceCopyKey(role, 'userPrices', field)),
                   })}
-                >
-                  {(props) => (
-                    <input
-                      {...props}
-                      inputMode="decimal"
-                      value={value.longPrices[field]}
-                      onChange={(e) =>
-                        onChange({ longPrices: { ...value.longPrices, [field]: e.target.value } })
-                      }
-                    />
-                  )}
-                </Field>
+                  value={value.longPrices[field]}
+                  onChange={(price) =>
+                    onChange({ longPrices: { ...value.longPrices, [field]: price } })
+                  }
+                />
               ))
             )}
           </Fields>
@@ -95,36 +81,24 @@ export function ContextPricingFields({
             />
             {value.longDonorOverride &&
               (value.mode === 'per_request' ? (
-                <Field label={t('common.modalityPricing.longRequestReward')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      inputMode="decimal"
-                      value={value.longDonorRequest}
-                      onChange={(e) => onChange({ longDonorRequest: e.target.value })}
-                    />
-                  )}
-                </Field>
+                <PriceInputField
+                  label={t('common.modalityPricing.longRequestReward')}
+                  value={value.longDonorRequest}
+                  onChange={(longDonorRequest) => onChange({ longDonorRequest })}
+                />
               ) : (
                 <Fields>
                   {(Object.keys(value.longDonorRewards) as (keyof TokenPrices)[]).map((field) => (
-                    <Field key={field} label={t(tokenPriceCopyKey(role, 'donorRewards', field))}>
-                      {(props) => (
-                        <input
-                          {...props}
-                          inputMode="decimal"
-                          value={value.longDonorRewards[field]}
-                          onChange={(e) =>
-                            onChange({
-                              longDonorRewards: {
-                                ...value.longDonorRewards,
-                                [field]: e.target.value,
-                              },
-                            })
-                          }
-                        />
-                      )}
-                    </Field>
+                    <PriceInputField
+                      key={field}
+                      label={t(tokenPriceCopyKey(role, 'donorRewards', field))}
+                      value={value.longDonorRewards[field]}
+                      onChange={(price) =>
+                        onChange({
+                          longDonorRewards: { ...value.longDonorRewards, [field]: price },
+                        })
+                      }
+                    />
                   ))}
                 </Fields>
               ))}
@@ -166,26 +140,18 @@ export function ContextPricingFields({
         />
         {value.penaltyEnabled && (
           <Fields>
-            <Field size="short" label={t('common.operations.charity.context.penaltyThreshold')}>
-              {(props) => (
-                <input
-                  {...props}
-                  inputMode="numeric"
-                  value={value.penaltyThreshold}
-                  onChange={(e) => onChange({ penaltyThreshold: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field label={t('common.operations.charity.context.fine')}>
-              {(props) => (
-                <input
-                  {...props}
-                  inputMode="decimal"
-                  value={value.penaltyFine}
-                  onChange={(e) => onChange({ penaltyFine: e.target.value })}
-                />
-              )}
-            </Field>
+            <PriceInputField
+              size="short"
+              label={t('common.operations.charity.context.penaltyThreshold')}
+              kind="threshold"
+              value={value.penaltyThreshold}
+              onChange={(penaltyThreshold) => onChange({ penaltyThreshold })}
+            />
+            <PriceInputField
+              label={t('common.operations.charity.context.fine')}
+              value={value.penaltyFine}
+              onChange={(penaltyFine) => onChange({ penaltyFine })}
+            />
           </Fields>
         )}
       </div>

@@ -27,10 +27,11 @@ import { isAISDKGateway } from '@shared/operations/connectorPolicy';
 import { CloudflareProxyField } from '../CloudflareProxyField';
 import { SessionHeaderFields } from './SessionHeaderFields';
 import { PriceTools } from './PriceTools';
-import { priceDraft, snapshotPriceDraft, type PriceDraft } from './priceDraft';
+import { isPriceInputError, priceDraft, snapshotPriceDraft, type PriceDraft } from './priceDraft';
 import { DraftLeaveGuard } from './DraftLeaveScope';
 import { SectionHead } from '../States';
 import { PriceConfigFields } from './PriceConfigFields';
+import { PriceErrorLink } from './PriceInputField';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ModelTypesField, ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
@@ -162,6 +163,7 @@ function ModelForm({
   }, [createdModel, onCreated]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const pricingModeInput = useRef<HTMLSelectElement>(null);
+  const pricingRoot = useRef<HTMLDivElement>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const referenceTrigger = useRef<HTMLButtonElement>(null);
   const referencePanel = useRef<HTMLDivElement>(null);
@@ -509,6 +511,7 @@ function ModelForm({
           >
             <div className="nb-workflow-price-editor">
               <PriceConfigFields
+                rootRef={pricingRoot}
                 disabled={fieldsDisabled || !canEditPricing}
                 allowSearchUnits={draft.modelTypes.length === 1 && draft.modelTypes[0] === 'rerank'}
                 value={draft}
@@ -716,7 +719,11 @@ function ModelForm({
           }}
         />
       )}
-      {validationError && validationError !== 'rolePolicy' && validationError !== 'modelTypes' ? (
+      {isPriceInputError(validationError) ? (
+        <PriceErrorLink root={pricingRoot} />
+      ) : validationError &&
+        validationError !== 'rolePolicy' &&
+        validationError !== 'modelTypes' ? (
         <p className="field-error" role="alert">
           {validationError === 'searchUnitOperations'
             ? t('common.operations.charity.validation.searchUnitOperations')
