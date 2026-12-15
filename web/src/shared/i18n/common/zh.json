@@ -1010,6 +1010,7 @@
         "tokenLimit": "Token 上限",
         "tokenReserve": "Token 预留量",
         "tokenReserveCredits": "用量预留（积分）",
+        "splitTokenReserveHelp": "每次按两项合计预留 {{total}} 个 Token。只有关闭分开预留后，才使用本框的值。",
         "tokenReserveCreditsHelp": "用于按用量计费请求的预留。留空沿用调用密钥或站点设置。",
         "tokens": "Token 数",
         "effectiveExpiry": "当前有效期",
@@ -1022,6 +1023,8 @@
         "validation": {
           "affinityTTLSeconds": "关联有效时长须为 1–86400 秒的整数。",
           "priceLimit": "金额上限必须是精确的非负积分金额，最多三位小数。",
+          "splitTokenLimit": "输入和输出 Token 限额各填 0 到 9,223,372,036,854,775,807 的整数，或选不限。",
+          "splitTokenReserve": "请分别填写输入和输出预留量。单项可以为 0，两项合计须为 1 到 9,223,372,036,854,775,807 的整数。",
           "countLimits": "调用和 token 限额须为整数，且不超过 9,000,000,000,000,000。",
           "tokenReserve": "Token 预留量必须是 0 至 2,147,483,647 的整数。",
           "safeNote": "审核安全备注最多 256 个字符，且不得包含控制字符。",

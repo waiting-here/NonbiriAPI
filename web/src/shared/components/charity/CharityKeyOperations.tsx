@@ -4,27 +4,17 @@ import { NullableValue } from './NullableValue';
 import { QuotaAmountField } from '../QuotaAmountField';
 import { ChoiceRow } from '../ui/ChoiceRow';
 import { Card, ErrorState, LoadingState, SectionHead } from '@shared/components/States';
-import {
-  Button,
-  Field,
-  Fields,
-  Fold,
-  FormActions,
-  Note,
-  StatusBadge,
-} from '@shared/components/ui';
+import { Button, Field, Fields, Fold, FormActions, Note, StatusBadge } from '@shared/components/ui';
 import {
   charityKeys,
   getManagedDonation,
-  type AdminDonation,
   type CharityRole,
   type DonationEndedReason,
   type ManagedDonationKey,
-  type StewardDonation,
 } from '@shared/operations/charity';
 import { getScopedDonationKey } from '@shared/operations/scopedDonationKey';
 import { ApiError, isManagementForbidden, isUnauthorized } from '@shared/query/http';
-import { createTimeDraft, timeDraftValue, type TimeDraft, type TimeStation } from '@shared/time';
+import type { TimeStation } from '@shared/time';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -33,16 +23,17 @@ import { Link, useLocation } from 'react-router';
 import { logManagementReturnPath } from '../log/managementNavigation';
 import { useKeyManagementSave } from './useKeyManagementSave';
 import { KeyManagementReceiptView } from './KeyManagementReceiptView';
+import { charityCopyKey, charityStateKey, tokenReserveInput } from './managementFields';
 import {
-  charityCopyKey,
-  charityStateKey,
-  MAX_TOKEN_RESERVE,
-  MAX_UNIX_SECOND,
-  validAmount,
-  validCount,
-  validText,
-  validTokenReserve,
-} from './managementFields';
+  canMaintainDonationKey,
+  keyManagementDraft,
+  keySettingsBody,
+  keySettingsError,
+  splitReservations,
+  type KeyManagementDraft,
+  type KeySettingsDraft,
+  type ManagedDonation,
+} from './donationKeyDraft';
 import { charityControlCopy } from '../charityControlCopy';
 import { useCharityModelScope } from '../charityModelScopeContext';
 import { CharitySourceBrowser } from '../CharitySourceBrowser';
@@ -55,140 +46,14 @@ import { ServiceHealth } from '../ResourceHealth';
 import { stationSessionWrite } from '@shared/charityManagement';
 import type { CharityPickerKeyManagerProps } from '../CharityBindingPicker';
 import { FailurePolicyControl } from '../FailurePolicyControl';
-import { ManagedKeyLimitsControl, type ManagedKeyLimitsAuthority } from '../ManagedKeyLimitsControl';
+import {
+  ManagedKeyLimitsControl,
+  type ManagedKeyLimitsAuthority,
+} from '../ManagedKeyLimitsControl';
 import { KeyRateLimitTime } from '../KeyRateLimitTime';
 import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
 import { RecurringLimitsDisclosure } from '../RecurringLimitsDisclosure';
 import { TimeInput } from '../TimeInput';
-
-export type ManagedDonation = AdminDonation | StewardDonation;
-
-export interface KeySettingsDraft {
-  input_tokens_limit: string | null;
-  output_tokens_limit: string | null;
-  input_token_reserve: string | null;
-  output_token_reserve: string | null;
-  price_limit: string | null;
-  calls_limit: string | null;
-  tokens_limit: string | null;
-  token_reserve: number;
-  enabled: boolean;
-  safe_note: string;
-  expiry: TimeDraft;
-  no_expiry: boolean;
-}
-interface KeyManagementDraft extends Omit<KeySettingsDraft, 'enabled'> {
-  enabled: boolean | null;
-}
-
-export const keySettingsDraft = (key: ManagedDonationKey): KeySettingsDraft => ({
-  input_tokens_limit: key.limits.input_tokens ?? null,
-  output_tokens_limit: key.limits.output_tokens ?? null,
-  input_token_reserve: key.input_token_reserve ?? null,
-  output_token_reserve: key.output_token_reserve ?? null,
-  price_limit: key.limits.price,
-  calls_limit: key.limits.calls,
-  tokens_limit: key.limits.tokens,
-  token_reserve: key.token_reserve,
-  enabled:
-    key.charity_state !== 'disabled' &&
-    key.charity_state !== 'ended' &&
-    key.charity_state !== 'expired',
-  safe_note: key.safe_note,
-  expiry: createTimeDraft(key.expires_at, 'second'),
-  no_expiry: key.expires_at === null,
-});
-
-const keyManagementDraft = (key: ManagedDonationKey): KeyManagementDraft => ({
-  ...keySettingsDraft(key),
-  enabled: null,
-});
-
-export type KeySettingsValidation =
-  'priceLimit' | 'countLimits' | 'tokenReserve' | 'safeNote' | 'expiry' | 'expiryAuthorization';
-
-function effectiveExpiry(value: Omit<KeySettingsDraft, 'enabled'>): number | null | undefined {
-  return value.no_expiry ? null : timeDraftValue(value.expiry);
-}
-
-export function keySettingsError(
-  value: Omit<KeySettingsDraft, 'enabled'>,
-  authorizedExpiresAt: number | null,
-): KeySettingsValidation | null {
-  if (!validAmount(value.price_limit)) {
-    return 'priceLimit';
-  }
-  if (!validCount(value.calls_limit) || !validCount(value.tokens_limit)) {
-    return 'countLimits';
-  }
-  if (!validTokenReserve(value.token_reserve)) {
-    return 'tokenReserve';
-  }
-  const split = [
-    value.input_tokens_limit,
-    value.output_tokens_limit,
-    value.input_token_reserve,
-    value.output_token_reserve,
-  ];
-  if (
-    split.some(
-      (item) =>
-        item !== null &&
-        (!/^(0|[1-9][0-9]{0,18})$/.test(item) || BigInt(item) > 9_223_372_036_854_775_807n),
-    )
-  )
-    return 'countLimits';
-  if (
-    (value.input_token_reserve === null) !== (value.output_token_reserve === null) ||
-    ((value.input_tokens_limit !== null || value.output_tokens_limit !== null) &&
-      value.input_token_reserve === null) ||
-    (value.input_token_reserve !== null &&
-      value.output_token_reserve !== null &&
-      (BigInt(value.input_token_reserve) + BigInt(value.output_token_reserve) === 0n ||
-        BigInt(value.input_token_reserve) + BigInt(value.output_token_reserve) >
-          9_223_372_036_854_775_807n))
-  )
-    return 'tokenReserve';
-  if (!validText(value.safe_note, 256)) {
-    return 'safeNote';
-  }
-  const expiry = effectiveExpiry(value);
-  if (
-    !value.no_expiry &&
-    (expiry === undefined ||
-      expiry === null ||
-      !Number.isSafeInteger(expiry) ||
-      expiry < 0 ||
-      expiry > MAX_UNIX_SECOND)
-  ) {
-    return 'expiry';
-  }
-  if (
-    authorizedExpiresAt !== null &&
-    (expiry === undefined || expiry === null || expiry > authorizedExpiresAt)
-  ) {
-    return 'expiryAuthorization';
-  }
-  return null;
-}
-
-export function keySettingsBody(value: KeySettingsDraft | KeyManagementDraft) {
-  const expiresAt = effectiveExpiry(value);
-  if (expiresAt === undefined) throw new Error('Time is not ready');
-  return {
-    price_limit: value.price_limit,
-    input_tokens_limit: value.input_tokens_limit,
-    output_tokens_limit: value.output_tokens_limit,
-    input_token_reserve: value.input_token_reserve,
-    output_token_reserve: value.output_token_reserve,
-    calls_limit: value.calls_limit,
-    tokens_limit: value.tokens_limit,
-    token_reserve: value.token_reserve,
-    enabled: value.enabled,
-    safe_note: value.safe_note,
-    expires_at: expiresAt,
-  };
-}
 
 const endedReasonKey: Record<DonationEndedReason, string> = {
   withdrawn: 'withdrawn',
@@ -261,9 +126,7 @@ export function KeyQuotaFields({
   const { t, i18n } = useTranslation();
   const copy = charityControlCopy(i18n.language);
   const previousReservations = useRef({ input: '', output: '' });
-  const splitRequired = value.input_tokens_limit !== null || value.output_tokens_limit !== null;
-  const split =
-    splitRequired || value.input_token_reserve !== null || value.output_token_reserve !== null;
+  const { required: splitRequired, active: split, total } = splitReservations(value);
   return (
     <>
       <fieldset className="nb-form-section">
@@ -333,16 +196,29 @@ export function KeyQuotaFields({
               />
             </>
           )}
-          <Field label={t('common.operations.charity.tokenReserve')} size="short">
+          <Field
+            label={t('common.operations.charity.tokenReserve')}
+            size="short"
+            help={
+              total !== null
+                ? t('common.operations.charity.splitTokenReserveHelp', { total })
+                : undefined
+            }
+            error={
+              tokenReserveInput(value.token_reserve) === null
+                ? t('common.operations.charity.validation.tokenReserve')
+                : undefined
+            }
+          >
             {(field) => (
               <input
                 {...field}
-                type="number"
-                min="0"
-                max={MAX_TOKEN_RESERVE}
-                step="1"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                required
                 value={value.token_reserve}
-                onChange={(event) => onChange({ token_reserve: Number(event.target.value) })}
+                onChange={(event) => onChange({ token_reserve: event.target.value })}
               />
             )}
           </Field>
@@ -405,19 +281,6 @@ export function DonationKeyEditor(
   );
 }
 
-export function canMaintainDonationKey(
-  donation: Pick<ManagedDonation, 'status'>,
-  key: Pick<ManagedDonationKey, 'can_manage' | 'charity_state' | 'ended_reason'>,
-) {
-  return (
-    (donation.status === 'pending' || donation.status === 'approved') &&
-    key.ended_reason === null &&
-    key.charity_state !== 'ended' &&
-    key.charity_state !== 'expired' &&
-    (key.can_manage ?? donation.status === 'approved')
-  );
-}
-
 function DonationKeySettings({
   item,
   donation,
@@ -447,9 +310,13 @@ function DonationKeySettings({
     const merged = { ...draft };
     let changedBoth = false;
     for (const field of Object.keys(next) as (keyof KeyManagementDraft)[]) {
-      const before = JSON.stringify(prior.draft[field]),
-        latest = JSON.stringify(next[field]),
-        local = JSON.stringify(draft[field]);
+      const comparable = (source: KeyManagementDraft) =>
+        field === 'token_reserve'
+          ? tokenReserveInput(source.token_reserve)
+          : JSON.stringify(source[field]);
+      const before = comparable(prior.draft),
+        latest = comparable(next),
+        local = comparable(draft);
       if (local === before) Object.assign(merged, { [field]: next[field] });
       else if (latest !== before && latest !== local) changedBoth = true;
     }
@@ -724,9 +591,7 @@ function DonationKeySettings({
                   save.mutate(save.variables);
                   return;
                 }
-                const expiresAt = effectiveExpiry(draft);
-                if (expiresAt === undefined || keySettingsError(draft, item.authorized_expires_at))
-                  return;
+                if (keySettingsError(draft, item.authorized_expires_at)) return;
                 const { enabled, ...fields } = keySettingsBody(draft);
                 save.mutate(
                   {
@@ -759,7 +624,6 @@ function DonationKeySettings({
     </div>
   );
 }
-
 
 export function ScopedKeyBrowser({
   disabled = false,

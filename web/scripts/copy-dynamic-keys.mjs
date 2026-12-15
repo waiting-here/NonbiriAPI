@@ -163,6 +163,8 @@ const dynamicCopyKeys = [
     'common.operations.charity.validation.priceLimit',
     'common.operations.charity.validation.countLimits',
     'common.operations.charity.validation.tokenReserve',
+    'common.operations.charity.validation.splitTokenLimit',
+    'common.operations.charity.validation.splitTokenReserve',
     'common.operations.charity.validation.safeNote',
     'common.operations.charity.validation.reviewReason',
     'common.operations.charity.validation.expiry',

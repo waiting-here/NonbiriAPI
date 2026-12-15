@@ -1010,6 +1010,7 @@
         "tokenLimit": "Token limit",
         "tokenReserve": "Token reserve",
         "tokenReserveCredits": "Usage reserve (credits)",
+        "splitTokenReserveHelp": "Each request reserves {{total}} tokens in total. This field applies only when separate reservations are off.",
         "tokenReserveCreditsHelp": "Used before usage-based requests. Leave blank to use the caller key or site reserve.",
         "tokens": "Tokens",
         "effectiveExpiry": "Effective expiry",
@@ -1022,6 +1023,8 @@
         "validation": {
           "affinityTTLSeconds": "Association duration must be a whole number from 1 to 86400 seconds.",
           "priceLimit": "Price limit must be an exact non-negative credit amount with at most three decimal places.",
+          "splitTokenLimit": "For each input or output token limit, enter a whole number from 0 to 9,223,372,036,854,775,807 or select No limit.",
+          "splitTokenReserve": "Enter whole numbers for the input and output reservations. Either can be zero. Together they must total 1 to 9,223,372,036,854,775,807.",
           "countLimits": "Call and token limits must be whole numbers up to 9,000,000,000,000,000.",
           "tokenReserve": "Token reserve must be an integer from 0 through 2,147,483,647.",
           "safeNote": "Reviewer-safe note must be at most 256 characters and contain no control characters.",

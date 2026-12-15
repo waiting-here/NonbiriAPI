@@ -1101,6 +1101,95 @@ describe('CharityManagement corrective controls', () => {
       ],
     });
   });
+  it.each(['pending', 'approved'] as const)(
+    'keeps partial token reserves distinct from an explicit zero on a %s donation',
+    async (status) => {
+      const pending = status === 'pending';
+      const requests = installDonationFetch(pending ? pendingDonation() : approvedDonation());
+      const view = await renderWithProviders(<SessionBackedManagement frame="admin" />, {
+        station: 'admin',
+        role: 'admin',
+      });
+      await view.user.click(await screen.findByRole('button', { name: 'Review' }));
+      if (pending)
+        await view.user.type(
+          await screen.findByLabelText('Reason'),
+          'Read the complete submission',
+        );
+      await view.user.click(
+        await screen.findByText('Quota and reserve', { selector: 'summary strong' }),
+      );
+      const field = screen.getByLabelText('Token reserve', { exact: true });
+      const submit = screen.getByRole('button', {
+        name: pending ? 'Approve donation' : 'Save key limits',
+      });
+      expect(field).toHaveValue('32');
+      for (const raw of ['', '1e', '+', '-', '4.5', '2147483648']) {
+        fireEvent.change(field, { target: { value: raw } });
+        expect(field).toHaveValue(raw);
+        expect(field).toHaveAttribute('aria-invalid', 'true');
+        expect(submit).toBeDisabled();
+      }
+      fireEvent.change(field, { target: { value: '2147483647' } });
+      expect(submit).toBeEnabled();
+      const split = screen.getByRole('checkbox', {
+        name: 'Reserve input and output tokens separately',
+      });
+      await view.user.click(split);
+      const changeSplit = (input: string, output: string) => {
+        fireEvent.change(screen.getByLabelText('Input token reservation'), {
+          target: { value: input },
+        });
+        fireEvent.change(screen.getByLabelText('Output token reservation'), {
+          target: { value: output },
+        });
+      };
+      for (const [input, output] of [
+        ['0', '0'],
+        ['1', ''],
+        ['01', '1'],
+        ['9223372036854775807', '1'],
+      ]) {
+        changeSplit(input, output);
+        expect(submit).toBeDisabled();
+        expect(screen.getByText(/input and output reservations/i)).toBeVisible();
+      }
+      changeSplit('9223372036854775807', '0');
+      expect(submit).toBeEnabled();
+      expect(field).toHaveAccessibleDescription(/9223372036854775807/);
+      fireEvent.change(screen.getByLabelText('Input token reservation'), {
+        target: { value: '80' },
+      });
+      fireEvent.change(screen.getByLabelText('Output token reservation'), {
+        target: { value: '20' },
+      });
+      fireEvent.change(field, { target: { value: '000' } });
+      expect(field).toHaveAccessibleDescription(/100 tokens/);
+      const noLimit = screen.getByRole('checkbox', { name: 'Input token limit · No limit' });
+      await view.user.click(noLimit);
+      const limit = screen.getByLabelText('Input token limit', { exact: true });
+      fireEvent.change(limit, { target: { value: '9223372036854775808' } });
+      expect(screen.getByText(/For each input or output token limit/)).toBeVisible();
+      expect(submit).toBeDisabled();
+      fireEvent.change(limit, { target: { value: '9223372036854775807' } });
+      expect(submit).toBeEnabled();
+      expect(split).toBeDisabled();
+      await view.user.click(noLimit);
+      expect(submit).toBeEnabled();
+      await view.user.click(submit);
+      const writes = pending ? requests.reviewBodies : requests.keyBodies;
+      await waitFor(() => expect(writes).toHaveLength(1));
+      const settings = {
+        token_reserve: 0,
+        input_token_reserve: '80',
+        output_token_reserve: '20',
+        calls_limit: null,
+        expires_at: null,
+      };
+      expect(writes[0]).toMatchObject(pending ? { key_settings: [settings] } : settings);
+    },
+  );
+
   it('restores edited quotas and paired token reservations when a reviewer changes their mind', async () => {
     installDonationFetch(approvedDonation(managedKey()));
     const view = await renderWithProviders(<SessionBackedManagement frame="admin" />, {

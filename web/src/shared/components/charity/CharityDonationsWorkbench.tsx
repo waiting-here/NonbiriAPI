@@ -74,18 +74,16 @@ import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { MarkdownText } from '../MarkdownText';
 import { RecurringLimitsDisclosure } from '../RecurringLimitsDisclosure';
+import { DonationKeyEditor, KeyExpiryEditor, KeyQuotaFields } from './CharityKeyOperations';
 import {
   canMaintainDonationKey,
-  DonationKeyEditor,
-  KeyExpiryEditor,
-  KeyQuotaFields,
   keySettingsBody,
   keySettingsDraft,
   keySettingsError,
   type KeySettingsDraft,
   type KeySettingsValidation,
   type ManagedDonation,
-} from './CharityKeyOperations';
+} from './donationKeyDraft';
 
 const reviewDecisionCopy = {
   approve: 'common.operations.charity.decision.approve',

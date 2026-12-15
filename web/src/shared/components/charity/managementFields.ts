@@ -1,3 +1,4 @@
+import { wholeNumberInput } from '@shared/utils/numberInput';
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import {
   containsForbiddenControl as hasForbiddenControl,
@@ -74,7 +75,7 @@ export const tokenPriceCopyKey = (
   );
 
 export const MAX_MONEY_MILLI = 9_000_000_000_000_000n;
-export const MAX_TOKEN_RESERVE = 2_147_483_647;
+const MAX_TOKEN_RESERVE = 2_147_483_647;
 export const MAX_UNIX_SECOND = 253_402_300_799;
 export const CANONICAL_DECIMAL = /^(0|[1-9][0-9]*)$/;
 export const MODEL_LEVELS = [1, 2, 3, 4, 5, 6] as const;
@@ -124,6 +125,6 @@ export function validTokenReserveCredits(value: string | null): boolean {
   return value === null || (value !== '0' && validAmount(value));
 }
 
-export function validTokenReserve(value: number): boolean {
-  return Number.isSafeInteger(value) && value >= 0 && value <= MAX_TOKEN_RESERVE;
+export function tokenReserveInput(raw: string): number | null {
+  return wholeNumberInput(raw, 0, MAX_TOKEN_RESERVE);
 }
