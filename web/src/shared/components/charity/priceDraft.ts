@@ -3,8 +3,13 @@ import {
   validRecurringDiscount,
   type RecurringDiscount,
 } from '@shared/operations/recurringDiscount';
-import type { CharityPriceConfig, ModalityPricing, TokenPrices } from '@shared/operations/charity';
-import { wholeNumberInput } from '@shared/utils/numberInput';
+import {
+  MODALITIES,
+  type CharityPriceConfig,
+  type ModalityPricing,
+  type TokenPrices,
+} from '@shared/operations/charity';
+import { normalizeCreditInput, wholeNumberInput } from '@shared/utils/numberInput';
 import {
   createTimeDraft,
   timeDraftSignature,
@@ -98,7 +103,7 @@ function hasModalities(value: ModalityPricing) {
   return (
     value.input_enabled ||
     value.output_enabled ||
-    ['text', 'image', 'audio', 'video'].some((key) => Object.hasOwn(value, key))
+    MODALITIES.some((key) => Object.hasOwn(value, key))
   );
 }
 
@@ -106,7 +111,53 @@ export function fixedDiscountPercent(raw: string) {
   return wholeNumberInput(raw, 0, 100);
 }
 
-export function draftPriceConfig(draft: PriceDraft): CharityPriceConfig | null {
+function normalizeRates(prices: TokenPrices) {
+  const copy = { ...prices };
+  for (const key of Object.keys(copy) as (keyof TokenPrices)[])
+    copy[key] = normalizeCreditInput(copy[key]);
+  return copy;
+}
+
+function normalizeModalities(prices: ModalityPricing) {
+  const copy = { ...prices };
+  for (const m of MODALITIES) {
+    const rates = prices[m];
+    if (rates) copy[m] = normalizeRates(rates);
+  }
+  return copy;
+}
+
+function normalizeAmounts<T extends PriceDraft>(draft: T) {
+  return {
+    ...draft,
+    requestUser: normalizeCreditInput(draft.requestUser),
+    requestDonor: normalizeCreditInput(draft.requestDonor),
+    userPrices: normalizeRates(draft.userPrices),
+    donorRewards: normalizeRates(draft.donorRewards),
+    userModalities: normalizeModalities(draft.userModalities),
+    donorModalities: normalizeModalities(draft.donorModalities),
+    tokenReserveCredits:
+      draft.tokenReserveCredits === null ? null : normalizeCreditInput(draft.tokenReserveCredits),
+    longRequest: normalizeCreditInput(draft.longRequest),
+    longDonorRequest: normalizeCreditInput(draft.longDonorRequest),
+    longPrices: normalizeRates(draft.longPrices),
+    longDonorRewards: normalizeRates(draft.longDonorRewards),
+    longUserModalities: normalizeModalities(draft.longUserModalities),
+    longDonorModalities: normalizeModalities(draft.longDonorModalities),
+    penaltyFine: normalizeCreditInput(draft.penaltyFine),
+  };
+}
+
+export function validPriceInput(value: string) {
+  return validAmount(normalizeCreditInput(value));
+}
+
+export function validContextThreshold(value: string) {
+  return /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9_223_372_036_854_775_807n;
+}
+
+export function draftPriceConfig(raw: PriceDraft): CharityPriceConfig | null {
+  const draft = normalizeAmounts(raw);
   const percent = fixedDiscountPercent(draft.discountPercent);
   const start = timeDraftValueOrOriginal(draft.discountStart);
   const end = timeDraftValueOrOriginal(draft.discountEnd);
@@ -127,10 +178,10 @@ export function draftPriceConfig(draft: PriceDraft): CharityPriceConfig | null {
       ...(draft.mode === 'per_token'
         ? {
             ...(hasModalities(draft.userModalities)
-              ? { user_modalities: structuredClone(draft.userModalities) }
+              ? { user_modalities: draft.userModalities }
               : {}),
             ...(hasModalities(draft.donorModalities)
-              ? { donor_modalities: structuredClone(draft.donorModalities) }
+              ? { donor_modalities: draft.donorModalities }
               : {}),
           }
         : {}),
@@ -141,17 +192,17 @@ export function draftPriceConfig(draft: PriceDraft): CharityPriceConfig | null {
               ...(draft.mode === 'per_token'
                 ? {
                     ...(hasModalities(draft.longUserModalities)
-                      ? { user_modalities: structuredClone(draft.longUserModalities) }
+                      ? { user_modalities: draft.longUserModalities }
                       : {}),
                     ...(draft.longDonorModalitiesEnabled
-                      ? { donor_modalities: structuredClone(draft.longDonorModalities) }
+                      ? { donor_modalities: draft.longDonorModalities }
                       : {}),
                   }
                 : {}),
               ...(draft.longDonorOverride
                 ? draft.mode === 'per_request'
                   ? { donor_reward: draft.longDonorRequest }
-                  : { donor_rewards: structuredClone(draft.longDonorRewards) }
+                  : { donor_rewards: draft.longDonorRewards }
                 : {}),
               ...(draft.mode !== 'per_token'
                 ? { user_price: draft.longRequest }
@@ -208,7 +259,8 @@ function emptyModePrices() {
   };
 }
 
-export function priceModeWouldReset(draft: PriceDraft) {
+export function priceModeWouldReset(raw: PriceDraft) {
+  const draft = normalizeAmounts(raw);
   const empty = emptyModePrices();
   return (Object.keys(empty) as (keyof typeof empty)[]).some(
     (field) => JSON.stringify(draft[field]) !== JSON.stringify(empty[field]),
@@ -230,7 +282,7 @@ export function snapshotPriceDraft(draft: PriceDraft): PriceDraft {
  * A rule switched off can still be reopened while editing this draft. */
 export function comparablePriceDraft<T extends PriceDraft>(draft: T) {
   return {
-    ...draft,
+    ...normalizeAmounts(draft),
     ...(!draft.longEnabled
       ? emptyLongPrices()
       : {
@@ -284,16 +336,15 @@ export function priceDraftError(
           ]
         : []),
     ]) {
-      for (const key of ['text', 'image', 'audio', 'video'] as const)
-        if (p?.[key]) prices.push(...Object.values(p[key]));
+      for (const key of MODALITIES) if (p?.[key]) prices.push(...Object.values(p[key]));
     }
   if (draft.penaltyEnabled) prices.push(draft.penaltyFine);
   if (
-    (draft.longEnabled && !/^[1-9][0-9]*$/.test(draft.longThreshold)) ||
-    (draft.penaltyEnabled && !/^[1-9][0-9]*$/.test(draft.penaltyThreshold))
+    (draft.longEnabled && !validContextThreshold(draft.longThreshold)) ||
+    (draft.penaltyEnabled && !validContextThreshold(draft.penaltyThreshold))
   )
     return 'contextThreshold';
-  if (prices.some((value) => !validAmount(value))) return 'modelPrices';
+  if (prices.some((value) => !validPriceInput(value))) return 'modelPrices';
   if (!validTokenReserveCredits(draft.tokenReserveCredits)) return 'tokenReserveCredits';
   if (fixedDiscountPercent(draft.discountPercent) === null) return 'discountPercent';
   const start = timeDraftValueOrOriginal(draft.discountStart);

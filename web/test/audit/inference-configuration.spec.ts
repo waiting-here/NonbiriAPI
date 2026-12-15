@@ -454,9 +454,9 @@ test('modality prices, long-context rewards, template application and search-uni
     const page = await context.newPage();
     await openModel(page, origin, model.id);
     await modality(page, prices.user, prices.text, true, false, {
-      uncached_input: '10',
-      cache_write_input: '2',
-      cache_read_input: '1',
+      uncached_input: '10.00',
+      cache_write_input: '2.000',
+      cache_read_input: '1.0',
     });
     await modality(page, prices.user, prices.image, true, false, {});
     const donor = await modality(page, prices.donor, prices.audio, false, true, { output: '3' });
@@ -471,7 +471,7 @@ test('modality prices, long-context rewards, template application and search-uni
       long.getByRole('switch', { name: prices.longReward, exact: true }),
       true,
     );
-    await long.getByLabel('Output donor reward', { exact: true }).fill('11');
+    await long.getByLabel('Output donor reward', { exact: true }).fill('11.00');
     await modality(long, prices.longUser, prices.text, true, true, {
       uncached_input: '20',
       cache_write_input: '4',
@@ -483,15 +483,15 @@ test('modality prices, long-context rewards, template application and search-uni
       true,
     );
     const longDonor = await modality(long, prices.longDonor, prices.audio, false, true, {
-      output: '13',
+      output: '13.000',
     });
     for (const name of [prices.longDonorOverride, prices.longReward, operations.context.long]) {
       const control = long.getByRole('switch', { name, exact: true });
       await setControlChecked(control, false);
       await setControlChecked(control, true);
     }
-    await expect(long.getByLabel('Output donor reward', { exact: true })).toHaveValue('11');
-    await expect(longDonor.getByLabel(prices.outputRate, { exact: true })).toHaveValue('13');
+    await expect(long.getByLabel('Output donor reward', { exact: true })).toHaveValue('11.00');
+    await expect(longDonor.getByLabel(prices.outputRate, { exact: true })).toHaveValue('13.000');
     await expect(long.getByLabel(operations.context.longThreshold, { exact: true })).toHaveValue(
       '1000',
     );
@@ -596,7 +596,7 @@ test('modality prices, long-context rewards, template application and search-uni
       .getByRole('button', { name: workflow.changePriceModeConfirm, exact: true })
       .click();
     await page.getByLabel(prices.searchCharge, { exact: true }).fill('1.125');
-    await page.getByLabel(prices.searchReward, { exact: true }).fill('0.25');
+    await page.getByLabel(prices.searchReward, { exact: true }).fill('0.250');
     await expect(page.getByRole('switch', { name: prices.input, exact: true })).toHaveCount(0);
     await expect(
       page.getByRole('switch', { name: operations.context.long, exact: true }),

@@ -13,6 +13,11 @@ describe('charity control boundaries', () => {
     ['0', '0'],
     ['0.001', '0'],
     ['0.003', '0.001'],
+    ['0.000', '0'],
+    ['1.0', '0.5'],
+    ['0.010', '0.005'],
+    ['3.500', '1.75'],
+    ['9000000000000.000', '4500000000000'],
     ['3.127', '1.563'],
     ['9000000000000', '4500000000000'],
   ])('halves %s in integer milli-credits', (input, output) => {
@@ -20,7 +25,7 @@ describe('charity control boundaries', () => {
   });
 
   it('rejects invalid or oversized prices instead of truncating them', () => {
-    for (const value of ['', '01', '-1', '1.0', '0.010', '1.0001', '1e3', '9000000000000.001'])
+    for (const value of ['', '01', '-1', '1.', '1.0000', '1.0001', '1e3', '9000000000000.001'])
       expect(halfPrice(value)).toBeNull();
   });
 

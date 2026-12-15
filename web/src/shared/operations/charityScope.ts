@@ -1,3 +1,4 @@
+import { normalizeCreditInput } from '@shared/utils/numberInput';
 import { decimalID } from './wire';
 
 export function charityScopePath(path: string, modelID?: string): string {
@@ -32,7 +33,8 @@ export function excludedFields(value: string): string[] | null {
   return fields;
 }
 
-export function halfPrice(value: string): string | null {
+export function halfPrice(raw: string): string | null {
+  const value = normalizeCreditInput(raw);
   if (!/^(0|[1-9][0-9]{0,15})(\.[0-9]{0,2}[1-9])?$/.test(value)) return null;
   const [whole, fraction = ''] = value.split('.');
   const milli = BigInt(whole) * 1000n + BigInt(fraction.padEnd(3, '0'));

@@ -27,6 +27,21 @@ describe('price revision decisions', () => {
     expect(result.draft.requestUser).toBe('35');
     expect(result.draft.description).toBe('New text');
   });
+  it('distinguishes equivalent amounts from unfinished prices in two editors', () => {
+    const base = { ...initial(), requestUser: '0.1', tokenReserveCredits: '1' };
+    const saved = { ...base, requestUser: '2.75' };
+    const local = { ...base, requestUser: '0.100', tokenReserveCredits: '1.00' };
+    const update = mergePriceEdits(base, local, saved);
+    expect(update.changes.map((c) => c.conflict)).toEqual([false]);
+    expect(update.draft.requestUser).toBe('2.75');
+    expect(mergePriceEdits(base, { ...local, requestUser: '2.750' }, saved).changes).toHaveLength(
+      0,
+    );
+    expect(mergePriceEdits(base, { ...local, requestUser: '0.' }, saved).changes[0].conflict).toBe(
+      true,
+    );
+  });
+
   it('adopts independent changes but keeps ambiguous settings as a unit', () => {
     const base = initial();
     const local = { ...base, description: 'On this page', discountPercent: '0', requestUser: '20' };

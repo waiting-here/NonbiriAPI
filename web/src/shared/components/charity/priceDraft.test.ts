@@ -93,6 +93,144 @@ describe('complete charity price snapshots', () => {
     }
   });
 
+  it('keeps typed decimals intact but compares and saves the exact credit value', () => {
+    const stored = priceDraft();
+    const typed = {
+      ...stored,
+      requestUser: '1.250',
+      requestDonor: '0.000',
+      longEnabled: true,
+      longThreshold: '9223372036854775807',
+      longRequest: '9000000000000.000',
+      longDonorOverride: true,
+      longDonorRequest: '1.00',
+      penaltyEnabled: true,
+      penaltyThreshold: '9007199254740993',
+      penaltyFine: '0.010',
+      tokenReserveCredits: '1.500',
+    };
+    expect(priceDraftError(typed)).toBeNull();
+    const saved = draftPriceConfig(typed)!;
+    expect(saved.pricing).toEqual({
+      mode: 'per_request',
+      user_price: '1.25',
+      donor_reward: '0',
+      long_context: {
+        input_threshold: '9223372036854775807',
+        user_price: '9000000000000',
+        donor_reward: '1',
+      },
+      context_penalty: { input_threshold: '9007199254740993', fine: '0.01' },
+    });
+    expect(saved.token_reserve_credits).toBe('1.5');
+    expect(priceDraftSignature(typed)).toBe(priceDraftSignature(priceDraft(saved)));
+    expect(priceModeWouldReset({ ...stored, requestUser: '0.000' })).toBe(false);
+    expect(typed.requestUser).toBe('1.250');
+    expect(typed.longRequest).toBe('9000000000000.000');
+    expect(typed.penaltyFine).toBe('0.010');
+    expect(typed.tokenReserveCredits).toBe('1.500');
+    const search = {
+      ...stored,
+      mode: 'per_search_unit' as const,
+      requestUser: '1.010',
+      requestDonor: '0.005',
+    };
+    expect(priceDraftError(search)).toBeNull();
+    expect(draftPriceConfig(search)?.pricing).toEqual({
+      mode: 'per_search_unit',
+      user_price: '1.01',
+      donor_reward: '0.005',
+    });
+  });
+
+  it('normalizes every configured token rate without adding a missing modality', () => {
+    const draft = priceDraft(token);
+    const raw = {
+      uncached_input: '2.000',
+      cache_write_input: '3.10',
+      cache_read_input: '1.230',
+      output: '0.000',
+    };
+    const saved = {
+      uncached_input: '2',
+      cache_write_input: '3.1',
+      cache_read_input: '1.23',
+      output: '0',
+    };
+    const group = { input_enabled: true, output_enabled: true, image: raw };
+    const typed = {
+      ...draft,
+      userPrices: raw,
+      donorRewards: raw,
+      longPrices: raw,
+      longDonorOverride: true,
+      longDonorRewards: raw,
+      userModalities: group,
+      donorModalities: { ...group, video: raw },
+      longUserModalities: { ...group, audio: raw },
+      longDonorModalitiesEnabled: true,
+      longDonorModalities: { ...group, text: raw },
+    };
+    const expected = { ...group, image: saved };
+    expect(priceDraftError(typed)).toBeNull();
+    const config = draftPriceConfig(typed)!;
+    expect(config.pricing).toEqual({
+      mode: 'per_token',
+      user_prices: saved,
+      donor_rewards: saved,
+      user_modalities: expected,
+      donor_modalities: { ...expected, video: saved },
+      long_context: {
+        input_threshold: '100000',
+        user_prices: saved,
+        donor_rewards: saved,
+        user_modalities: { ...expected, audio: saved },
+        donor_modalities: { ...expected, text: saved },
+      },
+      context_penalty: token.pricing.context_penalty,
+    });
+    expect(priceDraftSignature(typed)).toBe(priceDraftSignature(priceDraft(config)));
+    expect(typed.longUserModalities.image.output).toBe('0.000');
+  });
+
+  it('only accepts positive signed-64-bit thresholds and exact three-place prices', () => {
+    const draft = priceDraft(token);
+    for (const field of ['longThreshold', 'penaltyThreshold'] as const) {
+      for (const value of [
+        '',
+        '0',
+        '01',
+        '-1',
+        '+1',
+        '1.0',
+        '1e2',
+        '9223372036854775808',
+        '10000000000000000000',
+        '1'.repeat(200),
+      ])
+        expect(priceDraftError({ ...draft, [field]: value }), value).toBe('contextThreshold');
+      for (const value of ['1', '9223372036854775807'])
+        expect(priceDraftError({ ...draft, [field]: value })).toBeNull();
+    }
+    for (const value of [
+      '',
+      '0.0000',
+      '01.20',
+      '1.',
+      '-0.01',
+      '1e2',
+      '1.0000',
+      '9000000000000.001',
+    ]) {
+      expect(priceDraftError({ ...draft, penaltyFine: value }), value).toBe('modelPrices');
+      expect(priceDraftError({ ...draft, tokenReserveCredits: value }), value).toBe(
+        'tokenReserveCredits',
+      );
+    }
+    for (const value of ['0', '0.0', '0.000'])
+      expect(priceDraftError({ ...draft, tokenReserveCredits: value })).toBe('tokenReserveCredits');
+  });
+
   it('round trips all token prices, rewards, reserve, context settings, and discount', () => {
     expect(draftPriceConfig(priceDraft(token))).toEqual(token);
     const draft = priceDraft(token);

@@ -89,12 +89,7 @@ export function modelSignature(draft: ModelDraft) {
   return priceDraftSignature(comparableModel(draft));
 }
 
-function modelBody(
-  draft: ModelDraft,
-  includeTokenReserveCredits: boolean,
-  includeAffinityTTL: boolean,
-  includeHeaders: boolean,
-) {
+function modelBody(draft: ModelDraft, includeAffinityTTL: boolean, includeHeaders: boolean) {
   const affinity = affinitySeconds(draft.affinityTTLSeconds);
   if (includeAffinityTTL && affinity === null) throw new Error('Association duration is not ready');
   const config = draftPriceConfig(draft);
@@ -122,7 +117,7 @@ function modelBody(
   };
   return {
     ...body,
-    ...(includeTokenReserveCredits ? { token_reserve_credits: draft.tokenReserveCredits } : {}),
+    token_reserve_credits: config.token_reserve_credits,
     ...(includeAffinityTTL ? { affinity_ttl_seconds: affinity } : {}),
   };
 }
@@ -182,14 +177,9 @@ export function changedModelFields(
   canEditAffinity: boolean,
 ) {
   const includeHeaders = !base?.session_headers?.some(isUnavailableSessionHeader);
-  const candidate = modelBody(
-    draft,
-    !base || draft.tokenReserveCredits !== (base.token_reserve_credits ?? null),
-    canEditAffinity,
-    includeHeaders,
-  );
+  const candidate = modelBody(draft, canEditAffinity, includeHeaders);
   if (!base) return candidate;
-  const baseline = modelBody(modelDraft(base), true, canEditAffinity, includeHeaders);
+  const baseline = modelBody(modelDraft(base), canEditAffinity, includeHeaders);
   return Object.fromEntries(
     Object.entries(candidate).filter(
       ([key, value]) =>

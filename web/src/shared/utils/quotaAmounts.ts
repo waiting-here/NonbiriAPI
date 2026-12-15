@@ -1,10 +1,9 @@
 import { quotaMetricValue, type RecurringLimitMetric } from '@shared/operations/recurringLimits';
 import { formatCount } from './formatNumber';
+import { normalizeCreditInput } from './numberInput';
 
 export function quotaInput(value: string, metric: RecurringLimitMetric) {
-  if (metric === 'credits' && /^(0|[1-9][0-9]*)\.[0-9]{1,3}$/.test(value))
-    return value.replace(/0+$/, '').replace(/\.$/, '');
-  return value;
+  return metric === 'credits' ? normalizeCreditInput(value) : value;
 }
 
 export function validQuotaInput(value: string, metric: RecurringLimitMetric) {

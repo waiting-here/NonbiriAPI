@@ -1,4 +1,4 @@
-import { wholeNumberInput } from '@shared/utils/numberInput';
+import { normalizeCreditInput, wholeNumberInput } from '@shared/utils/numberInput';
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import {
   containsForbiddenControl as hasForbiddenControl,
@@ -113,6 +113,7 @@ export function validCount(value: string | null): boolean {
 
 export function validAmount(value: string | null): boolean {
   if (value === null) return true;
+  if (value.length > '9000000000000.000'.length) return false;
   try {
     amount(value, 'credits', false, MAX_MONEY_MILLI);
     return true;
@@ -122,7 +123,9 @@ export function validAmount(value: string | null): boolean {
 }
 
 export function validTokenReserveCredits(value: string | null): boolean {
-  return value === null || (value !== '0' && validAmount(value));
+  if (value === null) return true;
+  const reserve = normalizeCreditInput(value);
+  return reserve !== '0' && validAmount(reserve);
 }
 
 export function tokenReserveInput(raw: string): number | null {
