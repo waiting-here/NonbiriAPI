@@ -13,7 +13,7 @@ import {
   normalizeDiscoveryPreset,
   normalizeModelMappings,
 } from '@shared/connections';
-import type { BindingTarget } from './types';
+import type { BindingReplacement, BindingTarget } from './types';
 import { normalizeSessionHeaders } from '@shared/sessionHeaders';
 import { normalizeCloudflareProxyMode } from '@shared/cloudflareProxy';
 import { responseFields } from '@shared/query/responseFields';
@@ -1552,6 +1552,33 @@ export function normalizeManualEntriesResponse(value: unknown): ManualEntriesRes
   if (entries.some((entry) => entry.source_type !== 'manual')) invalid('manual catalog response');
   uniqueBy(entries, (entry) => entry.id, 'manual catalog entry ids');
   return { entries };
+}
+
+export function normalizeManualUpdateReceipt(
+  value: unknown,
+  expected: readonly BindingReplacement[],
+) {
+  const record = responseRecord(value, ['entries', 'replacements'], [], 'manual update receipt');
+  const { entries } = normalizeManualEntriesResponse({ entries: record.entries });
+  const received = record.replacements;
+  if (entries.length !== 1 || !Array.isArray(received) || received.length !== expected.length) {
+    invalid('manual update receipt');
+  }
+  for (const [i, replacement] of expected.entries()) {
+    const item = responseRecord(
+      received[i],
+      ['binding_id', 'replacement_upstream_model_id'],
+      [],
+      'binding replacement',
+    );
+    if (
+      item.binding_id !== replacement.binding_id ||
+      item.replacement_upstream_model_id !== replacement.replacement_upstream_model_id
+    ) {
+      invalid('binding replacement');
+    }
+  }
+  return { entries, replacements: expected };
 }
 
 function normalizeAffectedModel(value: unknown): AffectedModel {

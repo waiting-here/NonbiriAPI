@@ -458,6 +458,7 @@ function ManualEntryRow({
           provider: string;
           expected_pair_revision: string;
           replacements: BindingReplacement[];
+          response?: 'receipt';
         };
       }
     | { kind: 'delete'; expectedPairRevision: string; replacements: BindingReplacement[] };
@@ -474,7 +475,8 @@ function ManualEntryRow({
           identity,
           context.signal,
         );
-        context.commit(() => applyManualUpdateToCache(queryClient, accountId, response));
+        if ('affected_models' in response)
+          context.commit(() => applyManualUpdateToCache(queryClient, accountId, response));
       } else
         await deleteManualEntry(
           endpointId,
@@ -602,6 +604,7 @@ function ManualEntryRow({
         provider,
         expected_pair_revision: original.pair_revision,
         replacements: updateNeedsReplacements ? replacementPayload() : [],
+        ...(updateNeedsReplacements ? { response: 'receipt' as const } : {}),
       },
     });
   };

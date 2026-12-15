@@ -247,6 +247,10 @@ WHERE e.user_id=? AND e.id=? AND k.id=? AND c.id=?`, userID, endpointID, keyID, 
 }
 
 func (r *Repository) UpdateManualEntry(ctx context.Context, userID, endpointID, keyID, entryID int64, mutation ControlMutation, input UpdateManualInput) (MutationResult[ManualUpdateResponse], error) {
+	return r.updateManualEntry(ctx, userID, endpointID, keyID, entryID, mutation, input, false)
+}
+
+func (r *Repository) updateManualEntry(ctx context.Context, userID, endpointID, keyID, entryID int64, mutation ControlMutation, input UpdateManualInput, compact bool) (MutationResult[ManualUpdateResponse], error) {
 	if r == nil || userID <= 0 || endpointID <= 0 || keyID <= 0 || entryID <= 0 || mutation.Route != routeManualEntry || mutation.Method != http.MethodPatch || !mutationPathIDs(mutation, endpointID, keyID, entryID) || mutation.Query != "" ||
 		input.ExpectedPairRevision < 1 || !validateCatalogText(input.UpstreamModelID, 1, 512) || !validateCatalogText(input.Provider, 0, 128) || !validReplacements(input.Replacements) {
 		return MutationResult[ManualUpdateResponse]{}, ErrInvalidRequest
@@ -266,6 +270,9 @@ func (r *Repository) UpdateManualEntry(ctx context.Context, userID, endpointID, 
 		return MutationResult[ManualUpdateResponse]{}, err
 	}
 	if decision.Kind == idempotency.Replay {
+		if compact {
+			return replayManualUpdateReceipt(decision, input.Replacements)
+		}
 		return r.replayManualModelUpdate(decision)
 	}
 	current, err := manualEntryOwnerTx(ctx, tx, userID, endpointID, keyID, entryID)
@@ -368,12 +375,17 @@ WHERE id=? AND endpoint_key_id=? AND source_type='manual'`, input.UpstreamModelI
 	if err != nil {
 		return MutationResult[ManualUpdateResponse]{}, err
 	}
-	affected, err := r.affectedModelsTx(ctx, tx, userID, affectedIDs)
-	if err != nil {
-		return MutationResult[ManualUpdateResponse]{}, err
+	var out MutationResult[ManualUpdateResponse]
+	if compact {
+		out, err = finishManualUpdateReceipt(ctx, tx, decision, entry, input.Replacements)
+	} else {
+		affected, readErr := r.affectedModelsTx(ctx, tx, userID, affectedIDs)
+		if readErr != nil {
+			return MutationResult[ManualUpdateResponse]{}, readErr
+		}
+		response := ManualUpdateResponse{Entries: []CatalogEntry{entry}, AffectedModels: affected}
+		out, err = finishJSONMutation(ctx, tx, decision, http.StatusOK, response)
 	}
-	response := ManualUpdateResponse{Entries: []CatalogEntry{entry}, AffectedModels: affected}
-	out, err := finishJSONMutation(ctx, tx, decision, http.StatusOK, response)
 	if err != nil {
 		return MutationResult[ManualUpdateResponse]{}, err
 	}
@@ -577,8 +589,12 @@ SELECT EXISTS(SELECT 1 FROM model_binding_targets t JOIN model_bindings b ON b.i
 		if binding.targetRevision == int64(^uint64(0)>>1) {
 			return nil, ErrResourceLimit
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE model_binding_targets SET upstream_model_id=?,revision=revision+1,updated_at=? WHERE id=? AND binding_id=?`, target, now, binding.targetID, binding.id); err != nil {
+		result, err := tx.ExecContext(ctx, `UPDATE model_binding_targets SET upstream_model_id=?,revision=revision+1,updated_at=? WHERE id=? AND binding_id=? AND revision=?`, target, now, binding.targetID, binding.id, binding.targetRevision)
+		if err != nil {
 			return nil, conflictOrError("replace binding", err)
+		}
+		if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+			return nil, ErrConflict
 		}
 		affected[binding.modelID] = struct{}{}
 	}

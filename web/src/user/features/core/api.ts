@@ -27,6 +27,7 @@ import {
   normalizeHomeGameSummary,
   normalizeManualEntriesResponse,
   normalizeManualUpdateResponse,
+  normalizeManualUpdateReceipt,
   normalizeModel,
   normalizeModelPage,
   normalizeUserEnvelope,
@@ -862,16 +863,20 @@ export async function updateManualEntry(
     provider: string;
     expected_pair_revision: string;
     replacements: BindingReplacement[];
+    response?: 'receipt';
   },
   operation: OperationIdentity,
   signal?: AbortSignal,
-): Promise<ManualUpdateResponse> {
+): Promise<ManualUpdateResponse | ReturnType<typeof normalizeManualUpdateReceipt>> {
   const record = exactInput(
     input,
     ['upstream_model_id', 'provider', 'expected_pair_revision', 'replacements'],
-    [],
+    ['response'],
     'manual catalog update input',
   );
+  if (Object.hasOwn(record, 'response') && record.response !== 'receipt') {
+    throw new ApiError('invalid_request', 'Invalid manual update response mode.', 400);
+  }
   if (!Array.isArray(record.replacements) || record.replacements.length > 256) {
     throw new ApiError('invalid_request', 'Invalid binding replacements.', 400);
   }
@@ -904,6 +909,7 @@ export async function updateManualEntry(
       true,
     ),
     replacements: canonicalReplacements,
+    ...(record.response === 'receipt' ? { response: 'receipt' } : {}),
   };
   const response = await coreRequest(
     `/api/endpoints/${pathID(endpointId, 'endpoint id')}/keys/${pathID(keyId, 'endpoint key id')}/models/manual/${pathID(entryId, 'catalog entry id')}`,
@@ -915,7 +921,10 @@ export async function updateManualEntry(
     },
   );
   expectedStatus(response.status, 200, 'manual catalog update');
-  const result = normalizeManualUpdateResponse(response.payload);
+  const result =
+    record.response === 'receipt'
+      ? normalizeManualUpdateReceipt(response.payload, canonicalReplacements)
+      : normalizeManualUpdateResponse(response.payload);
   const entry = result.entries[0];
   if (
     !entry ||
@@ -930,6 +939,7 @@ export async function updateManualEntry(
       200,
     );
   }
+  if ('replacements' in result) return result;
   const projectedBindings = new Map<string, string>();
   for (const affected of result.affected_models) {
     for (const binding of affected.bindings) {

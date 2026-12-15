@@ -110,3 +110,108 @@ func TestManualCatalogReceiptPreservesOriginalBatch(t *testing.T) {
 		})
 	}
 }
+
+func TestManualUpdateReceiptIgnoresUnrelatedBindingSize(t *testing.T) {
+	ctx := t.Context()
+	env := newResourceTestEnvironment(t)
+	user := env.seedUser(t, "catalog-replacement-owner")
+	endpointID := resourceTestID(t, env.createEndpoint(t, user, resourceTestKey('a')).ID)
+	key := env.createEndpointKey(t, user, endpointID, resourceTestKey('b'))
+	keyID := resourceTestID(t, key.ID)
+	rows := make([]ManualCatalogInput, 50)
+	choices := make([]BindingSelection, len(rows))
+	wire := make([]bindingSelectionCanonical, len(rows))
+	for i := range rows {
+		name := fmt.Sprintf("%03d", i) + strings.Repeat("界", 509)
+		if i == 0 {
+			name = "old"
+		}
+		rows[i] = ManualCatalogInput{UpstreamModelID: name}
+		choices[i] = BindingSelection{EndpointKeyID: keyID, UpstreamModelID: name}
+		wire[i] = bindingSelectionCanonical{EndpointKeyID: key.ID, UpstreamModelID: name}
+	}
+	create := resourceTestMutation(t, resourceTestKey('c'), "POST", routeManualCatalog, []int64{endpointID, keyID}, createManualCanonical{Entries: rows})
+	created, err := env.repository.CreateManualEntries(ctx, user, endpointID, keyID, create, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := created.Value.Entries[0]
+	entryID := resourceTestID(t, first.ID)
+	model := env.createModel(t, user, resourceTestKey('d'), "team", "assistant")
+	modelID := resourceTestID(t, model.ID)
+	batch := resourceTestMutation(t, resourceTestKey('e'), "POST", routeBindingBatchReceipt, []int64{modelID}, addBindingsCanonical{ExpectedBindingRevision: "0", Selections: wire})
+	if _, err := env.repository.addBindings(ctx, user, modelID, batch, 0, choices, true); err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := env.repository.ListBindings(ctx, user, modelID)
+	if err != nil || len(bindings.Bindings) != 50 {
+		t.Fatalf("binding list: %v", err)
+	}
+	id := bindings.Bindings[0].ID
+	replace := []bindingReplacementCanonical{{BindingID: id, ReplacementUpstreamModelID: "new"}}
+	path := []int64{endpointID, keyID, entryID}
+	body := updateManualCanonical{UpstreamModelID: "new", ExpectedPairRevision: "1", Replacements: replace}
+	input := UpdateManualInput{UpstreamModelID: "new", ExpectedPairRevision: 1, Replacements: []BindingReplacement{{BindingID: resourceTestID(t, id), ReplacementUpstreamModelID: "new"}}}
+	full := resourceTestMutation(t, resourceTestKey('f'), "PATCH", routeManualEntry, path, body)
+	if _, err := env.repository.UpdateManualEntry(ctx, user, endpointID, keyID, entryID, full, input); !errors.Is(err, ErrResourceLimit) {
+		t.Fatalf("full projection: %v", err)
+	}
+	mode := "receipt"
+	body.Response = &mode
+	mutation := resourceTestMutation(t, resourceTestKey('f'), "PATCH", routeManualEntry, path, body)
+	run := func() (MutationResult[ManualUpdateResponse], error) {
+		return env.repository.updateManualEntry(ctx, user, endpointID, keyID, entryID, mutation, input, true)
+	}
+	got, err := run()
+	if err != nil || got.Status != 200 || got.Replayed || len(got.Body) > 1024 || bytes.Contains(got.Body, []byte("affected_models")) || bytes.Contains(got.Body, []byte("界")) {
+		t.Fatalf("compact response: %v (%d bytes)", err, len(got.Body))
+	}
+	var saved struct {
+		Entries      []CatalogEntry                `json:"entries"`
+		Replacements []bindingReplacementCanonical `json:"replacements"`
+	}
+	if err := json.Unmarshal(got.Body, &saved); err != nil || !reflect.DeepEqual(saved.Replacements, replace) || len(saved.Entries) != 1 || saved.Entries[0].UpstreamModelID != "new" || saved.Entries[0].ID != first.ID || saved.Entries[0].PairRevision != "2" {
+		t.Fatalf("manual update response: %s (%v)", got.Body, err)
+	}
+	if _, err := env.repository.UpdateManualEntry(ctx, user, endpointID, keyID, entryID, full, input); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed response mode: %v", err)
+	}
+	replay, err := run()
+	if err != nil || !replay.Replayed || !bytes.Equal(got.Body, replay.Body) {
+		t.Fatalf("receipt replay: %v", err)
+	}
+	after, err := env.repository.ListBindings(ctx, user, modelID)
+	if err != nil || len(after.Bindings) != 50 || after.BindingRevision != "2" || after.Bindings[0].UpstreamModelID != "new" || !reflect.DeepEqual(bindings.Bindings[1:], after.Bindings[1:]) {
+		t.Fatalf("unexpected binding changes: %v", err)
+	}
+}
+
+func TestManualUpdateReceiptReplaysExactLargeTargets(t *testing.T) {
+	entries := []CatalogEntry{{ID: "31", SourceType: "manual", PairRevision: "4", UpstreamModelID: "new"}}
+	replacements := make([]BindingReplacement, maxBindingBatch)
+	for i := range replacements {
+		replacements[i] = BindingReplacement{BindingID: int64(i + 1), ReplacementUpstreamModelID: fmt.Sprintf("%03d", i) + strings.Repeat("界", 200)}
+	}
+	body, err := manualUpdateReceiptBody(entries, replacements)
+	if err != nil || len(body) <= idempotency.MaxResponseBytes || len(body) > idempotency.MaxControlBodyBytes {
+		t.Fatalf("large update response: %d, %v", len(body), err)
+	}
+	stored, err := encodeManualReceipt(manualUpdatePrefix, entries, body)
+	if err != nil || len(stored) > idempotency.MaxResponseBytes || bytes.Contains(stored, []byte("界")) {
+		t.Fatalf("unexpected stored response: %d, %v", len(stored), err)
+	}
+	decision := idempotency.Decision{Kind: idempotency.Replay, HTTPStatus: 200, ResponseBody: stored}
+	replay, err := replayManualUpdateReceipt(decision, replacements)
+	if err != nil || !replay.Replayed || !bytes.Equal(body, replay.Body) {
+		t.Fatalf("replay: %v", err)
+	}
+	replacements[0], replacements[1] = replacements[1], replacements[0]
+	if _, err := replayManualUpdateReceipt(decision, replacements); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("reordered targets: %v", err)
+	}
+	replacements[0], replacements[1] = replacements[1], replacements[0]
+	decision.ResponseBody = bytes.Replace(stored, []byte("\"new\""), []byte("\"old\""), 1)
+	if _, err := replayManualUpdateReceipt(decision, replacements); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("changed entry: %v", err)
+	}
+}
