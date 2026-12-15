@@ -229,13 +229,16 @@ func TestPerformanceSeparatesEventStreamsAndLeaderboards(t *testing.T) {
 func TestLogQueryPerformanceUsesBoundedRouteTemplates(t *testing.T) {
 	p := NewPerformance()
 	handler := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+	expected := map[string]bool{}
 	for _, root := range []string{"/api/logs", "/api/steward/logs", "/admin/api/logs"} {
-		for _, suffix := range []string{"", "/export.csv", "/export.json", "/private-request"} {
+		suffixes := []string{"", "/export.csv", "/export.json", "/{id}"}
+		if root != "/api/logs" {
+			suffixes = append(suffixes, "/pressure", "/diagnostic-capacity")
+		}
+		for _, suffix := range suffixes {
+			expected[root+suffix] = true
 			for i := range 10 {
-				path := root + suffix
-				if suffix == "/private-request" {
-					path += fmt.Sprint(i)
-				}
+				path := root + strings.ReplaceAll(suffix, "{id}", fmt.Sprintf("private-request-%d", i))
 				request := httptest.NewRequest(http.MethodGet, path+"?charity_model=private-model&page=2", nil)
 				request.Header.Set("Authorization", "private-token")
 				handler.ServeHTTP(httptest.NewRecorder(), request)
@@ -243,12 +246,18 @@ func TestLogQueryPerformanceUsesBoundedRouteTemplates(t *testing.T) {
 		}
 	}
 	rows := p.Drain()
-	if len(rows) != 12 {
-		t.Fatalf("unexpected log route cardinality: %d", len(rows))
+	if len(rows) != len(expected) {
+		t.Fatalf("got %d log routes, want %d", len(rows), len(expected))
 	}
 	for _, row := range rows {
-		if row.Completed != 10 {
+		if !expected[row.Route] || row.Completed != 10 {
 			t.Fatalf("split aggregate: %+v", row)
+		}
+		delete(expected, row.Route)
+	}
+	for _, path := range []string{"/api/logs/pressure", "/api/logs/diagnostic-capacity", "/api/logs/pressure-copy"} {
+		if got := performanceRoute(path); got != "/api/logs/{id}" {
+			t.Fatalf("unexpected user log route: %s", got)
 		}
 	}
 	encoded, err := json.Marshal(rows)

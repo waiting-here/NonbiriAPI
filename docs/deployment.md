@@ -231,6 +231,11 @@ and `http.peak` is the true simultaneous peak across routes. Do not sum route
 peaks. Proxy refusals that never reach the process are outside these counters.
 Long streams span windows and complete when their handler returns.
 
+For both `/admin/api/logs` and `/api/steward/logs`, the pressure monitor
+(`/pressure`), diagnostic storage summary (`/diagnostic-capacity`) and
+request detail (`/{id}`) have separate timers. Through v1.6.0 the detail
+timer included all three. Compare like operations across the same time window.
+
 `db_waits` and `db_wait_ms` are database-pool deltas for the whole process;
 `db_in_use` and `db_open` are samples at emission. The same fields are separated
 under `db_pools.writer` and `db_pools.reader` as `waits,wait_ms,in_use,open`.
