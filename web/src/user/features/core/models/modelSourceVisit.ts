@@ -2,7 +2,7 @@ import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useLocation } from 'react-router';
 import type { NativeService } from '@shared/nativeServices';
-import { listReturnPath } from '@shared/operations/listReturn';
+import { modelListReturnPath } from '@shared/operations/listReturn';
 import { resourceNavigation } from '@shared/operations/resourceNavigation';
 import type { Connection } from '../connections/types';
 import { coreKeys } from '../queries';
@@ -70,7 +70,7 @@ export function useModelSourceVisit(accountId: string, modelId: string) {
   const endpointState = {
     returnTo: path,
     modelSourceEntry: location.key,
-    modelSourceParent: listReturnPath(location.state, '/models', '/issues'),
+    modelSourceParent: modelListReturnPath(location.state),
   };
   return { restored, remember, endpointState };
 }

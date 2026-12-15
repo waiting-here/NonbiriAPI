@@ -4,7 +4,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { useLocation, useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
-import { KeyBrowseSummary } from './ResourceBrowse';
+import { EndpointBindingPages, KeyBrowseSummary } from './ResourceBrowse';
 import type { EndpointKey, KeyBindingView } from './types';
 
 const binding = (n: number): KeyBindingView => ({
@@ -48,6 +48,19 @@ const key = {
     },
   },
 } as EndpointKey;
+
+function EndpointScreen() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="location">{location.search}</output>
+      <output data-testid="origin">{location.state?.returnTo}</output>
+      <button onClick={() => navigate(-1)}>Browser back</button>
+      <EndpointBindingPages accountId="1" endpointId="11" />
+    </>
+  );
+}
 
 function Screen() {
   const location = useLocation();
@@ -155,4 +168,64 @@ describe('resource connection browsing', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toHaveAttribute('aria-expanded', 'true');
   });
+});
+
+it('reads all endpoint sources independently and preserves the outer key filter and pages on a model link', async () => {
+  const read = vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input), 'http://user.test');
+    const page = url.searchParams.get('page');
+    const data =
+      page === '2'
+        ? [binding(21)]
+        : Array.from({ length: 20 }, (_, i) =>
+            i === 1
+              ? {
+                  ...binding(1),
+                  target_id: '2',
+                  endpoint_key_id: '22',
+                  credential_note: 'Night shift',
+                  state: 'key_disabled',
+                }
+              : binding(i + 1),
+          );
+    return Response.json({
+      data,
+      next_cursor: null,
+      pagination: { page, page_size: 20, total_items: '21', total_pages: '2' },
+    });
+  });
+  vi.stubGlobal('fetch', read);
+  const route =
+    '/endpoints?endpoint_id=11&keys_q=no-match&keys_page=3&routes_21_page=2&routes_endpoint_page=1';
+  const view = await renderWithProviders(<EndpointScreen />, { station: 'user', route });
+  expect(await screen.findByText('Page 1 of 2')).toBeVisible();
+  expect(screen.getAllByRole('link', { name: 'owner/model-1' })).toHaveLength(2);
+  expect(screen.getByText(/Night shift/)).toHaveTextContent('Night shift · head…tail · #22');
+  expect(screen.getByText(/Sources on this endpoint/)).toHaveTextContent('21');
+  expect(read.mock.calls[0]![0]).toBe('/api/endpoints/11/bindings?page=1&page_size=20');
+  await view.user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByText('Page 2 of 2');
+  expect(screen.getByTestId('location')).toHaveTextContent(
+    'keys_q=no-match&keys_page=3&routes_21_page=2&routes_endpoint_page=2',
+  );
+  await view.user.click(screen.getByRole('link', { name: 'owner/model-21' }));
+  expect(screen.getByTestId('origin')).toHaveTextContent(route.slice(0, -1) + '2');
+  expect(screen.getByTestId('location')).toHaveTextContent('model_id=21');
+});
+
+it('does not label unrelated rows as sources for this endpoint', async () => {
+  const data = [{ ...binding(3), endpoint_id: '12' }];
+  vi.stubGlobal('fetch', async () =>
+    Response.json({
+      data,
+      next_cursor: null,
+      pagination: { page: '1', page_size: 20, total_items: '1', total_pages: '1' },
+    }),
+  );
+  await renderWithProviders(<EndpointScreen />, {
+    station: 'user',
+    route: '/endpoints?endpoint_id=11&routes_endpoint_page=1',
+  });
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByRole('link')).toBeNull();
 });

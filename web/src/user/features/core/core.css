@@ -1006,6 +1006,10 @@
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-xs);
 }
+.services-summary-facts {
+  align-items: start;
+}
+
 .services-detail__panel {
   min-width: 0;
 }

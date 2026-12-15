@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { endpointReturnState, listReturnPath } from './listReturn';
+import { endpointReturnState, listReturnPath, modelListReturnPath } from './listReturn';
 
 describe('list return locations', () => {
   it('preserves the exact list filter and nested pagination context', () => {
@@ -40,4 +40,15 @@ describe('list return locations', () => {
   ])('falls back for a foreign or malformed route: %j', (state) => {
     expect(listReturnPath(state, '/endpoints')).toBe('/endpoints');
   });
+});
+
+it('retains the current endpoint when inspecting a linked model', () => {
+  for (const path of ['/endpoints', '/endpoints/11']) {
+    const returnTo = path + '?keys_page=2&routes_endpoint_page=3';
+    expect(modelListReturnPath({ returnTo })).toBe(returnTo);
+    expect(
+      endpointReturnState({ modelSourceParent: returnTo }, '/models?model_id=2'),
+    ).toMatchObject({ returnTo });
+  }
+  expect(modelListReturnPath({ returnTo: '/endpoints/11/settings' })).toBe('/models');
 });

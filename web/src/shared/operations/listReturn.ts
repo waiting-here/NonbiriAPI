@@ -13,12 +13,21 @@ export function listReturnPath(state: unknown, listPath: string, ...otherLists: 
     : listPath;
 }
 
+/** Legacy endpoint details and the service workspace both link to a model. */
+export function modelListReturnPath(state: unknown): string {
+  const value =
+    state && typeof state === 'object' ? (state as Record<string, unknown>).returnTo : undefined;
+  const path = typeof value === 'string' ? value.split('?', 1)[0] : undefined;
+  const endpoint = path && /^\/endpoints\/[1-9][0-9]*$/.test(path) ? path : '/endpoints';
+  return listReturnPath(state, '/models', '/issues', endpoint);
+}
+
 /** Preserve the model page's own list return when it opens an upstream pair. */
 export function endpointReturnState(state: unknown, destination: string): unknown {
   if (destination.split('?')[0] !== '/models' || !state || typeof state !== 'object') return state;
   const origin = state as Record<string, unknown>;
   return {
-    returnTo: listReturnPath({ returnTo: origin.modelSourceParent }, '/models', '/issues'),
+    returnTo: modelListReturnPath({ returnTo: origin.modelSourceParent }),
     modelSourceEntry:
       typeof origin.modelSourceEntry === 'string' ? origin.modelSourceEntry : undefined,
   };

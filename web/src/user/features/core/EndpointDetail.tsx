@@ -100,7 +100,8 @@ import type { NumberedCatalogView } from './pageTypes';
 import { ManualEntryReview, ManualReplacements } from './ManualEntryReview';
 import { exactTextIssue } from '@shared/utils/textLimits';
 import { useManualImpacts, type ManualImpact } from './manualImpacts';
-import { KeyBrowseSummary } from './ResourceBrowse';
+import { EndpointBindingPages, KeyBrowseSummary } from './ResourceBrowse';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { createOperationIdentity, isConflict, isOutcomeUnknown } from './request';
 import { endpointSecretDraftReducer, initialEndpointSecretDraftState } from './stateMachines';
 import { validateEndpointSecret } from './normalizers';
@@ -1192,7 +1193,6 @@ function EndpointKeyCard({
   keyData,
   onRefresh,
   readFailed,
-  suppressRoutePanel = false,
   onChooseConnection,
   initialModelsOpen = false,
   summaryOnly = false,
@@ -1214,7 +1214,6 @@ function EndpointKeyCard({
   accountId: string;
   onChooseConnection: () => void;
   endpoint: Endpoint;
-  suppressRoutePanel?: boolean;
   keyData: EndpointKey;
   onRefresh: () => Promise<EndpointKey | undefined>;
   readFailed: boolean;
@@ -1240,7 +1239,7 @@ function EndpointKeyCard({
   const [modelsVisited, setModelsVisited] = useState(initialModelsOpen);
   const [catalogReveal, setCatalogReveal] = useState(0);
   const routesOpen = new URLSearchParams(location.search).has(`routes_${keyData.id}_page`);
-  const showModels = modelsOpen || (routesOpen && !suppressRoutePanel);
+  const showModels = modelsOpen || routesOpen;
   const focusKey = (edit = false, routes = false) => {
     const next = new URLSearchParams(location.search);
     next.set('focus_key_id', keyData.id);
@@ -1875,7 +1874,18 @@ export function EndpointDetail({
   const { t: text } = useTranslation();
   const { t: ui } = useRegisteredCopy(pageCopyKeys);
   const [adaptationCount, setAdaptationCount] = useState<number | null>(null);
-  const [usingModels, setUsingModels] = useState(false);
+  const [params, setParams] = useSearchState();
+  const usingModels = params.has('routes_endpoint_page');
+  const setUsingModels = (open: boolean) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (open) next.set('routes_endpoint_page', '1');
+      else {
+        next.delete('routes_endpoint_page');
+        next.delete('routes_endpoint_page_size');
+      }
+      return next;
+    });
   const [entryScopeOpen, setEntryScopeOpen] = useState(false);
   const entryScopeRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -2249,8 +2259,11 @@ export function EndpointDetail({
                 <button
                   type="button"
                   className="nb-btn nb-btn--ghost nb-btn--sm"
-                  disabled={filters.blocked}
-                  onClick={() => setUsingModels(true)}
+                  aria-label={text('user.services.showEndpointModels', {
+                    total: endpoint.data.browse?.model_count ?? '—',
+                  })}
+                  aria-expanded={usingModels}
+                  onClick={() => setUsingModels(!usingModels)}
                 >
                   {endpoint.data.browse?.model_count ?? '—'}
                 </button>
@@ -2281,31 +2294,17 @@ export function EndpointDetail({
       </section>
       <ExpandablePanel
         open={usingModels}
-        onClose={() => {
-          setUsingModels(false);
-          const params = new URLSearchParams(location.search);
-          for (const field of [...params.keys()]) if (/^routes_/.test(field)) params.delete(field);
-          navigate(`${location.pathname}?${params.toString()}`, { state: location.state });
-        }}
+        onClose={() => setUsingModels(false)}
+        dismissOnEscape
         title={ui('user.services.modelsUsing')}
         closeLabel={t('common.close')}
       >
+        {usingModels ? (
+          <EndpointBindingPages accountId={accountId} endpointId={endpointId} />
+        ) : null}
         <Link className="nb-btn nb-btn--secondary" to="/models">
           {t('models.title')}
         </Link>
-        {usingModels && !filters.blocked
-          ? keys.data?.data.map((keyData) => (
-              <section key={keyData.id}>
-                <h3>{keyData.note || t('endpoints.key')}</h3>
-                <KeyBrowseSummary
-                  accountId={accountId}
-                  endpointId={endpointId}
-                  keyData={keyData}
-                  onRefresh={() => void keys.refetch()}
-                />
-              </section>
-            ))
-          : null}
       </ExpandablePanel>
 
       {addingKey ? (
@@ -2437,7 +2436,6 @@ export function EndpointDetail({
                     if (!result.error)
                       return result.data?.data.find((row) => row.id === keyData.id);
                   }}
-                  suppressRoutePanel={usingModels}
                   onChooseConnection={chooseConnection}
                 />
               )}

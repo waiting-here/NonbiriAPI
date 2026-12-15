@@ -25,7 +25,7 @@ import { isNotFoundError } from '@shared/query/http';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { listReturnPath } from '@shared/operations/listReturn';
+import { modelListReturnPath } from '@shared/operations/listReturn';
 import { useTranslation } from 'react-i18next';
 import { deleteModel, getModel } from './api';
 import { CoreEmpty, CoreErrorPanel, CoreLoading, PendingCheck } from './components';
@@ -483,7 +483,7 @@ function ModelDetail({
 export function ModelsWorkspace({ user }: { user: UserProfile }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const returnTo = listReturnPath(location.state, '/models', '/issues');
+  const returnTo = modelListReturnPath(location.state);
   const { t } = useCoreCopy();
   const { t: sharedText } = useTranslation();
   const textModel = useModelText();
@@ -673,7 +673,11 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
         accountId={user.id}
         modelId={selectedModelId}
         focusSources={sourceFocusId === selectedModelId}
-        onBack={() => (returnTo === '/models' ? setSelectedModelID(null) : navigate(returnTo))}
+        onBack={() =>
+          returnTo === '/models'
+            ? setSelectedModelID(null)
+            : navigate(returnTo, { state: { resourceSession: location.state?.resourceSession } })
+        }
         onDeleted={() => {
           deletedModelRef.current = { accountId: user.id, id: selectedModelId };
           setSearchParams((previous) => {

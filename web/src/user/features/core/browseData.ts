@@ -84,11 +84,11 @@ function uniqueBindingRows(rows: readonly KeyBindingView[]): void {
   }
 }
 
-function numberedKeyBindingPage(
+function numberedBindingPage(
   value: unknown,
   window: PageWindow,
   endpointID: string,
-  keyID: string,
+  keyID: string | undefined,
   upstreamModel: string | undefined,
 ): NumberedPage<KeyBindingView> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -110,7 +110,7 @@ function numberedKeyBindingPage(
     data.some(
       (row) =>
         row.endpoint_id !== endpointID ||
-        row.endpoint_key_id !== keyID ||
+        (keyID !== undefined && row.endpoint_key_id !== keyID) ||
         (upstreamModel !== undefined && row.upstream_model_id !== upstreamModel),
     )
   ) {
@@ -118,6 +118,35 @@ function numberedKeyBindingPage(
   }
   validatePageResponse(pagination, window.page, window.pageSize);
   return { data, next_cursor: null, pagination };
+}
+
+export async function listEndpointBindingsPage(
+  endpointId: string,
+  window: PageWindow,
+  signal?: AbortSignal,
+): Promise<NumberedPage<KeyBindingView>> {
+  const target = resourceID(endpointId, 'endpoint id');
+  const normalized = pageWindowInput(window);
+  const response = await coreRequest(
+    `/api/endpoints/${resourcePath(target, 'endpoint id')}/bindings?${pageQuery(normalized, undefined)}`,
+    { signal },
+  );
+  if (response.status !== 200) invalidResponse('endpoint binding list status');
+  return numberedBindingPage(response.payload, normalized, target, undefined, undefined);
+}
+
+export function useEndpointBindingsPage(accountId: string, endpointId: string, window: PageWindow) {
+  return useQuery({
+    queryKey: [
+      ...coreKeys.endpointRoutingRoot(accountId, endpointId),
+      'endpoint-bindings',
+      window.page,
+      window.pageSize,
+    ],
+    queryFn: ({ signal }) => listEndpointBindingsPage(endpointId, window, signal),
+    enabled: Boolean(accountId && endpointId),
+    retry: false,
+  });
 }
 
 export async function listKeyBindingsPage(
@@ -136,7 +165,7 @@ export async function listKeyBindingsPage(
     { signal },
   );
   if (response.status !== 200) invalidResponse('key binding list status');
-  return numberedKeyBindingPage(
+  return numberedBindingPage(
     response.payload,
     normalizedWindow,
     normalizedEndpointID,

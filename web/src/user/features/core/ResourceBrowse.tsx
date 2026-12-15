@@ -1,9 +1,10 @@
+import { useTranslation } from 'react-i18next';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
-import { useKeyBindingsPage } from './browseData';
+import { useEndpointBindingsPage, useKeyBindingsPage } from './browseData';
 import { CoreErrorPanel, CoreLoading, StatusPill } from './components';
 import { useCoreCopy } from './copy';
 import { ModelPair } from './models/RoutePreview';
@@ -12,11 +13,15 @@ import type { Endpoint, EndpointKey, KeyBindingView, Model } from './types';
 export function BindingPreviewList({
   items,
   showSource = false,
+  showKey = false,
 }: {
   items: readonly KeyBindingView[];
   showSource?: boolean;
+  showKey?: boolean;
 }) {
   const { t } = useCoreCopy();
+  const location = useLocation();
+  const fromEndpoint = /^\/endpoints(?:\/[1-9][0-9]*)?$/.test(location.pathname);
   return (
     <ul className="core-routing-list">
       {items.map((item) => (
@@ -24,12 +29,31 @@ export function BindingPreviewList({
           <div>
             <ModelPair
               name={
-                <Link to={`/models?model_id=${encodeURIComponent(item.model_id)}`}>
+                <Link
+                  to={`/models?model_id=${encodeURIComponent(item.model_id)}`}
+                  state={
+                    fromEndpoint
+                      ? {
+                          returnTo: location.pathname + location.search,
+                          resourceSession: location.state?.resourceSession,
+                        }
+                      : undefined
+                  }
+                >
                   {item.model_full_name}
                 </Link>
               }
               upstream={item.upstream_model_id}
             />
+            {showKey ? (
+              <div className="core-muted">
+                {item.credential_note || item.key_note || t('endpoints.key')} ·{' '}
+                <bdi className="core-mono">
+                  {item.display_head}…{item.display_tail}
+                </bdi>{' '}
+                · #{item.endpoint_key_id}
+              </div>
+            ) : null}
             {showSource ? (
               <>
                 <div className="core-muted">
@@ -93,6 +117,48 @@ export function ModelBrowseSummary({ model }: { model: Model }) {
       {summary && summary.preview.length > 0 ? (
         <BindingPreviewList items={summary.preview} showSource />
       ) : null}
+    </div>
+  );
+}
+
+export function EndpointBindingPages({
+  accountId,
+  endpointId,
+}: {
+  accountId: string;
+  endpointId: string;
+}) {
+  const { t } = useTranslation();
+  const pager = useUrlPagePager({
+    station: 'user',
+    listType: 'endpoint-bindings',
+    scopeKey: `${accountId}:${endpointId}`,
+    pageParam: 'routes_endpoint_page',
+    pageSizeParam: 'routes_endpoint_page_size',
+  });
+  const query = useEndpointBindingsPage(accountId, endpointId, {
+    page: pager.page,
+    pageSize: pager.pageSize,
+  });
+  if (query.error)
+    return <CoreErrorPanel compact error={query.error} onRetry={() => void query.refetch()} />;
+  if (!query.data) return <CoreLoading compact />;
+  if (!query.data.data.length)
+    return <p className="core-muted">{t('user.services.noEndpointModels')}</p>;
+  return (
+    <div className="nb-stack nb-stack--sm" aria-busy={query.isFetching}>
+      <QueryFeedback query={query} />
+      <p className="nb-small nb-muted">
+        {t('user.services.endpointModelSources', { total: query.data.pagination.total_items })}
+      </p>
+      <BindingPreviewList items={query.data.data} showKey />
+      <PagePagination
+        metadata={query.data.pagination}
+        requestedPage={pager.page}
+        busy={query.isFetching}
+        onPageChange={pager.setPage}
+        onPageSizeChange={pager.setPageSize}
+      />
     </div>
   );
 }
