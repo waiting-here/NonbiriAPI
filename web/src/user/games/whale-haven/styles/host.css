@@ -12,6 +12,7 @@
   min-height: var(--whale-stage-height, 75svh);
 }
 .whale-haven .whale-adoption {
+  container: whale-adoption / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
@@ -22,6 +23,8 @@
 }
 .whale-haven .whale-adoption .modal-panel {
   width: min(100%, 480px);
+  --wh-adopt-gap: clamp(0.68rem, 2vw, 0.85rem);
+  gap: var(--wh-adopt-gap);
   min-width: 0;
   overflow-wrap: anywhere;
   max-height: none;
@@ -29,15 +32,53 @@
   position: relative;
   margin: 0;
 }
+.whale-haven .wh-adopt-intro,
+.whale-haven .wh-adopt-choices {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--wh-adopt-gap);
+}
+
+@media (height <= 50rem) {
+  .whale-haven .whale-adoption {
+    padding-block: clamp(12px, min(4vw, 2.5svh), 24px);
+  }
+  @container whale-adoption (width >= 38rem) {
+    .whale-haven .whale-adoption .modal-panel {
+      display: grid;
+      width: min(100%, 49rem);
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+      column-gap: 1.4rem;
+      align-items: center;
+    }
+    .whale-haven .whale-adoption .notice-heading {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+.whale-haven .wh-adopt-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.45rem;
+}
 .whale-haven .wh-adopt-controls {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.45rem;
-  justify-content: flex-end;
+  justify-content: space-between;
 }
-.whale-haven .wh-adopt-controls input {
+.whale-haven .wh-adopt-controls label {
+  flex: 1 1 6rem;
   min-width: 0;
-  flex: 1 1 12rem;
+  text-wrap: balance;
+}
+.whale-haven .wh-adopt-name input {
+  min-width: 0;
+  width: 100%;
 }
 .whale-haven .whale-adoption .notice-actions {
   flex-wrap: wrap;
@@ -200,12 +241,17 @@
 .whale-haven .wh-feedback button:hover {
   background: var(--nb-color-surface-muted);
 }
-@media (width <= 22.5rem) {
+@media (width <= 24rem) {
   .whale-haven .whale-adoption {
-    padding-inline: 8px;
+    padding-inline: clamp(4px, (100% - 13.6rem) / 2, 8px);
   }
+}
+@container whale-adoption (width < 16.5rem) {
   .whale-haven .whale-adoption .modal-panel {
-    padding-inline: 12px;
+    padding-inline: 9px;
+  }
+  .whale-haven .wh-adopt-name input {
+    padding-inline: 0.25rem;
   }
 }
 @media (width < 40rem) {

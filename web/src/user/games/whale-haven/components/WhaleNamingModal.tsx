@@ -60,7 +60,6 @@ export function WhaleNamingModal({
         aria-labelledby="whale-naming-title"
         onChange={onEdit}
         onSubmit={handleSubmit}
-        style={{ maxWidth: 480, gap: '0.85rem' }}
       >
         <NoticeHeading
           id="whale-naming-title"
@@ -71,54 +70,79 @@ export function WhaleNamingModal({
           }
         />
 
-        {saved ? (
-          <div role="status">
-            {t(`已领养「${saved.name}」。`, `You’ve adopted “${saved.name}”. `)}
-            {saved.open
-              ? t('小筑已开放。', 'Your haven is open. ')
-              : t('小筑已关门。', 'Your haven is closed. ')}
-            {t('改名不会改变串门设置。', 'Renaming leaves visit settings unchanged.')}
-          </div>
-        ) : (
-          <div className="modal-hero-box">
-            <img
-              src={getSpriteUrl('cheerful')}
-              alt={t('鲸鱼娘', 'Whale character')}
-              className="modal-hero-box__img"
-            />
-            <div style={{ fontSize: '0.82rem', lineHeight: 1.5, minWidth: 0 }}>
-              <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>
-                「你好呀人类！以后你就是我的长期饲养员啦～」
-              </div>
-              <div style={{ color: 'var(--nb-color-text-muted)', fontSize: '0.78rem' }}>
-                {t(
-                  '💡 喜好：热腾腾的白米饭、Token 口粮、趴着摸鱼（随时可在左上角状态卡片修改名字哦～）',
-                  'She likes hot rice, token treats and lounging. You can rename her from the status card.',
-                )}
+        <div className="wh-adopt-intro">
+          {saved ? (
+            <div role="status">
+              {t(`已领养「${saved.name}」。`, `You’ve adopted “${saved.name}”. `)}
+              {saved.open
+                ? t('小筑已开放。', 'Your haven is open. ')
+                : t('小筑已关门。', 'Your haven is closed. ')}
+              {t('改名不会改变串门设置。', 'Renaming leaves visit settings unchanged.')}
+            </div>
+          ) : (
+            <div className="modal-hero-box">
+              <img
+                src={getSpriteUrl('cheerful')}
+                alt={t('鲸鱼娘', 'Whale character')}
+                className="modal-hero-box__img"
+              />
+              <div style={{ fontSize: '0.82rem', lineHeight: 1.5, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>
+                  「你好呀人类！以后你就是我的长期饲养员啦～」
+                </div>
+                <div style={{ color: 'var(--nb-color-text-muted)', fontSize: '0.78rem' }}>
+                  {t(
+                    '她爱吃热米饭和 Token 口粮，也爱趴着摸鱼。领养后，点左上角的状态卡就能改名。',
+                    'She likes hot rice, token treats and naps. Tap the top-left status card to rename her.',
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
-        <div
-          style={{
-            fontSize: '0.73rem',
-            color: 'var(--nb-color-text-subtle)',
-            borderTop: '1px solid var(--nb-color-border)',
-            paddingTop: '0.55rem',
-            lineHeight: 1.45,
-          }}
-        >
-          {WHALE_LORE_PROFILE.credits}
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-          <label
-            htmlFor="whale-init-name"
-            style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--nb-color-text)' }}
+          )}
+          <div
+            style={{
+              fontSize: '0.73rem',
+              color: 'var(--nb-color-text-subtle)',
+              borderTop: '1px solid var(--nb-color-border)',
+              paddingTop: '0.55rem',
+              lineHeight: 1.45,
+            }}
           >
-            {t('昵称（最多 10 个字）', 'Nickname (up to 10 characters)')}
-          </label>
-          <div className="wh-adopt-controls">
+            {WHALE_LORE_PROFILE.credits}
+          </div>
+        </div>
+        <div className="wh-adopt-choices">
+          <div className="wh-adopt-name">
+            <div className="wh-adopt-controls">
+              <label
+                htmlFor="whale-init-name"
+                style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--nb-color-text)' }}
+              >
+                {t('昵称（最多 10 个字）', 'Nickname (up to 10 characters)')}
+              </label>
+              <button
+                type="button"
+                className="nb-btn"
+                style={{
+                  flexShrink: 0,
+                  paddingInline: '0.78rem',
+                  gap: '0.35rem',
+                  whiteSpace: 'nowrap',
+                }}
+                disabled={busy}
+                onClick={handleRollCuteName}
+                title={t('随机摇一个软萌可爱的名字', 'Choose a random name')}
+              >
+                <Dices
+                  size={16}
+                  style={{
+                    transition: 'transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1)',
+                    transform: `rotate(${diceSpin * 180}deg)`,
+                  }}
+                />
+                {t('随机取名', 'Random name')}
+              </button>
+            </div>
             <input
               id="whale-init-name"
               className="kit-input"
@@ -130,104 +154,86 @@ export function WhaleNamingModal({
               aria-describedby={problem ? 'whale-init-name-error' : undefined}
               autoComplete="off"
             />
-            <button
-              type="button"
-              className="nb-btn"
-              style={{
-                flexShrink: 0,
-                paddingInline: '0.78rem',
-                gap: '0.35rem',
-                whiteSpace: 'nowrap',
-              }}
-              disabled={busy}
-              onClick={handleRollCuteName}
-              title={t('随机摇一个软萌可爱的名字', 'Choose a random name')}
-            >
-              <Dices
-                size={16}
-                style={{
-                  transition: 'transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                  transform: `rotate(${diceSpin * 180}deg)`,
-                }}
-              />
-              {t('随机取名', 'Random name')}
-            </button>
-          </div>
-          {problem && (
-            <small id="whale-init-name-error" className="wh-name-error" role="alert">
-              {problem}
-            </small>
-          )}
-        </div>
-
-        {failure && (
-          <small className="wh-name-error" role="alert">
-            {failure}
-          </small>
-        )}
-        {saved ? (
-          <>
-            {saved.open !== open && (
-              <small>
-                {open
-                  ? t(
-                      '你在这里选了开放。选好名字后，请在「串门」确认是否开门。',
-                      'You chose to open your haven here. After choosing a name, review this in Visits.',
-                    )
-                  : t(
-                      '你在这里选了关门。选好名字后，请在「串门」确认是否关门。',
-                      'You chose to close your haven here. After choosing a name, review this in Visits.',
-                    )}
+            {problem && (
+              <small id="whale-init-name-error" className="wh-name-error" role="alert">
+                {problem}
               </small>
             )}
-            <div className="notice-actions">
-              <button
-                disabled={busy}
-                type="button"
-                className="nb-btn"
-                onClick={() => saved.keep(open)}
-              >
-                {t('保留现名', 'Keep current')}
-              </button>
-              <button
-                disabled={busy || !!problem || !name.trim() || saved.name === nickname}
-                type="button"
-                className="nb-btn nb-btn--primary"
-                onClick={() => onConfirmName(nickname, open)}
-              >
-                {t('使用我的名字', 'Use my draft')}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <label className="wh-choice">
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={open}
-                onChange={(event) => setOpen(event.target.checked)}
-              />{' '}
-              {t('开放小筑，允许互相串门', 'Open my haven for mutual visits')}
-            </label>
-            <small>
-              {t(
-                '开放后可以互访。领养后，可在「串门」设置自动蹭饭或关门。',
-                'Open havens can visit each other. After adoption, you can allow automatic meal visits or close your door under Visits.',
-              )}
+          </div>
+
+          {failure && (
+            <small className="wh-name-error" role="alert">
+              {failure}
             </small>
-            <div className="notice-actions">
-              <button disabled={busy || !!problem} type="submit" className="nb-btn nb-btn--primary">
-                <Sparkles size={15} />
-                <span>
-                  {problem
-                    ? t('领养回家', 'Adopt')
-                    : t(`确认叫「${nickname}」，领养回家`, `Adopt ${nickname}`)}
-                </span>
-              </button>
-            </div>
-          </>
-        )}
+          )}
+          {saved ? (
+            <>
+              {saved.open !== open && (
+                <small>
+                  {open
+                    ? t(
+                        '你在这里选了开放。选好名字后，请在「串门」确认是否开门。',
+                        'You chose to open your haven here. After choosing a name, review this in Visits.',
+                      )
+                    : t(
+                        '你在这里选了关门。选好名字后，请在「串门」确认是否关门。',
+                        'You chose to close your haven here. After choosing a name, review this in Visits.',
+                      )}
+                </small>
+              )}
+              <div className="notice-actions">
+                <button
+                  disabled={busy}
+                  type="button"
+                  className="nb-btn"
+                  onClick={() => saved.keep(open)}
+                >
+                  {t('保留现名', 'Keep current')}
+                </button>
+                <button
+                  disabled={busy || !!problem || !name.trim() || saved.name === nickname}
+                  type="button"
+                  className="nb-btn nb-btn--primary"
+                  onClick={() => onConfirmName(nickname, open)}
+                >
+                  {t('使用我的名字', 'Use my draft')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <label className="wh-choice">
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={open}
+                  onChange={(event) => setOpen(event.target.checked)}
+                />{' '}
+                {t('开放小筑，允许互相串门', 'Open my haven for mutual visits')}
+              </label>
+              <small>
+                {t(
+                  '领养后可在「串门」设置自动蹭饭或关门。',
+                  'After adoption, use Visits to set up automatic meal visits or close your door.',
+                )}
+              </small>
+              <div className="notice-actions">
+                <button
+                  disabled={busy || !!problem}
+                  type="submit"
+                  className="nb-btn nb-btn--primary"
+                >
+                  <Sparkles size={15} />
+                  <span>
+                    {problem
+                      ? t('领养回家', 'Adopt')
+                      : t(`确认叫「${nickname}」，领养回家`, `Adopt ${nickname}`)}
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </form>
     </div>
   );

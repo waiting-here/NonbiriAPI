@@ -270,7 +270,7 @@ test('the haven keeps the name, level, balances, speech and settings reachable',
 test('an unfinished adoption survives a profile refresh and leaves the saved door setting alone', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 320, height: 740 });
+  await page.setViewportSize({ width: 1133, height: 650 });
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
@@ -285,10 +285,14 @@ test('an unfinished adoption survives a profile refresh and leaves the saved doo
   });
   await page.goto(USER_ORIGIN + '/games/whale-haven');
   const box = page.locator('.whale-adoption');
-  await box.evaluate((el) => {
+  const submit = box.getByRole('button', { name: /^Adopt / });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await box.evaluate(() => {
     document.documentElement.style.fontSize = '20px';
-    el.scrollIntoView();
   });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await box.evaluate((el) => el.scrollIntoView());
   const wanted = '鲸🐬蓝莓🍓鲸🐬蓝莓🍓';
   const draft = box.getByRole('textbox');
   await draft.fill(wanted);
