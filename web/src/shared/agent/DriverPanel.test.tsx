@@ -375,6 +375,125 @@ describe('Model source settings', () => {
     await view.user.click(within(editor).getByRole('button', { name: common.common.save }));
     await waitFor(() => expect(mocks.save.mock.calls[1][1].expected_revision).toBe('3'));
   });
+  it('starts a new editor after creating one source, even when the list refresh fails', async () => {
+    const { user } = await mount();
+    const add = screen.getByRole('button', { name: text.addSource });
+    const form = () => within(screen.getByRole('form', { name: text.editSource }));
+    mocks.save.mockImplementation(async (_id, input) => {
+      const id = String(config.profiles.length + 1);
+      const result = {
+        id,
+        name: input.name,
+        settings: {
+          ...profile().settings,
+          ...input.settings,
+          revision: '1',
+          driver_id: id,
+          has_key: false,
+        },
+      };
+      config = { ...config, profiles: [...config.profiles, result] };
+      return result;
+    });
+    await user.click(add);
+    for (const name of ['Cliff', 'Harbor']) {
+      expect(form().getByLabelText(text.name)).toHaveValue('Chat Completions API');
+      expect(form().getByLabelText(common.common.connections.entryURL)).toHaveValue('');
+      expect(
+        form().queryByRole('button', { name: common.common.connections.delete }),
+      ).not.toBeInTheDocument();
+      await user.clear(form().getByLabelText(text.name));
+      await user.type(form().getByLabelText(text.name), name);
+      await user.selectOptions(form().getByLabelText(text.provider), 'chatgpt');
+      if (name === 'Cliff')
+        mocks.drivers.mockRejectedValueOnce(
+          new ApiError('service_unavailable', 'List is offline', 503),
+        );
+      await user.click(form().getByRole('button', { name: common.common.save }));
+      await waitFor(() =>
+        expect(
+          form().getByRole('button', { name: common.common.connections.delete }),
+        ).toBeEnabled(),
+      );
+      await user.click(add);
+    }
+    expect(
+      mocks.save.mock.calls.map(([id, input]) => [id, input.expected_revision, input.name]),
+    ).toEqual([
+      [null, '0', 'Cliff'],
+      [null, '0', 'Harbor'],
+    ]);
+  });
+
+  it('keeps a removed draft for an explicit new source without carrying over a key', async () => {
+    const { user } = await mount();
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    const a = common.common.agent;
+    const form = () => within(screen.getByRole('form', { name: text.editSource }));
+    const input = form().getByLabelText(text.name);
+    await user.clear(input);
+    await user.type(input, 'Local');
+    await user.click(form().getByText(a.advanced, { selector: 'strong' }));
+    const timeout = form().getByLabelText(a.timeout);
+    await user.clear(timeout);
+    await user.type(timeout, '93');
+    await user.type(form().getByLabelText(common.common.connections.secret), 'local-only');
+    config = { ...config, profiles: config.profiles.slice(0, 1) };
+    await user.click(form().getByRole('button', { name: a.loadCurrent }));
+    const reuse = await screen.findByRole('button', { name: text.reuseDraft });
+    expect(input).toHaveValue('Local');
+    expect(form().getByRole('button', { name: common.common.save })).toBeDisabled();
+    expect(form().getByRole('button', { name: common.common.connections.delete })).toBeDisabled();
+    expect(form().getByLabelText(common.common.connections.secret)).toHaveValue('');
+    expect(form().queryByText(a.secretKeep)).not.toBeInTheDocument();
+    await user.click(reuse);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(form().getByLabelText(a.timeout)).toHaveValue('93');
+    expect(form().getByLabelText(text.name)).toHaveValue('Local');
+    expect(form().getByLabelText(common.common.connections.secret)).toHaveValue('');
+    expect(
+      form().queryByRole('button', { name: common.common.connections.delete }),
+    ).not.toBeInTheDocument();
+    mocks.save.mockImplementationOnce(async () => ({ ...profile(), name: 'Local', id: '2' }));
+    await user.click(form().getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+    expect(mocks.save.mock.calls[0][0]).toBeNull();
+    expect(mocks.save.mock.calls[0][1]).toMatchObject({
+      name: 'Local',
+      expected_revision: '0',
+      settings: { timeout_seconds: 93 },
+    });
+    expect(mocks.save.mock.calls[0][1]).not.toHaveProperty('api_key');
+  });
+
+  it('retains edits during a temporary source list failure and drops them when access ends', async () => {
+    const { user, queryClient } = await mount();
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    const input = screen.getByLabelText(text.name);
+    await user.clear(input);
+    await user.type(input, 'Local');
+    const refresh = async () => {
+      await act(async () => {
+        await queryClient.refetchQueries({
+          queryKey: ['admin', 'ai', 'synthetic', 'drivers'],
+          exact: true,
+        });
+      });
+    };
+    mocks.drivers.mockRejectedValueOnce(new ApiError('service_unavailable', 'Try later', 503));
+    await refresh();
+    await waitFor(() => expect(input).toBeDisabled());
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveValue('Local');
+    await refresh();
+    await waitFor(() => expect(input).toBeEnabled());
+    expect(screen.getByLabelText(text.name)).toHaveValue('Local');
+    mocks.drivers.mockRejectedValueOnce(new ApiError('forbidden', 'Unavailable', 403));
+    await refresh();
+    await waitFor(() => expect(input).not.toBeInTheDocument());
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it('shows possible unknown creations without repeating POST or claiming ownership', async () => {
     mocks.save.mockImplementation(async (_id, input) => {
       config = {

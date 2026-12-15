@@ -3006,6 +3006,8 @@
         "chooseAnother": "This source is no longer available here. Choose another source or use the inherited setting.",
         "individualOrigin": "Individual assignment",
         "compareBinding": "Check the saved assignment and your selection. Keeping your selection still requires Save.",
+        "absentSource": "This source is no longer in the list. You can use the draft for a new source. Enter any required API key again.",
+        "reuseDraft": "Use draft for a new source",
         "assignedSource": "This source is still assigned. Reassign it below before deleting. If you already did this elsewhere, load the current settings.",
         "bindingHelp": "The assistant checks the individual steward, then the task, then the default source. If none has a source assigned, it uses the default driver. Failed requests never switch to a paid API automatically.",
         "effective": "Currently using {{name}} · From {{source}}",
