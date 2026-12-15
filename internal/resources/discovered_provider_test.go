@@ -17,7 +17,11 @@ func TestDiscoveredProviderCatalogAndSourcePages(t *testing.T) {
 	eid := resourceTestID(t, env.createEndpoint(t, owner, resourceTestKey('a')).ID)
 	kid := resourceTestID(t, env.createEndpointKey(t, owner, eid, resourceTestKey('b')).ID)
 	prefix := strings.Repeat("供", 256)
-	models := []DiscoveredModel{{UpstreamModelID: "model-a", Provider: prefix + "甲"}, {UpstreamModelID: "model-b", Provider: prefix + "乙"}}
+	common := strings.Repeat("🐋", 511)
+	models := []DiscoveredModel{
+		{UpstreamModelID: common + "a", Provider: prefix + "甲"},
+		{UpstreamModelID: common + "b", Provider: prefix + "乙"},
+	}
 	env.discovery.mu.Lock()
 	env.discovery.result = DiscoveryClaimResult{Succeeded: true, Models: models}
 	env.discovery.mu.Unlock()
@@ -60,8 +64,17 @@ func TestDiscoveredProviderCatalogAndSourcePages(t *testing.T) {
 		t.Fatal("second page lost provider")
 	}
 	selected := get(owner, "?page=1&provider="+url.QueryEscape(models[1].Provider), 200)
-	if len(selected.Data) != 1 || selected.Data[0].Provider != models[1].Provider || selected.Data[0].UpstreamModelID != "model-b" {
+	if len(selected.Data) != 1 || selected.Data[0].Provider != models[1].Provider || selected.Data[0].UpstreamModelID != common+"b" {
 		t.Fatal("exact filter conflated providers")
+	}
+	name := url.QueryEscape(common + "b")
+	for _, window := range []string{"?page=1", "?limit=1"} {
+		exact := get(owner, window+"&q="+name, 200)
+		if len(exact.Data) != 1 || exact.Data[0].Provider != models[1].Provider || exact.Data[0].UpstreamModelID != common+"b" {
+			t.Fatal("a complete search must distinguish the final character")
+		}
+		get(owner, window+"&q="+name+"x", 400)
+		get(other, window+"&q="+name, 404)
 	}
 	get(other, "?limit=1", 404)
 	oversized := strings.Repeat("x", contract.OpenAIModelListBytes/2+1)
