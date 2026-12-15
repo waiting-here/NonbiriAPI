@@ -136,6 +136,15 @@ export function PriceTemplateManagement({
         role={role}
         key={accountId + ':new'}
         accountId={accountId}
+        onCreated={(id) =>
+          setParams(
+            (next) => {
+              if (oneParam(next, 'price_template') === 'new') next.set('price_template', id);
+              return next;
+            },
+            { replace: true },
+          )
+        }
         onBack={back}
         onCapabilityLoss={onCapabilityLoss}
       />
@@ -315,12 +324,14 @@ function PriceTemplateEditor({
   accountId,
   role,
   initial,
+  onCreated,
   onBack,
   onCapabilityLoss,
 }: {
   accountId: string;
   role: CharityRole;
   initial?: CharityPriceTemplate;
+  onCreated?: (id: string) => void;
   onBack: () => void;
   onCapabilityLoss?: () => void;
 }) {
@@ -346,13 +357,21 @@ function PriceTemplateEditor({
     setChanges([]);
     setLatestLoaded(false);
   };
-  const refresh = () => client.invalidateQueries({ queryKey: root }, { throwOnError: true });
-  const refreshAfterDelete = () => {
-    // The list owns its read errors. A deleted template no longer has a detail view.
+  // Lists and references handle their own read failures. They must not
+  // hold a successful write open or cause a second create.
+  const refreshLists = () => {
     void client.invalidateQueries({
       queryKey: root,
       predicate: (query) => query.queryKey[root.length] !== 'detail',
     });
+  };
+  const refresh = async ({ id }: Parameters<typeof savePriceTemplate>[1]) => {
+    refreshLists();
+    if (id)
+      await client.invalidateQueries(
+        { queryKey: [...root, 'detail', accountId, id], exact: true },
+        { throwOnError: true },
+      );
   };
   const save = useRetainedOperation<Parameters<typeof savePriceTemplate>[1], CharityPriceTemplate>(
     (input, key) => savePriceTemplate(role, input, key),
@@ -361,9 +380,14 @@ function PriceTemplateEditor({
   );
   const remove = useRetainedOperation<{ id: string; revision: string }, void>(
     (input, key) => deletePriceTemplate(role, input.id, input.revision, key),
-    refreshAfterDelete,
+    refreshLists,
     charityKeys.root(role),
   );
+  useEffect(() => {
+    if (!onCreated || !base || save.outcome !== 'confirmed' || save.isPending) return;
+    client.setQueryData([...templateRoot(role), 'detail', accountId, base.id], base);
+    onCreated(base.id);
+  }, [accountId, base, client, onCreated, role, save.isPending, save.outcome]);
   useEffect(() => {
     if (remove.outcome === 'confirmed' && !remove.isPending) onBack();
   }, [remove.outcome, remove.isPending, onBack]);

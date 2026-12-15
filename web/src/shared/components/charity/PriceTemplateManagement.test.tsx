@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useLocation, useNavigationType } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
 import { PriceTemplateManagement } from './PriceTemplateManagement';
@@ -47,6 +48,7 @@ const json = (value: unknown, status = 200) =>
 function fixtures(
   write: (body: Record<string, unknown>, init: RequestInit) => Promise<Response>,
   read = () => json(template),
+  list?: () => Response,
 ): RequestInit[] {
   const writes: RequestInit[] = [];
   let deleted = false;
@@ -62,6 +64,7 @@ function fixtures(
       if (url.pathname.endsWith('/time-context')) return json({ mode: 'site', offset_minutes: 0 });
       if (url.pathname.endsWith('/3'))
         return deleted ? json({ error: { code: 'not_found', message: 'Deleted' } }, 404) : read();
+      if (list) return list();
       return json({
         data: [template],
         next_cursor: null,
@@ -72,12 +75,25 @@ function fixtures(
   return writes;
 }
 afterEach(() => vi.unstubAllGlobals());
+function TemplateRoute() {
+  const location = useLocation();
+  const action = useNavigationType();
+  return (
+    <output aria-label="Template location">
+      {action} {location.search}
+    </output>
+  );
+}
+
 async function open(
   route = '/?charity_section=templates&price_template=3',
   role: 'admin' | 'steward' = 'admin',
 ) {
   const view = await renderWithProviders(
-    <PriceTemplateManagement role={role} accountId="fixture-admin" />,
+    <>
+      <PriceTemplateManagement role={role} accountId="fixture-admin" />
+      <TemplateRoute />
+    </>,
     {
       station: role === 'admin' ? 'admin' : 'user',
       route,
@@ -262,17 +278,27 @@ describe('independent price-template management', () => {
 
   it('creates a new template without a model, pins the saved target, and retries an unknown result with the same identity', async () => {
     let attempts = 0;
-    const writes = fixtures(async (body) => {
-      if (attempts++ === 0) throw new TypeError('Network disconnected');
-      return json({ ...template, ...body, revision: String(attempts - 1) });
-    });
-    const view = await open('/?charity_section=templates&price_template=new');
+    let current = template;
+    const writes = fixtures(
+      async (body) => {
+        if (attempts++ === 0) throw new TypeError('Network disconnected');
+        current = { ...template, ...body, revision: String(attempts - 1) };
+        return json(current);
+      },
+      () => json(current),
+    );
+    const view = await open('/?charity_section=templates&price_template=new&template_q=New');
     fireEvent.change(screen.getByLabelText('Template name'), {
       target: { value: 'New request template' },
     });
     await view.user.click(screen.getByRole('button', { name: 'Create price template' }));
     await view.user.click(await screen.findByRole('button', { name: 'Retry the original action' }));
     await screen.findByText('Editing “New request template” · revision 1');
+    await waitFor(() =>
+      expect(screen.getByLabelText('Template location')).toHaveTextContent(
+        'REPLACE ?charity_section=templates&price_template=3&template_q=New',
+      ),
+    );
     expect(writes).toHaveLength(2);
     expect(writes[0]!.body).toEqual(writes[1]!.body);
     expect(new Headers(writes[0]!.headers).get('Idempotency-Key')).toEqual(
@@ -294,6 +320,36 @@ describe('independent price-template management', () => {
       expected_revision: '1',
       description: 'Saved target stays fixed',
     });
+  });
+
+  it('opens the saved template when only its background list failed', async () => {
+    let saved = template;
+    const writes = fixtures(
+      async (body) => {
+        saved = { ...template, ...body, revision: '1' };
+        return json(saved);
+      },
+      () => json(saved),
+      () => json({ error: { code: 'unavailable', message: 'List unavailable' } }, 503),
+    );
+    const view = await open('/?charity_section=templates&price_template=new', 'steward');
+    fireEvent.change(screen.getByLabelText('Template name'), {
+      target: { value: 'Created despite list error' },
+    });
+    await view.user.click(screen.getByRole('button', { name: 'Create price template' }));
+    await screen.findByText('Editing “Created despite list error” · revision 1');
+    await waitFor(() =>
+      expect(screen.getByLabelText('Template location')).toHaveTextContent(
+        'REPLACE ?charity_section=templates&price_template=3',
+      ),
+    );
+    fireEvent.change(screen.getByLabelText('Template description'), {
+      target: { value: 'First edit' },
+    });
+    expect(
+      screen.getByRole('button', { name: 'Save template “Created despite list error”' }),
+    ).toBeEnabled();
+    expect(writes).toHaveLength(1);
   });
 
   it('imports the saved discount when only the local description changed', async () => {
