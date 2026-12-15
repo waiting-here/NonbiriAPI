@@ -1303,15 +1303,23 @@ describe('experimental policy and charity controls', () => {
     const createForm = within(screen.getByLabelText('Model name').closest('form')!);
     const providerInput = createForm.getByLabelText('Prefix') as HTMLInputElement;
     const nameInput = createForm.getByLabelText('Model name') as HTMLInputElement;
-    expect(providerInput.maxLength).toBeGreaterThanOrEqual(provider.length);
-    expect(nameInput.maxLength).toBeGreaterThanOrEqual(name.length);
-    await rendered.user.click(providerInput);
-    await rendered.user.paste(provider);
-    await rendered.user.click(nameInput);
-    await rendered.user.paste(name);
-    expect(providerInput).toHaveValue(provider);
-    expect(nameInput).toHaveValue(name);
-    await rendered.user.click(screen.getByRole('button', { name: 'Save' }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    for (const [input, value] of [
+      [providerInput, provider],
+      [nameInput, name],
+    ] as const) {
+      await rendered.user.click(input);
+      await rendered.user.paste(value + 'Z');
+      expect(input).toHaveValue(value + 'Z');
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(save).toBeDisabled();
+      await rendered.user.keyboard('{Backspace}');
+      expect(input).toHaveValue(value);
+      expect(input).not.toHaveAttribute('aria-invalid', 'true');
+    }
+    expect(modelPosts).toBe(0);
+    expect(save).toBeEnabled();
+    await rendered.user.click(save);
     await screen.findAllByText(`${provider}/${name}`);
     await waitFor(() => expect(modelReads).toBeGreaterThan(1));
     await waitFor(() =>
