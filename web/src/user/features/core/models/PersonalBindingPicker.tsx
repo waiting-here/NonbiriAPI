@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChoiceRow, Field, FilterBar, Fold, Note, Segmented } from '@shared/components/ui';
 import { ConnectionUnavailable } from '@shared/components/ConnectionUnavailable';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { useSearchError } from '@shared/operations/useSearchError';
 import { usePagePager } from '@shared/operations/usePagePager';
 import { ConnectorLabel, CoreErrorPanel, CoreLoading } from '../components';
 import { connectionAPI } from '../connections/api';
@@ -22,14 +23,20 @@ import { useModelText } from './copy';
 import type { SourcePickerView } from './modelSourceVisit';
 import './binding-picker.css';
 
-function useSearchTerm(initial = '') {
+function useSearchTerm(initial = '', limit = 128) {
   const [draft, setDraft] = useState(initial);
-  const [term, setTerm] = useState(initial.trim());
+  const value = draft.trim();
+  const error = useSearchError(value, limit);
+  // Even a disabled query computes its cache key. A draft must be valid before it gets there.
+  const [term, setTerm] = useState(error ? '' : value);
+  const query = value ? term : '';
+  const ready = !error && value === query;
   useEffect(() => {
-    const timer = window.setTimeout(() => setTerm(draft.trim()), 250);
+    if (error || term === value) return;
+    const timer = window.setTimeout(() => setTerm(value), 250);
     return () => window.clearTimeout(timer);
-  }, [draft]);
-  return [draft, setDraft, draft.trim() ? term : ''] as const;
+  }, [error, term, value]);
+  return { draft, setDraft, query, setTerm, ready, error };
 }
 
 export function PersonalBindingPicker({
@@ -66,15 +73,14 @@ export function PersonalBindingPicker({
   const [manualSaved, setManualSaved] = useState(false);
   const locked = externalLocked || manualLocked;
   const [service, setService] = useState<Connection | null>(restoredView?.service ?? null);
-  const [serviceDraft, setServiceQuery, serviceQuery] = useSearchTerm(restoredView?.serviceSearch);
+  const servicesFilter = useSearchTerm(restoredView?.serviceSearch);
   const [endpoint, setEndpoint] = useState<Endpoint | null>(restoredView?.endpoint ?? null);
-  const [endpointDraft, setEndpointQuery, endpointQuery] = useSearchTerm(
-    restoredView?.endpointSearch,
-  );
+  const endpointsFilter = useSearchTerm(restoredView?.endpointSearch);
   const [entryKey, setEntryKey] = useState<EndpointKey | null>(restoredView?.entryKey ?? null);
-  const [keyDraft, setKeyQuery, keyQuery] = useSearchTerm(restoredView?.keySearch);
-  const [queryDraft, setQueryDraft] = useState(restoredView?.modelSearch ?? '');
-  const [query, setQuery] = useState(restoredView?.modelSearch.trim() ?? '');
+  const keysFilter = useSearchTerm(restoredView?.keySearch);
+  const modelsFilter = useSearchTerm(restoredView?.modelSearch, 512);
+  const { setDraft: setKeyQuery } = keysFilter;
+  const { setDraft: setQueryDraft, setTerm: setQuery, query } = modelsFilter;
   const [source, setSource] = useState<CatalogSourceType | ''>(restoredView?.source ?? '');
   const [step, setStep] = useState<SourcePickerView['step']>(restoredView?.step ?? 'endpoints');
   const searchInput = useRef<HTMLInputElement>(null);
@@ -85,21 +91,21 @@ export function PersonalBindingPicker({
     listType: 'binding-services',
     initialPage: restoredView?.pages.service,
     scopeKey: accountId,
-    resetKey: serviceQuery,
+    resetKey: servicesFilter.query,
   });
   const endpointPager = usePagePager({
     station: 'user',
     listType: 'models-binding-endpoints',
     initialPage: restoredView?.pages.endpoint,
     scopeKey: accountId,
-    resetKey: `${service?.id ?? ''}:${endpointQuery}`,
+    resetKey: `${service?.id ?? ''}:${endpointsFilter.query}`,
   });
   const keyPager = usePagePager({
     station: 'user',
     listType: 'models-binding-keys',
     initialPage: restoredView?.pages.key,
     scopeKey: accountId,
-    resetKey: `${endpoint?.id ?? ''}:${keyQuery}`,
+    resetKey: `${endpoint?.id ?? ''}:${keysFilter.query}`,
   });
   const modelPager = usePagePager({
     station: 'user',
@@ -112,37 +118,39 @@ export function PersonalBindingPicker({
     queryKey: [
       ...connectionKeys.root(accountId),
       'binding-services',
-      serviceQuery,
+      servicesFilter.query,
       servicePager.page,
       servicePager.pageSize,
     ],
-    queryFn: ({ signal }) => connectionAPI.list(servicePager, serviceQuery.trim(), signal),
+    enabled: servicesFilter.ready,
+    queryFn: ({ signal }) => connectionAPI.list(servicePager, servicesFilter.query, signal),
   });
   const endpoints = useQuery({
     queryKey: [
       ...coreKeys.endpointsRoot(accountId),
       'binding-picker',
       service?.id ?? '',
-      endpointQuery,
+      endpointsFilter.query,
       endpointPager.page,
       endpointPager.pageSize,
     ],
+    enabled: endpointsFilter.ready,
     queryFn: ({ signal }) =>
       service
-        ? connectionAPI.entries(service.id, endpointPager, endpointQuery.trim(), signal)
+        ? connectionAPI.entries(service.id, endpointPager, endpointsFilter.query, signal)
         : listEndpointsPage(
             { page: endpointPager.page, pageSize: endpointPager.pageSize },
             signal,
-            { q: endpointQuery.trim() },
+            { q: endpointsFilter.query },
           ),
   });
   const keys = useNumberedEndpointKeys(
     accountId,
     endpoint?.id,
     { page: keyPager.page, pageSize: keyPager.pageSize },
-    Boolean(endpoint),
+    Boolean(endpoint) && keysFilter.ready,
     {
-      q: keyQuery.trim(),
+      q: keysFilter.query,
     },
   );
   const candidates = useNumberedBindingCandidates(
@@ -150,7 +158,7 @@ export function PersonalBindingPicker({
     modelId,
     { endpointId: endpoint?.id, keyId: entryKey?.id, query, source: source || undefined },
     { page: modelPager.page, pageSize: modelPager.pageSize },
-    Boolean(endpoint && entryKey),
+    Boolean(endpoint && entryKey) && modelsFilter.ready,
   );
   const accessError = [services.error, endpoints.error, keys.error, candidates.error].find(
     isAccessLoss,
@@ -158,10 +166,6 @@ export function PersonalBindingPicker({
   useEffect(() => {
     if (accessError) onAccessLoss?.(accessError);
   }, [accessError, onAccessLoss]);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setQuery(queryDraft.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [queryDraft]);
   useEffect(() => {
     if (!focusSearch || locked) return;
     if (entryKey && modelSearch.current) modelSearch.current.focus();
@@ -196,6 +200,7 @@ export function PersonalBindingPicker({
     if (
       !pending ||
       entryKey?.id !== pending.keyId ||
+      !modelsFilter.ready ||
       query !== pending.upstream ||
       candidates.isFetching ||
       candidates.isPlaceholderData
@@ -208,6 +213,7 @@ export function PersonalBindingPicker({
     if (row.capabilities.can_bind && !bound.has(id) && !selected.has(id)) onToggle(row);
   }, [
     entryKey,
+    modelsFilter.ready,
     query,
     candidates.data,
     candidates.isFetching,
@@ -222,7 +228,7 @@ export function PersonalBindingPicker({
     setManualSaved(false);
     setEndpoint(null);
     setEntryKey(null);
-    setEndpointQuery('');
+    endpointsFilter.setDraft('');
     setKeyQuery('');
     setQueryDraft('');
     setQuery('');
@@ -240,22 +246,26 @@ export function PersonalBindingPicker({
       setQuery('');
       setStep('keys');
     },
-    [setKeyQuery],
+    [setKeyQuery, setQueryDraft, setQuery],
   );
-  const chooseKey = (next: EndpointKey) => {
-    pendingManual.current = null;
-    setManualSaved(false);
-    setEntryKey(next);
-    setQueryDraft('');
-    setQuery('');
-    setStep('models');
-  };
+  const chooseKey = useCallback(
+    (next: EndpointKey) => {
+      pendingManual.current = null;
+      setManualSaved(false);
+      setEntryKey(next);
+      setQueryDraft('');
+      setQuery('');
+      setStep('models');
+    },
+    [setQueryDraft, setQuery],
+  );
   // A single available branch is already a complete choice; avoid empty pickers.
   useEffect(() => {
     const rows = endpoints.data?.data;
     if (
       endpoint ||
-      endpointQuery ||
+      !endpointsFilter.ready ||
+      endpointsFilter.query ||
       endpoints.data?.pagination.total_items !== '1' ||
       !rows?.[0]?.enabled
     )
@@ -267,12 +277,14 @@ export function PersonalBindingPicker({
     return () => {
       active = false;
     };
-  }, [endpoint, endpointQuery, endpoints.data, chooseEndpoint]);
+  }, [endpoint, endpointsFilter.ready, endpointsFilter.query, endpoints.data, chooseEndpoint]);
   useEffect(() => {
     const rows = keys.data?.data;
     if (
       entryKey ||
-      keyQuery ||
+      !keysFilter.ready ||
+      keys.isPlaceholderData ||
+      keysFilter.query ||
       keys.data?.pagination.total_items !== '1' ||
       !rows?.[0]?.enabled ||
       rows[0].suspension_state !== 'none' ||
@@ -286,7 +298,7 @@ export function PersonalBindingPicker({
     return () => {
       active = false;
     };
-  }, [entryKey, keyQuery, keys.data]);
+  }, [entryKey, keysFilter.ready, keysFilter.query, keys.data, keys.isPlaceholderData, chooseKey]);
 
   const keyLabel = (key: EndpointKey) =>
     `${key.credential_note || key.note ? (key.credential_note || key.note) + ' · ' : ''}${key.display_head}…${key.display_tail}`;
@@ -297,7 +309,7 @@ export function PersonalBindingPicker({
   return (
     <div className="personal-binding-picker nb-stack">
       <FilterBar
-        query={services}
+        query={servicesFilter.ready ? services : undefined}
         as="div"
         ariaLabel={copy.filterService}
         activeCount={service ? 1 : 0}
@@ -306,23 +318,22 @@ export function PersonalBindingPicker({
           locked
             ? undefined
             : () => {
-                setServiceQuery('');
+                servicesFilter.setDraft('');
                 chooseService(null);
                 servicePager.reset();
               }
         }
         search={
-          <Field label={copy.searchServices}>
+          <Field label={copy.searchServices} error={servicesFilter.error}>
             {(props) => (
               <input
                 {...props}
                 ref={searchInput}
                 type="search"
                 placeholder={copy.searchServices}
-                value={serviceDraft}
-                maxLength={128}
+                value={servicesFilter.draft}
                 disabled={locked}
-                onChange={(event) => setServiceQuery(event.target.value)}
+                onChange={(event) => servicesFilter.setDraft(event.target.value)}
               />
             )}
           </Field>
@@ -333,7 +344,7 @@ export function PersonalBindingPicker({
               <select
                 {...props}
                 value={service?.id ?? ''}
-                disabled={locked || services.isFetching}
+                disabled={locked || !servicesFilter.ready || services.isFetching}
                 onChange={(event) => {
                   const next =
                     services.data?.data.find((row) => row.id === event.target.value) ?? null;
@@ -354,8 +365,13 @@ export function PersonalBindingPicker({
           </Field>
         }
       />
-      {renderError(services)}
-      {services.data && services.data.pagination.total_pages !== '1' ? (
+      {servicesFilter.ready ? renderError(services) : null}
+      {servicesFilter.ready &&
+      servicesFilter.query &&
+      services.data?.pagination.total_items === '0' ? (
+        <Note>{copy.emptyServices}</Note>
+      ) : null}
+      {servicesFilter.ready && services.data && services.data.pagination.total_pages !== '1' ? (
         <PagePagination
           metadata={services.data.pagination}
           requestedPage={servicePager.page}
@@ -403,20 +419,19 @@ export function PersonalBindingPicker({
         >
           {step === 'endpoints' || !endpoint ? (
             <>
-              <Field label={copy.endpoints}>
+              <Field label={copy.endpoints} error={endpointsFilter.error}>
                 {(props) => (
                   <input
                     {...props}
                     type="search"
                     placeholder={copy.searchEndpoints}
-                    value={endpointDraft}
-                    maxLength={128}
+                    value={endpointsFilter.draft}
                     disabled={locked}
-                    onChange={(event) => setEndpointQuery(event.target.value)}
+                    onChange={(event) => endpointsFilter.setDraft(event.target.value)}
                   />
                 )}
               </Field>
-              {endpoints.isPending ? (
+              {endpointsFilter.error ? null : !endpointsFilter.ready || endpoints.isPending ? (
                 <CoreLoading compact />
               ) : endpoints.error ? (
                 renderError(endpoints)
@@ -470,20 +485,19 @@ export function PersonalBindingPicker({
                   {copy.changeEndpoint}
                 </button>
               </div>
-              <Field label={copy.keys}>
+              <Field label={copy.keys} error={keysFilter.error}>
                 {(props) => (
                   <input
                     {...props}
                     type="search"
                     placeholder={copy.searchKeys}
-                    value={keyDraft}
-                    maxLength={128}
+                    value={keysFilter.draft}
                     disabled={locked}
                     onChange={(event) => setKeyQuery(event.target.value)}
                   />
                 )}
               </Field>
-              {keys.isPending ? (
+              {keysFilter.error ? null : !keysFilter.ready || keys.isPending ? (
                 <CoreLoading compact />
               ) : keys.error ? (
                 renderError(keys)
@@ -501,6 +515,7 @@ export function PersonalBindingPicker({
                             aria-pressed={entryKey?.id === row.id}
                             disabled={
                               locked ||
+                              keys.isPlaceholderData ||
                               !row.enabled ||
                               row.suspension_state !== 'none' ||
                               row.credential_available === false
@@ -533,7 +548,7 @@ export function PersonalBindingPicker({
         <section
           className="personal-binding-picker__models nb-stack"
           aria-label={copy.models}
-          aria-busy={candidates.isFetching || queryDraft.trim() !== query}
+          aria-busy={!modelsFilter.error && (candidates.isFetching || !modelsFilter.ready)}
         >
           {!endpoint ? (
             <Note>{copy.chooseEndpoint}</Note>
@@ -549,18 +564,20 @@ export function PersonalBindingPicker({
                 <span className="nb-small nb-muted">{endpoint.base_url}</span>
               </div>
               <FilterBar
-                query={candidates}
+                query={modelsFilter.ready ? candidates : undefined}
                 as="div"
                 ariaLabel={copy.models}
                 activeCount={source ? 1 : 0}
-                onSubmit={() => setQuery(queryDraft.trim())}
+                submitDisabled={locked || !!modelsFilter.error}
+                resetDisabled={locked}
+                onSubmit={() => setQuery(modelsFilter.draft.trim())}
                 onReset={() => {
                   setQueryDraft('');
                   setQuery('');
                   setSource('');
                 }}
                 search={
-                  <Field label={copy.searchModels}>
+                  <Field label={copy.searchModels} error={modelsFilter.error}>
                     {(props) => (
                       <input
                         {...props}
@@ -568,9 +585,8 @@ export function PersonalBindingPicker({
                         ref={modelSearch}
                         data-testid="model-source-search"
                         placeholder={copy.searchModels}
-                        maxLength={256}
                         disabled={locked}
-                        value={queryDraft}
+                        value={modelsFilter.draft}
                         onChange={(event) => setQueryDraft(event.target.value)}
                       />
                     )}
@@ -588,7 +604,7 @@ export function PersonalBindingPicker({
                   { value: 'manual', label: copy.manual },
                 ]}
               />
-              {candidates.isPending ? (
+              {modelsFilter.error ? null : !modelsFilter.ready || candidates.isPending ? (
                 <CoreLoading compact />
               ) : candidates.error ? (
                 renderError(candidates)
@@ -638,7 +654,7 @@ export function PersonalBindingPicker({
                   })}
                 </ul>
               )}
-              {candidates.data ? (
+              {modelsFilter.ready && candidates.data ? (
                 <PagePagination
                   metadata={candidates.data.pagination}
                   requestedPage={modelPager.page}
@@ -688,10 +704,10 @@ export function PersonalBindingPicker({
                     entryKey,
                     step,
                     source,
-                    serviceSearch: serviceDraft,
-                    endpointSearch: endpointDraft,
-                    keySearch: keyDraft,
-                    modelSearch: queryDraft,
+                    serviceSearch: servicesFilter.draft,
+                    endpointSearch: endpointsFilter.draft,
+                    keySearch: keysFilter.draft,
+                    modelSearch: modelsFilter.draft,
                     pages: {
                       service: servicePager.page,
                       endpoint: endpointPager.page,

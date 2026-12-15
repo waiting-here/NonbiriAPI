@@ -513,6 +513,7 @@
     "search": "搜索",
     "searchTooManyBytes": "搜索词太长，请选取一部分再搜（最多 {{limit}} 字节）。",
     "searchTooLong": "搜索词最多 {{limit}} 个字符。请缩短后再搜。",
+    "searchTab": "搜索词里有制表符。请只粘贴一列，或删掉列之间的制表符。",
     "searchCharacters": "请去掉控制字符或无法识别的字符后再搜。",
     "repeatedFilter": "链接中这项筛选有多个值，请重新填写。",
     "clearSingleFilter": "清除这项",

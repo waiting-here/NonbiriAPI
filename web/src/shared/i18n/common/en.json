@@ -513,6 +513,7 @@
     "search": "Search",
     "searchTooManyBytes": "Use a shorter search term (up to {{limit}} bytes).",
     "searchTooLong": "Use at most {{limit}} characters, then search again.",
+    "searchTab": "The search contains a tab. Paste one column or remove the tab.",
     "searchCharacters": "Remove control characters or invalid text, then search again.",
     "repeatedFilter": "This filter appears more than once in the link. Enter a single value.",
     "clearSingleFilter": "Clear this filter",

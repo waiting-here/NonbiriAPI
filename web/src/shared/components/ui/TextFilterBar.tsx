@@ -1,10 +1,7 @@
 import type { ComponentProps, ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  exceedsSearchLimit,
-  validManagementSearch,
-  type SearchLimit,
-} from '@shared/utils/textLimits';
+import { useSearchError } from '@shared/operations/useSearchError';
+import type { SearchLimit } from '@shared/utils/textLimits';
 import { Field } from './Field';
 import { FilterBar } from './FilterBar';
 
@@ -49,17 +46,9 @@ export function TextFilterBar({
   children,
   ...filters
 }: Props) {
-  const { t } = useTranslation();
   const query = trim ? value.trim() : value;
-  const error =
-    searchError ??
-    (validManagementSearch(query, limit)
-      ? undefined
-      : exceedsSearchLimit(query, limit)
-        ? typeof limit === 'number'
-          ? t('common.searchTooLong', { limit })
-          : t('common.searchTooManyBytes', { limit: limit.bytes })
-        : t('common.searchCharacters'));
+  const inputError = useSearchError(query, limit);
+  const error = searchError ?? inputError;
   return (
     <FilterBar
       {...filters}

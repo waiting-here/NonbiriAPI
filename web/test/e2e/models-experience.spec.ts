@@ -420,6 +420,60 @@ test('manages an embedded endpoint while a key is focused on a narrow screen', a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('keeps a full source query and selected models through invalid searches and a return visit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const state = await fixture(page, true);
+  await page.goto(USER_ORIGIN + '/models?model_id=101');
+  const picker = page.locator('.personal-binding-picker');
+  const browse = picker.locator('.personal-binding-picker__browse');
+  const results = picker.locator('.personal-binding-picker__models');
+  for (const input of [
+    picker.getByRole('searchbox', { name: 'Search service names' }),
+    browse.getByRole('searchbox'),
+  ]) {
+    const long = 'a'.repeat(129);
+    await input.fill(long);
+    await expect(input).toHaveValue(long);
+    await expect(input).toHaveAccessibleDescription(/128/);
+    await input.fill('');
+  }
+  await browse.getByRole('button', { name: /Service A/ }).click();
+  await browse.getByRole('button', { name: /Primary key/ }).click();
+  const model = results.getByRole('searchbox');
+  await model.fill('gpt-source-17');
+  await results.getByRole('checkbox', { name: /gpt-source-17/ }).check();
+  const selected = page.locator('.core-selection-list');
+  await expect(selected).toContainText('gpt-source-17');
+  const full = 'm'.repeat(511) + '🐬';
+  await model.fill(' ' + full + ' ');
+  await model.press('Enter');
+  await expect.poll(() => state.reads.at(-1)?.searchParams.get('q')).toBe(full);
+  await expect(results.getByText(/No matching models/)).toBeVisible();
+  await model.fill(full + 'X');
+  await expect(model).toHaveValue(full + 'X');
+  await expect(model).toHaveAccessibleDescription(/512/);
+  await expect(results.getByRole('button', { name: 'Search', exact: true })).toBeDisabled();
+  const keys = browse.getByRole('searchbox');
+  await keys.fill('two\tcolumns');
+  await expect(keys).toHaveAccessibleDescription(/tab/i);
+  await results.getByRole('link', { name: "Manage this key's models" }).click();
+  await page.getByRole('link', { name: 'Back to model sources' }).click();
+  await expect(model).toHaveValue(full + 'X');
+  await expect(keys).toHaveAccessibleDescription(/tab/i);
+  await expect(selected).toContainText('gpt-source-17');
+  await expect(results.getByRole('checkbox')).toHaveCount(0);
+  await keys.fill('');
+  await model.fill('');
+  await expect(results.getByRole('checkbox', { name: /gpt-source-17/ })).toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(state.adds).toEqual([]);
+});
+
 for (const kind of ['service', 'standalone'] as const) {
   test(`restores the selected model sources after managing a ${kind} endpoint`, async ({
     page,
