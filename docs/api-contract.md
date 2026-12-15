@@ -2423,7 +2423,7 @@ no steward or CallerKey equivalent.
 | `POST /admin/api/ai/drivers` | `{name,settings,expected_revision:"0",api_key?}`; returns the new profile. |
 | `PUT /admin/api/ai/drivers/{id}` | The same profile update with its current `expected_revision`; returns the saved profile. |
 | `DELETE /admin/api/ai/drivers/{id}` | `{expected_revision}`; returns `{}`. Bound profiles cannot be deleted. |
-| `PUT /admin/api/ai/driver-bindings` | `{scope,actor_id,driver_id?,expected_revision}`; returns the binding. |
+| `PUT /admin/api/ai/driver-bindings` | `{scope,actor_id,driver_id?,expected_revision,expected_driver_id?}` returns the binding. |
 | `POST /admin/api/ai/drivers/{id}/models` | Read-only discovery using saved connection settings; returns `{models:[string,...]}`. |
 | `GET /admin/api/ai/chatgpt` | Safe connection status and the separately scoped local usage described below. |
 | `POST /admin/api/ai/chatgpt/target` | Optional `{new_account:boolean}`; returns an encrypted-import target. |
@@ -2454,7 +2454,14 @@ decimal strings. Scopes are `default,auto_review,admin_chat,steward_chat`;
 an individual operator. Resolution is individual steward override, workflow
 override, global default, then legacy profile 0. Null or omitted `driver_id`
 removes an override; `"0"` explicitly selects the legacy profile. Profile and
-binding writes use revision CAS. Omitted `api_key` retains a key only when
+binding writes compare the saved revision. When changing or removing an
+existing assignment, also send its original `expected_driver_id` as a decimal
+string. A mismatch or a missing assignment then returns 409, even if a
+new binding has reused the old revision. The value `"0"` requires an explicit
+assignment to the legacy profile. For a new assignment omit this field and
+use revision `"0"`. Older clients that omit the field check only the revision.
+
+Omitted `api_key` retains a key only when
 the provider stays the same; an empty key removes it, and changing provider
 clears the former key unless a new appropriate key is supplied. Request
 records capture the selected profile/provider and safe settings at admission;

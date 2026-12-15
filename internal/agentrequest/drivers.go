@@ -44,6 +44,7 @@ type BindingUpdate struct {
 	ActorID          int64  `json:"actor_id,string"`
 	DriverID         *int64 `json:"driver_id,omitempty,string"`
 	ExpectedRevision int64  `json:"expected_revision,string"`
+	ExpectedDriverID *int64 `json:"expected_driver_id,omitempty,string"`
 }
 type DriverConfiguration struct {
 	Profiles []DriverProfile `json:"profiles"`
@@ -414,7 +415,9 @@ func (r *Runtime) DeleteDriver(ctx context.Context, id, revision int64) error {
 	return managementlog.Commit(ctx, tx)
 }
 func (r *Runtime) PutBinding(ctx context.Context, in BindingUpdate) (DriverBinding, error) {
-	if in.Scope != "default" && in.Scope != "auto_review" && in.Scope != "admin_chat" && in.Scope != "steward_chat" || in.ActorID < 0 || in.ActorID != 0 && in.Scope != "steward_chat" || in.ExpectedRevision < 0 || in.DriverID != nil && *in.DriverID < 0 {
+	if in.Scope != "default" && in.Scope != "auto_review" && in.Scope != "admin_chat" && in.Scope != "steward_chat" ||
+		in.ActorID < 0 || in.ActorID != 0 && in.Scope != "steward_chat" || in.ExpectedRevision < 0 ||
+		in.DriverID != nil && *in.DriverID < 0 || in.ExpectedDriverID != nil && *in.ExpectedDriverID < 0 {
 		return DriverBinding{}, ErrInvalid
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -425,12 +428,14 @@ func (r *Runtime) PutBinding(ctx context.Context, in BindingUpdate) (DriverBindi
 	if err = r.adminAuthorize(ctx, tx); err != nil {
 		return DriverBinding{}, err
 	}
-	var rev int64
-	err = tx.QueryRowContext(ctx, "SELECT revision FROM agent_driver_bindings WHERE scope=? AND actor_id=?", in.Scope, in.ActorID).Scan(&rev)
+	var rev, currentDriver int64
+	err = tx.QueryRowContext(ctx, "SELECT revision,driver_id FROM agent_driver_bindings WHERE scope=? AND actor_id=?", in.Scope, in.ActorID).Scan(&rev, &currentDriver)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return DriverBinding{}, err
 	}
-	if rev != in.ExpectedRevision {
+	// Clearing and recreating a binding restarts its revision. Compare the
+	// original assignment too when supplied. Driver zero is an explicit choice.
+	if rev != in.ExpectedRevision || in.ExpectedDriverID != nil && (rev == 0 || currentDriver != *in.ExpectedDriverID) {
 		return DriverBinding{}, ErrConflict
 	}
 	out := DriverBinding{Scope: in.Scope, ActorID: in.ActorID}
