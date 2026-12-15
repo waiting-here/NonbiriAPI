@@ -4,7 +4,7 @@ import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { contextPriceProps, contextRows } from './contextPrices';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { formatLevelRanges } from '@shared/utils/levels';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -25,7 +25,7 @@ import {
   modelTypeGroup,
 } from '@shared/modelTypes';
 import {
-  canonicalCharityCatalogSearch,
+  type CatalogFilterIssues,
   charityCatalogFilterKey,
   DEFAULT_CHARITY_CATALOG_FILTERS,
   readCharityCatalogUrlState,
@@ -74,6 +74,7 @@ function discountProps(model: CatalogModel) {
 
 function CatalogFilters({
   filter,
+  issues,
   onQuerySubmit,
   onAccessChange,
   onLevelChange,
@@ -82,6 +83,7 @@ function CatalogFilters({
   onClear,
 }: {
   filter: CatalogFilter;
+  issues: CatalogFilterIssues;
   onQuerySubmit: (query: string) => void;
   onAccessChange: (value: CatalogAccessFilter) => void;
   onLevelChange: (value: CatalogLevelFilter) => void;
@@ -90,12 +92,53 @@ function CatalogFilters({
   onClear: () => void;
 }) {
   const { t } = useTranslation();
-  const [queryDraft, setQueryDraft] = useSearchDraft(filter.query);
-  const error = validCatalogQuery(queryDraft)
-    ? undefined
-    : exceedsCodePointLimit(queryDraft, MAX_QUERY_CODE_POINTS)
-      ? t('common.searchTooLong', { limit: MAX_QUERY_CODE_POINTS })
-      : t('common.searchCharacters');
+  const repeated = issues.query === 'repeated';
+  const [queryDraft, setQueryDraft] = useSearchDraft(repeated ? null : filter.query);
+  const error =
+    repeated && !queryDraft
+      ? t('common.repeatedFilter')
+      : validCatalogQuery(queryDraft)
+        ? undefined
+        : exceedsCodePointLimit(queryDraft, MAX_QUERY_CODE_POINTS)
+          ? t('common.searchTooLong', { limit: MAX_QUERY_CODE_POINTS })
+          : t('common.searchCharacters');
+  const invalidChoice = Object.keys(issues).some((key) => key !== 'query');
+  const pending = repeated || queryDraft !== filter.query;
+  function select<T extends string>(
+    key: Exclude<keyof CatalogFilterIssues, 'query'>,
+    label: string,
+    value: T,
+    change: (value: T) => void,
+    options: ReactNode,
+  ) {
+    const issue = issues[key];
+    return (
+      <Field
+        label={label}
+        size={key === 'modelType' ? undefined : 'short'}
+        error={
+          issue
+            ? t(issue === 'repeated' ? 'common.repeatedFilter' : 'common.invalidFilterChoice')
+            : undefined
+        }
+      >
+        {(field) => (
+          <select
+            {...field}
+            value={issue ? '' : value}
+            onChange={(e) => change(e.target.value as T)}
+          >
+            {issue && (
+              <option value="" disabled>
+                {t('common.chooseFilter')}
+              </option>
+            )}
+            {options}
+          </select>
+        )}
+      </Field>
+    );
+  }
   const clear = () => {
     setQueryDraft('');
     onClear();
@@ -167,7 +210,11 @@ function CatalogFilters({
         persistKey="charity-catalog-filters"
         search={
           <>
-            <Field label={t('user.charity.catalog.search')} error={error}>
+            <Field
+              label={t('user.charity.catalog.search')}
+              error={error}
+              help={!error && !invalidChoice && pending ? t('common.searchNotApplied') : undefined}
+            >
               {(props) => (
                 <input
                   {...props}
@@ -178,79 +225,83 @@ function CatalogFilters({
                 />
               )}
             </Field>
+            {repeated && (
+              <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                onClick={() => {
+                  setQueryDraft('');
+                  onQuerySubmit('');
+                }}
+              >
+                {t('user.charity.presentation.clearSearch')}
+              </Button>
+            )}
           </>
         }
         onReset={clear}
         resetLabel={t('user.charity.presentation.clearFilters')}
-        resetDisabled={!queryDraft && !filter.query && chips.length === 0}
+        resetDisabled={
+          !queryDraft && !filter.query && chips.length === 0 && !repeated && !invalidChoice
+        }
+        revealSecondary={invalidChoice}
         activeCount={chips.length - Number(hasSearch)}
         chips={chips}
-        submitDisabled={Boolean(error)}
+        submitDisabled={Boolean(error) || invalidChoice}
         onSubmit={() => onQuerySubmit(queryDraft)}
         secondary={
           <>
-            <Field label={t('user.charity.catalog.typeFilter')}>
-              {(field) => (
-                <select
-                  {...field}
-                  value={filter.modelType === 'all' ? 'all' : modelTypeGroup(filter.modelType)}
-                  onChange={(event) =>
-                    onModelTypeChange(event.target.value as CatalogModelTypeFilter)
-                  }
-                >
-                  <option value="all">{t('user.charity.catalog.typeAll')}</option>
-                  {MODEL_TYPE_CHOICES.map((modelType) => (
-                    <option key={modelType} value={modelType}>
-                      {t(MODEL_TYPE_GROUP_LABEL_KEYS[modelType])}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-            <Field label={t('user.charity.catalog.accessFilter')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={filter.allowedForMe}
-                  onChange={(event) => onAccessChange(event.target.value as CatalogAccessFilter)}
-                >
-                  <option value="all">{t('user.charity.catalog.accessAll')}</option>
-                  <option value="true">{t('user.charity.catalog.accessAllowed')}</option>
-                  <option value="false">{t('user.charity.catalog.accessDenied')}</option>
-                </select>
-              )}
-            </Field>
-            <Field label={t('user.charity.catalog.availabilityFilter')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={filter.currentlyAvailable}
-                  onChange={(event) =>
-                    onAvailabilityChange(event.target.value as CatalogAvailabilityFilter)
-                  }
-                >
-                  <option value="all">{t('user.charity.catalog.availabilityAll')}</option>
-                  <option value="true">{t('user.charity.catalog.availabilityAllowed')}</option>
-                  <option value="false">{t('user.charity.catalog.availabilityDenied')}</option>
-                </select>
-              )}
-            </Field>
-            <Field label={t('user.charity.catalog.levelFilter')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={filter.allowedLevel}
-                  onChange={(event) => onLevelChange(event.target.value as CatalogLevelFilter)}
-                >
-                  <option value="all">{t('user.charity.catalog.levelAll')}</option>
-                  {[1, 2, 3, 4, 5, 6].map((level) => (
-                    <option key={level} value={level}>
-                      {t('user.charity.catalog.level', { level })}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
+            {select(
+              'modelType',
+              t('user.charity.catalog.typeFilter'),
+              filter.modelType === 'all' ? 'all' : modelTypeGroup(filter.modelType),
+              onModelTypeChange,
+              <>
+                <option value="all">{t('user.charity.catalog.typeAll')}</option>
+                {MODEL_TYPE_CHOICES.map((modelType) => (
+                  <option key={modelType} value={modelType}>
+                    {t(MODEL_TYPE_GROUP_LABEL_KEYS[modelType])}
+                  </option>
+                ))}
+              </>,
+            )}
+            {select(
+              'allowedForMe',
+              t('user.charity.catalog.accessFilter'),
+              filter.allowedForMe,
+              onAccessChange,
+              <>
+                <option value="all">{t('user.charity.catalog.accessAll')}</option>
+                <option value="true">{t('user.charity.catalog.accessAllowed')}</option>
+                <option value="false">{t('user.charity.catalog.accessDenied')}</option>
+              </>,
+            )}
+            {select(
+              'currentlyAvailable',
+              t('user.charity.catalog.availabilityFilter'),
+              filter.currentlyAvailable,
+              onAvailabilityChange,
+              <>
+                <option value="all">{t('user.charity.catalog.availabilityAll')}</option>
+                <option value="true">{t('user.charity.catalog.availabilityAllowed')}</option>
+                <option value="false">{t('user.charity.catalog.availabilityDenied')}</option>
+              </>,
+            )}
+            {select(
+              'allowedLevel',
+              t('user.charity.catalog.levelFilter'),
+              filter.allowedLevel,
+              onLevelChange,
+              <>
+                <option value="all">{t('user.charity.catalog.levelAll')}</option>
+                {[1, 2, 3, 4, 5, 6].map((level) => (
+                  <option key={level} value={level}>
+                    {t('user.charity.catalog.level', { level })}
+                  </option>
+                ))}
+              </>,
+            )}
           </>
         }
       />
@@ -282,16 +333,8 @@ export function CharityCatalogPanel({
     pageSize: pager.pageSize,
   };
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const queryValid = validCatalogQuery(filter.query);
+  const queryValid = !Object.keys(urlState.issues).length && validCatalogQuery(filter.query);
   const catalog = useCharityCatalog(accountID, filter, enabled && queryValid);
-
-  useEffect(() => {
-    if (!urlState.needsNormalization) return;
-    const canonical = canonicalCharityCatalogSearch(searchParams);
-    if (canonical.toString() !== searchParams.toString()) {
-      setSearchParams(canonicalCharityCatalogSearch, { replace: true });
-    }
-  }, [searchParams, setSearchParams, urlState.needsNormalization]);
 
   const pageData = queryValid ? catalog.data : undefined;
   const busy = catalog.isFetching;
@@ -300,7 +343,7 @@ export function CharityCatalogPanel({
     pageData?.models.map(({ effectiveDiscount }) => effectiveDiscount.next_change_at) ?? [],
     catalog.dataUpdatedAt,
     () => catalog.refetch({ throwOnError: true, cancelRefetch: false }),
-    enabled && Boolean(accountID) && !catalog.isPlaceholderData,
+    enabled && queryValid && Boolean(accountID) && !catalog.isPlaceholderData,
   );
   const toggleDescription = (modelID: string) => {
     setExpanded((current) => {
@@ -310,32 +353,16 @@ export function CharityCatalogPanel({
       return next;
     });
   };
-  const submitQuery = (query: string) => {
-    setExpanded(new Set());
-    setSearchParams(
-      (previous) => {
-        const next = writeCharityCatalogFilters(previous, {
-          ...readCharityCatalogUrlState(previous).filters,
-          query,
-        });
-        next.delete('page');
-        next.set('page', '1');
-        return next;
-      },
-      { replace: false },
-    );
-  };
   const updateFilter = (changes: Partial<typeof DEFAULT_CHARITY_CATALOG_FILTERS>) => {
     setExpanded(new Set());
     setSearchParams((previous) => {
-      const current = readCharityCatalogUrlState(previous).filters;
-      const next = writeCharityCatalogFilters(previous, { ...current, query: '', ...changes });
-      if (current.query && changes.query === undefined) next.set('q', current.query);
+      const next = writeCharityCatalogFilters(previous, changes);
       next.delete('page');
       next.set('page', '1');
       return next;
     });
   };
+  const submitQuery = (query: string) => updateFilter({ query });
   const changeAccess = (allowedForMe: CatalogAccessFilter) => updateFilter({ allowedForMe });
   const changeLevel = (allowedLevel: CatalogLevelFilter) => updateFilter({ allowedLevel });
   const changeAvailability = (currentlyAvailable: CatalogAvailabilityFilter) =>
@@ -371,6 +398,7 @@ export function CharityCatalogPanel({
       <p className="nb-sub">{t('user.charity.catalog.pricingHelp')}</p>
       <CatalogFilters
         filter={filter}
+        issues={urlState.issues}
         onQuerySubmit={submitQuery}
         onAccessChange={changeAccess}
         onLevelChange={changeLevel}
@@ -378,7 +406,7 @@ export function CharityCatalogPanel({
         onModelTypeChange={changeModelType}
         onClear={clearFilters}
       />
-      <QueryFeedback query={catalog} />
+      {queryValid && <QueryFeedback query={catalog} />}
       {!queryValid ? null : catalog.isPending && !pageData ? (
         <LoadingState />
       ) : catalog.error ? (

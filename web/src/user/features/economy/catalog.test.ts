@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installJsonFetchFixtures } from '../../../../test/unit/support';
 import {
   type CatalogModelTypeFilter,
-  canonicalCharityCatalogSearch,
   DEFAULT_CHARITY_CATALOG_FILTERS,
   getCharityCatalog,
   normalizeCharityCatalog,
@@ -328,21 +327,27 @@ describe('charity catalog URL filters', () => {
     );
     expect(readCharityCatalogUrlState(explicit)).toMatchObject({
       filters: DEFAULT_CHARITY_CATALOG_FILTERS,
-      needsNormalization: false,
+      issues: {},
     });
   });
 
-  it('normalizes duplicate and non-canonical filter values without touching route context', () => {
+  it('reports conflicting values and changes only the edited choice', () => {
     const raw = new URLSearchParams(
       'tab=models&page=3&allowed_for_me=false&allowed_for_me=true&allowed_level=03&currently_available=TRUE&q=&model_type=bad&model_type=embeddings',
     );
-    expect(readCharityCatalogUrlState(raw)).toMatchObject({
-      filters: DEFAULT_CHARITY_CATALOG_FILTERS,
-      needsNormalization: true,
+    expect(readCharityCatalogUrlState(raw).issues).toEqual({
+      allowedForMe: 'repeated',
+      allowedLevel: 'invalid',
+      currentlyAvailable: 'invalid',
+      modelType: 'repeated',
     });
-    expect(canonicalCharityCatalogSearch(raw).toString()).toBe(
-      'tab=models&page=3&allowed_for_me=true&allowed_level=all&currently_available=true&model_type=all',
-    );
+    const next = writeCharityCatalogFilters(raw, { allowedLevel: '3' });
+    expect(next.getAll('allowed_level')).toEqual(['3']);
+    expect(next.getAll('allowed_for_me')).toEqual(['false', 'true']);
+    expect(next.getAll('model_type')).toEqual(['bad', 'embeddings']);
+    expect(next.get('currently_available')).toBe('TRUE');
+    expect(next.get('page')).toBe('3');
+    expect(next.get('tab')).toBe('models');
   });
 
   it('writes one filter at a time without dropping the search or other selections', () => {
@@ -353,8 +358,16 @@ describe('charity catalog URL filters', () => {
       currentlyAvailable: 'all',
       modelType: 'embeddings',
     });
-    expect(next.toString()).toBe(
-      'tab=models&page=4&q=needle&allowed_for_me=false&allowed_level=3&currently_available=all&model_type=embeddings',
+    expect([...next.entries()].sort()).toEqual(
+      Object.entries({
+        tab: 'models',
+        page: '4',
+        q: 'needle',
+        allowed_for_me: 'false',
+        allowed_level: '3',
+        currently_available: 'all',
+        model_type: 'embeddings',
+      }).sort(),
     );
   });
 });
