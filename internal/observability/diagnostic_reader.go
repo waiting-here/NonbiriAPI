@@ -11,6 +11,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/textprivacy"
 	"github.com/waiting-here/NonbiriAPI/internal/upstreamerror"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -220,21 +221,8 @@ func scanDiagnostic(row diagnosticScanner, body *[]byte) (DiagnosticItem, error)
 	}
 	return out, nil
 }
-func (r *DiagnosticReader) List(ctx context.Context, actor DiagnosticActor, filter DiagnosticFilter) (DiagnosticPage, error) {
-	out := DiagnosticPage{Data: []DiagnosticItem{}}
-	now := r.config.Now().Unix()
-	f, err := normalizeDiagnosticFilter(filter, now)
-	if err != nil {
-		return out, err
-	}
-	out.From, out.To = f.From, f.To
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	tx, _, err := r.begin(ctx, actor)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
+
+func diagnosticListQuery(f DiagnosticFilter, now int64) (string, []any) {
 	query := "SELECT " + diagnosticColumns + diagnosticJoins + " WHERE " + diagnosticLive + " AND e.created_at>=? AND e.created_at<?"
 	args := []any{now, now - RetentionSeconds, now - RetentionSeconds, now - RetentionSeconds, f.From, f.To}
 	if f.Storage == "" {
@@ -262,7 +250,16 @@ func (r *DiagnosticReader) List(ctx context.Context, actor DiagnosticActor, filt
 		args = append(args, f.UserID)
 	}
 	if f.SubjectID != "" {
-		query += " AND " + diagnosticSubjectExpr + "=?"
+		// Exactly one foreign key is set. Comparing the projected COALESCE
+		// would read unrelated events even for a unique subject.
+		switch {
+		case strings.HasPrefix(f.SubjectID, "req_"):
+			query += " AND e.request_log_id=(SELECT id FROM request_logs WHERE logical_request_id=?)"
+		case strings.HasPrefix(f.SubjectID, "img_"):
+			query += " AND e.task_id=?"
+		default: // normalizeDiagnosticFilter also accepts op_.
+			query += " AND e.operation_id=?"
+		}
 		args = append(args, f.SubjectID)
 	}
 	if f.Before != "" {
@@ -272,6 +269,25 @@ func (r *DiagnosticReader) List(ctx context.Context, actor DiagnosticActor, filt
 	}
 	query += " ORDER BY e.id DESC LIMIT ?"
 	args = append(args, f.Limit+1)
+	return query, args
+}
+
+func (r *DiagnosticReader) List(ctx context.Context, actor DiagnosticActor, filter DiagnosticFilter) (DiagnosticPage, error) {
+	out := DiagnosticPage{Data: []DiagnosticItem{}}
+	now := r.config.Now().Unix()
+	f, err := normalizeDiagnosticFilter(filter, now)
+	if err != nil {
+		return out, err
+	}
+	out.From, out.To = f.From, f.To
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	tx, _, err := r.begin(ctx, actor)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	query, args := diagnosticListQuery(f, now)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return out, ErrUnavailable

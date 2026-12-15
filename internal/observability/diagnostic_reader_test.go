@@ -333,6 +333,68 @@ func TestIndependentDiagnosticRelativeWindow(t *testing.T) {
 	}
 }
 
+func TestDiagnosticListLocatesSingleSubject(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	task, operation := f.imageRoots(t)
+	now := f.repository.now().Unix()
+	pull := f.discovery(t, now)
+	ordinary, _ := observedLog(t, f.repository, f.owner, now)
+	first := f.capture(t, DiagnosticRef{RequestID: pull, AttemptSeq: 1}, "text/plain", []byte("test"))
+	other := f.capture(t, DiagnosticRef{TaskID: task, AttemptSeq: 1}, "text/plain", []byte("test"))
+	latest := f.capture(t, DiagnosticRef{RequestID: pull, AttemptSeq: 1, EventSeq: 1}, "text/plain", []byte("test"))
+	refresh := f.capture(t, DiagnosticRef{OperationID: operation, AttemptSeq: 1}, "text/plain", []byte("test"))
+	missing := f.capture(t, DiagnosticRef{RequestID: ordinary, AttemptSeq: 1}, "text/plain", []byte("test"))
+	if _, err := f.repository.db.Exec("UPDATE request_error_bodies SET save_state='unavailable',body=NULL,bytes_saved=0,failure_reason='read_failure' WHERE id=?", missing); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		filter DiagnosticFilter
+		want   string
+	}{
+		{DiagnosticFilter{SubjectID: pull}, latest + "," + first},
+		{DiagnosticFilter{SubjectID: pull, Before: latest}, first},
+		{DiagnosticFilter{SubjectID: task}, other},
+		{DiagnosticFilter{SubjectID: operation}, refresh},
+		{DiagnosticFilter{SubjectID: task, Kind: "model_discovery"}, ""},
+		{DiagnosticFilter{SubjectID: operation, UserID: f.owner}, ""},
+		{DiagnosticFilter{SubjectID: ordinary}, ""},
+		{DiagnosticFilter{SubjectID: ordinary, Storage: "read_failure"}, missing},
+		{DiagnosticFilter{SubjectID: ordinary, Storage: "storage_failure"}, ""},
+		{DiagnosticFilter{SubjectID: diagnosticID(t, "req_")}, ""},
+	} {
+		page, err := f.reader.List(diagContext(f.trainee), diagActor(f.trainee), tc.filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(page.Data))
+		for _, item := range page.Data {
+			if item.SubjectID != tc.filter.SubjectID {
+				t.Fatalf("unexpected subject for %+v", tc.filter)
+			}
+			ids = append(ids, item.ID)
+		}
+		if got := strings.Join(ids, ","); got != tc.want || page.NextBefore != nil {
+			t.Fatalf("%+v: got %q want %q", tc.filter, got, tc.want)
+		}
+	}
+}
+
+func TestDiagnosticListUsesSubjectIndex(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	now := f.repository.now().Unix()
+	for _, tc := range []struct{ prefix, index string }{{"req_", "request"}, {"op_", "operation"}, {"img_", "task"}} {
+		filter, err := normalizeDiagnosticFilter(DiagnosticFilter{SubjectID: diagnosticID(t, tc.prefix)}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, args := diagnosticListQuery(filter, now)
+		plan := errorLookupPlan(t, f.repository.db, q, args...)
+		if !strings.Contains(plan, "idx_request_errors_"+tc.index+" (") || strings.Contains(plan, "SCAN e ") {
+			t.Fatalf("%s lookup reads unrelated events: %s", tc.prefix, plan)
+		}
+	}
+}
+
 func TestIndependentDiagnosticHTTPValidationAndBodySafety(t *testing.T) {
 	f := newDiagnosticFixture(t)
 	request := f.discovery(t, f.repository.now().Unix())
