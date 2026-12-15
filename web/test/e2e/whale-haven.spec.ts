@@ -118,6 +118,25 @@ function initial(): Profile {
   };
 }
 
+function exchangeQuote(profile: Profile, quantity: string) {
+  const lots = BigInt(quantity);
+  return {
+    quantity,
+    max_lots: String(Math.floor(profile.snapshot.wallet.pearls / 5)),
+    profile_revision: String(profile.snapshot.revision),
+    settings_revision: profile.settings_revision,
+    source_pearls: String(5n * lots),
+    gross_general_milli: String(5000000n * lots),
+    platform_milli: String(100000n * lots),
+    welfare_milli: String(200000n * lots),
+    thursday_milli: String(400000n * lots),
+    net_general_milli: String(4300000n * lots),
+    general_wallet_cap_milli: '300000000',
+    daily_source_remaining: '75',
+    wallet_cap_blocked: false,
+  };
+}
+
 test('the haven keeps the name, level, balances, speech and settings reachable', async ({
   page,
 }) => {
@@ -799,24 +818,7 @@ for (const width of [1440, 390]) {
           const body = req.postDataJSON();
           if (path.endsWith('/exchange/quote')) {
             quoted.push(body.quantity);
-            const lots = BigInt(body.quantity);
-            return route.fulfill({
-              json: {
-                quantity: body.quantity,
-                max_lots: String(Math.floor(profile.snapshot.wallet.pearls / 5)),
-                profile_revision: String(profile.snapshot.revision),
-                settings_revision: '7',
-                source_pearls: String(5n * lots),
-                gross_general_milli: String(5000000n * lots),
-                platform_milli: String(100000n * lots),
-                welfare_milli: String(200000n * lots),
-                thursday_milli: String(400000n * lots),
-                net_general_milli: String(4300000n * lots),
-                general_wallet_cap_milli: '300000000',
-                daily_source_remaining: '75',
-                wallet_cap_blocked: false,
-              },
-            });
+            return route.fulfill({ json: exchangeQuote(profile, body.quantity) });
           }
           expect(body.expected_profile_revision).toBe(String(profile.snapshot.revision));
           expect(body.expected_settings_revision).toBe('7');
@@ -1338,4 +1340,120 @@ test('English mobile checkout keeps the split, quantity and localized shortage a
   await expect(hud).toContainText('Game credits0');
   await expect(hud).toContainText('General credits0');
   await expect(page.locator('.game-wallets dd')).toHaveText(['0', '0']);
+});
+
+test('check an interrupted exchange without submitting it again or stacking dialogs', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  let writes = 0;
+  let checks = 0;
+  let key: string | undefined;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith('/profile')) return route.fulfill({ json: profile });
+    const body = req.postDataJSON();
+    if (path.endsWith('/exchange/quote'))
+      return route.fulfill({ json: exchangeQuote(profile, body.quantity) });
+    expect(body).toEqual({
+      quantity: '1',
+      expected_profile_revision: '1',
+      expected_settings_revision: '7',
+    });
+    key ??= req.headers()['idempotency-key'];
+    expect(key).toBeTruthy();
+    expect(req.headers()['idempotency-key']).toBe(key);
+    if (path.endsWith('/exchange/receipt')) {
+      checks++;
+      if (checks < 3) return route.abort('failed');
+      return route.fulfill({ json: { receipt: profile } });
+    }
+    expect(path).toMatch(/\/exchange$/);
+    if (++writes === 1) {
+      profile.snapshot.revision++;
+      Object.assign(profile.snapshot.wallet, {
+        pearls: 10,
+        generalMilli: '4301000',
+        dailyPearlExchanged: 5,
+      });
+    }
+    return route.abort('failed');
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('鲸币');
+  await click('查看报价');
+  await click('确认兑换');
+  const order = page.getByRole('alertdialog');
+  await expect(order).toHaveAccessibleName('还没收到操作结果');
+  await expect(page.locator('[role=alertdialog]:visible')).toHaveCount(1);
+  await expect(order).toContainText('预计到账 4,300 通用积分');
+  await click('只查结果');
+  await expect(order).toContainText('已查 2 次');
+  await click('只查结果');
+  await expect(order).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('兑换成功');
+  await expect(page.locator('.game-wallets dd')).toHaveText(['100', '4,301']);
+  expect(writes).toBe(2);
+  expect(checks).toBe(3);
+});
+
+test('retry an undelivered purchase under the original key and review without a new order', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1133, height: 650 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  let writes = 0;
+  let key: string | undefined;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith('/profile')) return route.fulfill({ json: profile });
+    expect(req.postDataJSON()).toMatchObject({
+      type: 'buy_feed',
+      quantity: 1,
+      feedId: 'silver_fish',
+      expected_profile_revision: writes < 3 ? '1' : '2',
+    });
+    if (writes === 0) key = req.headers()['idempotency-key'];
+    if (writes < 3) expect(req.headers()['idempotency-key']).toBe(key);
+    else expect(req.headers()['idempotency-key']).not.toBe(key);
+    if (path.endsWith('/actions/receipt')) return route.fulfill({ json: { receipt: null } });
+    expect(path).toMatch(/\/actions$/);
+    if (++writes !== 3) return route.abort('failed');
+    profile.snapshot.revision++;
+    profile.snapshot.wallet.gameMilli = 81000;
+    profile.snapshot.inventory.silver_fish = 1;
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('Bag');
+  const order = page.getByRole('alertdialog');
+  const submit = async () => {
+    await click('Buy feed');
+    await click('Confirm');
+    await expect(order).toHaveAccessibleName('No confirmation yet');
+    await expect(order).toContainText('19 game credits');
+    await expect(order).toContainText('No receipt yet');
+  };
+  await submit();
+  await click('Retry original action');
+  await expect(order).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Selected item' })).toContainText('In stock: 1');
+  await submit();
+  await click('View progress');
+  await expect(order).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('may have gone through');
+  expect(writes).toBe(5);
 });

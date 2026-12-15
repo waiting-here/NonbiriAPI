@@ -5,6 +5,7 @@ import { conchRewardCopy, feedDisplayName, unlockPriceText, useWhaleText } from 
 import { Link } from 'react-router';
 import { Amount } from '@shared/components/Amount';
 import { ApiError } from '@shared/query/http';
+import { useHavenRecovery } from './components/useHavenRecovery';
 import { FoodPayment } from './components/FoodPayment';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
@@ -13,7 +14,15 @@ import { UserPageGate } from '../../components/UserPageGate';
 import { useUserSession } from '../../data';
 import { creditHistoryKeys } from '../../features/credits/queries';
 import { coreKeys } from '../../features/core/queries';
-import { act, exchange, fetchProfile, fetchNeighborHouse, type Action, type Profile } from './api';
+import {
+  act,
+  exchange,
+  fetchProfile,
+  fetchNeighborHouse,
+  type Action,
+  type Profile,
+  type Recover,
+} from './api';
 import { soundEngine } from './audio/soundEngine';
 import { WhaleNamingModal } from './components/WhaleNamingModal';
 import {
@@ -76,6 +85,7 @@ function WhaleGame() {
   const t = useWhaleText();
   const client = useQueryClient();
   const sessionAccountId = useUserSession().data?.user.id;
+  const recovery = useHavenRecovery();
   const [busy, setBusy] = useState(false);
   const [editingAdoption, setEditingAdoption] = useState(false);
   const [adoptionFailure, setAdoptionFailure] = useState('');
@@ -116,6 +126,8 @@ function WhaleGame() {
     queryKey: profileKey,
     queryFn: ({ signal }) => fetchProfile(signal),
     refetchInterval: busy ? false : 15000,
+    refetchOnWindowFocus: !busy,
+    refetchOnReconnect: !busy,
     retry: false,
   });
   const profile = data.data;
@@ -161,9 +173,10 @@ function WhaleGame() {
     return () => window.clearTimeout(timer);
   }, [feedback]);
   async function commit(
-    perform: () => Promise<Profile>,
+    perform: (recover: Recover) => Promise<Profile | null>,
     message?: string,
     onError?: (reason: string) => void,
+    summary?: ReactNode,
   ) {
     if (lock.current) return null;
     lock.current = true;
@@ -171,8 +184,23 @@ function WhaleGame() {
     setFeedback(null);
     try {
       await client.cancelQueries({ queryKey: profileKey });
-      const updated = await perform();
-      client.setQueryData(profileKey, updated);
+      const updated = await perform(recovery.ask(summary));
+      if (updated) {
+        client.setQueryData(profileKey, updated);
+      } else {
+        // Closing the result check is not a rejection. Do not reopen the
+        // original checkout as if it were a new, unpaid order.
+        const warning = t(
+          '上次操作可能已完成。请先核对小筑进度和积分明细，再决定是否继续。',
+          'Your last action may have gone through. Check your progress and credit history first.',
+        );
+        if (confirmation) setConfirmation(null);
+        if (departure) setDeparture(null);
+        if (tab === 'social') deck('logs');
+        if (onError && !confirmation && !departure && tab !== 'social') onError(warning);
+        else setFeedback({ message: warning, error: true });
+        void data.refetch();
+      }
       void client.invalidateQueries({ queryKey: ['user', 'games', 'whale-haven', 'neighbors'] });
       if (door) void visit.refetch();
       void client.invalidateQueries({ queryKey: ['user', 'games', 'snapshot'] });
@@ -180,7 +208,7 @@ function WhaleGame() {
       void client.invalidateQueries({ queryKey: coreKeys.session });
       const accountId =
         sessionAccountId ||
-        (updated.snapshot.playerUid !== undefined ? String(updated.snapshot.playerUid) : '');
+        (updated?.snapshot.playerUid !== undefined ? String(updated.snapshot.playerUid) : '');
       if (accountId) {
         void client.invalidateQueries({ queryKey: coreKeys.me(accountId) });
         void client.invalidateQueries({ queryKey: creditHistoryKeys.account(accountId) });
@@ -188,7 +216,7 @@ function WhaleGame() {
         void client.invalidateQueries({ queryKey: coreKeys.all });
         void client.invalidateQueries({ queryKey: ['user', 'credit-history'] });
       }
-      if (message) setFeedback({ message, error: false });
+      if (updated && message) setFeedback({ message, error: false });
       return updated;
     } catch (err) {
       const reason =
@@ -208,6 +236,7 @@ function WhaleGame() {
       void data.refetch();
       return null;
     } finally {
+      recovery.close();
       lock.current = false;
       setBusy(false);
     }
@@ -259,6 +288,18 @@ function WhaleGame() {
       }
     }
   }
+  // Capture what was displayed at submission for any later result check.
+  const description =
+    confirmation?.command.type === 'buy_feed' && profile ? (
+      <FoodPayment
+        wallet={profile.snapshot.wallet}
+        unitPrice={feedPriceMilli(profile.settings.values, confirmation.command.feedId)}
+        quantity={confirmation.command.quantity ?? 1}
+      />
+    ) : (
+      confirmation?.description
+    );
+
   async function dispatch(command: Action, onError?: (reason: string) => void) {
     if (!profile || lock.current) return false;
     if (command.type === 'interact') {
@@ -267,7 +308,17 @@ function WhaleGame() {
       soundEngine.play(kind);
     }
     const prev = profile;
-    const updated = await commit(() => act(prev, command), undefined, onError);
+    const updated = await commit(
+      (recover) => act(prev, command, recover),
+      undefined,
+      onError,
+      confirmation && (
+        <>
+          <strong>{confirmation.title}</strong>
+          <div>{description}</div>
+        </>
+      ),
+    );
     if (updated) {
       let message = receipt(command, prev, updated);
       if (
@@ -619,6 +670,7 @@ function WhaleGame() {
                   {tab === 'wardrobe' && <WardrobePane profile={profile} dispatch={choose} />}
                   {tab === 'social' && (
                     <SocialPane
+                      recovering={!!recovery.dialog}
                       profile={profile}
                       busy={busy}
                       dispatch={dispatch}
@@ -636,18 +688,29 @@ function WhaleGame() {
                   {tab === 'exchange' && (
                     <>
                       <ExchangePane
+                        recovering={!!recovery.dialog}
                         profile={profile}
                         busy={busy}
                         onRefresh={() => void data.refetch()}
                         onCollect={() => void dispatch({ type: 'harvest_pearls' })}
                         onExchange={async (q, onError) =>
                           !!(await commit(
-                            () => exchange(q),
+                            (recover) => exchange(q, recover),
                             t(
                               '兑换成功，通用积分已到账。',
                               'Exchange complete. General credits added.',
                             ),
                             onError,
+                            <>
+                              {t(
+                                `用 ${q.source_pearls} 枚小鲸币兑换 ${q.quantity} 手，预计到账 `,
+                                `Spend ${q.source_pearls} whale coins for ${q.quantity} ${q.quantity === '1' ? 'lot' : 'lots'}. You would receive `,
+                              )}
+                              <Amount
+                                value={q.net_general_milli}
+                                unit={t('通用积分', 'general credits')}
+                              />
+                            </>,
                           ))
                         }
                       />
@@ -684,6 +747,7 @@ function WhaleGame() {
       </div>
       {departure && (
         <DepartureDialog
+          recovering={!!recovery.dialog}
           neighbor={departure.peer}
           initialMessage={departure.preset}
           dailyWageLimitReached={
@@ -695,21 +759,11 @@ function WhaleGame() {
           onClose={() => setDeparture(null)}
         />
       )}
-      {confirmation && (
+      {confirmation && !recovery.dialog && (
         <ConfirmDialog
           open
           title={confirmation.title}
-          description={
-            confirmation.command.type === 'buy_feed' ? (
-              <FoodPayment
-                wallet={snap.wallet}
-                unitPrice={feedPriceMilli(values, confirmation.command.feedId)}
-                quantity={confirmation.command.quantity ?? 1}
-              />
-            ) : (
-              confirmation.description
-            )
-          }
+          description={description}
           confirmLabel={confirmation.confirmLabel}
           busy={busy}
           confirmDisabled={
@@ -738,6 +792,7 @@ function WhaleGame() {
           )}
         </ConfirmDialog>
       )}
+      {recovery.dialog}
     </main>
   );
 }

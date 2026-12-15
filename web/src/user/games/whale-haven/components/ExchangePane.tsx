@@ -9,12 +9,14 @@ import { useWhaleText } from '../copy';
 export function ExchangePane({
   profile,
   busy,
+  recovering,
   onExchange,
   onRefresh,
   onCollect,
 }: {
   profile: Profile;
   busy: boolean;
+  recovering?: boolean;
   onExchange: (quote: Quote, onError: (reason: string) => void) => Promise<boolean>;
   onRefresh: () => void;
   onCollect: () => void;
@@ -259,7 +261,7 @@ export function ExchangePane({
         {t('查看小筑积分明细', 'View Whale Haven credit history')}
       </Link>
       <ConfirmDialog
-        open={!!quote}
+        open={!!quote && !recovering}
         title={t('确认兑换', 'Confirm exchange')}
         description={
           quote

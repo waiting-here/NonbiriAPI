@@ -108,21 +108,69 @@ export async function fetchNeighborHouse(door: string, signal: AbortSignal) {
   const params = new URLSearchParams({ door });
   return (await gameRequest<NeighborHouse>(base + '/neighbors/house?' + params, { signal })).data;
 }
-async function post<T>(path: string, json: unknown): Promise<T> {
+export type RecoveryState = {
+  status: 'offline' | 'missing';
+  canRetry: boolean;
+};
+export type RecoveryChoice = 'check' | 'retry' | 'leave';
+export type Recover = (state: RecoveryState) => Promise<RecoveryChoice>;
+
+async function post(path: string, json: unknown, recover: Recover): Promise<Profile | null> {
   const options = { method: 'POST' as const, json, idempotencyKey: createIdempotencyKey() };
-  try {
-    return (await gameRequest<T>(base + path, options)).data;
-  } catch (error) {
-    if (!isResponseUnknown(error)) throw error;
-    return (await gameRequest<T>(base + path, options)).data;
+  const started = Math.floor(Date.now() / 1000);
+  const canRetry = () => {
+    const elapsed = Math.floor(Date.now() / 1000) - started;
+    return elapsed >= 0 && elapsed < 24 * 60 * 60;
+  };
+  const send = async () => {
+    try {
+      const { data } = await gameRequest<Profile>(base + path, options);
+      if (data?.snapshot && data.settings_revision) return data;
+    } catch (error) {
+      if (!isResponseUnknown(error)) throw error;
+    }
+    return null;
+  };
+
+  // Preserve the single automatic retry. If both replies go missing, a
+  // receipt lookup can confirm a committed operation without placing it.
+  const first = await send();
+  if (first) return first;
+  if (canRetry()) {
+    const second = await send();
+    if (second) return second;
+  }
+  for (;;) {
+    let status: RecoveryState['status'] = 'offline';
+    try {
+      const { data } = await gameRequest<{ receipt: Profile | null }>(
+        base + path + '/receipt',
+        options,
+      );
+      if (data?.receipt?.snapshot && data.receipt.settings_revision) return data.receipt;
+      if (data?.receipt === null) status = 'missing';
+    } catch {
+      // An unavailable check says nothing about the original write.
+    }
+    const choice = await recover({ status, canRetry: canRetry() });
+    if (choice === 'leave') return null;
+    // The tab may have been suspended while the question was on screen.
+    if (choice === 'retry' && canRetry()) {
+      const retried = await send();
+      if (retried) return retried;
+    }
   }
 }
-export function act(profile: Profile, action: Action) {
-  return post<Profile>('/actions', {
-    ...action,
-    expected_profile_revision: String(profile.snapshot.revision),
-    expected_settings_revision: profile.settings_revision,
-  });
+export function act(profile: Profile, action: Action, recover: Recover) {
+  return post(
+    '/actions',
+    {
+      ...action,
+      expected_profile_revision: String(profile.snapshot.revision),
+      expected_settings_revision: profile.settings_revision,
+    },
+    recover,
+  );
 }
 export async function getQuote(quantity: string, signal?: AbortSignal) {
   return (
@@ -133,12 +181,16 @@ export async function getQuote(quantity: string, signal?: AbortSignal) {
     })
   ).data;
 }
-export function exchange(quote: Quote) {
-  return post<Profile>('/exchange', {
-    quantity: quote.quantity,
-    expected_settings_revision: quote.settings_revision,
-    expected_profile_revision: quote.profile_revision,
-  });
+export function exchange(quote: Quote, recover: Recover) {
+  return post(
+    '/exchange',
+    {
+      quantity: quote.quantity,
+      expected_settings_revision: quote.settings_revision,
+      expected_profile_revision: quote.profile_revision,
+    },
+    recover,
+  );
 }
 export function costWithCoupon(profile: Profile, basePrice: number) {
   const discountBP = profile.settings.values.coupon_discount_bp ?? 0;

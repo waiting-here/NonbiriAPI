@@ -19,6 +19,7 @@ interface Props {
   profile: Profile;
   dispatch: Dispatch;
   busy: boolean;
+  recovering?: boolean;
   onPreview: (neighbor: NeighborStation) => void;
   onDepart: (neighbor: NeighborStation) => void;
   onRefresh: () => void;
@@ -42,6 +43,7 @@ export function SocialPane({
   profile,
   dispatch,
   busy,
+  recovering,
   onPreview,
   onDepart,
   onRefresh,
@@ -203,7 +205,7 @@ export function SocialPane({
         </button>
       )}
       <ConfirmDialog
-        open={!!guestAction}
+        open={!!guestAction && !recovering}
         title={guestAction?.label ?? ''}
         confirmDisabled={!activeGuest}
         description={
@@ -336,7 +338,7 @@ export function SocialPane({
         )}
       </section>
       <ConfirmDialog
-        open={close}
+        open={close && !recovering}
         title={t('关闭小筑？', 'Close your haven?')}
         description={t(
           '正在串门或帮工的小鲸会回家，所有来往一并结算。出海找食的小鲸仍要摇铃接回。',
@@ -459,6 +461,7 @@ export function SocialPane({
 export function DepartureDialog({
   neighbor,
   busy,
+  recovering,
   dispatch,
   onClose,
   initialMessage = '',
@@ -466,6 +469,7 @@ export function DepartureDialog({
 }: {
   neighbor: NeighborStation;
   busy: boolean;
+  recovering?: boolean;
   dispatch: Dispatch;
   onClose: () => void;
   initialMessage?: string;
@@ -477,7 +481,7 @@ export function DepartureDialog({
   const [error, setError] = useState('');
   return (
     <ConfirmDialog
-      open
+      open={!recovering}
       title={t(
         '去' + displayNeighborName(neighbor) + '家串门？',
         'Visit ' + displayNeighborName(neighbor, 'Anonymous keeper') + '?',
