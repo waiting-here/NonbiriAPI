@@ -1259,18 +1259,25 @@ test('user charity overview fails closed on an invalid numbered page and privacy
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
   await page.goto(`${USER_ORIGIN}/privacy`);
   await expect(page.getByRole('heading', { name: 'Privacy policy' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Retention and deletion' })).toBeVisible();
-  await expect(page.locator('body')).toContainText(
-    'It excludes full keys, encrypted key content, sign-in tokens, raw diagnostics, source IP and client clues',
+  const privacy = page.locator('.legal-layout__body');
+  const deletion = privacy.locator('section:has(#privacy-deletion)');
+  await expect(deletion).toContainText('removes personal settings, wallets, saves and rankings');
+  await expect(deletion).toContainText(
+    'Logs retain original account and Discord links until expiry',
   );
-  await expect(page.locator('body')).toContainText(
-    'A new account using the same Discord identity cannot read or export old logs.',
+  await expect(privacy).toContainText(
+    /exclude full keys, encrypted key data, sign-in tokens, source IPs, client clues, raw diagnostics/,
   );
-  await expect(page.locator('body')).toContainText(
-    'Request logs and necessary sources remain until 30 days after completion or an applicable hold, including after self, administrator or inactivity deletion.',
+  await expect(privacy).toContainText(/same Discord ID cannot read or export old logs/);
+  await expect(privacy).toContainText(
+    /Request logs, necessary sources, headers and diagnostics last 30 days after a request ends or for the applicable hold/,
   );
-  await expect(page.locator('body')).toContainText('clears private account projections');
-  await expect(page.locator('body')).toContainText('up to 90 days');
+  await expect(privacy).toContainText(
+    /Self-deletion, administrator deletion and inactivity removal do not shorten this period/,
+  );
+  await expect(privacy).toContainText(
+    /matches for new reports last at most 90 days after donation expiry or key deletion/,
+  );
   await assertClean(page, guard);
 });
 

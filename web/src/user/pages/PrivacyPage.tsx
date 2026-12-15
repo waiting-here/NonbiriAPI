@@ -75,6 +75,10 @@ function PrivacyTemplate() {
         <LegalParagraphs>{t('user.legal.privacy.fatFishBody')}</LegalParagraphs>
       </section>
       <section>
+        <h2 data-legal-anchor="privacy-haven">{t('user.legal.privacy.havenTitle')}</h2>
+        <LegalParagraphs>{t('user.legal.privacy.havenBody')}</LegalParagraphs>
+      </section>
+      <section>
         <h2>{t('user.legal.privacy.gachaTitle')}</h2>
         <LegalParagraphs>{t('user.legal.privacy.gachaBody')}</LegalParagraphs>
       </section>
@@ -83,14 +87,29 @@ function PrivacyTemplate() {
         <LegalParagraphs>{t('user.legal.privacy.aiPlayersBody')}</LegalParagraphs>
       </section>
       <section>
+        <h2 data-legal-anchor="privacy-game-history">{t('user.legal.privacy.gameHistoryTitle')}</h2>
+        <LegalParagraphs>{t('user.legal.privacy.gameHistoryBody')}</LegalParagraphs>
+      </section>
+      <section>
         <h2>{t('user.legal.privacy.sharingTitle')}</h2>
         <LegalParagraphs>{t('user.legal.privacy.sharingBody')}</LegalParagraphs>
+      </section>
+      <section>
+        <h2 data-legal-anchor="privacy-donor">{t('user.legal.privacy.donorTitle')}</h2>
         <LegalParagraphs>{t('user.legal.privacy.keyLimitsBody')}</LegalParagraphs>
         <LegalParagraphs>{t('user.legal.privacy.charityManagementBody')}</LegalParagraphs>
       </section>
       <section>
+        <h2 data-legal-anchor="privacy-management">{t('user.legal.privacy.managementTitle')}</h2>
+        <LegalParagraphs>{t('user.legal.privacy.managementBody')}</LegalParagraphs>
+      </section>
+      <section>
         <h2>{t('user.legal.privacy.retentionTitle')}</h2>
         <LegalParagraphs>{t('user.legal.privacy.retentionBody')}</LegalParagraphs>
+      </section>
+      <section>
+        <h2 data-legal-anchor="privacy-deletion">{t('user.legal.privacy.deletionTitle')}</h2>
+        <LegalParagraphs>{t('user.legal.privacy.deletionBody')}</LegalParagraphs>
       </section>
       <section>
         <h2>{t('user.legal.privacy.rightsTitle')}</h2>
