@@ -451,6 +451,70 @@ func TestCleanupSkipsActiveButDeletesUnknownAndContinues(t *testing.T) {
 	}
 }
 
+func TestHistorySearchKeepsNamesDistinctFromOperationNumbers(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	first := insert(t, s, recordValue("unrelated", 7200001, 0))
+	if first != 1 {
+		t.Fatalf("expected operation 1, got %d", first)
+	}
+	named := recordValue("named", 7200002, 513)
+	named.Items[0].TargetName = "001"
+	named.Items[0].TargetID = "8"
+	match := insert(t, s, named)
+	prepared, err := s.PrepareCleanup(ctx, 1, CleanupRequest{Filter: Filter{Search: "001"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	named.EventID = "newer"
+	newer := insert(t, s, named)
+	check := func(term string, cutoff int64, want ...int64) {
+		t.Helper()
+		page, err := s.Query(ctx, 1, Query{Filter: Filter{Search: term}, SnapshotMaxID: cutoff})
+		if err != nil || page.Total != int64(len(want)) || len(page.Operations) != len(want) {
+			t.Fatalf("search %q at %d: total=%d rows=%d want %v, error %v", term, cutoff, page.Total, len(page.Operations), want, err)
+		}
+		for i, id := range want {
+			if page.Operations[i].ID != id {
+				t.Fatalf("search %q at %d: row %d has ID %d, want %d", term, cutoff, i, page.Operations[i].ID, id)
+			}
+		}
+	}
+	check("1", 0, first)
+	check("001", 0, newer, match)
+	check("+1", 0)
+	check("001", prepared.CutoffMaxID, match)
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	job, err := s.ApplyCleanupTx(ctx, tx, 1, "cleanup_exact_name", prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	// The term is on the first item. Resume after that item's removal.
+	if active, err := s.Step(ctx); err != nil || !active {
+		t.Fatal(active, err)
+	}
+	s = New(s.DB, s.ReadDB)
+	if _, err := s.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	status, err := s.CleanupStatus(ctx, 1, job.ID)
+	if err != nil || status.State != "completed" || status.DeletedOperations != 1 || status.DeletedItems != 513 {
+		t.Fatal(status, err)
+	}
+	// The cleanup receipts also have a legitimate target ID of "1".
+	check("unrelated", 0, first)
+	check("001", 0, newer)
+	check("named", 0)
+}
+
 func TestOperationTotalsUseSameFilteredSnapshot(t *testing.T) {
 	s := fixture(t)
 	ctx := context.Background()

@@ -156,9 +156,14 @@ func filterSQL(f Filter, alias string, groups bool) (string, []any) {
 			add("event_id", f.EventID)
 		}
 		if f.Search != "" {
-			id, _ := strconv.ParseInt(f.Search, 10, 64)
+			// Names and text IDs such as "001" must not also select operation 1.
+			// This predicate is shared with filtered cleanup.
+			var operationID any
+			if id, err := strconv.ParseInt(f.Search, 10, 64); err == nil && id > 0 && strconv.FormatInt(id, 10) == f.Search {
+				operationID = id
+			}
 			clauses = append(clauses, "("+alias+".event_id=? OR "+alias+".actor_name=? OR "+alias+".id=? OR "+alias+".id IN (SELECT operation_id FROM management_operation_terms WHERE term=? UNION SELECT operation_id FROM management_operation_items WHERE target_name=?))")
-			args = append(args, f.Search, f.Search, id, f.Search, f.Search)
+			args = append(args, f.Search, f.Search, operationID, f.Search, f.Search)
 		}
 		if f.TargetKind != "" {
 			sub := alias + ".id IN (SELECT i.operation_id FROM management_operation_items i WHERE i.target_kind=?"
