@@ -1,3 +1,4 @@
+import { refreshKeyLimits, type LimitsRefresh } from '@shared/operations/refreshKeyLimits';
 import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
 import { NullableValue } from './NullableValue';
@@ -234,7 +235,7 @@ export function KeyQuotaFields({
 export function DonationKeyEditor(
   props: Parameters<typeof DonationKeySettings>[0] & {
     accountId: string;
-    refreshLimits: () => Promise<ManagedKeyLimitsAuthority>;
+    refreshLimits: (reason: LimitsRefresh) => Promise<ManagedKeyLimitsAuthority | null>;
   },
 ) {
   const { t } = useTranslation();
@@ -739,8 +740,9 @@ export function ScopedKeyBrowser({
                       }}
                       role="steward"
                       refresh={refresh}
-                      refreshLimits={async () => {
-                        await refresh();
+                      refreshLimits={async (reason) => {
+                        if (!(await refreshKeyLimits(client, 'steward', reason, [detailKey])))
+                          return null;
                         const current =
                           client.getQueryData<NonNullable<typeof detail.data>>(detailKey);
                         if (!current)
@@ -873,8 +875,8 @@ export function PickerKeyManager({
               donation={snapshot.donation}
               role={role}
               refresh={refresh}
-              refreshLimits={async () => {
-                await refresh();
+              refreshLimits={async (reason) => {
+                if (!(await refreshKeyLimits(client, role, reason, [detailKey]))) return null;
                 const current = client.getQueryData<NonNullable<typeof detail.data>>(detailKey);
                 if (!current) throw new ApiError('not_found', 'Donation key not found.', 404);
                 return { item: current.key, donationRevision: current.donation.revision };

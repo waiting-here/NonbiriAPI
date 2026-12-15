@@ -1,3 +1,4 @@
+import type { LimitsRefresh } from '@shared/operations/refreshKeyLimits';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -72,7 +73,7 @@ export function ManagedKeyLimitsControl({
   item: ManagedDonationKey;
   donation: { id: string; revision: string; status: string };
   role: CharityRole;
-  refresh: () => Promise<ManagedKeyLimitsAuthority>;
+  refresh: (reason: LimitsRefresh) => Promise<ManagedKeyLimitsAuthority | null>;
   onCapabilityLoss?: () => void;
 }) {
   const { t } = useTranslation();
@@ -96,10 +97,11 @@ export function ManagedKeyLimitsControl({
     donation.id,
     item.id,
     async (_input, error) => {
+      if (error instanceof ApiError && error.status === 409) return;
       setReading(true);
       try {
-        const authority = await refresh();
-        if (error === null) setDraft(newDraft(authorityBaseline(authority)));
+        const authority = await refresh('reconcile');
+        if (error === null && authority) setDraft(newDraft(authorityBaseline(authority)));
       } finally {
         setReading(false);
       }
@@ -133,7 +135,8 @@ export function ManagedKeyLimitsControl({
     setReading(true);
     setReadError(null);
     try {
-      const authority = await refresh();
+      const authority = await refresh('compare');
+      if (!authority) return;
       setDraft((current) => ({ ...current, baseline: authorityBaseline(authority) }));
       save.reset();
     } catch (error) {

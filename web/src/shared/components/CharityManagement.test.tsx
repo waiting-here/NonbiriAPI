@@ -921,8 +921,19 @@ describe('CharityManagement corrective controls', () => {
         return handler(input, init);
       });
       const refresh = () => screen.getByRole('button', { name: 'Refresh and keep input' });
+      fetchMock.mockClear();
       await view.user.click(refresh());
       const retries = await screen.findAllByRole('button', { name: 'Retry' });
+      const latestReads = () =>
+        fetchMock.mock.calls
+          .map(([url]) =>
+            new URL(String(url), 'https://example.test').pathname.replace(
+              /^.*\/donations/,
+              'donations',
+            ),
+          )
+          .sort();
+      expect(latestReads()).toEqual(['donations/1', 'donations/1/keys']);
       const retry = retries.filter((button) => !button.matches(':disabled'));
       expect(retry).toHaveLength(1);
       expect(screen.getByLabelText('Maximum concurrency')).toBeDisabled();
@@ -932,6 +943,8 @@ describe('CharityManagement corrective controls', () => {
       await view.user.click(retry[0]!);
       await waitFor(() => expect(screen.getByLabelText('Maximum concurrency')).toBeEnabled());
       expect(screen.getByLabelText('Maximum concurrency')).toHaveValue('26');
+      expect(latestReads()).toEqual(['donations/1', 'donations/1', 'donations/1/keys']);
+      expect(screen.queryByText('Read unavailable.')).not.toBeInTheDocument();
       status = 404;
       await view.user.click(refresh());
       await waitFor(() => expect(screen.queryByLabelText('Maximum concurrency')).toBeNull());

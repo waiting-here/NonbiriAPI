@@ -1,3 +1,4 @@
+import { refreshKeyLimits } from '@shared/operations/refreshKeyLimits';
 import { TextSummary } from '../TextSummary';
 import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
@@ -832,8 +833,14 @@ function DonationKeyPages({
                   donation={item}
                   role={role}
                   refresh={refresh}
-                  refreshLimits={async () => {
-                    await refresh();
+                  refreshLimits={async (reason) => {
+                    if (
+                      !(await refreshKeyLimits(client, role, reason, [
+                        [...charityKeys.donation(role, item.id), accountId],
+                        queryKey,
+                      ]))
+                    )
+                      return null;
                     const current = client
                       .getQueryData<NonNullable<typeof keys.data>>(queryKey)
                       ?.data.find((entry) => entry.id === key.id);
