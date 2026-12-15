@@ -1,5 +1,6 @@
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { useRef, useState } from 'react';
+import { driverTextErrors } from './driverText';
 import { useDriverNumbers } from './useDriverNumbers';
 import { useDriverReview } from './useDriverReview';
 import { SettingsReview } from './SettingsReview';
@@ -47,6 +48,8 @@ export function DriverProfileEditor({
   const [base, setBase] = useState(initial);
   const [draft, setDraft] = useState(initial);
   const numbers = useDriverNumbers(draft.settings);
+  const text = driverTextErrors(t, draft.settings, draft.name);
+  const invalid = numbers.invalid || text.invalid;
   const [extra, setExtra] = useState(
     JSON.stringify(initial.settings.extra_parameters ?? {}, null, 2),
   );
@@ -189,7 +192,7 @@ export function DriverProfileEditor({
   const blocked = busy || unresolved || !!current || review.blocked;
   const dirty =
     key !== undefined ||
-    numbers.invalid ||
+    invalid ||
     JSON.stringify({ ...draft, settings: numbers.values }) !== JSON.stringify(base) ||
     extra !== JSON.stringify(base.settings.extra_parameters ?? {}, null, 2);
   const field = <K extends keyof DriverProfile['settings']>(
@@ -219,12 +222,12 @@ export function DriverProfileEditor({
     );
   };
   const runSave = () => {
-    if (numbers.invalid || blocked) return;
+    if (invalid || blocked) return;
     setError(null);
     void write().catch(setError);
   };
   const loadModels = async () => {
-    if (numbers.invalid || blocked || discover.isPending) return;
+    if (invalid || blocked || discover.isPending) return;
     setError(null);
     try {
       const value = dirty || !base.id ? await write() : base;
@@ -244,12 +247,15 @@ export function DriverProfileEditor({
     >
       <fieldset disabled={busy} className="nb-stack">
         <Fields>
-          <Field label={t('common.agent.drivers.name')} help={base.id ? '#' + base.id : undefined}>
+          <Field
+            label={t('common.agent.drivers.name')}
+            error={text.nameError}
+            help={base.id ? '#' + base.id : undefined}
+          >
             {(props) => (
               <input
                 {...props}
                 value={draft.name}
-                maxLength={200}
                 required
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
               />
@@ -362,7 +368,11 @@ export function DriverProfileEditor({
               )}
             </Note>
           )}
-          <Field label={t('common.connections.model')} help={t('common.agent.drivers.modelHelp')}>
+          <Field
+            label={t('common.connections.model')}
+            error={text.modelError}
+            help={t('common.agent.drivers.modelHelp')}
+          >
             {(props) => (
               <SuggestInput
                 disabled={busy}
@@ -384,7 +394,7 @@ export function DriverProfileEditor({
           <Button
             type="button"
             variant="secondary"
-            disabled={blocked || discover.isPending || numbers.invalid}
+            disabled={blocked || discover.isPending || invalid}
             onClick={(event) => {
               if (event.currentTarget.form?.reportValidity()) void loadModels();
             }}
@@ -413,7 +423,7 @@ export function DriverProfileEditor({
         {discover.error ? (
           <AgentError
             error={discover.error}
-            onRetry={blocked || numbers.invalid ? undefined : () => void loadModels()}
+            onRetry={blocked || invalid ? undefined : () => void loadModels()}
           />
         ) : null}
         <Fold title={t('common.agent.advanced')} summary={numbers.summary}>
@@ -468,7 +478,7 @@ export function DriverProfileEditor({
           <Note>{t(dirty ? 'common.keyLimits.compared' : 'common.keyLimits.matched')}</Note>
         )}
         <FormActions>
-          <Button type="submit" variant="primary" disabled={blocked || numbers.invalid}>
+          <Button type="submit" variant="primary" disabled={blocked || invalid}>
             {t('common.save')}
           </Button>
           {base.id ? (

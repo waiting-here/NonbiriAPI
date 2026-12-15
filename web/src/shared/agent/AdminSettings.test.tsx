@@ -120,6 +120,35 @@ describe('Agent administrator settings', () => {
     expect(effort).toHaveValue('high');
   });
 
+  it('checks the default model and URL by byte count without cutting off a paste', async () => {
+    const saved = { ...driver, base_url: 'https://source.test/v1', has_key: true, model: 'a' };
+    mocks.driver.mockResolvedValue(saved);
+    const { user } = await mount('legacy');
+    const url = await screen.findByLabelText(common.common.connections.entryURL);
+    const model = screen.getByRole('combobox', { name: common.common.connections.model });
+    const save = screen.getByRole('button', { name: common.common.save });
+    const exact = '海'.repeat(170) + 'ok';
+    await user.clear(model);
+    await user.paste(exact + 'x');
+    expect(model).toHaveValue(exact + 'x');
+    expect(model).toHaveAttribute('aria-invalid', 'true');
+    expect(save).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: common.common.agent.saveAndDiscover }),
+    ).toBeDisabled();
+    await user.clear(model);
+    await user.paste(' ' + exact + ' ');
+    expect(save).toBeEnabled();
+    await user.clear(url);
+    await user.paste(saved.base_url.padEnd(4097, 'a'));
+    expect(url).toHaveAttribute('aria-invalid', 'true');
+    expect(save).toBeDisabled();
+    expect(mocks.putDriver).not.toHaveBeenCalled();
+    await user.clear(url);
+    await user.paste(saved.base_url.padEnd(4096, 'a'));
+    expect(save).toBeEnabled();
+  });
+
   it('merges the latest output limit before saving a timeout and fetching models', async () => {
     const saved = { ...driver, base_url: 'https://source.test/v1', has_key: true };
     mocks.driver.mockResolvedValue(saved);

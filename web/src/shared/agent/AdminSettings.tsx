@@ -2,6 +2,7 @@ import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { driverTextErrors } from './driverText';
 import { useDriverNumbers } from './useDriverNumbers';
 import { useDriverReview } from './useDriverReview';
 import { LoadingState } from '@shared/components/States';
@@ -292,6 +293,8 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
   const [base, setBase] = useState(initial);
   const [draft, setDraft] = useState(initial);
   const numbers = useDriverNumbers(draft);
+  const text = driverTextErrors(t, draft);
+  const invalid = numbers.invalid || text.invalid;
   const [key, setKey] = useState<string>();
   const [extra, setExtra] = useState(JSON.stringify(initial.extra_parameters ?? {}, null, 2));
   const [models, setModels] = useState<string[]>([]);
@@ -315,7 +318,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
   const patch = (change: Partial<DriverSettings>) => setDraft((old) => ({ ...old, ...change }));
   const dirty =
     key !== undefined ||
-    numbers.invalid ||
+    invalid ||
     JSON.stringify(numbers.values) !== JSON.stringify(base) ||
     extra !== JSON.stringify(base.extra_parameters ?? {}, null, 2);
   const save = useMutation({
@@ -355,7 +358,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
     },
   });
   const loadModels = async () => {
-    if (numbers.invalid || review.blocked || busy) return;
+    if (invalid || review.blocked || busy) return;
     const request = guard();
     setReading(true);
     setError(null);
@@ -390,7 +393,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
     }
   };
   const busy = save.isPending || reading;
-  const canSave = dirty && !busy && !numbers.invalid && !review.blocked;
+  const canSave = dirty && !busy && !invalid && !review.blocked;
   return (
     <Panel>
       <PanelHead title={t('common.agent.driver')} description={t('common.agent.driverHelp')} />
@@ -407,6 +410,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
               <Field
                 size="long"
                 label={t('common.connections.entryURL')}
+                error={text.urlError}
                 help={t('common.agent.driverURLHelp')}
               >
                 {(props) => (
@@ -431,7 +435,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 label={t('common.connections.secret')}
               />
               <div className="agent-template-row">
-                <Field label={t('common.connections.model')}>
+                <Field label={t('common.connections.model')} error={text.modelError}>
                   {(props) => (
                     <SuggestInput
                       disabled={busy}
@@ -446,11 +450,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                   type="button"
                   variant="secondary"
                   disabled={
-                    busy ||
-                    review.blocked ||
-                    numbers.invalid ||
-                    !draft.base_url ||
-                    !(key ?? base.has_key)
+                    busy || review.blocked || invalid || !draft.base_url || !(key ?? base.has_key)
                   }
                   onClick={(event) => {
                     if (event.currentTarget.form?.reportValidity()) void loadModels();

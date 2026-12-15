@@ -102,6 +102,33 @@ async function mount(connectionOnly = false) {
   return view;
 }
 describe('Model source settings', () => {
+  it('keeps a complete source name and checks the bytes that will be sent', async () => {
+    const { user } = await mount();
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    const form = within(screen.getByRole('form', { name: text.editSource }));
+    const name = form.getByLabelText(text.name);
+    const save = form.getByRole('button', { name: common.common.save });
+    for (const raw of ['x'.repeat(201), '潮'.repeat(67), '   ']) {
+      await user.clear(name);
+      await user.paste(raw);
+      expect(name).toHaveValue(raw);
+      expect(name).toHaveAttribute('aria-invalid', 'true');
+      expect(save).toBeDisabled();
+      expect(
+        form.getByRole('button', { name: common.common.agent.saveAndDiscover }),
+      ).toBeDisabled();
+      await user.keyboard('{Enter}');
+    }
+    expect(mocks.save).not.toHaveBeenCalled();
+    await user.clear(name);
+    const exact = '🌊'.repeat(50);
+    await user.paste(' ' + exact + ' ');
+    mocks.save.mockImplementationOnce(async () => ({ ...profile(), name: exact }));
+    await user.click(save);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+    expect(mocks.save.mock.calls[0][1].name).toBe(exact);
+  });
+
   it('saves reasoning effort from the visible source control and preserves other reasoning options', async () => {
     config.profiles[1] = {
       ...profile(),
