@@ -348,6 +348,108 @@ describe('CharitySourceBrowser', () => {
     expect(screen.queryByText(hint)).not.toBeInTheDocument();
   });
 
+  it.each([undefined, '47'])(
+    'keeps the explicit source scope when a steward changes key state (model %s)',
+    async (model) => {
+      const { requests } = installFetch({ role: 'steward' });
+      const view = await renderWithProviders(
+        <BrowserHarness
+          role="steward"
+          accountId="member:one"
+          charityModelID={model}
+          enabled
+          onOpenDonation={vi.fn()}
+        />,
+        {
+          station: 'user',
+          role: 'user',
+          route: `/charity?source_scope=active&source_key_state=available&source_key=${sourceA}`,
+        },
+      );
+      await within(keyPane(view.container)).findByText(/Key · sk-11/);
+      requests.length = 0;
+      await view.user.selectOptions(screen.getByRole('combobox', { name: 'Key state' }), 'all');
+      await waitFor(() => {
+        expect(requests.some((r) => r.pathname.endsWith('/donation-sources'))).toBe(true);
+        expect(requests.some((r) => r.pathname.endsWith('/keys'))).toBe(true);
+      });
+      expect(
+        requests.every(
+          (r) =>
+            r.searchParams.get('scope') === 'active' &&
+            r.searchParams.get('key_state') === 'all' &&
+            r.searchParams.get('charity_model_id') === (model ?? null),
+        ),
+      ).toBe(true);
+      expect(currentSearch()).toContain('source_scope=active');
+    },
+  );
+
+  it('fixes repeated search terms independently without an unfiltered read', async () => {
+    const { requests } = installFetch();
+    const view = await renderWithProviders(
+      <BrowserHarness role="admin" accountId="admin:one" enabled onOpenDonation={vi.fn()} />,
+      {
+        station: 'admin',
+        role: 'admin',
+        route: `/charity?source_key=${sourceA}&source_q=a&source_q=b&source_key_q=c&source_key_q=d&source_handling=pending`,
+      },
+    );
+    const outer = screen.getByRole('searchbox', { name: 'Search service sources' });
+    const inner = screen.getByRole('searchbox', { name: 'Search keys' });
+    expect(outer).toHaveAccessibleDescription(/more than once/);
+    expect(inner).toHaveAccessibleDescription(/more than once/);
+    expect(requests).toHaveLength(0);
+    await view.user.type(inner, '11{Enter}');
+    await within(keyPane(view.container)).findByText(/Key · sk-11/);
+    expect(
+      requests.every((r) => r.pathname.endsWith('/keys') && r.searchParams.get('q') === '11'),
+    ).toBe(true);
+    expect(new URLSearchParams(currentSearch()).getAll('source_q')).toEqual(['a', 'b']);
+    await view.user.click(screen.getByRole('button', { name: 'Clear this filter' }));
+    await sourceButton(view.container, 0);
+    expect(currentSearch()).not.toContain('source_q=');
+    expect(currentSearch()).toContain('source_key_q=11');
+    expect(requests.every((r) => r.searchParams.get('handling') === 'pending')).toBe(true);
+  });
+
+  it('waits for shared choices, then lets the source list load before a nested choice is fixed', async () => {
+    const { requests } = installFetch();
+    const view = await renderWithProviders(
+      <BrowserHarness role="admin" accountId="admin:one" enabled onOpenDonation={vi.fn()} />,
+      {
+        station: 'admin',
+        role: 'admin',
+        route: `/charity?source_key=${sourceA}&source_scope=all&source_scope=active&source_key_state=old&source_handling=invalid&source_idle=yes&source_idle=no&source_q=source&source_key_q=11`,
+      },
+    );
+    const choice = (name: string) => screen.getByRole('combobox', { name });
+    for (const label of ['Source scope', 'Key state', 'Follow-up filter', 'Binding filter']) {
+      expect(choice(label)).toHaveAccessibleDescription(/invalid option/);
+    }
+    await view.user.selectOptions(choice('Key state'), 'available');
+    expect(new URLSearchParams(currentSearch()).getAll('source_scope')).toEqual(['all', 'active']);
+    await view.user.selectOptions(choice('Source scope'), 'active');
+    expect(requests).toHaveLength(0);
+    await view.user.selectOptions(choice('Follow-up filter'), 'pending');
+    await sourceButton(view.container, 0);
+    expect(
+      requests.every(
+        (r) => r.pathname.endsWith('/donation-sources') && r.searchParams.get('q') === 'source',
+      ),
+    ).toBe(true);
+    await view.user.selectOptions(choice('Binding filter'), 'no');
+    await within(keyPane(view.container)).findByText(/Key · sk-11/);
+    const keys = requests.find((r) => r.pathname.endsWith('/keys'))!;
+    expect(keys.searchParams.get('idle')).toBe('no');
+    expect(keys.searchParams.get('q')).toBe('11');
+    for (const { searchParams } of requests) {
+      expect(searchParams.get('scope')).toBe('active');
+      expect(searchParams.get('key_state')).toBe('available');
+      expect(searchParams.get('handling')).toBe('pending');
+    }
+  });
+
   it('does not discard an overlong source filter before the operator can fix it', async () => {
     const { requests } = installFetch();
     const invalid = 'x'.repeat(129);

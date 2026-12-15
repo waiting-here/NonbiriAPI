@@ -4,12 +4,12 @@ import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel'
 import { ServiceHealth } from './ResourceHealth';
 import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
 import { Button } from '@shared/components/ui/Button';
-import { Field, TextFilterBar, StatusBadge } from './ui';
+import { Field, RepeatedFilterError, TextFilterBar, StatusBadge } from './ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { Fold } from '@shared/components/ui/Fold';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchDraft } from '@shared/operations/useSearchDraft';
+import { singleFilter, useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
 import { DonationKeyNotes } from './DonationControlFacts';
@@ -67,6 +67,7 @@ const SOURCE_QUERY_PARAM = 'source_q';
 const KEY_QUERY_PARAM = 'source_key_q';
 const HANDLING_PARAM = 'source_handling';
 const IDLE_PARAM = 'source_idle';
+const KEY_STATE_PARAM = 'source_key_state';
 
 const SOURCE_KEY_PATTERN = /^dsg_[A-Za-z0-9_-]{43}$/;
 const BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -145,11 +146,6 @@ function sameQueryFamily(
   );
 }
 
-function singleParameter(searchParams: URLSearchParams, name: string): string | undefined {
-  const values = searchParams.getAll(name);
-  return values.length === 1 ? values[0] : undefined;
-}
-
 function isCanonicalSourceKey(value: string): boolean {
   if (!SOURCE_KEY_PATTERN.test(value)) return false;
   const finalCharacter = value[value.length - 1] ?? '';
@@ -157,41 +153,29 @@ function isCanonicalSourceKey(value: string): boolean {
   return finalValue >= 0 && finalValue % 4 === 0;
 }
 
-function readSearchParameter(
-  searchParams: URLSearchParams,
-  name: string,
-): { value: string; needsNormalization: boolean } {
-  const values = searchParams.getAll(name);
-  if (values.length === 0) return { value: '', needsNormalization: false };
-  if (values.length !== 1) return { value: '', needsNormalization: true };
-  const rawValue = values[0] ?? '';
-  const value = rawValue.trim();
-  if (value === '') return { value: '', needsNormalization: true };
-  return { value, needsNormalization: rawValue !== value };
+function readSearchParameter(params: URLSearchParams, name: string) {
+  const raw = singleFilter(params, name);
+  const value = raw?.trim() ?? '';
+  return {
+    value,
+    repeated: raw === null,
+    needsNormalization: raw !== null && params.has(name) && (!value || value !== raw),
+  };
 }
 
-function readScopeParameter(searchParams: URLSearchParams): {
-  value: SourceScope;
-  needsNormalization: boolean;
-} {
-  const values = searchParams.getAll(SCOPE_PARAM);
-  if (values.length === 1 && (values[0] === 'active' || values[0] === 'all')) {
-    return { value: values[0], needsNormalization: false };
-  }
-  return { value: 'all', needsNormalization: true };
-}
-
-function readEnumParameter<T extends string>(
-  searchParams: URLSearchParams,
+function readChoice<T extends string>(
+  params: URLSearchParams,
   name: string,
   allowed: readonly T[],
-): { value: T | ''; needsNormalization: boolean } {
-  const values = searchParams.getAll(name);
-  if (values.length === 0) return { value: '', needsNormalization: false };
-  if (values.length === 1 && allowed.includes(values[0] as T)) {
-    return { value: values[0] as T, needsNormalization: false };
-  }
-  return { value: '', needsNormalization: true };
+  fallback: T,
+) {
+  const raw = singleFilter(params, name);
+  const value = allowed.find((choice) => choice === raw);
+  return {
+    value: value ?? fallback,
+    invalid: raw !== '' && value === undefined,
+    empty: raw === '',
+  };
 }
 
 function resetPagerParams(
@@ -527,16 +511,18 @@ export function CharitySourceBrowser({
   const [searchParams, setSearchParams] = useSearchState();
   const sourceSearch = readSearchParameter(searchParams, SOURCE_QUERY_PARAM);
   const keySearch = readSearchParameter(searchParams, KEY_QUERY_PARAM);
-  const sourceQueryValid = validSearch(sourceSearch.value);
-  const keyQueryValid = validSearch(keySearch.value);
-  const scope = readScopeParameter(searchParams);
-  const rawKeyState = singleParameter(searchParams, 'source_key_state');
-  const keyState: KeyState = KEY_STATES.includes(rawKeyState as KeyState)
-    ? (rawKeyState as KeyState)
-    : 'all';
-  const handling = readEnumParameter(searchParams, HANDLING_PARAM, ['pending'] as const);
-  const idle = readEnumParameter(searchParams, IDLE_PARAM, ['yes', 'no'] as const);
-  const rawSourceKey = singleParameter(searchParams, SOURCE_KEY_PARAM) ?? '';
+  const scope = readChoice<SourceScope>(searchParams, SCOPE_PARAM, ['active', 'all'], 'all');
+  const state = readChoice(searchParams, KEY_STATE_PARAM, KEY_STATES, 'all');
+  const keyState = state.value;
+  const handling = readChoice<HandlingFilter>(searchParams, HANDLING_PARAM, ['pending'], '');
+  const idle = readChoice<IdleFilter>(searchParams, IDLE_PARAM, ['yes', 'no'], '');
+  const clearHandling = handling.empty && searchParams.has(HANDLING_PARAM);
+  const clearIdle = idle.empty && searchParams.has(IDLE_PARAM);
+  const sharedValid = !scope.invalid && !state.invalid && !handling.invalid;
+  const sourceQueryValid = sharedValid && !sourceSearch.repeated && validSearch(sourceSearch.value);
+  const keyQueryValid =
+    sharedValid && !idle.invalid && !keySearch.repeated && validSearch(keySearch.value);
+  const rawSourceKey = singleFilter(searchParams, SOURCE_KEY_PARAM) ?? '';
   const sourceKey = isCanonicalSourceKey(rawSourceKey) ? rawSourceKey : '';
   const sourceKeyNeedsNormalization =
     searchParams.getAll(SOURCE_KEY_PARAM).length > 0 && sourceKey === '';
@@ -548,10 +534,13 @@ export function CharitySourceBrowser({
   const capabilityNotified = useRef(false);
   const identityRef = useRef(identity);
   const [sourceSearchDraft, setSourceSearchDraft] = useSearchDraft(
-    sourceSearch.value,
+    sourceSearch.repeated ? null : sourceSearch.value,
     SOURCE_QUERY_PARAM,
   );
-  const [keySearchDraft, setKeySearchDraft] = useSearchDraft(keySearch.value, KEY_QUERY_PARAM);
+  const [keySearchDraft, setKeySearchDraft] = useSearchDraft(
+    keySearch.repeated ? null : keySearch.value,
+    KEY_QUERY_PARAM,
+  );
   const sourcePager = useUrlPagePager({
     station,
     listType: SOURCE_LIST_TYPE,
@@ -616,7 +605,9 @@ export function CharitySourceBrowser({
         ? previous
         : undefined,
   });
-  const selectedSource = sources.data?.data.find((entry) => entry.source_key === sourceKey);
+  const sourcePage = sourceQueryValid ? sources.data : undefined;
+  const selectedSource = sourcePage?.data.find((entry) => entry.source_key === sourceKey);
+  const readKeys = readEnabled && sourceKey !== '' && keyQueryValid;
   const sourceKeys = useQuery({
     queryKey: browserKeys.keys(
       sourceKey,
@@ -637,7 +628,7 @@ export function CharitySourceBrowser({
         signal,
         charityModelID,
       ),
-    enabled: readEnabled && sourceKey !== '' && keyQueryValid,
+    enabled: readKeys,
     retry: false,
     placeholderData: (previous, previousQuery) =>
       sameQueryFamily(
@@ -655,8 +646,9 @@ export function CharitySourceBrowser({
         ? previous
         : undefined,
   });
+  const keyPage = readKeys ? sourceKeys.data : undefined;
   useRateLimitRefresh(
-    sourceKeys.data?.data.flatMap((key) => [
+    keyPage?.data.flatMap((key) => [
       key.rate_limited_until,
       smartBackoffDeadline(key.smart_backoff),
       ...serviceHealthDeadlines(key.service_statuses),
@@ -667,6 +659,7 @@ export function CharitySourceBrowser({
     (error) => isUnauthorized(error) || isManagementForbidden(error),
   );
   const navigationReady =
+    sharedValid &&
     (!sourceQueryValid || (!sources.isPending && !sources.isFetching)) &&
     (!sourceKey || !keyQueryValid || (!sourceKeys.isPending && !sourceKeys.isFetching));
   const { listRef, detailRef, remember } = useDetailNavigation<HTMLElement, HTMLElement>(
@@ -712,9 +705,9 @@ export function CharitySourceBrowser({
     if (
       !sourceSearch.needsNormalization &&
       !keySearch.needsNormalization &&
-      !scope.needsNormalization &&
-      !handling.needsNormalization &&
-      !idle.needsNormalization &&
+      !scope.empty &&
+      !clearHandling &&
+      !clearIdle &&
       !sourceKeyNeedsNormalization
     )
       return;
@@ -729,18 +722,9 @@ export function CharitySourceBrowser({
           next.delete(KEY_QUERY_PARAM);
           if (keySearch.value) next.set(KEY_QUERY_PARAM, keySearch.value);
         }
-        if (scope.needsNormalization) {
-          next.delete(SCOPE_PARAM);
-          next.set(SCOPE_PARAM, scope.value);
-        }
-        if (handling.needsNormalization) {
-          next.delete(HANDLING_PARAM);
-          if (handling.value) next.set(HANDLING_PARAM, handling.value);
-        }
-        if (idle.needsNormalization) {
-          next.delete(IDLE_PARAM);
-          if (idle.value) next.set(IDLE_PARAM, idle.value);
-        }
+        if (scope.empty) next.set(SCOPE_PARAM, 'all');
+        if (clearHandling) next.delete(HANDLING_PARAM);
+        if (clearIdle) next.delete(IDLE_PARAM);
         if (sourceKeyNeedsNormalization) {
           next.delete(SOURCE_KEY_PARAM);
           next.delete(SOURCE_KEYS_PAGE_PARAM);
@@ -751,14 +735,11 @@ export function CharitySourceBrowser({
       { replace: true },
     );
   }, [
-    handling.needsNormalization,
-    handling.value,
-    idle.needsNormalization,
-    idle.value,
+    clearHandling,
+    clearIdle,
     keySearch.needsNormalization,
     keySearch.value,
-    scope.needsNormalization,
-    scope.value,
+    scope.empty,
     setSearchParams,
     sourceKeyNeedsNormalization,
     sourceSearch.needsNormalization,
@@ -839,8 +820,8 @@ export function CharitySourceBrowser({
     [setSearchParams, sourceKeysPager.pageSize, remember],
   );
 
-  const sourceBusy = sources.isFetching;
-  const sourceKeysBusy = sourceKeys.isFetching;
+  const sourceBusy = sourceQueryValid && sources.isFetching;
+  const sourceKeysBusy = readKeys && sourceKeys.isFetching;
   if (!enabled || accountId.length === 0) return null;
   if (revoked || authorityError) {
     return (
@@ -853,9 +834,13 @@ export function CharitySourceBrowser({
   }
   if (identityTransitioning) return <LoadingState />;
 
-  const sourcePage = sourceQueryValid ? sources.data : undefined;
-  const keyPage = keyQueryValid ? sourceKeys.data : undefined;
-  const sourceNotFound = isNotFoundError(sourceKeys.error);
+  const choiceError = t('common.invalidFilterChoice');
+  const choicePrompt = (
+    <option value="invalid" disabled>
+      {t('common.chooseFilter')}
+    </option>
+  );
+  const sourceNotFound = readKeys && isNotFoundError(sourceKeys.error);
   const selectedKeySource = keyPage?.data[0]?.safe_source;
   const selectedSourceTitle = selectedSource
     ? sourceLabel(selectedSource.safe_source, t)
@@ -883,10 +868,18 @@ export function CharitySourceBrowser({
       <div className="charity-source-browser__filters">
         <TextFilterBar
           appliedValue={sourceSearch.value}
-          query={sources}
+          query={sourceQueryValid ? sources : undefined}
+          searchError={
+            sourceSearch.repeated && !sourceSearchDraft.trim() ? (
+              <RepeatedFilterError
+                onClear={() => updateSearch(SOURCE_QUERY_PARAM, '', true, true)}
+              />
+            ) : undefined
+          }
           activeCount={
-            [sourceSearch.value, handling.value, keyState === 'all' ? '' : keyState].filter(Boolean)
-              .length
+            [sourceSearch.value, handling.value, keyState !== 'all', scope.value !== 'all'].filter(
+              Boolean,
+            ).length
           }
           onReset={() => {
             setSourceSearchDraft('');
@@ -896,7 +889,7 @@ export function CharitySourceBrowser({
               for (const name of [SOURCE_QUERY_PARAM, KEY_QUERY_PARAM, HANDLING_PARAM, IDLE_PARAM])
                 next.delete(name);
               next.set(SCOPE_PARAM, 'all');
-              next.set('source_key_state', 'all');
+              next.set(KEY_STATE_PARAM, 'all');
               next.set(SOURCE_PAGE_PARAM, '1');
               next.set(SOURCE_KEYS_PAGE_PARAM, '1');
               return next;
@@ -911,13 +904,18 @@ export function CharitySourceBrowser({
           secondaryAlwaysVisible
           secondary={
             <>
-              <Field label={t('common.operations.charity.sourceBrowser.scope')} size="short">
+              <Field
+                label={t('common.operations.charity.sourceBrowser.scope')}
+                size="short"
+                error={scope.invalid ? choiceError : undefined}
+              >
                 {(field) => (
                   <select
                     {...field}
-                    value={scope.value}
+                    value={scope.invalid ? 'invalid' : scope.value}
                     onChange={(event) => updateSearch(SCOPE_PARAM, event.target.value, true, true)}
                   >
+                    {scope.invalid && choicePrompt}
                     <option value="active">
                       {t('common.operations.charity.sourceBrowser.active')}
                     </option>
@@ -926,30 +924,23 @@ export function CharitySourceBrowser({
                 )}
               </Field>
               <KeyStateFilter
-                value={keyState}
-                onChange={(state) =>
-                  setSearchParams((current) => {
-                    const next = new URLSearchParams(current);
-                    next.set('source_key_state', state);
-                    next.set(SCOPE_PARAM, 'all');
-                    next.set(SOURCE_PAGE_PARAM, '1');
-                    next.set(SOURCE_KEYS_PAGE_PARAM, '1');
-                    return next;
-                  })
-                }
+                value={state.invalid ? null : keyState}
+                onChange={(value) => updateSearch(KEY_STATE_PARAM, value, true, true)}
               />
               <Field
                 label={t('common.operations.charity.sourceBrowser.handlingFilter')}
+                error={handling.invalid ? choiceError : undefined}
                 size="short"
               >
                 {(field) => (
                   <select
                     {...field}
-                    value={handling.value}
+                    value={handling.invalid ? 'invalid' : handling.value}
                     onChange={(event) =>
                       updateSearch(HANDLING_PARAM, event.target.value, true, true)
                     }
                   >
+                    {handling.invalid && choicePrompt}
                     <option value="">{t('common.donationHandling.all')}</option>
                     <option value="pending">
                       {t('common.operations.charity.sourceBrowser.pendingOnly')}
@@ -1047,7 +1038,14 @@ export function CharitySourceBrowser({
               </header>
               <TextFilterBar
                 appliedValue={keySearch.value}
-                query={sourceKeys}
+                query={readKeys ? sourceKeys : undefined}
+                searchError={
+                  keySearch.repeated && !keySearchDraft.trim() ? (
+                    <RepeatedFilterError
+                      onClear={() => updateSearch(KEY_QUERY_PARAM, '', false, true)}
+                    />
+                  ) : undefined
+                }
                 activeCount={[keySearch.value, idle.value].filter(Boolean).length}
                 onReset={() => {
                   setKeySearchDraft('');
@@ -1069,16 +1067,18 @@ export function CharitySourceBrowser({
                 secondary={
                   <Field
                     label={t('common.operations.charity.sourceBrowser.idleFilter')}
+                    error={idle.invalid ? choiceError : undefined}
                     size="short"
                   >
                     {(field) => (
                       <select
                         {...field}
-                        value={idle.value}
+                        value={idle.invalid ? 'invalid' : idle.value}
                         onChange={(event) =>
                           updateSearch(IDLE_PARAM, event.target.value, false, true)
                         }
                       >
+                        {idle.invalid && choicePrompt}
                         <option value="">
                           {t('common.operations.charity.sourceBrowser.allBindingStates')}
                         </option>

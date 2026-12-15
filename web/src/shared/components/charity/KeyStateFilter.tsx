@@ -19,20 +19,28 @@ export function KeyStateFilter({
   onChange,
   disabled,
 }: {
-  value: KeyState;
+  value: KeyState | null;
   onChange: (value: KeyState) => void;
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
   return (
-    <Field label={t('common.workflow.keyState')}>
+    <Field
+      label={t('common.workflow.keyState')}
+      error={value === null ? t('common.invalidFilterChoice') : undefined}
+    >
       {(props) => (
         <select
           {...props}
-          value={value}
+          value={value ?? 'invalid'}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value as KeyState)}
         >
+          {value === null && (
+            <option value="invalid" disabled>
+              {t('common.chooseFilter')}
+            </option>
+          )}
           {KEY_STATES.map((state) => (
             <option value={state} key={state}>
               {t(stateKeys[state])}
