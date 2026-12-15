@@ -1776,6 +1776,12 @@ button.nb-row:hover {
     padding-bottom: var(--nb-space-2);
   }
   .nb-tabs [role='tab'] {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    text-align: center;
     padding: 0.45rem 0.7rem;
     margin-bottom: 0;
     border-bottom: 0;

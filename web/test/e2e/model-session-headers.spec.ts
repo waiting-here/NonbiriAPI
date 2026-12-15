@@ -509,6 +509,38 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
 }
 
 for (const kind of ['admin', 'steward'] as const) {
+  test(`long model tab labels fit at large text sizes for ${kind}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+    const f = await fixture(page, kind, true);
+    await page.goto(
+      f.origin +
+        (kind === 'admin' ? '/charity?' : '/steward?tab=charity&') +
+        'charity_section=models&charity_model=31',
+    );
+    const pool = page.getByRole('tab', { name: 'Connection pool & routing' });
+    const settings = page.getByRole('tab', { name: 'Model settings & pricing' });
+    await expect(pool).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '22px';
+    });
+    for (const tab of [settings, pool]) {
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      expect(
+        await tab.evaluate((el) => {
+          const box = el.getBoundingClientRect(),
+            list = el.closest('[role=tablist]')!.getBoundingClientRect();
+          return (
+            box.left >= list.left - 1 &&
+            box.right <= list.right + 1 &&
+            el.scrollWidth <= el.clientWidth + 1
+          );
+        }),
+      ).toBe(true);
+    }
+    expect(f.state.writes).toEqual([]);
+  });
   for (const scenario of [
     { width: 1440, theme: 'light' },
     { width: 390, theme: 'dark' },
