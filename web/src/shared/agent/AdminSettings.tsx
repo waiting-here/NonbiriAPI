@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { driverTextErrors } from './driverText';
 import { useDriverNumbers } from './useDriverNumbers';
+import { isTemporaryReadError } from '@shared/query/http';
 import { useDriverReview } from './useDriverReview';
 import { LoadingState } from '@shared/components/States';
 import {
@@ -286,7 +287,15 @@ function TemplateEditor({
     </div>
   );
 }
-function DriverForm({ initial, account }: { initial: DriverSettings; account: string }) {
+function DriverForm({
+  initial,
+  account,
+  stale,
+}: {
+  initial: DriverSettings;
+  account: string;
+  stale: boolean;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const guard = useAdminRequestGuard();
@@ -392,7 +401,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
       if (request.current()) setReading(false);
     }
   };
-  const busy = save.isPending || reading;
+  const busy = stale || save.isPending || reading;
   const canSave = dirty && !busy && !invalid && !review.blocked;
   return (
     <Panel>
@@ -563,9 +572,11 @@ function configurationFields(conversation: AgentSettings, tools: AgentSettings) 
 function AgentConfigForm({
   initial,
   account,
+  stale,
   toolsView,
 }: {
   initial: AgentSettings;
+  stale: boolean;
   account: string;
   toolsView: boolean;
 }) {
@@ -648,7 +659,7 @@ function AgentConfigForm({
       if (request.current()) setReading(false);
     }
   };
-  const busy = save.isPending || reading;
+  const busy = stale || save.isPending || reading;
   const canSave = dirty && !busy && unresolved.length === 0;
   return (
     <Panel>
@@ -884,29 +895,38 @@ export function AdminSettings({ account, active }: { account: string; active: bo
               onOpenChange={setDefaultDriverOpen}
               title={t('common.agent.drivers.defaultDriver')}
             >
-              {driver.isPending ? (
-                <LoadingState />
-              ) : driver.error ? (
+              {driver.isPending && <LoadingState />}
+              {driver.error && (
                 <AgentError error={driver.error} onRetry={() => void driver.refetch()} />
-              ) : (
-                <DriverForm key={account} initial={driver.data} account={account} />
+              )}
+              {driver.data && (!driver.error || isTemporaryReadError(driver.error)) && (
+                <DriverForm
+                  key={account}
+                  initial={driver.data}
+                  account={account}
+                  stale={!!driver.error}
+                />
               )}
             </Fold>
           </>
         )}
-        {(section === 'conversation' || section === 'tools') &&
-          (settings.isPending ? (
-            <LoadingState />
-          ) : settings.error ? (
-            <AgentError error={settings.error} onRetry={() => void settings.refetch()} />
-          ) : (
-            <AgentConfigForm
-              key={account}
-              initial={settings.data}
-              account={account}
-              toolsView={section === 'tools'}
-            />
-          ))}
+        {(section === 'conversation' || section === 'tools') && (
+          <>
+            {settings.isPending && <LoadingState />}
+            {settings.error && (
+              <AgentError error={settings.error} onRetry={() => void settings.refetch()} />
+            )}
+            {settings.data && (!settings.error || isTemporaryReadError(settings.error)) && (
+              <AgentConfigForm
+                key={account}
+                initial={settings.data}
+                account={account}
+                toolsView={section === 'tools'}
+                stale={!!settings.error}
+              />
+            )}
+          </>
+        )}
       </Tabs>
     </div>
   );

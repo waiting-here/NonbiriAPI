@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
+import { ApiError } from '@shared/query/http';
 import common from '@shared/i18n/common/en.json';
 import type { AgentSettings, DriverSettings } from './api';
 import { AdminSettings } from './AdminSettings';
@@ -119,6 +120,49 @@ describe('Agent administrator settings', () => {
     });
     expect(effort).toHaveValue('high');
   });
+
+  it.each(['legacy', 'conversation', 'tools'] as const)(
+    'retains the %s draft across a temporary refresh failure',
+    async (section) => {
+      const { user, queryClient } = await mount(section);
+      const settingsView = section !== 'legacy';
+      const input =
+        section === 'legacy'
+          ? await screen.findByLabelText(common.common.agent.maxOutput)
+          : section === 'conversation'
+            ? await screen.findByRole('combobox', { name: common.common.agent.autoMode })
+            : await screen.findByRole('switch', { name: common.common.agent.tools.donations });
+      if (section === 'legacy') {
+        await user.clear(input);
+        await user.type(input, '777');
+      } else if (section === 'conversation') await user.selectOptions(input, 'preview');
+      else await user.click(input.closest('label')!);
+      const refresh = async () => {
+        await act(async () => {
+          await queryClient.refetchQueries({
+            queryKey: ['admin', 'ai', 'synthetic', settingsView ? 'settings' : 'driver'],
+            exact: true,
+          });
+        });
+      };
+      const get = settingsView ? mocks.settings : mocks.driver;
+      get.mockRejectedValueOnce(new ApiError('service_unavailable', 'Temporary failure', 503));
+      await refresh();
+      await waitFor(() => expect(input).toBeDisabled());
+      expect(input).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+      await refresh();
+      await waitFor(() => expect(input).toBeEnabled());
+      if (section === 'tools') expect(input).not.toBeChecked();
+      else expect(input).toHaveValue(section === 'legacy' ? '777' : 'preview');
+      expect(screen.getByRole('button', { name: common.common.save })).toBeEnabled();
+      get.mockRejectedValueOnce(new ApiError('forbidden', 'No longer available', 403));
+      await refresh();
+      await waitFor(() => expect(input).not.toBeInTheDocument());
+      expect(mocks.putDriver).not.toHaveBeenCalled();
+      expect(mocks.putSettings).not.toHaveBeenCalled();
+    },
+  );
 
   it('checks the default model and URL by byte count without cutting off a paste', async () => {
     const saved = { ...driver, base_url: 'https://source.test/v1', has_key: true, model: 'a' };
