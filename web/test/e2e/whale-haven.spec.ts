@@ -1016,14 +1016,15 @@ test('a cold headpat keeps idle frames moving and plays the decoded action from 
   const decoded = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/i2v/waving.webp', async (route) => {
+  const isWave = (url: URL) => url.pathname.endsWith('/i2v/waving.webp');
+  await page.route(isWave, async (route) => {
     await decoded;
     await route.continue();
   });
   await page.goto(USER_ORIGIN + '/games/whale-haven');
   const canvas = page.locator('canvas.whale-rig-canvas').first();
   await expect(canvas).toBeVisible();
-  const requested = page.waitForRequest('**/i2v/waving.webp');
+  const requested = page.waitForRequest((request) => isWave(new URL(request.url())));
   await page.getByRole('button', { name: /摸摸头（/ }).click();
   await requested;
   const before = Number(await canvas.getAttribute('data-idle-count'));

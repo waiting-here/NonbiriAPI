@@ -56,7 +56,7 @@ for (const fixture of cases) {
           ?.querySelector('.game-center-card__body')
           ?.getBoundingClientRect();
         return {
-          harbor: element.src.endsWith('/bluewhale/cover.webp'),
+          harbor: new URL(element.src).pathname === '/assets/bluewhale/cover.webp',
           alt: element.alt,
           ariaHidden: element.getAttribute('aria-hidden'),
           naturalWidth: element.naturalWidth,
@@ -121,13 +121,13 @@ for (const fixture of cases) {
       expect(imageURL.origin).toBe(USER_ORIGIN);
     }
     const artworkRequests = imageRequests.filter((rawURL) =>
-      /\/assets\/[\w-]+\.webp$/.test(new URL(rawURL).pathname),
+      /^\/assets\/media\/[\w-]+\.webp$/.test(new URL(rawURL).pathname),
     );
     expect(artworkRequests).toHaveLength(7);
     for (const rawURL of artworkRequests) {
       const imageURL = new URL(rawURL);
       expect(imageURL.pathname).toMatch(
-        /^\/assets\/(fishing|linklink|rps|bidding|likes|blackjack|steadycatch)-[A-Za-z0-9_-]+\.webp$/,
+        /^\/assets\/media\/(fishing|linklink|rps|bidding|likes|blackjack|steadycatch)-[A-Za-z0-9_-]+\.webp$/,
       );
     }
     consoleGuard.assertNone();
