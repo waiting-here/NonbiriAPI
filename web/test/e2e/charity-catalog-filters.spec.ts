@@ -305,6 +305,33 @@ async function openFilters(page: Page) {
   }
 }
 
+async function expectCatalogOptionsToFit(page: Page) {
+  const clipped = await page
+    .locator('.economy-catalog-filters select')
+    .evaluateAll(async (fields) => {
+      await document.fonts.ready;
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      return fields.flatMap((field) => {
+        const select = field as HTMLSelectElement;
+        const style = getComputedStyle(select);
+        ctx.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+        // Native selects can hide a suffix without increasing the page's scroll width.
+        const arrow = style.appearance === 'none' ? 0 : 18;
+        const available =
+          select.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight) -
+          arrow;
+        return Array.from(select.options, ({ label }) => ({
+          label,
+          width: ctx.measureText(label).width,
+          available,
+        })).filter(({ width }) => width > available + 1);
+      });
+    });
+  expect(clipped).toEqual([]);
+}
+
 async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   const layout = await page.evaluate(() => ({
     viewport: innerWidth,
@@ -793,6 +820,7 @@ for (const locale of ['en', 'zh'] as const) {
         });
         await expect(page.locator('.charity-model-name').first()).toBeVisible();
         await openFilters(page);
+        await expectCatalogOptionsToFit(page);
         await expect(level).toHaveValue('all');
         await expect(access).toHaveValue('true');
         await expect(availability).toHaveValue('true');
