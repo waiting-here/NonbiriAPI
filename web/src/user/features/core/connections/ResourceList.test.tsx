@@ -27,6 +27,7 @@ function Harness({ load }: { load: typeof loadPage }) {
         columns={[
           {
             key: 'source',
+            cell: 'action',
             header: 'Source',
             render: (item) => <button type="button">Use {item.name}</button>,
           },
