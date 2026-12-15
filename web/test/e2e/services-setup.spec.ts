@@ -143,6 +143,10 @@ for (const locale of ['en', 'zh'] as const) {
     };
     const donated = () => ({
       ...key,
+      max_concurrency: 8,
+      max_rpm: 120,
+      concurrency_overflow: 'queue',
+      concurrency_queue_limit: 7,
       browse: { ...key.browse, donation_eligibility: 'already_donated', discovery: current },
     });
     await page.route(`${USER_ORIGIN}/api/endpoints/11**`, async (route) => {
@@ -193,8 +197,12 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(rowRefresh).toHaveCount(0);
     await expect(fetchModels).toBeDisabled();
     await expect(panel.getByText(core['endpoints.discoveryChecking'])).toBeVisible();
-    for (const width of [390, 768, 1440]) {
+    for (const width of [390, 768, 960, 1024, 1440]) {
       await page.setViewportSize({ width, height: 900 });
+      const largeText = width === 960 || width === 1024;
+      await page.evaluate((large) => {
+        document.documentElement.style.fontSize = large ? '22px' : '';
+      }, largeText);
       await expect
         .poll(
           () =>
@@ -222,7 +230,7 @@ for (const locale of ['en', 'zh'] as const) {
           { message: `${locale} ${width}px key actions` },
         )
         .toEqual({ labelFits: true, alignedActions: true, tableFits: true, pageFits: true });
-      if (width !== 768 && process.env.NONBIRI_VISUAL_DIR) {
+      if (!largeText && width !== 768 && process.env.NONBIRI_VISUAL_DIR) {
         const out = process.env.NONBIRI_VISUAL_DIR;
         await mkdir(out, { recursive: true });
         await row.evaluate((element) => element.scrollIntoView({ block: 'center' }));

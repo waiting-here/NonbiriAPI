@@ -831,17 +831,9 @@
 .services-list .nb-row__facts span:first-child {
   white-space: normal;
 }
-/* A tablet-width workspace has room for the actions but not for five table columns. */
-@media (48rem <= width < 60rem) {
-  .services-key-table {
-    container: nb-card-table / inline-size;
-  }
-  .services-key-table tr.core-key-card {
-    display: grid;
-  }
-  .services-key-table td[data-cell='title'] {
-    min-width: 0;
-  }
+/* Six columns need space in the card itself, including at larger text sizes. */
+.core-card:has(> .services-key-table) {
+  container: nb-key-area / inline-size;
 }
 .services-key-table tr.core-key-card {
   display: table-row;
@@ -878,7 +870,16 @@
 .services-key-actions > * {
   flex: none;
 }
-@media (width < 48rem) {
+@container nb-key-area (width < 48rem) {
+  .services-key-table {
+    container: nb-card-table / inline-size;
+  }
+  .services-key-table tr.core-key-card {
+    display: grid;
+  }
+  .services-key-table td[data-cell='title'] {
+    min-width: 0;
+  }
   .services-key-table .services-key-actions {
     justify-content: flex-start;
     flex-wrap: wrap;
