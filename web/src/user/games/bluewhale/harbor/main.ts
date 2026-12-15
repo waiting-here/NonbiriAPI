@@ -228,7 +228,13 @@ function updateSurface() {
 }
 window.addEventListener('resize', () => {
   updateSurface();
-  if (panel !== 'none' || document.querySelector('.honor-view[open]')) viewport.reveal();
+  if (
+    suspended ||
+    requestedPortrait ||
+    panel !== 'none' ||
+    document.querySelector('.honor-view[open]')
+  )
+    viewport.reveal();
 });
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateSurface).observe($('sea'));
 let suspended = false;
@@ -256,10 +262,11 @@ function canPlay() {
   );
 }
 function clearStick() {
-  if (activePointer !== null && $('touchpad').hasPointerCapture(activePointer))
-    $('touchpad').releasePointerCapture(activePointer);
-  joyX = joyY = 0;
+  const pointer = activePointer;
   activePointer = null;
+  joyX = joyY = 0;
+  if (pointer !== null && $('touchpad').hasPointerCapture(pointer))
+    $('touchpad').releasePointerCapture(pointer);
   show('stick', false);
   $('stick-hint').style.visibility = '';
 }
@@ -1812,13 +1819,20 @@ function showViewState() {
   show('rotate', blocked);
   if (!blocked) return;
   $('view-title').textContent = viewport.portrait ? '请横屏出航' : '航行已暂停';
-  $('view-message').textContent = sailing
-    ? viewport.portrait
-      ? '本次航行已暂停。横握手机后可继续。'
-      : '时钟已停止。准备好后，继续本次航行。'
-    : '请将手机横过来，再点出航。';
-  show('resume-view', sailing && !viewport.portrait);
+  const canResume = sailing && !viewport.portrait;
+  const offerFullscreen = canResume && viewport.mobile && viewport.canFullscreen;
+  $('view-message').textContent = !sailing
+    ? '请横握设备，再点出航。'
+    : viewport.portrait
+      ? '本次航行已暂停。横握设备后可继续。'
+      : offerFullscreen
+        ? '如果全屏后又暂停，请选「在网页内继续」。'
+        : '时钟已停止。准备好后，继续本次航行。';
+  $('resume-view').textContent = offerFullscreen ? '在网页内继续' : '继续本次航行';
+  show('resume-view', canResume);
+  show('resume-fullscreen', offerFullscreen);
   show('dismiss-rotate', !sailing);
+  if (!document.hidden) viewport.reveal();
 }
 function resetView() {
   suspended = false;
@@ -2067,10 +2081,11 @@ function hudButton(id: string, action: () => void) {
 }
 hudButton('pause', () => displayPanel('pause'));
 hudButton('exit-view', suspendView);
-$('resume-view').addEventListener('click', () => {
-  if (screen !== 'sailing' || viewport.portrait || document.hidden) return;
-  viewport.enter();
+function resumeView(mode: 'auto' | 'page') {
+  if (!suspended || screen !== 'sailing' || viewport.portrait || document.hidden) return;
   suspended = false;
+  viewport.enter(mode);
+  if (!viewport.active) return;
   showViewState();
   updateSurface();
   audio.unlock();
@@ -2078,7 +2093,10 @@ $('resume-view').addEventListener('click', () => {
     syncClock();
     $('pause').focus({ preventScroll: true });
   } else displayPanel(panel);
-});
+}
+// Re-entering native fullscreen can itself cause another loss of focus.
+$('resume-view').addEventListener('click', () => resumeView('page'));
+$('resume-fullscreen').addEventListener('click', () => resumeView('auto'));
 $('dismiss-rotate').addEventListener('click', () => {
   requestedPortrait = false;
   showViewState();
@@ -2093,13 +2111,19 @@ fullBtn.addEventListener('click', () => {
     fullBtn.textContent = '全屏不可用';
   });
 });
-viewport.listen(orient, suspendView, () => {
-  fullBtn.textContent = viewport.native ? '退出全屏' : '全屏';
-  show('help', viewport.native);
-  $('exit-view').textContent = exitViewLabel();
-  const sheetExit = $('sheet').querySelector('[data-action="exit-view"]');
-  if (sheetExit) sheetExit.textContent = exitViewLabel();
-});
+viewport.listen(
+  orient,
+  suspendView,
+  () => {
+    fullBtn.textContent = viewport.native ? '退出全屏' : '全屏';
+    show('help', viewport.native);
+    if (suspended && !document.hidden) viewport.reveal();
+    $('exit-view').textContent = exitViewLabel();
+    const sheetExit = $('sheet').querySelector('[data-action="exit-view"]');
+    if (sheetExit) sheetExit.textContent = exitViewLabel();
+  },
+  canPlay,
+);
 const isSpace = (e: KeyboardEvent) => e.code === 'Space' || e.key === ' ';
 document.addEventListener('keydown', (e) => {
   if (screen === 'finish' && isSpace(e)) {

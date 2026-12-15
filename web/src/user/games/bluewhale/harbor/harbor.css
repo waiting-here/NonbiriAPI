@@ -773,9 +773,15 @@ h1 img {
 #announce:empty {
   display: none;
 }
+#hud,
+#touchpad {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
 #touchpad {
   z-index: 1;
-  touch-action: none;
   cursor: default;
 }
 .dash-button {
@@ -2334,9 +2340,113 @@ html[data-harbor-immersive] body {
   font-weight: 700;
   margin: 0.25rem 0;
 }
-#rotate .gold,
-#rotate .ghost {
-  margin-top: 0.5rem;
+/* Keep the visible target and the touch target together, away from the edge. */
+@media (pointer: coarse) {
+  .battle-corner {
+    margin-inline-end: clamp(4px, 1.5vw, 22px);
+    margin-bottom: max(clamp(16px, 4.5vh, 38px), calc(env(safe-area-inset-bottom) + 8px));
+  }
+  .dash-button {
+    min-width: clamp(96px, 12vw, 148px);
+    height: clamp(64px, 12vh, 92px);
+  }
+}
+@media (pointer: coarse) and (min-height: 511px) {
+  .dash-button {
+    min-width: clamp(122px, 12vw, 148px);
+    height: clamp(76px, 12vh, 92px);
+    gap: 10px;
+    border-radius: 18px 5px;
+  }
+  .dash-button b {
+    font-size: 19px;
+  }
+  .dash-button small {
+    font-size: 13px;
+  }
+  .dash-stripes {
+    font-size: 30px;
+  }
+}
+@media (pointer: coarse) and (max-width: 580px) {
+  .battle-corner {
+    margin-inline-end: 0;
+  }
+  .dash-button {
+    min-width: 86px;
+    height: 58px;
+  }
+}
+@media (max-width: 473px) {
+  #hud {
+    padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+  }
+  .topline {
+    gap: 4px;
+  }
+  .clock {
+    min-width: 74px;
+    padding-inline: 3px;
+  }
+  .hud-right {
+    gap: 4px;
+    padding-left: 4px;
+  }
+  .hud-right #exit-view {
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 419px) {
+  #hud {
+    --side: 34vw;
+    column-gap: 8px;
+  }
+  .pilot {
+    width: 24vw;
+  }
+  .pilot #health {
+    float: none;
+    display: block;
+    line-height: 1.25;
+  }
+  .clock {
+    min-width: 66px;
+  }
+  .hud-right .ghost {
+    font-size: 13px;
+  }
+  .kills {
+    font-size: 11px;
+  }
+  #voices:not(:empty) {
+    max-width: 100%;
+    text-wrap: pretty;
+    padding: 2px 4px;
+  }
+}
+.resume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+  padding-top: 0.5rem;
+}
+.resume-actions button {
+  min-height: 48px;
+}
+@media (max-height: 274px) {
+  #rotate {
+    padding: 10px;
+  }
+  #rotate .phone-icon {
+    display: none;
+  }
+  #rotate h2 {
+    margin-top: 0;
+  }
+  #rotate p {
+    margin: 8px auto;
+  }
 }
 
 .foe-chooser {

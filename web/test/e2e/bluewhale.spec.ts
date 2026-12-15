@@ -856,6 +856,142 @@ test('a fresh browser finds a returned dive with its confirmed result and no tic
 
 test.describe('touch controls', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('resumes a tablet voyage in the page if fullscreen repeatedly takes focus', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1133, height: 650 });
+    const { frame, start, starts, abandon } = await setup(page, 'dark');
+    const box = page.locator('iframe.harbor-frame');
+    const resume = frame.locator('#resume-view');
+    const timer = frame.locator('#timer');
+    await start.tap();
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    await box.evaluate((element: HTMLIFrameElement) => {
+      const loseFocus = () => element.contentWindow!.dispatchEvent(new Event('blur'));
+      const enter = element.requestFullscreen.bind(element);
+      element.requestFullscreen = async () => {
+        element.dataset.requests = String(Number(element.dataset.requests ?? 0) + 1);
+        await enter();
+        loseFocus();
+      };
+      loseFocus();
+    });
+    await expect(resume).toHaveText('在网页内继续');
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    await frame.locator('#resume-fullscreen').tap();
+    await expect(box).toHaveAttribute('data-requests', '1');
+    await expect(resume).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    const paused = await timer.textContent();
+    await resume.tap();
+    await expect(timer).not.toHaveText(paused!);
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    await expect(box).toHaveAttribute('data-harbor-immersive', '');
+    await expect(box).toHaveAttribute('data-requests', '1');
+    expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    expect(starts).toHaveLength(1);
+    expect(abandon).toHaveLength(0);
+  });
+
+  test('ignores a late fullscreen grant after resuming on a shorter page', async ({ page }) => {
+    await page.setViewportSize({ width: 1133, height: 650 });
+    const { frame, start, starts } = await setup(page, 'dark');
+    const box = page.locator('iframe.harbor-frame');
+    const resume = frame.locator('#resume-view');
+    const fullscreen = frame.locator('#resume-fullscreen');
+    const timer = frame.locator('#timer');
+    await start.tap();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    await page.evaluate(() => document.exitFullscreen());
+    await expect(resume).toBeVisible();
+    await box.evaluate((element: HTMLIFrameElement) => {
+      const enter = element.requestFullscreen.bind(element);
+      element.requestFullscreen = () =>
+        new Promise<void>((resolve, reject) => {
+          element.addEventListener(
+            'grant',
+            () => {
+              enter().then(() => {
+                element.dataset.late = 'granted';
+                resolve();
+              }, reject);
+            },
+            { once: true },
+          );
+        });
+    });
+    await fullscreen.tap();
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    await box.evaluate((element: HTMLIFrameElement) =>
+      element.contentWindow!.dispatchEvent(new Event('blur')),
+    );
+    await expect(resume).toBeVisible();
+    await page.setViewportSize({ width: 844, height: 390 });
+    for (const button of [resume, fullscreen]) {
+      await expect
+        .poll(async () => {
+          const rect = await button.boundingBox();
+          return rect && rect.y >= 0 && rect.y + rect.height <= 390;
+        })
+        .toBe(true);
+    }
+    await resume.tap();
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    const paused = await timer.textContent();
+    await box.evaluate((element) => element.dispatchEvent(new Event('grant')));
+    await expect(box).toHaveAttribute('data-late', 'granted');
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    await expect(timer).not.toHaveText(paused!);
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    expect(starts).toHaveLength(1);
+  });
+
+  test('uses the enlarged dash target while steering and releases a cancelled gesture', async ({
+    page,
+  }) => {
+    const width = 1133,
+      height = 650;
+    await page.setViewportSize({ width, height });
+    const { frame, start, starts } = await setup(page, 'dark');
+    const gestureAllowed = () =>
+      frame
+        .locator('#touchpad')
+        .evaluate((pad) =>
+          pad.dispatchEvent(new Event('gesturestart', { bubbles: true, cancelable: true })),
+        );
+    expect(await gestureAllowed()).toBe(true);
+    await start.tap();
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    expect(await gestureAllowed()).toBe(false);
+    const dash = frame.locator('#dash');
+    const bounds = await dash.boundingBox();
+    if (!bounds) throw new Error('Dash must be visible');
+    expect(bounds.width).toBeGreaterThanOrEqual(128);
+    expect(bounds.height).toBeGreaterThanOrEqual(76);
+    expect(width - bounds.x - bounds.width).toBeGreaterThanOrEqual(24);
+    expect(height - bounds.y - bounds.height).toBeGreaterThanOrEqual(24);
+    const cdp = await page.context().newCDPSession(page);
+    const left = { id: 1, x: 90, y: height - 100 };
+    const moved = { ...left, x: 180, y: left.y - 40 };
+    const right = { id: 2, x: bounds.x + 12, y: bounds.y + 12 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [left] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [moved] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [moved, right] });
+    await expect(dash).toHaveAttribute('aria-disabled', 'true');
+    await expect(frame.locator('#stick')).toBeVisible();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await expect(frame.locator('#stick')).toBeHidden();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [left] });
+    await expect(frame.locator('#stick')).toBeVisible();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    await frame.locator('#pause').tap();
+    await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');
+    expect(await gestureAllowed()).toBe(true);
+    expect(starts).toHaveLength(1);
+  });
+
   test('leaving fullscreen cancels an unbilled launch and suspends a ticket already in flight', async ({
     page,
   }) => {
@@ -1011,12 +1147,14 @@ test.describe('touch controls', () => {
         const frozen = await timer.textContent();
         await page.waitForTimeout(1150);
         await expect(timer).toHaveText(frozen!);
-        await frame.locator('#resume-view').tap();
+        await frame.locator(native ? '#resume-fullscreen' : '#resume-view').tap();
         await expect(timer).not.toHaveText(frozen!);
         if (native) {
           await page.evaluate(() => document.exitFullscreen());
           await expect(frame.locator('#resume-view')).toBeVisible();
           await frame.locator('#resume-view').tap();
+          await expect(frame.locator('#touchpad')).toBeVisible();
+          expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
         }
         const rotate = (width: number, height: number) =>
           cdp.send('Emulation.setDeviceMetricsOverride', {
