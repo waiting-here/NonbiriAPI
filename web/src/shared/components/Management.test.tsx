@@ -470,10 +470,13 @@ describe('shared account management', () => {
     await view.user.type(screen.getByLabelText('Reason'), 'Account review');
     const ban = screen.getByRole('button', { name: 'Ban' });
     expect(ban).toBeDisabled();
-    const duration = screen.getByRole('spinbutton', { name: /Ban duration \(seconds/ });
-    expect(duration).toHaveAttribute('max', '45');
+    const duration = screen.getByRole('textbox', { name: 'Ban duration (seconds)' });
+    expect(duration).toHaveAccessibleDescription('Your maximum is 45.');
+    expect(screen.queryByRole('option', { name: 'Permanent ban' })).not.toBeInTheDocument();
     await view.user.type(duration, '46');
+    expect(duration).toHaveAccessibleDescription('Enter a whole number from 1 to 45.');
     expect(ban).toBeDisabled();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
     await view.user.clear(duration);
     await view.user.type(duration, '45');
     await view.user.click(ban);
@@ -549,10 +552,16 @@ describe('shared account management', () => {
     });
     await view.user.click(screen.getByRole('tab', { name: 'Penalties' }));
     await view.user.type(screen.getByLabelText('Reason'), 'Account review');
-    await view.user.click(screen.getByRole('button', { name: 'Ban' }));
-    await view.user.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Ban user' }),
+    const ban = screen.getByRole('button', { name: 'Ban' });
+    expect(ban).toBeDisabled();
+    await view.user.selectOptions(
+      screen.getByRole('combobox', { name: 'Ban period' }),
+      'permanent',
     );
+    await view.user.click(ban);
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm).toHaveTextContent('Account review');
+    await view.user.click(within(confirm).getByRole('button', { name: 'Permanent ban' }));
     await waitFor(() => expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1));
     expect(calls.find((call) => call.method === 'POST')?.body).toMatchObject({
       expected_revision: '1',
