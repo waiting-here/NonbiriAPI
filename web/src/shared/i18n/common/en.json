@@ -2166,6 +2166,21 @@
       "outputPrice": "Output",
       "longPriceField": "Long context: {{field}}"
     },
+    "priceReview": {
+      "title": "You both edited these settings",
+      "help": "Choose one version of each setting, then save.",
+      "imported": "Changes included from the latest revision",
+      "before": "Original",
+      "saved": "Latest saved",
+      "local": "Your draft",
+      "keep": "Use my draft",
+      "replace": "Use saved value",
+      "discounts": "Fixed and recurring discounts",
+      "prices": "Prices, reserves and long-context rules",
+      "empty": "(Empty)",
+      "invalid": "Some entries in your draft are incomplete. Check the fields above.",
+      "missingTime": "Time set but unavailable"
+    },
     "templateManagement": {
       "help": "Create and maintain complete price presets. Template changes do not change prices saved in models.",
       "back": "Return to price templates",

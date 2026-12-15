@@ -279,6 +279,8 @@ test('complete templates keep false, zero and empty periods through conflict rec
       .getByRole('button', { name: common.common.templateManagement.loadLatest, exact: true })
       .click();
     await expect(editor.getByLabel(copy.defaultPercent, { exact: true })).toHaveValue('0');
+    await expect(button).toBeDisabled();
+    await page.getByRole('button', { name: common.common.priceReview.keep, exact: true }).click();
     const saved = await save(page, button, 'PUT', path);
     expect(saved.request().postDataJSON().recurring_discount).toEqual(zero);
     const template = (await saved.json()) as CharityPriceTemplate;

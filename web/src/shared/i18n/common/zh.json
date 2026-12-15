@@ -2166,6 +2166,21 @@
       "outputPrice": "输出",
       "longPriceField": "长上下文：{{field}}"
     },
+    "priceReview": {
+      "title": "两边都改了这些设置",
+      "help": "每项选一个版本。选择后还需点保存。",
+      "imported": "已带入其他地方保存的改动",
+      "before": "原值",
+      "saved": "最新保存",
+      "local": "你的草稿",
+      "keep": "用我的草稿",
+      "replace": "用最新值",
+      "discounts": "固定与周期折扣",
+      "prices": "价格、预留和长上下文规则",
+      "empty": "（空）",
+      "invalid": "草稿有未填完的设置，请在上方核对。",
+      "missingTime": "已设时间，暂时无法显示"
+    },
     "templateManagement": {
       "help": "新建和维护完整价格预设。模板变更不会改变模型中已保存的价格。",
       "back": "返回价格模板",

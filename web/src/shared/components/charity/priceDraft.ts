@@ -205,13 +205,17 @@ export function snapshotPriceDraft(draft: PriceDraft): PriceDraft {
 }
 
 /** Compare editable values without treating automatic time-zone hydration as an edit. */
-export function priceDraftSignature<T extends PriceDraft>(draft: T): string {
-  return JSON.stringify({
+export function comparablePriceDraft<T extends PriceDraft>(draft: T) {
+  return {
     ...draft,
     discountPercent: fixedDiscountPercent(draft.discountPercent) ?? draft.discountPercent,
     discountStart: timeDraftSignature(draft.discountStart),
     discountEnd: timeDraftSignature(draft.discountEnd),
-  });
+  };
+}
+
+export function priceDraftSignature<T extends PriceDraft>(draft: T): string {
+  return JSON.stringify(comparablePriceDraft(draft));
 }
 
 export function priceDraftError(

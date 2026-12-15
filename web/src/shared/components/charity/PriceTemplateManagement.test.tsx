@@ -44,7 +44,10 @@ const template: CharityPriceTemplate = {
 };
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
-function fixtures(write: (body: Record<string, unknown>, init: RequestInit) => Promise<Response>) {
+function fixtures(
+  write: (body: Record<string, unknown>, init: RequestInit) => Promise<Response>,
+  read = () => json(template),
+): RequestInit[] {
   const writes: RequestInit[] = [];
   let deleted = false;
   vi.stubGlobal(
@@ -58,9 +61,7 @@ function fixtures(write: (body: Record<string, unknown>, init: RequestInit) => P
       const url = new URL(String(input), 'https://example.test');
       if (url.pathname.endsWith('/time-context')) return json({ mode: 'site', offset_minutes: 0 });
       if (url.pathname.endsWith('/3'))
-        return deleted
-          ? json({ error: { code: 'not_found', message: 'Deleted' } }, 404)
-          : json(template);
+        return deleted ? json({ error: { code: 'not_found', message: 'Deleted' } }, 404) : read();
       return json({
         data: [template],
         next_cursor: null,
@@ -236,6 +237,124 @@ describe('independent price-template management', () => {
       expected_revision: '1',
       description: 'Saved target stays fixed',
     });
+  });
+
+  it('imports the saved discount when only the local description changed', async () => {
+    const latest = { ...template, revision: '5', discount: { ...template.discount, percent: 42 } };
+    const writes = fixtures(
+      async (body) =>
+        writes.length === 1
+          ? json({ error: { code: 'revision_conflict', message: 'Changed' } }, 409)
+          : json({ ...latest, ...body, revision: '6' }),
+      () => json(writes.length ? latest : template),
+    );
+    const view = await open();
+    await screen.findByDisplayValue('Full token prices');
+    const note = () => screen.getByLabelText('Template description');
+    const price = () => screen.getByLabelText(/Percentage of full price to charge/);
+    const save = () => screen.getByRole('button', { name: 'Save template “Full token prices”' });
+    fireEvent.change(note(), { target: { value: 'First note' } });
+    await view.user.click(save());
+    const load = await screen.findByRole('button', { name: 'Load latest revision and keep draft' });
+    fireEvent.change(note(), { target: { value: 'Second note' } });
+    expect(save()).toBeDisabled();
+    await view.user.click(load);
+    await waitFor(() => expect(price()).toHaveValue('42'));
+    expect(note()).toHaveValue('Second note');
+    expect(writes).toHaveLength(1);
+    await view.user.click(save());
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(JSON.parse(String(writes[1]!.body))).toMatchObject({
+      expected_revision: '5',
+      description: 'Second note',
+      discount: latest.discount,
+    });
+  });
+
+  it.each([
+    ['Use my draft', '0'],
+    ['Use saved value', '42'],
+  ])(
+    'requires a decision on the overlapping rate before saving with %s',
+    async (choice, expected) => {
+      const latest = {
+        ...template,
+        revision: '5',
+        discount: { ...template.discount, percent: 42 },
+      };
+      const writes = fixtures(
+        async (body) =>
+          writes.length === 1
+            ? json({ error: { code: 'revision_conflict', message: 'Changed' } }, 409)
+            : json({ ...latest, ...body, revision: '6' }),
+        () => json(writes.length ? latest : template),
+      );
+      const view = await open();
+      await screen.findByDisplayValue('Full token prices');
+      const price = () => screen.getByLabelText(/Percentage of full price to charge/);
+      const save = () => screen.getByRole('button', { name: 'Save template “Full token prices”' });
+      fireEvent.change(price(), { target: { value: '0' } });
+      fireEvent.change(screen.getByLabelText('Template description'), {
+        target: { value: 'Read on' },
+      });
+      await view.user.click(save());
+      await view.user.click(
+        await screen.findByRole('button', { name: 'Load latest revision and keep draft' }),
+      );
+      const choose = await screen.findByRole('button', { name: choice });
+      const area = within(choose.closest('section')!);
+      for (const rate of ['0%', '42%', '80%']) expect(area.getByText(rate)).toBeVisible();
+      expect(save()).toBeDisabled();
+      expect(
+        screen.getByRole('button', { name: /Delete price template|Delete template/ }),
+      ).toBeDisabled();
+      await view.user.click(choose);
+      expect(price()).toHaveValue(expected);
+      expect(writes).toHaveLength(1);
+      await view.user.click(save());
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(JSON.parse(String(writes[1]!.body))).toMatchObject({
+        expected_revision: '5',
+        description: 'Read on',
+        discount: { ...template.discount, percent: Number(expected) },
+      });
+    },
+  );
+
+  it('keeps input during a failed read and never promotes an old cached response to the latest revision', async () => {
+    let available = false;
+    const latest = { ...template, revision: '6', discount: { ...template.discount, percent: 28 } };
+    const writes = fixtures(
+      async () => json({ error: { code: 'revision_conflict', message: 'Changed' } }, 409),
+      () =>
+        !writes.length
+          ? json(template)
+          : available
+            ? json(latest)
+            : json({ error: { code: 'unavailable', message: 'Temporary read error' } }, 503),
+    );
+    const view = await open();
+    await screen.findByDisplayValue('Full token prices');
+    const save = () => screen.getByRole('button', { name: 'Save template “Full token prices”' });
+    const retry = () => screen.getByRole('button', { name: 'Load latest revision and keep draft' });
+    const description = () => screen.getByLabelText('Template description');
+    fireEvent.change(description(), { target: { value: 'Keep me' } });
+    await view.user.click(save());
+    await waitFor(() => expect(retry()).toBeEnabled());
+    await view.user.click(retry());
+    await waitFor(() => expect(retry()).toBeEnabled());
+    expect(description()).toHaveValue('Keep me');
+    expect(save()).toBeDisabled();
+    expect(screen.queryByText(/Your draft is unchanged/)).not.toBeInTheDocument();
+    fireEvent.change(description(), { target: { value: 'Keep this too' } });
+    available = true;
+    await view.user.click(retry());
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Percentage of full price to charge/)).toHaveValue('28'),
+    );
+    expect(description()).toHaveValue('Keep this too');
+    expect(save()).toBeEnabled();
+    expect(writes).toHaveLength(1);
   });
 
   it('keeps a conflicting draft while loading the latest revision', async () => {

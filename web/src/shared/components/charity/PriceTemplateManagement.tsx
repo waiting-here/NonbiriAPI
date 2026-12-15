@@ -38,6 +38,8 @@ import {
 import { PriceConfigFields } from './PriceConfigFields';
 import { PriceConfigBrief } from './PriceConfigSummary';
 import { draftPriceConfig, priceDraft, priceDraftError, priceDraftSignature } from './priceDraft';
+import { applySavedFields, mergePriceEdits, type RevisionChange } from './priceRevision';
+import { PriceRevisionReview } from './PriceRevisionReview';
 import { oneParam, selectedID } from './managementFields';
 
 const templateRoot = (role: CharityRole) => [...charityKeys.root(role), 'price-templates'] as const;
@@ -132,13 +134,14 @@ export function PriceTemplateManagement({
     return target === 'new' ? (
       <PriceTemplateEditor
         role={role}
-        key="new"
+        key={accountId + ':new'}
+        accountId={accountId}
         onBack={back}
         onCapabilityLoss={onCapabilityLoss}
       />
     ) : detail.isPending ? (
       <LoadingState />
-    ) : detail.error ? (
+    ) : detail.error && !detail.data ? (
       <>
         <Button onClick={back}>{t('common.templateManagement.back')}</Button>
         <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
@@ -146,7 +149,8 @@ export function PriceTemplateManagement({
     ) : (
       <PriceTemplateEditor
         role={role}
-        key={target}
+        key={accountId + ':' + target}
+        accountId={accountId}
         initial={detail.data}
         onBack={back}
         onCapabilityLoss={onCapabilityLoss}
@@ -296,12 +300,25 @@ export function PriceTemplateManagement({
   );
 }
 
+function templateDraft(value?: CharityPriceTemplate) {
+  return {
+    ...priceDraft(value),
+    name: value?.name ?? '',
+    description: value?.description ?? '',
+    enabled: value?.enabled ?? true,
+  };
+}
+
+type TemplateDraft = ReturnType<typeof templateDraft>;
+
 function PriceTemplateEditor({
+  accountId,
   role,
   initial,
   onBack,
   onCapabilityLoss,
 }: {
+  accountId: string;
   role: CharityRole;
   initial?: CharityPriceTemplate;
   onBack: () => void;
@@ -311,14 +328,9 @@ function PriceTemplateEditor({
   const client = useQueryClient();
   const root = templateRoot(role);
   const [base, setBase] = useState(initial);
-  const [draft, setDraft] = useState(() => priceDraft(initial));
-  const [metadata, setMetadata] = useState(() => ({
-    name: initial?.name ?? '',
-    description: initial?.description ?? '',
-    enabled: initial?.enabled ?? true,
-  }));
-  const signature = () => JSON.stringify([metadata, priceDraftSignature(draft)]);
-  const [saved, setSaved] = useState(signature);
+  const [draft, setDraft] = useState(() => templateDraft(initial));
+  const [changes, setChanges] = useState<RevisionChange<TemplateDraft>[]>([]);
+  const [saved, setSaved] = useState(() => priceDraftSignature(draft));
   const [deleting, setDeleting] = useState(false);
   const [latestLoaded, setLatestLoaded] = useState(false);
   const heading = useRef<HTMLDivElement>(null);
@@ -326,13 +338,12 @@ function PriceTemplateEditor({
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
   }, []);
-  const accept = (value: CharityPriceTemplate) => {
+  const accept = (value?: CharityPriceTemplate) => {
+    const next = templateDraft(value);
     setBase(value);
-    const fields = priceDraft(value);
-    const meta = { name: value.name, description: value.description, enabled: value.enabled };
-    setDraft(fields);
-    setMetadata(meta);
-    setSaved(JSON.stringify([meta, priceDraftSignature(fields)]));
+    setDraft(next);
+    setSaved(priceDraftSignature(next));
+    setChanges([]);
     setLatestLoaded(false);
   };
   const refresh = () => client.invalidateQueries({ queryKey: root }, { throwOnError: true });
@@ -342,9 +353,7 @@ function PriceTemplateEditor({
       {
         queryKey: root,
         predicate: (query) =>
-          query.queryKey[root.length] !== 'detail' &&
-          query.queryKey[root.length] !== 'reload' &&
-          query.queryKey[root.length] !== 'list',
+          query.queryKey[root.length] !== 'detail' && query.queryKey[root.length] !== 'list',
       },
       { throwOnError: true },
     );
@@ -363,7 +372,7 @@ function PriceTemplateEditor({
     if (remove.outcome === 'confirmed') onBack();
   }, [remove.outcome, onBack]);
   const latest = useQuery({
-    queryKey: [...root, 'reload', base?.id],
+    queryKey: [...root, 'detail', accountId, base?.id],
     queryFn: ({ signal }) => getPriceTemplate(role, base!.id, signal),
     enabled: false,
     retry: false,
@@ -374,7 +383,15 @@ function PriceTemplateEditor({
   useEffect(() => {
     if (lost) onCapabilityLoss?.();
   }, [lost, onCapabilityLoss]);
+  const outcome = save.outcome !== 'idle' ? save : remove;
+  const needsReload =
+    !!base &&
+    (outcome.outcome === 'conflict' ||
+      latest.isError ||
+      (!!latest.data && BigInt(latest.data.revision) > BigInt(base.revision)));
+  const unresolved = changes.some((change) => change.conflict);
   const locked =
+    latest.isFetching ||
     save.isPending ||
     remove.isPending ||
     save.outcome === 'unknown' ||
@@ -383,40 +400,47 @@ function PriceTemplateEditor({
     remove.outcome === 'refresh-failed';
   const validation = priceDraftError(draft);
   const nameValid =
-    !!metadata.name.trim() &&
-    Array.from(metadata.name.trim()).length <= 80 &&
-    !/[\p{Cc}\p{Cf}]/u.test(metadata.name);
-  const descriptionValid = !exceedsCodePointLimit(metadata.description, 500);
+    !!draft.name.trim() &&
+    Array.from(draft.name.trim()).length <= 80 &&
+    !/[\p{Cc}\p{Cf}]/u.test(draft.name);
+  const descriptionValid = !exceedsCodePointLimit(draft.description, 500);
   const valid = nameValid && descriptionValid && !validation;
-  const dirty = signature() !== saved;
+  const dirty = priceDraftSignature(draft) !== saved;
   const resetOutcome = () => {
+    if (needsReload) return;
     save.reset();
     remove.reset();
     setLatestLoaded(false);
   };
   const submit = () => {
     const config = draftPriceConfig(draft);
-    if (!valid || !config || locked) return;
+    if (!valid || !config || locked || needsReload || unresolved) return;
     save.mutate(
       {
         ...config,
-        ...metadata,
-        name: metadata.name.trim(),
+        name: draft.name.trim(),
+        description: draft.description,
+        enabled: draft.enabled,
         ...(base ? { id: base.id, expected_revision: base.revision } : {}),
       },
       { onSuccess: accept },
     );
   };
   const reload = async () => {
+    if (!base || locked) return;
     const result = await latest.refetch();
-    if (result.data) {
-      setBase(result.data);
-      resetOutcome();
-      setLatestLoaded(true);
-    }
+    if (!result.isSuccess || result.data.id !== base.id) return;
+    const next = templateDraft(result.data);
+    const merged = mergePriceEdits(templateDraft(base), draft, next, changes);
+    setBase(result.data);
+    setSaved(priceDraftSignature(next));
+    setDraft(merged.draft);
+    setChanges(merged.changes);
+    save.reset();
+    remove.reset();
+    setLatestLoaded(true);
   };
   if (lost) return <Note tone="bad">{t('common.operations.charity.accessLost')}</Note>;
-  const outcome = save.outcome !== 'idle' ? save : remove;
   return (
     <div className="nb-form nb-template-editor" ref={heading} tabIndex={-1}>
       <DraftLeaveGuard dirty={dirty && !remove.isSuccess} />
@@ -434,7 +458,11 @@ function PriceTemplateEditor({
         }
         actions={
           base ? (
-            <Button variant="danger" disabled={locked} onClick={() => setDeleting(true)}>
+            <Button
+              variant="danger"
+              disabled={locked || needsReload || unresolved}
+              onClick={() => setDeleting(true)}
+            >
               {t('common.workflow.deleteTemplate')}
             </Button>
           ) : undefined
@@ -450,10 +478,10 @@ function PriceTemplateEditor({
               {(props) => (
                 <input
                   {...props}
-                  value={metadata.name}
+                  value={draft.name}
                   onChange={(event) => {
                     resetOutcome();
-                    setMetadata({ ...metadata, name: event.target.value });
+                    setDraft({ ...draft, name: event.target.value });
                   }}
                 />
               )}
@@ -470,10 +498,10 @@ function PriceTemplateEditor({
                 <textarea
                   {...props}
                   rows={3}
-                  value={metadata.description}
+                  value={draft.description}
                   onChange={(event) => {
                     resetOutcome();
-                    setMetadata({ ...metadata, description: event.target.value });
+                    setDraft({ ...draft, description: event.target.value });
                   }}
                 />
               )}
@@ -481,10 +509,10 @@ function PriceTemplateEditor({
             <Toggle
               disabled={locked}
               label={t('common.workflow.templateEnabled')}
-              checked={metadata.enabled}
+              checked={draft.enabled}
               onChange={(enabled) => {
                 resetOutcome();
-                setMetadata({ ...metadata, enabled });
+                setDraft({ ...draft, enabled });
               }}
             />
             <PriceConfigFields
@@ -515,19 +543,47 @@ function PriceTemplateEditor({
       {remove.error && remove.outcome !== 'conflict' && remove.outcome !== 'unknown' ? (
         <ErrorState error={remove.error} />
       ) : null}
-      {outcome.outcome === 'conflict' ? (
+      {needsReload && outcome.outcome !== 'refresh-failed' && outcome.outcome !== 'unknown' ? (
         <>
           <OutcomeNote
             outcome={{ kind: 'conflict' }}
             body={t('common.templateManagement.conflict')}
           />
-          <Button disabled={latest.isFetching} onClick={() => void reload()}>
+          <Button disabled={locked} onClick={() => void reload()}>
             {t('common.templateManagement.loadLatest')}
           </Button>
         </>
       ) : null}
-      {latest.error ? <ErrorState error={latest.error} onRetry={() => void reload()} /> : null}
-      {latestLoaded ? (
+      {latest.error ? <ErrorState error={latest.error} /> : null}
+      {!needsReload && changes.length > 0 && (
+        <PriceRevisionReview
+          role={role}
+          changes={changes}
+          draft={draft}
+          describe={(field) => {
+            if (field === 'name')
+              return {
+                label: t('common.workflow.templateName'),
+                value: (data) => data.name || t('common.priceReview.empty'),
+              };
+            if (field === 'description')
+              return {
+                label: t('common.workflow.templateDescription'),
+                value: (data) => data.description || t('common.priceReview.empty'),
+              };
+            return {
+              label: t('common.workflow.templateEnabled'),
+              value: (data) => t(data.enabled ? 'common.enabled' : 'common.disabled'),
+            };
+          }}
+          decide={(change, useSaved) => {
+            if (useSaved) setDraft((current) => applySavedFields(current, change));
+            setChanges((current) => current.filter((c) => c !== change));
+            setLatestLoaded(false);
+          }}
+        />
+      )}
+      {!needsReload && latestLoaded && !changes.length ? (
         <Note>
           {t('common.templateManagement.latestLoaded', {
             name: base?.name,
@@ -559,7 +615,7 @@ function PriceTemplateEditor({
       <SaveBar
         dirtyCount={dirty ? 1 : 0}
         busy={locked}
-        saveDisabled={!valid}
+        saveDisabled={!valid || needsReload || unresolved}
         scope={base?.name ?? t('common.workflow.createTemplate')}
         saveLabel={
           base
@@ -570,14 +626,7 @@ function PriceTemplateEditor({
         dirtyLabel={() => t('common.templateManagement.unsaved')}
         onSave={submit}
         onDiscard={() => {
-          if (base) accept(base);
-          else {
-            const fields = priceDraft();
-            const meta = { name: '', description: '', enabled: true };
-            setDraft(fields);
-            setMetadata(meta);
-            setSaved(JSON.stringify([meta, priceDraftSignature(fields)]));
-          }
+          accept(base);
           resetOutcome();
         }}
       />
@@ -591,7 +640,8 @@ function PriceTemplateEditor({
           onCancel={() => setDeleting(false)}
           onConfirm={() => {
             setDeleting(false);
-            remove.mutate({ id: base.id, revision: base.revision });
+            if (!locked && !needsReload && !unresolved)
+              remove.mutate({ id: base.id, revision: base.revision });
           }}
         />
       ) : null}
