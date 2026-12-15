@@ -1,5 +1,5 @@
 import { ChoiceRow } from '@shared/components/ui/ChoiceRow';
-import { keyQueueDraft, keyQueueInput } from '@shared/operations/keyQueue';
+import { keyQueueDefaults } from '@shared/operations/keyQueue';
 import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
 import { KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
 import { useCallback, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
@@ -100,7 +100,7 @@ function keySummary(key: CoreEndpointKey): EndpointKeySummary {
     forceStoreFalse: key.force_store_false,
     maxConcurrency: key.max_concurrency,
     maxRPM: key.max_rpm,
-    queue: keyQueueInput(keyQueueDraft(key)),
+    queue: keyQueueDefaults(key),
     suspensionState: key.suspension_state,
     revision: key.revision,
     createdAt: key.created_at,

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { assertNoSensitiveQueryCache, renderWithProviders } from '../../../../../test/unit/support';
 import { CredentialGrantForm } from './CredentialGrantForm';
@@ -85,6 +85,36 @@ async function setup(
   return { ...view, writes };
 }
 describe('adding a service key', () => {
+  it('keeps an unfinished queue limit visible when adding a key', async () => {
+    const view = await setup();
+    await view.user.type(
+      screen.getByLabelText(common.common.connections.secret),
+      'synthetic-queued-key',
+    );
+    await view.user.click(screen.getByText(user.user.services.keySettings, { selector: 'strong' }));
+    await view.user.selectOptions(
+      screen.getByLabelText(common.common.keyLimits.rpmOverflow),
+      'queue',
+    );
+    const input = screen.getByLabelText(common.common.keyLimits.rpmQueueLimit);
+    const submit = screen.getByRole('button', { name: user.user.services.addKeyAndFetch });
+    await view.user.clear(input);
+    await view.user.type(input, '1e');
+    expect(input).toHaveValue('1e');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest('form')!);
+    expect(view.writes).toHaveLength(0);
+    await view.user.click(screen.getByText(user.user.services.keySettings, { selector: 'strong' }));
+    expect(
+      screen.getAllByText(common.common.keyLimits.invalid).find((el) => el.closest('summary')),
+    ).toBeVisible();
+    await view.user.click(screen.getByText(user.user.services.keySettings, { selector: 'strong' }));
+    await view.user.type(input, '2');
+    await view.user.click(submit);
+    await screen.findByText('Pair model maintenance');
+    expect(view.writes[0]!.body).toMatchObject({ rpm_overflow: 'queue', rpm_queue_limit: 100 });
+  });
   it('includes independent queue settings when adding a key', async () => {
     const view = await setup();
     await view.user.type(

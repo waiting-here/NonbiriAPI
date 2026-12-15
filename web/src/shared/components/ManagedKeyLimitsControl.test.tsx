@@ -87,6 +87,30 @@ async function setup(
 }
 
 describe('managed shared key limits', () => {
+  it('keeps an unfinished queue limit distinct from clearing a saved cap', async () => {
+    patch.mockReset().mockResolvedValue(undefined);
+    const { user } = await setup(undefined, {
+      ...item,
+      concurrency_overflow: 'queue',
+      concurrency_queue_limit: 7,
+    });
+    const save = screen.getByRole('button', { name: 'Save shared limits' });
+    const input = screen.getByLabelText('Concurrency queue limit');
+    await user.clear(input);
+    await user.type(input, '1e');
+    expect(save).toBeDisabled();
+    expect(input).toHaveValue('1e');
+    expect(input).toHaveAccessibleDescription(/2,147,483,647/);
+    expect(patch).not.toHaveBeenCalled();
+    await user.clear(input);
+    await user.click(save);
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(patch.mock.calls[0]?.[3]).toEqual({
+      expected_revision: '7',
+      expected_key_limits_revision: '5',
+      concurrency_queue_limit: 0,
+    });
+  });
   it('saves queue-only changes with both revisions and keeps the other mode unchanged', async () => {
     patch.mockReset().mockResolvedValue(undefined);
     const { user } = await setup();
@@ -114,9 +138,9 @@ describe('managed shared key limits', () => {
     expect(save).toBeDisabled();
     await user.selectOptions(mode, 'reject');
     await user.selectOptions(mode, 'queue');
-    expect(screen.getByLabelText('Concurrency queue limit')).toHaveValue(2147483648);
+    expect(screen.getByLabelText('Concurrency queue limit')).toHaveValue('2147483648');
     await user.selectOptions(mode, 'reject');
-    const rpm = screen.getByRole('spinbutton', { name: 'Maximum RPM' });
+    const rpm = screen.getByRole('textbox', { name: 'Maximum RPM' });
     await user.clear(rpm);
     await user.type(rpm, '20');
     await user.click(save);
@@ -141,7 +165,7 @@ describe('managed shared key limits', () => {
     });
     const view = await renderWithProviders(<QueryBackedLimits load={load} />, { station: 'admin' });
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum RPM' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum RPM' }), {
       target: { value: '90' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh and keep input' }));
@@ -149,7 +173,7 @@ describe('managed shared key limits', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Save shared limits' })).toBeEnabled(),
     );
-    expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toHaveValue(90);
+    expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toHaveValue('90');
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     expect(patch.mock.calls[0]?.[3]).toEqual({
@@ -167,18 +191,16 @@ describe('managed shared key limits', () => {
     });
     const view = await renderWithProviders(<QueryBackedLimits load={load} />, { station: 'admin' });
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum RPM' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum RPM' }), {
       target: { value: '60' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
     await screen.findByText('Shared limits saved.');
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toBeEnabled(),
-    );
-    expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toHaveValue(60);
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toBeEnabled());
+    expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toHaveValue('60');
     expect(screen.getByRole('button', { name: 'Save shared limits' })).toBeDisabled();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum RPM' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum RPM' }), {
       target: { value: '90' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
@@ -201,21 +223,19 @@ describe('managed shared key limits', () => {
       });
     const view = await renderWithProviders(<QueryBackedLimits load={load} />, { station: 'admin' });
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum RPM' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum RPM' }), {
       target: { value: '60' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
     const retry = await screen.findByRole('button', { name: 'Retry' });
-    expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toBeDisabled();
     fireEvent.click(retry);
-    await waitFor(() =>
-      expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toBeEnabled(),
-    );
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toBeEnabled());
     expect(load).toHaveBeenCalledTimes(2);
     expect(patch).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toHaveValue(60);
+    expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toHaveValue('60');
     expect(screen.getByRole('button', { name: 'Save shared limits' })).toBeDisabled();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum RPM' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum RPM' }), {
       target: { value: '90' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
@@ -237,8 +257,8 @@ describe('managed shared key limits', () => {
         item={{ ...item, key_limits_revision: '6', max_concurrency: 3, max_rpm: 40 }}
       />,
     );
-    expect(screen.getByRole('spinbutton', { name: 'Maximum concurrency' })).toHaveValue(3);
-    expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toHaveValue(40);
+    expect(screen.getByRole('textbox', { name: 'Maximum concurrency' })).toHaveValue('3');
+    expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toHaveValue('40');
     expect(screen.getByRole('button', { name: 'Save shared limits' })).toBeDisabled();
     expect(patch).not.toHaveBeenCalled();
   });
@@ -246,7 +266,7 @@ describe('managed shared key limits', () => {
   it('keeps both original revisions and unchanged fields out of a dirty save after a background update', async () => {
     patch.mockReset().mockResolvedValue(undefined);
     const { props, rerender } = await setup();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum RPM' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum RPM' }), {
       target: { value: '90' },
     });
     rerender(
@@ -256,8 +276,8 @@ describe('managed shared key limits', () => {
         item={{ ...item, key_limits_revision: '6', max_concurrency: 3, max_rpm: 40 }}
       />,
     );
-    expect(screen.getByRole('spinbutton', { name: 'Maximum concurrency' })).toHaveValue(2);
-    expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toHaveValue(90);
+    expect(screen.getByRole('textbox', { name: 'Maximum concurrency' })).toHaveValue('2');
+    expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toHaveValue('90');
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     expect(patch.mock.calls[0]?.[3]).toEqual({
@@ -270,7 +290,7 @@ describe('managed shared key limits', () => {
   it('submits only changed integer limits with both current revisions', async () => {
     patch.mockReset().mockResolvedValue(undefined);
     await setup();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum concurrency' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum concurrency' }), {
       target: { value: '4' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
@@ -289,7 +309,7 @@ describe('managed shared key limits', () => {
       .mockRejectedValueOnce(new ApiError('revision_conflict', 'Changed', 409))
       .mockResolvedValue(undefined);
     const { props, rerender, refresh } = await setup();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum RPM' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum RPM' }), {
       target: { value: '90' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
@@ -303,7 +323,7 @@ describe('managed shared key limits', () => {
         item={{ ...item, key_limits_revision: '6', max_rpm: 40 }}
       />,
     );
-    expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toHaveValue(90);
+    expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toHaveValue('90');
     expect(screen.getByRole('button', { name: 'Save shared limits' })).toBeDisabled();
     refresh.mockResolvedValue({
       item: { ...item, key_limits_revision: '6', max_rpm: 40 },
@@ -328,12 +348,12 @@ describe('managed shared key limits', () => {
       .mockRejectedValueOnce(new ApiError('network_error', 'Failed to fetch', 0))
       .mockResolvedValue(undefined);
     await setup();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum concurrency' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum concurrency' }), {
       target: { value: '0' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
     const retry = await screen.findByRole('button', { name: 'Retry the original action' });
-    expect(screen.getByRole('spinbutton', { name: 'Maximum concurrency' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Maximum concurrency' })).toBeDisabled();
     fireEvent.click(retry);
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
     expect(patch.mock.calls[1]?.slice(0, 5)).toEqual(patch.mock.calls[0]?.slice(0, 5));
@@ -348,7 +368,7 @@ describe('managed shared key limits', () => {
     });
     const view = await renderWithProviders(<QueryBackedLimits load={load} />, { station: 'admin' });
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum concurrency' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum concurrency' }), {
       target: { value: '0' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
@@ -365,12 +385,12 @@ describe('managed shared key limits', () => {
       .mockRejectedValueOnce(new Error('Read unavailable'))
       .mockResolvedValue({ item, donationRevision: donation.revision });
     await setup(refresh);
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum RPM' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum RPM' }), {
       target: { value: '60' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
     await screen.findByRole('button', { name: 'Retry' });
-    expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
     expect(patch).toHaveBeenCalledTimes(1);
@@ -379,7 +399,7 @@ describe('managed shared key limits', () => {
   it('becomes clean after a successful refresh and follows later authoritative settings', async () => {
     patch.mockReset().mockResolvedValue(undefined);
     const { props, rerender } = await setup();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum RPM' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Maximum RPM' }), {
       target: { value: '60' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save shared limits' }));
@@ -399,14 +419,14 @@ describe('managed shared key limits', () => {
         item={{ ...item, key_limits_revision: '7', max_rpm: 70 }}
       />,
     );
-    expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toHaveValue(70);
+    expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toHaveValue('70');
     expect(screen.getByRole('button', { name: 'Save shared limits' })).toBeDisabled();
   });
 
   it('rejects fractional and out-of-range input and keeps unknown physical limits read only', async () => {
     patch.mockReset();
     const { props, rerender } = await setup();
-    const rpm = screen.getByRole('spinbutton', { name: 'Maximum RPM' });
+    const rpm = screen.getByRole('textbox', { name: 'Maximum RPM' });
     for (const value of ['1.5', '2147483648', '-1', '']) {
       fireEvent.change(rpm, { target: { value } });
       expect(screen.getByRole('button', { name: 'Save shared limits' })).toBeDisabled();
@@ -417,7 +437,7 @@ describe('managed shared key limits', () => {
         item={{ ...item, key_limits_revision: null, max_rpm: null }}
       />,
     );
-    expect(screen.getByRole('spinbutton', { name: 'Maximum RPM' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Maximum RPM' })).toBeDisabled();
     expect(patch).not.toHaveBeenCalled();
   });
 });

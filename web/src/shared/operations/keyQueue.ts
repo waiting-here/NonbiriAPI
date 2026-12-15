@@ -27,35 +27,73 @@ export interface KeyQueueDraft {
   rpm_queue_limit: string;
 }
 
-export const keyQueueDraft = (value: KeyQueueProjection = {}): KeyQueueDraft => ({
-  concurrency_overflow: value.concurrency_overflow ?? 'reject',
-  rpm_overflow: value.rpm_overflow ?? 'reject',
-  concurrency_queue_limit: String(value.concurrency_queue_limit ?? 0),
-  rpm_queue_limit: String(value.rpm_queue_limit ?? 0),
-});
+export function keyQueueDefaults(value: KeyQueueProjection): KeyQueueConfig {
+  return {
+    concurrency_overflow: value.concurrency_overflow ?? 'reject',
+    rpm_overflow: value.rpm_overflow ?? 'reject',
+    concurrency_queue_limit: value.concurrency_queue_limit ?? 0,
+    rpm_queue_limit: value.rpm_queue_limit ?? 0,
+  };
+}
 
-export const keyQueueInput = (value: KeyQueueDraft): KeyQueueConfig => ({
-  ...value,
-  concurrency_queue_limit: Number(value.concurrency_queue_limit),
-  rpm_queue_limit: Number(value.rpm_queue_limit),
-});
+export function keyQueueDraft(value: KeyQueueProjection = {}): KeyQueueDraft {
+  const queue = keyQueueDefaults(value);
+  return {
+    ...queue,
+    concurrency_queue_limit: String(queue.concurrency_queue_limit),
+    rpm_queue_limit: String(queue.rpm_queue_limit),
+  };
+}
 
-export function keyQueueChanges(
-  value: KeyQueueDraft,
-  baseline: KeyQueueProjection,
-): Partial<KeyQueueConfig> {
-  const next = keyQueueInput(value);
-  const previous = keyQueueInput(keyQueueDraft(baseline));
-  return Object.fromEntries(
-    keyQueueFields
-      .filter(
-        (field) =>
-          next[field] !== previous[field] &&
-          !(field === 'concurrency_queue_limit' && next.concurrency_overflow !== 'queue') &&
-          !(field === 'rpm_queue_limit' && next.rpm_overflow !== 'queue'),
-      )
-      .map((field) => [field, next[field]]),
-  );
+export interface KeyLimitsDraft {
+  concurrency: string;
+  rpm: string;
+  queue: KeyQueueDraft;
+}
+
+export type KeyLimitsProjection = KeyQueueProjection & {
+  max_concurrency?: number | null;
+  max_rpm?: number | null;
+};
+
+export type KeyLimitsInput = Partial<KeyQueueConfig & { max_concurrency: number; max_rpm: number }>;
+
+export function parseKeyLimit(raw: string, optional = false): number | null {
+  if (optional && raw === '') return 0;
+  const match = /^(\d*)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(raw.trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  // Accept the same whole numbers as a number input without rounding a fraction
+  // or underflowing a small nonzero number into an unlimited setting.
+  const fraction = match[2] ?? '';
+  const digits = (match[1] + fraction).replace(/^0+/, '');
+  if (!digits) return 0;
+  const point = digits.length - fraction.length + Number(match[3] ?? 0);
+  if (point < 1 || point > 10 || /[1-9]/.test(digits.slice(point))) return null;
+  const value = Number(digits.slice(0, point).padEnd(point, '0'));
+  return value <= 2_147_483_647 ? value : null;
+}
+
+export function keyLimitChanges(
+  draft: KeyLimitsDraft,
+  baseline: KeyLimitsProjection = {},
+): KeyLimitsInput | null {
+  const changes: KeyLimitsInput = {};
+  const previous = keyQueueDefaults(baseline);
+  for (const dimension of ['concurrency', 'rpm'] as const) {
+    const max = `max_${dimension}` as const;
+    const overflow = `${dimension}_overflow` as const;
+    const limit = `${dimension}_queue_limit` as const;
+    const value = parseKeyLimit(draft[dimension]);
+    if (value === null) return null;
+    if (value !== baseline[max]) changes[max] = value;
+    if (draft.queue[overflow] !== previous[overflow]) changes[overflow] = draft.queue[overflow];
+    if (draft.queue[overflow] === 'queue') {
+      const cap = parseKeyLimit(draft.queue[limit], true);
+      if (cap === null) return null;
+      if (cap !== previous[limit]) changes[limit] = cap;
+    }
+  }
+  return changes;
 }
 
 export function normalizeKeyQueue(root: Record<string, unknown>): KeyQueueConfig {

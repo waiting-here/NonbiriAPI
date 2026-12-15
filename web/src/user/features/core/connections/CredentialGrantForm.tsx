@@ -1,4 +1,4 @@
-import { keyQueueDraft, keyQueueChanges } from '@shared/operations/keyQueue';
+import { keyQueueDraft, keyLimitChanges } from '@shared/operations/keyQueue';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field, Fields, FormActions, Fold, Note, Segmented, Toggle } from '@shared/components/ui';
@@ -39,6 +39,7 @@ export function CredentialGrantForm({
   const [concurrency, setConcurrency] = useState('0');
   const [rpm, setRPM] = useState('0');
   const [queue, setQueue] = useState(() => keyQueueDraft());
+  const limits = keyLimitChanges({ concurrency, rpm, queue });
   const [forceStoreFalse, setForceStoreFalse] = useState(false);
   const [saved, setSaved] = useState<EndpointKey | null>(null);
   const operation = useConnectionOperation(
@@ -108,7 +109,7 @@ export function CredentialGrantForm({
         className="nb-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (locked) return;
+          if (locked || !limits) return;
           try {
             if (effectiveMode === 'new') validateEndpointSecret(secret);
           } catch (error) {
@@ -129,9 +130,7 @@ export function CredentialGrantForm({
                   ownership_confirmed: true,
                   force_store_false:
                     supportsChatStoragePolicy(endpoint.connector_type) && forceStoreFalse,
-                  max_concurrency: Number(concurrency),
-                  max_rpm: Number(rpm),
-                  ...keyQueueChanges(queue, {}),
+                  ...limits,
                 },
               },
               effectiveMode === 'new' ? secret : undefined,
@@ -162,7 +161,10 @@ export function CredentialGrantForm({
               <p className="nb-small nb-muted">{t('user.services.keyOwnership')}</p>
             </>
           ) : null}
-          <Fold title={t('user.services.keySettings')}>
+          <Fold
+            title={t('user.services.keySettings')}
+            summary={limits ? undefined : t('common.keyLimits.invalid')}
+          >
             <Field
               label={t('common.connections.credentialName')}
               optional={t('common.connections.optional')}
@@ -204,7 +206,7 @@ export function CredentialGrantForm({
           <button
             type="submit"
             className="nb-btn nb-btn--primary"
-            disabled={locked || (effectiveMode === 'new' ? !secret.trim() : !credential)}
+            disabled={locked || !limits || (effectiveMode === 'new' ? !secret.trim() : !credential)}
           >
             {t('user.services.addKeyAndFetch')}
           </button>

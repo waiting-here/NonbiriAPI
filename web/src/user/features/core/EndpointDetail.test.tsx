@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -383,6 +383,63 @@ async function renderKeyFeedback(fetchMock: typeof fetch, route = '/endpoints/11
   return view;
 }
 describe('key model operation feedback', () => {
+  it('blocks an unfinished limit for a new key before posting', async () => {
+    vi.mocked(coreQueries.useEndpoint).mockReturnValue({
+      data: { ...endpoint, connection_id: null },
+      isPending: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof coreQueries.useEndpoint>);
+    const posts: unknown[] = [];
+    const view = await renderKeyFeedback(async (input, init) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (init?.method === 'POST') posts.push(init.body);
+      if (url.pathname === '/api/endpoints/11/keys') return jsonResponse(keyPage(endpointKey));
+      throw Error('Unexpected ' + url.pathname);
+    });
+    await view.user.click(screen.getByRole('button', { name: /＋ Add key/ }));
+    const submit = screen.getByRole('button', { name: 'Add key' });
+    const form = within(submit.closest('form')!);
+    await view.user.type(form.getByLabelText('Key'), 'synthetic-new-key');
+    await view.user.click(form.getByRole('checkbox', { name: /I own this credential/ }));
+    await view.user.selectOptions(form.getByLabelText('When RPM is full'), 'queue');
+    const input = form.getByLabelText('RPM queue limit');
+    await view.user.clear(input);
+    await view.user.type(input, '-');
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest('form')!);
+    expect(input).toHaveValue('-');
+    expect(posts).toHaveLength(0);
+    await view.user.clear(input);
+    expect(submit).toBeEnabled();
+  });
+  it('keeps an unfinished queue draft on an edited key until corrected', async () => {
+    const patches: unknown[] = [];
+    const view = await renderKeyFeedback(async (input, init) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (init?.method === 'PATCH') patches.push(JSON.parse(String(init.body)));
+      if (url.pathname === '/api/endpoints/11/keys/21')
+        return jsonResponse({
+          ...endpointKey,
+          concurrency_overflow: 'queue',
+          concurrency_queue_limit: 7,
+        });
+      throw Error('Unexpected ' + url.pathname);
+    }, '/endpoints/11?focus_key_id=21&edit_key=1');
+    const editor = within(await screen.findByRole('region', { name: 'Edit note and limits' }));
+    const save = editor.getByRole('button', { name: 'Save' });
+    const limit = editor.getByLabelText('Concurrency queue limit');
+    await view.user.clear(limit);
+    await view.user.type(limit, '1e');
+    expect(save).toBeDisabled();
+    fireEvent.submit(save.closest('form')!);
+    expect(patches).toHaveLength(0);
+    expect(limit).toHaveValue('1e');
+    await view.user.clear(limit);
+    await view.user.click(save);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ concurrency_queue_limit: 0 });
+  });
   it('opens the donated key editor directly with its current shared queue settings', async () => {
     await renderKeyFeedback(async (input) => {
       const url = new URL(String(input), 'https://app.example');
@@ -396,7 +453,7 @@ describe('key model operation feedback', () => {
     }, '/endpoints/11?focus_key_id=21&edit_key=1');
     const editor = await screen.findByRole('region', { name: 'Edit note and limits' });
     expect(within(editor).getByLabelText('When concurrency is full')).toHaveValue('queue');
-    expect(within(editor).getByLabelText('Concurrency queue limit')).toHaveValue(7);
+    expect(within(editor).getByLabelText('Concurrency queue limit')).toHaveValue('7');
     expect(within(editor).getByLabelText('When RPM is full')).toHaveValue('reject');
   });
   it.each([400, 429])(

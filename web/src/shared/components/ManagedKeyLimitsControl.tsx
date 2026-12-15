@@ -11,10 +11,10 @@ import { ErrorState } from './States';
 import { Button } from './ui/Button';
 import {
   keyQueueDraft,
-  keyQueueChanges,
+  keyLimitChanges,
   type KeyQueueConfig,
-  type KeyQueueDraft,
-  type KeyQueueProjection,
+  type KeyLimitsDraft,
+  type KeyLimitsProjection,
 } from '@shared/operations/keyQueue';
 
 interface LimitsChange extends Partial<KeyQueueConfig> {
@@ -27,9 +27,7 @@ interface LimitsChange extends Partial<KeyQueueConfig> {
 interface LimitsBaseline {
   donationRevision: string;
   keyRevision: string | null;
-  concurrency: number | null | undefined;
-  rpm: number | null | undefined;
-  queue: KeyQueueProjection;
+  limits: KeyLimitsProjection;
 }
 
 export interface ManagedKeyLimitsAuthority {
@@ -43,35 +41,26 @@ const authorityBaseline = ({
 }: ManagedKeyLimitsAuthority): LimitsBaseline => ({
   donationRevision,
   keyRevision: item.key_limits_revision,
-  concurrency: item.max_concurrency,
-  rpm: item.max_rpm,
-  queue: item,
+  limits: item,
 });
 
-interface LimitsDraft {
+interface LimitsDraft extends KeyLimitsDraft {
   baseline: LimitsBaseline;
-  concurrency: string;
-  rpm: string;
-  queue: KeyQueueDraft;
 }
 
 const newDraft = (baseline: LimitsBaseline): LimitsDraft => ({
   baseline,
-  concurrency: baseline.concurrency?.toString() ?? '',
-  rpm: baseline.rpm?.toString() ?? '',
-  queue: keyQueueDraft(baseline.queue),
+  concurrency: baseline.limits.max_concurrency?.toString() ?? '',
+  rpm: baseline.limits.max_rpm?.toString() ?? '',
+  queue: keyQueueDraft(baseline.limits),
 });
 
-const isDirty = (draft: LimitsDraft) =>
-  draft.concurrency !== (draft.baseline.concurrency?.toString() ?? '') ||
-  draft.rpm !== (draft.baseline.rpm?.toString() ?? '') ||
-  Object.keys(keyQueueChanges(draft.queue, draft.baseline.queue)).length > 0;
-
-const validLimit = (value: string) =>
-  value.trim() !== '' &&
-  Number.isInteger(Number(value)) &&
-  Number(value) >= 0 &&
-  Number(value) <= 2_147_483_647;
+function isDirty(draft: LimitsDraft) {
+  const baseline = draft.baseline.limits;
+  if (baseline.max_concurrency == null || baseline.max_rpm == null) return false;
+  const changes = keyLimitChanges(draft, baseline);
+  return !changes || Object.keys(changes).length > 0;
+}
 
 export function ManagedKeyLimitsControl({
   item,
@@ -89,13 +78,7 @@ export function ManagedKeyLimitsControl({
   const { t } = useTranslation();
   const modelID = useCharityModelScope();
   const incoming = useMemo<LimitsBaseline>(
-    () => ({
-      donationRevision: donation.revision,
-      keyRevision: item.key_limits_revision,
-      concurrency: item.max_concurrency,
-      rpm: item.max_rpm,
-      queue: item,
-    }),
+    () => authorityBaseline({ item, donationRevision: donation.revision }),
     [donation.revision, item],
   );
   const [draft, setDraft] = useState(() => newDraft(incoming));
@@ -144,16 +127,8 @@ export function ManagedKeyLimitsControl({
   const conflict = save.outcome === 'conflict';
   const refreshFailed = save.outcome === 'refresh-failed';
   const locked = unavailable || lost || reading || save.isPending || unknown || refreshFailed;
-  const valid =
-    validLimit(concurrency) &&
-    validLimit(rpm) &&
-    (queue.concurrency_overflow !== 'queue' || validLimit(queue.concurrency_queue_limit || '0')) &&
-    (queue.rpm_overflow !== 'queue' || validLimit(queue.rpm_queue_limit || '0'));
-  const queueChanges = keyQueueChanges(queue, baseline.queue);
-  const changed =
-    Number(concurrency) !== baseline.concurrency ||
-    Number(rpm) !== baseline.rpm ||
-    Object.keys(queueChanges).length > 0;
+  const changes = keyLimitChanges(draft, baseline.limits);
+  const changed = changes !== null && Object.keys(changes).length > 0;
   const reread = async () => {
     setReading(true);
     setReadError(null);
@@ -191,11 +166,6 @@ export function ManagedKeyLimitsControl({
           setDraft((current) => ({ ...current, rpm: value }));
         }}
       />
-      {!valid && !unavailable ? (
-        <p className="field-error" role="alert">
-          {t('common.keyLimits.invalid')}
-        </p>
-      ) : null}
       {unavailable ? <p>{t('common.keyLimits.unavailable')}</p> : null}
       {conflict ? <p role="status">{t('common.keyLimits.conflict')}</p> : null}
       {error ? <ErrorState error={error} /> : null}
@@ -227,22 +197,18 @@ export function ManagedKeyLimitsControl({
             save.isPending ||
             reading ||
             refreshFailed ||
-            (!unknown && (unavailable || conflict || !valid || !changed))
+            (!unknown && (unavailable || conflict || !changed))
           }
           onClick={() => {
             if (unknown && save.variables) {
               save.mutate(save.variables);
               return;
             }
-            if (!valid || !baseline.keyRevision) return;
+            if (!changed || !baseline.keyRevision) return;
             save.mutate({
               expected_revision: baseline.donationRevision,
               expected_key_limits_revision: baseline.keyRevision,
-              ...queueChanges,
-              ...(Number(concurrency) !== baseline.concurrency
-                ? { max_concurrency: Number(concurrency) }
-                : {}),
-              ...(Number(rpm) !== baseline.rpm ? { max_rpm: Number(rpm) } : {}),
+              ...changes,
             });
           }}
         >

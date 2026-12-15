@@ -1,5 +1,5 @@
 import { QueryFeedback } from '@shared/components/QueryFeedback';
-import { keyQueueDraft, keyQueueChanges } from '@shared/operations/keyQueue';
+import { keyQueueDraft, keyLimitChanges } from '@shared/operations/keyQueue';
 import { EntryScope, KeyCredentialScope } from './connections/EntryScope';
 import { ServiceModelSetup } from './connections/ServiceModelSetup';
 import { useTranslation } from 'react-i18next';
@@ -157,6 +157,7 @@ function AddEndpointKeyForm({
   const [maxConcurrency, setMaxConcurrency] = useState('0');
   const [maxRPM, setMaxRPM] = useState('0');
   const [queue, setQueue] = useState(() => keyQueueDraft());
+  const limits = keyLimitChanges({ concurrency: maxConcurrency, rpm: maxRPM, queue });
   const retryAllowed = useRef(false);
   const [needsSecret, setNeedsSecret] = useState(false);
   const { t: text } = useTranslation();
@@ -235,6 +236,7 @@ function AddEndpointKeyForm({
       await operation.check();
       if (!retryAllowed.current) return;
     }
+    if (!limits && !(operation.outcome === 'unknown' && operation.variables)) return;
     try {
       validateEndpointSecret(draft.secret);
       if (!draft.ownershipConfirmed) throw new Error('ownership');
@@ -256,9 +258,7 @@ function AddEndpointKeyForm({
             force_store_false:
               supportsChatStoragePolicy(endpoint.connector_type) && forceStoreFalse,
             ownership_confirmed: true as const,
-            max_concurrency: Number(maxConcurrency),
-            max_rpm: Number(maxRPM),
-            ...keyQueueChanges(queue, {}),
+            ...limits,
           };
     await operation.run(input, draft.secret).catch(() => undefined);
   };
@@ -350,7 +350,11 @@ function AddEndpointKeyForm({
         busy={busy}
       />
       <FormActions>
-        <button type="submit" className="nb-btn nb-btn--primary" disabled={busy}>
+        <button
+          type="submit"
+          className="nb-btn nb-btn--primary"
+          disabled={busy || (!hasAttempt && !operation.isSuccess && !limits)}
+        >
           {busy
             ? t('common.working')
             : hasAttempt
@@ -997,6 +1001,9 @@ function EndpointKeyCard({
   const [maxConcurrency, setMaxConcurrency] = useState(String(keyData.max_concurrency));
   const [maxRPM, setMaxRPM] = useState(String(keyData.max_rpm));
   const [queue, setQueue] = useState(() => keyQueueDraft(keyData));
+  const limits = keyLimitChanges({ concurrency: maxConcurrency, rpm: maxRPM, queue }, keyData);
+  const canSaveLimits =
+    limits !== null && (note !== keyData.note || Object.keys(limits).length > 0);
   const [modelsOpen, setModelsOpen] = useState(initialModelsOpen);
   const [modelsVisited, setModelsVisited] = useState(initialModelsOpen);
   const [catalogReveal, setCatalogReveal] = useState(0);
@@ -1340,9 +1347,7 @@ function EndpointKeyCard({
                 type="button"
                 className="nb-btn nb-btn--danger-outline nb-btn--sm"
                 disabled={actionBlocked}
-                onClick={() =>
-                  void run({ kind: 'delete', expectedRevision: keyData.revision })
-                }
+                onClick={() => void run({ kind: 'delete', expectedRevision: keyData.revision })}
               >
                 {ui('user.services.cleanUnavailableKey')}
               </button>
@@ -1624,13 +1629,12 @@ function EndpointKeyCard({
                 className="core-form"
                 onSubmit={(event) => {
                   event.preventDefault();
+                  if (!canSaveLimits || busy || reconciliationRequired || replayAttempt) return;
                   void run({
                     kind: 'patch',
                     input: {
                       note,
-                      max_concurrency: Number(maxConcurrency),
-                      max_rpm: Number(maxRPM),
-                      ...keyQueueChanges(queue, keyData),
+                      ...limits,
                       expected_revision: editRevision,
                     },
                   });
@@ -1674,13 +1678,7 @@ function EndpointKeyCard({
                     type="submit"
                     className="nb-btn nb-btn--primary"
                     disabled={
-                      busy ||
-                      reconciliationRequired ||
-                      Boolean(replayAttempt) ||
-                      (note === keyData.note &&
-                        Number(maxConcurrency) === keyData.max_concurrency &&
-                        Number(maxRPM) === keyData.max_rpm &&
-                        Object.keys(keyQueueChanges(queue, keyData)).length === 0)
+                      busy || reconciliationRequired || Boolean(replayAttempt) || !canSaveLimits
                     }
                   >
                     {t('common.save')}

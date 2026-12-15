@@ -28,13 +28,13 @@ describe('key queue settings', () => {
     expect(screen.queryByLabelText('RPM queue limit')).not.toBeInTheDocument();
     await view.user.selectOptions(screen.getByLabelText('When concurrency is full'), 'queue');
     const limit = screen.getByLabelText('Concurrency queue limit');
-    expect(limit).toHaveValue(0);
+    expect(limit).toHaveValue('0');
     expect(limit).not.toBeRequired();
     await view.user.clear(limit);
     await view.user.type(limit, '12');
     await view.user.selectOptions(screen.getByLabelText('When concurrency is full'), 'reject');
     await view.user.selectOptions(screen.getByLabelText('When concurrency is full'), 'queue');
-    expect(screen.getByLabelText('Concurrency queue limit')).toHaveValue(12);
+    expect(screen.getByLabelText('Concurrency queue limit')).toHaveValue('12');
     expect(screen.queryByLabelText('RPM queue limit')).not.toBeInTheDocument();
   });
 

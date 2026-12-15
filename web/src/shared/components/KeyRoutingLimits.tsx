@@ -1,6 +1,10 @@
 import { Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
-import type { KeyQueueDraft, KeyQueueProjection } from '@shared/operations/keyQueue';
+import {
+  parseKeyLimit,
+  type KeyQueueDraft,
+  type KeyQueueProjection,
+} from '@shared/operations/keyQueue';
 import { formatCount } from '@shared/utils/formatNumber';
 import { useTranslation } from 'react-i18next';
 
@@ -44,19 +48,25 @@ export function KeyLimitFields({
         {(['concurrency', 'rpm'] as const).map((dimension) => {
           const overflow = `${dimension}_overflow` as const;
           const queueLimit = `${dimension}_queue_limit` as const;
+          const value = dimension === 'concurrency' ? concurrency : rpm;
           return (
             <Fields columns={1} key={dimension}>
-              <Field label={t(dimensionCopy[dimension].limit)} size="short">
+              <Field
+                label={t(dimensionCopy[dimension].limit)}
+                size="short"
+                error={
+                  !disabled && parseKeyLimit(value) === null
+                    ? t('common.keyLimits.invalid')
+                    : undefined
+                }
+              >
                 {(field) => (
                   <input
                     {...field}
                     form={form}
-                    type="number"
-                    min="0"
-                    max="2147483647"
-                    step="1"
+                    inputMode="numeric"
                     required
-                    value={dimension === 'concurrency' ? concurrency : rpm}
+                    value={value}
                     onChange={(event) =>
                       (dimension === 'concurrency' ? onConcurrency : onRPM)(event.target.value)
                     }
@@ -80,16 +90,18 @@ export function KeyLimitFields({
                 <Field
                   label={t(dimensionCopy[dimension].queueLimit)}
                   help={t('common.keyLimits.queueLimitHint')}
+                  error={
+                    !disabled && parseKeyLimit(queue[queueLimit], true) === null
+                      ? t('common.keyLimits.invalid')
+                      : undefined
+                  }
                   size="short"
                 >
                   {(field) => (
                     <input
                       {...field}
                       form={form}
-                      type="number"
-                      min="0"
-                      max="2147483647"
-                      step="1"
+                      inputMode="numeric"
                       value={queue[queueLimit]}
                       onChange={(event) => onQueue({ ...queue, [queueLimit]: event.target.value })}
                     />
