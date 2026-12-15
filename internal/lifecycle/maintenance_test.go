@@ -526,49 +526,77 @@ func TestLedgerRetentionAdaptsWithinOnePass(t *testing.T) {
 }
 
 func TestRetentionSharesWriterAndRegrowsOnQuietBatches(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		pool, err := sql.Open("sqlite", ":memory:")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer pool.Close()
-		pool.SetMaxOpenConns(1)
-
-		var limits []int
-		run := func(ctx context.Context, now int64, limit int, _ time.Time) (WorkResult, error) {
-			limits = append(limits, limit)
-			if len(limits) == 1 {
-				// Another operation asks for the only writer while we have it.
-				conn, err := pool.Conn(ctx)
+	for _, tt := range []struct {
+		name, domain string
+		busy, want   []int
+		elapsed      time.Duration
+		cancel       bool
+	}{
+		{"other domain", "idempotency", []int{1}, []int{100, 25, 50, 100}, 0, false},
+		{"uncontended", "ledger", nil, []int{100, 100, 100}, 0, false},
+		{"one waiter", "ledger", []int{1}, []int{100, 25, 40, 40, 40, 40, 40, 80, 100}, time.Millisecond, false},
+		{"renewed contention", "ledger", []int{1, 4}, []int{100, 25, 40, 40, 25, 40, 40, 40, 40, 40, 80, 100}, 2 * time.Millisecond, false},
+		{"last batch", "ledger", []int{1}, []int{100}, 0, false},
+		{"canceled between batches", "ledger", []int{1}, []int{100}, time.Millisecond / 2, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pool, err := sql.Open("sqlite", ":memory:")
 				if err != nil {
-					return WorkResult{}, err
+					t.Fatal(err)
 				}
-				waiter := make(chan error, 1)
-				go func() { waiter <- pool.PingContext(ctx) }()
-				synctest.Wait()
-				if err = conn.Close(); err != nil {
-					return WorkResult{}, err
+				defer pool.Close()
+				pool.SetMaxOpenConns(1)
+				ctx := t.Context()
+				if tt.cancel {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, tt.elapsed)
+					defer cancel()
 				}
-				if err = <-waiter; err != nil {
-					return WorkResult{}, err
+				var limits []int
+				run := func(ctx context.Context, now int64, limit int, _ time.Time) (WorkResult, error) {
+					limits = append(limits, limit)
+					if slices.Contains(tt.busy, len(limits)) {
+						// Another operation asks for the only writer while we have it.
+						conn, err := pool.Conn(ctx)
+						if err != nil {
+							return WorkResult{}, err
+						}
+						waiter := make(chan error, 1)
+						go func() { waiter <- pool.PingContext(ctx) }()
+						synctest.Wait()
+						if err = conn.Close(); err != nil {
+							return WorkResult{}, err
+						}
+						if err = <-waiter; err != nil {
+							return WorkResult{}, err
+						}
+					}
+					return WorkResult{Processed: limit, More: len(limits) < len(tt.want) || tt.cancel}, nil
 				}
-			}
-			return WorkResult{Processed: limit, More: len(limits) < 4}, nil
-		}
-		batch := newMaintenanceBatch("ledger", run, true)
-		for {
-			more, err := batch.nextRetention(t.Context(), 123, pool)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !more {
-				break
-			}
-		}
-		if !slices.Equal(limits, []int{100, 25, 50, 100}) {
-			t.Fatal(limits)
-		}
-	})
+				batch := newMaintenanceBatch(tt.domain, run, true)
+				start := time.Now()
+				for {
+					more, err := batch.nextRetention(ctx, 123, pool)
+					if tt.cancel {
+						if more || !errors.Is(err, context.DeadlineExceeded) {
+							t.Fatal(more, err)
+						}
+						break
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !more {
+						break
+					}
+				}
+				if !slices.Equal(limits, tt.want) || time.Since(start) != tt.elapsed {
+					t.Fatal(limits, time.Since(start))
+				}
+			})
+		})
+	}
 }
 
 func TestMaintenanceBatchDeadline(t *testing.T) {

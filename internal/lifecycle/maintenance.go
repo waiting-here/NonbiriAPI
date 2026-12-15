@@ -288,9 +288,11 @@ type maintenanceAction func(context.Context, int64, int, time.Time) (WorkResult,
 // Keep sizing local to a single domain and decision time. The next pass
 // starts at full size even if this one encountered a slow write.
 type maintenanceBatch struct {
-	run            maintenanceAction
-	limit, ceiling int
-	adapt, retried bool
+	run             maintenanceAction
+	limit, ceiling  int
+	adapt, retried  bool
+	ledgerRetention bool
+	limitedGrowth   int
 }
 
 func newMaintenanceBatch(domain string, run maintenanceAction, retention bool) maintenanceBatch {
@@ -304,7 +306,10 @@ func newMaintenanceBatch(domain string, run maintenanceAction, retention bool) m
 	case "request_logs", "observability", "fishing", "donations", "charity", "lake_notes":
 		adapt = retention
 	}
-	return maintenanceBatch{run: run, limit: WorkerBatchLimit, ceiling: WorkerBatchLimit, adapt: adapt}
+	return maintenanceBatch{
+		run: run, limit: WorkerBatchLimit, ceiling: WorkerBatchLimit,
+		adapt: adapt, ledgerRetention: retention && domain == "ledger",
+	}
 }
 
 func drainMaintenanceBatches(ctx context.Context, decisionNow int64, domain string, run maintenanceAction) error {
@@ -322,14 +327,36 @@ func (batch *maintenanceBatch) nextRetention(ctx context.Context, decisionNow in
 		return batch.next(ctx, decisionNow)
 	}
 	// A new waiter on the single writer means cleanup is competing
-	// with other work. Shorten the next transaction without sleeping.
-	// Two uncontended turns restore a full batch (25 -> 50 -> 100).
+	// with other work. Shorten the next transaction.
 	before := writer.Stats().WaitCount
 	more, err := batch.next(ctx, decisionNow)
-	if more && writer.Stats().WaitCount > before {
-		batch.limit = min(batch.limit, WorkerBatchLimit/4)
+	if !more {
+		return false, err
 	}
-	return more, err
+	if writer.Stats().WaitCount == before {
+		if batch.limitedGrowth > 0 {
+			batch.limitedGrowth--
+			batch.limit = min(batch.limit, 40)
+		}
+		return true, nil
+	}
+	batch.limit = min(batch.limit, WorkerBatchLimit/4)
+	if !batch.ledgerRetention {
+		return true, nil
+	}
+	// Ledger runs last with no intervening domain. Give foreground work
+	// a turn after releasing the writer and avoid jumping back to 100
+	// items between closely spaced requests. Budget retries stay immediate.
+	batch.limitedGrowth = 5
+	if batch.retried {
+		return true, nil
+	}
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-time.After(time.Millisecond):
+		return true, nil
+	}
 }
 
 // next releases the transaction before another domain takes its turn. The
