@@ -13,6 +13,7 @@ export * from './Note';
 export * from './Tabs';
 export * from './DataTable';
 export * from './FilterBar';
+export * from './TextFilterBar';
 export * from './OutcomeNote';
 export * from './Button';
 export * from './Sheet';

@@ -2,17 +2,10 @@ import { ChoiceRow } from '@shared/components/ui/ChoiceRow';
 import { keyQueueDraft, keyQueueInput } from '@shared/operations/keyQueue';
 import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
 import { KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import {
   captureStationSession,
@@ -21,7 +14,7 @@ import {
   StationSessionChangedError,
   type StationSessionSnapshot,
 } from '@shared/charityManagement';
-import { Field, FilterBar } from '@shared/components/ui';
+import { TextFilterBar } from '@shared/components/ui';
 import { ErrorState, EmptyState, LoadingState } from '@shared/components/States';
 import { ApiError, isUnauthorized } from '@shared/query/http';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -42,7 +35,6 @@ import type {
 import './donationResourcePicker.css';
 
 const MAX_SELECTED = 100;
-const MAX_SEARCH_UTF16_LENGTH = 256;
 const ENDPOINT_SEARCH_PARAM = 'endpoint_q';
 const KEY_SEARCH_PARAM = 'key_q';
 const ACTIVE_ENDPOINT_PARAM = 'endpoint_id';
@@ -201,10 +193,6 @@ function selectionScopeReducer(
   };
 }
 
-function searchDraftReducer(_state: string, action: { value: string }): string {
-  return action.value;
-}
-
 function stationRead<T>(
   queryClient: QueryClient,
   accountId: string,
@@ -308,15 +296,6 @@ export function DonationResourcePicker({
   const queryClient = useQueryClient();
   const session = useCoreSession(false);
   const [searchParams, setSearchParams] = useSearchState();
-  const [endpointSearchDraft, dispatchEndpointSearchDraft] = useReducer(
-    searchDraftReducer,
-    searchParams.get(ENDPOINT_SEARCH_PARAM) ?? '',
-  );
-  const [keySearchDraft, dispatchKeySearchDraft] = useReducer(
-    searchDraftReducer,
-    searchParams.get(KEY_SEARCH_PARAM) ?? '',
-  );
-  const [searchError, setSearchError] = useState<string | null>(null);
   const endpointSearchInput = useRef<HTMLInputElement>(null);
   const endpointTrigger = useRef<HTMLButtonElement | null>(null);
   const openingEndpoint = useRef<string | null>(null);
@@ -369,6 +348,8 @@ export function DonationResourcePicker({
 
   const endpointSearch = accountTransition ? '' : (searchParams.get(ENDPOINT_SEARCH_PARAM) ?? '');
   const keySearch = accountTransition ? '' : (searchParams.get(KEY_SEARCH_PARAM) ?? '');
+  const [endpointSearchDraft, setEndpointSearchDraft] = useSearchDraft(endpointSearch);
+  const [keySearchDraft, setKeySearchDraft] = useSearchDraft(keySearch);
   const rawActiveEndpointId = accountTransition
     ? undefined
     : (searchParams.get(ACTIVE_ENDPOINT_PARAM) ?? undefined);
@@ -641,33 +622,17 @@ export function DonationResourcePicker({
     onReadStateChange?.(readBlocked);
   }, [onReadStateChange, readBlocked]);
 
-  useEffect(() => {
-    dispatchEndpointSearchDraft({ value: endpointSearch });
-  }, [endpointSearch]);
-  useEffect(() => {
-    dispatchKeySearchDraft({ value: keySearch });
-  }, [keySearch]);
-
-  const commitSearch = useCallback(
-    (parameter: string, pageParameter: string, value: string): boolean => {
-      if (!enabled) return false;
-      if (!validSearch(value)) {
-        setSearchError(t('user.charity.resourcePicker.invalidSearch'));
-        return false;
-      }
-      setSearchError(null);
-      setSearchParams((previous) => {
-        const next = new URLSearchParams(previous);
-        if (value) next.set(parameter, value);
-        else next.delete(parameter);
-        next.delete(pageParameter);
-        next.set(pageParameter, '1');
-        return next;
-      });
-      return true;
-    },
-    [enabled, setSearchParams, t],
-  );
+  const commitSearch = (parameter: string, pageParameter: string, value: string) => {
+    if (!enabled || disabled || !validSearch(value)) return;
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (value) next.set(parameter, value);
+      else next.delete(parameter);
+      next.delete(pageParameter);
+      next.set(pageParameter, '1');
+      return next;
+    });
+  };
 
   const selectEndpoint = useCallback(
     (endpointId: string, trigger: HTMLButtonElement) => {
@@ -726,69 +691,48 @@ export function DonationResourcePicker({
   );
 
   const endpointSearchForm = (
-    <FilterBar
+    <TextFilterBar
       query={endpointQuery}
       activeCount={endpointSearch ? 1 : 0}
-      onSubmit={() => {
-        if (enabled && !disabled)
-          commitSearch(ENDPOINT_SEARCH_PARAM, ENDPOINT_PAGE_PARAM, endpointSearchDraft);
-      }}
+      label={t('user.charity.resourcePicker.endpointSearch')}
+      placeholder={t('user.charity.resourcePicker.endpointSearchPlaceholder')}
+      inputRef={endpointSearchInput}
+      value={endpointSearchDraft}
+      disabled={!enabled || disabled}
+      onChange={setEndpointSearchDraft}
+      onSubmit={(value) => commitSearch(ENDPOINT_SEARCH_PARAM, ENDPOINT_PAGE_PARAM, value)}
       onReset={() => {
-        if (!enabled || disabled) return;
-        dispatchEndpointSearchDraft({ value: '' });
+        setEndpointSearchDraft('');
         commitSearch(ENDPOINT_SEARCH_PARAM, ENDPOINT_PAGE_PARAM, '');
       }}
-      search={
-        <Field label={t('user.charity.resourcePicker.endpointSearch')}>
-          {(field) => (
-            <input
-              {...field}
-              ref={endpointSearchInput}
-              type="search"
-              value={endpointSearchDraft}
-              maxLength={MAX_SEARCH_UTF16_LENGTH}
-              placeholder={t('user.charity.resourcePicker.endpointSearchPlaceholder')}
-              disabled={!enabled || disabled}
-              onChange={(event) => dispatchEndpointSearchDraft({ value: event.target.value })}
-            />
-          )}
-        </Field>
-      }
     />
   );
 
   const keySearchForm = (
-    <FilterBar
+    <TextFilterBar
       query={keyQuery}
       activeCount={keySearch ? 1 : 0}
-      onSubmit={() => {
-        if (enabled && !disabled) commitSearch(KEY_SEARCH_PARAM, KEY_PAGE_PARAM, keySearchDraft);
-      }}
+      label={t('user.charity.resourcePicker.keySearch')}
+      placeholder={t('user.charity.resourcePicker.keySearchPlaceholder')}
+
+      value={keySearchDraft}
+      disabled={!enabled || disabled}
+      onChange={setKeySearchDraft}
+      onSubmit={(value) => commitSearch(KEY_SEARCH_PARAM, KEY_PAGE_PARAM, value)}
       onReset={() => {
-        if (!enabled || disabled) return;
-        dispatchKeySearchDraft({ value: '' });
+        setKeySearchDraft('');
         commitSearch(KEY_SEARCH_PARAM, KEY_PAGE_PARAM, '');
       }}
-      search={
-        <Field label={t('user.charity.resourcePicker.keySearch')}>
-          {(field) => (
-            <input
-              {...field}
-              type="search"
-              value={keySearchDraft}
-              maxLength={MAX_SEARCH_UTF16_LENGTH}
-              placeholder={t('user.charity.resourcePicker.keySearchPlaceholder')}
-              disabled={!enabled || disabled}
-              onChange={(event) => dispatchKeySearchDraft({ value: event.target.value })}
-            />
-          )}
-        </Field>
-      }
     />
   );
 
   return (
-    <div className="donation-resource-picker" aria-busy={readBlocked}>
+    <div
+      className="donation-resource-picker"
+      aria-busy={
+        endpointQuery.isFetching || activeEndpointDetailQuery.isFetching || keyQuery.isFetching
+      }
+    >
       <div className="donation-resource-picker__header">
         <div>
           <h3>{t('user.charity.resourcePicker.title')}</h3>
@@ -801,11 +745,6 @@ export function DonationResourcePicker({
           })}
         </span>
       </div>
-      {searchError ? (
-        <p className="field-error" role="alert">
-          {searchError}
-        </p>
-      ) : null}
       {selectionBlocked ? (
         <p className="inline-notice economy-notice economy-notice--warning" role="alert">
           {t('user.charity.resourcePicker.selectedUnavailable')}
@@ -829,11 +768,7 @@ export function DonationResourcePicker({
           ) : null}
         </div>
         {endpointSearchForm}
-        {!endpointSearchValid ? (
-          <p className="field-error" role="alert">
-            {t('user.charity.resourcePicker.invalidSearch')}
-          </p>
-        ) : endpointQuery.isPending && !visibleEndpointPage ? (
+        {!endpointSearchValid ? null : endpointQuery.isPending && !visibleEndpointPage ? (
           <LoadingState />
         ) : endpointQuery.error ? (
           <ErrorState error={endpointQuery.error} onRetry={() => void endpointQuery.refetch()} />
@@ -925,11 +860,7 @@ export function DonationResourcePicker({
           ) : (
             <>
               {keySearchForm}
-              {!keySearchValid ? (
-                <p className="field-error" role="alert">
-                  {t('user.charity.resourcePicker.invalidSearch')}
-                </p>
-              ) : keyQuery.isPending && !visibleKeyPage ? (
+              {!keySearchValid ? null : keyQuery.isPending && !visibleKeyPage ? (
                 <LoadingState />
               ) : keyQuery.error ? (
                 <ErrorState error={keyQuery.error} onRetry={() => void keyQuery.refetch()} />

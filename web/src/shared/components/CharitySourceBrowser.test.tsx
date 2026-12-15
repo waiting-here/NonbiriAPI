@@ -324,6 +324,24 @@ describe('CharitySourceBrowser', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('does not discard an overlong source filter before the operator can fix it', async () => {
+    const { requests } = installFetch();
+    const invalid = 'x'.repeat(129);
+    const view = await renderWithProviders(
+      <BrowserHarness role="admin" accountId="admin:one" enabled onOpenDonation={vi.fn()} />,
+      { station: 'admin', role: 'admin', route: '/charity?source_q=' + invalid },
+    );
+    const input = await screen.findByRole('searchbox', { name: 'Search service sources' });
+    expect(input).toHaveValue(invalid);
+    expect(input).toHaveAccessibleDescription(/128/);
+    expect(requests.filter((r) => r.pathname.endsWith('/donation-sources'))).toHaveLength(0);
+    await view.user.click(view.getByRole('button', { name: 'Reset' }));
+    await within(sourcePane(view.container)).findByRole('button', {
+      name: /Custom endpoint: https:\/\/source-0\.example\.test\/v1/,
+    });
+    expect(currentSearch()).not.toContain('source_q=');
+  });
+
   it('accepts 128 supplementary-plane characters within the search limits', async () => {
     const { requests } = installFetch();
     const view = await renderWithProviders(
@@ -333,7 +351,9 @@ describe('CharitySourceBrowser', () => {
     await within(sourcePane(view.container)).findByRole('button', {
       name: /Custom endpoint: https:\/\/source-0\.example\.test\/v1/,
     });
-    const search = within(view.container).getByRole('searchbox', { name: 'Search service sources' });
+    const search = within(view.container).getByRole('searchbox', {
+      name: 'Search service sources',
+    });
     const value = '😀'.repeat(128);
     fireEvent.change(search, { target: { value } });
     await view.user.click(within(view.container).getByRole('button', { name: 'Search' }));
@@ -363,18 +383,17 @@ describe('CharitySourceBrowser', () => {
     await within(sourcePane(view.container)).findByRole('button', {
       name: /Custom endpoint: https:\/\/source-0\.example\.test\/v1/,
     });
-    const search = within(view.container).getByRole('searchbox', { name: 'Search service sources' });
+    const search = within(view.container).getByRole('searchbox', {
+      name: 'Search service sources',
+    });
     const requestCount = requests.length;
     const invalidValues = ['bad\u0001search', 'bad\u0085search', 'bad\ud800search'];
 
     for (const value of invalidValues) {
       fireEvent.change(search, { target: { value } });
       await view.user.click(within(view.container).getByRole('button', { name: 'Search' }));
-      expect(
-        await screen.findByText(
-          'Shorten the search or remove special control characters, then try again.',
-        ),
-      ).toBeVisible();
+      expect(search).toHaveAccessibleDescription(/control characters/i);
+      expect(within(view.container).getByRole('button', { name: 'Search' })).toBeDisabled();
       expect(requests).toHaveLength(requestCount);
       expect(currentSearch()).toContain('source_q=provider');
     }

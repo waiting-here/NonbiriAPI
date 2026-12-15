@@ -9,7 +9,7 @@ import type { NativeService } from '@shared/nativeServices';
 import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
 import { Button } from '@shared/components/ui/Button';
 import { Field } from './ui/Field';
-import { FilterBar } from './ui/FilterBar';
+import { TextFilterBar } from './ui/TextFilterBar';
 import { KeyStateFilter } from './charity/KeyStateFilter';
 import type { KeyStateFilter as KeyState } from '@shared/operations/keyState';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -32,7 +32,6 @@ import {
   getManagedBindingCandidatesPage,
   type CharityBindingCandidatePageFilters,
 } from '@shared/operations/charityPages';
-import { validManagementSearch } from '@shared/operations/charityModelPages';
 import { usePagePager } from '@shared/operations/usePagePager';
 import {
   suggestedBindingServices,
@@ -360,9 +359,6 @@ function CharityBindingPickerBody({
 
   const accessLost = sessionCapabilityLost || requestCapabilityLost;
   const interactionBlocked = locked || readStateBlocked;
-  const sourceQueryValid = validManagementSearch(sourceQueryDraft, 128);
-  const keyQueryValid = validManagementSearch(keyQueryDraft, 128);
-  const candidateQueryValid = validManagementSearch(candidateQueryDraft, 512);
   const resetKeySelection = () => {
     setSelectedKey(null);
     setKeyQueryDraft('');
@@ -410,19 +406,10 @@ function CharityBindingPickerBody({
     setSelectedSource(null);
     resetKeySelection();
   };
-  const submitSourceQuery = () => {
-    if (interactionBlocked || !sourceQueryValid) return;
-    setSourceQuery(sourceQueryDraft.trim());
+  const submitSourceQuery = (query: string) => {
+    setSourceQuery(query);
     setSelectedSource(null);
     resetKeySelection();
-  };
-  const submitKeyQuery = () => {
-    if (interactionBlocked || !keyQueryValid) return;
-    setKeyQuery(keyQueryDraft.trim());
-  };
-  const submitCandidateQuery = () => {
-    if (interactionBlocked || !candidateQueryValid) return;
-    setCandidateFilters({ ...candidateFilters, query: candidateQueryDraft.trim() });
   };
   const clearSource = () => chooseSource(null);
   const clearKey = () => chooseKey(null);
@@ -472,12 +459,7 @@ function CharityBindingPickerBody({
   );
 
   const picker = (
-    <div
-      className="charity-binding-picker"
-      hidden={managingKey}
-      ref={listRef}
-      tabIndex={-1}
-    >
+    <div className="charity-binding-picker" hidden={managingKey} ref={listRef} tabIndex={-1}>
       <div
         className="binding-workspace"
         data-selection-rail={
@@ -525,15 +507,14 @@ function CharityBindingPickerBody({
           )}
           {!selectedSource ? (
             <>
-              <FilterBar
+              <TextFilterBar
                 query={sources}
                 activeCount={
                   Number(Boolean(sourceQuery)) +
                   Number(scope !== 'all') +
                   Number(keyState !== 'all')
                 }
-                submitDisabled={interactionBlocked || !sourceQueryValid}
-                resetDisabled={interactionBlocked}
+                disabled={interactionBlocked}
                 onSubmit={submitSourceQuery}
                 onReset={() => {
                   if (interactionBlocked) return;
@@ -543,54 +524,35 @@ function CharityBindingPickerBody({
                   changeScope('all');
                 }}
 
-                search={
-                  <>
-                    <Field
-                      label={t('common.operations.charity.searchSources')}
-                      error={
-                        !sourceQueryValid ? t('common.operations.charity.searchInvalid') : undefined
-                      }
-                    >
-                      {(field) => (
-                        <input
-                          {...field}
-                          placeholder={t('common.operations.charity.searchSources')}
-                          type="search"
-                          value={sourceQueryDraft}
-                          maxLength={256}
-                          disabled={interactionBlocked}
-                          aria-invalid={!sourceQueryValid}
-                          onChange={(event) => setSourceQueryDraft(event.target.value)}
-                        />
-                      )}
-                    </Field>
-                    <KeyStateFilter
-                      value={keyState}
+                label={t('common.operations.charity.searchSources')}
+                placeholder={t('common.operations.charity.searchSources')}
+                value={sourceQueryDraft}
+                onChange={setSourceQueryDraft}
+                trim
+              >
+                <KeyStateFilter
+                  value={keyState}
+                  disabled={interactionBlocked}
+                  onChange={(state) => {
+                    setKeyState(state);
+                    setSelectedSource(null);
+                    resetKeySelection();
+                  }}
+                />
+                <Field label={t('common.operations.charity.sourceScope')} size="short">
+                  {(field) => (
+                    <select
+                      {...field}
+                      value={scope}
                       disabled={interactionBlocked}
-                      onChange={(state) => {
-                        setKeyState(state);
-                        setSelectedSource(null);
-                        resetKeySelection();
-                      }}
-                    />
-                    <Field label={t('common.operations.charity.sourceScope')} size="short">
-                      {(field) => (
-                        <select
-                          {...field}
-                          value={scope}
-                          disabled={interactionBlocked}
-                          onChange={(event) => changeScope(event.target.value as SourceScope)}
-                        >
-                          <option value="active">
-                            {t('common.operations.charity.scopeActive')}
-                          </option>
-                          <option value="all">{t('common.operations.charity.scopeAll')}</option>
-                        </select>
-                      )}
-                    </Field>
-                  </>
-                }
-              />
+                      onChange={(event) => changeScope(event.target.value as SourceScope)}
+                    >
+                      <option value="active">{t('common.operations.charity.scopeActive')}</option>
+                      <option value="all">{t('common.operations.charity.scopeAll')}</option>
+                    </select>
+                  )}
+                </Field>
+              </TextFilterBar>
               {sources.isPending ? (
                 <LoadingState />
               ) : sources.error ? (
@@ -658,38 +620,21 @@ function CharityBindingPickerBody({
               </div>
               {!selectedKey ? (
                 <>
-                  <FilterBar
+                  <TextFilterBar
                     query={sourceKeys}
                     activeCount={keyQuery ? 1 : 0}
-                    submitDisabled={interactionBlocked || !keyQueryValid}
-                    resetDisabled={interactionBlocked}
-                    onSubmit={submitKeyQuery}
+                    disabled={interactionBlocked}
+                    onSubmit={setKeyQuery}
                     onReset={() => {
                       if (interactionBlocked) return;
                       setKeyQueryDraft('');
                       setKeyQuery('');
                     }}
-                    search={
-                      <Field
-                        label={t('common.operations.charity.searchKeys')}
-                        error={
-                          !keyQueryValid ? t('common.operations.charity.searchInvalid') : undefined
-                        }
-                      >
-                        {(field) => (
-                          <input
-                            {...field}
-                            placeholder={t('common.operations.charity.searchKeys')}
-                            type="search"
-                            value={keyQueryDraft}
-                            maxLength={256}
-                            disabled={interactionBlocked}
-                            aria-invalid={!keyQueryValid}
-                            onChange={(event) => setKeyQueryDraft(event.target.value)}
-                          />
-                        )}
-                      </Field>
-                    }
+                    label={t('common.operations.charity.searchKeys')}
+                    placeholder={t('common.operations.charity.searchKeys')}
+                    value={keyQueryDraft}
+                    onChange={setKeyQueryDraft}
+                    trim
                   />
                   {sourceKeys.isPending ? (
                     <LoadingState />
@@ -778,73 +723,49 @@ function CharityBindingPickerBody({
                       onRetry={() => void sourceKeys.refetch()}
                     />
                   ) : null}
-                  <FilterBar
+                  <TextFilterBar
                     query={candidates}
                     activeCount={[candidateQuery, candidateSource].filter(Boolean).length}
-                    submitDisabled={interactionBlocked || !candidateQueryValid}
-                    resetDisabled={interactionBlocked}
-                    onSubmit={submitCandidateQuery}
+                    disabled={interactionBlocked}
+                    onSubmit={(query) => setCandidateFilters({ ...candidateFilters, query })}
                     onReset={() => {
                       if (interactionBlocked) return;
                       setCandidateFilters(emptyCandidateFilters);
                     }}
-                    search={
-                      <>
-                        <Field
-                          label={t('common.operations.charity.searchModels')}
-                          error={
-                            !candidateQueryValid
-                              ? t('common.operations.charity.candidateSearchInvalid')
-                              : undefined
-                          }
+                    label={t('common.operations.charity.searchModels')}
+                    placeholder={t('common.workflow.upstreamSearch')}
+                    value={candidateQueryDraft}
+                    onChange={(draft) => setCandidateFilters({ ...candidateFilters, draft })}
+                    limit={512}
+                    trim
+                  >
+                    <Field label={t('common.operations.charity.candidateSourceFilter')}>
+                      {(field) => (
+                        <select
+                          {...field}
+                          value={candidateSource}
+                          disabled={interactionBlocked}
+                          onChange={(event) => {
+                            if (interactionBlocked) return;
+                            setCandidateFilters({
+                              ...candidateFilters,
+                              source: event.target.value as CandidateSource,
+                            });
+                          }}
                         >
-                          {(field) => (
-                            <input
-                              {...field}
-                              type="search"
-                              value={candidateQueryDraft}
-                              placeholder={t('common.workflow.upstreamSearch')}
-                              maxLength={1024}
-                              disabled={interactionBlocked}
-                              aria-invalid={!candidateQueryValid}
-                              onChange={(event) =>
-                                setCandidateFilters({
-                                  ...candidateFilters,
-                                  draft: event.target.value,
-                                })
-                              }
-                            />
-                          )}
-                        </Field>
-                        <Field label={t('common.operations.charity.candidateSourceFilter')}>
-                          {(field) => (
-                            <select
-                              {...field}
-                              value={candidateSource}
-                              disabled={interactionBlocked}
-                              onChange={(event) => {
-                                if (interactionBlocked) return;
-                                setCandidateFilters({
-                                  ...candidateFilters,
-                                  source: event.target.value as CandidateSource,
-                                });
-                              }}
-                            >
-                              <option value="">
-                                {t('common.operations.charity.candidateSourceAny')}
-                              </option>
-                              <option value="automatic">
-                                {t('common.operations.charity.sourceType.automatic')}
-                              </option>
-                              <option value="manual">
-                                {t('common.operations.charity.sourceType.manual')}
-                              </option>
-                            </select>
-                          )}
-                        </Field>
-                      </>
-                    }
-                  />
+                          <option value="">
+                            {t('common.operations.charity.candidateSourceAny')}
+                          </option>
+                          <option value="automatic">
+                            {t('common.operations.charity.sourceType.automatic')}
+                          </option>
+                          <option value="manual">
+                            {t('common.operations.charity.sourceType.manual')}
+                          </option>
+                        </select>
+                      )}
+                    </Field>
+                  </TextFilterBar>
                   {candidates.isPending ? (
                     <LoadingState />
                   ) : candidates.error ? (

@@ -1,6 +1,6 @@
 import { chatProjection, unboundCandidate } from '../../../../test/fixtures/resourceScopes';
 import { useEffect } from 'react';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import * as charity from '@shared/operations/charity';
 import * as modelPages from '@shared/operations/charityModelPages';
@@ -126,6 +126,26 @@ async function choose(view: Awaited<ReturnType<typeof setup>>, name: string, id:
   await view.user.click(screen.getByRole('button', { name: 'Choose another charity model' }));
 }
 describe('multi-target donation binding recovery', () => {
+  it('accepts a full 512-character binding search but keeps longer input out of the request', async () => {
+    const queries: string[] = [];
+    const { user } = await setup(async (input) => {
+      const url = new URL(String(input), 'https://example.test');
+      if (url.pathname.endsWith('/binding-options')) queries.push(url.searchParams.get('q') ?? '');
+      return json(options);
+    });
+    await screen.findByText('Target A');
+    const search = screen.getByRole('searchbox', { name: 'Search models' });
+    const query = '🌊'.repeat(512);
+    fireEvent.change(search, { target: { value: ' ' + query + ' ' } });
+    const submit = screen.getByRole('button', { name: 'Search' });
+    await user.click(submit);
+    await waitFor(() => expect(queries).toEqual(['', query]));
+    fireEvent.change(search, { target: { value: query + 'x' } });
+    expect(submit).toBeDisabled();
+    expect(search).toHaveAccessibleDescription(/512/);
+    expect(queries).toHaveLength(2);
+  });
+
   it('finds exact matches across target pages, bulk checks only unambiguous routes, and leaves writes for confirmation', async () => {
     const targets = ['provider/uni', 'provider-a/dup', 'provider-b/dup'].map((name, index) => ({
       ...options.data[0]!,

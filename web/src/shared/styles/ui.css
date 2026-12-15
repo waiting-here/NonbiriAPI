@@ -1037,23 +1037,31 @@
 }
 .nb-chips {
   display: flex;
+  min-width: 0;
   gap: var(--nb-space-2);
   flex-wrap: wrap;
   align-items: center;
 }
 .nb-chip {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 0.35rem;
   padding: 0.2rem 0.35rem 0.2rem 0.65rem;
-  border-radius: 999px;
+  border-radius: 1.5rem;
   background: var(--nb-color-accent-soft);
   color: var(--nb-color-accent);
   font-size: var(--nb-font-size-sm);
   font-weight: 600;
 }
+.nb-chip > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .nb-chip button {
   all: unset;
+  flex: none;
   min-width: 24px;
   min-height: 24px;
   display: grid;

@@ -12,7 +12,7 @@ import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import {
   DataTable,
-  FilterBar,
+  TextFilterBar,
   Fold,
   MoreMenu,
   Segmented,
@@ -40,6 +40,7 @@ import {
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { usePagePager } from '@shared/operations/usePagePager';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { ApiError, isManagementForbidden, isUnauthorized } from '@shared/query/http';
@@ -965,8 +966,8 @@ export function DonationsPanel({
   const handling = ['pending', 'processed', 'legacy', 'closed'].includes(rawHandling)
     ? rawHandling
     : '';
-  const rawQuery = oneParam(searchParams, 'q');
-  const query = validManagementSearch(rawQuery) ? rawQuery : '';
+  const query = oneParam(searchParams, 'q');
+  const queryValid = validManagementSearch(query);
   const sort = oneParam(searchParams, 'donation_sort') === 'newest' ? 'newest' : 'oldest';
   const formatDateTime = useDateTimeFormatter();
   const rawStatus = oneParam(searchParams, 'donation_status');
@@ -980,9 +981,7 @@ export function DonationsPanel({
   const discordID = /^[1-9][0-9]{0,19}$/.test(rawDiscordID) ? rawDiscordID : '';
   const selected = selectedID(searchParams, 'donation_id');
   const binding = Boolean(selected && selectedID(searchParams, 'binding_key'));
-  const [draft, setDraft] = useState({ query, text: query });
-  const queryDraft = draft.query === query ? draft.text : query;
-  const setQueryDraft = (text: string) => setDraft({ query, text });
+  const [queryDraft, setQueryDraft] = useSearchDraft(query);
   const [donorDraft, setDonorDraft] = useState({
     userID,
     discordID,
@@ -992,7 +991,6 @@ export function DonationsPanel({
   const userDraft = donorDraft.userID === userID ? donorDraft.user : userID;
   const discordDraft = donorDraft.discordID === discordID ? donorDraft.discord : discordID;
   const donorValid = validDonorFilters(userDraft, discordDraft);
-  const queryValid = validManagementSearch(queryDraft) && donorValid;
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'managed-donations',
@@ -1087,6 +1085,7 @@ export function DonationsPanel({
   ] as const;
   const list = useQuery({
     queryKey: listKey,
+    enabled: queryValid,
     queryFn: ({ signal }) =>
       getManagedDonationsPage(
         role,
@@ -1112,9 +1111,8 @@ export function DonationsPanel({
     enabled: Boolean(selected),
     retry: false,
   });
-  const navigationReady = selected
-    ? !list.isPending && !list.isFetching && !detail.isPending && !detail.isFetching
-    : !list.isPending && !list.isFetching;
+  const listReady = !queryValid || (!list.isPending && !list.isFetching);
+  const navigationReady = listReady && (!selected || (!detail.isPending && !detail.isFetching));
   const { listRef, detailRef, remember } = useDetailNavigation(selected, navigationReady);
   const capabilityLost =
     isManagementForbidden(list.error) || isUnauthorized(list.error) || isUnauthorized(detail.error);
@@ -1185,7 +1183,7 @@ export function DonationsPanel({
           }
         />
       ) : null}
-      {(receipt || useReceipt) && (
+      {queryValid && (receipt || useReceipt) && (
         <NextPendingReview
           key={searchParams.toString()}
           findNext={async (signal) => {
@@ -1265,7 +1263,7 @@ export function DonationsPanel({
                       label: t('common.operations.charity.batchFailureReset', {
                         defaultValue: 'Reset failure streaks',
                       }),
-                      disabled: !list.data || list.isFetching || Boolean(list.error),
+                      disabled: !queryValid || !list.data || list.isFetching || Boolean(list.error),
                       onSelect: () => {
                         setBatch('reset');
                         const details = resetBatchRef.current?.querySelector('details');
@@ -1277,56 +1275,18 @@ export function DonationsPanel({
               </div>
             </div>
             <div className="charity-donation-toolbar">
-              <FilterBar
+              <TextFilterBar
                 query={list}
                 onReset={() => {
                   setQueryDraft('');
                   setDonorDraft({ userID: '', discordID: '', user: '', discord: '' });
                   updateFilters('', '', '', '', '');
                 }}
-                activeCount={[handling, status, query, userID, discordID].filter(Boolean).length}
-                search={
-                  <>
-                    <Field
-                      label={t('common.donationHandling.search')}
-                      error={
-                        validManagementSearch(queryDraft)
-                          ? undefined
-                          : t('common.donationHandling.searchInvalid')
-                      }
-                    >
-                      {(field) => (
-                        <input
-                          {...field}
-                          type="search"
-                          placeholder={t('common.donationHandling.searchPlaceholder')}
-                          value={queryDraft}
-                          onChange={(event) => setQueryDraft(event.target.value)}
-                        />
-                      )}
-                    </Field>
-                    <Field label={t('common.governance.queueOrder')} size="short">
-                      {(props) => (
-                        <select
-                          {...props}
-                          value={sort}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            setSearchParams((current) => {
-                              const next = new URLSearchParams(current);
-                              next.set('donation_sort', value);
-                              next.set('donations_page', '1');
-                              return next;
-                            });
-                          }}
-                        >
-                          <option value="oldest">{t('common.governance.oldest')}</option>
-                          <option value="newest">{t('common.governance.newest')}</option>
-                        </select>
-                      )}
-                    </Field>
-                  </>
-                }
+                activeCount={[handling, status, userID, discordID].filter(Boolean).length}
+                label={t('common.donationHandling.search')}
+                placeholder={t('common.donationHandling.searchPlaceholder')}
+                value={queryDraft}
+                onChange={setQueryDraft}
                 secondary={
                   <>
                     <Field
@@ -1462,7 +1422,7 @@ export function DonationsPanel({
                         },
                       ]
                     : []),
-                  ...(query
+                  ...(queryValid && query
                     ? [
                         {
                           key: 'query',
@@ -1479,11 +1439,30 @@ export function DonationsPanel({
                   updateFilters('', '', '', '', '');
                 }}
                 clearAllLabel={t('common.resetFilter')}
-                onSubmit={() => {
-                  if (queryValid)
-                    updateFilters(handling, queryDraft, status, userDraft, discordDraft);
-                }}
-              />
+                submitDisabled={!donorValid}
+                onSubmit={(term) => updateFilters(handling, term, status, userDraft, discordDraft)}
+              >
+                <Field label={t('common.governance.queueOrder')} size="short">
+                  {(props) => (
+                    <select
+                      {...props}
+                      value={sort}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setSearchParams((current) => {
+                          const next = new URLSearchParams(current);
+                          next.set('donation_sort', value);
+                          next.set('donations_page', '1');
+                          return next;
+                        });
+                      }}
+                    >
+                      <option value="oldest">{t('common.governance.oldest')}</option>
+                      <option value="newest">{t('common.governance.newest')}</option>
+                    </select>
+                  )}
+                </Field>
+              </TextFilterBar>
             </div>
             <div hidden={batch !== 'discovery'} className="charity-batch-section">
               <DonationDiscoveryControl
@@ -1494,7 +1473,7 @@ export function DonationsPanel({
               />
             </div>
             <div hidden={batch !== 'reset'} ref={resetBatchRef} className="charity-batch-section">
-              {list.data ? (
+              {queryValid && list.data ? (
                 <FailureResetControl
                   key={`${role}:${accountId}:${status}:${handling}:${query}:${userID}:${discordID}`}
                   role={role}
@@ -1523,7 +1502,7 @@ export function DonationsPanel({
                 {t('common.close')}
               </button>
             ) : null}
-            {list.isPending ? (
+            {!queryValid ? null : list.isPending ? (
               <LoadingState />
             ) : list.error ? (
               <ErrorState error={list.error} onRetry={() => void list.refetch()} />
@@ -1656,7 +1635,7 @@ export function DonationsPanel({
                 />
               </>
             )}
-            {list.data && !list.error ? (
+            {queryValid && list.data && !list.error ? (
               <PagePagination
                 metadata={list.data.pagination}
                 requestedPage={pager.page}

@@ -41,7 +41,7 @@ import {
   Button,
   DataTable,
   Field,
-  FilterBar,
+  TextFilterBar,
   Fields,
   FormActions,
   StatusBadge,
@@ -79,6 +79,7 @@ import '@shared/operations/operations.css';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { usePagePager } from '@shared/operations/usePagePager';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { isForbidden, isManagementForbidden, isUnauthorized } from '@shared/query/http';
@@ -1526,8 +1527,8 @@ export function ModelsPanel({
   const manageTriggerId = useId();
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const rawQuery = oneParam(params, 'model_q');
-  const query = validManagementSearch(rawQuery) ? rawQuery : '';
+  const query = oneParam(params, 'model_q').trim();
+  const queryValid = validManagementSearch(query);
   const rawEnabled = oneParam(params, 'model_enabled');
   const enabled = ['true', 'false'].includes(rawEnabled) ? rawEnabled : '';
   const selectedId = selectedID(params, 'charity_model');
@@ -1537,9 +1538,7 @@ export function ModelsPanel({
   const managingKey = Boolean(selectedId && managedDonation && managedKey && !origin);
   const creating = oneParam(params, 'model_workspace') === 'new' && !selectedId;
   const [createdNotice, setCreatedNotice] = useState('');
-  const [draft, setDraft] = useState({ query, text: query });
-  const queryDraft = draft.query === query ? draft.text : query;
-  const setQueryDraft = (text: string) => setDraft({ query, text });
+  const [queryDraft, setQueryDraft] = useSearchDraft(query);
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'managed-charity-models',
@@ -1624,7 +1623,7 @@ export function ModelsPanel({
     queryFn: ({ signal }) =>
       getManagedCharityModelsPage(role, query, enabled, pager.page, pager.pageSize, signal),
     retry: false,
-    enabled: canRead && !selectedId && !creating,
+    enabled: canRead && !selectedId && !creating && queryValid,
     placeholderData: (previous, previousQuery) =>
       samePageFamily(previousQuery?.queryKey, listKey) ? previous : undefined,
   });
@@ -1637,7 +1636,7 @@ export function ModelsPanel({
   const selected = detail.data;
   const navigationReady = selectedId
     ? !detail.isPending && !detail.isFetching
-    : !models.isPending && !models.isFetching;
+    : !queryValid || (!models.isPending && !models.isFetching);
   const viewID = managingKey
     ? [selectedId, 'key', managedDonation, managedKey].join(':')
     : selectedId && origin
@@ -1749,47 +1748,35 @@ export function ModelsPanel({
       {!canRead && !creating && (selectedId || !canCreate) ? <StewardPermissionNotice /> : null}
       {canRead && !selectedId && !creating ? (
         <Card className="nb-wide-table-region">
-          <FilterBar
+          <TextFilterBar
             query={models}
             activeCount={[query, enabled].filter(Boolean).length}
             onReset={() => {
               setQueryDraft('');
               updateFilters('', '');
             }}
-            onSubmit={() => {
-              if (validManagementSearch(queryDraft)) updateFilters(queryDraft.trim());
-            }}
-            search={
-              <>
-                <Field label={t('common.operations.charity.searchModels')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      value={queryDraft}
-                      maxLength={256}
-                      placeholder={t('common.workflow.modelSearch')}
-                      aria-invalid={!validManagementSearch(queryDraft)}
-                      onChange={(event) => setQueryDraft(event.target.value)}
-                    />
-                  )}
-                </Field>
-                <Field label={t(charityCopyKey(role, 'enabled'))} size="short">
-                  {(props) => (
-                    <select
-                      {...props}
-                      value={enabled}
-                      onChange={(event) => updateFilters(query, event.target.value)}
-                    >
-                      <option value="">{t('common.all')}</option>
-                      <option value="true">{t(charityCopyKey(role, 'enabled'))}</option>
-                      <option value="false">{t(charityCopyKey(role, 'disabled'))}</option>
-                    </select>
-                  )}
-                </Field>
-              </>
-            }
-          />
-          {models.isPending ? (
+            onSubmit={(term) => updateFilters(term)}
+            label={t('common.operations.charity.searchModels')}
+            placeholder={t('common.workflow.modelSearch')}
+            value={queryDraft}
+            onChange={setQueryDraft}
+            trim
+          >
+            <Field label={t(charityCopyKey(role, 'enabled'))} size="short">
+              {(props) => (
+                <select
+                  {...props}
+                  value={enabled}
+                  onChange={(event) => updateFilters(query, event.target.value)}
+                >
+                  <option value="">{t('common.all')}</option>
+                  <option value="true">{t(charityCopyKey(role, 'enabled'))}</option>
+                  <option value="false">{t(charityCopyKey(role, 'disabled'))}</option>
+                </select>
+              )}
+            </Field>
+          </TextFilterBar>
+          {!queryValid ? null : models.isPending ? (
             <LoadingState />
           ) : models.error ? (
             <ErrorState error={models.error} onRetry={() => void models.refetch()} />

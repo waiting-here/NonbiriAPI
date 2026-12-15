@@ -271,6 +271,15 @@ test.describe('donation resource submission', () => {
       await expect(
         picker.getByText(common.smartBackoff.automaticHelp, { exact: true }),
       ).toBeVisible();
+      const services = picker.getByRole('searchbox', { name: copy.resourcePicker.endpointSearch });
+      await services.focus();
+      await page.keyboard.insertText('🐋'.repeat(129));
+      expect(Array.from(await services.inputValue())).toHaveLength(129);
+      await expect(services).toHaveAccessibleDescription(/128/);
+      await services.press('Enter');
+      await expect(page).not.toHaveURL(/%F0%9F/);
+      await services.fill('');
+      await expect(services).not.toHaveAttribute('aria-invalid', 'true');
       await sources.getByRole('button', { name: /^Source 1 / }).click();
       await firstServiceKeys.getByRole('checkbox', { name: /^Key 101 / }).check();
       await firstServiceKeys.getByRole('button', { name: common.next, exact: true }).click();

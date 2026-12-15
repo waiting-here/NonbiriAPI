@@ -151,6 +151,34 @@ afterEach(() => {
 });
 
 describe('owner donation pages', () => {
+  it('waits for a correction before showing history from an invalid search link', async () => {
+    const reads: URL[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input), 'https://fixture.example');
+        reads.push(url);
+        return json(page([], url.searchParams));
+      }),
+    );
+    const long = 'n'.repeat(129);
+    const view = await renderWithProviders(<App />, {
+      station: 'user',
+      role: 'user',
+      route: '/charity?tab=donations&donation_view=history&donation_q=' + long,
+    });
+    login(view.queryClient, '7');
+    const search = await screen.findByRole('searchbox');
+    expect(search).toHaveValue(long);
+    expect(search).toHaveAccessibleDescription(/128/);
+    expect(reads).toHaveLength(0);
+    fireEvent.change(search, { target: { value: 'needle' } });
+    await view.user.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(reads).toHaveLength(1));
+    expect(reads[0]!.searchParams.get('view')).toBe('history');
+    expect(reads[0]!.searchParams.get('q')).toBe('needle');
+  });
+
   it('keeps independent key pages and list context through filtering and detail return', async () => {
     const requests: string[] = [];
     vi.stubGlobal(

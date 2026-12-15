@@ -7,10 +7,7 @@ import {
   type CharityPriceConfig,
   type CharityRole,
 } from '@shared/operations/charity';
-import {
-  getManagedCharityModelsPage,
-  validManagementSearch,
-} from '@shared/operations/charityModelPages';
+import { getManagedCharityModelsPage } from '@shared/operations/charityModelPages';
 import {
   getPriceTemplates,
   type CharityPriceTemplate,
@@ -20,7 +17,7 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { EmptyState, ErrorState, LoadingState } from '../States';
-import { Button, DataTable, Field, FilterBar, Fold, Note } from '../ui';
+import { Button, DataTable, Field, TextFilterBar, Fold, Note } from '../ui';
 import { PriceConfigSummary } from './PriceConfigSummary';
 
 interface PriceToolsProps {
@@ -48,47 +45,6 @@ export function PriceTools(props: PriceToolsProps) {
         <ModelPriceReference {...props} />
       </Fold>
     </div>
-  );
-}
-
-function SearchForm({
-  draft,
-  setDraft,
-  onSubmit,
-  onReset,
-  placeholder,
-  activity,
-}: {
-  draft: string;
-  setDraft: (value: string) => void;
-  onSubmit: () => void;
-  onReset: () => void;
-  placeholder: string;
-  activity: { isFetching: boolean; data: unknown; isPlaceholderData?: boolean };
-}) {
-  const { t } = useTranslation();
-  return (
-    <FilterBar
-      query={activity}
-      activeCount={0}
-      onReset={onReset}
-      onSubmit={onSubmit}
-      search={
-        <>
-          <Field label={t('common.search')}>
-            {(props) => (
-              <input
-                {...props}
-                type="search"
-                value={draft}
-                placeholder={placeholder}
-                onChange={(event) => setDraft(event.target.value)}
-              />
-            )}
-          </Field>
-        </>
-      }
-    />
   );
 }
 
@@ -124,18 +80,19 @@ function ModelPriceReference({ role, onApply, onCapabilityLoss }: PriceToolsProp
   return (
     <div className="nb-form">
       <Note>{t('common.workflow.referenceHelp')}</Note>
-      <SearchForm
-        activity={query}
-        draft={draft}
-        setDraft={setDraft}
+      <TextFilterBar
+        query={query}
+        activeCount={q ? 1 : 0}
+        label={t('common.search')}
+        value={draft}
+        onChange={setDraft}
+        trim
         onReset={() => {
           setDraft('');
           setQ('');
         }}
         placeholder={t('common.workflow.modelSearch')}
-        onSubmit={() => {
-          if (validManagementSearch(draft)) setQ(draft.trim());
-        }}
+        onSubmit={setQ}
       />
       {query.isPending ? (
         <LoadingState />
@@ -240,18 +197,19 @@ function PriceTemplates({
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <div className="nb-form">
-      <SearchForm
-        activity={query}
-        draft={draft}
-        setDraft={setDraft}
+      <TextFilterBar
+        query={query}
+        activeCount={q ? 1 : 0}
+        label={t('common.search')}
+        value={draft}
+        onChange={setDraft}
+        trim
         onReset={() => {
           setDraft('');
           setQ('');
         }}
         placeholder={t('common.workflow.templateSearch')}
-        onSubmit={() => {
-          if (validManagementSearch(draft)) setQ(draft.trim());
-        }}
+        onSubmit={setQ}
       />
       {canManageTemplates ? (
         <Field label={t('common.workflow.templateState')}>

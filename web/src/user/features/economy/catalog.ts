@@ -108,7 +108,7 @@ const CATALOG_AVAILABILITIES: readonly CatalogAvailability[] = [
   'no_usable_key',
   'available',
 ];
-const MAX_QUERY_CODE_POINTS = 128;
+export const MAX_QUERY_CODE_POINTS = 128;
 
 function invalidRequest(field: string): never {
   throw new ApiError('invalid_request', `Invalid ${field}.`, 400);
@@ -257,13 +257,9 @@ export interface CharityCatalogUrlState {
 /** Parse committed catalog filters without allowing malformed URL values to reach the API. */
 export function readCharityCatalogUrlState(params: URLSearchParams): CharityCatalogUrlState {
   const queryParam = readSingleSearchParam(params, CATALOG_URL_FILTER_NAMES.query);
-  const query =
-    queryParam.value !== undefined && queryParam.value !== '' && validCatalogQuery(queryParam.value)
-      ? queryParam.value
-      : '';
-  const queryNeedsNormalization =
-    queryParam.needsNormalization ||
-    (queryParam.value !== undefined && (queryParam.value === '' || query !== queryParam.value));
+  // Preserve a single invalid search for correction. An empty search would load every model.
+  const query = queryParam.value ?? '';
+  const queryNeedsNormalization = queryParam.needsNormalization || queryParam.value === '';
   const allowedForMe = readCatalogAccessParam(
     params,
     CATALOG_URL_FILTER_NAMES.allowedForMe,

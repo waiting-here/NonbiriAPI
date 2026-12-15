@@ -117,6 +117,35 @@ async function open(
 }
 afterEach(() => vi.unstubAllGlobals());
 describe('endpoint policy management', () => {
+  it('explains rejected searches and counts the actual query before applying it', async () => {
+    const data = fixture();
+    const { user } = await open();
+    const search = await screen.findByRole('searchbox', { name: 'Search endpoints' });
+    const submit = screen.getByRole('button', { name: 'Search' });
+    await screen.findByText(identity.base_url);
+    const before = data.requests.length;
+    const long = 'https://north.example/' + 'a'.repeat(112);
+    fireEvent.change(search, { target: { value: long } });
+    expect(search).toHaveValue(long);
+    expect(search).toHaveAccessibleDescription(/128/);
+    expect(submit).toBeDisabled();
+    await user.click(search);
+    await user.keyboard('{Enter}');
+    expect(data.requests).toHaveLength(before);
+    fireEvent.change(search, { target: { value: 'a\u0001b' } });
+    expect(search).toHaveAccessibleDescription(/control/i);
+    const exact = '🌊'.repeat(128);
+    fireEvent.change(search, { target: { value: ' ' + exact + ' ' } });
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    await waitFor(() => expect(data.requests).toHaveLength(before + 1));
+    const applied = new URL(data.requests.at(-1)!, 'https://example.test').searchParams;
+    expect(applied.get('q')).toBe(exact);
+    expect(applied.get('page')).toBe('1');
+    expect(applied.get('page_size')).toBe('10');
+    expect(search).toHaveValue(exact);
+  });
+
   it('restores the private outbound route filter and its page on browser back', async () => {
     const data = fixture();
     data.routeCount(21);

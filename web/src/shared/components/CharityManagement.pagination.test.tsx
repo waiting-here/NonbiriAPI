@@ -190,6 +190,35 @@ function install(pending = false, role: 'admin' | 'steward' = 'admin', keyCount 
 }
 
 it.each(['admin', 'steward'] as const)(
+  'does not load an unfiltered %s donation queue for an unusable search link',
+  async (role) => {
+    const fixture = install(true, role);
+    const invalid = 'a'.repeat(129);
+    const view = await renderWithProviders(
+      <CharityManagement frame={role} accountId="donor-filter-link" />,
+      {
+        station: role === 'admin' ? 'admin' : 'user',
+        role: role === 'admin' ? 'admin' : 'level5',
+        locale: 'en',
+        route: '/charity?charity_section=donations&donor_user_id=7&q=' + invalid,
+      },
+    );
+    const input = await screen.findByRole('searchbox');
+    expect(input).toHaveValue(invalid);
+    expect(input).toHaveAccessibleDescription(/128/);
+    const lists = () => fixture.requests.filter((url) => url.pathname.endsWith('/donations'));
+    expect(lists()).toHaveLength(0);
+    expect(screen.queryByText('Shared donation')).toBeNull();
+    await view.user.clear(input);
+    await view.user.type(input, 'Shared{Enter}');
+    await screen.findAllByText('Shared donation');
+    expect(lists()).toHaveLength(1);
+    expect(lists()[0]!.searchParams.get('q')).toBe('Shared');
+    expect(lists()[0]!.searchParams.get('user_id')).toBe('7');
+  },
+);
+
+it.each(['admin', 'steward'] as const)(
   'applies exact donor IDs and clears both in the %s review queue',
   async (role) => {
     const fixture = install(true, role);
@@ -670,7 +699,8 @@ describe('managed donation page integration', () => {
     await view.user.click(screen.getByRole('button', { name: 'Return to list' }));
     expect(await screen.findByText('[公益]Provider/Model21')).toBeVisible();
     const filter = screen.getByRole('button', { name: 'Search' }).closest('form')!;
-    await view.user.type(within(filter).getByRole('textbox'), 'absent');
+    const search = within(filter).getByRole('searchbox', { name: 'Search models' });
+    await view.user.type(search, 'absent');
     await view.user.click(within(filter).getByRole('button', { name: 'Search' }));
     expect(await screen.findByRole('heading', { name: 'No charity models' })).toBeVisible();
     expect(
@@ -680,6 +710,7 @@ describe('managed donation page integration', () => {
     expect(screen.getByTestId('url')).toHaveTextContent('model_q=absent');
     await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByText('[公益]Provider/Model21')).toBeVisible();
+    expect(screen.getByRole('searchbox', { name: 'Search models' })).toHaveValue('');
     await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByRole('heading', { name: '[公益]Provider/Model1' })).toBeVisible();
     expect(screen.getByTestId('url')).toHaveTextContent('charity_model=1');

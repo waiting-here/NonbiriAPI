@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Card, EmptyState, ErrorState, LoadingState, SectionHead } from './States';
-import { Button, DataTable, Field, FilterBar, Note } from './ui';
+import { Button, DataTable, Field, TextFilterBar, Note } from './ui';
 import { MarkdownText } from './MarkdownText';
 import { DonationStatusBadge } from './UseSummary';
 import { DonationHandlingStatus } from './DonationHandling';
@@ -19,7 +19,6 @@ import {
   type UserDonationHistoryItem,
 } from '@shared/operations/userDonationHistory';
 import type { DonationPageRole } from '@shared/operations/donationPages';
-import { validManagementSearch } from '@shared/operations/charityModelPages';
 import { isApiError, isForbidden, isUnauthorized } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCount } from '@shared/utils/formatNumber';
@@ -114,32 +113,14 @@ export function UserDonationHistory({
         <Note tone="warn">{t('common.donationHistory.denied')}</Note>
       ) : (
         <>
-          <FilterBar
+          <TextFilterBar
             query={list}
             onReset={reset}
             activeCount={[query, status].filter(Boolean).length}
-            search={
-              <>
-                <Field
-                  label={t('common.donationHandling.search')}
-                  error={
-                    validManagementSearch(draft)
-                      ? undefined
-                      : t('common.donationHandling.searchInvalid')
-                  }
-                >
-                  {(field) => (
-                    <input
-                      {...field}
-                      type="search"
-                      placeholder={t('common.donationHandling.searchPlaceholder')}
-                      value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
-                    />
-                  )}
-                </Field>
-              </>
-            }
+            label={t('common.donationHandling.search')}
+            placeholder={t('common.donationHandling.searchPlaceholder')}
+            value={draft}
+            onChange={setDraft}
             secondary={
               <Field label={t('common.donationHistory.status')}>
                 {(field) => (
@@ -187,9 +168,7 @@ export function UserDonationHistory({
             ]}
             clearAllLabel={t('common.resetFilter')}
             onClearAll={reset}
-            onSubmit={() => {
-              if (validManagementSearch(draft)) setQuery(draft);
-            }}
+            onSubmit={setQuery}
           />
           {list.isPending ? (
             <LoadingState />

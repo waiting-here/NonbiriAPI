@@ -8,10 +8,7 @@ import {
   suggestedBindingServices,
   type CharityRole,
 } from '@shared/operations/charity';
-import {
-  getManagedCharityModel,
-  validManagementSearch,
-} from '@shared/operations/charityModelPages';
+import { getManagedCharityModel } from '@shared/operations/charityModelPages';
 import {
   addKeyBindings,
   MAX_MANUAL_BINDINGS,
@@ -39,7 +36,7 @@ import { DonationKeyModels } from '../DonationKeyModels';
 import { DraftLeaveGuard } from './DraftLeaveScope';
 import { CharityModelScope } from '../CharityModelScope';
 import { EmptyState, ErrorState, LoadingState, SectionHead } from '../States';
-import { Button, DataTable, Field, FilterBar, Note, OutcomeNote, StatusBadge } from '../ui';
+import { Button, DataTable, Field, TextFilterBar, Note, OutcomeNote, StatusBadge } from '../ui';
 import { BindingBatchResults, type BindingResultLabel } from './BindingBatchResults';
 
 interface Selection extends BindingResultLabel {
@@ -524,31 +521,20 @@ export function MultiTargetBindingWorkflow({
         </div>
       ) : (
         <>
-          <FilterBar
+          <TextFilterBar
             query={models}
             activeCount={q ? 1 : 0}
             onReset={() => {
               setDraft('');
               changeSearch('');
             }}
-            onSubmit={() => {
-              if (validManagementSearch(draft)) changeSearch(draft.trim());
-            }}
-            search={
-              <>
-                <Field label={t('common.operations.charity.searchModels')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="search"
-                      placeholder={t('common.workflow.modelSearch')}
-                      value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
-                    />
-                  )}
-                </Field>
-              </>
-            }
+            onSubmit={changeSearch}
+            label={t('common.operations.charity.searchModels')}
+            placeholder={t('common.workflow.modelSearch')}
+            value={draft}
+            onChange={setDraft}
+            trim
+            limit={512}
           />
           <Button
             type="button"

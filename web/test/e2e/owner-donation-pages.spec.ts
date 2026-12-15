@@ -208,7 +208,14 @@ for (const [width, locale, theme] of [
 
     await panel.getByRole('button', { name: common.next, exact: true }).click();
     await expect(panel.getByText('needle submission', { exact: true })).toBeVisible();
-    await panel.getByRole('searchbox').fill('needle');
+    const search = panel.getByRole('searchbox');
+    await search.focus();
+    await page.keyboard.insertText('🐋'.repeat(129));
+    expect(Array.from(await search.inputValue())).toHaveLength(129);
+    await expect(search).toHaveAccessibleDescription(/128/);
+    await search.press('Enter');
+    await expect(page).not.toHaveURL(/donation_q=/);
+    await search.fill('needle');
     await panel.getByRole('button', { name: common.search, exact: true }).click();
     await expect(page).toHaveURL(/donation_q=needle/);
     await panel.getByRole('link', { name: copy.manageDonation, exact: true }).click();

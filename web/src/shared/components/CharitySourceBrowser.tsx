@@ -4,7 +4,7 @@ import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel'
 import { ServiceHealth } from './ResourceHealth';
 import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
 import { Button } from '@shared/components/ui/Button';
-import { Field, FilterBar, StatusBadge } from './ui';
+import { Field, TextFilterBar, StatusBadge } from './ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { Fold } from '@shared/components/ui/Fold';
@@ -164,7 +164,6 @@ function readSearchParameter(
   if (values.length === 0) return { value: '', needsNormalization: false };
   if (values.length !== 1) return { value: '', needsNormalization: true };
   const rawValue = values[0] ?? '';
-  if (!validSearch(rawValue)) return { value: '', needsNormalization: true };
   const value = rawValue.trim();
   if (value === '') return { value: '', needsNormalization: true };
   return { value, needsNormalization: rawValue !== value };
@@ -527,6 +526,8 @@ export function CharitySourceBrowser({
   const [searchParams, setSearchParams] = useSearchState();
   const sourceSearch = readSearchParameter(searchParams, SOURCE_QUERY_PARAM);
   const keySearch = readSearchParameter(searchParams, KEY_QUERY_PARAM);
+  const sourceQueryValid = validSearch(sourceSearch.value);
+  const keyQueryValid = validSearch(keySearch.value);
   const scope = readScopeParameter(searchParams);
   const rawKeyState = singleParameter(searchParams, 'source_key_state');
   const keyState: KeyState = KEY_STATES.includes(rawKeyState as KeyState)
@@ -547,8 +548,6 @@ export function CharitySourceBrowser({
   const identityRef = useRef(identity);
   const [sourceSearchDraft, setSourceSearchDraft] = useState(sourceSearch.value);
   const [keySearchDraft, setKeySearchDraft] = useState(keySearch.value);
-  const [sourceSearchError, setSourceSearchError] = useState(false);
-  const [keySearchError, setKeySearchError] = useState(false);
   const sourcePager = useUrlPagePager({
     station,
     listType: SOURCE_LIST_TYPE,
@@ -597,7 +596,7 @@ export function CharitySourceBrowser({
         signal,
         charityModelID,
       ),
-    enabled: readEnabled,
+    enabled: readEnabled && sourceQueryValid,
     retry: false,
     placeholderData: (previous, previousQuery) =>
       sameQueryFamily(
@@ -634,7 +633,7 @@ export function CharitySourceBrowser({
         signal,
         charityModelID,
       ),
-    enabled: readEnabled && sourceKey !== '',
+    enabled: readEnabled && sourceKey !== '' && keyQueryValid,
     retry: false,
     placeholderData: (previous, previousQuery) =>
       sameQueryFamily(
@@ -663,9 +662,9 @@ export function CharitySourceBrowser({
   const authorityError = [sources.error, sourceKeys.error].find(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
   );
-  const navigationReady = sourceKey
-    ? !sources.isPending && !sources.isFetching && !sourceKeys.isPending && !sourceKeys.isFetching
-    : !sources.isPending && !sources.isFetching;
+  const navigationReady =
+    (!sourceQueryValid || (!sources.isPending && !sources.isFetching)) &&
+    (!sourceKey || !keyQueryValid || (!sourceKeys.isPending && !sourceKeys.isFetching));
   const { listRef, detailRef, remember } = useDetailNavigation<HTMLElement, HTMLElement>(
     sourceKey,
     navigationReady,
@@ -683,8 +682,6 @@ export function CharitySourceBrowser({
     capabilityNotified.current = false;
     setSourceSearchDraft('');
     setKeySearchDraft('');
-    setSourceSearchError(false);
-    setKeySearchError(false);
     void client.cancelQueries({
       queryKey: sourceBrowserKeys(previousRole, previousAccountId).root,
     });
@@ -710,12 +707,10 @@ export function CharitySourceBrowser({
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     setSourceSearchDraft(sourceSearch.value);
-    setSourceSearchError(false);
   }, [sourceSearch.value]);
 
   useEffect(() => {
     setKeySearchDraft(keySearch.value);
-    setKeySearchError(false);
   }, [keySearch.value]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -864,8 +859,8 @@ export function CharitySourceBrowser({
   }
   if (identityTransitioning) return <LoadingState />;
 
-  const sourcePage = sources.data;
-  const keyPage = sourceKeys.data;
+  const sourcePage = sourceQueryValid ? sources.data : undefined;
+  const keyPage = keyQueryValid ? sourceKeys.data : undefined;
   const sourceNotFound = isNotFoundError(sourceKeys.error);
   const selectedKeySource = keyPage?.data[0]?.safe_source;
   const selectedSourceTitle = selectedSource
@@ -892,7 +887,7 @@ export function CharitySourceBrowser({
         ) : null}
       </header>
       <div className="charity-source-browser__filters">
-        <FilterBar
+        <TextFilterBar
           query={sources}
           activeCount={
             [sourceSearch.value, handling.value, keyState === 'all' ? '' : keyState].filter(Boolean)
@@ -901,8 +896,6 @@ export function CharitySourceBrowser({
           onReset={() => {
             setSourceSearchDraft('');
             setKeySearchDraft('');
-            setSourceSearchError(false);
-            setKeySearchError(false);
             setSearchParams((current) => {
               const next = new URLSearchParams(current);
               for (const name of [SOURCE_QUERY_PARAM, KEY_QUERY_PARAM, HANDLING_PARAM, IDLE_PARAM])
@@ -914,46 +907,12 @@ export function CharitySourceBrowser({
               return next;
             });
           }}
-          onSubmit={() => {
-            if (!validSearch(sourceSearchDraft)) {
-              setSourceSearchError(true);
-              return;
-            }
-            setSourceSearchError(false);
-            updateSearch(SOURCE_QUERY_PARAM, sourceSearchDraft.trim(), true, true);
-          }}
-          search={
-            <Field label={t('common.operations.charity.sourceBrowser.searchSources')}>
-              {(field) => (
-                <>
-                  <input
-                    {...field}
-                    placeholder={t('common.operations.charity.sourceBrowser.searchSources')}
-                    type="search"
-                    value={sourceSearchDraft}
-                    maxLength={256}
-                    aria-invalid={sourceSearchError}
-                    aria-describedby={
-                      sourceSearchError ? 'charity-source-browser-source-search-error' : undefined
-                    }
-                    onChange={(event) => {
-                      setSourceSearchDraft(event.target.value);
-                      setSourceSearchError(false);
-                    }}
-                  />
-                  {sourceSearchError ? (
-                    <span
-                      id="charity-source-browser-source-search-error"
-                      className="field-error"
-                      role="alert"
-                    >
-                      {t('common.operations.charity.sourceBrowser.searchInvalid')}
-                    </span>
-                  ) : null}
-                </>
-              )}
-            </Field>
-          }
+          label={t('common.operations.charity.sourceBrowser.searchSources')}
+          placeholder={t('common.operations.charity.sourceBrowser.searchSources')}
+          value={sourceSearchDraft}
+          onChange={setSourceSearchDraft}
+          onSubmit={(query) => updateSearch(SOURCE_QUERY_PARAM, query, true, true)}
+          trim
           secondaryAlwaysVisible
           secondary={
             <>
@@ -1029,7 +988,7 @@ export function CharitySourceBrowser({
               }))}
             />
           ) : null}
-          {sources.isPending ? (
+          {!sourceQueryValid ? null : sources.isPending ? (
             <LoadingState />
           ) : sources.error ? (
             <ErrorState error={sources.error} onRetry={() => void sources.refetch()} />
@@ -1091,12 +1050,11 @@ export function CharitySourceBrowser({
                   {t('common.operations.charity.sourceBrowser.backToSources')}
                 </Button>
               </header>
-              <FilterBar
+              <TextFilterBar
                 query={sourceKeys}
                 activeCount={[keySearch.value, idle.value].filter(Boolean).length}
                 onReset={() => {
                   setKeySearchDraft('');
-                  setKeySearchError(false);
                   setSearchParams((current) => {
                     const next = new URLSearchParams(current);
                     next.delete(KEY_QUERY_PARAM);
@@ -1105,46 +1063,12 @@ export function CharitySourceBrowser({
                     return next;
                   });
                 }}
-                onSubmit={() => {
-                  if (!validSearch(keySearchDraft)) {
-                    setKeySearchError(true);
-                    return;
-                  }
-                  setKeySearchError(false);
-                  updateSearch(KEY_QUERY_PARAM, keySearchDraft.trim(), false, true);
-                }}
-                search={
-                  <Field label={t('common.operations.charity.sourceBrowser.searchKeys')}>
-                    {(field) => (
-                      <>
-                        <input
-                          {...field}
-                          placeholder={t('common.operations.charity.sourceBrowser.searchKeys')}
-                          type="search"
-                          value={keySearchDraft}
-                          maxLength={256}
-                          aria-invalid={keySearchError}
-                          aria-describedby={
-                            keySearchError ? 'charity-source-browser-key-search-error' : undefined
-                          }
-                          onChange={(event) => {
-                            setKeySearchDraft(event.target.value);
-                            setKeySearchError(false);
-                          }}
-                        />
-                        {keySearchError ? (
-                          <span
-                            id="charity-source-browser-key-search-error"
-                            className="field-error"
-                            role="alert"
-                          >
-                            {t('common.operations.charity.sourceBrowser.searchInvalid')}
-                          </span>
-                        ) : null}
-                      </>
-                    )}
-                  </Field>
-                }
+                label={t('common.operations.charity.sourceBrowser.searchKeys')}
+                placeholder={t('common.operations.charity.sourceBrowser.searchKeys')}
+                value={keySearchDraft}
+                onChange={setKeySearchDraft}
+                onSubmit={(query) => updateSearch(KEY_QUERY_PARAM, query, false, true)}
+                trim
                 secondaryAlwaysVisible
                 secondary={
                   <Field
@@ -1191,7 +1115,7 @@ export function CharitySourceBrowser({
                   }))}
                 />
               ) : null}
-              {sourceKeys.isPending ? (
+              {!keyQueryValid ? null : sourceKeys.isPending ? (
                 <LoadingState />
               ) : sourceKeys.error ? (
                 <ErrorState error={sourceKeys.error} onRetry={() => void sourceKeys.refetch()} />

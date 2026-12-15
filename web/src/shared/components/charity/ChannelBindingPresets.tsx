@@ -30,7 +30,7 @@ import {
   Button,
   DataTable,
   Field,
-  FilterBar,
+  TextFilterBar,
   Note,
   OutcomeNote,
   Panel,
@@ -55,7 +55,8 @@ export function ChannelBindingPresets({
   const { t } = useTranslation();
   const location = useLocation();
   const [params, setParams] = useSearchState();
-  const q = params.get('q') ?? '';
+  const q = (params.get('q') ?? '').trim();
+  const queryValid = validManagementSearch(q);
   const state =
     params.get('state') === 'retired'
       ? 'retired'
@@ -90,6 +91,7 @@ export function ChannelBindingPresets({
       pager.pageSize,
     ],
     queryFn: ({ signal }) => getPresetChannels(role, q, state, pager.page, pager.pageSize, signal),
+    enabled: queryValid,
     retry: false,
   });
   const channel =
@@ -136,7 +138,7 @@ export function ChannelBindingPresets({
         {!channel ? (
           <Panel>
             <PanelBody>
-              <FilterBar
+              <TextFilterBar
                 query={list}
                 activeCount={q ? 1 : 0}
                 onReset={() => {
@@ -149,52 +151,43 @@ export function ChannelBindingPresets({
                     return next;
                   });
                 }}
-                onSubmit={() => {
-                  if (validManagementSearch(search))
-                    setParams((previous) => {
-                      const next = new URLSearchParams(previous);
-                      next.set('q', search.trim());
-                      next.set('page', '1');
-                      return next;
-                    });
-                }}
-                search={
-                  <>
-                    <Field label={t('common.bindingPresets.searchChannels')}>
-                      {(props) => (
-                        <input
-                          {...props}
-                          type="search"
-                          placeholder={t('common.bindingPresets.searchPlaceholder')}
-                          value={search}
-                          onChange={(event) => setSearch(event.target.value)}
-                        />
-                      )}
-                    </Field>
-                    <Field label={t('common.status')} size="short">
-                      {(props) => (
-                        <select
-                          {...props}
-                          value={state}
-                          onChange={(event) =>
-                            setParams((previous) => {
-                              const next = new URLSearchParams(previous);
-                              next.set('state', event.target.value);
-                              next.set('page', '1');
-                              return next;
-                            })
-                          }
-                        >
-                          <option value="active">{t('common.bindingPresets.active')}</option>
-                          <option value="retired">{t('common.bindingPresets.retired')}</option>
-                          <option value="all">{t('common.all')}</option>
-                        </select>
-                      )}
-                    </Field>
-                  </>
+                onSubmit={(term) =>
+                  setParams((previous) => {
+                    const next = new URLSearchParams(previous);
+                    if (term) next.set('q', term);
+                    else next.delete('q');
+                    next.set('page', '1');
+                    return next;
+                  })
                 }
-              />
-              {list.isPending ? (
+                label={t('common.bindingPresets.searchChannels')}
+                placeholder={t('common.bindingPresets.searchPlaceholder')}
+                value={search}
+                onChange={setSearch}
+                trim
+              >
+                <Field label={t('common.status')} size="short">
+                  {(props) => (
+                    <select
+                      {...props}
+                      value={state}
+                      onChange={(event) =>
+                        setParams((previous) => {
+                          const next = new URLSearchParams(previous);
+                          next.set('state', event.target.value);
+                          next.set('page', '1');
+                          return next;
+                        })
+                      }
+                    >
+                      <option value="active">{t('common.bindingPresets.active')}</option>
+                      <option value="retired">{t('common.bindingPresets.retired')}</option>
+                      <option value="all">{t('common.all')}</option>
+                    </select>
+                  )}
+                </Field>
+              </TextFilterBar>
+              {!queryValid ? null : list.isPending ? (
                 <LoadingState />
               ) : list.error ? (
                 <ErrorState error={list.error} onRetry={() => void list.refetch()} />
@@ -649,31 +642,19 @@ function PresetTargetPicker({
   return (
     <section className="nb-form" aria-label={t('common.bindingPresets.chooseTarget')}>
       <h3>{t('common.bindingPresets.chooseTarget')}</h3>
-      <FilterBar
+      <TextFilterBar
         query={models}
         activeCount={q ? 1 : 0}
         onReset={() => {
           setDraft('');
           setQ('');
         }}
-        onSubmit={() => {
-          if (validManagementSearch(draft)) setQ(draft.trim());
-        }}
-        search={
-          <>
-            <Field label={t('common.operations.charity.searchModels')}>
-              {(props) => (
-                <input
-                  {...props}
-                  type="search"
-                  placeholder={t('common.workflow.modelSearch')}
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                />
-              )}
-            </Field>
-          </>
-        }
+        onSubmit={setQ}
+        label={t('common.operations.charity.searchModels')}
+        placeholder={t('common.workflow.modelSearch')}
+        value={draft}
+        onChange={setDraft}
+        trim
       />
       {models.isPending ? (
         <LoadingState />

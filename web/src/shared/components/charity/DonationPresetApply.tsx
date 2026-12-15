@@ -27,7 +27,7 @@ import { formatCount } from '@shared/utils/formatNumber';
 import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapshot';
 import { EmptyState, ErrorState, LoadingState } from '../States';
-import { Button, DataTable, Field, FilterBar, Fold, Note, OutcomeNote, StatusBadge } from '../ui';
+import { Button, DataTable, TextFilterBar, Fold, Note, OutcomeNote, StatusBadge } from '../ui';
 import { BindingBatchResults, type BindingResultLabel } from './BindingBatchResults';
 import { DraftLeaveGuard } from './DraftLeaveScope';
 
@@ -141,7 +141,7 @@ function CustomPresetApply(props: {
     <section className="nb-form" aria-label={t('common.bindingPresets.choosePreset')}>
       <h3>{t('common.bindingPresets.choosePreset')}</h3>
       <p className="nb-small nb-muted">{t('common.bindingPresets.customHelp')}</p>
-      <FilterBar
+      <TextFilterBar
         query={list}
         activeCount={query ? 1 : 0}
         onReset={() => {
@@ -149,25 +149,15 @@ function CustomPresetApply(props: {
           setQuery('');
           pager.reset();
         }}
-        onSubmit={() => {
-          setQuery(search.trim());
+        onSubmit={(term) => {
+          setQuery(term);
           pager.reset();
         }}
-        search={
-          <>
-            <Field label={t('common.bindingPresets.searchChannels')}>
-              {(field) => (
-                <input
-                  {...field}
-                  type="search"
-                  placeholder={t('common.bindingPresets.searchPlaceholder')}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              )}
-            </Field>
-          </>
-        }
+        label={t('common.bindingPresets.searchChannels')}
+        placeholder={t('common.bindingPresets.searchPlaceholder')}
+        value={search}
+        onChange={setSearch}
+        trim
       />
       {list.isPending ? (
         <LoadingState />

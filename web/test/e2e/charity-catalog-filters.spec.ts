@@ -317,13 +317,23 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
 
 test('one delayed catalog refresh covers a discount boundary', async ({ context, page }) => {
   const fixture = createCatalogFixture();
-  await installCatalogFixture(context, page, fixture, 'en', 'light', 1440, 'catalog-discount-boundary');
+  await installCatalogFixture(
+    context,
+    page,
+    fixture,
+    'en',
+    'light',
+    1440,
+    'catalog-discount-boundary',
+  );
   // Keep the two-second deadline independent of the browser's wall-clock offset.
   await page.clock.install({ time: new Date('2025-01-01T00:00:00.400Z') });
   fixture.models[0]!.effective_discount = { source: 'fixed', percent: 80, next_change_at: NOW + 2 };
   let reads = 0;
   let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route('**/api/charity/models?view=catalog&**', async (route) => {
     reads++;
     if (reads > 1) await held;
@@ -444,6 +454,84 @@ for (const width of [390, 1440]) {
     },
   );
 }
+
+test('catalog keeps pasted search text intact and never submits a truncated prefix', async ({
+  context,
+  page,
+}) => {
+  const fixture = createCatalogFixture();
+  const setup = await installCatalogFixture(
+    context,
+    page,
+    fixture,
+    'en',
+    'light',
+    360,
+    'catalog-length-ephemeral',
+  );
+  await page.goto(USER_ORIGIN + '/charity?q=needle');
+  const filters = page.locator('.economy-catalog-filters');
+  const search = filters.getByRole('searchbox');
+  await expect(search).toHaveValue('needle');
+  await expect.poll(() => fixture.requests.length).toBe(1);
+  const submit = filters.getByRole('button', { name: 'Search', exact: true });
+  for (const symbol of ['x', '界', '😀']) {
+    const pasted = symbol.repeat(129);
+    await search.fill('');
+    await search.focus();
+    await page.keyboard.insertText(pasted);
+    expect(Array.from(await search.inputValue())).toHaveLength(129);
+    await expect(search).toHaveAccessibleDescription(/128/);
+    await expect(submit).toBeDisabled();
+    await search.press('Enter');
+    await expect(page).toHaveURL(/q=needle/);
+    expect(fixture.requests).toHaveLength(1);
+  }
+  const atLimit = '😀'.repeat(128);
+  await search.fill(atLimit);
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page).toHaveURL((url) => url.searchParams.get('q') === atLimit);
+  await expect.poll(() => fixture.requests.length).toBe(2);
+  expect(new URL(fixture.requests[1]!, USER_ORIGIN).searchParams.get('q')).toBe(atLimit);
+  await assertNoHorizontalOverflow(page);
+  await page.goBack();
+  await expect(search).toHaveValue('needle');
+  await expect(search).not.toHaveAttribute('aria-invalid', 'true');
+  const longWord = 'x'.repeat(128);
+  await search.fill(longWord);
+  await search.press('Enter');
+  await expect(page).toHaveURL((url) => url.searchParams.get('q') === longWord);
+  const chip = filters.locator('.nb-chip').filter({ hasText: longWord });
+  await expect(chip).toBeVisible();
+  await expect(page.locator('.economy-catalog-results')).toContainText(longWord);
+  await assertNoHorizontalOverflow(page);
+  const bounds = await chip.evaluate((node) => {
+    const remove = node.querySelector('button')!.getBoundingClientRect();
+    const parent = node.closest('.nb-filter')!.getBoundingClientRect();
+    return { right: remove.right - parent.right, width: remove.width };
+  });
+  expect(bounds.right).toBeLessThanOrEqual(1);
+  expect(bounds.width).toBeGreaterThanOrEqual(40);
+  await chip.getByRole('button').click();
+  await expect(search).toHaveValue('');
+  await expect(page.locator('.economy-catalog-results')).not.toContainText(longWord);
+  const badLink = 'x'.repeat(129);
+  const reads = fixture.requests.length;
+  await page.goto(USER_ORIGIN + '/charity?q=' + badLink);
+  await expect(search).toHaveValue(badLink);
+  await expect(filters.locator('.nb-chip').filter({ hasText: badLink })).toHaveCount(0);
+  await expect(filters.getByRole('button', { name: 'Remove access filter' })).toBeVisible();
+  await expect(filters.getByRole('button', { name: 'Remove availability filter' })).toBeVisible();
+  await expect(search).toHaveAccessibleDescription(/128/);
+  await expect(filters.getByRole('button', { name: 'Search', exact: true })).toBeDisabled();
+  await assertNoHorizontalOverflow(page);
+  expect(fixture.requests).toHaveLength(reads);
+  await filters.getByRole('button', { name: 'Clear all filters', exact: true }).click();
+  await expect(search).toHaveValue('');
+  await expect.poll(() => fixture.requests.length).toBe(reads + 1);
+  setup.consoleGuard.assertNone();
+});
 
 test('catalog filters use a counted complete sample and restore URL-backed state', async ({
   context,

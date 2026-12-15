@@ -24,12 +24,13 @@ import {
   type EndpointIdentity,
   type EndpointPolicyInput,
 } from '@shared/operations/endpointPolicies';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
+import { validManagementSearch } from '@shared/utils/textLimits';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { validManagementSearch } from '@shared/operations/charityModelPages';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapshot';
@@ -40,7 +41,7 @@ import {
   Button,
   DataTable,
   Field,
-  FilterBar,
+  TextFilterBar,
   Fields,
   FormActions,
   Note,
@@ -134,13 +135,9 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
   if (selected && !visited.some((item) => endpointIdentityKey(item) === selection)) {
     setVisited([...visited, selected]);
   }
-  const q = params.get('q') ?? '';
-  const [search, setSearch] = useState(q);
-  const [previousQuery, setPreviousQuery] = useState(q);
-  if (previousQuery !== q) {
-    setPreviousQuery(q);
-    setSearch(q);
-  }
+  const q = (params.get('q') ?? '').trim();
+  const queryValid = validManagementSearch(q);
+  const [search, setSearch] = useSearchDraft(q);
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'endpoint-policies',
@@ -150,7 +147,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
     queryKey: [...endpointPolicyKeys(role), 'list', accountId, q, pager.page, pager.pageSize],
     placeholderData: retainQueryScope([...endpointPolicyKeys(role), 'list', accountId]),
     queryFn: ({ signal }) => getEndpointPolicies(role, q, pager.page, pager.pageSize, signal),
-    enabled: view === 'rules',
+    enabled: view === 'rules' && queryValid,
     retry: false,
   });
   useEffect(() => {
@@ -183,7 +180,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
       <div hidden={Boolean(selection)} ref={listRef} tabIndex={-1} className="nb-form">
         <Panel>
           <PanelBody>
-            <FilterBar
+            <TextFilterBar
               query={list}
               activeCount={q ? 1 : 0}
               onReset={() => {
@@ -195,33 +192,22 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
                   return next;
                 });
               }}
-              onSubmit={() => {
-                if (validManagementSearch(search))
-                  setParams((previous) => {
-                    const next = new URLSearchParams(previous);
-                    next.set('q', search.trim());
-                    next.set('page', '1');
-                    return next;
-                  });
-              }}
-              search={
-                <>
-                  <Field label={t('common.endpointPolicies.search')}>
-                    {(props) => (
-                      <input
-                        {...props}
-                        type="search"
-                        value={search}
-                        maxLength={256}
-                        placeholder={t('common.endpointPolicies.searchPlaceholder')}
-                        onChange={(event) => setSearch(event.target.value)}
-                      />
-                    )}
-                  </Field>
-                </>
+              onSubmit={(term) =>
+                setParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  if (term) next.set('q', term);
+                  else next.delete('q');
+                  next.set('page', '1');
+                  return next;
+                })
               }
+              label={t('common.endpointPolicies.search')}
+              placeholder={t('common.endpointPolicies.searchPlaceholder')}
+              value={search}
+              onChange={setSearch}
+              trim
             />
-            {list.isPending ? (
+            {!queryValid ? null : list.isPending ? (
               <LoadingState />
             ) : list.error ? (
               <ErrorState error={list.error} onRetry={() => void list.refetch()} />

@@ -2209,7 +2209,6 @@
         "selectedTitle": "已选资源",
         "selectedDescription": "选好后点「完成选择」，再为每把密钥设置到期时间和连续失败多少次后停用。",
         "noSelected": "还没有选择资源。",
-        "invalidSearch": "搜索词最多 128 个字符、512 字节。请去掉换行等控制字符。",
         "eligibility": {
           "eligible": "符合捐赠条件",
           "already_donated": "已包含在其他捐赠中",
@@ -2342,7 +2341,6 @@
         "search": "搜索捐赠描述或 ID",
         "searchPlaceholder": "捐赠说明或 ID",
         "status": "审核状态",
-        "invalidSearch": "请输入最多 128 个字符，不含控制字符。",
         "noMatches": "没有符合当前筛选的捐赠。",
         "sourcePreview": "已展示 {{shown}} / {{total}} 个来源，查看密钥可浏览全部来源。",
         "keys": "查看捐赠密钥",

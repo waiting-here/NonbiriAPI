@@ -6,6 +6,7 @@ import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { formatLevelRanges } from '@shared/utils/levels';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { CharityPriceTable, type CharityPriceRow } from '@shared/components/CharityPriceTable';
 import { Button, DataTable, Field, FilterBar, StatusBadge } from '@shared/components/ui';
@@ -13,7 +14,6 @@ import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { CopyValue } from '@shared/components/CopyValue';
 import { ModelPreflightSheet } from '../core/ModelPreflightSheet';
 import { Icon } from '@shared/components/Icon';
-import { codePointEnd } from '@shared/utils/textLimits';
 import { RecentCharitySuccess } from '@shared/components/DonationControlFacts';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -31,6 +31,8 @@ import {
   readCharityCatalogUrlState,
   writeCharityCatalogFilters,
   useCharityCatalog,
+  validCatalogQuery,
+  MAX_QUERY_CODE_POINTS,
   type CatalogAccessFilter,
   type CatalogAvailability,
   type CatalogAvailabilityFilter,
@@ -39,9 +41,9 @@ import {
   type CatalogModelTypeFilter,
   type CatalogModel,
 } from './catalog';
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import './catalog.css';
 
-const MAX_QUERY_CODE_POINTS = 128;
 const AVAILABILITY_COPY: Record<CatalogAvailability, string> = {
   feature_disabled: 'user.charity.catalog.availability.feature_disabled',
   model_disabled: 'user.charity.catalog.availability.model_disabled',
@@ -56,10 +58,6 @@ const AVAILABILITY_TONE: Record<CatalogAvailability, StatusTone> = {
   no_usable_key: 'warn',
   available: 'ok',
 };
-
-function boundQueryDraft(value: string): string {
-  return value.slice(0, codePointEnd(value, MAX_QUERY_CODE_POINTS));
-}
 
 function priceRows(model: CatalogModel, translate: (key: string) => string): CharityPriceRow[] {
   return contextRows(model.pricing, translate);
@@ -92,18 +90,19 @@ function CatalogFilters({
   onClear: () => void;
 }) {
   const { t } = useTranslation();
-  const [queryDraft, setQueryDraft] = useState(filter.query);
-  const [submittedQuery, setSubmittedQuery] = useState(filter.query);
-  if (submittedQuery !== filter.query) {
-    setSubmittedQuery(filter.query);
-    setQueryDraft(filter.query);
-  }
+  const [queryDraft, setQueryDraft] = useSearchDraft(filter.query);
+  const error = validCatalogQuery(queryDraft)
+    ? undefined
+    : exceedsCodePointLimit(queryDraft, MAX_QUERY_CODE_POINTS)
+      ? t('common.searchTooLong', { limit: MAX_QUERY_CODE_POINTS })
+      : t('common.searchCharacters');
   const clear = () => {
     setQueryDraft('');
     onClear();
   };
+  const hasSearch = Boolean(filter.query) && validCatalogQuery(filter.query);
   const chips = [
-    ...(filter.query
+    ...(hasSearch
       ? [
           {
             key: 'query',
@@ -168,15 +167,14 @@ function CatalogFilters({
         persistKey="charity-catalog-filters"
         search={
           <>
-            <Field label={t('user.charity.catalog.search')}>
+            <Field label={t('user.charity.catalog.search')} error={error}>
               {(props) => (
                 <input
                   {...props}
                   type="search"
                   placeholder={t('user.charity.catalog.searchPlaceholder')}
                   value={queryDraft}
-                  maxLength={MAX_QUERY_CODE_POINTS * 2}
-                  onChange={(event) => setQueryDraft(boundQueryDraft(event.target.value))}
+                  onChange={(event) => setQueryDraft(event.target.value)}
                 />
               )}
             </Field>
@@ -184,9 +182,10 @@ function CatalogFilters({
         }
         onReset={clear}
         resetLabel={t('user.charity.presentation.clearFilters')}
-        resetDisabled={!queryDraft && chips.length === 0}
-        activeCount={chips.length - Number(Boolean(filter.query))}
+        resetDisabled={!queryDraft && !filter.query && chips.length === 0}
+        activeCount={chips.length - Number(hasSearch)}
         chips={chips}
+        submitDisabled={Boolean(error)}
         onSubmit={() => onQuerySubmit(queryDraft)}
         secondary={
           <>
@@ -283,7 +282,8 @@ export function CharityCatalogPanel({
     pageSize: pager.pageSize,
   };
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const catalog = useCharityCatalog(accountID, filter, enabled);
+  const queryValid = validCatalogQuery(filter.query);
+  const catalog = useCharityCatalog(accountID, filter, enabled && queryValid);
 
   useEffect(() => {
     if (!urlState.needsNormalization) return;
@@ -293,7 +293,7 @@ export function CharityCatalogPanel({
     }
   }, [searchParams, setSearchParams, urlState.needsNormalization]);
 
-  const pageData = catalog.data;
+  const pageData = queryValid ? catalog.data : undefined;
   const busy = catalog.isFetching;
   usePriceRefresh(
     pageData?.serverNow,
@@ -329,7 +329,8 @@ export function CharityCatalogPanel({
     setExpanded(new Set());
     setSearchParams((previous) => {
       const current = readCharityCatalogUrlState(previous).filters;
-      const next = writeCharityCatalogFilters(previous, { ...current, ...changes });
+      const next = writeCharityCatalogFilters(previous, { ...current, query: '', ...changes });
+      if (current.query && changes.query === undefined) next.set('q', current.query);
       next.delete('page');
       next.set('page', '1');
       return next;
@@ -378,7 +379,7 @@ export function CharityCatalogPanel({
         onClear={clearFilters}
       />
       <QueryFeedback query={catalog} />
-      {catalog.isPending && !pageData ? (
+      {!queryValid ? null : catalog.isPending && !pageData ? (
         <LoadingState />
       ) : catalog.error ? (
         <ErrorState error={catalog.error} onRetry={() => void catalog.refetch()} />

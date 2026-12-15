@@ -91,6 +91,20 @@ async function open(
   return view;
 }
 describe('independent price-template management', () => {
+  it('allows resetting an invalid search without clearing the field silently', async () => {
+    fixtures(async () => json(template));
+    const { user } = await open('/?charity_section=templates');
+    const input = await screen.findByRole('searchbox', { name: 'Search' });
+    await user.click(input);
+    await user.paste('a'.repeat(129));
+    expect(input).toHaveAccessibleDescription(/128/);
+    expect(input).toHaveValue('a'.repeat(129));
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /Reset/ }));
+    expect(input).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled();
+  });
+
   it('edits and saves the same complete template through the steward station', async () => {
     const writes = fixtures(async (body) => json({ ...template, ...body, revision: '5' }));
     const view = await open(

@@ -2209,7 +2209,6 @@
         "selectedTitle": "Selected resources",
         "selectedDescription": "Select Done to set each key's end date and how many consecutive failures disable it.",
         "noSelected": "No resources selected yet.",
-        "invalidSearch": "Search with up to 128 characters and 512 UTF-8 bytes. Remove line breaks and other control characters.",
         "eligibility": {
           "eligible": "Eligible for donation",
           "already_donated": "Already included in another donation",
@@ -2342,7 +2341,6 @@
         "search": "Search donation description or ID",
         "searchPlaceholder": "Donation description or ID",
         "status": "Review status",
-        "invalidSearch": "Enter up to 128 characters without control characters.",
         "noMatches": "No donations match these filters.",
         "sourcePreview": "Showing {{shown}} of {{total}} sources. Open the keys for all sources.",
         "keys": "View donated keys",

@@ -13,6 +13,7 @@ import {
   type CharityPriceTemplate,
 } from '@shared/operations/charityPriceTemplates';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -25,7 +26,7 @@ import {
   Button,
   DataTable,
   Field,
-  FilterBar,
+  TextFilterBar,
   Note,
   OutcomeNote,
   Panel,
@@ -54,14 +55,13 @@ export function PriceTemplateManagement({
   const root = templateRoot(role);
   const formatTime = useDateTimeFormatter();
   const [params, setParams] = useSearchState();
-  const rawQuery = oneParam(params, 'template_q');
-  const q = validManagementSearch(rawQuery) ? rawQuery : '';
+  const q = oneParam(params, 'template_q').trim();
+  const queryValid = validManagementSearch(q);
   const rawState = oneParam(params, 'template_state');
   const state = rawState === 'enabled' || rawState === 'disabled' ? rawState : 'all';
   const target =
     oneParam(params, 'price_template') === 'new' ? 'new' : selectedID(params, 'price_template');
-  const [search, setSearch] = useState({ q, text: q });
-  const searchText = search.q === q ? search.text : q;
+  const [searchText, setSearch] = useSearchDraft(q);
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'price-template-management',
@@ -72,6 +72,7 @@ export function PriceTemplateManagement({
   const list = useQuery({
     queryKey: [...root, 'list', accountId, q, state, pager.page, pager.pageSize],
     queryFn: ({ signal }) => getPriceTemplates(role, q, state, pager.page, pager.pageSize, signal),
+    enabled: queryValid,
     retry: false,
   });
   const detail = useQuery({
@@ -179,46 +180,35 @@ export function PriceTemplateManagement({
       />
       <Panel>
         <PanelBody>
-          <FilterBar
+          <TextFilterBar
             query={list}
             activeCount={state === 'all' ? 0 : 1}
             onReset={() => {
-              setSearch({ q: '', text: '' });
+              setSearch('');
               filter('', 'all');
             }}
-            onSubmit={() => {
-              if (validManagementSearch(searchText)) filter(searchText.trim());
-            }}
-            search={
-              <>
-                <Field label={t('common.search')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="search"
-                      placeholder={t('common.workflow.templateSearch')}
-                      value={searchText}
-                      onChange={(e) => setSearch({ q, text: e.target.value })}
-                    />
-                  )}
-                </Field>
-                <Field label={t('common.workflow.templateState')} size="short">
-                  {(props) => (
-                    <select
-                      {...props}
-                      value={state}
-                      onChange={(e) => filter(q, e.target.value as typeof state)}
-                    >
-                      <option value="all">{t('common.all')}</option>
-                      <option value="enabled">{t('common.enabled')}</option>
-                      <option value="disabled">{t('common.disabled')}</option>
-                    </select>
-                  )}
-                </Field>
-              </>
-            }
-          />
-          {list.isPending ? (
+            onSubmit={(term) => filter(term)}
+            label={t('common.search')}
+            placeholder={t('common.workflow.templateSearch')}
+            value={searchText}
+            onChange={setSearch}
+            trim
+          >
+            <Field label={t('common.workflow.templateState')} size="short">
+              {(props) => (
+                <select
+                  {...props}
+                  value={state}
+                  onChange={(e) => filter(q, e.target.value as typeof state)}
+                >
+                  <option value="all">{t('common.all')}</option>
+                  <option value="enabled">{t('common.enabled')}</option>
+                  <option value="disabled">{t('common.disabled')}</option>
+                </select>
+              )}
+            </Field>
+          </TextFilterBar>
+          {!queryValid ? null : list.isPending ? (
             <LoadingState />
           ) : list.error ? (
             <ErrorState error={list.error} onRetry={() => void list.refetch()} />

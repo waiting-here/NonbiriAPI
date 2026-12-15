@@ -275,13 +275,8 @@
   min-height: 2.5rem;
 }
 .log-filters .nb-chip {
-  min-width: 0;
-  max-width: 100%;
   gap: var(--nb-space-1);
   padding-block: 0;
-}
-.log-filters .nb-chip > span {
-  overflow-wrap: anywhere;
 }
 .log-filters__pending {
   color: var(--nb-color-text-muted);
