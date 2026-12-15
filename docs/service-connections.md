@@ -285,10 +285,15 @@ accepted work retains only the references required for safe completion and
 settlement; cleanup releases unused encrypted versions. See the
 [data lifecycle](data-lifecycle-checklist.md) for export and retention details.
 
+Key settings distinguish three actions. **Disable service key** pauses use.
+**Delete key, keep entries** leaves unavailable entries and manual model lists.
+**Delete key and entries** removes those entries and associated model sources
+as well. To revoke a key at the provider, use the provider's own controls.
+
 The endpoint's **Remove key from endpoint** action keeps the shared key and model
 discovery usable on its other protocol entries. For deleting an entire credential
 and cleaning up all of its personal endpoint attachments and personal model
-bindings in one transaction, **Purge credential everywhere** (`POST /api/credentials/{id}/purge`)
+bindings in one transaction, **Delete key and entries** (`POST /api/credentials/{id}/purge`)
 removes both the credential and its endpoint key grants so no stale
 `credential_available:false` rows remain. Legacy `DELETE /api/credentials/{id}`
 remains supported for compatibility; if any legacy `credential_available:false`

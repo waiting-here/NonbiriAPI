@@ -25,7 +25,8 @@ import {
   useRetainedOperation,
   type OperationContext,
 } from '@shared/operations/useRetainedOperation';
-import { isOutcomeUnknown } from '../request';
+import { isConflict, isOutcomeUnknown } from '../request';
+import { useRemovalReview } from '../useRemovalReview';
 import type { EndpointKey, EndpointKeyCreateInput } from '../types';
 import { connectionAPI, normalizeCredential, resourcePath } from './api';
 import { ConnectionResourceList, connectionKeys } from './ResourceList';
@@ -508,7 +509,10 @@ function ServiceKeyMatrixPanel({
               {detached && (
                 <span>
                   {detached.endpoint} · #{detached.grant.id}
-                  {detached.grant.note && detached.grant.note !== detached.credential?.note
+                  {detached.credential &&
+                  detached.grant.note &&
+                  detached.grant.note !== detached.endpoint &&
+                  detached.grant.note !== detached.credential.note
                     ? ' · ' + detached.grant.note
                     : ''}
                 </span>
@@ -599,10 +603,9 @@ function CredentialDetails({
   const [rotating, setRotating] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [readyRevision, setReadyRevision] = useState('');
-  const [danger, setDanger] = useState<{
-    kind: 'disable' | 'delete' | 'purge';
-    revision: string;
-  } | null>(null);
+  type RiskAction = 'disable' | 'delete' | 'purge';
+  const review = useRemovalReview<{ kind: RiskAction; key: Credential }>();
+  const danger = review.target;
   const client = useQueryClient();
   const path = '/api/credentials/' + resourcePath(credential.id);
   const read = (signal: AbortSignal) => connectionAPI.credential(credential.id, signal);
@@ -611,7 +614,7 @@ function CredentialDetails({
     path,
     'PATCH',
     read,
-    () => setDanger(null),
+    () => review.close(),
     undefined,
     {
       key: [...connectionKeys.root(accountId), 'credential', credential.id],
@@ -629,7 +632,28 @@ function CredentialDetails({
     });
     (onDeleted ?? onBack)?.();
   });
-  const action = danger?.kind === 'purge' ? purge : danger?.kind === 'delete' ? remove : patch;
+  const actionFor = (kind?: RiskAction) =>
+    kind === 'purge' ? purge : kind === 'delete' ? remove : patch;
+  const action = actionFor(danger?.kind);
+  const working = [patch, remove, purge].some((op) => op.isPending || op.isChecking);
+  const waiting = action.outcome === 'unknown';
+  const changed = Boolean(
+    danger &&
+    (credential.revision !== danger.key.revision ||
+      action.outcome === 'conflict' ||
+      isConflict(action.refreshError)),
+  );
+  const beginReview = (kind: RiskAction) => {
+    if (working || waiting) return;
+    actionFor(kind).reset();
+    review.begin({ kind, key: credential });
+  };
+  const actionLabel =
+    danger?.kind === 'purge'
+      ? t('user.services.deleteKeyAndEntries')
+      : danger?.kind === 'delete'
+        ? t('common.connections.deleteCredential')
+        : t('common.connections.disableCredential');
   return (
     <div className="nb-stack">
       {onBack && (
@@ -645,6 +669,7 @@ function CredentialDetails({
               <button
                 type="button"
                 className="nb-btn nb-btn--secondary"
+                disabled={working || waiting}
                 onClick={() => setEditing((value) => !value)}
               >
                 {t('common.connections.editName')}
@@ -652,6 +677,7 @@ function CredentialDetails({
               <button
                 type="button"
                 className="nb-btn nb-btn--primary"
+                disabled={working || waiting}
                 onClick={() => setRotating((value) => (value ? null : credential.revision))}
               >
                 {t('common.connections.rotate')}
@@ -668,49 +694,59 @@ function CredentialDetails({
               ? t('common.connections.enabled')
               : t('common.connections.disabled')}
           </p>
-          <div className="nb-actions">
-            <button
-              type="button"
-              className={
-                'nb-btn ' + (credential.enabled ? 'nb-btn--danger-outline' : 'nb-btn--secondary')
-              }
-              disabled={patch.isPending}
-              onClick={() => {
-                if (credential.enabled) {
-                  patch.reset();
-                  setDanger({ kind: 'disable', revision: credential.revision });
-                } else
-                  void patch
-                    .mutateAsync({ enabled: true, expected_revision: credential.revision })
-                    .catch(() => undefined);
-              }}
-            >
-              {credential.enabled
-                ? t('common.connections.disableCredential')
-                : t('common.connections.enable')}
-            </button>
-            <button
-              type="button"
-              className="nb-btn nb-btn--danger-outline"
-              onClick={() => {
-                remove.reset();
-                setDanger({ kind: 'delete', revision: credential.revision });
-              }}
-            >
-              {t('common.connections.deleteCredential')}
-            </button>
-            <button
-              type="button"
-              className="nb-btn nb-btn--danger-outline"
-              onClick={() => {
-                purge.reset();
-                setDanger({ kind: 'purge', revision: credential.revision });
-              }}
-            >
-              {t('user.services.purgeKey')}
-            </button>
-          </div>
-          <ConnectionOperationNotice operation={patch} />
+          {danger && waiting ? (
+            !review.open && (
+              <Note tone="warn">
+                <p>{t('common.connections.repeatRequest')}</p>
+                <button
+                  type="button"
+                  className="nb-btn nb-btn--secondary"
+                  disabled={working}
+                  onClick={review.reopen}
+                >
+                  {actionLabel}
+                </button>
+              </Note>
+            )
+          ) : (
+            <div className="nb-actions">
+              <button
+                type="button"
+                className={
+                  'nb-btn ' + (credential.enabled ? 'nb-btn--danger-outline' : 'nb-btn--secondary')
+                }
+                disabled={working || waiting}
+                onClick={() => {
+                  if (credential.enabled) beginReview('disable');
+                  else
+                    void patch
+                      .mutateAsync({ enabled: true, expected_revision: credential.revision })
+                      .catch(() => undefined);
+                }}
+              >
+                {credential.enabled
+                  ? t('common.connections.disableCredential')
+                  : t('common.connections.enable')}
+              </button>
+              <button
+                type="button"
+                className="nb-btn nb-btn--danger-outline"
+                disabled={working || waiting}
+                onClick={() => beginReview('delete')}
+              >
+                {t('common.connections.deleteCredential')}
+              </button>
+              <button
+                type="button"
+                className="nb-btn nb-btn--danger-outline"
+                disabled={working || waiting}
+                onClick={() => beginReview('purge')}
+              >
+                {t('user.services.deleteKeyAndEntries')}
+              </button>
+            </div>
+          )}
+          {!danger && <ConnectionOperationNotice operation={patch} />}
         </PanelBody>
       </Panel>
       {editing ? (
@@ -775,41 +811,61 @@ function CredentialDetails({
         <CredentialVersions accountId={accountId} credentialId={credential.id} />
       </Fold>
       <ConfirmDialog
-        open={danger !== null}
-        title={
-          danger?.kind === 'purge'
-            ? t('user.services.purgeKeyTitle')
-            : danger?.kind === 'delete'
-              ? t('common.connections.deleteCredential')
-              : t('common.connections.disableCredential')
-        }
+        open={review.open}
+        title={danger?.kind === 'purge' ? t('user.services.purgeKeyTitle') : actionLabel}
         description={
-          danger?.kind === 'purge'
-            ? t('user.services.purgeKeyBody')
-            : t('common.connections.allCredentialUsesEffect')
+          danger && (
+            <div className="nb-stack nb-stack--sm">
+              <KeySummary value={danger.key} />
+              <span>
+                {danger.kind === 'purge'
+                  ? t('user.services.purgeKeyBody')
+                  : danger.kind === 'delete'
+                    ? t('user.services.deleteOnlyBody')
+                    : t('common.connections.allCredentialUsesEffect')}
+              </span>
+            </div>
+          )
         }
         confirmLabel={
-          danger?.kind === 'purge'
-            ? t('user.services.purgeKey')
-            : danger?.kind === 'delete'
-              ? t('common.connections.delete')
-              : t('common.connections.disable')
+          waiting
+            ? t('user.core.common.retrySame')
+            : danger?.kind === 'disable'
+              ? t('common.connections.disable')
+              : actionLabel
         }
         danger
-        busy={action.isPending}
-        confirmDisabled={action.outcome === 'unknown' || action.outcome === 'conflict'}
-        onCancel={() => setDanger(null)}
+        busy={working}
+        confirmDisabled={changed}
+        onCancel={() => {
+          if (working) return;
+          const keep = waiting && !changed;
+          if (!keep) action.reset();
+          review.close(keep);
+        }}
         onConfirm={() => {
-          if (danger)
-            void action
-              .mutateAsync({
-                expected_revision: danger.revision,
-                ...(danger.kind === 'disable' ? { enabled: false } : {}),
-              })
-              .catch(() => undefined);
+          if (!danger || changed || working) return;
+          if (waiting) {
+            void action.check();
+            return;
+          }
+          void action
+            .mutateAsync({
+              expected_revision: danger.key.revision,
+              ...(danger.kind === 'disable' ? { enabled: false } : {}),
+            })
+            .catch(() => undefined);
         }}
       >
-        <ConnectionOperationNotice operation={action} />
+        {changed ? (
+          <p role="alert" className="core-inline-warning">
+            {t('user.core.common.removeChanged')}
+          </p>
+        ) : waiting ? (
+          <Note tone="warn">{t('common.connections.repeatRequest')}</Note>
+        ) : (
+          <ConnectionOperationNotice operation={action} />
+        )}
       </ConfirmDialog>
     </div>
   );

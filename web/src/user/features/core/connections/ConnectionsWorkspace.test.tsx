@@ -234,6 +234,110 @@ describe('connection identification', () => {
     expect(screen.getByRole('tab', { name: 'Keys' })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it.each(['disable', 'delete', 'purge'])(
+    'keeps the reviewed credential after two lost replies (%s)',
+    async (mode) => {
+      const { fetch } = connectionReads();
+      const normal = fetch.getMockImplementation()!;
+      const calls: Array<{ key: string | null; body: string; method: string; path: string }> = [];
+      let done = false;
+      fetch.mockImplementation(async (input, init) => {
+        const url = new URL(String(input), 'https://fixture.example');
+        if (
+          init?.method &&
+          init.method !== 'GET' &&
+          url.pathname.startsWith('/api/credentials/7')
+        ) {
+          calls.push({
+            key: new Headers(init.headers).get('Idempotency-Key'),
+            body: String(init.body),
+            method: init.method,
+            path: url.pathname,
+          });
+          if (calls.length < 3) throw new TypeError('offline');
+          done = true;
+          return new Response(null, { status: 204 });
+        }
+        if (done && url.pathname === '/api/credentials/7') {
+          if (mode === 'disable') return json({ ...credential, revision: '2', enabled: false });
+          return Response.json({ error: { code: 'not_found', message: 'Gone' } }, { status: 404 });
+        }
+        if (done && url.pathname === '/api/connections/2/credentials' && mode !== 'disable')
+          return json(page([]));
+        return normal(input, init);
+      });
+      const view = await renderWithProviders(<ConnectionsWorkspace user={account} />, {
+        station: 'user',
+        role: 'user',
+        route: '/endpoints?connection_id=2&credential_id=7',
+      });
+      view.queryClient.setQueryData(['user', 'session'], { user: account });
+      const label =
+        mode === 'disable'
+          ? 'Disable service key'
+          : mode === 'purge'
+            ? 'Delete key and entries'
+            : 'Delete key, keep entries';
+      await view.user.click(await screen.findByRole('button', { name: label }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog).toHaveTextContent(credential.note);
+      expect(dialog).toHaveTextContent('head••••tail');
+      await view.user.click(
+        within(dialog).getByRole('button', { name: mode === 'disable' ? 'Disable' : label }),
+      );
+      const retry = await within(dialog).findByRole('button', {
+        name: 'Retry the original action',
+      });
+      await waitFor(() => expect(retry).toBeEnabled());
+      expect(calls).toHaveLength(2);
+      expect(screen.queryByRole('button', { name: 'Check saved result' })).toBeNull();
+      await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await view.user.click(screen.getByRole('button', { name: label }));
+      expect(calls).toHaveLength(2);
+      await view.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'Retry the original action',
+        }),
+      );
+      expect(
+        await screen.findByRole('button', { name: mode === 'disable' ? 'Enable' : 'Add new key' }),
+      ).toBeVisible();
+      expect(calls).toHaveLength(3);
+      expect(calls[0]?.key).toBeTruthy();
+      expect(calls).toEqual(Array(3).fill(calls[0]));
+    },
+  );
+  it('keeps a pending key decision tied to its original name on background refresh', async () => {
+    const { fetch } = connectionReads();
+    const normal = fetch.getMockImplementation()!;
+    let current = credential;
+    fetch.mockImplementation(async (input, init) => {
+      if (new URL(String(input), 'https://fixture.example').pathname === '/api/credentials/7')
+        return json(current);
+      return normal(input, init);
+    });
+    const view = await renderWithProviders(<ConnectionsWorkspace user={account} />, {
+      station: 'user',
+      role: 'user',
+      route: '/endpoints?connection_id=2&credential_id=7',
+    });
+    view.queryClient.setQueryData(['user', 'session'], { user: account });
+    const label = 'Delete key and entries';
+    await view.user.click(await screen.findByRole('button', { name: label }));
+    const dialog = screen.getByRole('alertdialog');
+    current = { ...credential, revision: '2', note: 'New name' };
+    await act(() =>
+      view.queryClient.refetchQueries({ predicate: (q) => q.queryKey.includes('credential') }),
+    );
+    await within(dialog).findByText(/This item changed/);
+    expect(dialog).toHaveTextContent(credential.note);
+    expect(dialog).not.toHaveTextContent('New name');
+    expect(within(dialog).getByRole('button', { name: label })).toBeDisabled();
+    await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await view.user.click(screen.getByRole('button', { name: label }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('New name');
+  });
+
   it('closes a deleted credential and refreshes its service list even when its detail now returns 404', async () => {
     const { fetch } = connectionReads();
     const normal = fetch.getMockImplementation()!;
@@ -257,9 +361,10 @@ describe('connection identification', () => {
       route: '/endpoints?connection_id=2&credential_id=7',
     });
     view.queryClient.setQueryData(['user', 'session'], { user: account });
-    await view.user.click(await screen.findByRole('button', { name: 'Delete service key' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Delete key, keep entries' }));
     const dialog = await screen.findByRole('alertdialog');
-    await view.user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(dialog).toHaveTextContent('manual model lists stay');
+    await view.user.click(within(dialog).getByRole('button', { name: 'Delete key, keep entries' }));
     await screen.findByRole('button', { name: 'Add new key' });
     expect(screen.queryByRole('heading', { name: credential.note })).not.toBeInTheDocument();
     expect(writes).toEqual([{ expected_revision: '1' }]);
