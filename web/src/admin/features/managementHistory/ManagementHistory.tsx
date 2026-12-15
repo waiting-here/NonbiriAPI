@@ -588,7 +588,7 @@ export function ManagementHistory({ account }: { account: string }) {
         </Sheet>
       )}
       <CleanupPanel
-        key={filterKey}
+        key={account}
         account={account}
         filter={filter}
         unapplied={unapplied}
@@ -795,6 +795,52 @@ function OperationDetail({
   );
 }
 
+function CleanupSelection({ selection }: { selection: PreparedCleanup }) {
+  const { t } = useTranslation();
+  return (
+    <dl className="management-history__facts">
+      <dt>{t('admin.managementHistory.scope')}</dt>
+      <dd className="nb-stack">
+        {selection.all
+          ? t('admin.managementHistory.allRecords')
+          : Object.entries(selection.filter).map(([key, value]) => (
+              <span key={key}>
+                {t(`admin.managementHistory.fields.${key}`, { defaultValue: key })} ·{' '}
+                {typeof value === 'number' ? (
+                  <AgentTime value={value} />
+                ) : key === 'source' ? (
+                  t(`admin.managementHistory.sources.${value}`, { defaultValue: value })
+                ) : key === 'outcome' ? (
+                  t(`admin.managementHistory.outcomes.${value}`, { defaultValue: value })
+                ) : key === 'domain' ? (
+                  t(`admin.managementHistory.domains.${value}`, { defaultValue: value })
+                ) : (
+                  value
+                )}
+              </span>
+            ))}
+      </dd>
+    </dl>
+  );
+}
+
+function useCleanup(account: string, onJob: (id: string) => void) {
+  const client = useQueryClient();
+  return useRetainedOperation<PreparedCleanup, CleanupJob>(
+    async (input, key, context) => {
+      const result = await startCleanup(input, key, context.signal);
+      context.commit(() => onJob(result.id));
+      return result;
+    },
+    async (_input, error) => {
+      if (!error) await client.invalidateQueries({ queryKey: historyRoot(account) });
+    },
+    ['admin'],
+  );
+}
+
+// Only the preview belongs to the current filter. A submitted cleanup keeps
+// its original request and cutoff until this account knows the result.
 function CleanupPanel({
   account,
   filter,
@@ -806,12 +852,33 @@ function CleanupPanel({
   unapplied: boolean;
   onJob: (id: string) => void;
 }) {
+  const cleanup = useCleanup(account, onJob);
+  return (
+    <CleanupControls
+      key={JSON.stringify([filter, unapplied])}
+      filter={filter}
+      unapplied={unapplied}
+      cleanup={cleanup}
+    />
+  );
+}
+
+function CleanupControls({
+  filter,
+  unapplied,
+  cleanup,
+}: {
+  filter: Filter;
+  unapplied: boolean;
+  cleanup: ReturnType<typeof useCleanup>;
+}) {
   const { t } = useTranslation();
-  const client = useQueryClient();
+  const uncertain = cleanup.outcome === 'unknown';
   const [preview, setPreview] = useState<{ prepared: PreparedCleanup; total: string } | null>(null);
   const prepare = useRetainedOperation<Filter, PreparedCleanup>(
     async (input, _key, context) => {
       const prepared = await prepareCleanup(input, context.signal);
+      context.assertCurrent();
       const page =
         prepared.cutoff_max_id === '0'
           ? null
@@ -829,20 +896,7 @@ function CleanupPanel({
     () => undefined,
     ['admin'],
   );
-  const cleanup = useRetainedOperation<PreparedCleanup, CleanupJob>(
-    async (input, key, context) => {
-      const result = await startCleanup(input, key, context.signal);
-      context.commit(() => {
-        onJob(result.id);
-        setPreview(null);
-      });
-      return result;
-    },
-    async (_input, error) => {
-      if (!error) await client.invalidateQueries({ queryKey: historyRoot(account) });
-    },
-    ['admin'],
-  );
+
   return (
     <Panel>
       <PanelHead
@@ -853,10 +907,9 @@ function CleanupPanel({
         <div className="nb-actions">
           <Button
             variant="danger-outline"
-            disabled={
-              unapplied || prepare.isPending || cleanup.isPending || cleanup.outcome === 'unknown'
-            }
+            disabled={unapplied || prepare.isPending || cleanup.isPending || uncertain}
             onClick={() => {
+              setPreview(null);
               cleanup.reset();
               prepare.mutate(filter);
             }}
@@ -868,22 +921,36 @@ function CleanupPanel({
         </div>
         {unapplied && <Note tone="warn">{t('admin.audit.cleanupDraft')}</Note>}
         {prepare.error ? <ErrorState error={prepare.error} /> : null}
-        {cleanup.error && !preview ? <ErrorState error={cleanup.error} /> : null}
-        {cleanup.outcome === 'unknown' && !preview ? (
+        {!uncertain && cleanup.error && !preview ? <ErrorState error={cleanup.error} /> : null}
+        {uncertain && !preview ? (
           <Note tone="warn">
             <p>{t('admin.managementHistory.unknownCleanup')}</p>
+            {cleanup.variables && (
+              <>
+                <p>
+                  {t('admin.managementHistory.cleanupThrough', {
+                    cutoff: cleanup.variables.cutoff_max_id,
+                  })}
+                </p>
+                <CleanupSelection selection={cleanup.variables} />
+              </>
+            )}
             <Button
               variant="secondary"
               disabled={cleanup.isPending}
               onClick={() => cleanup.variables && cleanup.mutate(cleanup.variables)}
             >
-              {t('common.connections.checkResult')}
+              {t('admin.managementHistory.retryCleanup')}
             </Button>
           </Note>
         ) : null}
         <ConfirmDialog
-          open={Boolean(preview)}
-          title={t('admin.managementHistory.cleanupConfirm')}
+          open={Boolean(preview) && !cleanup.isSuccess}
+          title={t(
+            uncertain
+              ? 'admin.managementHistory.cleanupPending'
+              : 'admin.managementHistory.cleanupConfirm',
+          )}
           description={
             preview
               ? t('admin.managementHistory.cleanupScope', {
@@ -892,52 +959,25 @@ function CleanupPanel({
                 })
               : ''
           }
-          confirmLabel={t('admin.managementHistory.cleanupStart')}
+          confirmLabel={t(
+            uncertain
+              ? 'admin.managementHistory.retryCleanup'
+              : 'admin.managementHistory.cleanupStart',
+          )}
+          cancelLabel={uncertain ? t('common.close') : undefined}
           danger
           busy={cleanup.isPending}
-          confirmDisabled={unapplied || preview?.total === '0' || cleanup.outcome === 'unknown'}
+          confirmDisabled={unapplied || preview?.total === '0'}
           onConfirm={() => preview && cleanup.mutate(preview.prepared)}
           onCancel={() => setPreview(null)}
         >
-          <p>{t('admin.managementHistory.cleanupConsequence')}</p>
-          {preview ? (
-            <dl className="management-history__facts">
-              <dt>{t('admin.managementHistory.scope')}</dt>
-              <dd className="nb-stack">
-                {preview.prepared.all
-                  ? t('admin.managementHistory.allRecords')
-                  : Object.entries(preview.prepared.filter).map(([key, value]) => (
-                      <span key={key}>
-                        {t(`admin.managementHistory.fields.${key}`, { defaultValue: key })}:{' '}
-                        {typeof value === 'number' ? (
-                          <AgentTime value={value} />
-                        ) : key === 'source' ? (
-                          t(`admin.managementHistory.sources.${value}`, { defaultValue: value })
-                        ) : key === 'outcome' ? (
-                          t(`admin.managementHistory.outcomes.${value}`, { defaultValue: value })
-                        ) : key === 'domain' ? (
-                          t(`admin.managementHistory.domains.${value}`, { defaultValue: value })
-                        ) : (
-                          value
-                        )}
-                      </span>
-                    ))}
-              </dd>
-            </dl>
-          ) : null}
-          {cleanup.error ? <ErrorState error={cleanup.error} /> : null}
-          {cleanup.outcome === 'unknown' ? (
-            <Note tone="warn">
-              <p>{t('admin.managementHistory.unknownCleanup')}</p>
-              <Button
-                variant="secondary"
-                disabled={cleanup.isPending}
-                onClick={() => cleanup.variables && cleanup.mutate(cleanup.variables)}
-              >
-                {t('common.connections.checkResult')}
-              </Button>
-            </Note>
-          ) : null}
+          {uncertain ? (
+            <Note tone="warn">{t('admin.managementHistory.unknownCleanup')}</Note>
+          ) : (
+            <p>{t('admin.managementHistory.cleanupConsequence')}</p>
+          )}
+          {preview && <CleanupSelection selection={preview.prepared} />}
+          {!uncertain && cleanup.error ? <ErrorState error={cleanup.error} /> : null}
         </ConfirmDialog>
       </PanelBody>
     </Panel>
@@ -1018,6 +1058,14 @@ function CleanupProgress({
                 })}
               </span>
             </div>
+            <details className="management-history__references">
+              <summary>
+                {t('admin.managementHistory.cleanupThrough', { cutoff: query.data.cutoff_max_id })}
+              </summary>
+              <CleanupSelection
+                selection={{ ...query.data, all: Object.keys(query.data.filter).length === 0 }}
+              />
+            </details>
             {query.data.state === 'failed' ? (
               <Note tone="warn">
                 <p>

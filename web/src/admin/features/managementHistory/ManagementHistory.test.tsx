@@ -274,17 +274,98 @@ describe('management history workflows', () => {
     ).toBeInTheDocument();
     await view.user.click(within(dialog).getByRole('button', { name: 'Start cleanup' }));
     await within(dialog).findByText(
-      "Cleanup progress is unclear. Check this cleanup's status to resume it without starting another one.",
+      'No cleanup result yet. Retrying sends the original request with the same scope. An accepted job will only run once.',
     );
-    await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await view.user.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    await view.user.click(screen.getByRole('button', { name: 'Check saved result' }));
+    await view.user.click(screen.getByRole('button', { name: 'Retry original request' }));
     await screen.findByText('Cleanup 9');
     expect(mocks.prepare).toHaveBeenCalledTimes(1);
     expect(mocks.start).toHaveBeenCalledTimes(2);
     expect(mocks.start.mock.calls[1]?.slice(0, 2)).toEqual(mocks.start.mock.calls[0]?.slice(0, 2));
     expect(mocks.start.mock.calls[0]?.[0].cutoff_max_id).toBe('9007199254740993');
     await screen.findByText('Active operations kept (3)');
+  });
+  it('keeps a pending cleanup tied to the original scope while browsing another area', async () => {
+    const prepared = { filter: { domain: 'donations' }, all: false, cutoff_max_id: '77' };
+    mocks.prepare.mockResolvedValue(prepared);
+    mocks.start
+      .mockRejectedValueOnce(new ApiError('network_error', 'Response lost', 0))
+      .mockResolvedValueOnce(job);
+    const view = await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/management-operations?mh_domain=donations',
+    });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'synthetic' } });
+    const { user } = view;
+    await user.click(await screen.findByRole('button', { name: 'Clear matching records' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Start cleanup' }));
+    await within(dialog).findByRole('button', { name: 'Retry original request' });
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await user.selectOptions(screen.getByLabelText('Area'), 'users');
+    await waitFor(() => expect(mocks.list.mock.calls.at(-1)?.[0]).toEqual({ domain: 'users' }));
+    expect(screen.getByRole('button', { name: 'Clear matching records' })).toBeDisabled();
+    expect(screen.getByText(/Area.*Donations/)).toBeVisible();
+    expect(screen.getByText(/through record 77/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Retry original request' }));
+    await screen.findByText('Cleanup 9');
+    expect(mocks.prepare).toHaveBeenCalledTimes(1);
+    expect(mocks.start).toHaveBeenCalledTimes(2);
+    expect(mocks.start.mock.calls[1]?.slice(0, 2)).toEqual(mocks.start.mock.calls[0]?.slice(0, 2));
+    expect(mocks.start.mock.calls[1]?.[0]).toEqual(prepared);
+    expect(screen.getByLabelText('Area')).toHaveValue('users');
+    expect(
+      screen.queryByRole('button', { name: 'Retry original request' }),
+    ).not.toBeInTheDocument();
+  });
+  it('discards a late preview after changing a filter and can prepare the new scope', async () => {
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mocks.prepare
+      .mockImplementationOnce(async () => {
+        await waiting;
+        return { filter: {}, all: true, cutoff_max_id: '88' };
+      })
+      .mockResolvedValueOnce({ filter: { source: 'web' }, all: false, cutoff_max_id: '90' });
+    const view = await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'synthetic' } });
+    const { user } = view;
+    await user.click(await screen.findByRole('button', { name: 'Clear all retained records' }));
+    await waitFor(() => expect(mocks.prepare).toHaveBeenCalledTimes(1));
+    await user.selectOptions(screen.getByLabelText('Source'), 'web');
+    await waitFor(() => expect(mocks.prepare.mock.calls[0][1].aborted).toBe(true));
+    release();
+    await user.click(await screen.findByRole('button', { name: 'Clear matching records' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/through record 90/)).toBeVisible();
+    expect(mocks.list.mock.calls.some((args) => args[4] === '88')).toBe(false);
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+
+  it('does not carry a pending cleanup over to another account', async () => {
+    mocks.start.mockRejectedValueOnce(new ApiError('network_error', 'Response lost', 0));
+    const view = await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'synthetic' } });
+    const { user } = view;
+    await user.click(await screen.findByRole('button', { name: 'Clear all retained records' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Start cleanup' }));
+    await within(dialog).findByRole('button', { name: 'Retry original request' });
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    view.rerender(<ManagementHistory account="other" />);
+    await screen.findByRole('button', { name: 'Open 123' });
+    expect(screen.queryByText(/Retry original request/)).not.toBeInTheDocument();
+    expect(mocks.start).toHaveBeenCalledTimes(1);
   });
   it('checks the target type before applying and shows the exact scope when collapsed', async () => {
     const { user } = await renderWithProviders(<ManagementHistory account="operator" />, {
