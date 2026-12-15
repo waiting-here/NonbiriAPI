@@ -170,6 +170,7 @@
   min-width: 0;
 }
 .personal-route__arrow {
+  flex: none;
   color: var(--nb-color-text-muted);
   line-height: 1;
   font-size: var(--nb-font-size-lg);

@@ -1,3 +1,4 @@
+import { expectUpstreamArrow } from '../service-onboarding';
 import { endpointScope } from '../fixtures/resourceScopes';
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -126,6 +127,29 @@ async function fixture(page: Page, empty: boolean, standalone = false) {
           full_name: 'work/' + modelPrefix + 'extended',
           binding_count: '1',
           route_strategy: 'random',
+          browse: {
+            available_binding_count: '1',
+            preview: [
+              {
+                id: '226',
+                model_id: '103',
+                model_full_name: 'work/' + modelPrefix + 'extended',
+                endpoint_id: '11',
+                endpoint_key_id: '111',
+                endpoint_base_url: 'https://service-11.example.test/v1',
+                connector_type: 'openai-compatible',
+                endpoint_note: 'Service A',
+                display_head: 'sk-test',
+                display_tail: 'tail',
+                key_note: 'Primary key',
+                upstream_model_id: modelPrefix.repeat(2) + 'extended',
+                ord: 0,
+                max_concurrency: 0,
+                max_rpm: 0,
+                state: 'available',
+              },
+            ],
+          },
         },
       ];
   let bindings: Binding[] = empty
@@ -791,6 +815,7 @@ for (const scenario of cases) {
       await picture(page, '1440-en-light-sources');
     } else {
       await expect(page.locator('.nb-table tbody tr')).toHaveCount(3);
+      await expectUpstreamArrow(page.locator('.personal-route__destination'));
       await page.evaluate(() => {
         Object.defineProperty(navigator, 'clipboard', {
           configurable: true,
