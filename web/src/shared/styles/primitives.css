@@ -242,6 +242,56 @@
   border-top: 1px solid var(--nb-color-border);
 }
 
+/* Keep the text and controls usable with larger fonts, including landscape phones. */
+.nb-dialog-actions .nb-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+@media (width <= 40rem), (height <= 32rem) {
+  .nb-dialog-backdrop:has(> .nb-dialog) {
+    padding: min(2dvh, var(--nb-space-2));
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nb-dialog {
+    min-inline-size: 0;
+    max-height: min(95dvh, 46rem);
+    padding: var(--nb-space-3);
+    overflow-y: auto;
+  }
+  .nb-dialog > .dialog-title-row {
+    flex-shrink: 0;
+  }
+  .nb-dialog .dialog-title-row h2 {
+    margin-block: 0;
+    text-wrap: balance;
+  }
+  .nb-dialog__scroll {
+    min-height: min(22dvh, 4rem);
+    margin-block: var(--nb-space-2);
+  }
+  .nb-dialog-actions {
+    gap: var(--nb-space-2);
+    padding-top: var(--nb-space-2);
+  }
+  .nb-dialog-actions .nb-btn {
+    padding-inline: var(--nb-space-2);
+  }
+}
+@media (height <= 32rem) {
+  .nb-dialog {
+    padding-block: var(--nb-space-2);
+  }
+  .nb-dialog .nb-dialog-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .nb-dialog-actions .nb-btn {
+    font-size: var(--nb-font-size-sm);
+  }
+}
+
 .nb-field-help {
   margin: var(--nb-space-2) 0 0;
   color: var(--nb-color-text-muted);

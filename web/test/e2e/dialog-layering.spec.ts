@@ -32,6 +32,63 @@ async function expectUnobscured(dialog: ReturnType<Page['locator']>) {
   ).toBe(true);
 }
 
+async function expectReadableConfirmation(
+  page: Page,
+  dialog: ReturnType<Page['locator']>,
+  subject: string,
+) {
+  // Simulate large device text while rotating the same phone. A visible frame
+  // and usable actions alone do not ensure the description still has space.
+  const viewport = page.viewportSize()!;
+  const original = await page.evaluate(() => document.documentElement.style.fontSize);
+  try {
+    await page.evaluate(() => (document.documentElement.style.fontSize = '22px'));
+    for (const size of [
+      { width: 568, height: 320 },
+      { width: 320, height: 568 },
+    ]) {
+      await page.setViewportSize(size);
+      const space = await dialog.evaluate((box) => {
+        const body = box.querySelector<HTMLElement>('.nb-dialog__scroll')!;
+        const controls = Array.from(
+          box.querySelectorAll<HTMLButtonElement>('.dialog-actions button'),
+        );
+        return {
+          lines: body.clientHeight / parseFloat(getComputedStyle(body).lineHeight),
+          overflow: body.scrollWidth - body.clientWidth,
+          actions:
+            controls.length >= 2 &&
+            controls.every((button) => {
+              const r = button.getBoundingClientRect();
+              return (
+                r.left >= 0 &&
+                r.right <= innerWidth + 1 &&
+                r.top >= 0 &&
+                r.bottom <= innerHeight + 1 &&
+                button.scrollWidth <= button.clientWidth + 1 &&
+                button.scrollHeight <= button.clientHeight + 1 &&
+                button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+              );
+            }),
+        };
+      });
+      const folder = process.env.NONBIRI_OVERLAY_SCREENSHOTS;
+      if (folder && size.width === 568) {
+        mkdirSync(folder, { recursive: true });
+        await page.screenshot({
+          path: join(folder, `landscape-${test.info().testId}-${subject}.png`),
+        });
+      }
+      expect(space.lines, JSON.stringify({ size, space })).toBeGreaterThanOrEqual(2);
+      expect(space.overflow).toBeLessThanOrEqual(1);
+      expect(space.actions).toBe(true);
+    }
+  } finally {
+    await page.evaluate((font) => (document.documentElement.style.fontSize = font), original);
+    await page.setViewportSize(viewport);
+  }
+}
+
 for (const { station, design } of [
   { station: 'admin', design: 'default' },
   { station: 'user', design: 'default' },
@@ -164,6 +221,7 @@ for (const { station, design } of [
           });
         }
         await expectUnobscured(dialog);
+        if (width === 390) await expectReadableConfirmation(page, dialog, 'ban');
         if (station === 'user') {
           await expect(page.locator('html')).toHaveAttribute('data-appearance', design);
           expect(
@@ -205,6 +263,7 @@ for (const { station, design } of [
         await page.getByRole('button', { name: copy.economySubmit, exact: true }).click();
         const economy = page.getByRole('alertdialog', { name: copy.economyConfirmTitle });
         await expectUnobscured(economy);
+        if (width === 390) await expectReadableConfirmation(page, economy, 'economy');
         await economy
           .getByRole('button', { name: language === 'zh' ? '取消' : 'Cancel', exact: true })
           .click();
@@ -213,6 +272,7 @@ for (const { station, design } of [
           await page.getByRole('button', { name: copy.delete, exact: true }).click();
           const deletion = page.getByRole('alertdialog', { name: copy.deleteTitle });
           await expectUnobscured(deletion);
+          if (width === 390) await expectReadableConfirmation(page, deletion, 'deletion');
           await expect(deletion.getByLabel(copy.elevatedPassword)).toBeVisible();
           await expect(
             deletion.getByRole('button', { name: copy.deleteConfirm, exact: true }),
