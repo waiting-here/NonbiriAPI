@@ -188,6 +188,9 @@ func (r *Runtime) oauthCallback(w http.ResponseWriter, req *http.Request) {
 		writeAuthFailure(w, ErrStateInvalid)
 		return
 	}
+	if claims.Intent == OAuthIntentElevate {
+		httperr.MarkBrowserAccountVerification(w)
+	}
 	login, err := r.provider.Exchange(req.Context(), code, r.redirectURI)
 	if err != nil {
 		writeAuthFailure(w, err)
@@ -418,6 +421,7 @@ func (r *Runtime) userElevate(w http.ResponseWriter, req *http.Request) {
 		writeStableError(w, httperr.CodeUnauthorized, "authentication required")
 		return
 	}
+	httperr.MarkBrowserAccountVerification(w)
 	state, err := r.states.IssueBoundForRoute(StationUser, OAuthIntentElevate, actor.SessionTokenHash, "account", "")
 	if err != nil {
 		writeAuthFailure(w, err)
