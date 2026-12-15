@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CharityRole } from '@shared/operations/charity';
 import { Button, FormActions, Note } from '../ui';
@@ -15,6 +15,40 @@ import type { RevisionChange } from './priceRevision';
 
 type Description<D> = { label: string; value: (draft: D) => ReactNode };
 
+function revealRevision(target: HTMLElement | null) {
+  if (!target || target.closest('[hidden]')) return;
+  target.focus({ preventScroll: true });
+  const tall = target.getBoundingClientRect().height > window.innerHeight * 0.55;
+  target.scrollIntoView?.({ block: tall ? 'start' : 'center', behavior: 'instant' });
+}
+
+export function ReloadPriceDraft({
+  disabled,
+  conflict,
+  load,
+}: {
+  disabled: boolean;
+  conflict: boolean;
+  load: () => void;
+}) {
+  const { t } = useTranslation();
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (
+      disabled ||
+      !conflict ||
+      document.activeElement?.matches('input,textarea,select,[contenteditable=true]')
+    )
+      return;
+    revealRevision(button.current);
+  }, [conflict, disabled]);
+  return (
+    <Button ref={button} disabled={disabled} onClick={load}>
+      {t('common.templateManagement.loadLatest')}
+    </Button>
+  );
+}
+
 export function PriceRevisionReview<D extends PriceDraft>({
   role,
   changes,
@@ -29,6 +63,10 @@ export function PriceRevisionReview<D extends PriceDraft>({
   decide: (change: RevisionChange<D>, useSaved: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const first = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    revealRevision(first.current);
+  }, [changes]);
   const conflicts = changes.filter((change) => change.conflict);
   const imported = changes.filter((change) => !change.conflict);
   function description(change: RevisionChange<D>): Description<D> {
@@ -108,7 +146,7 @@ export function PriceRevisionReview<D extends PriceDraft>({
     <>
       {imported.length > 0 && (
         <details className="nb-price-review">
-          <summary>
+          <summary ref={conflicts.length ? undefined : first}>
             {t('common.priceReview.imported')} ·{' '}
             {imported.map((c) => description(c).label).join(' · ')}
           </summary>
@@ -137,13 +175,15 @@ export function PriceRevisionReview<D extends PriceDraft>({
           <Note tone="warn">
             <strong>{t('common.priceReview.title')}</strong> {t('common.priceReview.help')}
           </Note>
-          {conflicts.map((change) => {
+          {conflicts.map((change, index) => {
             const { label, value } = description(change);
             return (
               <section
                 key={String(change.fields[0])}
                 className="nb-price-review"
                 aria-label={label}
+                ref={index === 0 ? first : undefined}
+                tabIndex={-1}
               >
                 <h4>{label}</h4>
                 <div className="nb-price-review__values">

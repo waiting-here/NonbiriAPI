@@ -256,6 +256,7 @@ describe('independent price-template management', () => {
     fireEvent.change(note(), { target: { value: 'First note' } });
     await view.user.click(save());
     const load = await screen.findByRole('button', { name: 'Load latest revision and keep draft' });
+    await waitFor(() => expect(load).toHaveFocus());
     fireEvent.change(note(), { target: { value: 'Second note' } });
     expect(save()).toBeDisabled();
     await view.user.click(load);
@@ -302,6 +303,7 @@ describe('independent price-template management', () => {
         await screen.findByRole('button', { name: 'Load latest revision and keep draft' }),
       );
       const choose = await screen.findByRole('button', { name: choice });
+      expect(choose.closest('section')).toHaveFocus();
       const area = within(choose.closest('section')!);
       for (const rate of ['0%', '42%', '80%']) expect(area.getByText(rate)).toBeVisible();
       expect(save()).toBeDisabled();

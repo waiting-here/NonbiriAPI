@@ -227,6 +227,7 @@
 }
 
 .nb-price-review {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 4rem) + var(--nb-space-3));
   min-width: 0;
   overflow-wrap: anywhere;
   padding: var(--nb-space-3);

@@ -39,7 +39,7 @@ import { PriceConfigFields } from './PriceConfigFields';
 import { PriceConfigBrief } from './PriceConfigSummary';
 import { draftPriceConfig, priceDraft, priceDraftError, priceDraftSignature } from './priceDraft';
 import { applySavedFields, mergePriceEdits, type RevisionChange } from './priceRevision';
-import { PriceRevisionReview } from './PriceRevisionReview';
+import { PriceRevisionReview, ReloadPriceDraft } from './PriceRevisionReview';
 import { oneParam, selectedID } from './managementFields';
 
 const templateRoot = (role: CharityRole) => [...charityKeys.root(role), 'price-templates'] as const;
@@ -549,9 +549,11 @@ function PriceTemplateEditor({
             outcome={{ kind: 'conflict' }}
             body={t('common.templateManagement.conflict')}
           />
-          <Button disabled={locked} onClick={() => void reload()}>
-            {t('common.templateManagement.loadLatest')}
-          </Button>
+          <ReloadPriceDraft
+            disabled={locked}
+            conflict={outcome.outcome === 'conflict'}
+            load={() => void reload()}
+          />
         </>
       ) : null}
       {latest.error ? <ErrorState error={latest.error} /> : null}
