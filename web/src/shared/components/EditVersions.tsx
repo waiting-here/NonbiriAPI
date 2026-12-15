@@ -2,24 +2,24 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui/Button';
 
-type Versions = [string, string, string];
+type Versions = [string, string] | [string, string, string];
 
 function excerpts(values: Versions) {
   const length = 32;
-  const original = Array.from(values[0]);
-  const saved = Array.from(values[1]);
-  const mine = Array.from(values[2]);
-  if (Math.max(original.length, saved.length, mine.length) <= length) return null;
+  const parts = values.map((value) => Array.from(value));
+  if (parts.every((text) => text.length <= length)) return null;
+  const saved = parts.at(-2)!;
+  const mine = parts.at(-1)!;
   // The two choices may share a long prefix even if the original did not.
   let first = 0;
   while (first < saved.length && saved[first] === mine[first]) first++;
-  const preview = [original, saved, mine].map((text) => {
+  const preview = parts.map((text) => {
     if (text.length <= length) return text.join('');
     const start = Math.min(text.length - length, Math.max(0, first - 10));
     const end = start + length;
     return (start ? '…' : '') + text.slice(start, end).join('') + (end < text.length ? '…' : '');
   });
-  if (preview[1] === preview[2] && values[1] !== values[2]) return null;
+  if (preview.at(-2) === preview.at(-1) && values.at(-2) !== values.at(-1)) return null;
   return preview;
 }
 
@@ -32,7 +32,7 @@ export function EditVersions({ values, expandLabel }: { values: Versions; expand
     t('common.keyLimits.beforeEdit'),
     t('common.keyLimits.latest'),
     t('common.keyLimits.mine'),
-  ];
+  ].slice(-values.length);
   return (
     <>
       {preview && (

@@ -3121,7 +3121,7 @@
       "diffBefore": "修改前",
       "diffAfter": "修改后",
       "diffOmitted": "已省略另外 {{count}} 行差异。",
-      "compareSettings": "下方对照已保存的内容（−）和你的输入（+）。",
+      "compareSettings": "展开两份完整内容",
       "sourceBytes": "已填 {{bytes}} 字节，最多 {{limit}} 字节。请缩短后再保存。",
       "sourceNameRequired": "请填写来源名称。",
       "driverSourceReview": "来源、模型与模型参数",

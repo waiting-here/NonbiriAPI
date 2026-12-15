@@ -265,9 +265,6 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.agent-revision > div > span {
-  white-space: pre-wrap;
-}
 .agent-comparison {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

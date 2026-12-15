@@ -3121,7 +3121,7 @@
       "diffBefore": "Before",
       "diffAfter": "After",
       "diffOmitted": "{{count}} additional diff lines omitted.",
-      "compareSettings": "Compare the saved version (−) with your draft (+).",
+      "compareSettings": "Show both versions in full",
       "sourceBytes": "{{bytes}} bytes entered. Shorten to {{limit}} bytes or fewer.",
       "sourceNameRequired": "Enter a name for this source.",
       "driverSourceReview": "Source, model and model parameters",

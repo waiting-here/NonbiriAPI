@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Button, Note } from '@shared/components/ui';
-import { MemoryDiff } from './AgentParts';
+import { EditVersions } from '@shared/components/EditVersions';
 import type { SettingChange, SettingChoice } from './settingsRevision';
 
 export function SettingsReview({
@@ -35,24 +35,13 @@ export function SettingsReview({
               key={id}
             >
               <strong>{label(id)}</strong>
-              {left !== right &&
-                (Math.max(left.length, right.length) > 140 ||
-                left.includes('\n') ||
-                right.includes('\n') ? (
-                  <>
-                    <span>{t('common.agent.compareSettings')}</span>
-                    <MemoryDiff before={left} after={right} />
-                  </>
-                ) : (
-                  <>
-                    <div>
-                      {t('common.keyLimits.latest')} · <span>{left}</span>
-                    </div>
-                    <div>
-                      {t('common.keyLimits.mine')} · <span>{right}</span>
-                    </div>
-                  </>
-                ))}
+              {left !== right && (
+                <EditVersions
+                  values={[left, right]}
+                  expandLabel={t('common.agent.compareSettings')}
+                />
+              )}
+
               {keyEdited && <p>{t('common.agent.reviewEditedKey')}</p>}
               <div className="nb-actions">
                 <Button type="button" size="sm" onClick={() => choose({ id, useSaved: true })}>
