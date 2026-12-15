@@ -1060,7 +1060,7 @@
           "settings": "Long context and excess-context penalty",
           "help": "Thresholds use the provider's total input tokens, including cache reads and writes. Both rules apply if both thresholds are reached.",
           "long": "Enable long-context prices",
-          "longHelp": "At the threshold, the rates below apply to all input and output for this call. Discounts still apply. Donor rewards are unchanged.",
+          "longHelp": "At the threshold, the rates below apply to the whole request. Discounts still apply. Base rewards apply unless you set separate long-context rewards.",
           "longThreshold": "Long-context threshold (input tokens)",
           "requestPrice": "Long-context price per request (credits)",
           "penalty": "Enable excess-context penalty",

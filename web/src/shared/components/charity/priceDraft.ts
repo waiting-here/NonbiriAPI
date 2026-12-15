@@ -21,7 +21,8 @@ export interface PriceDraft {
   longDonorRequest: string;
   longDonorRewards: TokenPrices;
   longUserModalities: ModalityPricing;
-  longDonorModalities: ModalityPricing | null;
+  longDonorModalitiesEnabled: boolean;
+  longDonorModalities: ModalityPricing;
   requestUser: string;
   requestDonor: string;
   userPrices: TokenPrices;
@@ -61,9 +62,10 @@ export function priceDraft(config?: CharityPriceConfig): PriceDraft {
     longUserModalities: structuredClone(
       pricing?.long_context?.user_modalities ?? emptyModalities(),
     ),
-    longDonorModalities: pricing?.long_context?.donor_modalities
-      ? structuredClone(pricing.long_context.donor_modalities)
-      : null,
+    longDonorModalitiesEnabled: !!pricing?.long_context?.donor_modalities,
+    longDonorModalities: structuredClone(
+      pricing?.long_context?.donor_modalities ?? emptyModalities(),
+    ),
     longDonorOverride:
       pricing?.long_context?.donor_reward !== undefined ||
       pricing?.long_context?.donor_rewards !== undefined,
@@ -141,7 +143,7 @@ export function draftPriceConfig(draft: PriceDraft): CharityPriceConfig | null {
                     ...(hasModalities(draft.longUserModalities)
                       ? { user_modalities: structuredClone(draft.longUserModalities) }
                       : {}),
-                    ...(draft.longDonorModalities
+                    ...(draft.longDonorModalitiesEnabled
                       ? { donor_modalities: structuredClone(draft.longDonorModalities) }
                       : {}),
                   }
@@ -172,26 +174,37 @@ export function draftPriceConfig(draft: PriceDraft): CharityPriceConfig | null {
   };
 }
 
-function emptyModePrices() {
+function emptyLongRewards() {
+  return { longDonorOverride: false, longDonorRequest: '0', longDonorRewards: emptyPrices() };
+}
+
+function emptyLongPrices() {
   return {
-    userModalities: emptyModalities(),
-    donorModalities: emptyModalities(),
-    longUserModalities: emptyModalities(),
-    longDonorModalities: null,
-    longDonorOverride: false,
-    longDonorRequest: '0',
-    longDonorRewards: emptyPrices(),
-    requestUser: '0',
-    requestDonor: '0',
-    userPrices: emptyPrices(),
-    donorRewards: emptyPrices(),
     longEnabled: false,
     longThreshold: '',
     longRequest: '0',
     longPrices: emptyPrices(),
-    penaltyEnabled: false,
-    penaltyThreshold: '',
-    penaltyFine: '0',
+    ...emptyLongRewards(),
+    longUserModalities: emptyModalities(),
+    longDonorModalitiesEnabled: false,
+    longDonorModalities: emptyModalities(),
+  };
+}
+
+function emptyPenalty() {
+  return { penaltyEnabled: false, penaltyThreshold: '', penaltyFine: '0' };
+}
+
+function emptyModePrices() {
+  return {
+    userModalities: emptyModalities(),
+    donorModalities: emptyModalities(),
+    requestUser: '0',
+    requestDonor: '0',
+    userPrices: emptyPrices(),
+    donorRewards: emptyPrices(),
+    ...emptyLongPrices(),
+    ...emptyPenalty(),
   };
 }
 
@@ -213,10 +226,18 @@ export function snapshotPriceDraft(draft: PriceDraft): PriceDraft {
   );
 }
 
-/** Compare editable values without treating automatic time-zone hydration as an edit. */
+/** Only active prices and explicit changes to times belong in the comparison.
+ * A rule switched off can still be reopened while editing this draft. */
 export function comparablePriceDraft<T extends PriceDraft>(draft: T) {
   return {
     ...draft,
+    ...(!draft.longEnabled
+      ? emptyLongPrices()
+      : {
+          ...(!draft.longDonorOverride ? emptyLongRewards() : {}),
+          ...(!draft.longDonorModalitiesEnabled ? { longDonorModalities: emptyModalities() } : {}),
+        }),
+    ...(!draft.penaltyEnabled ? emptyPenalty() : {}),
     discountPercent: fixedDiscountPercent(draft.discountPercent) ?? draft.discountPercent,
     discountStart: timeDraftSignature(draft.discountStart),
     discountEnd: timeDraftSignature(draft.discountEnd),
@@ -256,7 +277,12 @@ export function priceDraftError(
     for (const p of [
       draft.userModalities,
       draft.donorModalities,
-      ...(draft.longEnabled ? [draft.longUserModalities, draft.longDonorModalities] : []),
+      ...(draft.longEnabled
+        ? [
+            draft.longUserModalities,
+            draft.longDonorModalitiesEnabled ? draft.longDonorModalities : null,
+          ]
+        : []),
     ]) {
       for (const key of ['text', 'image', 'audio', 'video'] as const)
         if (p?.[key]) prices.push(...Object.values(p[key]));

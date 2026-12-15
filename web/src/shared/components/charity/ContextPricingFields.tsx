@@ -7,7 +7,6 @@ import type { CharityRole, TokenPrices } from '@shared/operations/charity';
 import { tokenPriceCopyKey } from './managementFields';
 
 import type { PriceDraft } from './priceDraft';
-import { emptyModalities } from './priceDraft';
 import { ModalityPricingFields } from './ModalityPricingFields';
 type ContextDraft = PriceDraft;
 
@@ -36,23 +35,7 @@ export function ContextPricingFields({
             label={t('common.operations.charity.context.long')}
             description={t('common.operations.charity.context.longHelp')}
             checked={value.longEnabled}
-            onChange={(longEnabled) =>
-              onChange(
-                longEnabled
-                  ? { longEnabled }
-                  : {
-                      longEnabled,
-                      longThreshold: '',
-                      longRequest: '0',
-                      longPrices: {
-                        uncached_input: '0',
-                        cache_write_input: '0',
-                        cache_read_input: '0',
-                        output: '0',
-                      },
-                    },
-              )
-            }
+            onChange={(longEnabled) => onChange({ longEnabled })}
           />
         )}
         {value.longEnabled && value.mode !== 'per_search_unit' && (
@@ -157,12 +140,12 @@ export function ContextPricingFields({
                   disabled={disabled}
                   label={t('common.modalityPricing.longDonorOverride')}
                   description={t('common.modalityPricing.longDonorHelp')}
-                  checked={value.longDonorModalities !== null}
-                  onChange={(enabled) =>
-                    onChange({ longDonorModalities: enabled ? emptyModalities() : null })
+                  checked={value.longDonorModalitiesEnabled}
+                  onChange={(longDonorModalitiesEnabled) =>
+                    onChange({ longDonorModalitiesEnabled })
                   }
                 />
-                {value.longDonorModalities && (
+                {value.longDonorModalitiesEnabled && (
                   <ModalityPricingFields
                     disabled={disabled}
                     title={t('common.modalityPricing.longDonor')}
@@ -179,13 +162,7 @@ export function ContextPricingFields({
           label={t('common.operations.charity.context.penalty')}
           description={t('common.operations.charity.context.penaltyHelp')}
           checked={value.penaltyEnabled}
-          onChange={(penaltyEnabled) =>
-            onChange(
-              penaltyEnabled
-                ? { penaltyEnabled }
-                : { penaltyEnabled, penaltyThreshold: '', penaltyFine: '0' },
-            )
-          }
+          onChange={(penaltyEnabled) => onChange({ penaltyEnabled })}
         />
         {value.penaltyEnabled && (
           <Fields>

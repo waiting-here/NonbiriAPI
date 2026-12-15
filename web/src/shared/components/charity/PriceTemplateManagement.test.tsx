@@ -237,6 +237,70 @@ describe('independent price-template management', () => {
     expect(mode).toHaveValue('per_request');
     expect(writes).toHaveLength(0);
   });
+  it.each(['admin', 'steward'] as const)(
+    'keeps the full %s context draft only until a disabled rule is saved',
+    async (role) => {
+      let current = template;
+      const writes = fixtures(
+        async (body) => {
+          current = { ...template, ...body, revision: '5' };
+          return json(current);
+        },
+        () => json(current),
+      );
+      const { user } = await open('/?charity_section=templates&price_template=3', role);
+      await screen.findByDisplayValue('Full token prices');
+      const toggle = (name: string) => user.click(screen.getByRole('switch', { name }));
+      const long = 'Enable long-context prices',
+        fine = 'Enable excess-context penalty';
+      const price = 'Long context: Output user price',
+        fee = 'One-time fine (credits)';
+      const rate = () => screen.getByLabelText(price);
+      const amount = () => screen.getByLabelText(fee);
+      const boundary = 'Long-context threshold (input tokens)';
+      const penalty = 'Penalty threshold (input tokens)';
+      await toggle('Override long-context rewards');
+      const reward = () => screen.getAllByLabelText('Output donor reward').at(-1)!;
+      fireEvent.change(rate(), { target: { value: '180.125' } });
+      fireEvent.change(reward(), { target: { value: '70.125' } });
+      fireEvent.change(amount(), { target: { value: '0.125' } });
+      await toggle(long);
+      await toggle(fine);
+      expect(screen.queryByLabelText(price)).toBeNull();
+      expect(screen.queryByLabelText(fee)).toBeNull();
+      await toggle(fine);
+      await toggle(long);
+      expect(rate()).toHaveValue('180.125');
+      expect(reward()).toHaveValue('70.125');
+      expect(amount()).toHaveValue('0.125');
+      expect(screen.getByLabelText(boundary)).toHaveValue('100000');
+      expect(screen.getByLabelText(penalty)).toHaveValue('200000');
+      expect(writes).toHaveLength(0);
+      fireEvent.change(amount(), { target: { value: '' } });
+      await toggle(long);
+      await toggle(fine);
+      const save = screen.getByRole('button', { name: 'Save template “Full token prices”' });
+      expect(save).toBeEnabled();
+      await user.click(save);
+      await screen.findByText('Editing “Full token prices” · revision 5');
+      expect(writes).toHaveLength(1);
+      const pricing = JSON.parse(String(writes[0]!.body)).pricing;
+      expect(pricing).not.toHaveProperty('long_context');
+      expect(pricing).not.toHaveProperty('context_penalty');
+      await toggle(long);
+      await toggle(fine);
+      expect(rate()).toHaveValue('0');
+      expect(amount()).toHaveValue('0');
+      expect(screen.getByLabelText(boundary)).toHaveValue('');
+      expect(screen.getByLabelText(penalty)).toHaveValue('');
+      expect(save).toBeDisabled();
+      await toggle(fine);
+      await toggle(long);
+      expect(
+        screen.queryByRole('button', { name: 'Save template “Full token prices”' }),
+      ).toBeNull();
+    },
+  );
   it('edits every complete-price field independently, then deletes its fixed target', async () => {
     const writes = fixtures(async (body, init) =>
       init.method === 'DELETE'

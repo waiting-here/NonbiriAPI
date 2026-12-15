@@ -168,12 +168,34 @@ describe('complete charity price snapshots', () => {
       { longDonorOverride: true },
       { longDonorRequest: '18' },
       { userModalities: { input_enabled: true, output_enabled: false } },
-      { longDonorModalities: { input_enabled: false, output_enabled: false } },
+      { longDonorModalitiesEnabled: true },
     ]) {
       const draft = { ...empty, ...edit };
       expect(priceModeWouldReset(draft)).toBe(true);
       expect(priceModeWouldReset(switchPriceMode(draft, 'per_token'))).toBe(false);
     }
+  });
+  it('ignores inactive context drafts for comparison, validation and saving', () => {
+    const base = priceDraft(token);
+    const local = {
+      ...base,
+      longEnabled: false,
+      penaltyEnabled: false,
+      longThreshold: '',
+      longPrices: { ...base.longPrices, output: '1.' },
+      penaltyFine: '',
+      longDonorOverride: true,
+      longDonorRewards: { ...base.longDonorRewards, output: '14.125' },
+    };
+    const serialized = draftPriceConfig(local)!;
+    expect(serialized.pricing).not.toHaveProperty('long_context');
+    expect(serialized.pricing).not.toHaveProperty('context_penalty');
+    expect(priceDraftError(local)).toBeNull();
+    expect(priceDraftSignature(local)).toEqual(priceDraftSignature(priceDraft(serialized)));
+    expect(priceDraftError({ ...local, longEnabled: true })).toBe('contextThreshold');
+    expect(priceDraftError({ ...local, longEnabled: true, longThreshold: '1000' })).toBe(
+      'modelPrices',
+    );
   });
   it('manual mode switches cannot revive hidden token or context prices', () => {
     const request = switchPriceMode(priceDraft(token), 'per_request');
@@ -263,10 +285,17 @@ it('preserves modality absence, explicit free rates and optional long reward ove
   const draft = priceDraft(config);
   expect(draftPriceConfig(draft)).toEqual(config);
   expect(draftPriceConfig(snapshotPriceDraft(draft))).toEqual(config);
+  const inherited = { ...draft, longDonorModalitiesEnabled: false };
+  expect(draftPriceConfig(inherited)?.pricing.long_context).not.toHaveProperty('donor_modalities');
+  expect(priceDraftSignature(inherited)).toBe(
+    priceDraftSignature(priceDraft(draftPriceConfig(inherited)!)),
+  );
+  expect(draftPriceConfig({ ...inherited, longDonorModalitiesEnabled: true })).toEqual(config);
   expect(switchPriceMode(draft, 'per_search_unit')).toMatchObject({
     longEnabled: false,
     longDonorOverride: false,
-    longDonorModalities: null,
+    longDonorModalitiesEnabled: false,
+    longDonorModalities: { input_enabled: false, output_enabled: false },
   });
 });
 

@@ -12,6 +12,21 @@ const initial = () => ({
   discountPercent: '80',
 });
 describe('price revision decisions', () => {
+  it('does not turn an unsaved inactive penalty into a conflict with a new price', () => {
+    const base = initial();
+    const local = {
+      ...base,
+      description: 'New text',
+      penaltyEnabled: false,
+      penaltyThreshold: '500',
+      penaltyFine: '20',
+    };
+    const saved = { ...base, requestUser: '35' };
+    const result = mergePriceEdits(base, local, saved);
+    expect(result.changes.map((c) => c.conflict)).toEqual([false]);
+    expect(result.draft.requestUser).toBe('35');
+    expect(result.draft.description).toBe('New text');
+  });
   it('adopts independent changes but keeps ambiguous settings as a unit', () => {
     const base = initial();
     const local = { ...base, description: 'On this page', discountPercent: '0', requestUser: '20' };
