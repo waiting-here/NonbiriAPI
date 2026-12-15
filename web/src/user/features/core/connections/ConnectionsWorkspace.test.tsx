@@ -586,9 +586,90 @@ describe('connection identification', () => {
     expect(requests[0].key).toBeTruthy();
     expect(requests).toEqual(Array(3).fill(requests[0]));
     await view.user.click(remove);
+    const prompt = await screen.findByRole('alertdialog');
+    expect(prompt).toHaveTextContent(credential.note);
+    expect(prompt).toHaveTextContent(sibling.note);
+    expect(prompt).toHaveTextContent('#22');
+    expect(prompt).toHaveTextContent('manual model list');
+    expect(grants.size).toBe(2);
+    await view.user.click(within(prompt).getByRole('button', { name: 'Cancel' }));
+    expect(remove).toBeChecked();
+    expect(grants.size).toBe(2);
+    await view.user.click(remove);
+    await view.user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Remove key from endpoint',
+      }),
+    );
+
     expect(await screen.findByRole('checkbox', { name: endpoint.note })).toBeChecked();
     expect([...grants.keys()]).toEqual(['21']);
   });
+
+  it.each(['orphan', 'changed', 'purge'] as const)(
+    'checks the exact matrix entry before removal (%s)',
+    async (mode) => {
+      const { fetch } = connectionReads();
+      const normal = fetch.getMockImplementation()!;
+      const fixture = (name: string) =>
+        JSON.parse(
+          readFileSync(resolve(process.cwd(), '../internal/resources/testdata', name), 'utf8'),
+        );
+      const endpoint = { ...fixture('endpoint.json'), connection_id: connection.id };
+      const grant = { ...fixture('endpoint_key.json'), credential_id: credential.id };
+      let grants = [grant];
+      const actions: string[] = [];
+      fetch.mockImplementation(async (input, init) => {
+        const path = new URL(String(input), 'https://fixture.example').pathname;
+        if (path === '/api/connections/2/key-matrix')
+          return json({
+            connection,
+            endpoints: [endpoint],
+            credentials: mode === 'orphan' ? [] : [{ ...credential, grants }],
+            orphaned_endpoint_keys: mode === 'orphan' ? grants : [],
+          });
+        if (init?.method === 'DELETE' || init?.method === 'POST') {
+          actions.push(path);
+          grants = [];
+          return new Response(null, { status: 204 });
+        }
+        return normal(input, init);
+      });
+      const view = await renderWithProviders(<ConnectionsWorkspace user={account} />, {
+        station: 'user',
+        role: 'user',
+        route: '/endpoints?connection_id=2&connection_view=credentials',
+      });
+      view.queryClient.setQueryData(['user', 'session'], { user: account });
+      await view.user.click(await screen.findByText('Key access by endpoint'));
+      await view.user.click(
+        mode === 'orphan'
+          ? await screen.findByRole('button', { name: 'Clean stale entry' })
+          : mode === 'purge'
+            ? await screen.findByRole('button', { name: 'Delete key from service' })
+            : await screen.findByRole('checkbox', { name: endpoint.note }),
+      );
+      const modal = await screen.findByRole('alertdialog');
+      expect(actions).toHaveLength(0);
+      const confirm = within(modal).getByRole('button', {
+        name: mode === 'purge' ? 'Delete key from service' : 'Remove key from endpoint',
+      });
+      if (mode === 'orphan') {
+        expect(modal).toHaveTextContent(endpoint.note);
+        expect(modal).toHaveTextContent(grant.note);
+        await view.user.click(confirm);
+        await waitFor(() => expect(actions).toEqual(['/api/endpoints/11/keys/21']));
+        return;
+      }
+      grants = [{ ...grant, revision: '8' }];
+      await act(() =>
+        view.queryClient.refetchQueries({ predicate: (q) => q.queryKey.includes('key-matrix') }),
+      );
+      await waitFor(() => expect(confirm).toBeDisabled());
+      expect(modal).toHaveTextContent('This item changed');
+      expect(actions).toHaveLength(0);
+    },
+  );
 
   it('recovers the original purge after its committed response is lost', async () => {
     const reads = connectionReads();
@@ -643,6 +724,8 @@ describe('connection identification', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Delete this key from every endpoint in this service?',
     });
+    expect(dialog).toHaveTextContent(credential.note);
+    expect(dialog).toHaveTextContent('head••••tail');
     await view.user.click(within(dialog).getByRole('button', { name: 'Delete key from service' }));
     await waitFor(() => expect(purgeButton).not.toBeInTheDocument());
     expect(within(matrix).getByText(survivor.note, { selector: 'strong' })).toBeVisible();

@@ -307,7 +307,10 @@ valid choices remain usable; no deletion restores an old credential.
 In the connection workspace, `GET /api/connections/{id}/key-matrix` presents a
 unified service-key matrix showing each credential alongside inline checkboxes
 for every protocol entry in the connection, plus grants whose credential is
-unavailable. When the service exceeds the inline grid budget, the response is
+unavailable. Checking an endpoint connects the key. Clearing a checkbox opens
+a review of the selected entry. Removing it also removes the associated manual
+model list. Adding the key back creates a new entry with no manual models.
+When the service exceeds the inline grid budget, the response is
 `{"paged":true}`. Use the paginated connection credentials and entries lists,
 then list and manage the grants on the selected endpoint. Credential details
 allow purging the credential across its service. Adding

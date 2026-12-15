@@ -191,6 +191,40 @@ async function writeMatrixAction(action: MatrixAction, key: string, signal: Abor
   }
 }
 
+type MatrixRemoval =
+  | {
+      kind: 'detach';
+      grant: EndpointKey;
+      credential?: ServiceCredentialMatrixRow;
+      endpoint: string;
+    }
+  | { kind: 'purge'; credential: ServiceCredentialMatrixRow };
+
+function KeySummary({
+  value,
+}: {
+  value: Pick<Credential, 'note' | 'display_head' | 'display_tail'>;
+}) {
+  return (
+    <strong>
+      {value.note && (
+        <>
+          <bdi>{value.note}</bdi> ·{' '}
+        </>
+      )}
+      <bdi>
+        {value.display_head}••••{value.display_tail}
+      </bdi>
+    </strong>
+  );
+}
+
+function sameEntries(before: EndpointKey[], after: EndpointKey[]) {
+  if (before.length !== after.length) return false;
+  const current = new Map(after.map((item) => [item.id, item.revision]));
+  return before.every((item) => current.get(item.id) === item.revision);
+}
+
 function ServiceKeyMatrixPanel({
   accountId,
   connectionId,
@@ -204,7 +238,7 @@ function ServiceKeyMatrixPanel({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [purgeTarget, setPurgeTarget] = useState<ServiceCredentialMatrixRow | null>(null);
+  const [removal, setRemoval] = useState<MatrixRemoval | null>(null);
   const matrix = useQuery({
     queryKey: [...connectionKeys.root(accountId), connectionId, 'key-matrix'],
     queryFn: ({ signal }) => connectionAPI.keyMatrix(connectionId, signal),
@@ -236,14 +270,7 @@ function ServiceKeyMatrixPanel({
     },
     coreKeys.all,
   );
-  const busy = operation.isPending || operation.outcome === 'unknown';
-  const detach = (grant: EndpointKey) =>
-    operation.mutate({
-      kind: 'detach',
-      endpointId: grant.endpoint_id,
-      keyId: grant.id,
-      revision: grant.revision,
-    });
+  const busy = operation.isPending || operation.isChecking || operation.outcome === 'unknown';
   if (matrix.isPending) return <CoreLoading compact />;
   if (!matrix.data || (matrix.error && !isOutcomeUnknown(matrix.error)))
     return <CoreErrorPanel compact error={matrix.error} onRetry={() => void matrix.refetch()} />;
@@ -262,6 +289,48 @@ function ServiceKeyMatrixPanel({
       </div>
     );
   const endpoints = matrix.data.endpoints;
+  const { credentials, orphaned_endpoint_keys: orphans } = matrix.data;
+  const currentKey =
+    removal?.credential && credentials.find((row) => row.id === removal.credential?.id);
+  const entryLabel = (grant: EndpointKey) => {
+    const endpoint = endpoints.find((row) => row.id === grant.endpoint_id);
+    return endpoint?.note || endpoint?.base_url || '#' + grant.endpoint_id;
+  };
+  const detached = removal?.kind === 'detach' ? removal : null;
+  const currentGrant =
+    detached &&
+    (detached.credential ? currentKey?.grants : orphans)?.find(
+      (grant) => grant.id === detached.grant.id && grant.endpoint_id === detached.grant.endpoint_id,
+    );
+  const changed = Boolean(
+    (removal?.credential && removal.credential.revision !== currentKey?.revision) ||
+    (removal?.kind === 'purge' &&
+      currentKey &&
+      !sameEntries(removal.credential.grants, currentKey.grants)) ||
+    (detached &&
+      (detached.grant.revision !== currentGrant?.revision ||
+        detached.endpoint !== entryLabel(detached.grant))),
+  );
+  const confirmRemoval = () => {
+    if (!removal || busy || changed) return;
+    if (removal.kind === 'detach') {
+      const { grant } = removal;
+      operation.mutate({
+        kind: 'detach',
+        endpointId: grant.endpoint_id,
+        keyId: grant.id,
+        revision: grant.revision,
+      });
+    } else {
+      const { credential } = removal;
+      operation.mutate({
+        kind: 'purge',
+        credentialId: credential.id,
+        revision: credential.revision,
+      });
+    }
+    setRemoval(null);
+  };
   return (
     <div className="nb-stack">
       {readError}
@@ -323,7 +392,14 @@ function ServiceKeyMatrixPanel({
                             description={grants.length > 1 ? grant.note : undefined}
                             checked
                             disabled={busy}
-                            onChange={() => detach(grant)}
+                            onChange={() =>
+                              setRemoval({
+                                kind: 'detach',
+                                grant,
+                                credential: row,
+                                endpoint: label,
+                              })
+                            }
                           />
                         ));
                       return (
@@ -380,7 +456,7 @@ function ServiceKeyMatrixPanel({
                     type="button"
                     className="nb-btn nb-btn--danger-outline nb-btn--sm"
                     disabled={busy}
-                    onClick={() => setPurgeTarget(row)}
+                    onClick={() => setRemoval({ kind: 'purge', credential: row })}
                   >
                     {t('user.services.purgeKey')}
                   </button>
@@ -396,15 +472,16 @@ function ServiceKeyMatrixPanel({
         <div className="nb-stack nb-stack--xs">
           {matrix.data.orphaned_endpoint_keys.map((orphan) => (
             <div key={orphan.id} className="nb-inline">
-              <span className="nb-mono nb-small">
-                {orphan.note || `${orphan.display_head}…${orphan.display_tail}`}
-              </span>
+              <span>{entryLabel(orphan)}</span>
+              <KeySummary value={orphan} />
               <StatusBadge tone="warn">{t('common.connections.credentialUnavailable')}</StatusBadge>
               <button
                 type="button"
                 className="nb-btn nb-btn--danger-outline nb-btn--sm"
                 disabled={busy}
-                onClick={() => detach(orphan)}
+                onClick={() =>
+                  setRemoval({ kind: 'detach', grant: orphan, endpoint: entryLabel(orphan) })
+                }
               >
                 {t('user.services.cleanUnavailableKey')}
               </button>
@@ -412,23 +489,51 @@ function ServiceKeyMatrixPanel({
           ))}
         </div>
       ) : null}
-      <ConfirmDialog
-        open={purgeTarget !== null}
-        title={t('user.services.purgeKeyTitle')}
-        description={t('user.services.purgeKeyBody')}
-        confirmLabel={t('user.services.purgeKey')}
-        danger
-        onCancel={() => setPurgeTarget(null)}
-        onConfirm={() => {
-          if (!purgeTarget || busy) return;
-          operation.mutate({
-            kind: 'purge',
-            credentialId: purgeTarget.id,
-            revision: purgeTarget.revision,
-          });
-          setPurgeTarget(null);
-        }}
-      />
+      {removal && (
+        <ConfirmDialog
+          open
+          title={
+            detached ? t('user.core.endpoints.deleteKeyTitle') : t('user.services.purgeKeyTitle')
+          }
+          description={
+            <div className="nb-stack nb-stack--sm">
+              <KeySummary
+                value={
+                  removal.kind === 'purge'
+                    ? removal.credential
+                    : (removal.credential ?? removal.grant)
+                }
+              />
+              {detached && (
+                <span>
+                  {detached.endpoint} · #{detached.grant.id}
+                  {detached.grant.note && detached.grant.note !== detached.credential?.note
+                    ? ' · ' + detached.grant.note
+                    : ''}
+                </span>
+              )}
+              <span>
+                {!detached
+                  ? t('user.services.purgeKeyBody')
+                  : detached.credential
+                    ? t('user.core.endpoints.deleteKeyBody')
+                    : t('user.services.cleanUnavailableBody')}
+              </span>
+            </div>
+          }
+          confirmLabel={detached ? t('user.core.endpoints.deleteKey') : t('user.services.purgeKey')}
+          danger
+          confirmDisabled={busy || changed}
+          onCancel={() => setRemoval(null)}
+          onConfirm={confirmRemoval}
+        >
+          {changed && (
+            <p className="core-inline-warning" role="alert">
+              {t('user.core.common.removeChanged')}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }
