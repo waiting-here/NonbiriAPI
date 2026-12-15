@@ -74,6 +74,7 @@
 }
 
 .steward-context {
+  container: steward-bar / inline-size;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--nb-space-2) var(--nb-space-4);
@@ -104,33 +105,73 @@
 .steward-context .nb-section-tabs a[aria-current='page'] {
   display: none;
 }
-@media (width < 64rem) {
-  .steward-context {
-    grid-template-columns: minmax(0, 1fr) fit-content(55%);
-  }
+@container steward-bar (width < 58rem) {
   .steward-context .nb-section-tabs {
-    grid-row: 2;
     grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .steward-context .nb-section-tabs a {
+    white-space: normal;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 }
+@media (width < 64rem) {
+  .steward-context {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .steward-context > .nb-page-header {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .steward-context > button {
+    max-width: 100%;
+    white-space: normal;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .steward-context .nb-section-tabs,
+  #steward-permissions {
+    order: 1;
+    flex: 1 1 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  @container steward-bar (width < 24rem) {
+    .steward-context:lang(en) > .nb-page-header {
+      flex-basis: 100%;
+    }
+    .steward-context:lang(en) > button {
+      flex: 1 1 auto;
+    }
+  }
+  @container steward-bar (width < 18rem) {
+    .steward-context > .nb-page-header {
+      flex-basis: 100%;
+    }
+    .steward-context > button {
+      flex: 1 1 auto;
+    }
+  }
+}
+
 @media (width < 40rem) {
-  .steward-context:has(> .steward-tools-toggle) {
-    grid-template-columns: minmax(0, 1fr) auto fit-content(36%);
+  .steward-context {
     column-gap: var(--nb-space-2);
   }
   .steward-context > .steward-tools-toggle {
     display: inline-flex;
-    grid-area: 1 / 2;
     gap: var(--nb-space-1);
   }
   .steward-context > .steward-tools-toggle[aria-expanded='false'] + .nb-section-tabs {
     display: none;
   }
   .steward-context > button {
-    grid-row: 1;
     min-height: 2.5rem;
     padding-inline: var(--nb-space-2);
-    white-space: normal;
   }
   .nb-page-stack:has(> .steward-context),
   .steward-context ~ .nb-tab-content:has(> .nb-tabs-root) {
@@ -146,6 +187,11 @@
   }
   .nb-section-tabs a {
     padding-inline: var(--nb-space-1);
+  }
+}
+@container steward-bar (width < 19rem) {
+  .steward-context .nb-section-tabs {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (22rem <= width < 40rem) {
