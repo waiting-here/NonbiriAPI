@@ -5,6 +5,7 @@ import { queryPath } from '@shared/operations/api';
 import { ApiError, isApiError } from '@shared/query/http';
 import { normalizeRolePolicy, type RolePolicy } from '@shared/rolePolicy';
 import { normalizeTransportRule } from '@shared/transportRule';
+import { manualCreateError } from './catalogInput';
 import { validateAccountExportIdentity } from './accountExportValidation';
 import {
   canonicalBaseURLPreview,
@@ -831,7 +832,13 @@ export async function createManualEntries(
   });
   const response = await coreRequest(
     `/api/endpoints/${pathID(endpointId, 'endpoint id')}/keys/${pathID(keyId, 'endpoint key id')}/models/manual`,
-    { method: 'POST', headers: operationHeaders(operation), json: { entries: canonical }, signal },
+    {
+      method: 'POST',
+      headers: operationHeaders(operation),
+      json: { entries: canonical },
+      signal,
+      mapError: (error, headers) => manualCreateError(error, headers, canonical.length),
+    },
   );
   expectedStatus(response.status, 201, 'manual catalog creation');
   const result = normalizeManualEntriesResponse(response.payload);

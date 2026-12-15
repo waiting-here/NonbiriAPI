@@ -111,6 +111,59 @@ func TestManualCatalogReceiptPreservesOriginalBatch(t *testing.T) {
 	}
 }
 
+func TestManualBatchNamesAlreadyOnThisKey(t *testing.T) {
+	env := newResourceTestEnvironment(t)
+	user := env.seedUser(t, "catalog-batch-owner")
+	endpoint := env.createEndpoint(t, user, resourceTestKey('a'))
+	endpointID := resourceTestID(t, endpoint.ID)
+	key := env.createEndpointKey(t, user, endpointID, resourceTestKey('b'))
+	other := env.createEndpointKey(t, user, endpointID, resourceTestKey('c'))
+	registrar := &resourceTestRegistrar{}
+	if err := RegisterRoutes(registrar, env.repository); err != nil {
+		t.Fatal(err)
+	}
+	submit := func(target string, op byte, names ...string) (int, string, string) {
+		t.Helper()
+		var rows []ManualCatalogInput
+		for _, name := range names {
+			rows = append(rows, ManualCatalogInput{UpstreamModelID: name, Provider: "optional annotation"})
+		}
+		body, err := json.Marshal(createManualCanonical{Entries: rows})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := resourceHTTPCall(t, registrar.handlers["POST "+routeManualCatalog], UserPrincipal{UserID: user}, "POST", "/api/endpoints/"+endpoint.ID+"/keys/"+target+"/models/manual", string(body), resourceTestKey(op), map[string]string{"id": endpoint.ID, "keyId": target})
+		return rec.Code, rec.Header().Get("X-Nonbiri-Existing-Entries"), rec.Body.String()
+	}
+	input := make([]string, 100)
+	for i := range input {
+		input[i] = fmt.Sprintf("鲸-%d", i+1)
+	}
+	if code, h, _ := submit(key.ID, 'd', input[99], input[0], input[18]); code != 201 || h != "" {
+		t.Fatalf("initial: %d %q", code, h)
+	}
+	code, h, body := submit(key.ID, 'e', input...)
+	if code != 409 || h != "1,19,100" || strings.Contains(body, "鲸") || strings.Contains(body, "annotation") {
+		t.Fatalf("conflict: %d %q %s", code, h, body)
+	}
+	assertOperationStatus(t, env, user, resourceTestKey('e'), "not_recorded", "", nil)
+	if current, err := env.repository.GetCatalog(t.Context(), user, endpointID, resourceTestID(t, key.ID), 100, ""); err != nil || len(current.ManualEntries) != 3 {
+		t.Fatalf("batch wrote partial entries: %v", err)
+	}
+	if code, h, _ := submit(other.ID, 'f', input...); code != 201 || h != "" {
+		t.Fatalf("other key: %d %q", code, h)
+	}
+	if code, h, _ := submit(key.ID, 'g', "different", "different"); code != 409 || h != "" {
+		t.Fatalf("repeated input: %d %q", code, h)
+	}
+	if code, h, _ := submit(key.ID, 'd', input[0]); code != 409 || h != "" {
+		t.Fatalf("operation conflict: %d %q", code, h)
+	}
+	if code, h, _ := submit(key.ID, 'e', "鲸-2"); code != 201 || h != "" {
+		t.Fatalf("corrected input: %d %q", code, h)
+	}
+}
+
 func TestManualUpdateReceiptIgnoresUnrelatedBindingSize(t *testing.T) {
 	ctx := t.Context()
 	env := newResourceTestEnvironment(t)

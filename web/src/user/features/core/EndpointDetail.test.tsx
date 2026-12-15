@@ -980,6 +980,67 @@ describe('key model operation feedback', () => {
     expect(row.getByText('Local note')).toBeVisible();
   });
 
+  it.each(['1,3', '2', '2,1', '1,4', '2,2', '01', '', '1,2,3'])(
+    'maps an existing manual name to its pasted line without skipping or submitting anything (%s)',
+    async (positions) => {
+      const writes: { entries: { upstream_model_id: string; provider: string }[] }[] = [];
+      const view = await renderKeyFeedback(async (input, init) => {
+        const url = new URL(String(input), 'https://app.example');
+        if (url.pathname === '/api/endpoints/11/keys') return jsonResponse(keyPage(endpointKey));
+        if (url.pathname.endsWith('/models/manual') && init?.method === 'POST') {
+          const body = JSON.parse(String(init.body));
+          writes.push(body);
+          if (writes.length === 1)
+            return new Response(
+              JSON.stringify({ error: { code: 'conflict', message: 'Conflict' } }),
+              {
+                status: 409,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Nonbiri-Existing-Entries': positions,
+                },
+              },
+            );
+          throw Error('Unexpected repeat');
+        }
+        if (url.pathname.endsWith('/models')) return jsonResponse(catalogPage([]));
+        throw Error('Unexpected ' + url.pathname);
+      });
+      await view.user.click(screen.getByRole('button', { name: 'View models' }));
+      await view.user.click(screen.getByRole('tab', { name: 'Manual models' }));
+      const input = await screen.findByRole('textbox', { name: 'Provider model name' });
+      const note = screen.getByRole('textbox', { name: 'Note (optional)' });
+      const add = screen.getByRole('button', { name: 'Add by name' });
+      const pasted = '  saved 🐬 \n\n new name  \n saved 🐬\nsaved 2\n';
+      fireEvent.change(input, { target: { value: pasted } });
+      fireEvent.change(note, { target: { value: 'keep' } });
+      await view.user.click(add);
+      const alert = await screen.findByRole('alert');
+      expect(input).toHaveValue(pasted);
+      const action = screen.queryByRole('button', { name: 'Keep only new names in the draft' });
+      if (positions === '2') {
+        expect(alert).toHaveTextContent('The name on line 3 is already on this key');
+        expect(action).toBeEnabled();
+        return;
+      }
+      if (positions !== '1,3') {
+        expect(action).toBeNull();
+        if (positions === '1,2,3') expect(alert).toHaveTextContent('lines 1, 3, 5');
+        else expect(alert).toHaveTextContent('Check for names already on this key');
+        expect(writes).toHaveLength(1);
+        return;
+      }
+      expect(alert).toHaveTextContent('lines 1, 5');
+      await view.user.click(action!);
+      expect(input).toHaveValue('\n new name  \n');
+      expect(note).toHaveValue('keep');
+      await view.user.click(screen.getByRole('button', { name: 'Restore pasted text' }));
+      expect(input).toHaveValue(pasted);
+      expect(writes).toHaveLength(1);
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
+
   it('previews exact distinct manual names and keeps invalid lines out of the request', async () => {
     const writes: { entries: { upstream_model_id: string; provider: string }[] }[] = [];
     const view = await renderKeyFeedback(async (input, init) => {

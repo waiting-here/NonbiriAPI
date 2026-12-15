@@ -76,6 +76,13 @@ func (state pairState) eligible() bool {
 		(state.automaticSupports > 0 && state.evidenceState == "succeeded" && state.automaticRevision == state.evidenceRevision)
 }
 
+// Positions are one-based indices into the validated request. Never return
+// catalog values or entry IDs in a duplicate-name error.
+type existingManualEntries []int
+
+func (existingManualEntries) Error() string { return ErrConflict.Error() }
+func (existingManualEntries) Unwrap() error { return ErrConflict }
+
 func (r *Repository) CreateManualEntries(ctx context.Context, userID, endpointID, keyID int64, mutation ControlMutation, entries []ManualCatalogInput) (MutationResult[ManualEntriesResponse], error) {
 	if r == nil || userID <= 0 || endpointID <= 0 || keyID <= 0 || mutation.Route != routeManualCatalog || mutation.Method != http.MethodPost || !mutationPathIDs(mutation, endpointID, keyID) || mutation.Query != "" || len(entries) == 0 || len(entries) > 100 {
 		return MutationResult[ManualEntriesResponse]{}, ErrInvalidRequest
@@ -117,15 +124,33 @@ func (r *Repository) CreateManualEntries(ctx context.Context, userID, endpointID
 	if locked {
 		return MutationResult[ManualEntriesResponse]{}, ErrResourceLocked
 	}
-	created := make([]CatalogEntry, 0, len(entries))
-	changedPairs := make([]string, 0, len(entries))
-	for _, input := range entries {
-		before, exists, err := readPairStateTx(ctx, tx, keyID, input.UpstreamModelID)
+	// Names are distinct within the request. Check the whole batch before
+	// inserting any pair, while holding the same write transaction.
+	pairs := make([]struct {
+		state  pairState
+		exists bool
+	}, len(entries))
+	var duplicates existingManualEntries
+	for i, input := range entries {
+		state, exists, err := readPairStateTx(ctx, tx, keyID, input.UpstreamModelID)
 		if err != nil {
 			return MutationResult[ManualEntriesResponse]{}, err
 		}
-		beforeEligible := exists && before.eligible()
-		pairRevision, err := addManualSupportTx(ctx, tx, keyID, input.UpstreamModelID, 0, now)
+		if state.manualSupports != 0 {
+			duplicates = append(duplicates, i+1)
+		}
+		pairs[i].state, pairs[i].exists = state, exists
+	}
+	if len(duplicates) > 0 {
+		return MutationResult[ManualEntriesResponse]{}, duplicates
+	}
+
+	created := make([]CatalogEntry, 0, len(entries))
+	changedPairs := make([]string, 0, len(entries))
+	for i, input := range entries {
+		before := pairs[i]
+		beforeEligible := before.exists && before.state.eligible()
+		pairRevision, err := writeManualSupportTx(ctx, tx, keyID, input.UpstreamModelID, 0, now, before.state, before.exists)
 		if err != nil {
 			return MutationResult[ManualEntriesResponse]{}, err
 		}
@@ -177,6 +202,10 @@ func addManualSupportTx(ctx context.Context, tx *sql.Tx, keyID int64, modelID st
 	if err != nil {
 		return 0, err
 	}
+	return writeManualSupportTx(ctx, tx, keyID, modelID, previousRevision, now, state, exists)
+}
+
+func writeManualSupportTx(ctx context.Context, tx *sql.Tx, keyID int64, modelID string, previousRevision, now int64, state pairState, exists bool) (int64, error) {
 	if state.manualSupports != 0 {
 		return 0, ErrConflict
 	}

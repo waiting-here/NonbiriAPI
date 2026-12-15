@@ -75,6 +75,7 @@ import {
 } from './components';
 import {
   manualBatch,
+  existingManualLines,
   catalogTextError,
   manualDraft,
   sameManualImpacts,
@@ -907,9 +908,10 @@ export function PairManualCatalog({
   pager: PagePager;
 }) {
   const { t } = useCoreCopy();
-  const { t: text } = useTranslation();
+  const { t: text, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [upstreamModel, setUpstreamModel] = useState('');
+  const [beforeFilter, setBeforeFilter] = useState<string>();
   const [provider, setProvider] = useState('');
   const batch = useMemo(
     () => manualBatch(text, upstreamModel, provider),
@@ -928,6 +930,7 @@ export function PairManualCatalog({
       );
       context.commit(() => {
         setUpstreamModel('');
+        setBeforeFilter(undefined);
         setProvider('');
       });
     },
@@ -959,6 +962,7 @@ export function PairManualCatalog({
       if (confirmed) {
         context.commit(() => {
           setUpstreamModel('');
+          setBeforeFilter(undefined);
           setProvider('');
         });
         return { operationConfirmed: true };
@@ -969,10 +973,12 @@ export function PairManualCatalog({
     {
       clearSecrets: () => {
         setUpstreamModel('');
+        setBeforeFilter(undefined);
         setProvider('');
       },
     },
   );
+  const duplicates = existingManualLines(batch, operation.error);
   const busy = operation.isPending || operation.isChecking;
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
@@ -1006,6 +1012,7 @@ export function PairManualCatalog({
       return;
     }
     if (busy || !batch.entries.length) return;
+    setBeforeFilter(undefined);
     await operation.mutateAsync({ entries: batch.entries }).catch(() => undefined);
   };
 
@@ -1027,7 +1034,7 @@ export function PairManualCatalog({
             size="long"
             label={t('endpoints.manualModel')}
             error={batch.error}
-            help={batch.help}
+            help={duplicates ? undefined : batch.help}
           >
             {(props) => (
               <textarea
@@ -1038,6 +1045,7 @@ export function PairManualCatalog({
                 disabled={hasAttempt}
                 onChange={(event) => {
                   if (operation.outcome !== 'idle') operation.reset();
+                  setBeforeFilter(undefined);
                   setUpstreamModel(event.target.value);
                 }}
               />
@@ -1066,9 +1074,34 @@ export function PairManualCatalog({
                 })}
           </p>
         ) : outcome === 'conflict' ? (
-          <p className="core-inline-warning" role="alert">
-            {text('user.services.manualBulkConflict')}
-          </p>
+          <div className="core-inline-warning nb-stack nb-stack--sm" role="alert">
+            <p>
+              {duplicates
+                ? duplicates.lines.length === 1
+                  ? text('user.services.manualExistingLine', { line: duplicates.lines[0] })
+                  : text('user.services.manualExistingLines', {
+                      lines: duplicates.lines.join(i18n.language.startsWith('zh') ? '、' : ', '),
+                    })
+                : text('user.services.manualBulkConflict')}
+            </p>
+            {duplicates?.remove && (
+              <div>
+                <button
+                  type="button"
+                  className="nb-btn nb-btn--secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!duplicates.remove || busy) return;
+                    setBeforeFilter(upstreamModel);
+                    setUpstreamModel(duplicates.remove(upstreamModel));
+                    operation.reset();
+                  }}
+                >
+                  {text('user.services.manualKeepNew')}
+                </button>
+              </div>
+            )}
+          </div>
         ) : (
           <OutcomeNotice
             outcome={outcome}
@@ -1079,6 +1112,20 @@ export function PairManualCatalog({
           />
         )}
         <FormActions>
+          {beforeFilter !== undefined && (
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={hasAttempt}
+              onClick={() => {
+                setUpstreamModel(beforeFilter);
+                setBeforeFilter(undefined);
+                operation.reset();
+              }}
+            >
+              {text('user.services.manualUndoFilter')}
+            </button>
+          )}
           <button
             type="submit"
             className="nb-btn nb-btn--primary"

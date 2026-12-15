@@ -2,8 +2,11 @@ package resources
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
@@ -168,6 +171,14 @@ func (api *httpAPI) createManualEntries(writer http.ResponseWriter, request *htt
 	}
 	result, err := api.repository.CreateManualEntries(request.Context(), principal.UserID, endpointID, keyID, mutation, entries)
 	if err != nil {
+		var duplicates existingManualEntries
+		if errors.As(err, &duplicates) {
+			positions := make([]string, len(duplicates))
+			for i, position := range duplicates {
+				positions[i] = strconv.Itoa(position)
+			}
+			writer.Header().Set("X-Nonbiri-Existing-Entries", strings.Join(positions, ","))
+		}
 		writeResourceError(writer, err)
 		return
 	}
