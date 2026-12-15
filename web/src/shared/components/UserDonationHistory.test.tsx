@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { UserDonationHistory } from './UserDonationHistory';
+import { DonationStatusBadge } from './UseSummary';
 
 function item(id: string) {
   return {
@@ -49,6 +50,27 @@ function item(id: string) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('does not infer a missing approval from a pending donation without a use summary', async () => {
+  const counts = { total: '2', pending: '1', approved: '1', rejected: '0', withdrawn: '0' };
+  await renderWithProviders(
+    <>
+      <DonationStatusBadge status="pending" />
+      <DonationStatusBadge
+        status="pending"
+        summary={{ ...counts, review_status: 'approved_pending' }}
+      />
+      <DonationStatusBadge
+        status="pending"
+        summary={{ ...counts, pending: '2', approved: '0', review_status: 'pending' }}
+      />
+    </>,
+    { station: 'user', role: 'level5', locale: 'en' },
+  );
+  expect(screen.getByText('Pending review')).toBeVisible();
+  expect(screen.getByText('Pending, with approvals')).toBeVisible();
+  expect(screen.getByText('Pending, no approvals')).toBeVisible();
+});
 
 it('browses all history pages, reads safe details and returns without losing the page', async () => {
   const requests: URL[] = [];

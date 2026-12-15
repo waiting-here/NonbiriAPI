@@ -22,5 +22,11 @@ export function DonationStatusBadge({
         : display === 'rejected'
           ? 'bad'
           : 'neutral';
-  return <StatusBadge tone={tone}>{t(`common.connections.donationStates.${display}`)}</StatusBadge>;
+  // A pending donation may already have an approved use. Only the use
+  // summary can distinguish the two review queues.
+  const label =
+    display === 'pending' && summary?.review_status !== 'pending'
+      ? t('common.connections.pending')
+      : t(`common.connections.donationStates.${display}`);
+  return <StatusBadge tone={tone}>{label}</StatusBadge>;
 }

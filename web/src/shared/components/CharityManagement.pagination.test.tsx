@@ -357,6 +357,44 @@ it('keeps a valid donation review available when the queue link needs a correcti
   expect(fixture.requests.some((url) => url.pathname.endsWith('/donations'))).toBe(false);
 });
 
+it.each(['zh', 'en'] as const)(
+  'distinguishes the three %s pending review scopes in the list and its active filters',
+  async (locale) => {
+    const fixture = install(true);
+    const view = await renderWithProviders(
+      <CharityManagement frame="admin" accountId="queue-pending-scopes" />,
+      {
+        station: 'admin',
+        role: 'admin',
+        locale,
+        route: '/charity?charity_section=donations',
+      },
+    );
+    await screen.findAllByText('Shared donation');
+    await view.user.click(
+      screen.getByText(locale === 'zh' ? '更多筛选' : 'More filters', { exact: true }),
+    );
+    const statuses = screen.getByRole('combobox', {
+      name: locale === 'zh' ? '捐赠状态' : 'Donation status',
+    }) as HTMLSelectElement;
+    const options = Array.from(statuses.options).map((option) => option.label);
+    expect(new Set(options).size).toBe(options.length);
+    for (const code of ['any_pending', 'pending', 'approved_pending']) {
+      const option = Array.from(statuses.options).find((item) => item.value === code)!;
+      await view.user.selectOptions(statuses, option);
+      await waitFor(() =>
+        expect(
+          fixture.requests
+            .filter((u) => u.pathname.endsWith('/donations'))
+            .at(-1)
+            ?.searchParams.get('review_status'),
+        ).toBe(code),
+      );
+      expect(view.container.querySelector('.nb-chips')).toHaveTextContent(option.label);
+    }
+  },
+);
+
 it.each(['admin', 'steward'] as const)(
   'applies exact donor IDs and clears both in the %s review queue',
   async (role) => {
