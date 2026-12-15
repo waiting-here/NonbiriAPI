@@ -108,10 +108,13 @@ func validateFilter(f Filter) error {
 	if f.TimeFrom < 0 || f.TimeTo < 0 || f.TimeTo > 253402300799999 || f.TimeTo != 0 && f.TimeFrom >= f.TimeTo || f.Source != "" && !validSource(f.Source) || f.Outcome != "" && !validOutcome(f.Outcome) {
 		return ErrInvalid
 	}
-	for _, v := range []string{f.ActorID, f.AuthorizerID, f.TargetID, f.Search} {
+	for _, v := range []string{f.ActorID, f.AuthorizerID, f.TargetID} {
 		if !textOK(v, 192) {
 			return ErrInvalid
 		}
+	}
+	if !textOK(f.Search, snapshotNameBytes) {
+		return ErrInvalid
 	}
 	for _, v := range []string{f.Domain, f.Action, f.TargetKind, f.EventID, f.GroupKey} {
 		if !tokenOK(v, 160) {

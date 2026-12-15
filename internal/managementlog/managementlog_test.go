@@ -451,6 +451,44 @@ func TestCleanupSkipsActiveButDeletesUnknownAndContinues(t *testing.T) {
 	}
 }
 
+func TestHistoryCanFindFullSnapshotNames(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	prefix := strings.Repeat("海", 64)
+	name := prefix + strings.Repeat("🐳", 16)
+	previous := prefix + "旧名"
+	actor := prefix + "operator"
+	value := recordValue("full-name", 7200001, 1)
+	value.Items[0].TargetName = name
+	value.Items[0].Details.PreviousName = previous
+	value.Actor.Name = actor
+	id := insert(t, s, value)
+	other := recordValue("shorter-name", 7200002, 1)
+	other.Items[0].TargetName = prefix
+	second := insert(t, s, other)
+
+	for term, want := range map[string]int64{name: id, previous: id, actor: id, prefix: second} {
+		filter := Filter{Search: term}
+		page, err := s.Query(ctx, 1, Query{Filter: filter})
+		if err != nil || page.View != "operations" || page.Total != 1 || len(page.Operations) != 1 || page.Operations[0].ID != want {
+			t.Errorf("search with %d bytes: want operation %d, got %+v, %v", len(term), want, page, err)
+			continue
+		}
+		prepared, err := s.PrepareCleanup(ctx, 1, CleanupRequest{Filter: filter})
+		if err != nil || prepared.All || prepared.Filter != filter || prepared.CutoffMaxID != second {
+			t.Errorf("scope with %d bytes: got %+v, %v", len(term), prepared, err)
+		}
+	}
+	for _, filter := range []Filter{{Search: name + "a"}, {TargetKind: "donation", TargetID: previous}, {ActorID: actor}, {AuthorizerID: actor}} {
+		if _, err := s.Query(ctx, 1, Query{Filter: filter}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("oversized filter %+v: %v", filter, err)
+		}
+		if _, err := s.PrepareCleanup(ctx, 1, CleanupRequest{Filter: filter}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("oversized cleanup filter %+v: %v", filter, err)
+		}
+	}
+}
+
 func TestHistorySearchKeepsNamesDistinctFromOperationNumbers(t *testing.T) {
 	s := fixture(t)
 	ctx := context.Background()

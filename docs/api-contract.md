@@ -2748,13 +2748,15 @@ List filters are `time_from,time_to,source,actor_id,authorizer_id,domain,action,
 outcome,event_id,target_kind,target_id,group_key,search`, combined with AND.
 The time interval is `[time_from,time_to)`; omit either open boundary.
 Target ID requires target kind. `search` matches an exact event ID, actor
-name, numeric operation ID, retained target/previous name, related object name
-or ID, or changed field name. It is not substring/full-text search; older
-records can match only facts actually retained.
+name, operation ID, retained target or related object ID, current or previous
+name, or changed field name. Operation IDs match only their decimal spelling
+without a sign or leading zeros. A term such as `001` can still match a name.
+Older records can match only facts actually retained.
 Other string filters are exact. Domains include `management-operations`,
-`endpoint-tags` and `endpoint-tag-rules`; their spelling is independent
-of the corresponding HTTP path. Actor/authorizer/target IDs and search allow
-192 bytes, and domain/action/target-kind/event/group tokens allow 160 bytes.
+`endpoint-tags` and `endpoint-tag-rules`. Their spelling is independent
+of the corresponding HTTP path. Search accepts up to 256 UTF-8 bytes to fit
+retained names. Actor, authorizer and target IDs allow 192 bytes each.
+Domain, action, target kind, event and group tokens allow 160 bytes each.
 
 List controls are `view=groups|operations` (default groups), `page` (default
 1, maximum 10000000), `page_size` (default 25, maximum 100) and
