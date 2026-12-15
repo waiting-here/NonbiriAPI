@@ -292,7 +292,9 @@ bindings in one transaction, **Purge credential everywhere** (`POST /api/credent
 removes both the credential and its endpoint key grants so no stale
 `credential_available:false` rows remain. Legacy `DELETE /api/credentials/{id}`
 remains supported for compatibility; if any legacy `credential_available:false`
-endpoint key exists, the endpoint detail view offers cleanup after confirmation.
+endpoint key exists, the endpoint detail view checks its status before removal.
+A disabled key is also unavailable. Re-enable it from key settings to keep
+the existing endpoint entries and manual model lists.
 
 From the endpoint view, confirm the name, masked key and scope before removal.
 A service-wide removal uses the revision returned with the reviewed credential.

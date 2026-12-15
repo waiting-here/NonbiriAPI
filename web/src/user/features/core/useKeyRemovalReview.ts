@@ -22,25 +22,26 @@ type Preview = { target: KeyReview; value: Credential } | { target: KeyReview; e
 export function useKeyRemovalReview(endpoint: Endpoint, key: EndpointKey) {
   const review = useRemovalReview<KeyReview>();
   const target = review.target;
-  const purge = target?.kind === 'purge' ? target : undefined;
+  const lookup = target && (target.kind === 'purge' || !target.available) ? target : undefined;
   const [preview, setPreview] = useState<Preview>();
   // The credential and its grant have independent revisions. Resolve the
   // credential before confirmation and keep it fixed until a new review.
+  // Unavailable grants can still refer to a recoverable, disabled key.
   useEffect(() => {
-    if (!purge) return;
+    if (!lookup) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void connectionAPI.credential(purge.credentialId, signal).then(
+    void connectionAPI.credential(lookup.credentialId, signal).then(
       (value) => {
-        if (!signal.aborted) setPreview({ target: purge, value });
+        if (!signal.aborted) setPreview({ target: lookup, value });
       },
       (error: unknown) => {
-        if (!signal.aborted) setPreview({ target: purge, error });
+        if (!signal.aborted) setPreview({ target: lookup, error });
       },
     );
     return () => controller.abort();
-  }, [purge]);
-  const reading = preview && preview.target === purge ? preview : undefined;
+  }, [lookup]);
+  const reading = preview && preview.target === lookup ? preview : undefined;
   const credential = reading && 'value' in reading ? reading.value : undefined;
   return {
     ...review,
@@ -76,7 +77,7 @@ export function useKeyRemovalReview(endpoint: Endpoint, key: EndpointKey) {
             (credential.id !== target.credentialId ||
               credential.credential_version !== target.credentialVersion))),
       ),
-    loading: Boolean(purge && !reading),
+    loading: Boolean(lookup && !reading),
     error: reading && 'error' in reading ? reading.error : undefined,
     credential,
   };

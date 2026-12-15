@@ -137,7 +137,7 @@ const pageCopyKeys = {
   'user.services.viewModels': 'user.services.viewModels',
   'user.services.purgeKey': 'user.services.purgeKey',
   'user.services.donateThisKey': 'user.services.donateThisKey',
-  'user.services.cleanUnavailableKey': 'user.services.cleanUnavailableKey',
+  'user.services.checkKey': 'user.services.checkKey',
 } as const;
 
 type ActionOutcome = 'conflict' | 'unknown' | 'error' | null;
@@ -1618,11 +1618,11 @@ function EndpointKeyCard({
             {keyData.credential_available === false ? (
               <button
                 type="button"
-                className="nb-btn nb-btn--danger-outline nb-btn--sm"
+                className="nb-btn nb-btn--secondary nb-btn--sm"
                 disabled={actionBlocked}
                 onClick={() => beginRemoval('delete')}
               >
-                {ui('user.services.cleanUnavailableKey')}
+                {ui('user.services.checkKey')}
               </button>
             ) : (
               <button

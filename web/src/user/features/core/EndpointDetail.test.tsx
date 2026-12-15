@@ -516,18 +516,41 @@ describe('reviewing the key and the scope of removal', () => {
     expect(button('Retry the original action')).toBeEnabled();
     expect(bodies).toMatchObject([{ path: '/api/endpoints/11/keys/21', revision: '4' }]);
   });
-  it('allows cancellation before cleaning an unavailable key', async () => {
-    const { view, bodies } = await start(
-      () => jsonResponse(credential),
-      () => new Response(null, { status: 204 }),
-      false,
-    );
-    await view.user.click(screen.getByRole('button', { name: 'Clean stale entry' }));
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('key note');
-    expect(review().queryByRole('button', { name: purge })).toBeNull();
-    await view.user.click(button('Cancel'));
-    expect(bodies).toHaveLength(0);
-  });
+  it.each(['inactive', 'present', 'deleted', 'unreadable'])(
+    'checks an unavailable key without removing it (%s)',
+    async (mode) => {
+      const { view, bodies } = await start(
+        () =>
+          mode === 'unreadable'
+            ? jsonResponse({ error: { code: 'internal', message: 'Try again' } }, 503)
+            : mode === 'deleted'
+              ? jsonResponse({ error: { code: 'not_found', message: 'Gone' } }, 404)
+              : jsonResponse({ ...credential, enabled: mode === 'present' }),
+        () => new Response(null, { status: 204 }),
+        false,
+      );
+      await view.user.click(screen.getByRole('button', { name: 'Check key' }));
+      if (mode === 'inactive' || mode === 'present') {
+        const link = await review().findByRole('link', { name: 'Open key settings' });
+        expect(link).toHaveAttribute(
+          'href',
+          '/endpoints?connection_id=9&connection_view=credentials&credential_id=7',
+        );
+        expect(screen.getByRole('alertdialog')).toHaveTextContent('Whole service name');
+        if (mode === 'inactive') expect(review().getByText(/currently disabled/)).toBeVisible();
+        else expect(review().queryByText(/currently disabled/)).toBeNull();
+      } else {
+        if (mode === 'deleted') await review().findByText(/key is no longer in the service/);
+        else await review().findByRole('alert');
+        expect(review().queryByRole('link', { name: 'Open key settings' })).toBeNull();
+        expect(screen.getByRole('alertdialog')).toHaveTextContent('key note');
+      }
+      expect(review().queryByRole('button', { name: purge })).toBeNull();
+      expect(button(detach)).toBeEnabled();
+      await view.user.click(button('Cancel'));
+      expect(bodies).toHaveLength(0);
+    },
+  );
 });
 
 describe('editing an existing key while its settings change elsewhere', () => {
