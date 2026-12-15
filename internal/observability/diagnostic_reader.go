@@ -164,12 +164,13 @@ func (r *DiagnosticReader) begin(ctx context.Context, actor DiagnosticActor) (*s
 
 // Each subject is joined through its actual foreign key. An operation must
 // identify an image refresh, and anonymized task owners never reappear.
-const diagnosticJoins = `
- FROM request_error_bodies e
+const diagnosticSubjects = `
  LEFT JOIN request_logs l ON l.id=e.request_log_id
  LEFT JOIN image_activity_tasks t ON t.id=e.task_id
  LEFT JOIN accepted_operations o ON o.id=e.operation_id
  LEFT JOIN image_model_refreshes f ON f.operation_id=o.id
+`
+const diagnosticJoins = " FROM request_error_bodies e" + diagnosticSubjects + `
  LEFT JOIN image_discovery_dispatches d ON d.operation_id=f.operation_id
 `
 const diagnosticLive = `

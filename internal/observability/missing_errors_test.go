@@ -77,3 +77,41 @@ func TestMissingErrorRecordsClassifyFailuresWithoutRecounting(t *testing.T) {
 		t.Fatalf("expired records %+v %v", page, err)
 	}
 }
+
+func TestMissingCountMatchesVisibleEventsAcrossSubjects(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	r := f.repository
+	now := r.now().Unix()
+	task, op := f.imageRoots(t)
+	request, _ := observedLog(t, r, f.owner, now)
+	f.capture(t, DiagnosticRef{RequestID: request, AttemptSeq: 1}, "text/plain", []byte("saved"))
+	for _, ref := range []DiagnosticRef{
+		{RequestID: request, AttemptSeq: 2},
+		{TaskID: task, AttemptSeq: 1},
+		{OperationID: op, AttemptSeq: 1},
+		{RequestID: f.discovery(t, now-RetentionSeconds), AttemptSeq: 1},
+	} {
+		(upstreamerror.Context{}).ReadResponse(r.ErrorScope(t.Context(), ref), &http.Response{StatusCode: 502, Header: http.Header{}})
+	}
+	check := func(want int64) {
+		t.Helper()
+		page, err := f.reader.List(diagContext(f.admin), diagActor(f.admin), DiagnosticFilter{Storage: "missing"})
+		if err != nil || int64(len(page.Data)) != want {
+			t.Fatalf("visible events=%d, want %d: %v", len(page.Data), want, err)
+		}
+		tx, err := r.db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		value, err := RawCapacityTx(t.Context(), tx, now)
+		if err != nil || value.CurrentMissing != want || value.Unavailable != 4 {
+			t.Fatalf("capacity=%+v, want %d visible and 4 historical: %v", value, want, err)
+		}
+	}
+	check(3)
+	if _, err := r.db.Exec("UPDATE accepted_operations SET actor_user_id=NULL WHERE id=?", op); err != nil {
+		t.Fatal(err)
+	}
+	check(2)
+}
