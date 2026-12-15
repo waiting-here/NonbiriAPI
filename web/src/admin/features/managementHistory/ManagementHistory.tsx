@@ -51,20 +51,13 @@ import { SnapshotChanges } from './SnapshotChanges';
 import { FeatureCopy } from '@shared/i18n/FeatureCopy';
 import { snapshotCopy } from '../../i18n/snapshotCopy';
 
-function readFilter(params: URLSearchParams): Filter {
-  const filter: Filter = {};
-  for (const field of filterFields) {
-    if (field === 'search') continue;
-    const value = params.get('mh_' + field);
-    if (!value) continue;
-    if (field === 'time_from' || field === 'time_to') {
-      const number = Number(value);
-      if (Number.isSafeInteger(number) && number > 0 && number <= 253402300799999)
-        filter[field] = number;
-    } else filter[field] = value;
-  }
-  return filter;
-}
+import {
+  localSearchParam,
+  readHistoryScope,
+  needsIndividual,
+  type HistoryField,
+} from './historyScope';
+
 function OutcomeBadge({ outcome }: { outcome: string }) {
   const { t } = useTranslation();
   const tone =
@@ -216,16 +209,19 @@ export function ManagementHistory({ account }: { account: string }) {
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
   const location = useLocation();
-  const savedSearch = location.state?.managementHistorySearch;
-  const filter = readFilter(params);
-  if (account && savedSearch?.account === account && typeof savedSearch.value === 'string')
-    filter.search = savedSearch.value;
-  const filterKey = JSON.stringify(filter);
-  const view = params.get('mh_view') === 'operations' ? 'operations' : 'groups';
+  const { filter, invalid } = readHistoryScope(
+    params,
+    account,
+    location.state?.managementHistorySearch,
+  );
+  const blocked = invalid.length > 0;
+  const precise = needsIndividual(filter);
+  const mustClear = precise.some((field) => field !== 'group_key');
+  const view = precise.length || params.get('mh_view') === 'operations' ? 'operations' : 'groups';
   const selected = params.get('mh_detail') ?? '';
   const job = params.get('mh_job') ?? '';
   const root = historyRoot(account);
-  const scope = filterKey + ':' + view;
+  const scope = JSON.stringify([account, filter, view, invalid]);
   const [unapplied, setUnapplied] = useState(false);
   const detailPosition = useRef<HTMLDivElement>(null);
   const progressPosition = useRef<HTMLDivElement>(null);
@@ -246,7 +242,8 @@ export function ManagementHistory({ account }: { account: string }) {
   });
   const query = useQuery({
     queryKey: [...root, 'list', scope, pager.page, pager.pageSize],
-    placeholderData: retainQueryScope([...root, 'list']),
+    enabled: !blocked,
+    placeholderData: retainQueryScope([...root, 'list', scope]),
     queryFn: ({ signal }) =>
       getHistory(
         filter,
@@ -270,7 +267,7 @@ export function ManagementHistory({ account }: { account: string }) {
       else next.delete(key);
       return next;
     });
-  const apply = (value: Filter) =>
+  const apply = (value: Filter, nextView?: string) =>
     setParams(
       (old) => {
         const next = new URLSearchParams(old);
@@ -279,7 +276,12 @@ export function ManagementHistory({ account }: { account: string }) {
           if (key !== 'search' && value[key] !== undefined)
             next.set('mh_' + key, String(value[key]));
         }
+        if (value.search) next.set(localSearchParam, '1');
+        else next.delete(localSearchParam);
+        if (nextView) next.set('mh_view', nextView);
         next.delete('mh_page');
+        if (nextView === 'groups' && filter.group_key && !mustClear && old.has('mh_group_page'))
+          next.set('mh_page', old.get('mh_group_page')!);
         clearDetail(next);
         next.delete('mh_group_page');
         return next;
@@ -291,18 +293,24 @@ export function ManagementHistory({ account }: { account: string }) {
         },
       },
     );
-  const changeView = (value: string) =>
+  const remove = (fields: readonly HistoryField[], nextView?: string) => {
+    const next = { ...filter };
+    for (const name of fields) delete next[name];
+    apply(next, nextView);
+  };
+  const changeView = (value: string) => {
+    if (value === 'groups') remove(precise, value);
+    else apply(filter, value);
+  };
+  const select = (name: 'source' | 'outcome' | 'domain', value: string) =>
     setParams((old) => {
       const next = new URLSearchParams(old);
-      next.set('mh_view', value);
+      if (value) next.set('mh_' + name, value);
+      else next.delete('mh_' + name);
+      if (filter.search) next.set(localSearchParam, '1');
+      next.delete('mh_page');
+      next.delete('mh_group_page');
       clearDetail(next);
-      if (value === 'groups' && old.has('mh_group_key')) {
-        next.delete('mh_group_key');
-        next.set('mh_page', old.get('mh_group_page') ?? '1');
-        next.delete('mh_group_page');
-      } else {
-        next.delete('mh_page');
-      }
       return next;
     });
   const refresh = async () => {
@@ -315,11 +323,18 @@ export function ManagementHistory({ account }: { account: string }) {
       : [];
   const current = operations.findIndex((row) => row.id === selected);
   const hasNeighbors = current >= 0 && operations.length > 1;
-  const backToGroup = filter.group_key ? (
-    <Button variant="secondary" size="sm" onClick={() => changeView('groups')}>
-      {t('admin.managementHistory.backToGroups')}
-    </Button>
-  ) : null;
+  const backToGroup =
+    !blocked && filter.group_key ? (
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={() => (mustClear ? remove(['group_key']) : changeView('groups'))}
+      >
+        {t(
+          mustClear ? 'admin.managementHistory.leaveGroup' : 'admin.managementHistory.backToGroups',
+        )}
+      </Button>
+    ) : null;
   const columns = [
     {
       key: 'action',
@@ -399,149 +414,172 @@ export function ManagementHistory({ account }: { account: string }) {
       />
       <Panel>
         <PanelBody>
-          <HistoryFilters filter={filter} onApply={apply} onDraftChange={setUnapplied} />
+          <HistoryFilters
+            key={account}
+            filter={filter}
+            invalid={invalid}
+            onDiscard={() => remove(invalid)}
+            onSelect={select}
+            onApply={apply}
+            onDraftChange={setUnapplied}
+          />
         </PanelBody>
       </Panel>
-      <Panel>
-        <PanelBody>
-          <div
-            className="management-history__toolbar"
-            role="group"
-            aria-label={t('admin.managementHistory.records')}
-          >
-            <Tabs
-              label={t('admin.managementHistory.view')}
-              value={query.data?.view ?? view}
-              onChange={changeView}
-              tabs={[
-                {
-                  value: 'groups',
-                  id: 'management-history-tab-groups',
-                  label: t('admin.managementHistory.groups'),
-                },
-                {
-                  value: 'operations',
-                  id: 'management-history-tab-operations',
-                  label: t('admin.managementHistory.individual'),
-                },
-              ]}
-              panelId="management-history-results"
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void refresh()}
-              disabled={query.isFetching}
+      {!blocked && (
+        <Panel>
+          <PanelBody>
+            <div
+              className="management-history__toolbar"
+              role="group"
+              aria-label={t('admin.managementHistory.records')}
             >
-              {t('common.refresh')}
-            </Button>
-          </div>
-          {(query.data?.view ?? view) === 'groups' && (
-            <p className="nb-muted nb-small management-history__group-help">
-              {t('admin.managementHistory.groupHelp')}
-            </p>
-          )}
-          <div
-            className="nb-tab-content"
-            role="tabpanel"
-            id="management-history-results"
-            aria-labelledby={'management-history-tab-' + (query.data?.view ?? view)}
-            tabIndex={0}
-          >
-            {filter.group_key ? (
-              <Note>
-                {t('admin.managementHistory.selectedGroup')} {!selected && backToGroup}
-              </Note>
-            ) : null}
-            <QueryFeedback query={query} />
-            {query.isPending ? (
-              <LoadingState />
-            ) : query.error ? (
-              <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-            ) : (
-              <>
-                {query.data.total === '0' ? (
-                  <EmptyState
-                    title={t('admin.managementHistory.empty')}
-                    body={t('admin.managementHistory.emptyHelp')}
-                  />
-                ) : query.data.view === 'groups' ? (
-                  <DataTable
-                    caption={t('admin.managementHistory.groups')}
-                    rows={query.data.groups}
-                    rowKey={(row) => row.key}
-                    columns={columns}
-                  />
-                ) : (
-                  <DataTable
-                    caption={t('admin.managementHistory.individual')}
-                    rows={query.data.operations}
-                    rowKey={(row) => row.id}
-                    selectedKey={selected}
-                    columns={[
-                      {
-                        key: 'action',
-                        header: t('admin.managementHistory.action'),
-                        cell: 'title',
-                        render: (row) => <ActionTitle {...row} />,
-                      },
-                      {
-                        key: 'time',
-                        header: t('admin.managementHistory.time'),
-                        mobileLabel: t('admin.managementHistory.time'),
-                        cell: 'meta',
-                        render: (row) => <AgentTime value={row.created_at} />,
-                      },
-                      {
-                        key: 'actor',
-                        header: t('admin.managementHistory.executor'),
-                        mobileLabel: t('admin.managementHistory.executor'),
-                        cell: 'meta',
-                        render: (row) => <Executor value={row} />,
-                      },
-                      {
-                        key: 'outcome',
-                        header: t('admin.managementHistory.fields.outcome'),
-                        cell: 'status',
-                        render: (row) => <OutcomeBadge outcome={row.outcome} />,
-                      },
-                      {
-                        key: 'counts',
-                        header: t('admin.managementHistory.targetResults'),
-                        mobileLabel: t('admin.managementHistory.targetResults'),
-                        cell: 'meta',
-                        render: (row) => <CountDetails value={row} />,
-                      },
-                      {
-                        key: 'detail',
-                        header: t('admin.managementHistory.details'),
-                        cell: 'action',
-                        render: (row) => (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            aria-label={`${t('admin.managementHistory.details')} · ${row.id}`}
-                            onClick={() => update('mh_detail', row.id)}
-                          >
-                            {t('admin.managementHistory.details')}
-                          </Button>
-                        ),
-                      },
-                    ]}
-                  />
-                )}
-                <PagePagination
-                  metadata={pageMetadata(query.data)}
-                  requestedPage={pager.page}
-                  busy={query.isFetching}
-                  onPageChange={pager.setPage}
-                  onPageSizeChange={pager.setPageSize}
-                />
-              </>
+              <Tabs
+                label={t('admin.managementHistory.view')}
+                value={query.data?.view ?? view}
+                onChange={changeView}
+                tabs={[
+                  {
+                    value: 'groups',
+                    id: 'management-history-tab-groups',
+                    label: t(
+                      mustClear
+                        ? 'admin.managementHistory.clearForGroups'
+                        : 'admin.managementHistory.groups',
+                    ),
+                  },
+                  {
+                    value: 'operations',
+                    id: 'management-history-tab-operations',
+                    label: t('admin.managementHistory.individual'),
+                  },
+                ]}
+                panelId="management-history-results"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void refresh()}
+                disabled={query.isFetching}
+              >
+                {t('common.refresh')}
+              </Button>
+            </div>
+            {mustClear && (
+              <p className="nb-muted nb-small management-history__group-help">
+                {t('admin.managementHistory.clearForGroupsHelp', {
+                  fields: precise
+                    .map((field) => t(`admin.managementHistory.fields.${field}`))
+                    .join(' · '),
+                })}
+              </p>
             )}
-          </div>
-        </PanelBody>
-      </Panel>
+            {(query.data?.view ?? view) === 'groups' && (
+              <p className="nb-muted nb-small management-history__group-help">
+                {t('admin.managementHistory.groupHelp')}
+              </p>
+            )}
+            <div
+              className="nb-tab-content"
+              role="tabpanel"
+              id="management-history-results"
+              aria-labelledby={'management-history-tab-' + (query.data?.view ?? view)}
+              tabIndex={0}
+            >
+              {filter.group_key ? (
+                <Note>
+                  {t('admin.managementHistory.selectedGroup')} {!selected && backToGroup}
+                </Note>
+              ) : null}
+              <QueryFeedback query={query} />
+              {query.isPending ? (
+                <LoadingState />
+              ) : query.error ? (
+                <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+              ) : (
+                <>
+                  {query.data.total === '0' ? (
+                    <EmptyState
+                      title={t('admin.managementHistory.empty')}
+                      body={t('admin.managementHistory.emptyHelp')}
+                    />
+                  ) : query.data.view === 'groups' ? (
+                    <DataTable
+                      caption={t('admin.managementHistory.groups')}
+                      rows={query.data.groups}
+                      rowKey={(row) => row.key}
+                      columns={columns}
+                    />
+                  ) : (
+                    <DataTable
+                      caption={t('admin.managementHistory.individual')}
+                      rows={query.data.operations}
+                      rowKey={(row) => row.id}
+                      selectedKey={selected}
+                      columns={[
+                        {
+                          key: 'action',
+                          header: t('admin.managementHistory.action'),
+                          cell: 'title',
+                          render: (row) => <ActionTitle {...row} />,
+                        },
+                        {
+                          key: 'time',
+                          header: t('admin.managementHistory.time'),
+                          mobileLabel: t('admin.managementHistory.time'),
+                          cell: 'meta',
+                          render: (row) => <AgentTime value={row.created_at} />,
+                        },
+                        {
+                          key: 'actor',
+                          header: t('admin.managementHistory.executor'),
+                          mobileLabel: t('admin.managementHistory.executor'),
+                          cell: 'meta',
+                          render: (row) => <Executor value={row} />,
+                        },
+                        {
+                          key: 'outcome',
+                          header: t('admin.managementHistory.fields.outcome'),
+                          cell: 'status',
+                          render: (row) => <OutcomeBadge outcome={row.outcome} />,
+                        },
+                        {
+                          key: 'counts',
+                          header: t('admin.managementHistory.targetResults'),
+                          mobileLabel: t('admin.managementHistory.targetResults'),
+                          cell: 'meta',
+                          render: (row) => <CountDetails value={row} />,
+                        },
+                        {
+                          key: 'detail',
+                          header: t('admin.managementHistory.details'),
+                          cell: 'action',
+                          render: (row) => (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              aria-label={`${t('admin.managementHistory.details')} · ${row.id}`}
+                              onClick={() => update('mh_detail', row.id)}
+                            >
+                              {t('admin.managementHistory.details')}
+                            </Button>
+                          ),
+                        },
+                      ]}
+                    />
+                  )}
+                  <PagePagination
+                    metadata={pageMetadata(query.data)}
+                    requestedPage={pager.page}
+                    busy={query.isFetching}
+                    onPageChange={pager.setPage}
+                    onPageSizeChange={pager.setPageSize}
+                  />
+                </>
+              )}
+            </div>
+          </PanelBody>
+        </Panel>
+      )}
       {selected && (
         <Sheet
           open
@@ -591,7 +629,7 @@ export function ManagementHistory({ account }: { account: string }) {
         key={account}
         account={account}
         filter={filter}
-        unapplied={unapplied}
+        unapplied={unapplied || blocked}
         onJob={(value) => update('mh_job', value)}
       />
       {job ? (

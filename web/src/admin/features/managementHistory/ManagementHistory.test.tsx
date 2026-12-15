@@ -92,6 +92,26 @@ beforeEach(() => {
 });
 
 describe('management history workflows', () => {
+  it('keeps a target ID while prompting for its missing type', async () => {
+    const { user } = await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/management-operations?mh_target_id=12&mh_domain=donations',
+    });
+    expect(
+      await screen.findByText('Include the target type when looking up a target ID.'),
+    ).toBeVisible();
+    expect(screen.getByLabelText('Target ID')).toHaveValue('12');
+    expect(mocks.list).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText('Target type'), 'donation{Enter}');
+    await waitFor(() =>
+      expect(mocks.list.mock.calls.at(-1)?.[0]).toEqual({
+        domain: 'donations',
+        target_kind: 'donation',
+        target_id: '12',
+      }),
+    );
+  });
   it.each([
     ['zh', '手动添加捐赠密钥的上游模型', '逐次操作'],
     ['en', 'Add an upstream model to a donated key', 'Individual operations'],
@@ -388,7 +408,7 @@ describe('management history workflows', () => {
     await waitFor(() =>
       expect(mocks.list).toHaveBeenLastCalledWith(
         { target_kind: 'donation_key', target_id: '921' },
-        'groups',
+        'operations',
         '1',
         20,
         '',
@@ -428,7 +448,7 @@ describe('management history workflows', () => {
     await waitFor(() =>
       expect(mocks.list).toHaveBeenLastCalledWith(
         { search: 'Example operator' },
-        'groups',
+        'operations',
         '1',
         20,
         '',
@@ -506,6 +526,128 @@ describe('management history workflows', () => {
     expect(mocks.progress).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole('button', { name: 'Resume cleanup' })).not.toBeInTheDocument();
   });
+  it('can restore a private search from another tab without running a broader query', async () => {
+    const { user } = await renderWithProviders(
+      <>
+        <ManagementHistory account="synthetic" />
+        <HistoryAddress />
+      </>,
+      {
+        station: 'admin',
+        role: 'admin',
+        route: '/management-operations?mh_domain=donations&mh_local=1&mh_job=9',
+      },
+    );
+    await screen.findByText('Cleanup 9');
+    expect(screen.getByText(/original tab/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Clear matching records' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText('Source'), 'web');
+    expect(mocks.list).not.toHaveBeenCalled();
+    const search = screen.getByRole('searchbox', { name: 'Find records' });
+    await user.type(search, '小雨{Enter}');
+    await screen.findByRole('button', { name: 'Details · ' + operation.id });
+    expect(mocks.list.mock.calls[0].slice(0, 2)).toEqual([
+      { domain: 'donations', source: 'web', search: '小雨' },
+      'operations',
+    ]);
+    const address = screen.getByLabelText('History address').textContent!;
+    expect(address).toContain('mh_local=1');
+    expect(decodeURIComponent(address)).not.toContain('小雨');
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('tab', { name: 'Clear to group' }));
+    await screen.findByRole('button', { name: 'Open 123' });
+    expect(mocks.list.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+      { domain: 'donations', source: 'web' },
+      'groups',
+    ]);
+    expect(screen.getByLabelText('History address').textContent).not.toContain('mh_local');
+    expect(search).toHaveValue('');
+    expect(screen.getByText('Cleanup 9')).toBeVisible();
+  });
+  it('keeps independent detail and legacy domains while repairing a broken link', async () => {
+    const { user } = await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+      route:
+        '/management-operations?mh_actor_id=7&mh_actor_id=8&mh_time_from=bad&mh_domain=legacy.area&mh_detail=' +
+        operation.id,
+    });
+    await screen.findByText('Operation ' + operation.id);
+    await user.click(screen.getByRole('button', { name: 'Close details' }));
+    expect(screen.getByLabelText('Area')).toHaveValue('legacy.area');
+    expect(screen.getByText(/From · Operator ID/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Clear matching records' })).toBeDisabled();
+    expect(mocks.list).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Remove these filters only' }));
+    await screen.findByRole('button', { name: 'Open 123' });
+    expect(mocks.list.mock.calls[0][0]).toEqual({ domain: 'legacy.area' });
+    expect(screen.getByRole('button', { name: 'Clear matching records' })).toBeEnabled();
+  });
+  it('refines a selected group until explicitly leaving, with the same draft in another field', async () => {
+    const { user } = await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/management-operations?mh_source=web&mh_group_key=selected-group&mh_view=operations',
+    });
+    await user.type(screen.getByRole('searchbox'), '900{Enter}');
+    await waitFor(() =>
+      expect(mocks.list.mock.calls.at(-1)?.[0]).toEqual({
+        group_key: 'selected-group',
+        source: 'web',
+        search: '900',
+      }),
+    );
+    await user.click(screen.getByText('More filters'));
+    const actor = screen.getByLabelText('Operator ID');
+    await user.type(actor, 'next');
+    await user.click(screen.getByRole('button', { name: 'Leave this group' }));
+    await waitFor(() =>
+      expect(mocks.list.mock.calls.at(-1)?.[0]).toEqual({ source: 'web', search: '900' }),
+    );
+    expect(actor).toHaveValue('next');
+    await user.click(screen.getByRole('tab', { name: 'Clear to group' }));
+    await screen.findByRole('button', { name: 'Open 123' });
+    expect(mocks.list.mock.calls.at(-1)?.slice(0, 2)).toEqual([{ source: 'web' }, 'groups']);
+    expect(actor).toHaveValue('next');
+    expect(screen.getByRole('button', { name: 'Clear matching records' })).toBeDisabled();
+  });
+  it('supports full names, gives actionable input errors and suggests stored kinds', async () => {
+    const { user } = await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    await screen.findByRole('button', { name: 'Open 123' });
+    const initial = mocks.list.mock.calls.length;
+    const box = screen.getByRole('searchbox');
+    const name = '🐳'.repeat(64);
+    await user.click(box);
+    await user.paste(name + 'a');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Use at most 256 UTF-8 bytes.')).toBeVisible();
+    expect(box).toHaveValue(name + 'a');
+    expect(mocks.list).toHaveBeenCalledTimes(initial);
+    await user.keyboard('{Backspace}{Enter}');
+    await screen.findByRole('button', { name: 'Details · ' + operation.id });
+    expect(mocks.list.mock.calls.at(-1)?.[0]).toEqual({ search: name });
+    await user.click(screen.getByText('More filters'));
+    const kinds = screen.getByLabelText<HTMLInputElement>('Target type').list;
+    expect(Array.from(kinds!.options).map((o) => o.value)).toEqual(
+      expect.arrayContaining([
+        'donation',
+        'donations',
+        'users',
+        'report_case',
+        'alerts',
+        'charity-models',
+        'charity-price-templates',
+      ]),
+    );
+    await user.type(screen.getByLabelText('Action identifier'), 'a+b{Enter}');
+    expect(await screen.findByText(/Use the identifier from/)).toBeVisible();
+    expect(mocks.list.mock.calls.at(-1)?.[0]).toEqual({ search: name });
+  });
+
   it('marks the actual view when a search requires individual operations', async () => {
     mocks.list.mockResolvedValue(history('operations'));
     const view = await renderWithProviders(<ManagementHistory account="synthetic" />, {
