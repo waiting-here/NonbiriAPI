@@ -172,6 +172,37 @@
   padding: var(--nb-space-2) 0 0;
 }
 
+/* In a wrapping toolbar only the body needs a new line. Older engines
+   keep the whole disclosure on its own line in both states. */
+.nb-fold--inline {
+  flex: 0 1 100%;
+  min-inline-size: 0;
+}
+.nb-fold--inline.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) {
+  margin: 0;
+  min-block-size: 2.5rem;
+  min-inline-size: 0;
+  border: 0;
+}
+.nb-fold--inline[open] > summary {
+  /* Keep the focused summary in view after a resize shortened the page. */
+  overflow-anchor: none;
+}
+.nb-fold--inline > .nb-fold__body {
+  flex: 0 1 100%;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+@supports selector(::details-content) {
+  .nb-fold--inline,
+  .nb-fold--inline::details-content {
+    display: contents;
+  }
+  .nb-fold--inline:not([open]) > .nb-fold__body {
+    display: none;
+  }
+}
+
 .nb-btn {
   display: inline-flex;
   align-items: center;

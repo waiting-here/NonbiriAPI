@@ -349,7 +349,7 @@ function SavedResults<T>(props: TaskProps<T>) {
               <p>
                 {t('common.auditScans.frozenConditionsForThisScan')}: {frozenLabel(scan)}
               </p>
-              <Fold plain title={t('common.audit.progressDetails')}>
+              <Fold plain className="nb-fold--inline" title={t('common.audit.progressDetails')}>
                 <p>
                   {t('common.auditScans.availableUntil')}: {formatDateTime(scan.expires_at)}
                 </p>

@@ -1,3 +1,4 @@
+import { expectStableDisclosure } from '../controls';
 import { credentialGrant, endpointScope } from '../fixtures/resourceScopes';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -600,6 +601,8 @@ test('reachable admin settings consumes the bilingual catalog and rejects a 345-
   const timezoneForm = page.locator('.nb-setting').filter({ has: timezoneInput });
   await expect(timezoneForm.getByRole('alert')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save all changes' })).toBeDisabled();
+  await expectStableDisclosure(timezoneForm.locator('summary'));
+  await expect(timezoneInput).toHaveValue('345');
   await timezoneForm.locator('summary').click();
   await expect(page.getByText(/Hard range -720–840 · step 30/)).toBeVisible();
   await page.getByRole('searchbox').fill('');

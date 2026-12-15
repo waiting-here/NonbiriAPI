@@ -425,78 +425,76 @@ function SettingField({
         ) : differsFromDefault ? (
           <span className="nb-badge">{t('admin.settings.customValue')}</span>
         ) : null}
-        <div className="setting-meta-line">
-          <p className="nb-setting__meta">
-            {t('admin.settings.catalogDefault')}{' '}
-            {entry.raw_default === null
-              ? t('admin.settings.notConfigured')
-              : entry.type === 'boolean'
-                ? t(entry.raw_default ? 'common.enabled' : 'common.disabled')
-                : entry.type === 'enum'
-                  ? enumValueLabel(t, String(entry.raw_default))
-                  : entry.raw_default === ''
-                    ? t('admin.settings.enumValues.empty')
-                    : scalar(entry.raw_default)}
+        <p className="nb-setting__meta">
+          {t('admin.settings.catalogDefault')}{' '}
+          {entry.raw_default === null
+            ? t('admin.settings.notConfigured')
+            : entry.type === 'boolean'
+              ? t(entry.raw_default ? 'common.enabled' : 'common.disabled')
+              : entry.type === 'enum'
+                ? enumValueLabel(t, String(entry.raw_default))
+                : entry.raw_default === ''
+                  ? t('admin.settings.enumValues.empty')
+                  : scalar(entry.raw_default)}
+        </p>
+        {preview ? <p className="muted">{preview}</p> : null}
+        {entry.type === 'text' && entry.key !== discordKey ? (
+          <p className="muted">
+            {t('admin.settings.legalBytes', {
+              count: utf8Bytes(draft.text),
+              max: entry.maximum,
+            })}
           </p>
-          {preview ? <p className="muted">{preview}</p> : null}
-          {entry.type === 'text' && entry.key !== discordKey ? (
+        ) : null}
+        <Fold
+          plain
+          className="setting-info nb-fold--inline"
+          summaryLabel={t('admin.settings.fieldDetails')}
+          title={
+            <span className="setting-info__trigger">
+              <Icon name="info" />
+              <span>{t('admin.settings.fieldDetails')}</span>
+            </span>
+          }
+        >
+          <small>
+            {entry.key} · {settingTypeLabel(t, entry.type)}
+            {entry.unit ? ' · ' + entry.unit[locale] : ''}
+          </small>
+          <p className="muted">
+            {t('admin.settings.catalogDefault')} {scalar(entry.raw_default)} ·{' '}
+            {t('admin.settings.catalogEffective')} {scalar(entry.effective_fallback)}
+          </p>
+          {entry.minimum !== null || entry.maximum !== null ? (
             <p className="muted">
-              {t('admin.settings.legalBytes', {
-                count: utf8Bytes(draft.text),
-                max: entry.maximum,
-              })}
+              {t('admin.settings.catalogRange')} {scalar(entry.minimum)}–{scalar(entry.maximum)}
+              {entry.step !== null
+                ? ' · ' + t('admin.settings.catalogStep') + ' ' + scalar(entry.step)
+                : ''}
             </p>
           ) : null}
-          <Fold
-            plain
-            className="setting-info"
-            summaryLabel={t('admin.settings.fieldDetails')}
-            title={
-              <span className="setting-info__trigger">
-                <Icon name="info" />
-                <span>{t('admin.settings.fieldDetails')}</span>
-              </span>
-            }
-          >
-            <small>
-              {entry.key} · {settingTypeLabel(t, entry.type)}
-              {entry.unit ? ' · ' + entry.unit[locale] : ''}
-            </small>
+
+          {entry.independent_gates.length ? (
             <p className="muted">
-              {t('admin.settings.catalogDefault')} {scalar(entry.raw_default)} ·{' '}
-              {t('admin.settings.catalogEffective')} {scalar(entry.effective_fallback)}
+              {t('admin.settings.catalogIndependentGate')}:{' '}
+              {entry.independent_gates
+                .map(
+                  (gate) =>
+                    catalogLabels[gate] ?? t('admin.settings.unknownCatalogGate', { key: gate }),
+                )
+                .join(', ')}
             </p>
-            {entry.minimum !== null || entry.maximum !== null ? (
-              <p className="muted">
-                {t('admin.settings.catalogRange')} {scalar(entry.minimum)}–{scalar(entry.maximum)}
-                {entry.step !== null
-                  ? ' · ' + t('admin.settings.catalogStep') + ' ' + scalar(entry.step)
-                  : ''}
-              </p>
-            ) : null}
+          ) : null}
+          {value === null && !entry.null_writable ? (
+            <p className="muted">{t('admin.settings.notConfigured')}</p>
+          ) : null}
 
-            {entry.independent_gates.length ? (
-              <p className="muted">
-                {t('admin.settings.catalogIndependentGate')}:{' '}
-                {entry.independent_gates
-                  .map(
-                    (gate) =>
-                      catalogLabels[gate] ?? t('admin.settings.unknownCatalogGate', { key: gate }),
-                  )
-                  .join(', ')}
-              </p>
-            ) : null}
-            {value === null && !entry.null_writable ? (
-              <p className="muted">{t('admin.settings.notConfigured')}</p>
-            ) : null}
-
-            {draft.text === '0' ? <p className="muted">{entry.zero_semantics[locale]}</p> : null}
-            {draft.isNull ? <p className="muted">{entry.null_semantics[locale]}</p> : null}
-            {!draft.discord && !draft.isNull && draft.text === '' ? (
-              <p className="muted">{entry.empty_semantics[locale]}</p>
-            ) : null}
-          </Fold>
-        </div>
+          {draft.text === '0' ? <p className="muted">{entry.zero_semantics[locale]}</p> : null}
+          {draft.isNull ? <p className="muted">{entry.null_semantics[locale]}</p> : null}
+          {!draft.discord && !draft.isNull && draft.text === '' ? (
+            <p className="muted">{entry.empty_semantics[locale]}</p>
+          ) : null}
+        </Fold>
 
         {differsFromDefault && (entry.raw_default !== null || entry.null_writable) ? (
           <Button

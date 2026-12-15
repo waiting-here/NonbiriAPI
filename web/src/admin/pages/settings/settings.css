@@ -152,34 +152,18 @@
 .settings-content .nb-setting .nb-seg {
   flex-wrap: wrap;
 }
-.nb-setting__metadata,
-.setting-meta-line {
+.nb-setting__metadata {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--nb-space-1) var(--nb-space-2);
-}
-.nb-setting__metadata {
+  overflow-wrap: anywhere;
   margin-top: var(--nb-space-1);
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
 }
-.setting-meta-line {
-  flex: 1 1 auto;
-}
 .nb-setting__meta {
   margin: 0;
-}
-.settings-content .nb-fold.setting-info {
-  min-width: 0;
-}
-.settings-content .nb-fold.setting-info[open] {
-  flex-basis: 100%;
-}
-.settings-content .nb-fold.setting-info > summary {
-  min-height: 2.25rem;
-  padding: var(--nb-space-1) var(--nb-space-2);
-  cursor: pointer;
 }
 .setting-info__trigger {
   display: inline-flex;
@@ -187,10 +171,17 @@
   gap: var(--nb-space-1);
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-muted);
-  white-space: nowrap;
+}
+.settings-content .nb-fold.setting-info > summary {
+  padding-inline: var(--nb-space-1);
+}
+.settings-content .nb-fold.setting-info .nb-fold__body {
+  /* This read-only explanation follows the settings actions on its own line. */
+  order: 1;
+  gap: var(--nb-space-1);
 }
 .settings-content .nb-fold.setting-info p {
-  margin: var(--nb-space-2) 0;
+  margin: 0;
 }
 .settings-content .nb-setting__metadata > .nb-btn {
   max-width: 100%;
