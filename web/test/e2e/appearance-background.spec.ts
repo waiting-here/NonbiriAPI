@@ -304,9 +304,25 @@ for (const mode of ['light', 'dark']) {
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 1440, height: 800 });
     // Text scaling or wrapped controls can make the bar taller than the minimum 4.25rem.
-    await header.evaluate((el) => {
-      el.style.minHeight = '104px';
+    const loops = await header.evaluate(async (el) => {
+      let count = 0;
+      const record = (event: ErrorEvent) => {
+        if (event.message.includes('ResizeObserver loop')) count++;
+      };
+      window.addEventListener('error', record);
+      const paint = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      try {
+        for (const height of ['104px', '84px', '104px']) {
+          el.style.minHeight = height;
+          await paint();
+          await paint();
+        }
+        return count;
+      } finally {
+        window.removeEventListener('error', record);
+      }
     });
+    expect(loops).toBe(0);
     const stage = page.locator('.nb-art-stage');
     await expect.poll(async () => (await stage.boundingBox())?.y).toBe(104);
     let fail = true;
