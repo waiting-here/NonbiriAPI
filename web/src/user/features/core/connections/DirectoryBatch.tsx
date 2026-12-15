@@ -2,6 +2,7 @@ import { NativeServicesField } from '@shared/components/NativeServicesField';
 import type { NativeService } from '@shared/nativeServices';
 import { useQueryClient } from '@tanstack/react-query';
 import { invalidateConnectionResources } from '../queries';
+import { personalNameError } from '../catalogInput';
 import { CoreErrorPanel } from '../components';
 import { proposedName, useModelNameChecks } from './modelNames';
 import { Link } from 'react-router';
@@ -327,9 +328,10 @@ function BatchDefaults({
   const [types, setTypes] = useState<ModelType[]>([]);
   const [services, setServices] = useState<NativeService[]>([]);
   if (!visible) return null;
+  const providerError = personalNameError(t, provider, true);
   return (
     <Fold title={t('common.connections.bulkModelSettings')}>
-      <Field label={t('common.connections.provider')}>
+      <Field label={t('common.connections.provider')} error={providerError}>
         {(props) => (
           <input
             {...props}
@@ -351,7 +353,9 @@ function BatchDefaults({
       <button
         type="button"
         className="nb-btn nb-btn--secondary"
-        disabled={locked || (!provider.trim() && !types.length && !services.length)}
+        disabled={
+          locked || Boolean(providerError) || (!provider && !types.length && !services.length)
+        }
         onClick={() => onApply({ provider, types, services })}
       >
         {t('common.connections.applyToUnedited')}

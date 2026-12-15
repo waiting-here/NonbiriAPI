@@ -26,7 +26,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { createModel, getModel, patchModel } from '../api';
 import { CoreErrorPanel } from '../components';
 import { useCoreCopy } from '../copy';
-import { validateLogicalName, validatePersonalProviderName } from '../normalizers';
+import { personalNameError } from '../catalogInput';
 import { coreKeys, invalidateResourceDependents, storeConfirmedResource } from '../queries';
 import { isOutcomeUnknown } from '../request';
 import { readResourceResult, resourceStatus } from '../resourceOperation';
@@ -112,7 +112,9 @@ export function ModelEditor({
   const roleResult = buildRolePolicy(roleDraft);
   const textModel = useModelText();
   const formRef = useRef<HTMLFormElement>(null);
-  const [validation, setValidation] = useState(false);
+  const providerError = personalNameError(sharedText, provider, true);
+  const modelError = personalNameError(sharedText, modelName);
+  const nameInvalid = Boolean(!provider || !modelName || providerError || modelError);
   const [permissionLost, setPermissionLost] = useState<unknown>(null);
   const savedResult = useRef<Model | null>(null);
   const operation = useRetainedOperation<ModelCreateInput | ModelPatchInput, Model>(
@@ -210,7 +212,6 @@ export function ModelEditor({
         : null;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setValidation(false);
     if (operation.isSuccess) {
       await operation.refresh();
       return;
@@ -228,13 +229,7 @@ export function ModelEditor({
         return;
       }
       if (!roleResult.policy || headersInvalid) return;
-      try {
-        validatePersonalProviderName(provider);
-        validateLogicalName(modelName);
-      } catch {
-        setValidation(true);
-        return;
-      }
+      if (nameInvalid) return;
       input = {
         provider,
         model: modelName,
@@ -306,26 +301,24 @@ export function ModelEditor({
   const basicFields = (
     <>
       <Fields columns={2}>
-        <Field label={t('models.provider')} help={textModel('prefixHelp')}>
+        <Field label={t('models.provider')} help={textModel('prefixHelp')} error={providerError}>
           {(props) => (
             <input
               {...props}
               className="core-mono"
               value={provider}
-              maxLength={128}
               required
               disabled={hasAttempt}
               onChange={(event) => setProvider(event.target.value)}
             />
           )}
         </Field>
-        <Field label={t('models.model')}>
+        <Field label={t('models.model')} error={modelError}>
           {(props) => (
             <input
               {...props}
               className="core-mono"
               value={modelName}
-              maxLength={128}
               required
               disabled={hasAttempt}
               onChange={(event) => setModelName(event.target.value)}
@@ -437,11 +430,6 @@ export function ModelEditor({
           </>
         ) : null}
       </Fold>
-      {validation ? (
-        <p className="core-inline-error" role="alert">
-          {t('models.invalidName')}
-        </p>
-      ) : null}
       {asNotice(
         outcome,
         () => void (operation.isSuccess ? operation.refresh() : operation.check()),
@@ -456,7 +444,7 @@ export function ModelEditor({
           <SaveBar
             dirtyCount={dirtyCount}
             busy={busy}
-            saveDisabled={!!roleResult.error || headersInvalid}
+            saveDisabled={nameInvalid || !!roleResult.error || headersInvalid}
             onSave={() => formRef.current?.requestSubmit()}
             onDiscard={discard}
             saveLabel={t('common.save')}
@@ -482,7 +470,10 @@ export function ModelEditor({
             disabled={
               busy ||
               (!hasAttempt &&
-                (!!roleResult.error || headersInvalid || (Boolean(initial) && dirtyCount === 0)))
+                (nameInvalid ||
+                  !!roleResult.error ||
+                  headersInvalid ||
+                  (Boolean(initial) && dirtyCount === 0)))
             }
           >
             {busy ? t('common.working') : hasAttempt ? t('common.retrySame') : t('common.save')}

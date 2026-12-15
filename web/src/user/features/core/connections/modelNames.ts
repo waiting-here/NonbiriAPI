@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { array, decimal, invalidResponse, record, string } from '@shared/operations/wire';
+import { exactTextIssue } from '@shared/utils/textLimits';
 import { normalizeKeyBindingView } from '../normalizers';
 import { coreRequest } from '../request';
 import type { Model } from '../types';
@@ -38,11 +39,22 @@ export async function checkModelNames(
   names: NameDraft[],
   signal: AbortSignal,
 ): Promise<NameCheck[]> {
-  const checks: NameCheck[] = [];
+  // A single invalid paste must not prevent previews for other rows.
+  const checks: NameCheck[] = names.map(() => ({ invalid: true }));
+  const valid = names.flatMap((name, index) =>
+    !name.provider ||
+    !name.model ||
+    name.provider.startsWith('[公益]') ||
+    exactTextIssue(name.provider, 64) ||
+    exactTextIssue(name.model, 64)
+      ? []
+      : [{ name, index }],
+  );
   const label = 'calling name preview';
   // A cross-page selection can exceed a single catalog selection window.
-  for (let start = 0; start < names.length; start += 256) {
-    const batch = names.slice(start, start + 256);
+  for (let start = 0; start < valid.length; start += 256) {
+    const part = valid.slice(start, start + 256);
+    const batch = part.map(({ name }) => name);
     const { payload } = await coreRequest('/api/models/name-check', {
       method: 'POST',
       json: { names: batch },
@@ -52,10 +64,7 @@ export async function checkModelNames(
     if (rows.length !== batch.length) invalidResponse(label);
     for (const [i, row] of rows.entries()) {
       const item = record(row, ['invalid', 'suggested_model', 'existing'], label, []);
-      if (item.invalid === true) {
-        checks.push({ invalid: true });
-        continue;
-      }
+      if (item.invalid === true) continue;
       const result: NameCheck = {
         suggested_model: string(item.suggested_model, label, { min: 1 }),
       };
@@ -79,7 +88,7 @@ export async function checkModelNames(
           },
         };
       }
-      checks.push(result);
+      checks[part[i]!.index] = result;
     }
   }
   return checks;

@@ -39,6 +39,13 @@ export function catalogTextError(t: TFunction, value: string, limit = 512) {
   }
 }
 
+export function personalNameError(t: TFunction, value: string, prefix = false) {
+  return (
+    catalogTextError(t, value, 64) ??
+    (prefix && value.startsWith('[公益]') ? t('user.models.reservedPrefix') : undefined)
+  );
+}
+
 type Batch = {
   lines?: number[];
   entries: { upstream_model_id: string; provider: string }[];

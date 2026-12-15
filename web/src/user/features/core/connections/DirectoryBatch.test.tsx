@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import common from '@shared/i18n/common/en.json';
@@ -11,7 +11,7 @@ import * as api from '../api';
 import * as pageApi from '../pageApi';
 import * as requests from '../request';
 import userEn from '../../../i18n/en.json';
-import type { NameDraft } from './modelNames';
+import { checkModelNames, type NameDraft } from './modelNames';
 import type { OperationOutcome } from '@shared/operations/useRetainedOperation';
 const mocks = vi.hoisted(() => ({
   run: vi.fn(),
@@ -293,6 +293,20 @@ describe('directory model batch', () => {
     await waitFor(() => expect(batch).toBeEnabled());
     expect(single).toBeEnabled();
     const upstream = within(row).getByLabelText(c.upstreamModel + ' · Shared entry');
+    expect(upstream).not.toHaveAttribute('maxlength');
+    const valid = '🐋'.repeat(512);
+    fireEvent.change(upstream, { target: { value: valid } });
+    expect(upstream).toHaveValue(valid);
+    expect(single).toBeEnabled();
+    expect(batch).toBeEnabled();
+    for (const invalid of [valid + 'A', ' extra', 'left\tright']) {
+      fireEvent.change(upstream, { target: { value: invalid } });
+      expect(upstream).toHaveValue(invalid);
+      expect(upstream).toHaveAttribute('aria-invalid', 'true');
+      expect(single).toBeDisabled();
+      expect(batch).toBeDisabled();
+    }
+    expect(mocks.run).not.toHaveBeenCalled();
     await view.user.clear(upstream);
     expect(single).toBeDisabled();
     expect(batch).toBeDisabled();
@@ -678,4 +692,23 @@ it('recognizes a duplicate beyond the preview, including a different service on 
   expect(row.getByDisplayValue('my/chat-2')).toBeVisible();
   await waitFor(() => expect(retry).toBeEnabled());
   expect(mocks.run).toHaveBeenCalledTimes(1);
+});
+
+it('previews valid call names in order even around an oversized draft', async () => {
+  const a = { provider: 'a', model: 'one' },
+    b = { provider: 'b', model: 'two' };
+  const names = [a, { ...a, model: '🐋'.repeat(65536) }, { ...a, provider: '[公益]test' }, b];
+  const signal = new AbortController().signal;
+  expect(await checkModelNames(names, signal)).toEqual([
+    { suggested_model: 'one' },
+    { invalid: true },
+    { invalid: true },
+    { suggested_model: 'two' },
+  ]);
+  expect(requests.coreRequest).toHaveBeenCalledOnce();
+  expect(requests.coreRequest).toHaveBeenCalledWith('/api/models/name-check', {
+    method: 'POST',
+    json: { names: [a, b] },
+    signal,
+  });
 });

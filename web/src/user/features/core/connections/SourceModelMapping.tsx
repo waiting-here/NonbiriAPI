@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Field, FormActions, Fold, Note } from '@shared/components/ui';
 import { NativeServicesSummary } from '@shared/components/ServiceRoutesSummary';
 import { connectionAPI } from './api';
+import { catalogTextError } from '../catalogInput';
 import { ConnectionResourceList } from './ResourceList';
 import { DirectoryBatch } from './DirectoryBatch';
 import type { DiscoveryModel, DiscoverySource } from './types';
@@ -31,6 +32,8 @@ export function SourceModelMapping({
       return next;
     });
   const [manual, setManual] = useState('');
+  const manualError = catalogTextError(t, manual);
+  const canAdd = Boolean(manual && !manualError);
   const add = (row: DiscoveryModel) =>
     setSelected((previous) =>
       previous.some((item) => item.id === row.id) ? previous : [...previous, row],
@@ -98,9 +101,10 @@ export function SourceModelMapping({
           className="nb-form"
           onSubmit={(event) => {
             event.preventDefault();
+            if (!canAdd) return;
             add({
-              id: 'manual:' + manual.trim(),
-              upstream_model_id: manual.trim(),
+              id: 'manual:' + manual,
+              upstream_model_id: manual,
               provider: '',
               native_services: [],
               service_evidence: 'unknown',
@@ -110,19 +114,18 @@ export function SourceModelMapping({
           }}
         >
           <Note>{t('common.connections.manualModelNote')}</Note>
-          <Field label={t('common.connections.upstreamModel')}>
+          <Field label={t('common.connections.upstreamModel')} error={manualError}>
             {(props) => (
               <input
                 {...props}
                 value={manual}
                 required
-                maxLength={512}
                 onChange={(event) => setManual(event.target.value)}
               />
             )}
           </Field>
           <FormActions>
-            <button type="submit" className="nb-btn nb-btn--secondary" disabled={!manual.trim()}>
+            <button type="submit" className="nb-btn nb-btn--secondary" disabled={!canAdd}>
               {t('common.connections.configureModel')}
             </button>
           </FormActions>

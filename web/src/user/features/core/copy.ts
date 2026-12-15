@@ -296,7 +296,6 @@ const keys = {
   'models.flattenTools': 'user.core.models.flattenTools',
   'models.configurationTitle': 'user.core.models.configurationTitle',
   'models.editModel': 'user.core.models.editModel',
-  'models.invalidName': 'user.core.models.invalidName',
   'models.detailTitle': 'user.core.models.detailTitle',
   'models.detailDescription': 'user.core.models.detailDescription',
   'models.selectorTitle': 'user.core.models.selectorTitle',
