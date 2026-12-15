@@ -130,6 +130,51 @@ test('a fixed draw bar cannot cover the last mobile navigation link', async ({ p
   expect(entries()).toBe(1);
 });
 
+test('ticket totals, tabs and pool controls stay inside a narrow gacha page', async ({ page }) => {
+  await page.setViewportSize({ width: 305, height: 568 });
+  await ratedFixture(page, 'light');
+  await page.goto(USER_ORIGIN + '/activities/gacha');
+  await expect(page.locator('.gacha-wallet button')).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  for (const size of [16, 32]) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size + 'px';
+    }, size);
+    const cropped = await page.locator('.gacha-shell').evaluate((shell) => {
+      const banner = shell.querySelector('.gacha-banner')!.getBoundingClientRect();
+      const frame = shell.getBoundingClientRect();
+      const controls = shell.querySelectorAll<HTMLElement>(
+        '.gacha-wallet button, .gacha-topbar [role=tab], .gacha-checkins button, .gacha-character-picker button, .gacha-banner h2, .gacha-home-bottom button',
+      );
+      return Array.from(controls).flatMap((el) => {
+        const box = el.getBoundingClientRect();
+        const edge = el.closest('.gacha-banner') ? banner : frame;
+        const croppedText =
+          !el.closest('.gacha-character-picker') && el.scrollWidth > el.clientWidth + 1;
+        return croppedText || box.left < edge.left - 1 || box.right > edge.right + 1
+          ? [el.innerText || el.title]
+          : [];
+      });
+    });
+    expect(cropped).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    for (const button of await page.locator('.gacha-wallet button').all()) {
+      await button.click();
+      const dialog = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(dialog).toBeHidden();
+    }
+  }
+  await page.setViewportSize({ width: 568, height: 320 });
+  const actions = page.locator('.gacha-draw-actions');
+  await expect(actions).toHaveCSS('position', 'static');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(actions).toBeInViewport();
+});
+
 async function expectBlurred(cover: Locator) {
   const image = cover.locator('img');
   await expect(image).toBeVisible();
