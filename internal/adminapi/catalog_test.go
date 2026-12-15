@@ -436,7 +436,12 @@ func TestSiteConfigCatalogSemanticsMatchTypedValidatorsForEveryKnownKey(t *testi
 			if zeroAccepted != wantZero {
 				t.Fatalf("zero validator accepted=%v, want %v; entry=%+v", zeroAccepted, wantZero, entry)
 			}
-			if wantZero && strings.Contains(entry.ZeroSemantics.En, "rejected") {
+			if zero, _, _ := catalogSemantics(key, spec); wantZero && zero == nil {
+				t.Fatal("missing description for an accepted zero or off setting")
+			}
+			if wantZero && (strings.Contains(entry.ZeroSemantics.En, "rejected") ||
+				strings.Contains(entry.ZeroSemantics.En, "Zero is not allowed") ||
+				strings.Contains(entry.ZeroSemantics.Zh, "不能设为 0")) {
 				t.Fatalf("accepted zero has rejection semantics: %+v", entry.ZeroSemantics)
 			}
 

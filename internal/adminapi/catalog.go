@@ -331,6 +331,7 @@ func catalogSemantics(key string, spec keySpec) (zero *localizedCatalogText, nul
 			empty = catalogTextPtr("保存为空文本。", "Saves an empty string.")
 		}
 	case kindBool:
+		zero = nil // Each switch below describes the effect of turning it off.
 		empty = catalogTextPtr("请选择开启或关闭。", "Choose on or off.")
 	}
 
@@ -345,6 +346,14 @@ func catalogSemantics(key string, spec keySpec) (zero *localizedCatalogText, nul
 		zero = catalogTextPtr("关闭维护模式，普通入口不再因该开关被拦截。", "Turns maintenance mode off, so this switch no longer blocks regular entry points.")
 	case KeyRegistrationOpen:
 		zero = catalogTextPtr("关闭新账号注册。", "Closes new-account registration.")
+	case KeyMFARequiredLevel1, KeyMFARequiredLevel2, KeyMFARequiredLevel3, KeyMFARequiredLevel4, KeyMFARequiredLevel5, KeyMFARequiredLevel6:
+		zero = catalogTextPtr("该等级可自愿绑定验证器，已绑定的仍然有效。", "Enrollment is optional at this level. Existing authenticators stay active.")
+	case KeyDiscordRegisteredUserGateExempt:
+		zero = catalogTextPtr("已注册用户也要核验服务器和身份组，个人豁免仍然有效。", "Registered users also need to meet the server and role rules unless individually exempt.")
+	case KeyArtworkR18Disabled:
+		zero = catalogTextPtr("站点允许显示 R-18 内置美术，已保存的背景和封面也可能恢复显示。", "The site allows built-in R-18 artwork, including previously selected backgrounds and covers.")
+	case KeyNonStreamKeepaliveEnabled:
+		zero = catalogTextPtr("等待非流式 JSON 响应时不发送保活空白。", "Sends no keepalive whitespace while waiting for a non-streaming JSON response.")
 	case KeyGatewayUserAttributionEnabled:
 		zero = catalogTextPtr("不发送 Gateway 费用归因标签。", "Does not send a Gateway cost attribution tag.")
 	case KeyCheckinMutuallyExclusive:
@@ -450,8 +459,8 @@ func catalogSemantics(key string, spec keySpec) (zero *localizedCatalogText, nul
 	if key == "game_blackjack_enabled" {
 		zero = catalogTextPtr("停止新入队并退还候补及未发牌席位，已发牌的局完成结算。", "Stops new entries and refunds waiting and undealt seats; dealt tables finish.")
 	}
-	if (strings.HasPrefix(key, "game_bidding_") || strings.HasPrefix(key, "game_likes_")) && strings.HasSuffix(key, "_enabled") {
-		zero = catalogTextPtr("关闭新的排队，不改变在途对局。", "Disables new queues without changing accepted games.")
+	if isDuelKey(key) && strings.HasSuffix(key, "_enabled") {
+		zero = catalogTextPtr("停止新的排队，已经开始的对局继续。", "Stops new queues. Games already in progress continue.")
 	}
 	if strings.HasPrefix(key, alertPrefsPrefix) {
 		empty = catalogTextPtr("不保存此项告警偏好内容。", "Stores no content for this alert preference.")
