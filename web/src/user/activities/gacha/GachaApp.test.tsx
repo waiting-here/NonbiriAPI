@@ -438,6 +438,51 @@ it.each(['draw', 'shop', 'reward'])(
   },
 );
 
+it('reopens the activity without sending a purchase and only retries the identified exchange', async () => {
+  const state = snapshot();
+  state.credits = { general: '100000', game: '0' };
+  const load = vi
+    .fn<GachaPort['load']>()
+    .mockRejectedValueOnce(new TypeError('unavailable'))
+    .mockResolvedValue(state);
+  const buys: { input: unknown; key: string }[] = [];
+  const port: GachaPort = {
+    scope: 'user:review-exchange',
+    load,
+    history: async () => ({ items: [] }),
+    act: async (input, key) => {
+      if (input.action === 'buy') {
+        buys.push({ input, key });
+        if (buys.length === 1) throw new TypeError('response lost');
+      }
+      return { snapshot: state };
+    },
+  };
+  const first = render(<GachaApp port={port} />);
+  fireEvent.click(await screen.findByTitle('兑换限定抽奖券'));
+  const dialog = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  fireEvent.change(dialog.getByLabelText('兑换数量'), { target: { value: '3' } });
+  fireEvent.click(dialog.getByRole('button', { name: '兑换 3 张' }));
+  await dialog.findByRole('button', { name: '重试原操作' });
+  expect(dialog.getByText(/3 张限定抽奖券/)).toBeVisible();
+  expect(dialog.queryByLabelText('兑换数量')).not.toBeInTheDocument();
+  fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+  expect(screen.queryByRole('dialog', { name: '兑换抽奖券' })).not.toBeInTheDocument();
+  expect(screen.getByTitle('兑换常驻抽奖券')).toBeDisabled();
+  first.unmount();
+  const second = render(<GachaApp port={port} english />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reload activity' }));
+  const retry = await screen.findByRole('button', { name: 'Retry original action' });
+  expect(screen.getByText(/3 limited tickets/)).toBeVisible();
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(buys).toHaveLength(1);
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.getByTitle('Buy standard tickets')).toBeEnabled());
+  expect(buys).toHaveLength(2);
+  expect(buys[1]).toEqual(buys[0]);
+  second.unmount();
+});
+
 it('retries a lost draw response with the original operation after remounting', async () => {
   const state = snapshot(),
     keys: string[] = [];
