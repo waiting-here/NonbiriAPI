@@ -9,6 +9,21 @@ function primaryNotices() {
 
 describe('mutation outcome presentation', () => {
   it.each(['zh', 'en'] as const)(
+    'only offers a read-only check when one exists in %s',
+    async (locale) => {
+      const view = await renderWithProviders(<OutcomeNote outcome={{ kind: 'unknown' }} />, {
+        station: 'user',
+        locale,
+      });
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveTextContent(view.i18n.t('common.outcome.unknownTitle'));
+      expect(notice).not.toHaveTextContent(view.i18n.t('common.outcome.recheck'));
+      view.rerender(<OutcomeNote outcome={{ kind: 'unknown' }} body="Recovery details" />);
+      expect(screen.getByRole('alert')).toHaveTextContent('Recovery details');
+    },
+  );
+
+  it.each(['zh', 'en'] as const)(
     'shows one primary outcome and only runs the selected recovery action in %s',
     async (locale) => {
       const recheck = vi.fn();
