@@ -580,6 +580,7 @@ export function PresetModelRow({
               accountId={accountId}
               scope={identity}
               listType="mapping-existing-models"
+              searchLimit={512}
               title={t('common.connections.existingModel')}
               emptyDescription={t('common.connections.noExistingModel')}
               searchPlaceholder={t('common.connections.modelSearch')}

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useSearchState } from '@shared/operations/useSearchState';
+import { useSearchError } from '@shared/operations/useSearchError';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -42,6 +43,9 @@ export function ConnectionResourceList<T>({
   restoreScroll = false,
   filters,
   filterKey = '',
+  searchLimit = 128,
+  invalidFilter = false,
+  clearFilters,
 }: {
   accountId: string;
   scope: string;
@@ -61,24 +65,38 @@ export function ConnectionResourceList<T>({
   restoreScroll?: boolean;
   filters?: ReactNode;
   filterKey?: string;
+  searchLimit?: number;
+  invalidFilter?: boolean;
+  clearFilters?: () => void;
 }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchState();
   const queryParam = listType + '_q';
-  const q = params.get(queryParam) ?? '';
-  const [draft, setDraft] = useState(q);
-  const [previousQ, setPreviousQ] = useState(q);
-  if (previousQ !== q) {
-    setPreviousQ(q);
-    setDraft(q);
+  const values = params.getAll(queryParam);
+  const repeated = values.length > 1;
+  const applied = values.length === 1 ? values[0]! : '';
+  const q = applied.trim();
+  const linkError = useSearchError(q, searchLimit);
+  const invalidLink = repeated || Boolean(linkError) || invalidFilter;
+  const identity = JSON.stringify([accountId, scope, listType, values]);
+  const [previousIdentity, setPrevious] = useState(identity);
+  const [edit, setEdit] = useState<string>();
+  if (identity !== previousIdentity) {
+    setPrevious(identity);
+    setEdit(undefined);
   }
+  const draft = edit ?? applied;
+  const inputError = useSearchError(draft.trim(), searchLimit);
+  const error = repeated && edit === undefined ? t('common.repeatedFilter') : inputError;
+  const pending = draft.trim() !== q || invalidLink;
+
   const pageParam = listType + '_page';
   const applySearch = (value: string) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
       if (value) next.set(queryParam, value);
       else next.delete(queryParam);
-      if ((previous.get(queryParam) ?? '') !== value && next.has(pageParam))
+      if ((repeated || (previous.get(queryParam) ?? '') !== value) && next.has(pageParam))
         next.set(pageParam, '1');
       return next;
     });
@@ -86,11 +104,12 @@ export function ConnectionResourceList<T>({
     station: 'user',
     listType,
     scopeKey: accountId + '\u0000' + scope,
-    resetKey: q + filterKey,
+    resetKey: JSON.stringify([values, filterKey]),
     pageParam,
     pageSizeParam: listType + '_page_size',
   });
   const query = useQuery({
+    enabled: !invalidLink,
     queryKey: [
       ...connectionKeys.root(accountId),
       scope,
@@ -109,8 +128,16 @@ export function ConnectionResourceList<T>({
         : undefined,
     refetchInterval,
   });
-  useResourceListScroll(accountId, Boolean(query.data) && !query.isPlaceholderData, restoreScroll);
-  const isEmptyUnfiltered = query.data?.pagination.total_items === '0' && !q.trim() && !filterKey;
+  // Embedded pickers and the source directory can attach a result to a draft.
+  const picker = embedded || listType === 'source-models';
+  const showResults = !invalidLink && !(pending && picker);
+  useResourceListScroll(
+    accountId,
+    showResults && Boolean(query.data) && !query.isPlaceholderData,
+    restoreScroll,
+  );
+  const isEmptyUnfiltered =
+    showResults && query.data?.pagination.total_items === '0' && !q && !filterKey && !draft;
   const content = (
     <>
       {showHeading || actions ? (
@@ -119,36 +146,52 @@ export function ConnectionResourceList<T>({
       <PanelBody>
         {!isEmptyUnfiltered ? (
           <FilterBar
-            query={query}
+            query={showResults ? query : undefined}
             as="div"
-            activeCount={q ? 1 : 0}
+            activeCount={
+              Number(Boolean(q || repeated)) + Number(Boolean(filterKey || invalidFilter))
+            }
+            revealSecondary={invalidFilter}
+            submitDisabled={Boolean(error) || invalidFilter}
             search={
               <>
-                <Field label={t('common.connections.search')}>
+                <Field
+                  label={t('common.connections.search')}
+                  error={error}
+                  help={
+                    pending && !error && !invalidFilter ? t('common.searchNotApplied') : undefined
+                  }
+                >
                   {(props) => (
                     <input
                       {...props}
                       type="search"
                       placeholder={searchPlaceholder}
                       value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
+                      onChange={(event) => setEdit(event.target.value)}
                     />
                   )}
                 </Field>
               </>
             }
             secondary={filters}
-            onSubmit={() => applySearch(draft.trim())}
+            onSubmit={() => {
+              if (!error && !invalidFilter) {
+                applySearch(draft.trim());
+                setEdit(undefined);
+              }
+            }}
             onReset={() => {
-              setDraft('');
+              setEdit(undefined);
+              clearFilters?.();
               applySearch('');
             }}
           />
         ) : null}
-        {query.error ? (
+        {showResults && query.error ? (
           <CoreErrorPanel error={query.error} onRetry={() => void query.refetch()} />
         ) : null}
-        {query.isPending ? (
+        {!showResults ? null : query.isPending || (query.isPlaceholderData && picker) ? (
           <CoreLoading />
         ) : query.data && (!query.error || isOutcomeUnknown(query.error)) ? (
           <>
@@ -171,7 +214,7 @@ export function ConnectionResourceList<T>({
             <PagePagination
               metadata={query.data.pagination}
               requestedPage={pager.page}
-              busy={query.isPlaceholderData}
+              busy={query.isPlaceholderData || pending}
               onPageChange={pager.setPage}
               onPageSizeChange={pager.setPageSize}
             />

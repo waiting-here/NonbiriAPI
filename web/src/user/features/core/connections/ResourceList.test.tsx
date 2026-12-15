@@ -1,0 +1,100 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { useLocation, useNavigate } from 'react-router';
+import { renderWithProviders } from '../../../../../test/unit/support';
+import type { PageWindow } from '../pageTypes';
+import { ConnectionResourceList } from './ResourceList';
+
+const loadPage = async ({ page, pageSize }: PageWindow, name: string) => ({
+  data: [{ name: name || 'Everything' }],
+  next_cursor: null,
+  pagination: { page, page_size: pageSize, total_items: '26', total_pages: '2' },
+});
+function Harness({ load }: { load: typeof loadPage }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <ConnectionResourceList
+        embedded
+        accountId="1"
+        scope="2"
+        listType="manual-entries"
+        title="Entries"
+        searchPlaceholder="Service or address"
+        load={load}
+        rowKey={(item) => item.name}
+        columns={[
+          {
+            key: 'source',
+            header: 'Source',
+            render: (item) => <button type="button">Use {item.name}</button>,
+          },
+        ]}
+      />
+      <output data-testid="url">{location.search}</output>
+      <button type="button" onClick={() => navigate(-1)}>
+        Back
+      </button>
+    </>
+  );
+}
+describe('connection list filters', () => {
+  it('requires a single explicit query before fetching a repeated link, even after Back', async () => {
+    const load = vi.fn(loadPage);
+    const view = await renderWithProviders(<Harness load={load} />, {
+      station: 'user',
+      role: 'user',
+      route:
+        '/endpoints?manual-entries_q=first&manual-entries_q=second&manual-entries_page=2&pane=keep',
+    });
+    const field = screen.getByRole('searchbox');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveValue('');
+    expect(field).toHaveAccessibleDescription(/more than once/);
+    const submit = screen.getByRole('button', { name: 'Search' });
+    expect(submit).toBeDisabled();
+    expect(load).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: 'first' } });
+    await view.user.click(submit);
+    expect(await screen.findByRole('button', { name: 'Use first' })).toBeVisible();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load.mock.calls[0]![0].page).toBe('1');
+    expect(screen.getByTestId('url')).toHaveTextContent('pane=keep');
+    await view.user.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Use first' })).toBeNull();
+    await view.user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(await screen.findByRole('button', { name: 'Use Everything' })).toBeVisible();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('blocks old choices while editing and checks Unicode before changing the URL', async () => {
+    const load = vi.fn(loadPage);
+    const view = await renderWithProviders(<Harness load={load} />, {
+      station: 'user',
+      role: 'user',
+      route: '/endpoints?manual-entries_q=old',
+    });
+    expect(await screen.findByRole('button', { name: 'Use old' })).toBeVisible();
+    const field = screen.getByRole('searchbox');
+    const name = '🐋'.repeat(128);
+    for (const pasted of [name + 'a', 'col\ttwo']) {
+      fireEvent.change(field, { target: { value: pasted } });
+      expect(field).toHaveValue(pasted);
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('url')).toHaveTextContent('manual-entries_q=old');
+      expect(screen.queryByRole('button', { name: 'Use old' })).toBeNull();
+    }
+    fireEvent.change(field, { target: { value: '  ' + name + ' ' } });
+    expect(screen.queryByRole('button', { name: 'Use old' })).toBeNull();
+    expect(screen.getByText(/changes haven.t been applied/)).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(load.mock.calls[1]![1]).toBe(name);
+  });
+});

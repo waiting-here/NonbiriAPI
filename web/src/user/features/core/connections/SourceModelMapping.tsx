@@ -22,13 +22,17 @@ export function SourceModelMapping({
   const { t } = useTranslation();
   const [selected, setSelected] = useState<DiscoveryModel[]>([]);
   const [params, setParams] = useSearchState();
-  const rawState = params.get('source_models_state');
+  const states = params.getAll('source_models_state');
+  const rawState = states.length === 1 ? states[0] : '';
   const state = rawState === 'current' || rawState === 'stale' ? rawState : '';
+  const stateError =
+    states.length > 1 || (rawState && !state) ? t('common.invalidFilterChoice') : undefined;
   const setState = (value: string) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
       if (value) next.set('source_models_state', value);
       else next.delete('source_models_state');
+      if (next.has('source-models_page')) next.set('source-models_page', '1');
       return next;
     });
   const [manual, setManual] = useState('');
@@ -44,17 +48,25 @@ export function SourceModelMapping({
         accountId={accountId}
         scope={source.id}
         listType="source-models"
+        searchLimit={512}
+        invalidFilter={Boolean(stateError)}
+        clearFilters={() => setState('')}
         title={t('common.connections.catalog')}
         searchPlaceholder={t('common.connections.modelSearch')}
         filterKey={state}
         filters={
-          <Field label={t('common.connections.catalogState')}>
+          <Field label={t('common.connections.catalogState')} error={stateError}>
             {(props) => (
               <select
                 {...props}
-                value={state}
-                onChange={(event) => setState(event.target.value as typeof state)}
+                value={stateError ? 'invalid' : state}
+                onChange={(event) => setState(event.target.value)}
               >
+                {stateError ? (
+                  <option disabled value="invalid">
+                    {t('common.chooseFilter')}
+                  </option>
+                ) : null}
                 <option value="">{t('common.connections.all')}</option>
                 <option value="current">{t('common.connections.currentCatalog')}</option>
                 <option value="stale">{t('common.connections.staleCatalog')}</option>
