@@ -8,6 +8,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/diagnostic"
+	"github.com/waiting-here/NonbiriAPI/internal/requestkind"
 	"github.com/waiting-here/NonbiriAPI/internal/textprivacy"
 	"github.com/waiting-here/NonbiriAPI/internal/upstreamerror"
 	"strconv"
@@ -180,7 +181,8 @@ const diagnosticSubjects = `
  LEFT JOIN accepted_operations o ON o.id=e.operation_id
  LEFT JOIN image_model_refreshes f ON f.operation_id=o.id
 `
-const diagnosticJoins = " FROM request_error_bodies e" + diagnosticSubjects + `
+const diagnosticJoins = " FROM request_error_bodies e" + diagnosticRelations
+const diagnosticRelations = diagnosticSubjects + `
  LEFT JOIN image_discovery_dispatches d ON d.operation_id=f.operation_id
 `
 const diagnosticLive = `
@@ -222,8 +224,35 @@ func scanDiagnostic(row diagnosticScanner, body *[]byte) (DiagnosticItem, error)
 	return out, nil
 }
 
-func diagnosticListQuery(f DiagnosticFilter, now int64) (string, []any) {
-	query := "SELECT " + diagnosticColumns + diagnosticJoins + " WHERE " + diagnosticLive + " AND e.created_at>=? AND e.created_at<?"
+// The three branches are disjoint by the foreign-key check on each event.
+// Start with narrow indexes. Ordering the full event table by id can visit
+// every ordinary API error to find a single older discovery.
+func independentDiagnosticEvents(kind string) string {
+	const tasks = "SELECT b.id FROM request_error_bodies b WHERE b.task_id IS NOT NULL"
+	const operations = "SELECT b.id FROM request_error_bodies b WHERE b.operation_id IS NOT NULL"
+	pulls := "SELECT b.id FROM request_logs l JOIN request_error_bodies b ON b.request_log_id=l.id WHERE " + requestkind.LogOperationSQL() + "='model_discovery'"
+	switch kind {
+	case "model_discovery":
+		return pulls
+	case "image_task":
+		return tasks
+	case "image_discovery":
+		return operations
+	case "all":
+		return pulls + " UNION ALL " + tasks + " UNION ALL " + operations
+	default:
+		return "SELECT NULL AS id WHERE 0"
+	}
+}
+
+func diagnosticListQuery(f DiagnosticFilter, now int64, recent bool) (string, []any) {
+	joins := diagnosticJoins
+	if f.Storage == "" && f.SubjectID == "" && !recent {
+		// Preserve the candidate-first join order. The original live and kind
+		// predicates still decide which rows can be returned.
+		joins = " FROM (" + independentDiagnosticEvents(f.Kind) + ") candidates CROSS JOIN request_error_bodies e ON e.id=candidates.id" + diagnosticRelations
+	}
+	query := "SELECT " + diagnosticColumns + joins + " WHERE " + diagnosticLive + " AND e.created_at>=? AND e.created_at<?"
 	args := []any{now, now - RetentionSeconds, now - RetentionSeconds, now - RetentionSeconds, f.From, f.To}
 	if f.Storage == "" {
 		query += " AND (l.id IS NULL OR l.route_kind='model_discovery')"
@@ -262,14 +291,46 @@ func diagnosticListQuery(f DiagnosticFilter, now int64) (string, []any) {
 		}
 		args = append(args, f.SubjectID)
 	}
+	const recentIDs = 128
 	if f.Before != "" {
 		id, _ := diagnosticNumber(f.Before, false)
 		query += " AND e.id<?"
 		args = append(args, id)
+		if recent {
+			query += " AND e.id>=?"
+			args = append(args, id-recentIDs)
+		}
+	} else if recent {
+		query += " AND e.id>(SELECT IFNULL(MAX(id),0) FROM request_error_bodies)-?"
+		args = append(args, recentIDs)
 	}
 	query += " ORDER BY e.id DESC LIMIT ?"
 	args = append(args, f.Limit+1)
 	return query, args
+}
+
+func readDiagnosticEvents(ctx context.Context, tx *sql.Tx, f DiagnosticFilter, now int64, recent bool) ([]DiagnosticItem, error) {
+	data := []DiagnosticItem{}
+	query, args := diagnosticListQuery(f, now, recent)
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	for rows.Next() {
+		item, e := scanDiagnostic(rows, nil)
+		if e != nil {
+			rows.Close()
+			return nil, ErrUnavailable
+		}
+		data = append(data, item)
+	}
+	if err = rows.Close(); err != nil {
+		return nil, ErrUnavailable
+	}
+	if err = rows.Err(); err != nil {
+		return nil, ErrUnavailable
+	}
+	return data, nil
 }
 
 func (r *DiagnosticReader) List(ctx context.Context, actor DiagnosticActor, filter DiagnosticFilter) (DiagnosticPage, error) {
@@ -287,25 +348,17 @@ func (r *DiagnosticReader) List(ctx context.Context, actor DiagnosticActor, filt
 		return out, err
 	}
 	defer tx.Rollback()
-	query, args := diagnosticListQuery(f, now)
-	rows, err := tx.QueryContext(ctx, query, args...)
+	// In a burst of independent errors the newest ids can fill a page without
+	// sorting the history. A short result is inconclusive, even with an id gap.
+	recent := f.Storage == "" && f.SubjectID == "" && f.Kind != "api_request"
+	data, err := readDiagnosticEvents(ctx, tx, f, now, recent)
+	if err == nil && recent && len(data) <= f.Limit {
+		data, err = readDiagnosticEvents(ctx, tx, f, now, false)
+	}
 	if err != nil {
-		return out, ErrUnavailable
+		return out, err
 	}
-	for rows.Next() {
-		item, e := scanDiagnostic(rows, nil)
-		if e != nil {
-			rows.Close()
-			return out, ErrUnavailable
-		}
-		out.Data = append(out.Data, item)
-	}
-	if err = rows.Close(); err != nil {
-		return out, ErrUnavailable
-	}
-	if err = rows.Err(); err != nil {
-		return out, ErrUnavailable
-	}
+	out.Data = data
 	if len(out.Data) > f.Limit {
 		out.Data = out.Data[:f.Limit]
 		next := out.Data[len(out.Data)-1].ID

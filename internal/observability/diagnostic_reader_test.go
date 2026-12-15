@@ -379,6 +379,81 @@ func TestDiagnosticListLocatesSingleSubject(t *testing.T) {
 	}
 }
 
+func TestDiagnosticListFindsOlderEventsAcrossGaps(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	now := f.repository.now().Unix()
+	task, operation := f.imageRoots(t)
+	pull := f.discovery(t, now)
+	first := f.capture(t, DiagnosticRef{RequestID: pull, AttemptSeq: 1}, "text/plain", []byte("test"))
+	second := f.capture(t, DiagnosticRef{TaskID: task, AttemptSeq: 1}, "text/plain", []byte("test"))
+	third := f.capture(t, DiagnosticRef{OperationID: operation, AttemptSeq: 1}, "text/plain", []byte("test"))
+	// Older events remain visible even when the most recent id range has
+	// no matches or exactly one full page but no proof of the next page.
+	ordinary, _ := observedLog(t, f.repository, f.owner, now)
+	if _, err := f.repository.db.Exec(`INSERT INTO request_error_bodies(id,request_log_id,attempt_seq,event_seq,http_status,content_type,bytes_saved,truncated,save_state,created_at,expires_at)
+ SELECT 1000000,id,1,1,503,'text/plain',0,0,'capacity_exhausted',?,? FROM request_logs WHERE logical_request_id=?`, now, now+RetentionSeconds, ordinary); err != nil {
+		t.Fatal(err)
+	}
+	last := f.capture(t, DiagnosticRef{RequestID: pull, AttemptSeq: 1, EventSeq: 1}, "text/plain", []byte("latest"))
+	for _, tc := range []struct {
+		filter     DiagnosticFilter
+		want, next string
+	}{
+		{DiagnosticFilter{Limit: 1}, last, last},
+		{DiagnosticFilter{Before: last, Limit: 2}, third + "," + second, second},
+		{DiagnosticFilter{Before: second, Limit: 2}, first, ""},
+		{DiagnosticFilter{Kind: "image_discovery"}, third, ""},
+		{DiagnosticFilter{Kind: "image_task"}, second, ""},
+		{DiagnosticFilter{Kind: "model_discovery"}, last + "," + first, ""},
+		{DiagnosticFilter{UserID: f.admin.UserID}, third, ""},
+		{DiagnosticFilter{Kind: "api_request"}, "", ""},
+		{DiagnosticFilter{Storage: "missing"}, "1000000", ""},
+	} {
+		page, err := f.reader.List(diagContext(f.steward), diagActor(f.steward), tc.filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, item := range page.Data {
+			ids = append(ids, item.ID)
+		}
+		var next string
+		if page.NextBefore != nil {
+			next = *page.NextBefore
+		}
+		if got := strings.Join(ids, ","); got != tc.want || next != tc.next {
+			t.Fatalf("%+v: got %q next %q want %q next %q", tc.filter, got, next, tc.want, tc.next)
+		}
+	}
+}
+
+func TestDiagnosticListLimitsOrdinaryHistory(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	now := f.repository.now().Unix()
+	filter, err := normalizeDiagnosticFilter(DiagnosticFilter{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, recent := range []bool{false, true} {
+		query, args := diagnosticListQuery(filter, now, recent)
+		plan := errorLookupPlan(t, f.repository.db, query, args...)
+		if strings.Contains(plan, "SCAN e;") || strings.Contains(plan, "SCAN b;") {
+			t.Fatalf("full event scan: %s", plan)
+		}
+		if recent {
+			if !strings.Contains(plan, "SEARCH e USING INTEGER PRIMARY KEY (rowid>?)") {
+				t.Fatalf("unbounded newest page: %s", plan)
+			}
+			continue
+		}
+		for _, index := range []string{"idx_request_logs_operation_started", "idx_request_errors_request", "idx_request_errors_task", "idx_request_errors_operation"} {
+			if !strings.Contains(plan, index) {
+				t.Fatalf("missing %s: %s", index, plan)
+			}
+		}
+	}
+}
+
 func TestDiagnosticListUsesSubjectIndex(t *testing.T) {
 	f := newDiagnosticFixture(t)
 	now := f.repository.now().Unix()
@@ -387,7 +462,7 @@ func TestDiagnosticListUsesSubjectIndex(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		q, args := diagnosticListQuery(filter, now)
+		q, args := diagnosticListQuery(filter, now, false)
 		plan := errorLookupPlan(t, f.repository.db, q, args...)
 		if !strings.Contains(plan, "idx_request_errors_"+tc.index+" (") || strings.Contains(plan, "SCAN e ") {
 			t.Fatalf("%s lookup reads unrelated events: %s", tc.prefix, plan)
