@@ -19,7 +19,8 @@ import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { PagePagination } from '@shared/operations/PagePagination';
 import actionTitles from '../../../../../internal/managementlog/action_titles.json';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
-import { usePagePager } from '@shared/operations/usePagePager';
+import { validResourceID } from '@shared/utils/identifiers';
+import { validOpaqueID } from '@shared/operations/wire';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { responseOutcomeUnknown } from '@shared/operations/api';
@@ -82,16 +83,49 @@ function OutcomeBadge({ outcome }: { outcome: string }) {
     </span>
   );
 }
-function targetLink(kind: string, id: string | undefined) {
-  if (kind === 'credit_fund') return '/credit-fund';
-  if (!id) return undefined;
-  if (/^[1-9]\d{0,18}$/.test(id)) {
-    if (kind === 'user') return '/users?user=' + id;
-    if (kind === 'alert') return '/alerts?alert_id=' + id;
-    if (kind === 'donation') return '/charity?charity_section=donations&managed_donation=' + id;
+// Interactive routes use a path segment as the target kind. Batch and
+// background operations can name the same resource with a singular kind.
+function targetLink(kind: string, id: string) {
+  if (kind === 'credit_fund') return { domain: 'credit-fund', to: '/credit-fund' };
+  const resource = kind.replaceAll('-', '_');
+  if (
+    ['report', 'reports', 'report_case', 'report_cases'].includes(resource) &&
+    validOpaqueID(id, 'rpc_')
+  )
+    return { domain: 'reports', to: '/reports/' + id };
+  if (['announcement', 'announcements'].includes(resource) && validOpaqueID(id, 'ann_'))
+    return { domain: 'announcements', to: '/announcements/' + id };
+  if (!validResourceID(id)) return;
+  switch (resource) {
+    case 'user':
+    case 'users':
+    case 'steward':
+      return { domain: 'users', to: '/users?user=' + id };
+    case 'alert':
+    case 'alerts':
+    case 'admin_alerts':
+      return { domain: 'alerts', to: '/alerts?alert_id=' + id };
+    case 'donation':
+    case 'donations':
+      return { domain: 'donations', to: '/charity?charity_section=donations&donation_id=' + id };
+    case 'charity_model':
+    case 'charity_models':
+      return {
+        domain: 'charity-models',
+        to: '/charity?charity_section=models&charity_model=' + id,
+      };
+    case 'charity_price_template':
+    case 'charity_price_templates':
+      return {
+        domain: 'charity-price-templates',
+        to: '/charity?charity_section=templates&price_template=' + id,
+      };
   }
-  if (kind === 'report' && /^rpc_[A-Za-z0-9_-]{22}$/.test(id)) return '/reports/' + id;
-  return undefined;
+}
+function clearDetail(params: URLSearchParams) {
+  params.delete('mh_detail');
+  params.delete('mh_items_page');
+  params.delete('mh_items_size');
 }
 function Executor({
   value: { source, actor, authorizer },
@@ -112,10 +146,11 @@ function Executor({
     );
   if (source === 'ai_auto' || source === 'mainstream_rule')
     return <span>{t(`admin.managementHistory.sources.${source}`)}</span>;
+  const user = targetLink('user', actor.id);
   return (
     <span>
-      {actor.id && targetLink('user', actor.id) ? (
-        <Link to={targetLink('user', actor.id)!}>{actor.name || actor.id}</Link>
+      {user ? (
+        <Link to={user.to}>{actor.name || actor.id}</Link>
       ) : (
         actor.name || actor.id || t('admin.managementHistory.unidentified')
       )}
@@ -230,7 +265,7 @@ export function ManagementHistory({ account }: { account: string }) {
   const update = (key: string, value: string) =>
     setParams((old) => {
       const next = new URLSearchParams(old);
-      if (key === 'mh_job' && value) next.delete('mh_detail');
+      if (key === 'mh_detail' || (key === 'mh_job' && value)) clearDetail(next);
       if (value) next.set(key, value);
       else next.delete(key);
       return next;
@@ -245,7 +280,7 @@ export function ManagementHistory({ account }: { account: string }) {
             next.set('mh_' + key, String(value[key]));
         }
         next.delete('mh_page');
-        next.delete('mh_detail');
+        clearDetail(next);
         next.delete('mh_group_page');
         return next;
       },
@@ -260,7 +295,7 @@ export function ManagementHistory({ account }: { account: string }) {
     setParams((old) => {
       const next = new URLSearchParams(old);
       next.set('mh_view', value);
-      next.delete('mh_detail');
+      clearDetail(next);
       if (value === 'groups' && old.has('mh_group_key')) {
         next.delete('mh_group_key');
         next.set('mh_page', old.get('mh_group_page') ?? '1');
@@ -345,7 +380,7 @@ export function ManagementHistory({ account }: { account: string }) {
               next.set('mh_group_page', pager.page);
               next.set('mh_view', 'operations');
               next.delete('mh_page');
-              next.delete('mh_detail');
+              clearDetail(next);
               return next;
             });
           }}
@@ -583,9 +618,11 @@ function OperationDetail({
   onJob: (value: string) => void;
 }) {
   const { t } = useTranslation();
-  const pager = usePagePager({
+  const pager = useUrlPagePager({
     station: 'admin',
     listType: 'management-history-targets',
+    pageParam: 'mh_items_page',
+    pageSizeParam: 'mh_items_size',
     scopeKey: account + ':' + id,
   });
   const detail = useQuery({
@@ -688,14 +725,19 @@ function OperationDetail({
                       const entry = fund && historyReceipt(item, detail.data?.created_at, account);
                       const label = fund
                         ? t('admin.creditFund.title')
-                        : item.target_name || item.target_id || '—';
+                        : item.target_name ||
+                          (target
+                            ? t(`admin.managementHistory.domains.${target.domain}`) +
+                              ' · ' +
+                              item.target_id
+                            : item.target_id || '—');
                       const hint = fund
                         ? item.target_id !== '1' && item.target_id
                         : item.target_kind +
                           (item.target_name && item.target_id ? ' · ' + item.target_id : '');
                       return (
                         <span>
-                          {target ? <Link to={target}>{label}</Link> : label}
+                          {target ? <Link to={target.to}>{label}</Link> : label}
                           {hint && (
                             <small className="nb-muted management-history__target-kind">
                               {hint}

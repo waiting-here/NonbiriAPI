@@ -116,6 +116,103 @@ describe('management history workflows', () => {
     },
   );
 
+  it('opens only targets with a matching kind and a usable resource ID', async () => {
+    const report = 'rpc_' + 'a'.repeat(21) + 'w';
+    const announcement = 'ann_' + 'b'.repeat(21) + 'Q';
+    const cases: [string, string, string | null][] = [
+      ['users', '9223372036854775807', '/users?user=9223372036854775807'],
+      ['user', '7', '/users?user=7'],
+      ['alert', '13', '/alerts?alert_id=13'],
+      ['alerts', '14', '/alerts?alert_id=14'],
+      ['donation', '15', '/charity?charity_section=donations&donation_id=15'],
+      ['donations', '16', '/charity?charity_section=donations&donation_id=16'],
+      ['charity-models', '17', '/charity?charity_section=models&charity_model=17'],
+      ['charity_price_template', '18', '/charity?charity_section=templates&price_template=18'],
+      ['report_case', report, '/reports/' + report],
+      ['reports', report, '/reports/' + report],
+      ['announcements', announcement, '/announcements/' + announcement],
+      ['users', '9223372036854775808', null],
+      ['donations', '0', null],
+      ['alerts', '012', null],
+      ['donation_key', '16', null],
+      ['donation_use', '16', null],
+      ['report_target', report, null],
+      ['report_case', report.slice(0, -1) + 'B', null],
+      ['reports', announcement, null],
+      ['announcements', report, null],
+    ];
+    mocks.items.mockResolvedValue({
+      items: cases.map(([target_kind, target_id], i) => ({
+        ordinal: String(i + 1),
+        action: 'update',
+        target_kind,
+        target_id,
+        target_name: 'Object ' + i,
+        outcome: 'succeeded',
+        code: '',
+        changes: [],
+      })),
+      total: String(cases.length),
+      page: 1,
+      page_size: 20,
+    });
+    await renderWithProviders(<ManagementHistory account="synthetic" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/management-operations?mh_view=operations&mh_detail=' + operation.id,
+    });
+    await screen.findByText('Object 0');
+    cases.forEach(([, , path], i) => {
+      const name = screen.getByText('Object ' + i);
+      if (path) expect(name.closest('a')).toHaveAttribute('href', path);
+      else expect(name.closest('a')).toBeNull();
+    });
+  });
+
+  it('restores the target page independently and starts the next detail at page one', async () => {
+    mocks.items.mockResolvedValue({
+      items: [
+        {
+          ordinal: '21',
+          action: 'approve',
+          target_kind: 'donations',
+          target_id: '9007199254740999',
+          target_name: '',
+          outcome: 'succeeded',
+          code: '',
+          changes: [],
+        },
+      ],
+      total: '21',
+      page: 2,
+      page_size: 20,
+    });
+    const view = await renderWithProviders(
+      <>
+        <ManagementHistory account="synthetic" />
+        <HistoryAddress />
+      </>,
+      {
+        station: 'admin',
+        role: 'admin',
+        route:
+          '/management-operations?mh_view=operations&mh_items_page=2&mh_detail=' + operation.id,
+      },
+    );
+    expect(
+      await screen.findByRole('link', { name: 'Donations · 9007199254740999' }),
+    ).toHaveAttribute('href', '/charity?charity_section=donations&donation_id=9007199254740999');
+    expect(mocks.items).toHaveBeenCalledWith(operation.id, '2', 20, expect.any(AbortSignal));
+    await view.user.click(screen.getByRole('button', { name: 'Close details' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('History address')).not.toHaveTextContent('mh_items_page'),
+    );
+    await view.user.click(await screen.findByRole('button', { name: 'Details · ' + operation.id }));
+    await waitFor(() =>
+      expect(mocks.items).toHaveBeenLastCalledWith(operation.id, '1', 20, expect.any(AbortSignal)),
+    );
+  });
+
   it('opens a grouped operation with its human authorization without loading every target', async () => {
     mocks.list.mockImplementation(async (_filter, view, page) => ({
       ...history(view),

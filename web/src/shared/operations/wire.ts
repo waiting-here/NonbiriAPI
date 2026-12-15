@@ -175,11 +175,17 @@ export function nullableDecimalID(value: unknown, label: string): string | null 
   return value === null ? null : decimalID(value, label);
 }
 
+export function validOpaqueID(value: unknown, prefix: string): value is string {
+  return (
+    typeof value === 'string' &&
+    value.startsWith(prefix) &&
+    value.length === prefix.length + 22 &&
+    /^[A-Za-z0-9_-]{21}[AQgw]$/.test(value.slice(prefix.length))
+  );
+}
+
 export function opaqueID(value: unknown, prefix: string, label: string): string {
-  if (typeof value !== 'string' || value.length !== prefix.length + 22 || !value.startsWith(prefix))
-    invalidResponse(label);
-  const suffix = value.slice(prefix.length);
-  if (!/^[A-Za-z0-9_-]{22}$/.test(suffix) || !/[AQgw]$/.test(suffix)) invalidResponse(label);
+  if (!validOpaqueID(value, prefix)) invalidResponse(label);
   return value;
 }
 

@@ -1153,6 +1153,35 @@ test('level 5 with full donation scope handles four custom-source keys and edits
       );
       expect(handled.keys).toHaveLength(4);
       expect(handled.keys.map(snapshot)).toEqual(memberSnapshot);
+
+      const history = await admin.newPage();
+      const search = new URLSearchParams({
+        mh_view: 'operations',
+        mh_domain: 'donations',
+        mh_action: 'handling.processed',
+        mh_target_kind: 'donations',
+        mh_target_id: data.processing_donation_id,
+      });
+      await history.goto(state.admin_url + '/management-operations?' + search);
+      await history.getByRole('button', { name: /^Details · [0-9]+$/ }).click();
+      const target = history.locator(
+        `a[href="/charity?charity_section=donations&donation_id=${data.processing_donation_id}"]`,
+      );
+      await expect(target).toBeVisible();
+      const from = history.url();
+      const opened = history.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+          '/admin/api/donations/' + data.processing_donation_id,
+      );
+      await target.click();
+      expect((await opened).status()).toBe(200);
+      await expect(
+        history.getByRole('heading', { name: common.common.donationReview.title, exact: true }),
+      ).toBeVisible();
+      await history.goBack();
+      await expect(history).toHaveURL(from);
+      await expect(target).toBeVisible();
     } finally {
       await admin.close();
     }
