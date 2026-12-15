@@ -16,7 +16,7 @@ import { RequestView } from './RequestView';
 import { SummaryView } from './UsageReview';
 import { NarrowFilters, ReviewFilters } from './ReviewFilters';
 import { kindLabel, queryOptions, useStamp, type Scope } from './reviewScope';
-import { clearAccount, type ReviewSearch } from './auditWindow';
+import { clearAccount, modelTooLong, type ReviewSearch } from './auditWindow';
 
 function Coverage({ value, c }: { value: string; c: RiskCopy }) {
   const { t } = useTranslation();
@@ -311,6 +311,7 @@ export function UserDetail({
   const rawSize = Number(params.get('audit_user_size'));
   const size = isPageSize(rawSize) && rawSize !== 10 ? rawSize : 20;
   const selectedModel = params.get('audit_user_model') ?? '';
+  const invalidModel = modelTooLong(selectedModel);
   const { t } = useTranslation();
   const stamp = useStamp();
   const title = useRef<HTMLHeadingElement>(null);
@@ -358,6 +359,7 @@ export function UserDetail({
         signal,
       ),
     ...queryOptions,
+    enabled: !invalidModel,
     staleTime: 3000,
     refetchOnReconnect: 'always',
   });
@@ -463,7 +465,11 @@ export function UserDetail({
           from={range?.from ?? from}
           to={range?.to ?? to}
         />
-        <NarrowFilters label={t('common.auditReview.detailsOptions')}>
+        <NarrowFilters
+          key={invalidModel ? 'invalid' : 'details'}
+          defaultOpen={invalidModel}
+          label={t('common.auditReview.detailsOptions')}
+        >
           <ReviewFilters
             role={role}
             kind="client_hits"
@@ -475,7 +481,7 @@ export function UserDetail({
           <small>{t('common.auditReview.modelHelp')}</small>
         </NarrowFilters>
       </Card>
-      {query.error ? (
+      {invalidModel ? null : query.error ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : query.data ? (
         <>

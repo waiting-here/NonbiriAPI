@@ -1023,6 +1023,88 @@ it('shows the comparison sample and keeps absent dispatch evidence distinct from
   expect(screen.getByText('upstream')).toBeVisible();
 });
 
+it('keeps an oversized client model visible without widening a read-only search', async () => {
+  const tooLong = 'x'.repeat(512) + 'Z';
+  const exact = '云'.repeat(170) + 'ab';
+  api.clients.mockResolvedValue({
+    items: [],
+    has_more: false,
+    next: '',
+    from: 1790000000,
+    to: 1790003600,
+    scanned: 0,
+    coverage: 'complete',
+  });
+  const view = await renderWithProviders(
+    <>
+      <RiskAuditPanel role="steward" scopeKey="5" canRead />
+      <HistoryProbe />
+    </>,
+    {
+      station: 'user',
+      role: 'level5',
+      locale: 'en',
+      route: '/steward?tab=risk&audit_tab=clients&audit_model=' + tooLong,
+    },
+  );
+  const model = screen.getByRole('textbox', { name: 'Model' });
+  const search = within(model.closest('form')!).getByRole('button', { name: 'Search' });
+  expect(model).toHaveValue(tooLong);
+  expect(model).toHaveAccessibleDescription(/512 bytes/);
+  expect(search).toBeDisabled();
+  expect(api.clients).not.toHaveBeenCalled();
+  await view.user.clear(model);
+  await view.user.paste(exact);
+  await view.user.click(search);
+  await waitFor(() => expect(api.clients.mock.lastCall?.[0].model).toBe(exact));
+  const count = api.clients.mock.calls.length;
+  await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
+  expect(model).toHaveValue(tooLong);
+  expect(search).toBeDisabled();
+  expect(api.clients).toHaveBeenCalledTimes(count);
+  await view.user.click(within(model.closest('form')!).getByRole('button', { name: 'Reset' }));
+  await waitFor(() => expect(api.clients.mock.calls.length).toBeGreaterThan(count));
+  expect(api.clients.mock.lastCall?.[0].model).toBeUndefined();
+  expect(model).toHaveValue('');
+});
+
+it('lets reviewers correct a multi-byte detail link before reading the account', async () => {
+  const tooLong = '云'.repeat(171);
+  const view = await renderWithProviders(
+    <>
+      <RiskAuditPanel role="admin" scopeKey="operator" />
+      <HistoryProbe />
+    </>,
+    {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route:
+        '/abuse-audit?audit_user=' +
+        summary.user_id +
+        '&audit_user_model=' +
+        encodeURIComponent(tooLong),
+    },
+  );
+  const model = screen.getByRole('textbox', { name: 'Model' });
+  expect(model).toHaveValue(tooLong);
+  expect(model).toHaveAccessibleDescription(/512 bytes/);
+  expect(
+    screen.getByRole('button', { expanded: true, name: 'Filter time, call type and model' }),
+  ).toBeInTheDocument();
+  expect(api.user).not.toHaveBeenCalled();
+  await view.user.clear(model);
+  await view.user.paste('🔥'.repeat(128));
+  await view.user.click(within(model.closest('form')!).getByRole('button', { name: 'Search' }));
+  await screen.findByText('Minute observations');
+  expect(api.user.mock.lastCall?.[1].model).toBe('🔥'.repeat(128));
+  const count = api.user.mock.calls.length;
+  await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
+  expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue(tooLong);
+  expect(screen.queryByText('Minute observations')).toBeNull();
+  expect(api.user).toHaveBeenCalledTimes(count);
+});
+
 it('restores the user model draft with the query on Back and Forward', async () => {
   const view = await renderWithProviders(
     <>

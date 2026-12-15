@@ -7,7 +7,13 @@ import { FilterBar } from '@shared/components/ui/FilterBar';
 import { createTimeDraft, timeDraftValue } from '@shared/time';
 import { riskCopy } from './copy';
 import type { Filters, RiskRole, TaskKind } from './api';
-import { usageSignal, type ReviewSearch, type UsageSignal } from './auditWindow';
+import {
+  auditModelBytes,
+  modelTooLong,
+  usageSignal,
+  type ReviewSearch,
+  type UsageSignal,
+} from './auditWindow';
 
 // On a phone let reviewers see the current results before the search form.
 // Keep controls mounted, including unsent changes, when the width changes.
@@ -116,10 +122,12 @@ export function ReviewFilters({
     setInvalid(false);
     setDraft((current) => ({ ...current, ...change }));
   };
+  const invalidModel = kind === 'client_hits' && modelTooLong(draft.model);
   function apply() {
+    if (invalidModel) return;
     const query: ReviewSearch = { kind: kind === 'access' ? 'total' : draft.kind };
     if (kind === 'users') query.signal = draft.signal;
-    if (kind === 'client_hits' && draft.model.trim()) query.model = draft.model.trim();
+    if (kind === 'client_hits' && draft.model) query.model = draft.model;
     if (draft.range === 'custom') {
       // A saved window is already an absolute pair of server timestamps.
       // Only wall-clock edits require a working site time-zone lookup.
@@ -160,7 +168,7 @@ export function ReviewFilters({
           Number(kind === 'users' && draft.signal !== 'any')
         }
         submitLabel={label}
-        submitDisabled={disabled}
+        submitDisabled={disabled || invalidModel}
         resetDisabled={disabled}
         onSubmit={apply}
         onReset={() => {
@@ -243,13 +251,18 @@ export function ReviewFilters({
               </Field>
             )}
             {kind === 'client_hits' && (
-              <Field label={c.model} size="short">
+              <Field
+                label={c.model}
+                size="short"
+                error={
+                  invalidModel ? t('logs.maxFilterBytes', { limit: auditModelBytes }) : undefined
+                }
+              >
                 {(field) => (
                   <input
                     {...field}
                     value={draft.model}
                     placeholder={t('common.auditScans.any')}
-                    maxLength={512}
                     onChange={(e) => update({ model: e.target.value })}
                   />
                 )}

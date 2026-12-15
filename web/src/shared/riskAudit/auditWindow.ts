@@ -1,3 +1,4 @@
+import { exceedsSearchLimit } from '@shared/utils/textLimits';
 import type { Filters, TaskKind, TaskScan } from './api';
 
 export type UsageSignal = '' | 'any' | 'rpm' | 'concurrency';
@@ -30,6 +31,11 @@ export function usageSignal(value: string | null): UsageSignal {
   return value === 'all' || value === '' ? '' : 'any';
 }
 
+export const auditModelBytes = 512;
+export function modelTooLong(model = '') {
+  return exceedsSearchLimit(model, { bytes: auditModelBytes });
+}
+
 const filterFields = ['from', 'to', 'lookback_hours', 'kind', 'model'] as const;
 export function initialWindow(params?: URLSearchParams): Filters {
   const result: Filters = { kind: 'total', limit: 100 };
@@ -42,7 +48,8 @@ export function initialWindow(params?: URLSearchParams): Filters {
   const kind = params.get('audit_kind');
   if (kind && ['total', 'self', 'charity', 'unclassified'].includes(kind)) result.kind = kind;
   const model = params.get('audit_model');
-  if (model && model.length <= 512) result.model = model;
+  // An invalid model is still a filter. Let the reviewer correct it before reading any matches.
+  if (model && params.get('audit_tab') === 'clients') result.model = model;
   return result;
 }
 

@@ -8,7 +8,7 @@ import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { riskAPI, type Page } from './api';
 import { ReviewFilters, ReviewOptions } from './ReviewFilters';
 import { kindLabel } from './reviewScope';
-import { usageSignal, type UsageSignal } from './auditWindow';
+import { modelTooLong, usageSignal, type UsageSignal } from './auditWindow';
 import {
   automaticReads,
   liveFilters,
@@ -62,16 +62,18 @@ export function LiveResults<T>(props: TaskProps<T>) {
           </ReviewOptions>
         </Card>
       )}
-      <LivePage
-        {...props}
-        key={JSON.stringify([identity, generation, pos?.pages.length ?? 0])}
-        identity={identity}
-        generation={generation}
-        signal={signal}
-        pos={pos}
-        turn={turn}
-        restart={restart}
-      />
+      {(kind !== 'client_hits' || !modelTooLong(filters.model)) && (
+        <LivePage
+          {...props}
+          key={JSON.stringify([identity, generation, pos?.pages.length ?? 0])}
+          identity={identity}
+          generation={generation}
+          signal={signal}
+          pos={pos}
+          turn={turn}
+          restart={restart}
+        />
+      )}
     </div>
   );
 }
