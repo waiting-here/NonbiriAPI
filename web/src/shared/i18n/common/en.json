@@ -2295,6 +2295,9 @@
     "bindingPresets": {
       "title": "Channel binding presets",
       "help": "Map exact upstream model IDs to charity models, then apply a preset to all keys in a donation.",
+      "multipleChannels": "This link names more than one channel. Choose one from the list.",
+      "channelOffPage": "The linked channel is missing from this page. Check the filters or try another page.",
+      "clearSelection": "Clear selection",
       "backChannels": "Back to channels",
       "backCharity": "Back to charity management",
       "searchChannels": "Search channels",

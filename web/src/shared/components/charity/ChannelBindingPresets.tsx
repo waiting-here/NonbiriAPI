@@ -18,7 +18,7 @@ import {
   type PresetSaveInput,
 } from '@shared/operations/charityBindingBatch';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
-import { useSearchDraft } from '@shared/operations/useSearchDraft';
+import { singleFilter, useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { usePagePager } from '@shared/operations/usePagePager';
@@ -30,6 +30,7 @@ import {
   Button,
   DataTable,
   Field,
+  RepeatedFilterError,
   TextFilterBar,
   Note,
   OutcomeNote,
@@ -55,16 +56,22 @@ export function ChannelBindingPresets({
   const { t } = useTranslation();
   const location = useLocation();
   const [params, setParams] = useSearchState();
-  const q = (params.get('q') ?? '').trim();
-  const queryValid = validManagementSearch(q);
-  const state =
-    params.get('state') === 'retired'
-      ? 'retired'
-      : params.get('state') === 'all'
-        ? 'all'
-        : 'active';
-  const [search, setSearch] = useSearchDraft(q);
-  const selected = params.get('preset_channel') ?? '';
+  const rawQuery = singleFilter(params, 'q');
+  const q = rawQuery?.trim() ?? '';
+  const rawState = singleFilter(params, 'state');
+  const state = rawState === 'retired' || rawState === 'all' ? rawState : 'active';
+  const invalidState = rawState !== '' && rawState !== state;
+  const queryValid = rawQuery !== null && validManagementSearch(q) && !invalidState;
+  const [search, setSearch] = useSearchDraft(rawQuery === null ? null : q);
+  const selected = singleFilter(params, 'preset_channel');
+  const applySearch = (term: string) =>
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (term) next.set('q', term);
+      else next.delete('q');
+      next.set('page', '1');
+      return next;
+    });
   const setChannel = (value: PresetChannel | null) =>
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -95,9 +102,11 @@ export function ChannelBindingPresets({
     retry: false,
   });
   const channel =
-    visited.find((row) => row.channel_id === selected) ??
-    list.data?.data.find((row) => row.channel_id === selected) ??
-    null;
+    queryValid && selected
+      ? (visited.find((row) => row.channel_id === selected) ??
+        list.data?.data.find((row) => row.channel_id === selected) ??
+        null)
+      : null;
   const mounted =
     channel && !visited.some((row) => row.channel_id === channel.channel_id)
       ? [...visited, channel]
@@ -138,10 +147,30 @@ export function ChannelBindingPresets({
         {!channel ? (
           <Panel>
             <PanelBody>
+              {(selected === null ||
+                (selected && queryValid && list.isSuccess && !list.isFetching)) && (
+                <Note
+                  tone="warn"
+                  action={
+                    <Button type="button" variant="ghost" onClick={() => setChannel(null)}>
+                      {t('common.bindingPresets.clearSelection')}
+                    </Button>
+                  }
+                >
+                  {selected === null
+                    ? t('common.bindingPresets.multipleChannels')
+                    : t('common.bindingPresets.channelOffPage')}
+                </Note>
+              )}
               <TextFilterBar
                 appliedValue={q}
-                query={list}
-                activeCount={q ? 1 : 0}
+                query={queryValid ? list : undefined}
+                searchError={
+                  rawQuery === null && !search.trim() ? (
+                    <RepeatedFilterError onClear={() => applySearch('')} />
+                  ) : undefined
+                }
+                activeCount={[q, state !== 'active'].filter(Boolean).length}
                 onReset={() => {
                   setSearch('');
                   setParams((previous) => {
@@ -152,26 +181,22 @@ export function ChannelBindingPresets({
                     return next;
                   });
                 }}
-                onSubmit={(term) =>
-                  setParams((previous) => {
-                    const next = new URLSearchParams(previous);
-                    if (term) next.set('q', term);
-                    else next.delete('q');
-                    next.set('page', '1');
-                    return next;
-                  })
-                }
+                onSubmit={applySearch}
                 label={t('common.bindingPresets.searchChannels')}
                 placeholder={t('common.bindingPresets.searchPlaceholder')}
                 value={search}
                 onChange={setSearch}
                 trim
               >
-                <Field label={t('common.status')} size="short">
+                <Field
+                  label={t('common.status')}
+                  size="short"
+                  error={invalidState ? t('common.invalidFilterChoice') : undefined}
+                >
                   {(props) => (
                     <select
                       {...props}
-                      value={state}
+                      value={invalidState ? 'invalid' : state}
                       onChange={(event) =>
                         setParams((previous) => {
                           const next = new URLSearchParams(previous);
@@ -181,6 +206,11 @@ export function ChannelBindingPresets({
                         })
                       }
                     >
+                      {invalidState && (
+                        <option value="invalid" disabled>
+                          {t('common.chooseFilter')}
+                        </option>
+                      )}
                       <option value="active">{t('common.bindingPresets.active')}</option>
                       <option value="retired">{t('common.bindingPresets.retired')}</option>
                       <option value="all">{t('common.all')}</option>
