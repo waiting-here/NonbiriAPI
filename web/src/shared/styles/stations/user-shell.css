@@ -196,7 +196,7 @@
   }
 
   .nb-user-header:has(.donation-pending-badge) {
-    grid-template-columns: auto minmax(2rem, max-content) minmax(11rem, 1fr);
+    grid-template-columns: auto minmax(2rem, max-content) minmax(14rem, 1fr);
   }
 
   .nb-user-header .nb-menu-button {
@@ -376,6 +376,7 @@
   }
 
   .nb-user-header {
+    grid-template-columns: auto minmax(0, max-content) minmax(min(7rem, 44vw), 1fr);
     padding-inline: min(2vw, var(--nb-space-2));
     gap: min(2vw, var(--nb-space-2));
   }
@@ -414,12 +415,37 @@
   }
 }
 
+/* Text can grow independently of the viewport. Keep the whole sign-in
+ * action together on a second row when the two switches fill the first. */
 @container user-shell (width < 14rem) {
-  .nb-user-header:not(:has(.nb-menu-button)) {
+  .nb-user-header {
     padding-inline: 4px;
+  }
+  .nb-user-header,
+  .nb-user-header__actions--signed-in,
+  .nb-user-header .donation-pending-badge {
+    gap: 4px;
+  }
+  .nb-user-header .nb-brand__name {
+    display: none;
+  }
+  .nb-user-header .donation-pending-badge a,
+  .nb-user-header .donation-pending-badge button {
+    padding-inline: 2px;
+  }
+  .nb-user-header:not(:has(.nb-menu-button)) {
+    grid-template-columns: 10vw minmax(0, 1fr);
   }
   .nb-user-header__actions--anonymous {
     gap: 2px;
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+  .nb-user-header__actions--anonymous .lang-switcher {
+    flex: none;
+  }
+  .nb-user-header__actions--anonymous .nb-btn {
+    flex-grow: 1;
   }
 }
 

@@ -17,16 +17,17 @@
 }
 
 .nb-admin-header {
+  container: admin-header / inline-size;
   position: sticky;
   top: 0;
   z-index: var(--nb-z-sticky);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--nb-space-5);
+  gap: clamp(4px, 4vw - 0.5rem, var(--nb-space-5));
   min-height: 3.85rem;
   border-bottom: 1px solid color-mix(in srgb, var(--nb-color-border) 82%, transparent);
-  padding: 0.5rem clamp(var(--nb-space-4), 2vw, var(--nb-space-6));
+  padding: 0.5rem min(2vw, var(--nb-space-6));
   background: var(--nb-color-surface);
 }
 
@@ -58,7 +59,7 @@
 
 /* The menu appears only after sign-in. The login controls need two columns. */
 .auth-shell .nb-admin-header {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(2.75rem, 1fr) auto;
 }
 
 .nb-admin-header .lang-switcher button {
@@ -426,42 +427,19 @@
   }
 }
 
-@media (width <= 40rem) {
-  .nb-admin-header {
-    gap: var(--nb-space-3);
-    padding-inline: var(--nb-space-3);
-  }
-
-  .nb-admin-header__actions .nb-account-trigger__name {
+/* Use the same type scale for the station label and its controls. */
+@container admin-header (width <= max(640px, 30rem)) {
+  .nb-admin-header .nb-account-trigger__name {
     display: none;
   }
 }
-
-@media (width < 32rem) {
-  .nb-admin-header {
-    gap: var(--nb-space-2);
-    padding-inline: var(--nb-space-2);
-  }
-  .nb-admin-header__brand {
-    gap: var(--nb-space-1);
-  }
-  .nb-admin-header .nb-brand__name {
-    display: none;
-  }
-}
-@media (width <= 25rem) {
-  .nb-admin-header {
-    gap: var(--nb-space-1);
-    padding-inline: min(2vw, var(--nb-space-2));
-  }
+@container admin-header (width <= max(400px, 20rem)) {
   .nb-admin-header .site-actions {
-    gap: var(--nb-space-1);
+    gap: 4px;
   }
-  .nb-admin-header .theme-select {
-    padding-inline: var(--nb-space-1);
-  }
+  .nb-admin-header .theme-select,
   .nb-admin-header .lang-switcher button {
-    padding-inline: 0.375rem;
+    padding-inline: min(0.35rem, 1.2vw);
   }
   .nb-admin-header .nb-menu-button,
   .nb-admin-header .nb-account-trigger {
@@ -472,6 +450,30 @@
   }
   .nb-admin-header .nb-account-trigger > .nb-icon:last-child {
     display: none;
+  }
+  .nb-admin-header__brand {
+    gap: 4px;
+  }
+  .nb-admin-header .nb-brand__name {
+    display: none;
+  }
+}
+@container admin-header (width < 14rem) {
+  .auth-shell .nb-admin-header .site-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .auth-shell .nb-admin-header .lang-switcher {
+    flex: none;
+  }
+}
+@container admin-header (width < 11rem) {
+  .nb-admin-header .nb-menu-button,
+  .nb-admin-header .nb-account-trigger {
+    inline-size: 44px;
+  }
+  .nb-admin-header__suffix {
+    padding-inline: 3px;
   }
 }
 

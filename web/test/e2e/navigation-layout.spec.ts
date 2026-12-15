@@ -10,6 +10,32 @@ import {
 } from './support';
 import { expect, test, type Page } from './test';
 
+async function expectHeaderControls(page: Page) {
+  const overlaps = await page.locator('.nb-user-header, .nb-admin-header').evaluate((el) => {
+    const items = Array.from(
+      el.querySelectorAll(
+        '.nb-menu-button,.nb-brand__mark,.nb-brand__name,.nb-admin-header__suffix,.site-actions :is(button,a,select)',
+      ),
+    )
+      .map((node) => ({
+        label: node.classList[0] || node.tagName,
+        box: node.getBoundingClientRect(),
+      }))
+      .filter((item) => item.box.width > 1);
+    const issues: string[] = [];
+    for (const [i, { label, box }] of items.entries()) {
+      if (box.left < -1 || box.right > document.documentElement.clientWidth + 1) issues.push(label);
+      for (const other of items.slice(i + 1)) {
+        const width = Math.min(box.right, other.box.right) - Math.max(box.left, other.box.left);
+        const height = Math.min(box.bottom, other.box.bottom) - Math.max(box.top, other.box.top);
+        if (width > 1 && height > 1) issues.push(label + ' / ' + other.label);
+      }
+    }
+    return issues;
+  });
+  expect(overlaps).toEqual([]);
+}
+
 async function checkLandscapeMenus(page: Page) {
   await page.setViewportSize({ width: 568, height: 320 });
   const toggle = page.locator('.nb-menu-button');
@@ -418,6 +444,16 @@ for (const locale of ['en', 'zh'] as const) {
           await expect(toggle).toBeFocused();
         }
       }
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      for (const width of [305, 320, 401, 1133]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expectHeaderControls(page);
+      }
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '22px';
+      });
       await checkLandscapeMenus(page);
       await page.setViewportSize({ width: 1120, height: 900 });
       await toggle.click();
@@ -539,13 +575,14 @@ for (const locale of ['en', 'zh'] as const) {
       const header = page.locator('.nb-admin-header');
       await expect(header.locator('.nb-admin-header__suffix')).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
-      for (const font of ['default', 'large', '22px', '24px']) {
+      for (const font of ['default', 'large', '32px', '22px', '24px']) {
         await page.evaluate((v) => {
           if (v.endsWith('px')) document.documentElement.style.fontSize = v;
           else document.documentElement.dataset.fontSize = v;
         }, font);
-        for (const width of [305, 320, 375, 390, 641]) {
+        for (const width of [305, 320, 375, 390, 401, 641, 768]) {
           await page.setViewportSize({ width, height: 850 });
+          await expectHeaderControls(page);
           const { gap, overflow } = await header.evaluate((el) => {
             const label = el.querySelector('.nb-admin-header__suffix')!.getBoundingClientRect();
             const actions = el.querySelector('.site-actions')!.getBoundingClientRect();
@@ -582,12 +619,13 @@ for (const locale of ['en', 'zh'] as const) {
     const language = (await page.locator('.nb-user-header .lang-switcher').boundingBox())!;
     expect(mark.x + mark.width).toBeLessThan(language.x);
     expect(language.height).toBeLessThanOrEqual(48);
-    for (const font of ['22px', '24px']) {
+    for (const font of ['22px', '24px', '32px']) {
       await page.evaluate((size) => {
         document.documentElement.style.fontSize = size;
       }, font);
       for (const width of [305, 320, 353, 375, 416, 425, 466]) {
         await page.setViewportSize({ width, height: 800 });
+        await expectHeaderControls(page);
         const header = page.locator('.nb-user-header');
         const logo = (await header.locator('.nb-brand__mark').boundingBox())!;
         const languages = (await header.locator('.lang-switcher').boundingBox())!;
