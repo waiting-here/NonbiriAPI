@@ -3842,6 +3842,7 @@
       "manualListEmpty": "暂无手动添加的模型，可以在下方填写名称。",
       "pulledListEmpty": "还没获取到模型。可以再试一次，也可以手动填写模型名。",
       "selectedModels": "已选 {{count}} 个模型",
+      "searchBeforeSelect": "点击「搜索」更新列表后再选模型。",
       "selectPage": "选择本页（{{count}} 项）",
       "selectMatches": "选择全部匹配项（{{count}} 项）",
       "noMatchingModels": "没有匹配的模型。可修改或清除搜索。",

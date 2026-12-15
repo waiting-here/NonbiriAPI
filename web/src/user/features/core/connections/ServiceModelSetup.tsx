@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ChoiceRow, Field, Note, Sheet, Tabs } from '@shared/components/ui';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePagePager } from '@shared/operations/usePagePager';
+import { useSearchError } from '@shared/operations/useSearchError';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import type { CatalogEntry, Endpoint, EndpointKey } from '../types';
 import type { DiscoveryModel, DiscoverySource } from './types';
@@ -44,6 +45,9 @@ export function ServiceModelSetup({
   const [manageManual, setManageManual] = useState(true);
   const [listSettingsOpen, setListSettingsOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [searchDraft, setSearchDraft] = useState('');
+  const searchError = useSearchError(searchDraft.trim(), 512);
+  const unapplied = searchDraft.trim() !== search || Boolean(searchError);
   const [selectionError, setSelectionError] = useState<Error>();
   const [selecting, setSelecting] = useState(false);
   const selectionRequest = useRef<AbortController | null>(null);
@@ -142,9 +146,10 @@ export function ServiceModelSetup({
       return [...byName.values()];
     });
   };
+  const selectionDisabled = batchLocked || selecting || catalog.isPlaceholderData || unapplied;
   const selectMatches = async () => {
     const snapshot = catalog.data;
-    if (!snapshot?.selection_revision || selecting) return;
+    if (!snapshot?.selection_revision || selectionDisabled) return;
     const request = new AbortController();
     selectionRequest.current = request;
     setSelecting(true);
@@ -265,7 +270,10 @@ export function ServiceModelSetup({
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
-            onClick={() => setManageManual(!manageManual)}
+            onClick={() => {
+              changeScope();
+              setManageManual(!manageManual);
+            }}
           >
             {t(
               manageManual
@@ -277,9 +285,16 @@ export function ServiceModelSetup({
         <CatalogSearch
           visible={!editingManual}
           search={search}
+          searchDraft={searchDraft}
+          error={searchError}
+          onDraftChange={(value) => {
+            changeScope();
+            setSearchDraft(value);
+          }}
           onApply={(value) => {
             changeScope();
             setSearch(value);
+            if (!value) setSearchDraft('');
           }}
         />
         {editingManual ? (
@@ -311,7 +326,7 @@ export function ServiceModelSetup({
                       <button
                         type="button"
                         className="nb-btn nb-btn--secondary"
-                        disabled={batchLocked || selecting || catalog.isPlaceholderData}
+                        disabled={selectionDisabled}
                         onClick={() => selectRows(models)}
                       >
                         {t('user.services.selectPage', { count: models.length })}
@@ -322,7 +337,7 @@ export function ServiceModelSetup({
                           <button
                             type="button"
                             className="nb-btn nb-btn--secondary"
-                            disabled={batchLocked || selecting || catalog.isPlaceholderData}
+                            disabled={selectionDisabled}
                             onClick={() => void selectMatches()}
                           >
                             {t('user.services.selectMatches', {
@@ -342,7 +357,7 @@ export function ServiceModelSetup({
                           checked={selected.some(
                             (item) => item.upstream_model_id === row.upstream_model_id,
                           )}
-                          disabled={batchLocked || selecting || catalog.isPlaceholderData}
+                          disabled={selectionDisabled}
                           onChange={(checked) =>
                             checked
                               ? selectRows([row])
@@ -371,7 +386,7 @@ export function ServiceModelSetup({
                   <PagePagination
                     metadata={catalog.data.pagination}
                     requestedPage={pager.page}
-                    busy={catalog.isFetching}
+                    busy={catalog.isFetching || unapplied}
                     onPageChange={pager.setPage}
                     onPageSizeChange={pager.setPageSize}
                   />
@@ -390,7 +405,10 @@ export function ServiceModelSetup({
                 type="button"
                 className="nb-btn nb-btn--ghost nb-btn--sm"
                 disabled={batchLocked}
-                onClick={() => setSelected([])}
+                onClick={() => {
+                  changeScope();
+                  setSelected([]);
+                }}
               >
                 {t('user.services.clearSelected')}
               </button>
@@ -413,46 +431,51 @@ export function ServiceModelSetup({
 function CatalogSearch({
   visible,
   search,
+  searchDraft,
+  error,
+  onDraftChange,
   onApply,
 }: {
   visible: boolean;
   search: string;
+  searchDraft: string;
+  error?: string;
+  onDraftChange: (value: string) => void;
   onApply: (value: string) => void;
 }) {
   const { t } = useTranslation();
-  const [searchDraft, setSearchDraft] = useState('');
   if (!visible) return null;
   return (
     <form
       className="nb-actions service-model-search"
       onSubmit={(event) => {
         event.preventDefault();
-        onApply(searchDraft.trim());
+        if (!error) onApply(searchDraft.trim());
       }}
     >
-      <Field label={t('user.charity.searchModels')}>
+      <Field
+        label={t('user.charity.searchModels')}
+        error={error}
+        help={
+          !error && searchDraft.trim() !== search
+            ? t('user.services.searchBeforeSelect')
+            : undefined
+        }
+      >
         {(props) => (
           <input
             {...props}
             type="search"
-            maxLength={512}
             value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
+            onChange={(event) => onDraftChange(event.target.value)}
           />
         )}
       </Field>
-      <button type="submit" className="nb-btn nb-btn--secondary">
+      <button type="submit" className="nb-btn nb-btn--secondary" disabled={Boolean(error)}>
         {t('common.search')}
       </button>
       {search || searchDraft ? (
-        <button
-          type="button"
-          className="nb-btn nb-btn--ghost"
-          onClick={() => {
-            onApply('');
-            setSearchDraft('');
-          }}
-        >
+        <button type="button" className="nb-btn nb-btn--ghost" onClick={() => onApply('')}>
           {t('common.resetFilter')}
         </button>
       ) : null}

@@ -3842,6 +3842,7 @@
       "manualListEmpty": "No manual models yet. Add one by name below.",
       "pulledListEmpty": "No models fetched yet. Fetch the list or add a model by name.",
       "selectedModels": "Selected models ({{count}})",
+      "searchBeforeSelect": "Select Search to update the list before choosing models.",
       "selectPage": "Select this page ({{count}})",
       "selectMatches": "Select all matches ({{count}})",
       "noMatchingModels": "No matching models. Change or clear your search.",
