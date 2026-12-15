@@ -370,6 +370,42 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
           exact: true,
         });
         if (personal && width === 390) {
+          const bar = page.locator('form .nb-savebar');
+          const normal = await page.evaluate(() => document.documentElement.style.fontSize);
+          await page.setViewportSize({ width, height: 296 });
+          await page.evaluate(() => {
+            document.documentElement.style.fontSize = '22px';
+          });
+          await expect(bar).toHaveCSS('position', 'static');
+          await removeFirst.evaluate((button) =>
+            button.scrollIntoView({ block: 'center', behavior: 'instant' }),
+          );
+          await removeFirst.focus();
+          await expect(removeFirst).toBeFocused();
+          await removeFirst.click({ trial: true });
+          await expect(idle()).toHaveValue('600');
+          await page.evaluate((previous) => {
+            document.documentElement.style.fontSize = previous;
+          }, normal);
+          await page.setViewportSize({ width, height: 900 });
+          await expect(bar).toHaveCSS('position', 'sticky');
+          await expect(removeFirst).toBeFocused();
+          await expect
+            .poll(() =>
+              removeFirst.evaluate((button) => {
+                const bounds = button.getBoundingClientRect();
+                return button.contains(
+                  document.elementFromPoint(
+                    bounds.left + bounds.width / 2,
+                    bounds.top + bounds.height / 2,
+                  ),
+                );
+              }),
+            )
+            .toBe(true);
+          await idle().focus();
+          await expect(idle()).toBeFocused();
+
           // The last 5px sit behind the sticky actions. A pointer must still
           // click once, while keyboard focus should reveal the whole button.
           const overlap = await removeFirst.evaluate((button) => {

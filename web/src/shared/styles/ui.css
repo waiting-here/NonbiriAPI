@@ -868,6 +868,10 @@
   backdrop-filter: blur(8px);
   box-shadow: var(--nb-elevation-2);
 }
+.nb-savebar[data-inline] {
+  position: static;
+  z-index: auto;
+}
 .nb-savebar__state {
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);

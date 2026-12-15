@@ -247,6 +247,46 @@ describe('shared UI patterns', () => {
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 
+  it('leaves centered fields visible when the actions grow or the editor loses height', () => {
+    const view = render(
+      <div style={{ overflowY: 'auto' }}>
+        <SaveBar
+          dirtyCount={1}
+          saveLabel="Save"
+          discardLabel="Discard"
+          dirtyLabel={() => 'Changed'}
+          onSave={vi.fn()}
+          onDiscard={vi.fn()}
+        />
+      </div>,
+    );
+    const bar = screen.getByRole('region', { name: 'Changed' });
+    const panel = bar.parentElement!;
+    const height = vi.spyOn(bar, 'getBoundingClientRect');
+    let available = 600;
+    Object.defineProperty(panel, 'clientHeight', { get: () => available });
+    const fit = (pixels: number) => {
+      height.mockReturnValue({ height: pixels } as DOMRect);
+      window.dispatchEvent(new Event('resize'));
+    };
+    fit(100);
+    expect(bar).not.toHaveAttribute('data-inline');
+    fit(240);
+    expect(bar).toHaveAttribute('data-inline');
+    fit(180);
+    expect(bar).not.toHaveAttribute('data-inline');
+    available = 320;
+    fit(180);
+    expect(bar).toHaveAttribute('data-inline');
+    available = 600;
+    fit(180);
+    expect(bar).not.toHaveAttribute('data-inline');
+    view.unmount();
+    height.mockClear();
+    window.dispatchEvent(new Event('resize'));
+    expect(height).not.toHaveBeenCalled();
+  });
+
   it('renders the save region only for changes and disables actions while busy', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
