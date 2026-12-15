@@ -291,6 +291,46 @@ describe('Model source settings', () => {
     expect(mocks.save.mock.calls[0]?.[1].settings.max_output_tokens).toBe(0);
   });
 
+  it('shows the source number beside the independently readable name', async () => {
+    await mount();
+    const table = screen.getByRole('table', { name: text.sources });
+    const label = within(table).getByText('Source one', { exact: true });
+    expect(label.closest('tr')).toHaveTextContent('#1');
+  });
+
+  it('retains the last model list when a timeout edit saves but the same source cannot refresh', async () => {
+    const { user } = await mount();
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    const form = within(screen.getByRole('form', { name: text.editSource }));
+    const a = common.common.agent;
+    await user.click(form.getByRole('button', { name: a.discoverModels }));
+    await form.findByText(a.quota.catalogueUpdated.replace('{{count}}', '1'), { exact: false });
+    await user.click(form.getByText(a.advanced, { selector: 'strong' }));
+    const timeout = form.getByLabelText(a.timeout);
+    await user.clear(timeout);
+    await user.type(timeout, '77');
+    mocks.save.mockImplementationOnce(async (_id, input) => {
+      const value = {
+        ...profile(),
+        settings: { ...profile().settings, ...input.settings, revision: '3' },
+      };
+      config = { ...config, profiles: [config.profiles[0], value] };
+      return value;
+    });
+    mocks.models.mockRejectedValueOnce(new ApiError('service_unavailable', 'Read failed', 503));
+    await user.click(form.getByRole('button', { name: a.saveAndDiscover }));
+    expect(await form.findByText(a.quota.stale, { exact: false })).toBeVisible();
+    expect(timeout).toHaveValue('77');
+    expect(mocks.models).toHaveBeenCalledTimes(2);
+    const model = form.getByRole('combobox', { name: common.common.connections.model });
+    await user.clear(model);
+    await user.type(model, 'new-');
+    await user.keyboard('{ArrowDown}');
+    expect(await screen.findByRole('option', { name: 'new-model' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    await user.clear(form.getByLabelText(common.common.connections.entryURL));
+    expect(form.queryByText(a.quota.stale, { exact: false })).not.toBeInTheDocument();
+  });
   it('saves before fetching models and keeps API keys out of caches', async () => {
     const order: string[] = [];
     mocks.save.mockImplementation(async (_id, input) => {

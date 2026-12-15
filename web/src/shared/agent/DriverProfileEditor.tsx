@@ -101,12 +101,12 @@ export function DriverProfileEditor({
     setModels([]);
     setModelsAt(null);
   };
-  const clearReview = () => {
+  const clearReview = (keepCatalogue = false) => {
     setCurrent(null);
     setCandidates([]);
     setDeleting(false);
     setError(null);
-    discardModels();
+    if (!keepCatalogue) discardModels();
   };
   const update = (saved: DriverProfile, choice?: SettingChoice) => {
     const merged = review.merge(saved.settings, saved.name, choice);
@@ -120,7 +120,7 @@ export function DriverProfileEditor({
     }
     clearReview();
   };
-  const accept = (value: DriverProfile) => {
+  const accept = (value: DriverProfile, keepCatalogue = false) => {
     setBase(value);
     setDraft(value);
     numbers.setEdits({});
@@ -128,7 +128,7 @@ export function DriverProfileEditor({
     setKey(undefined);
     keyRef.current = undefined;
     review.reset();
-    clearReview();
+    clearReview(keepCatalogue);
   };
   const save = useOperation<Intent, string, DriverProfile | null>({
     authorityRoot: root,
@@ -155,7 +155,16 @@ export function DriverProfileEditor({
         context.signal,
       );
       context.commit(() => {
-        accept(value);
+        // A preference-only save is independent of the catalogue. If the
+        // follow-up discovery fails, keep the last list from this connection.
+        const sameSource =
+          value.id === base.id &&
+          secret === undefined &&
+          base.settings.provider === value.settings.provider &&
+          base.settings.base_url === value.settings.base_url &&
+          base.settings.has_key === value.settings.has_key &&
+          base.settings.connection_revision === value.settings.connection_revision;
+        accept(value, sameSource);
         onProfile(value);
       });
       return value;
