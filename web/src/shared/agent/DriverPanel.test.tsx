@@ -164,6 +164,33 @@ describe('Model source settings', () => {
     ).not.toBeInTheDocument();
     expect(within(editor).getByLabelText(text.provider)).toHaveValue('responses');
   });
+  it('requires an explicit zero to remove the Responses output limit', async () => {
+    const source = profile();
+    source.settings.provider = 'responses';
+    config.profiles[1] = source;
+    mocks.save.mockImplementation(async (_id, input) => ({
+      ...source,
+      settings: { ...source.settings, ...input.settings, revision: '3' },
+    }));
+    const { user } = await mount();
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    const form = within(screen.getByRole('form', { name: text.editSource }));
+    await user.click(form.getByText(common.common.agent.advanced, { selector: 'strong' }));
+    const limit = form.getByLabelText(common.common.agent.maxOutput);
+    await user.clear(limit);
+    expect(limit).toHaveValue('');
+    expect(form.getByRole('button', { name: common.common.save })).toBeDisabled();
+    await user.type(limit, '1e');
+    expect(limit).toHaveValue('1e');
+    expect(form.getByRole('button', { name: common.common.agent.saveAndDiscover })).toBeDisabled();
+    expect(mocks.save).not.toHaveBeenCalled();
+    await user.clear(limit);
+    await user.type(limit, '0');
+    await user.click(form.getByRole('button', { name: common.common.agent.saveAndDiscover }));
+    await waitFor(() => expect(mocks.models).toHaveBeenCalledOnce());
+    expect(mocks.save.mock.calls[0]?.[1].settings.max_output_tokens).toBe(0);
+  });
+
   it('saves before fetching models and keeps API keys out of caches', async () => {
     const order: string[] = [];
     mocks.save.mockImplementation(async (_id, input) => {
@@ -188,7 +215,7 @@ describe('Model source settings', () => {
       'synthetic-key-value',
     );
     await view.user.click(
-      within(editor).getByRole('button', { name: common.common.agent.discoverModels }),
+      within(editor).getByRole('button', { name: common.common.agent.saveAndDiscover }),
     );
     await waitFor(() => expect(order).toEqual(['save', 'models']));
     expect(mocks.save.mock.calls[0][1].api_key).toBe('synthetic-key-value');

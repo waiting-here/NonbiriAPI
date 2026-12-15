@@ -1,5 +1,6 @@
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { useRef, useState } from 'react';
+import { useDriverNumbers } from './useDriverNumbers';
 import { useTranslation } from 'react-i18next';
 import { Button, Field, Fields, FormActions, Fold, Note } from '@shared/components/ui';
 import { useOperation } from '@shared/operations/useOperation';
@@ -41,6 +42,7 @@ export function DriverProfileEditor({
   const { t } = useTranslation();
   const [base, setBase] = useState(initial);
   const [draft, setDraft] = useState(initial);
+  const numbers = useDriverNumbers(draft.settings);
   const [extra, setExtra] = useState(
     JSON.stringify(initial.settings.extra_parameters ?? {}, null, 2),
   );
@@ -56,6 +58,7 @@ export function DriverProfileEditor({
   const accept = (value: DriverProfile) => {
     setBase(value);
     setDraft(value);
+    numbers.setEdits({});
     setExtra(JSON.stringify(value.settings.extra_parameters ?? {}, null, 2));
     setKey(undefined);
     keyRef.current = undefined;
@@ -141,7 +144,8 @@ export function DriverProfileEditor({
   const unresolved = save.outcome === 'unknown' || save.outcome === 'conflict';
   const dirty =
     key !== undefined ||
-    JSON.stringify(draft) !== JSON.stringify(base) ||
+    numbers.invalid ||
+    JSON.stringify({ ...draft, settings: numbers.values }) !== JSON.stringify(base) ||
     extra !== JSON.stringify(base.settings.extra_parameters ?? {}, null, 2);
   const field = <K extends keyof DriverProfile['settings']>(
     name: K,
@@ -154,7 +158,7 @@ export function DriverProfileEditor({
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
       throw new Error(t('common.agent.extraObject'));
     const input = profileUpdate(
-      { ...draft, settings: { ...draft.settings, revision: base.settings.revision } },
+      { ...draft, settings: { ...numbers.values, revision: base.settings.revision } },
       parsed as Record<string, unknown>,
     );
     const secret = keyRef.current;
@@ -169,10 +173,12 @@ export function DriverProfileEditor({
     );
   };
   const runSave = () => {
+    if (numbers.invalid || unresolved) return;
     setError(null);
     void write().catch(setError);
   };
   const loadModels = async () => {
+    if (numbers.invalid || unresolved) return;
     setError(null);
     try {
       const value = dirty || !base.id ? await write() : base;
@@ -226,6 +232,13 @@ export function DriverProfileEditor({
                       : draft.name,
                     settings: changeProvider(draft.settings, provider),
                   });
+                  numbers.setEdits(
+                    ({ context_window, output_reserve_tokens, timeout_seconds }) => ({
+                      context_window,
+                      output_reserve_tokens,
+                      timeout_seconds,
+                    }),
+                  );
                   setKey(undefined);
                   keyRef.current = undefined;
                   setExtra('{}');
@@ -322,11 +335,17 @@ export function DriverProfileEditor({
           <Button
             type="button"
             variant="secondary"
-            disabled={unresolved || discover.isPending}
-            onClick={() => void loadModels()}
+            disabled={unresolved || discover.isPending || numbers.invalid}
+            onClick={(event) => {
+              if (event.currentTarget.form?.reportValidity()) void loadModels();
+            }}
           >
             {t(
-              discover.isPending ? 'common.agent.quota.refreshing' : 'common.agent.discoverModels',
+              discover.isPending
+                ? 'common.agent.quota.refreshing'
+                : dirty || !base.id
+                  ? 'common.agent.saveAndDiscover'
+                  : 'common.agent.discoverModels',
             )}
           </Button>
         </FormActions>
@@ -345,56 +364,13 @@ export function DriverProfileEditor({
         {discover.error ? (
           <AgentError error={discover.error} onRetry={() => void loadModels()} />
         ) : null}
-        <Fold title={t('common.agent.advanced')}>
+        <Fold title={t('common.agent.advanced')} summary={numbers.summary}>
           <Fields>
-            <Field
-              label={t('common.agent.contextWindow')}
-              size="short"
-              help={t('common.agent.drivers.contextHelp')}
-            >
-              {(props) => (
-                <input
-                  {...props}
-                  type="number"
-                  min={1024}
-                  max={10000000}
-                  value={draft.settings.context_window}
-                  onChange={(event) => field('context_window', Number(event.target.value))}
-                />
-              )}
-            </Field>
-            <Field
-              label={t('common.agent.drivers.outputReserve')}
-              size="short"
-              help={t('common.agent.drivers.reserveHelp')}
-            >
-              {(props) => (
-                <input
-                  {...props}
-                  type="number"
-                  min={1}
-                  value={draft.settings.output_reserve_tokens}
-                  onChange={(event) => field('output_reserve_tokens', Number(event.target.value))}
-                />
-              )}
-            </Field>
+            {numbers.field('context_window', t('common.agent.drivers.contextHelp'))}
+            {numbers.field('output_reserve_tokens', t('common.agent.drivers.reserveHelp'))}
             {draft.settings.provider !== 'chatgpt' && draft.settings.provider !== 'codex' ? (
               <>
-                <Field
-                  label={t('common.agent.maxOutput')}
-                  size="short"
-                  help={t('common.agent.drivers.outputHelp')}
-                >
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="number"
-                      min={draft.settings.provider === 'chat_completions' ? 1 : 0}
-                      value={draft.settings.max_output_tokens}
-                      onChange={(event) => field('max_output_tokens', Number(event.target.value))}
-                    />
-                  )}
-                </Field>
+                {numbers.field('max_output_tokens', t('common.agent.drivers.outputHelp'))}
                 {draft.settings.provider === 'chat_completions' ? (
                   <Field label={t('common.agent.tokenParameter')} size="short">
                     {(props) => (
@@ -409,44 +385,11 @@ export function DriverProfileEditor({
                     )}
                   </Field>
                 ) : null}
-                {(['temperature', 'top_p'] as const).map((name) => (
-                  <Field
-                    key={name}
-                    size="short"
-                    label={t(
-                      name === 'temperature' ? 'common.agent.temperature' : 'common.agent.topP',
-                    )}
-                  >
-                    {(props) => (
-                      <input
-                        {...props}
-                        type="number"
-                        step="any"
-                        value={draft.settings[name] ?? ''}
-                        onChange={(event) =>
-                          field(
-                            name,
-                            event.target.value === '' ? undefined : Number(event.target.value),
-                          )
-                        }
-                      />
-                    )}
-                  </Field>
-                ))}
+                {numbers.field('temperature')}
+                {numbers.field('top_p')}
               </>
             ) : null}
-            <Field label={t('common.agent.timeout')} size="short">
-              {(props) => (
-                <input
-                  {...props}
-                  type="number"
-                  min={1}
-                  max={1200}
-                  value={draft.settings.timeout_seconds}
-                  onChange={(event) => field('timeout_seconds', Number(event.target.value))}
-                />
-              )}
-            </Field>
+            {numbers.field('timeout_seconds')}
             <Field
               label={t('common.agent.extraParameters')}
               size="long"
@@ -469,7 +412,7 @@ export function DriverProfileEditor({
           </Fields>
         </Fold>
         <FormActions>
-          <Button type="submit" variant="primary" disabled={unresolved}>
+          <Button type="submit" variant="primary" disabled={unresolved || numbers.invalid}>
             {t('common.save')}
           </Button>
           {base.id ? (

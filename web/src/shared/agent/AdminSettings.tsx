@@ -2,6 +2,7 @@ import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useDriverNumbers } from './useDriverNumbers';
 import { LoadingState } from '@shared/components/States';
 import {
   captureStationSession,
@@ -278,6 +279,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
   const guard = useAdminRequestGuard();
   const [base, setBase] = useState(initial);
   const [draft, setDraft] = useState(initial);
+  const numbers = useDriverNumbers(draft);
   const [key, setKey] = useState<string>();
   const [extra, setExtra] = useState(JSON.stringify(initial.extra_parameters ?? {}, null, 2));
   const [models, setModels] = useState<string[]>([]);
@@ -286,7 +288,8 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
   const patch = (change: Partial<DriverSettings>) => setDraft((old) => ({ ...old, ...change }));
   const dirty =
     key !== undefined ||
-    JSON.stringify(draft) !== JSON.stringify(base) ||
+    numbers.invalid ||
+    JSON.stringify(numbers.values) !== JSON.stringify(base) ||
     extra !== JSON.stringify(base.extra_parameters ?? {}, null, 2);
   const save = useMutation({
     mutationFn: async () => {
@@ -295,13 +298,13 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
         output_token_parameter: draft.output_token_parameter,
         base_url: draft.base_url,
         model: draft.model,
-        context_window: draft.context_window,
-        max_output_tokens: draft.max_output_tokens,
-        temperature: draft.temperature,
-        top_p: draft.top_p,
+        context_window: numbers.values.context_window,
+        max_output_tokens: numbers.values.max_output_tokens,
+        temperature: numbers.values.temperature,
+        top_p: numbers.values.top_p,
         extra_parameters: draft.extra_parameters,
-        concurrency: draft.concurrency,
-        timeout_seconds: draft.timeout_seconds,
+        concurrency: numbers.values.concurrency,
+        timeout_seconds: numbers.values.timeout_seconds,
       };
       const parameters: unknown = JSON.parse(extra);
       if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters))
@@ -315,6 +318,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
       request.assertCurrent();
       setBase(value);
       setDraft(value);
+      numbers.setEdits({});
       setExtra(JSON.stringify(value.extra_parameters ?? {}, null, 2));
       setKey(undefined);
       client.setQueryData([...agentRoot('admin', account), 'driver'], value);
@@ -322,6 +326,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
     },
   });
   const loadModels = async () => {
+    if (numbers.invalid) return;
     const request = guard();
     setReading(true);
     setError(null);
@@ -361,7 +366,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
           className="nb-form"
           onSubmit={(event) => {
             event.preventDefault();
-            save.mutate();
+            if (!busy && dirty && !numbers.invalid) save.mutate();
           }}
         >
           <fieldset className="nb-stack" disabled={busy}>
@@ -401,10 +406,12 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={busy || !draft.base_url || (!base.has_key && !key)}
-                  onClick={() => void loadModels()}
+                  disabled={busy || numbers.invalid || !draft.base_url || (!base.has_key && !key)}
+                  onClick={(event) => {
+                    if (event.currentTarget.form?.reportValidity()) void loadModels();
+                  }}
                 >
-                  {t('common.agent.discoverModels')}
+                  {t(dirty ? 'common.agent.saveAndDiscover' : 'common.agent.discoverModels')}
                 </Button>
               </div>
               <ReasoningEffortField
@@ -413,31 +420,10 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 onChange={setExtra}
                 disabled={busy}
               />
-              <Field size="short" label={t('common.agent.contextWindow')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    type="number"
-                    min={1024}
-                    step={1}
-                    value={draft.context_window}
-                    onChange={(event) => patch({ context_window: Number(event.target.value) })}
-                  />
-                )}
-              </Field>
-              <Field size="short" label={t('common.agent.maxOutput')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    type="number"
-                    min={1}
-                    value={draft.max_output_tokens}
-                    onChange={(event) => patch({ max_output_tokens: Number(event.target.value) })}
-                  />
-                )}
-              </Field>
+              {numbers.field('context_window')}
+              {numbers.field('max_output_tokens')}
             </Fields>
-            <Fold title={t('common.agent.advanced')}>
+            <Fold title={t('common.agent.advanced')} summary={numbers.summary}>
               <Fields>
                 <Field size="short" label={t('common.agent.tokenParameter')}>
                   {(props) => (
@@ -451,57 +437,10 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                     </select>
                   )}
                 </Field>
-                <Field size="short" label={t('common.agent.concurrency')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="number"
-                      min={1}
-                      max={128}
-                      value={draft.concurrency}
-                      onChange={(event) => patch({ concurrency: Number(event.target.value) })}
-                    />
-                  )}
-                </Field>
-                <Field size="short" label={t('common.agent.timeout')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="number"
-                      min={1}
-                      max={1200}
-                      value={draft.timeout_seconds}
-                      onChange={(event) => patch({ timeout_seconds: Number(event.target.value) })}
-                    />
-                  )}
-                </Field>
-                {(['temperature', 'top_p'] as const).map((name) => (
-                  <Field
-                    key={name}
-                    size="short"
-                    label={t(
-                      name === 'temperature' ? 'common.agent.temperature' : 'common.agent.topP',
-                    )}
-                    optional
-                  >
-                    {(props) => (
-                      <input
-                        {...props}
-                        type="number"
-                        min={0}
-                        max={name === 'temperature' ? 2 : 1}
-                        step="any"
-                        value={draft[name] ?? ''}
-                        onChange={(event) =>
-                          patch({
-                            [name]:
-                              event.target.value === '' ? undefined : Number(event.target.value),
-                          })
-                        }
-                      />
-                    )}
-                  </Field>
-                ))}
+                {numbers.field('concurrency')}
+                {numbers.field('timeout_seconds')}
+                {numbers.field('temperature')}
+                {numbers.field('top_p')}
               </Fields>
               <Field
                 size="long"
@@ -520,7 +459,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
               </Field>
             </Fold>
             <FormActions>
-              <Button variant="primary" type="submit" disabled={busy || !dirty}>
+              <Button variant="primary" type="submit" disabled={busy || !dirty || numbers.invalid}>
                 {t('common.save')}
               </Button>
               <Button
@@ -537,6 +476,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 disabled={busy}
                 onClick={() => {
                   setDraft(base);
+                  numbers.setEdits({});
                   setKey(undefined);
                   setExtra(JSON.stringify(base.extra_parameters ?? {}, null, 2));
                   save.reset();

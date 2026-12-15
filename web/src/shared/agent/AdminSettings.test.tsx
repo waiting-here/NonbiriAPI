@@ -120,6 +120,37 @@ describe('Agent administrator settings', () => {
     expect(effort).toHaveValue('high');
   });
 
+  it('distinguishes an unfinished temperature from an empty option on save and model discovery', async () => {
+    const saved = {
+      ...driver,
+      has_key: true,
+      base_url: 'https://source.test/v1',
+      temperature: 0.3,
+    };
+    mocks.driver.mockResolvedValue(saved);
+    mocks.putDriver.mockImplementation(async (input) => ({ ...saved, ...input, revision: '1' }));
+    const { user } = await mount('legacy');
+    await screen.findByLabelText(common.common.connections.entryURL);
+    const section = screen.getByText(common.common.agent.advanced, { selector: 'strong' });
+    await user.click(section);
+    const temp = screen.getByLabelText(common.common.agent.temperature);
+    await user.clear(temp);
+    await user.type(temp, '1e');
+    expect(temp).toHaveValue('1e');
+    expect(temp).toHaveAttribute('aria-invalid', 'true');
+    await user.click(section);
+    expect(
+      screen.getByRole('button', { name: common.common.agent.saveAndDiscover }),
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+    expect(mocks.putDriver).not.toHaveBeenCalled();
+    await user.click(section);
+    await user.clear(temp);
+    await user.click(screen.getByRole('button', { name: common.common.agent.saveAndDiscover }));
+    await waitFor(() => expect(mocks.models).toHaveBeenCalledOnce());
+    expect(mocks.putDriver.mock.calls[0]?.[0].temperature).toBeUndefined();
+  });
+
   it('saves endpoint credentials before discovery and keeps the plaintext key out of query caches', async () => {
     const order: string[] = [];
     mocks.putDriver.mockImplementation(async (input) => {
@@ -141,7 +172,9 @@ describe('Agent administrator settings', () => {
       screen.getByLabelText(common.common.connections.secret),
       'synthetic-driver-secret',
     );
-    await view.user.click(screen.getByRole('button', { name: 'Fetch models' }));
+    await view.user.click(
+      screen.getByRole('button', { name: common.common.agent.saveAndDiscover }),
+    );
     await waitFor(() => expect(order).toEqual(['save', 'discover']));
     const model = screen.getByRole('combobox', { name: common.common.connections.model });
     await view.user.click(model);
