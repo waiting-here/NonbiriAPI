@@ -1,4 +1,8 @@
-import { exceedsCodePointLimit } from '@shared/utils/textLimits';
+import {
+  exactTextIssue,
+  exceedsCodePointLimit,
+  hasForbiddenScalar,
+} from '@shared/utils/textLimits';
 import { keyQueueFields, normalizeKeyQueue } from '@shared/operations/keyQueue';
 import {
   normalizeNativeServices,
@@ -97,11 +101,6 @@ function responseRecord(
   label: string,
 ): UnknownRecord {
   return responseFields(value, required, [...required, ...optional], () => invalid(label));
-}
-
-function hasForbiddenScalar(value: string): boolean {
-  // eslint-disable-next-line no-control-regex -- Match controls and lone surrogates in one pass.
-  return /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value);
 }
 
 function scalarString(
@@ -1274,11 +1273,10 @@ function manualValue(value: unknown, allowEmpty: boolean, label: string): string
 }
 
 export function validateManualValue(value: string, maximum: number, allowEmpty: boolean): string {
-  const validated = clientScalarString(value, maximum, 'manual catalog value', allowEmpty);
-  if (validated && (/^\p{White_Space}/u.test(validated) || /\p{White_Space}$/u.test(validated))) {
+  if (typeof value !== 'string' || (!allowEmpty && !value) || exactTextIssue(value, maximum)) {
     throw new ApiError('invalid_request', 'Invalid manual catalog value.', 400);
   }
-  return validated;
+  return value;
 }
 
 function logicalName(value: unknown, label: string): string {
@@ -1286,11 +1284,10 @@ function logicalName(value: unknown, label: string): string {
 }
 
 export function validateLogicalName(value: string): string {
-  const validated = clientScalarString(value, 64, 'logical model name', false);
-  if (/^\p{White_Space}/u.test(validated) || /\p{White_Space}$/u.test(validated)) {
+  if (typeof value !== 'string' || !value || exactTextIssue(value, 64)) {
     throw new ApiError('invalid_request', 'Invalid logical model name.', 400);
   }
-  return validated;
+  return value;
 }
 
 export function validatePersonalProviderName(value: string): string {

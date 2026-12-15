@@ -761,6 +761,75 @@ describe('key model operation feedback', () => {
     );
     expect(writes).toBe(1);
   });
+  it('previews exact distinct manual names and keeps invalid lines out of the request', async () => {
+    const writes: { entries: { upstream_model_id: string; provider: string }[] }[] = [];
+    const view = await renderKeyFeedback(async (input, init) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (url.pathname === '/api/endpoints/11/keys') return jsonResponse(keyPage(endpointKey));
+      if (url.pathname.endsWith('/models/manual') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        writes.push(body);
+        return jsonResponse(
+          {
+            entries: body.entries.map((entry: object, i: number) => ({
+              ...manualEntry,
+              id: String(i + 1),
+              ...entry,
+            })),
+          },
+          201,
+        );
+      }
+      if (url.pathname.endsWith('/models')) return jsonResponse(catalogPage([]));
+      throw Error('Unexpected ' + url.pathname);
+    });
+    await view.user.click(screen.getByRole('button', { name: 'View models' }));
+    await view.user.click(screen.getByRole('tab', { name: 'Manual models' }));
+    const input = await screen.findByRole('textbox', { name: 'Provider model name' });
+    const note = screen.getByRole('textbox', { name: 'Note (optional)' });
+    const add = screen.getByRole('button', { name: 'Add manual entry' });
+    const batch = (char: string) =>
+      Array.from({ length: 100 }, (_, i) => char.repeat(509) + String(i).padStart(3, '0'));
+    const names = batch('🐬');
+    const draft = ['  ' + names[0] + '  ', '', ...names].join('\n');
+    const change = (value: string) => fireEvent.change(input, { target: { value } });
+    expect(input).not.toHaveAttribute('maxlength');
+    expect(note).not.toHaveAttribute('maxlength');
+    for (const [value, error] of [
+      ['First\n\n' + 'x'.repeat(513), /Line 3.*512/],
+      ['First\nsecond\tcolumn', /Line 2/],
+      [names.join('\n') + '\nextra', /100/],
+      [batch('&').join('\n'), /smaller batches/],
+    ] as const) {
+      change(value);
+      expect(input).toHaveValue(value);
+      expect(input).toHaveAccessibleDescription(error);
+      expect(add).toBeDisabled();
+      fireEvent.submit(add.closest('form')!);
+    }
+    change('  \n  ');
+    expect(add).toBeDisabled();
+    change(draft);
+    expect(input).toHaveAccessibleDescription(/100.*1 duplicate/);
+    const provider = '🌊'.repeat(128);
+    for (const value of [provider + 'x', ' spare', 'end ', 'a\tb']) {
+      fireEvent.change(note, { target: { value } });
+      expect(note).toHaveAttribute('aria-invalid', 'true');
+      expect(add).toBeDisabled();
+    }
+    expect(writes).toHaveLength(0);
+    fireEvent.change(note, { target: { value: provider } });
+    expect(add).toBeEnabled();
+    await view.user.click(add);
+    await waitFor(() => expect(input).toHaveValue(''));
+    expect(await screen.findByText('Added 100 models.')).toHaveAttribute('role', 'status');
+    change('Another');
+    expect(screen.queryByText('Added 100 models.')).not.toBeInTheDocument();
+    expect(writes).toEqual([
+      { entries: names.map((upstream_model_id) => ({ upstream_model_id, provider })) },
+    ]);
+  });
+
   it('preserves a manual import draft and shows the actual rejection before a corrected save', async () => {
     let imported = false;
     let writes = 0;

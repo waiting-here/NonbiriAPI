@@ -16,7 +16,7 @@ import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { useResourceFilters, useResourceListScroll } from './useResourceFilters';
 import { ResourceFilterBar, FilteredResourceEmpty } from './ResourceFilterControls';
-import { useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useOperation } from '@shared/operations/useOperation';
 import { readEndpointKey, readResourceResult, resourceStatus } from './resourceOperation';
@@ -60,6 +60,7 @@ import {
   SafeCopyValue,
   StatusPill,
 } from './components';
+import { manualBatch, catalogTextError } from './catalogInput';
 import { useCoreCopy } from './copy';
 import {
   applyManualUpdateToCache,
@@ -753,6 +754,11 @@ export function PairManualCatalog({
   const queryClient = useQueryClient();
   const [upstreamModel, setUpstreamModel] = useState('');
   const [provider, setProvider] = useState('');
+  const batch = useMemo(
+    () => manualBatch(text, upstreamModel, provider),
+    [text, upstreamModel, provider],
+  );
+  const noteError = catalogTextError(text, provider, 128);
   type Intent = { entries: { upstream_model_id: string; provider: string }[] };
   const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, void>(
@@ -840,18 +846,8 @@ export function PairManualCatalog({
         await operation.mutateAsync(operation.variables).catch(() => undefined);
       return;
     }
-    await operation
-      .mutateAsync({
-        entries: [
-          ...new Set(
-            upstreamModel
-              .split(String.fromCharCode(10))
-              .map((row) => row.trim())
-              .filter(Boolean),
-          ),
-        ].map((upstream_model_id) => ({ upstream_model_id, provider })),
-      })
-      .catch(() => undefined);
+    if (busy || !batch.entries.length) return;
+    await operation.mutateAsync({ entries: batch.entries }).catch(() => undefined);
   };
 
   if (isForbidden(catalog.error) || isUnauthorized(catalog.error) || isNotFoundError(catalog.error))
@@ -869,43 +865,66 @@ export function PairManualCatalog({
       <p className="nb-small nb-muted">{text('user.services.manualBulkHelp')}</p>
       <form className="core-form" onSubmit={(event) => void create(event)}>
         <Fields>
-          <Field size="long" label={t('endpoints.manualModel')}>
+          <Field
+            size="long"
+            label={t('endpoints.manualModel')}
+            error={batch.error}
+            help={batch.help}
+          >
             {(props) => (
               <textarea
                 {...props}
                 className="core-mono"
                 value={upstreamModel}
                 rows={4}
-                maxLength={51200}
                 disabled={hasAttempt}
-                onChange={(event) => setUpstreamModel(event.target.value)}
+                onChange={(event) => {
+                  if (operation.outcome !== 'idle') operation.reset();
+                  setUpstreamModel(event.target.value);
+                }}
               />
             )}
           </Field>
-          <Field label={t('endpoints.manualProvider')}>
+          <Field label={t('endpoints.manualProvider')} error={noteError}>
             {(props) => (
               <input
                 {...props}
                 value={provider}
-                maxLength={256}
                 disabled={hasAttempt}
-                onChange={(event) => setProvider(event.target.value)}
+                onChange={(event) => {
+                  if (operation.outcome !== 'idle') operation.reset();
+                  setProvider(event.target.value);
+                }}
               />
             )}
           </Field>
         </Fields>
-        <OutcomeNotice
-          outcome={outcome}
-          error={operation.error}
-          savedRefreshFailed={operation.outcome === 'refresh-failed'}
-          onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
-          busy={busy}
-        />
+        {operation.outcome === 'confirmed' && operation.variables ? (
+          <p className="core-muted" role="status">
+            {operation.variables.entries.length === 1
+              ? text('user.services.manualAdded')
+              : text('user.services.manualBulkAdded', {
+                  total: operation.variables.entries.length,
+                })}
+          </p>
+        ) : outcome === 'conflict' ? (
+          <p className="core-inline-warning" role="alert">
+            {text('user.services.manualBulkConflict')}
+          </p>
+        ) : (
+          <OutcomeNotice
+            outcome={outcome}
+            error={operation.error}
+            savedRefreshFailed={operation.outcome === 'refresh-failed'}
+            onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
+            busy={busy}
+          />
+        )}
         <FormActions>
           <button
             type="submit"
             className="nb-btn nb-btn--primary"
-            disabled={busy || (!hasAttempt && !upstreamModel)}
+            disabled={busy || (!hasAttempt && !batch.entries.length)}
           >
             {busy
               ? t('common.working')

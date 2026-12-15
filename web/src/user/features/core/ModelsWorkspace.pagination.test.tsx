@@ -3,7 +3,7 @@ import {
   credentialGrant,
   endpointScope,
 } from '../../../../test/fixtures/resourceScopes';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
@@ -1089,11 +1089,28 @@ describe('ModelsWorkspace numbered pagination', () => {
       );
       const view = await renderWorkspace('/models?model_id=101');
       await view.user.click(await screen.findByText('Add a model manually'));
-      await view.user.type(
-        screen.getByRole('textbox', { name: 'Service model name' }),
-        'typed-model',
-      );
-      await view.user.click(screen.getByRole('button', { name: 'Add manual entry' }));
+      const upstream = screen.getByRole('textbox', { name: 'Service model name' });
+      const note = screen.getByRole('textbox', {
+        name: view.i18n.t('user.core.endpoints.manualProvider'),
+      });
+      const add = screen.getByRole('button', { name: 'Add manual entry' });
+      expect(upstream).not.toHaveAttribute('maxlength');
+      expect(note).not.toHaveAttribute('maxlength');
+      for (const value of [' vendor', 'vendor ', 'name\tcolumn', '🐬'.repeat(513)]) {
+        fireEvent.change(upstream, { target: { value } });
+        expect(upstream).toHaveValue(value);
+        expect(upstream).toHaveAttribute('aria-invalid', 'true');
+        expect(add).toBeDisabled();
+      }
+      fireEvent.change(upstream, { target: { value: '🐬'.repeat(512) } });
+      fireEvent.change(note, { target: { value: '🐟'.repeat(129) } });
+      expect(add).toBeDisabled();
+      fireEvent.change(note, { target: { value: '🐟'.repeat(128) } });
+      expect(add).toBeEnabled();
+      expect(manualWrites).toHaveLength(0);
+      fireEvent.change(note, { target: { value: '' } });
+      fireEvent.change(upstream, { target: { value: 'typed-model' } });
+      await view.user.click(add);
       await screen.findByText('Model name saved. You can now select it as a source.');
       expect(manualWrites).toEqual([
         { entries: [{ upstream_model_id: 'typed-model', provider: '' }] },

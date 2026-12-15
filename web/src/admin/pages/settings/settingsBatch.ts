@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { canonicalJSONBytes } from '@shared/utils/textLimits';
 import { maxSettingsPerSave, type SettingsUpdate } from '../../features/operations/core';
 import { discordKey } from './discordRules';
 import { utf8Bytes } from './settingValues';
@@ -13,7 +14,6 @@ export function settingsLimit(input: SettingsUpdate) {
   const wire = JSON.stringify(input);
   const bytes = utf8Bytes(wire);
   if (bytes > maxBytes) return { reason: 'request' as const, actual: bytes, maximum: maxBytes };
-  // Go escapes these characters into six ASCII bytes in the canonical JSON.
   // Discord rules are parsed and re-serialized separately. Exclude them from
   // this lower bound rather than rejecting an update the server may accept.
   const stable =
@@ -25,7 +25,7 @@ export function settingsLimit(input: SettingsUpdate) {
           ),
         })
       : wire;
-  const encoded = utf8Bytes(stable.replace(/[<>&\u2028\u2029]/g, '\\u0000'));
+  const encoded = canonicalJSONBytes(stable);
   if (encoded > maxBytes) return { reason: 'encoded' as const, actual: encoded, maximum: maxBytes };
   return null;
 }

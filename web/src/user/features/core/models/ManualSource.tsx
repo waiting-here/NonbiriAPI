@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import { catalogTextError } from '../catalogInput';
 import { Field, OutcomeNote } from '@shared/components/ui';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -26,9 +28,13 @@ export function ManualSource({
 }) {
   const { t } = useCoreCopy();
   const text = useModelText();
+  const { t: message } = useTranslation();
   const queryClient = useQueryClient();
   const [upstreamModel, setUpstreamModel] = useState('');
   const [provider, setProvider] = useState('');
+  const nameError = catalogTextError(message, upstreamModel);
+  const noteError = catalogTextError(message, provider, 128);
+  const ready = Boolean(upstreamModel && !nameError && !noteError);
   type Intent = { upstream_model_id: string; provider: string };
   const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, void>(
@@ -88,7 +94,7 @@ export function ManualSource({
         : null;
   const hasAttempt = busy || operation.outcome === 'unknown';
   const edit = () => {
-    if (operation.isSuccess) operation.reset();
+    if (operation.outcome !== 'idle') operation.reset();
     onEdit();
   };
   const create = async () => {
@@ -102,6 +108,7 @@ export function ManualSource({
         await operation.mutateAsync(operation.variables).catch(() => undefined);
       return;
     }
+    if (!ready || busy || !keyId) return;
     await operation
       .mutateAsync({ upstream_model_id: upstreamModel, provider })
       .catch(() => undefined);
@@ -114,12 +121,11 @@ export function ManualSource({
   return (
     <div className="core-form model-manual-entry">
       <p className="core-muted">{text('manualHelp')}</p>
-      <Field label={text('modelName')}>
+      <Field label={text('modelName')} error={nameError}>
         {(props) => (
           <input
             {...props}
             value={upstreamModel}
-            maxLength={512}
             disabled={hasAttempt}
             onChange={(event) => {
               edit();
@@ -128,12 +134,11 @@ export function ManualSource({
           />
         )}
       </Field>
-      <Field label={t('endpoints.manualProvider')}>
+      <Field label={t('endpoints.manualProvider')} error={noteError}>
         {(props) => (
           <input
             {...props}
             value={provider}
-            maxLength={128}
             disabled={hasAttempt}
             onChange={(event) => {
               edit();
@@ -150,7 +155,7 @@ export function ManualSource({
             : outcome === 'unknown'
               ? { kind: 'unknown', recheck: () => void operation.check() }
               : outcome === 'conflict'
-                ? { kind: 'conflict', reload: () => void operation.check() }
+                ? { kind: 'failed', message: message('user.services.manualBulkConflict') }
                 : outcome === 'error'
                   ? { kind: 'failed', message: t('common.fixedFailure') }
                   : operation.isSuccess
@@ -161,7 +166,7 @@ export function ManualSource({
       <button
         type="button"
         className="nb-btn nb-btn--secondary"
-        disabled={busy || !keyId || (!hasAttempt && !upstreamModel)}
+        disabled={busy || !keyId || (!hasAttempt && !ready)}
         onClick={() => void create()}
       >
         {busy ? t('common.working') : hasAttempt ? t('common.reconcile') : t('endpoints.manualAdd')}
