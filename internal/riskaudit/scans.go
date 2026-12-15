@@ -523,21 +523,27 @@ func (r *Repository) ScanResults(ctx context.Context, actor Actor, id string, pa
 	if len(ids) == 0 {
 		return out, nil
 	}
+	out.Items, err = matchedSources(ctx, tx, ids, out.Scan.rules)
+	return out, err
+}
+
+func matchedSources(ctx context.Context, tx *sql.Tx, ids []int64, rules []Rule) ([]SourceRequest, error) {
 	// Each retained reference resolves through the ordinary source/log rows;
 	// deletion and log retention therefore cannot revive historical identities.
 	items, err := sourcesByID(ctx, tx, ids)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
+	out := make([]SourceRequest, 0, len(ids))
 	budget := 100
 	for _, id := range ids {
 		if item, ok := items[id]; ok {
-			matches := matchRules(item.Source, out.Scan.rules, false)
+			matches := matchRules(item.Source, rules, false)
 			item.MatchCount = len(matches)
 			n := min(len(matches), 20, budget)
 			item.Matches, item.MatchesTruncated = matches[:n], n < len(matches)
 			budget -= n
-			out.Items = append(out.Items, item)
+			out = append(out, item)
 		}
 	}
 	return out, nil
@@ -766,6 +772,7 @@ func (r *Repository) ProcessScanBatch(ctx context.Context) (progress bool, resul
 type scanCandidate struct {
 	id, sourceID, at, userID int64
 	source                   Source
+	invalid                  bool
 	kind, model              string
 }
 
@@ -798,6 +805,7 @@ func readScanCandidates(ctx context.Context, tx *sql.Tx, scan ClientScan) ([]sca
 			}
 			item.source, err = decodeSource(raw)
 			if err != nil {
+				item.invalid = true
 				item.source = Source{Quality: map[string]FieldQuality{"source": {Invalid: true}}}
 			}
 			item.source.EffectiveIP, item.source.IPQuality = ip, quality

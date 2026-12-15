@@ -178,6 +178,9 @@
 .review-association-note {
   gap: var(--nb-space-2);
 }
+.review-page-start {
+  scroll-margin-block-start: 6rem;
+}
 .review-run.review-section-line {
   display: flex;
 }

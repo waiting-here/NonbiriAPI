@@ -250,6 +250,10 @@ func serve(repository *Repository, action string, actor Actor, w http.ResponseWr
 		return
 	}
 	allowed := map[string]bool{"from": true, "to": true, "lookback_hours": true, "limit": true, "after": true, "kind": true, "signal": true, "revision": true, "model": true, "page": true, "page_size": true, "watermark": true, "expected_total": true}
+	if action == "users" && q.Get("view") == "matches" {
+		allowed["view"] = true
+		allowed["after_at"] = q.Get("signal") == "client"
+	}
 	if action == "rules" {
 		allowed["q"] = true
 		allowed["state"] = true
@@ -391,7 +395,31 @@ func serve(repository *Repository, action string, actor Actor, w http.ResponseWr
 			break
 		}
 		signal := q.Get("signal")
-		if signal == "client" {
+		if q.Get("view") == "matches" {
+			var at int64
+			if q.Has("watermark") {
+				if !q.Has("from") || !q.Has("to") {
+					err = ErrInvalid
+					break
+				}
+				window.Watermark, err = intQuery(q, "watermark", 0)
+				if err != nil {
+					break
+				}
+				window.WatermarkSet = true
+			}
+			if signal == "client" {
+				if (window.After > 0) != q.Has("after_at") {
+					err = ErrInvalid
+					break
+				}
+				at, err = intQuery(q, "after_at", 0)
+				if err != nil {
+					break
+				}
+			}
+			output, err = repository.liveMatches(ctx, actor, window, signal, at)
+		} else if signal == "client" {
 			output, err = repository.ClientMatches(ctx, actor, window)
 		} else if validUserSignal(signal) {
 			var page Page[UserSummary]

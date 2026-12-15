@@ -211,6 +211,28 @@ ORDER BY u.id LIMIT CASE WHEN EXISTS(SELECT 1 FROM risk_audit_minutes INDEXED BY
  WHERE occurred_at>=?2 AND occurred_at<?3 AND kind IN ('self','charity','unclassified'))
  THEN ?5 ELSE 0 END`
 
+func candidateUserIDs(ctx context.Context, tx *sql.Tx, w Window, upper any) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, candidateUsers, w.After, w.From, w.To, upper, w.Limit+1)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	users := make([]int64, 0, w.Limit+1)
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) != nil {
+			rows.Close()
+			return nil, ErrUnavailable
+		}
+		users = append(users, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	return users, nil
+}
+
 func (r *Repository) Users(ctx context.Context, actor Actor, window Window) (Page[UserSummary], error) {
 	w, err := window.validate(r.now().Unix())
 	if err != nil {
@@ -227,23 +249,9 @@ func (r *Repository) Users(ctx context.Context, actor Actor, window Window) (Pag
 	if err != nil {
 		return Page[UserSummary]{}, err
 	}
-	rows, err := tx.QueryContext(ctx, candidateUsers, w.After, w.From, w.To, nil, w.Limit+1)
+	users, err := candidateUserIDs(ctx, tx, w, nil)
 	if err != nil {
-		return Page[UserSummary]{}, ErrUnavailable
-	}
-	users := make([]int64, 0, w.Limit+1)
-	for rows.Next() {
-		var id int64
-		if rows.Scan(&id) != nil {
-			rows.Close()
-			return Page[UserSummary]{}, ErrUnavailable
-		}
-		users = append(users, id)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return Page[UserSummary]{}, ErrUnavailable
+		return Page[UserSummary]{}, err
 	}
 	page := Page[UserSummary]{Items: make([]UserSummary, 0), From: w.From, To: w.To, Coverage: "observed_minutes", HasMore: len(users) > w.Limit}
 	if page.HasMore {
