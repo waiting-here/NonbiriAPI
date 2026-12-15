@@ -118,6 +118,136 @@ function initial(): Profile {
   };
 }
 
+test('the haven keeps the name, level, balances, speech and settings reachable', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  Object.assign(profile.snapshot.whale, {
+    name: '蓝色小肥鱼',
+    affection: 950,
+    hasCompletedNaming: true,
+    tempEmotion: {
+      expression: 'cheerful',
+      line: '听我讲个海湾冷笑话！',
+      expiresAt: Date.now() + 120_000,
+    },
+  });
+  Object.assign(profile.snapshot.wallet, {
+    gameMilli: 77_123_345,
+    generalMilli: 1_234_567_890_123,
+  });
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/profile', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const stage = page.locator('.ocean-frame');
+  const status = stage.locator('.hud-status-trigger');
+  const settings = stage.getByRole('button', { name: 'Settings', exact: true });
+  const tools = stage.getByRole('group', { name: 'Haven settings' });
+  await expect(status.locator('.hud-whale-name')).toHaveText('蓝色小肥鱼');
+  await expect(status.locator('.hud-lv-pill')).toHaveText('Lv.10');
+  await expect(stage.locator('.hud-credit-balances dd')).toHaveText([
+    '77,123.345',
+    '1,234,567,890.123',
+  ]);
+  await expect(stage.locator('.whale-speech')).toContainText('听我讲个海湾冷笑话！');
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const [width, height] of [
+    [1440, 960],
+    [861, 420],
+    [860, 420],
+    [560, 720],
+    [390, 844],
+    [320, 650],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(
+        () =>
+          stage.evaluate((frame) => {
+            const room = frame.getBoundingClientRect();
+            const errors: string[] = [];
+            const cells = frame.querySelectorAll(
+              '.hud-whale-name, .hud-lv-pill, .hud-credit-balances dd, .dock-item__label',
+            );
+            for (const cell of cells) {
+              const range = document.createRange();
+              range.selectNodeContents(cell);
+              const rows = new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top)));
+              const rect = range.getBoundingClientRect();
+              const bounds = cell
+                .closest('.hud-status-trigger, .hud-resource, button')!
+                .getBoundingClientRect();
+              if (
+                rows.size !== 1 ||
+                rect.left < bounds.left - 1 ||
+                rect.right > bounds.right + 1 ||
+                rect.left < room.left ||
+                rect.right > room.right ||
+                cell.scrollWidth > cell.clientWidth + 1
+              )
+                errors.push(cell.textContent ?? cell.tagName);
+            }
+            const speech = frame.querySelector('.whale-speech')!.getBoundingClientRect();
+            if (speech.top < room.top || speech.left < room.left || speech.right > room.right)
+              errors.push('speech outside the cabin');
+            for (const item of frame.querySelectorAll(
+              '.hud-resource,.hud-status-trigger,.floating-action-pill',
+            )) {
+              const box = item.getBoundingClientRect();
+              if (
+                box.left < speech.right &&
+                box.right > speech.left &&
+                box.top < speech.bottom &&
+                box.bottom > speech.top
+              )
+                errors.push('speech covered by ' + item.className);
+            }
+            return errors;
+          }),
+        { message: 'Haven layout at ' + width },
+      )
+      .toEqual([]);
+    await status.press('Enter');
+    const card = stage.locator('.hud-popover--left');
+    await expect(card).toContainText('蓝色小肥鱼');
+    const box = (await stage.boundingBox())!;
+    const detail = (await card.boundingBox())!;
+    expect(detail.x + detail.width).toBeLessThanOrEqual(box.x + box.width);
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    await expect(status).toBeFocused();
+    await settings.scrollIntoViewIfNeeded();
+    const before = (await settings.boundingBox())!;
+    await settings.press('Enter');
+    await expect(tools.getByRole('button').first()).toBeFocused();
+    await expect(tools).toBeInViewport({ ratio: 0.95 });
+    const after = (await settings.boundingBox())!;
+    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+    await tools.getByRole('button', { name: '操作指南' }).click();
+    const guide = stage.locator('.hud-popover--right');
+    await expect(guide).toBeInViewport({ ratio: 0.9 });
+    await expect(guide).toContainText('Bond XP');
+    await expect
+      .poll(() =>
+        guide.evaluate((el) => {
+          const top = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+          return el.getBoundingClientRect().top >= top - 1;
+        }),
+      )
+      .toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(tools).toBeHidden();
+    await expect(settings).toBeFocused();
+  }
+  errors.assertNone();
+});
+
 test('an oversized serving needs confirmation even in an empty custom bowl', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   await mockRoleSession(page, 'user', 'user');

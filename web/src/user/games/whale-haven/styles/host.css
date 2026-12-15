@@ -8,8 +8,8 @@
   width: 100%;
   max-width: min(100%, calc(var(--whale-stage-height, 75svh) * 1.82));
   margin: 0 auto;
-  height: var(--whale-stage-height, 75svh);
-  min-height: 0;
+  height: auto;
+  min-height: var(--whale-stage-height, 75svh);
 }
 .whale-haven .whale-adoption {
   display: grid;
@@ -181,7 +181,6 @@
     background-image: url('/assets/whale-haven/backgrounds/cabin-mobile.webp');
   }
   .whale-haven .ocean-frame {
-    height: var(--whale-stage-height, 75svh);
     max-width: 100%;
     border-radius: var(--nb-radius-card);
   }
@@ -193,37 +192,41 @@
   padding: 0;
 }
 
-/* Let the action row follow both wallets, including balances that wrap on a phone. */
+/* Measure against the scene, including when the site header leaves little height. */
 .whale-haven .ocean-frame {
   display: grid;
-  grid-template-columns: minmax(min-content, auto) minmax(0, 1fr);
-  grid-template-rows: auto auto 1fr;
+  container: whale-stage / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  /* Keep the pet and a speech bubble clear of the wallets and the mobile action row. */
+  --whale-scene-space: calc(var(--whale-actor-height) + var(--whale-base) + 6.5rem);
+  grid-template-rows: auto auto minmax(var(--whale-scene-space), 1fr);
   align-content: start;
+}
+.whale-haven .hud-strip {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--nb-space-2);
+  min-width: 0;
+  margin: var(--nb-space-3) var(--nb-space-3) 0;
+  pointer-events: none;
 }
 .whale-haven .hud-top-left,
 .whale-haven .hud-top-right {
-  position: relative;
-  inset: auto;
-  align-self: start;
-  grid-row: 1;
-  margin-block-start: var(--nb-space-3);
+  min-width: 0;
+  max-width: 100%;
 }
 .whale-haven .hud-top-left {
-  grid-column: 1;
-  margin-inline-start: var(--nb-space-3);
-  max-width: 12rem;
+  pointer-events: auto;
 }
 .whale-haven .hud-top-right {
-  grid-column: 2;
-  justify-self: end;
-  margin-inline: var(--nb-space-1) var(--nb-space-3);
-  max-width: calc(100% - var(--nb-space-3) - var(--nb-space-1));
-  min-width: 0;
+  flex: 1 1 min-content;
 }
-.whale-haven .hud-wallets {
-  max-width: 100%;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+.whale-haven .hud-top-right > :not(.hud-wallets),
+.whale-haven .hud-wallets > * {
+  pointer-events: auto;
 }
 .whale-haven .hud-resource--credits {
   max-width: 100%;
@@ -239,25 +242,28 @@
 }
 .whale-haven .hud-credit-balances div {
   display: flex;
-  gap: var(--nb-space-2);
+  flex-wrap: wrap;
+  column-gap: var(--nb-space-2);
   justify-content: space-between;
 }
 .whale-haven .hud-credit-balances dt {
   color: var(--nb-color-text-muted);
 }
 .whale-haven .hud-credit-balances dd {
-  margin: 0;
-  min-width: 0;
+  margin: 0 0 0 auto;
   text-align: end;
   font-weight: var(--nb-font-weight-semibold);
 }
 .whale-haven .backpack-wallets .nb-amount,
-.whale-haven .backpack-wallets .credit-number,
-.whale-haven .hud-credit-balances .credit-number,
-.whale-haven .hud-credit-balances .nb-amount {
+.whale-haven .backpack-wallets .credit-number {
   display: inline;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.whale-haven .hud-credit-balances .credit-number,
+.whale-haven .hud-credit-balances .nb-amount {
+  display: inline;
+  white-space: nowrap;
 }
 .whale-haven .stage-quick-pills,
 .whale-haven .ocean-visit-banner {
@@ -267,4 +273,20 @@
   grid-row: 2;
   align-self: start;
   margin: var(--nb-space-2) var(--nb-space-3) 0;
+}
+@media (width > 860px) {
+  /* These shortcuts are alongside the pet on desktop. */
+  .whale-haven .stage-quick-pills {
+    grid-row: 2 / -1;
+  }
+}
+@container whale-stage (width < 24rem) {
+  .whale-haven .floating-dock {
+    width: calc(100% - 0.6rem);
+    gap: 0.1rem;
+    padding-inline: 0.25rem;
+  }
+  .whale-haven .dock-item {
+    padding-inline: 0.06rem;
+  }
 }

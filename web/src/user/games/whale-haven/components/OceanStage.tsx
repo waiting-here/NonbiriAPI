@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   BellRing,
   Camera,
@@ -57,6 +57,11 @@ import {
 } from '../copy';
 
 const CABIN_FURNITURE = ['shell_cabinet', 'pearl_clock', 'sea_planter'] as const;
+
+// A short viewport can show the dock while the top of its open panel is behind the site bar.
+function revealPanel(panel: HTMLDivElement | null) {
+  panel?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
 
 interface OceanStageProps {
   values: Record<string, number>;
@@ -200,6 +205,16 @@ export function OceanStage({
   const sleepTimerRef = useRef<number | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const statusTrigger = useRef<HTMLDivElement>(null);
+  const tools = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    // Menu placement is hidden on phones.
+    const buttons = tools.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+    Array.from(buttons ?? [])
+      .find((button) => button.getClientRects().length)
+      ?.focus({ preventScroll: true });
+  }, [settingsOpen]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pokeStreakRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
@@ -345,6 +360,7 @@ export function OceanStage({
         : stageWidth >= 1180
           ? 286
           : 262;
+  const mainWhaleHeight = Math.round(mainWhaleWidth * 1.08);
   const guestWhaleWidth = isNarrowPhone ? 114 : isPhoneStage ? 126 : isCompactStage ? 152 : 196;
   const roamRangePx =
     activeGuests.length > 0
@@ -425,6 +441,7 @@ export function OceanStage({
   return (
     <section
       ref={stageRef}
+      style={{ '--whale-actor-height': `${mainWhaleHeight}px` } as CSSProperties}
       className={`ocean-frame ocean-stage ${isIllustratedCabin ? 'has-custom-bg is-cabin-scene' : ''} ${
         pureView ? 'is-pure-view' : ''
       } ${isDeckOpen && menuMode === 'drawer' ? 'is-drawer-open' : ''}`}
@@ -619,7 +636,7 @@ export function OceanStage({
           {viewingNeighbor.whaleAtHome ? (
             <div
               className={`whale-actor ${visitingGuests.length === 2 ? 'whale-actor--shifted-two' : visitingGuests.length ? 'whale-actor--shifted' : ''}`}
-              style={{ width: mainWhaleWidth, height: Math.round(mainWhaleWidth * 1.08) }}
+              style={{ width: mainWhaleWidth, height: mainWhaleHeight }}
             >
               <div className="whale-speech">
                 <span className="whale-speech__speaker">{viewingNeighbor.whaleName}</span>
@@ -838,7 +855,7 @@ export function OceanStage({
                       ? 'is-bed-walking'
                       : ''
                   }`}
-                  style={{ width: mainWhaleWidth, height: Math.round(mainWhaleWidth * 1.08) }}
+                  style={{ width: mainWhaleWidth, height: mainWhaleHeight }}
                 >
                   {!pureView &&
                     (sleepWalkPhase === 'walking_to_bed' || Boolean(stageTalk.hostSpeech)) && (
@@ -1191,10 +1208,19 @@ export function OceanStage({
           <Camera size={15} /> 退出纯享画面
         </button>
       ) : (
-        <>
-          {/* ---------- TOP-LEFT: COMPACT CHARACTER STATUS CAPSULE ---------- */}
-          <div className="hud-top-left" onClick={(e) => e.stopPropagation()}>
+        <div className="hud-strip">
+          <div
+            className="hud-top-left"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !statusPopoverOpen || event.defaultPrevented) return;
+              event.preventDefault();
+              setStatusPopoverOpen(false);
+              statusTrigger.current?.focus({ preventScroll: true });
+            }}
+          >
             <div
+              ref={statusTrigger}
               className="hud-capsule hud-status-trigger"
               role="button"
               tabIndex={0}
@@ -1242,7 +1268,7 @@ export function OceanStage({
 
             {/* Expandable Character Detail Card */}
             {statusPopoverOpen && (
-              <div className="hud-popover hud-popover--left">
+              <div ref={revealPanel} className="hud-popover hud-popover--left">
                 <div className="hud-popover__head">
                   {editingName ? (
                     <form
@@ -1388,7 +1414,18 @@ export function OceanStage({
           </div>
 
           {/* ---------- TOP-RIGHT: WALLETS & COMPACT SYSTEM TOOLS ---------- */}
-          <div className="hud-top-right" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="hud-top-right"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !settingsOpen || event.defaultPrevented) return;
+              event.preventDefault();
+              onCloseSettings();
+              stageRef.current
+                ?.querySelector<HTMLButtonElement>('[aria-controls="stage-settings"]')
+                ?.focus({ preventScroll: true });
+            }}
+          >
             <div
               className="hud-wallets"
               role="group"
@@ -1460,6 +1497,7 @@ export function OceanStage({
 
             <div
               className="hud-capsule hud-icon-bar"
+              ref={tools}
               id="stage-settings"
               role="group"
               aria-label={t('小屋设置', 'Haven settings')}
@@ -1470,6 +1508,7 @@ export function OceanStage({
               {/* Sound Effects & Deep Sea Ambient Popover */}
               <button
                 type="button"
+                aria-expanded={audioPopoverOpen}
                 className={`hud-icon-btn ${
                   audioPopoverOpen || audioSettings.ambientEnabled ? 'is-active' : ''
                 }`}
@@ -1499,6 +1538,7 @@ export function OceanStage({
               {/* Custom Background Image Preview / Upload */}
               <button
                 type="button"
+                aria-expanded={bgPopoverOpen}
                 className={`hud-icon-btn ${bgPopoverOpen || hasCustomUploadBg ? 'is-active' : ''}`}
                 onClick={() => {
                   setBgPopoverOpen((v) => !v);
@@ -1535,6 +1575,7 @@ export function OceanStage({
               {/* Help Popover */}
               <button
                 type="button"
+                aria-expanded={helpOpen}
                 className={`hud-icon-btn ${helpOpen ? 'is-active' : ''}`}
                 onClick={() => {
                   setHelpOpen((v) => !v);
@@ -1551,9 +1592,13 @@ export function OceanStage({
 
             {/* Audio & Deep-Sea Ambient Settings Popover */}
             {settingsOpen && audioPopoverOpen && (
-              <div className="hud-popover hud-popover--right">
+              <div ref={revealPanel} className="hud-popover hud-popover--right">
                 <div
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
                 >
                   <span style={{ fontWeight: 800, fontSize: '0.88rem' }}>🎵 小筑音效与海浪声</span>
                   <span className="nb-badge nb-badge--teal">
@@ -1639,7 +1684,7 @@ export function OceanStage({
 
             {/* Custom Background Picker Popover */}
             {settingsOpen && bgPopoverOpen && (
-              <div className="hud-popover hud-popover--right">
+              <div ref={revealPanel} className="hud-popover hud-popover--right">
                 <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>🖼️ 深海小筑背景设置</div>
                 <div style={{ fontSize: '0.76rem', opacity: 0.82, lineHeight: 1.45 }}>
                   默认自动适配桌面横版与手机竖版温馨木屋插画，也支持上传任意自定义壁纸。
@@ -1697,7 +1742,7 @@ export function OceanStage({
 
             {/* Quick Help Popover */}
             {settingsOpen && helpOpen && (
-              <div className="hud-popover hud-popover--right">
+              <div ref={revealPanel} className="hud-popover hud-popover--right">
                 <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>💡 深海小筑微交互指南</div>
                 <div style={{ fontSize: '0.77rem', opacity: 0.88, lineHeight: 1.55 }}>
                   • <strong>视线与漫步</strong>
@@ -1717,7 +1762,10 @@ export function OceanStage({
               </div>
             )}
           </div>
-
+        </div>
+      )}
+      {!pureView && (
+        <>
           {/* ---------- VISITING NEIGHBOR FLOATING BAR ---------- */}
           {viewingNeighbor &&
             (() => {

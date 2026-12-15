@@ -240,6 +240,10 @@
   }
 
   .ocean-frame {
+    --whale-base: 94px;
+    --dock-width: 940px;
+    --dock-clearance: calc(max(80px, 5rem) + env(safe-area-inset-bottom, 0px));
+    --toolbar-height: max(44px, 3.25rem);
     position: relative;
     width: 100%;
     height: clamp(540px, calc(100dvh - 76px), 860px);
@@ -668,7 +672,7 @@
   .whale-actor {
     position: absolute;
     left: 53%;
-    bottom: 94px;
+    bottom: var(--whale-base);
     transform: translateX(-50%);
     z-index: 9;
     display: flex;
@@ -1217,9 +1221,7 @@
    FLOATING GLASS HUD (TOP-LEFT & TOP-RIGHT)
    ========================================================= */
   .hud-top-left {
-    position: absolute;
-    top: 16px;
-    left: 18px;
+    position: relative;
     z-index: 22;
     display: flex;
     align-items: center;
@@ -1232,9 +1234,6 @@
   }
 
   .hud-top-right {
-    position: absolute;
-    top: 16px;
-    right: 18px;
     z-index: 22;
     display: flex;
     align-items: flex-end;
@@ -1261,6 +1260,9 @@
 
   .hud-status-trigger {
     cursor: pointer;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 40px;
     padding: 0.32rem 0.75rem 0.32rem 0.45rem;
     transition:
       background 0.16s ease,
@@ -1292,6 +1294,7 @@
   }
 
   .hud-identity {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -1307,10 +1310,14 @@
   .hud-whale-name {
     font-size: 0.86rem;
     font-weight: 800;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .hud-lv-pill {
+    flex: none;
+    white-space: nowrap;
     padding: 0.06rem 0.4rem;
     border-radius: 999px;
     font-size: 0.68rem;
@@ -1342,6 +1349,7 @@
   }
 
   .hud-chevron {
+    flex: none;
     opacity: 0.75;
     transition: transform 0.2s ease;
   }
@@ -1366,6 +1374,10 @@
 
   .hud-wallets {
     display: flex;
+    flex-wrap: wrap;
+    align-self: stretch;
+    justify-content: flex-end;
+    max-width: 100%;
     gap: 0.45rem;
   }
 
@@ -1401,8 +1413,8 @@
   .hud-resource__add {
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: 26px;
+    height: 26px;
     flex: none;
     border: 0;
     border-radius: 50%;
@@ -1420,7 +1432,17 @@
     cursor: default;
   }
 
+  /* Keep the tools by their trigger, even when the top of the scene is off screen. */
+  .hud-icon-bar,
+  .hud-popover--right {
+    position: absolute;
+    right: max(var(--nb-space-3), (100% - var(--dock-width)) / 2);
+  }
   .hud-icon-bar {
+    bottom: var(--dock-clearance);
+    height: var(--toolbar-height);
+    width: max-content;
+    max-width: calc(100% - 2 * var(--nb-space-3));
     padding: 0.24rem 0.34rem;
     gap: 0.18rem;
   }
@@ -1455,8 +1477,11 @@
   /* Floating Popover Cards (Status / Sandbox / Custom BG / Help) */
   .hud-popover {
     position: absolute;
-    top: calc(100% + 10px);
-    width: min(320px, calc(100vw - 44px));
+    width: min(20rem, 100cqi - 2 * var(--nb-space-3));
+    scroll-margin-block-start: calc(var(--nb-topbar-height, 4rem) + var(--nb-space-2));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    user-select: text;
     padding: 0.9rem 1rem;
     border-radius: 18px;
     background: var(--nb-color-surface-raised);
@@ -1471,11 +1496,21 @@
   }
 
   .hud-popover--left {
+    top: calc(100% + 10px);
     left: 0;
+    max-height: min(
+      calc(100svh - 100% - 6rem),
+      calc(
+        max(var(--whale-stage-height, 75svh) - 100% - var(--nb-space-3), var(--whale-scene-space)) -
+          10px - var(--dock-clearance)
+      )
+    );
   }
 
   .hud-popover--right {
-    right: 0;
+    --panel-bottom: calc(var(--dock-clearance) + var(--toolbar-height) + var(--nb-space-2));
+    bottom: var(--panel-bottom);
+    max-height: calc(min(100% - var(--nb-space-2), 100svh - 5rem) - var(--panel-bottom));
   }
 
   @keyframes popoverFadeIn {
@@ -1494,6 +1529,14 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 0.5rem;
+  }
+
+  .hud-popover__head > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .hud-popover__head > button {
+    flex: none;
   }
 
   .hud-inline-input {
@@ -1644,9 +1687,9 @@
     bottom: 16px;
     transform: translateX(-50%);
     z-index: 27;
-    width: min(940px, calc(100% - 42px));
+    width: min(var(--dock-width), calc(100% - 42px));
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(min-content, 1fr));
     align-items: center;
     gap: 0.2rem;
     padding: 0.45rem 0.65rem;
@@ -1669,7 +1712,7 @@
     align-items: center;
     gap: 0.42rem;
     min-height: 40px;
-    min-width: 0;
+    min-width: 1.5rem;
     transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
   }
 
@@ -2377,14 +2420,7 @@
     }
 
     .hud-top-left {
-      top: 10px;
-      left: 10px;
-      max-width: 48%;
       gap: 0.35rem;
-    }
-
-    .hud-lv-pill {
-      display: none;
     }
 
     .hud-mini-meter {
@@ -2392,17 +2428,11 @@
     }
 
     .hud-top-right {
-      top: 10px;
-      right: 10px;
-      flex-direction: column;
-      align-items: flex-end;
       gap: 0.32rem;
     }
 
     .hud-wallets {
       gap: 0.26rem;
-      flex-wrap: wrap;
-      justify-content: flex-end;
     }
 
     .hud-icon-bar {
@@ -2415,9 +2445,7 @@
       height: 32px;
     }
 
-    /* Prevent popovers from bleeding past left/right screen edges on mobile */
     .hud-popover {
-      width: min(304px, calc(100vw - 24px));
       padding: 0.8rem 0.88rem;
       border-radius: 16px;
     }
@@ -2485,9 +2513,14 @@
     }
 
     /* Actors positioned cleanly on the seashell rug above the two corner props */
+    .ocean-frame {
+      --whale-base: 152px;
+      --dock-width: 640px;
+      --toolbar-height: 44px;
+    }
+
     .whale-actor {
       left: 50%;
-      bottom: 152px;
       z-index: 11;
     }
 
@@ -2655,7 +2688,7 @@
     .floating-dock {
       bottom: calc(8px + env(safe-area-inset-bottom, 0px));
       width: calc(100% - 16px);
-      max-width: 640px;
+      max-width: var(--dock-width);
       padding: 0.26rem 0.32rem;
       gap: 0.1rem;
     }
@@ -2733,13 +2766,6 @@
       opacity: 0.86;
     }
 
-    /* Row 1 Left: Whale Avatar + Name + Mini Meters */
-    .hud-top-left {
-      top: calc(8px + env(safe-area-inset-top, 0px));
-      left: 10px;
-      max-width: calc(100% - 20px);
-    }
-
     .hud-status-trigger {
       padding: 0.24rem 0.56rem 0.24rem 0.34rem;
       gap: 0.38rem;
@@ -2752,10 +2778,6 @@
 
     .hud-whale-name {
       font-size: 0.8rem;
-      max-width: 78px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
 
     .hud-mini-meter {
@@ -2768,16 +2790,11 @@
       font-size: 0.68rem;
     }
 
-    /* Row 1 Right: Compact Wallets (hide redundant trough grams pill since bowl badge is right below!) */
     .hud-top-right {
-      top: calc(8px + env(safe-area-inset-top, 0px));
-      right: 10px;
-      max-width: 58%;
       gap: 0.28rem;
     }
 
     .hud-wallets {
-      flex-wrap: nowrap;
       gap: 0.22rem;
     }
 
@@ -2799,11 +2816,6 @@
     .hud-resource .hud-coin-img {
       width: 15px;
       height: 15px;
-    }
-
-    .hud-resource__add {
-      width: 20px;
-      height: 20px;
     }
 
     /* Row 2: Horizontal quick-action strip right under the single top HUD row! */
@@ -2828,8 +2840,8 @@
       width: min(214px, 56vw);
     }
 
-    .whale-actor {
-      bottom: 146px;
+    .ocean-frame {
+      --whale-base: 146px;
     }
 
     .whale-actor--shifted {
@@ -2927,10 +2939,6 @@
   }
 
   @media (max-width: 380px) {
-    .hud-mini-bars {
-      display: none;
-    }
-
     .dock-item__label {
       font-size: 0.61rem;
     }
