@@ -16,7 +16,11 @@ export function SettingsReview({
   if (!changes.length) return null;
   const format = (id: string, value: unknown) => {
     if (value === undefined || value === null || value === '') return t('common.keyLimits.blank');
-    if (id === 'mode') return t('common.agent.modes.' + String(value));
+    if (id === 'mode') {
+      if (value === 'off') return t('common.agent.modes.off');
+      if (value === 'auto') return t('common.agent.modes.auto');
+      if (value === 'preview') return t('common.agent.modes.preview');
+    }
     if (typeof value === 'string') return value;
     return JSON.stringify(value, null, 2);
   };
