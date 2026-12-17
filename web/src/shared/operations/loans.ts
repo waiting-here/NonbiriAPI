@@ -15,7 +15,7 @@ import {
   unixSecond,
 } from './wire';
 
-const MAX_MILLI = 9_000_000_000_000_000n;
+export const MAX_LOAN_MILLI = 9_000_000_000_000_000n;
 const termFields = [
   'principal',
   'a',
@@ -43,7 +43,7 @@ function tiers(value: unknown): [string, string, string] {
     items.length !== 3 ||
     BigInt(items[0]) >= BigInt(items[1]) ||
     BigInt(items[1]) >= BigInt(items[2]) ||
-    BigInt(items[2]) * 1000n > MAX_MILLI
+    BigInt(items[2]) * 1000n > MAX_LOAN_MILLI
   )
     invalidResponse('loan tiers');
   return items as [string, string, string];
@@ -53,25 +53,16 @@ export function normalizeLoanConfig(root: Record<string, unknown>) {
   const result = {
     loan_enabled: boolean(root.loan_enabled, 'loan switch'),
     loan_tiers: tiers(root.loan_tiers),
-    loan_a: amount(root.loan_a, 'disbursement coefficient', false, MAX_MILLI),
-    loan_b: amount(root.loan_b, 'repayment coefficient', false, MAX_MILLI),
+    loan_a: amount(root.loan_a, 'disbursement coefficient', false, MAX_LOAN_MILLI),
+    loan_b: amount(root.loan_b, 'repayment coefficient', false, MAX_LOAN_MILLI),
   };
   const a = loanMilli(result.loan_a),
     b = loanMilli(result.loan_b);
-  if (a <= 0n || a >= 1000n || b <= 1000n || BigInt(result.loan_tiers[2]) * b > MAX_MILLI)
+  if (a <= 0n || a >= 1000n || b <= 1000n || BigInt(result.loan_tiers[2]) * b > MAX_LOAN_MILLI)
     invalidResponse('loan coefficients');
   return result;
 }
 export type LoanConfig = ReturnType<typeof normalizeLoanConfig>;
-
-export function validLoanConfig(value: LoanConfig): boolean {
-  try {
-    normalizeLoanConfig(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export function normalizeLoanView(value: unknown) {
   const root = record(value, ['enabled', 'available', 'reason', 'tiers'], 'loan availability');
@@ -90,7 +81,7 @@ export type LoanView = ReturnType<typeof normalizeLoanView>;
 
 function terms(root: Record<string, unknown>) {
   const values = Object.fromEntries(
-    termFields.map((field) => [field, amount(root[field], `loan ${field}`, false, MAX_MILLI)]),
+    termFields.map((field) => [field, amount(root[field], `loan ${field}`, false, MAX_LOAN_MILLI)]),
   ) as Record<(typeof termFields)[number], string>;
   decimal(values.principal, 'loan principal', { positive: true });
   const a = loanMilli(values.a),

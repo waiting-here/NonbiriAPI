@@ -155,6 +155,72 @@ describe('automatic activity schedules', () => {
     expect(writes).toHaveLength(0);
   });
 
+  it('keeps the entire tier edit and only saves the corrected quantity', async () => {
+    const writes = installActivities(null);
+    const view = await renderActivities();
+    await view.user.click(await screen.findByText('Cyber loan amounts and ratios'));
+    const third = screen.getByLabelText('Tier 3');
+    const save = () => screen.getByRole('button', { name: 'Save activity settings' });
+    await view.user.clear(third);
+    await view.user.paste('12345678901234');
+    expect(third).toHaveValue('12345678901234');
+    expect(third).toHaveAttribute('aria-invalid', 'true');
+    expect(third).toHaveAccessibleDescription(/whole number/);
+    expect(save()).toBeDisabled();
+    expect(writes).toHaveLength(0);
+    await view.user.keyboard('{Backspace}');
+    expect(third).toHaveValue('1234567890123');
+    expect(third).not.toHaveAttribute('aria-invalid', 'true');
+    expect(save()).toBeEnabled();
+    await view.user.click(save());
+    await screen.findByText('Activity settings saved.');
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ loan_tiers: ['10000', '100000', '1234567890123'] });
+  });
+
+  it('pinpoints malformed tiers, order and repayment limits without losing another edit', async () => {
+    const writes = installActivities(null);
+    const view = await renderActivities();
+    await view.user.click(await screen.findByText('Cyber loan amounts and ratios'));
+    const third = screen.getByLabelText('Tier 3');
+    const ratio = screen.getByLabelText('Repayment ratio');
+    const disbursement = screen.getByLabelText('Disbursement ratio');
+    const edit = (input: HTMLElement, value: string) =>
+      fireEvent.change(input, { target: { value } });
+    const save = () => screen.getByRole('button', { name: 'Save activity settings' });
+    for (const invalid of ['', '0', '01', '0.2', '9999999999999', '9'.repeat(10000)]) {
+      edit(third, invalid);
+      expect(third).toHaveAccessibleDescription(/whole number/);
+      expect(save()).toBeDisabled();
+    }
+    edit(third, '100000');
+    expect(third).toHaveAccessibleDescription(/greater than tier 2/i);
+    edit(third, '3000000000001');
+    edit(ratio, '3.000');
+    expect(third).toHaveAccessibleDescription(/3,000,000,000,000/);
+    expect(save()).toBeDisabled();
+    edit(third, '3000000000000');
+    expect(save()).toBeEnabled();
+    edit(disbursement, '1.0');
+    expect(disbursement).toHaveAttribute('aria-invalid', 'true');
+    edit(ratio, '1.0000');
+    expect(ratio).toHaveAttribute('aria-invalid', 'true');
+    edit(ratio, '3000000000000.001');
+    expect(ratio).toHaveAccessibleDescription(/Lower the ratio/);
+    expect(save()).toBeDisabled();
+    edit(disbursement, '0.001');
+    edit(ratio, '3.00');
+    expect(save()).toBeEnabled();
+    expect(writes).toHaveLength(0);
+    await view.user.click(save());
+    await screen.findByText('Activity settings saved.');
+    expect(writes[0]).toMatchObject({
+      loan_tiers: ['10000', '100000', '3000000000000'],
+      loan_a: '0.001',
+      loan_b: '3',
+    });
+  });
+
   it.each([null, previousPeriod])(
     'creates the next Thursday from the activity revision with prior state %j',
     async (initial) => {
