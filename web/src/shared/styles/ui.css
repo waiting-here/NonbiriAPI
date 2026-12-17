@@ -1860,9 +1860,12 @@ button.nb-row:hover {
   color: var(--nb-color-text-muted);
   border-top: 1px solid var(--nb-color-border);
 }
-.nb-pager > .nb-pager__total {
+.nb-pager > :is(.nb-pager__total, .nb-pager__pages, .nb-pager__notice) {
   min-width: 0;
+}
+.nb-pager > .nb-pager__total {
   text-align: start;
+  overflow-wrap: anywhere;
 }
 .nb-pager__pages {
   display: flex;
@@ -1899,31 +1902,54 @@ button.nb-row:hover {
 }
 .nb-pager__size {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--nb-space-2);
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .nb-pager__size select {
   width: auto;
-  min-width: 4rem;
+  min-width: min(4rem, 100%);
+  max-width: 100%;
   min-height: 2.1rem;
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-sm);
   background: var(--nb-color-surface);
   padding: var(--nb-space-1) var(--nb-space-2);
 }
+.nb-pager__target {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-1);
+  min-width: 0;
+  max-width: 100%;
+}
 .nb-pager__jump {
+  min-width: 0;
   width: 4.5rem;
   min-height: 2.1rem;
   margin-inline-start: var(--nb-space-2);
   padding: var(--nb-space-1) var(--nb-space-2);
 }
+.nb-pager__jump[data-long] {
+  width: 23ch;
+}
+.nb-pager__target button {
+  flex-shrink: 0;
+}
 .nb-pager__notice {
   flex-basis: 100%;
   overflow-wrap: anywhere;
 }
+.nb-pager__notice.field-error {
+  color: var(--nb-color-danger);
+}
 .nb-pager__mobile {
   display: none;
+  overflow-wrap: anywhere;
 }
 @media (width < 40rem) {
   .nb-pager__pages :is(button.nb-pager__number, span.nb-pager__number, .nb-pager__ellipsis) {

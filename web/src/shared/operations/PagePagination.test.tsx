@@ -260,6 +260,35 @@ describe('PagePagination', () => {
     expect(onPageSizeChange).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [1000n, '10001'],
+    [2147483647n, '10000000001'],
+    [9223372036854775807n, '10000000000000000001'],
+  ] as const)('keeps the whole pasted page number for a maximum of %s', async (maxPage, raw) => {
+    const onPageChange = vi.fn();
+    const view = await renderWithProviders(
+      <PagePagination
+        maxPage={maxPage}
+        metadata={metadata()}
+        onPageChange={onPageChange}
+        onPageSizeChange={vi.fn()}
+      />,
+      { station: 'admin', role: 'admin' },
+    );
+    const input = screen.getByRole('textbox', { name: 'Go to page' });
+    await view.user.clear(input);
+    await view.user.paste(raw);
+    expect(input).toHaveValue(raw);
+    await view.user.keyboard('{Enter}');
+    expect(onPageChange).not.toHaveBeenCalled();
+    expect(input).toHaveAccessibleDescription(`Enter a whole page number from 1 to ${maxPage}.`);
+    await view.user.clear(input);
+    await view.user.type(input, '7');
+    await view.user.click(screen.getByRole('button', { name: 'Go' }));
+    expect(onPageChange).toHaveBeenCalledWith('7');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('preserves full integer page identifiers for existing domain protocols', async () => {
     const onPageChange = vi.fn();
     const view = await renderWithProviders(

@@ -114,32 +114,33 @@ function PagePaginationControls({
             ›
           </button>
           {last > 7n || alwaysShowJump ? (
-            <input
-              className="nb-pager__jump nb-pager__number"
-              inputMode="numeric"
-              aria-label={t('common.pageControls.jump')}
-              placeholder={t('common.pageControls.jumpShort')}
-              value={jump}
-              maxLength={maxPage.toString().length}
-              disabled={busy}
-              aria-invalid={invalid}
-              aria-describedby={invalid ? errorId : undefined}
-              onChange={(event) => {
-                setJump(event.target.value);
-                setInvalid(false);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  go();
-                }
-              }}
-            />
-          ) : null}
-          {alwaysShowJump ? (
-            <button type="button" disabled={busy} onClick={go}>
-              {t('common.pageControls.jumpAction')}
-            </button>
+            <span className="nb-pager__target">
+              <input
+                className="nb-pager__jump nb-pager__number"
+                inputMode="numeric"
+                enterKeyHint="go"
+                data-long={jump.length > 5 || undefined}
+                aria-label={t('common.pageControls.jump')}
+                placeholder={t('common.pageControls.jumpShort')}
+                value={jump}
+                disabled={busy}
+                aria-invalid={invalid}
+                aria-describedby={invalid ? errorId : undefined}
+                onChange={(event) => {
+                  setJump(event.target.value);
+                  setInvalid(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    if (!event.repeat) go();
+                  }
+                }}
+              />
+              <button type="button" disabled={busy} onClick={go}>
+                {t('common.pageControls.jumpAction')}
+              </button>
+            </span>
           ) : null}
         </span>
       ) : null}
@@ -170,7 +171,7 @@ function PagePaginationControls({
       ) : null}
       {invalid ? (
         <span id={errorId} className="field-error nb-pager__notice" role="alert">
-          {t('common.pageControls.invalid')}
+          {t('common.pageControls.invalid', { maximum: maxPage.toString() })}
         </span>
       ) : null}
     </nav>

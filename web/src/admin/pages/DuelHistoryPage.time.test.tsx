@@ -31,7 +31,16 @@ it('parses match-history filters in the fixed site offset', async () => {
   await waitFor(() => expect(from).toBeEnabled());
   expect(screen.getByText(/UTC\+05:30/)).toBeVisible();
   const version = screen.getByLabelText('Rules version (blank for all)');
+  const initial = requested.length;
+  await view.user.click(version);
+  await view.user.paste('10000000001');
+  expect(version).toHaveValue('10000000001');
+  expect(version).toHaveAttribute('aria-invalid', 'true');
+  await view.user.click(screen.getByRole('button', { name: 'Search' }));
+  expect(screen.queryByRole('link', { name: 'Download ZIP' })).toBeNull();
+  expect(requested).toHaveLength(initial);
   fireEvent.change(version, { target: { value: '7' } });
+  expect(version).not.toHaveAttribute('aria-invalid', 'true');
   fireEvent.change(screen.getByLabelText('Outcome'), { target: { value: 'draw' } });
   await waitFor(() =>
     expect(requested.some((url) => url.searchParams.get('outcome') === 'draw')).toBe(true),
