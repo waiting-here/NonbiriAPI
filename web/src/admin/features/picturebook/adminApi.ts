@@ -435,7 +435,7 @@ export const saveModelsBatch = (
         'receipts',
         'issues',
       ]);
-      return {
+      const result = {
         applied: boolean(v.applied, 'batch applied'),
         receipts: array(v.receipts, 'batch receipts', 50).map((entry) => {
           const receipt = record(
@@ -451,7 +451,9 @@ export const saveModelsBatch = (
             pricing_revision: revision(receipt.pricing_revision),
           };
         }),
-        issues: array(v.issues, 'batch issues', 50).map((entry) => {
+        // A rule, revision, price, type or size error and several missing
+        // parameter mappings can be reported for the same model.
+        issues: array(v.issues, 'batch issues', 50 * (parameterKeys.length + 5)).map((entry) => {
           const issue = record(
             entry,
             ['model_id', 'field_path', 'code', 'safe_message'],
@@ -466,6 +468,17 @@ export const saveModelsBatch = (
           };
         }),
       };
+      if (result.applied) {
+        const missing = new Set(input.models.map((model) => model.id));
+        if (
+          result.issues.length ||
+          result.receipts.length !== input.models.length ||
+          result.receipts.some((receipt) => !missing.delete(receipt.id)) ||
+          missing.size
+        )
+          invalidResponse('incomplete batch receipts');
+      } else if (result.receipts.length) invalidResponse('inconsistent batch result');
+      return result;
     },
     idempotentOptions(key, { method: 'POST', json: input }),
   );
@@ -479,8 +492,9 @@ export const saveModel = (value: { id: string; input: ModelInput }, key: string)
         'model save receipt',
         ['id', 'revision'],
       );
+      if (receipt.id !== value.id) invalidResponse('model save receipt');
       return {
-        id: opaqueID(receipt.id, 'imdl_', 'model id'),
+        id: value.id,
         revision: revision(receipt.revision),
       };
     },
@@ -513,4 +527,12 @@ export const resumeUpstream = (
   );
 
 export const getAdminModel = (id: string, signal?: AbortSignal) =>
-  decoded(base + '/models/' + opaqueID(id, 'imdl_', 'model id'), decodeAdminModel, { signal });
+  decoded(
+    base + '/models/' + opaqueID(id, 'imdl_', 'model id'),
+    (value) => {
+      const model = decodeAdminModel(value);
+      if (model.id !== id) invalidResponse('model details');
+      return model;
+    },
+    { signal },
+  );
