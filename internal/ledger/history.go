@@ -14,7 +14,7 @@ import (
 var ErrInvalidHistory = errors.New("ledger: invalid history query")
 
 type HistoryFilter struct {
-	Asset                       string
+	Asset, RequestID            string
 	Page                        int64
 	PageSize                    int
 	From, To                    *int64
@@ -78,6 +78,7 @@ func ValidateHistoryFilter(filter HistoryFilter) error {
 		(filter.From != nil && !validUnix(*filter.From)) || (filter.To != nil && !validUnix(*filter.To)) ||
 		(filter.From != nil && filter.To != nil && *filter.From >= *filter.To) ||
 		(filter.Direction != "" && filter.Direction != "income" && filter.Direction != "expense") ||
+		(filter.RequestID != "" && !db.ValidateOpaqueID(filter.RequestID, "req_")) ||
 		(filter.Anchor != "" && !db.ValidateOpaqueID(filter.Anchor, "op_")) {
 		return ErrInvalidHistory
 	}
@@ -116,6 +117,12 @@ func UserHistory(ctx context.Context, tx *sql.Tx, userID, now int64, filter Hist
 	page.Anchor = &anchor
 	match := `ledger_seq<=? AND created_at>?`
 	args := []any{head, now - DetailRetentionSeconds}
+	if filter.RequestID != "" {
+		match += historyRequestMatch
+		args = append(args, filter.RequestID, "op_"+strings.TrimPrefix(filter.RequestID, "req_"))
+		args = append(args, historyRequestArgs(userID, now)...)
+		args = append(args, filter.RequestID)
+	}
 	if filter.From != nil {
 		match += ` AND created_at>=?`
 		args = append(args, *filter.From)
@@ -223,22 +230,39 @@ WHERE a.kind='user' AND a.user_id=?`
 	return wallets, anchor, head, nil
 }
 
-func readHistoryPage(ctx context.Context, tx *sql.Tx, userID, now int64, selection string, args []any) ([]HistoryEntry, error) {
-	// A donor reward never enters the request lookup, even for a self-donation.
-	query := `WITH selected AS MATERIALIZED (` + selection + `)
-SELECT o.id,e.line_no,o.kind,o.source_type,o.source_id,o.source_seq,o.created_at,e.asset_type,e.delta_sign,e.delta_mag,
-CASE WHEN o.source_type='logical_request' AND o.kind IN ('forward_reserve','forward_settle','forward_release','charity_reserve','charity_settle','charity_release')
+// The request filter must match the links shown on the unfiltered page.
+// Donor rewards never enter this projection, even for self-donations.
+const historyRequestID = `CASE WHEN o.source_type='logical_request' AND o.kind IN ('forward_reserve','forward_settle','forward_release','charity_reserve','charity_settle','charity_release')
 THEN (SELECT l.logical_request_id FROM request_logs l WHERE l.logical_request_id=o.source_id AND l.user_id=?
 AND (l.completed_at IS NULL OR l.completed_at>?) AND (l.route_kind NOT IN ` + requestkind.CharityKindsSQL + ` OR l.completed_at IS NOT NULL) LIMIT 1)
 WHEN o.source_type='operation' AND o.kind='anti_abuse_penalty'
 THEN (SELECT l.logical_request_id FROM request_logs l WHERE l.logical_request_id='req_'||substr(o.id,4) AND l.user_id=?
 AND l.route_kind='charity_chat_completions' AND l.caller_error_code='content_too_short' AND l.completed_at>? LIMIT 1)
-ELSE NULL END
+ELSE NULL END`
+
+func historyRequestArgs(userID, now int64) []any {
+	cutoff := now - 30*24*60*60
+	return []any{userID, cutoff, userID, cutoff}
+}
+
+// Look up this request's operations by source and its possible short-request
+// penalty by operation ID before matching the owner's wallet lines.
+const historyRequestMatch = ` AND ledger_seq IN (
+SELECT o.ledger_seq FROM (
+ SELECT id,ledger_seq,kind,source_type,source_id FROM credit_operations WHERE source_type='logical_request' AND source_id=?
+ UNION ALL
+ SELECT id,ledger_seq,kind,source_type,source_id FROM credit_operations WHERE id=? AND source_type='operation'
+) AS o WHERE ` + historyRequestID + `=?)`
+
+func readHistoryPage(ctx context.Context, tx *sql.Tx, userID, now int64, selection string, args []any) ([]HistoryEntry, error) {
+	query := `WITH selected AS MATERIALIZED (` + selection + `)
+SELECT o.id,e.line_no,o.kind,o.source_type,o.source_id,o.source_seq,o.created_at,e.asset_type,e.delta_sign,e.delta_mag,
+` + historyRequestID + `
 FROM selected
 CROSS JOIN credit_operations o ON o.ledger_seq=selected.ledger_seq
 CROSS JOIN credit_entries e ON e.operation_id=o.id AND e.line_no=selected.line_no AND e.account_id=selected.account_id
 ORDER BY o.ledger_seq DESC,e.line_no DESC`
-	queryArgs := append(args, userID, now-30*24*60*60, userID, now-30*24*60*60)
+	queryArgs := append(args, historyRequestArgs(userID, now)...)
 	rows, err := tx.QueryContext(ctx, query, queryArgs...)
 	if err != nil {
 		return nil, classifySQLError("history entries", err)

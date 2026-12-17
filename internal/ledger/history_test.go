@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -177,6 +178,43 @@ func TestHistoryRequestLinksRequireCurrentCallerOwnershipAndRetention(t *testing
 		return Meta{OperationID: mustLedgerID(t, "op_"), ActorUserID: owner, CreatedAt: ledgerTestNow}
 	}
 	apply(NewCheckinAward(meta(), wallet.ID, external.ID, AmountFromMilli(10000)))
+	finish := func(requestID string, plan Plan, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref, err := LogicalRequestReservation(requestID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		remaining := func(n db.U128) ReservationMutation {
+			return func(ctx context.Context, tx *sql.Tx) error {
+				_, err := tx.ExecContext(ctx, "UPDATE logical_requests SET ledger_rows_remaining=? WHERE id=?", db.EncodeU128(n), requestID)
+				return err
+			}
+		}
+		one := mustU128(t, "1")
+		if err := Reserve(ctx, tx, ref, one, remaining(one)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ConsumeReserved(ctx, tx, ref, plan, remaining(db.U128{})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	search := func(id string, expected ...string) {
+		t.Helper()
+		filter := HistoryFilter{Page: 1, PageSize: 10, Asset: "all", RequestID: id}
+		hits, err := UserHistory(ctx, tx, owner, ledgerTestNow, filter)
+		if err != nil || len(hits.Data) != len(expected) || hits.Total != strconv.Itoa(len(expected)) {
+			t.Fatalf("request lookup: got %+v, want operations %v: %v", hits, expected, err)
+		}
+		for i, op := range expected {
+			entry := hits.Data[i]
+			if entry.OperationID != op || entry.RequestID == nil || *entry.RequestID != id {
+				t.Fatalf("wrong request line: %+v", entry)
+			}
+		}
+	}
 	want := map[string]*string{}
 	for _, tc := range []struct {
 		name               string
@@ -228,6 +266,41 @@ VALUES(?,?,'test model',?,?,?,?,?,?)`, requestID, user, route, started, complete
 		want[operation.OperationID] = nil
 		if tc.link {
 			want[operation.OperationID] = &requestID
+			search(requestID, operation.OperationID)
+		} else {
+			search(requestID)
+		}
+		if tc.name == "retained edge" {
+			// The owner can be the donor on the same request. Its reward
+			// must not appear alongside the caller's reserve.
+			donor := meta()
+			plan, err := NewDonorReward(donor, requestID, mustLedgerID(t, "clm_"), external.ID, wallet.ID, owner, AmountFromMilli(3))
+			finish(requestID, plan, err)
+			want[donor.OperationID] = nil
+			search(requestID, operation.OperationID)
+		}
+		if tc.name == "own charity" {
+			release := meta()
+			plan, err := NewCharityRelease(release, requestID, charity.ID, wallet.ID, AmountFromMilli(10))
+			finish(requestID, plan, err)
+			want[release.OperationID] = &requestID
+			search(requestID, release.OperationID, operation.OperationID)
+			for _, filter := range []HistoryFilter{
+				{Direction: "expense"}, {Anchor: operation.OperationID}, {Category: "api"}, {Asset: "game"},
+			} {
+				filter.Page, filter.PageSize, filter.RequestID = 1, 10, requestID
+				hits, err := UserHistory(ctx, tx, owner, ledgerTestNow, filter)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if filter.Anchor != "" || filter.Direction != "" {
+					if len(hits.Data) != 1 || hits.Data[0].OperationID != operation.OperationID {
+						t.Fatalf("wrong filtered request lines: %+v", hits)
+					}
+				} else if len(hits.Data) != 0 {
+					t.Fatalf("unrelated category or asset: %+v", hits)
+				}
+			}
 		}
 	}
 	requestID := mustLedgerID(t, "req_")
@@ -253,6 +326,7 @@ VALUES(?,?,'charity_chat_completions','model','accepted',1,'reserved',0,'user',?
 		t.Fatal(err)
 	}
 	want[donorMeta.OperationID] = nil
+	search(requestID)
 	page, err := UserHistory(ctx, tx, owner, ledgerTestNow, HistoryFilter{Page: 1, PageSize: 100})
 	if err != nil {
 		t.Fatal(err)

@@ -510,9 +510,15 @@ INSERT INTO charity_routing_settings(model_id,revision,affinity_ttl_seconds) SEL
 			t.Fatal(err)
 		}
 		history, err := ledger.UserHistory(context.Background(), tx, userID, time.Now().Unix(), ledger.HistoryFilter{Page: 1, PageSize: 20})
+		filtered, filterErr := ledger.UserHistory(t.Context(), tx, userID, time.Now().Unix(), ledger.HistoryFilter{
+			Page: 1, PageSize: 20, Category: "penalty", RequestID: requestID,
+		})
 		tx.Rollback()
 		if err != nil || history.CurrentBalance != "-0.007" || len(history.Data) != 1 || history.Data[0].RequestID == nil || *history.Data[0].RequestID != requestID {
 			t.Fatalf("history=%+v err=%v", history, err)
+		}
+		if filterErr != nil || filtered.Total != "1" || len(filtered.Data) != 1 || filtered.Data[0].OperationID != history.Data[0].OperationID || filtered.Data[0].Delta != "-0.007" {
+			t.Fatalf("request-specific penalty history=%+v err=%v", filtered, filterErr)
 		}
 		detail := testApplicationRequest(t, app.handler, http.MethodGet, auditAdminHost, "/admin/api/logs/"+requestID, "", []*http.Cookie{adminCookie}, nil)
 		if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), "content_too_short") {

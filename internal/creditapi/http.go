@@ -77,6 +77,8 @@ func parseFilter(raw string) (ledger.HistoryFilter, error) {
 		switch key {
 		case "asset_type":
 			f.Asset = value
+		case "request_id":
+			f.RequestID = value
 		case "category":
 			f.Category = value
 		case "direction":
