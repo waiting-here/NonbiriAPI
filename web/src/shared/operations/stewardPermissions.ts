@@ -1,5 +1,5 @@
 import { decoded, idempotentOptions } from './api';
-import { boolean, decimal, decimalID, oneOf, record } from './wire';
+import { boolean, decimal, decimalID, invalidResponse, oneOf, record } from './wire';
 import type { ManagementRole } from './managedUsers';
 
 export const STEWARD_PERMISSION_DEFAULTS = {
@@ -161,6 +161,37 @@ export function getStewardPermissions(role: ManagementRole, userId: string, sign
   return decoded(policyPath(role, userId), normalizeStewardPermissions, { signal });
 }
 
+function policyRequest(policy: StewardPermissions) {
+  return {
+    expected_revision: policy.revision,
+    donation_scope: policy.donation_scope,
+    permissions: policy.permissions,
+    limits: policy.limits,
+  };
+}
+
+export function checkStewardPermissions(
+  role: ManagementRole,
+  userId: string,
+  policy: StewardPermissions,
+  key: string,
+  signal: AbortSignal,
+) {
+  return decoded(
+    policyPath(role, userId) + '/status',
+    (value) => {
+      const result = record(value, ['status', 'policy'], 'policy receipt');
+      const status = oneOf(result.status, ['applied', 'not_recorded'], 'policy receipt status');
+      const current = normalizeStewardPermissions(result.policy);
+      const delta = BigInt(current.revision) - BigInt(policy.revision);
+      if (delta < 0n || (status === 'applied' && delta === 0n))
+        invalidResponse('policy receipt revision');
+      return { status, policy: current };
+    },
+    idempotentOptions(key, { method: 'POST', signal, json: policyRequest(policy) }),
+  );
+}
+
 export function saveStewardPermissions(
   role: ManagementRole,
   userId: string,
@@ -174,12 +205,7 @@ export function saveStewardPermissions(
     idempotentOptions(key, {
       method: 'PUT',
       signal,
-      json: {
-        expected_revision: policy.revision,
-        donation_scope: policy.donation_scope,
-        permissions: policy.permissions,
-        limits: policy.limits,
-      },
+      json: policyRequest(policy),
     }),
   );
 }

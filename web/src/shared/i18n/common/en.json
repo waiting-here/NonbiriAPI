@@ -4655,7 +4655,14 @@
       "limitMax": "Set maximum",
       "openFor": "Edit permissions for {{name}}",
       "reviewFor": "Editing level-5 grants for {{name}}",
-      "confirmFor": "{{name}} · Changes ({{count}})",
+      "confirmFor": "Changes ({{count}})",
+      "notRecorded": "No receipt yet. Check again only reads the original receipt and current permissions.",
+      "checkFailed": "The original receipt could not be checked. Your changes were not resubmitted.",
+      "expired": "The 24-hour retry window has closed. Check the management log and current permissions before starting again.",
+      "newer": "No matching receipt. The current permissions have changed. Review your remaining edits before saving.",
+      "reviewRetry": "Review original permission changes",
+      "retrySave": "Retry original permission update",
+      "retryHelp": "We’ll check again. If there is still no receipt and the permissions are unchanged, this may apply these changes.",
       "endpointHelp": "A user endpoint count of 0 means unlimited. This field caps what the steward can assign. Only the maximum of 10,000 permits the unlimited option."
     },
     "endpoints": {

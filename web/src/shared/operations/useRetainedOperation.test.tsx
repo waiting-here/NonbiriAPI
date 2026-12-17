@@ -124,6 +124,37 @@ describe('retained operation station authority', () => {
     hook.unmount();
     client.clear();
   });
+  it('retires a superseded intent without confirming it or retrying a stale version', async () => {
+    const { client, wrapper } = setup();
+    const keys: string[] = [];
+    const execute = async (_input: { id: string }, key: string) => {
+      keys.push(key);
+      throw new ApiError('network_error', 'Lost reply', 0);
+    };
+    const reconcile = vi
+      .fn()
+      .mockResolvedValueOnce({ retryAllowed: true })
+      .mockResolvedValue({ operationSuperseded: true, retryAllowed: true });
+    const hook = renderHook(() => useRetainedOperation(execute, reconcile), { wrapper });
+    await act(async () => {
+      await hook.result.current.mutateAsync({ id: '9' }).catch(() => undefined);
+    });
+    expect(hook.result.current.outcome).toBe('unknown');
+    await act(async () => {
+      expect(await hook.result.current.checkForRetry()).toBe(false);
+    });
+    expect(hook.result.current.outcome).toBe('conflict');
+    expect(hook.result.current.isSuccess).toBe(false);
+    expect(keys).toHaveLength(1);
+    await act(async () => {
+      await hook.result.current.mutateAsync({ id: '9' }).catch(() => undefined);
+    });
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
+    hook.unmount();
+    client.clear();
+  });
+
   it('allows only the current unresolved action to use an explicit result of a fresh read', async () => {
     const { client, wrapper } = setup();
     const execute = vi.fn(async (input: { id: string }) => {

@@ -277,6 +277,110 @@ async function get(context: BrowserContext, origin: string, path: string) {
   return response.json();
 }
 
+test('a steward can check a lost grant reply without reinstating a change an admin reversed', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const target = state.users.find((user) => user.level === 5)!;
+  const admin = await session(browser, state, 'admin');
+  const senior = await session(browser, state, 6);
+  const t = copy.management.permissions;
+  const suffix = `/users/${target.id}/steward-permissions`;
+  const api = state.admin_url + '/admin/api' + suffix;
+  const path = state.user_url + '/api/steward' + suffix;
+  const read = async () => (await get(admin, state.admin_url, '/admin/api' + suffix)) as Policy;
+  const original = await read();
+  const restore = async (policy: Policy) => {
+    const result = await admin.request.put(api, {
+      headers: { Origin: state.admin_url, 'Idempotency-Key': randomUUID() },
+      data: {
+        expected_revision: policy.revision,
+        limits: original.limits,
+        donation_scope: original.donation_scope,
+        permissions: original.permissions,
+      },
+    });
+    expect(result.status()).toBe(200);
+  };
+  const rpm = 'users.rpm_limit_max';
+  const page = await senior.newPage();
+  const limit = page.getByRole('spinbutton', { name: t.limits.users_rpm_limit_max });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  let puts = 0,
+    reads = 0;
+  let last: { id: string; body: string | null } | undefined;
+  await page.route(path, async (route) => {
+    const req = route.request();
+    if (req.method() !== 'PUT') return route.continue();
+    puts++;
+    const intent = { id: req.headers()['idempotency-key'], body: req.postData() };
+    expect(intent.id).toBeTruthy();
+    if (puts === 2) {
+      expect(intent).toEqual(last);
+      return route.continue();
+    }
+    last = intent;
+    if (puts === 3) {
+      // The later admin edit commits before the steward's receipt check.
+      const applied = await route.fetch();
+      expect(applied.status()).toBe(200);
+      const latest = await read();
+      expect(latest.limits[rpm]).toBe('680');
+      await restore(latest);
+    }
+    await route.fulfill({
+      status: 503,
+      json: { error: { code: 'temporarily_unavailable', message: 'Simulated reply loss' } },
+    });
+  });
+  await page.route(path + '/status', async (route) => {
+    const req = route.request();
+    expect(req.method()).toBe('POST');
+    expect({ id: req.headers()['idempotency-key'], body: req.postData() }).toEqual(last);
+    reads++;
+    await route.continue();
+  });
+  const change = async (amount: string) => {
+    await limit.fill(amount);
+    await button(t.save).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('#' + target.id);
+    await dialog.getByRole('button', { name: t.save, exact: true }).click();
+  };
+  try {
+    await page.goto(state.user_url + `/steward?tab=users&user=${target.id}&panel=permissions`);
+    await expect(limit).toHaveValue(original.limits[rpm]);
+    await change('470');
+    await expect(button(t.reviewRetry)).toBeEnabled();
+    await button(copy.common.outcome.recheck).click();
+    await expect(button(t.reviewRetry)).toBeEnabled();
+    expect(puts).toBe(1);
+    expect(reads).toBe(2);
+    expect(await read()).toEqual(original);
+    await button(t.reviewRetry).click();
+    await button(t.retrySave).click();
+    await expect(page.getByText(copy.common.outcome.saved, { exact: true })).toBeVisible();
+    expect(puts).toBe(2);
+    expect(reads).toBe(3);
+    expect((await read()).limits[rpm]).toBe('470');
+    await change('680');
+    await expect(page.getByText(t.savedThenUpdated, { exact: true })).toBeVisible();
+    await expect(limit).toHaveValue(original.limits[rpm]);
+    await expect(button(t.reviewRetry)).toHaveCount(0);
+    await expect(button(t.save)).toHaveCount(0);
+    expect(puts).toBe(3);
+    expect(reads).toBe(4);
+    expect(await read()).toEqual({ ...original, revision: String(BigInt(original.revision) + 3n) });
+  } finally {
+    try {
+      const now = await read();
+      if (now.limits[rpm] !== original.limits[rpm]) await restore(now);
+    } finally {
+      await Promise.all([admin.close(), senior.close()]);
+    }
+  }
+});
+
 test('two admin tabs compare a conflicting limit without losing unrelated edits', async ({
   browser,
 }) => {

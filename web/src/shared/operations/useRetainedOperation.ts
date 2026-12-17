@@ -192,6 +192,21 @@ export function useRetainedOperation<TVariables, TResult>(
       context.assertCurrent();
       if (result instanceof Error) throw result;
       if (
+        error !== null &&
+        result &&
+        typeof result === 'object' &&
+        'operationSuperseded' in result &&
+        result.operationSuperseded === true
+      ) {
+        // A newer revision prevents the original write. This is neither a
+        // confirmation nor an invitation to reuse its identity for the edit.
+        identities.current.delete(signature(input));
+        confirmed.current = null;
+        setOutcome('conflict');
+        setRefreshError(null);
+        return false;
+      }
+      if (
         result &&
         typeof result === 'object' &&
         'operationConfirmed' in result &&
