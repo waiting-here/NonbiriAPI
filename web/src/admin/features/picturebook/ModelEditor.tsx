@@ -12,11 +12,13 @@ import {
 } from '@shared/components/ui';
 import { parameterLabel, usePictureBookText } from '@shared/picturebook/copy';
 import {
+  imageCount,
   initialValues,
   prepareSubmission,
   previewPrice,
   type ParameterValues,
 } from '@shared/picturebook/parameters';
+import { focusInvalidField } from '@shared/picturebook/focusInvalidField';
 import { ModelParameterFields } from '@shared/picturebook/ModelParameterFields';
 import { useImageOperation } from '@shared/picturebook/useImageOperation';
 import type { ImageModel, SubmitInput } from '@shared/picturebook/publicTypes';
@@ -43,6 +45,7 @@ export const ModelEditor = forwardRef<
   const t = usePictureBookText();
   const [enabled, setEnabled] = useState(value.enabled);
   const [prices, setPrices] = useState(() => initialPrices(value));
+  const previewFields = useRef<HTMLFieldSetElement>(null);
   const [sampleValues, setSampleValues] = useState<ParameterValues>(() => initialValues(value));
   const [checking, setChecking] = useState(false),
     [checkResult, setCheckResult] = useState<Awaited<ReturnType<typeof checkModel>> | null>(null),
@@ -218,7 +221,11 @@ export const ModelEditor = forwardRef<
             </p>
             {previewModel ? (
               <>
-                <fieldset className="nb-fieldset" disabled={checking || save.locked || disabled}>
+                <fieldset
+                  ref={previewFields}
+                  className="nb-fieldset"
+                  disabled={checking || save.locked || disabled}
+                >
                   <ModelParameterFields
                     model={previewModel}
                     values={sampleValues}
@@ -233,7 +240,9 @@ export const ModelEditor = forwardRef<
                   :{' '}
                   {previewQuote
                     ? previewQuote.total.paper + ' / ' + previewQuote.total.brush
-                    : t('当前组合没有可用价格', 'No price for this selection')}
+                    : imageCount(previewModel, sampleValues) === null
+                      ? t('请先检查生成张数。', 'Check the image count first.')
+                      : t('当前组合没有可用价格', 'No price for this selection')}
                 </p>
                 {previewPrepared && 'problem' in previewPrepared ? (
                   <p role="alert">{t('请检查预览参数。', 'Check the preview parameters.')}</p>
@@ -253,7 +262,12 @@ export const ModelEditor = forwardRef<
                 disabled={checking || save.locked || disabled || !previewModel}
                 onClick={() => {
                   setCheckedSignature(currentSignature);
-                  if (!draft || !previewPrepared || 'problem' in previewPrepared) {
+                  if (
+                    focusInvalidField(previewFields.current) ||
+                    !draft ||
+                    !previewPrepared ||
+                    'problem' in previewPrepared
+                  ) {
                     setCheckError(
                       new ApiError(
                         'invalid_request',

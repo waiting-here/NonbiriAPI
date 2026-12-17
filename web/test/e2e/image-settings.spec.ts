@@ -411,6 +411,24 @@ for (const width of [1440, 390]) {
           await editor.getByLabel('Price height 1').fill('432');
           await editor.getByLabel('Size sketch paper 1').fill('7');
           await editor.getByLabel('Size brushes 1').fill('0');
+          const preview = editor.getByText('Try parameters and prices (no charge)', {
+            exact: true,
+          });
+          await preview.click();
+          const previewPrompt = editor.getByLabel(/^Prompt/);
+          await previewPrompt.fill('🐟'.repeat(65));
+          await editor.getByRole('button', { name: 'Check draft' }).click();
+          await expect(previewPrompt).toBeFocused();
+          await expect(previewPrompt).toHaveValue('🐟'.repeat(65));
+          await previewPrompt.fill('Synthetic picture');
+          const previewCount = editor.getByLabel('Image count');
+          await previewCount.fill('3.9999999999999999');
+          await expect(editor.getByText(/Check the image count first/)).toBeVisible();
+          await previewCount.fill('2');
+          await expect(editor.getByText(/Local estimated total/)).toContainText('6 / 2');
+          await editor.getByLabel('Aspect ratio').selectOption('16:9');
+          await expect(editor.getByText(/Local estimated total/)).toContainText('14 / 0');
+          await preview.click();
           await expect
             .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
             .toBe(true);
@@ -587,8 +605,20 @@ for (const width of [1440, 390]) {
       await expect(user.getByLabel('Resolution').locator('option')).toHaveCount(1);
       await user.getByLabel('Aspect ratio').selectOption('16:9');
       await user.getByLabel(/^Prompt/).fill('🐟'.repeat(65));
-      await expect(user.getByLabel(/^Prompt/)).toHaveAttribute('maxlength', '128');
-      await expect(user.getByLabel(/^Prompt/)).toHaveValue('🐟'.repeat(64));
+      await expect(user.getByLabel(/^Prompt/)).toHaveValue('🐟'.repeat(65));
+      await expect(user.getByLabel(/^Prompt/)).toHaveAccessibleDescription(
+        /130 \/ 128 UTF-16 units.*2 over/,
+      );
+      await user.getByRole('button', { name: 'Reserve currency and join queue' }).click();
+      await expect(user.getByLabel(/^Prompt/)).toBeFocused();
+      expect(
+        await user.getByLabel(/^Prompt/).evaluate((field) => {
+          const bounds = field.getBoundingClientRect();
+          return document.elementFromPoint(bounds.left + 10, bounds.top + 5) === field;
+        }),
+      ).toBe(true);
+      await expect(user.getByLabel(/^Prompt/)).toHaveValue('🐟'.repeat(65));
+      expect(submissions).toHaveLength(0);
       await user.getByLabel(/^Prompt/).fill('');
       await user.getByRole('button', { name: 'Reserve currency and join queue' }).click();
       expect(
@@ -598,9 +628,25 @@ for (const width of [1440, 390]) {
       ).toBe(true);
       expect(submissions).toHaveLength(0);
       await user.getByLabel(/^Prompt/).fill('🐟 Synthetic picture');
+      await user.getByLabel('Image count').fill('3.9999999999999999');
+      await expect(user.getByLabel('Image count')).toHaveValue('3.9999999999999999');
+      await expect(user.getByLabel('Image count')).toHaveAccessibleDescription(/whole number/);
+      await expect(user.getByText('Check the image count first.')).toBeVisible();
+      await expect(
+        user.getByRole('button', { name: 'Reserve currency and join queue' }),
+      ).toBeDisabled();
       await user.getByLabel('Image count').fill('2');
       await user.getByText('Advanced parameters', { exact: true }).click();
       await expect(user.getByLabel('Seed')).toHaveValue('');
+      const seed = user.getByLabel('Seed');
+      await seed.fill('1.00000000000000001');
+      await user.getByText('Advanced parameters', { exact: true }).click();
+      await user.getByRole('button', { name: 'Reserve currency and join queue' }).click();
+      await expect(seed).toBeVisible();
+      await expect(seed).toBeFocused();
+      await expect(seed).toHaveValue('1.00000000000000001');
+      expect(submissions).toHaveLength(0);
+      await seed.fill('');
       await expect(user.getByLabel('Steps')).toHaveValue('4');
       await expect(user.getByLabel('Guidance')).toHaveValue('1.5');
       await expect(user.getByLabel('Quality')).toHaveValue('low');

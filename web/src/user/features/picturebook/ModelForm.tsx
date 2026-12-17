@@ -6,12 +6,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Card, EmptyState, ErrorState } from '@shared/components/States';
 import { parameterLabel, usePictureBookText } from '@shared/picturebook/copy';
 import {
+  imageCount,
   initialValues,
   retainModelValues,
   prepareSubmission,
   previewPrice,
+  previewUnitPrice,
   type ParameterValues,
 } from '@shared/picturebook/parameters';
+import { focusInvalidField } from '@shared/picturebook/focusInvalidField';
 import { ModelParameterFields } from '@shared/picturebook/ModelParameterFields';
 import { quoteTask, submitTask } from '@shared/picturebook/publicApi';
 import { type ImageModel, type ImageTask, type SubmitInput } from '@shared/picturebook/publicTypes';
@@ -69,8 +72,9 @@ function Fields({
     setCheck(active || check?.status === 'stopped' ? { status: 'stopped' } : undefined);
   };
   const prepared = prepareSubmission(model, values);
-  const displayedPrice = previewPrice(model, values);
-  const total = displayedPrice?.total;
+  const quotePreview = previewPrice(model, values);
+  const displayedPrice = quotePreview ?? previewUnitPrice(model, values);
+  const total = quotePreview?.total;
   const enough =
     wallet &&
     total &&
@@ -115,8 +119,12 @@ function Fields({
   return (
     <form
       className="picturebook-form"
+      onInvalid={(event) => {
+        focusInvalidField(event.currentTarget);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
+        if (!uncertain && focusInvalidField(event.currentTarget)) return;
         void confirmOrder();
       }}
     >
@@ -216,7 +224,17 @@ function Fields({
           ) : null}
           <dt>{t('本次预扣', 'Reservation')}</dt>
           <dd>
-            <output>{total ? <ResourceCost value={total} /> : '—'}</output>
+            <output>
+              {total ? (
+                <ResourceCost value={total} />
+              ) : imageCount(model, values) === null ? (
+                t('请先检查生成张数。', 'Check the image count first.')
+              ) : displayedPrice ? (
+                t('总价超出限制，请减少张数。', 'The total is too high. Choose fewer images.')
+              ) : (
+                '—'
+              )}
+            </output>
           </dd>
         </dl>
         <FormActions>

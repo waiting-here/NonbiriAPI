@@ -8,12 +8,75 @@ import {
   multipliedPrice,
   normalizeLines,
   prepareSubmission,
+  previewPrice,
   promptBytes,
   textLength,
   validScalar,
 } from './parameters';
 
 describe('image activity public boundary', () => {
+  it.each(['3.9999999999999999', '4.0000000000000001', '0x4', '1e-4000', '0', '5'])(
+    'never quotes or submits an invalid count %s',
+    (n) => {
+      const model = modelFixture();
+      const values = { prompt: 'test', n };
+      expect(prepareSubmission(model, values)).toEqual({ problem: 'n' });
+      expect(previewPrice(model, values)).toBeNull();
+    },
+  );
+
+  it.each(['04', '40e-1', '.04e+2', '4.0', '4.000000000000000000000'])(
+    'quotes a lossless integer spelling %s once',
+    (n) => {
+      const model = modelFixture();
+      const values = { prompt: 'test', n };
+      expect(prepareSubmission(model, values)).toMatchObject({
+        input: { n: 4 },
+        price: { paper: '8' },
+      });
+      expect(previewPrice(model, values)?.total).toEqual({ paper: '8', brush: '4' });
+    },
+  );
+
+  it('uses only supported counts and keeps zero separate from a missing optional numeric parameter', () => {
+    const base = modelFixture();
+    const model = {
+      ...base,
+      parameters: [
+        ...base.parameters.filter((rule) => rule.key !== 'n'),
+        {
+          key: 'guidance',
+          supported: true,
+          required: false,
+          type: 'number',
+          minimum: -0.1,
+          step: 0.1,
+          default: 0.5,
+        } as const,
+      ],
+    };
+    const values = { prompt: 'test', n: '3' };
+    expect(previewPrice(model, values)?.total).toEqual({ paper: '2', brush: '1' });
+    for (const [guidance, expected] of [
+      ['', 0.5],
+      ['-0e-12', 0],
+      ['-1e-1', -0.1],
+      ['.30', 0.3],
+    ] as const)
+      expect(prepareSubmission(model, { ...values, guidance })).toMatchObject({
+        input: { guidance: expected },
+        price: { paper: '2' },
+      });
+    for (const guidance of [
+      '.31',
+      '0.300000000000000001',
+      '1e-9999',
+      '-0.10000000000000001',
+      '0x1',
+    ])
+      expect(prepareSubmission(model, { ...values, guidance })).toEqual({ problem: 'guidance' });
+  });
+
   it('checks numeric steps with decimal arithmetic instead of a floating tolerance', () => {
     const rule = {
       key: 'guidance' as const,

@@ -157,6 +157,54 @@ describe('checking a picture price before queueing it', () => {
 });
 
 describe('picture book page state', () => {
+  it.each([
+    ['utf16_units', 4, 'UTF-16 units'],
+    ['unicode_scalars', 3, 'characters'],
+    ['utf8_bytes', 8, 'bytes'],
+  ] as const)(
+    'preserves a pasted prompt and counts it in %s before quoting',
+    async (unit, limit, label) => {
+      const model = {
+        ...modelFixture(),
+        parameters: modelFixture().parameters.map((rule) =>
+          rule.key === 'prompt' ? { ...rule, length_unit: unit, max_length: limit } : rule,
+        ),
+      };
+      const fetch = vi.fn(async (path: unknown, init?: RequestInit) =>
+        String(path).endsWith('/quote')
+          ? quoted(String(init?.body))
+          : reply({ task: taskFixture() }),
+      );
+      vi.stubGlobal('fetch', fetch);
+      const accepted = vi.fn();
+      const view = await renderWithProviders(
+        <ModelForm account="1" models={[model]} available wallet={wallet} onAccepted={accepted} />,
+        { station: 'user', role: 'user' },
+      );
+      view.queryClient.setQueryData(['user', 'session'], session);
+      const prompt = screen.getByLabelText(/Prompt \*/);
+      await view.user.click(prompt);
+      await view.user.paste('🐟\n红x');
+      expect(prompt).toHaveValue('🐟\n红x');
+      expect(prompt).toHaveAttribute('aria-invalid', 'true');
+      expect(prompt).toHaveAccessibleDescription(new RegExp(`${limit + 1} / ${limit} ${label}`));
+      expect(prompt).toHaveAccessibleDescription(/1 over/);
+      const submit = screen.getByRole('button', { name: 'Reserve currency and join queue' });
+      await view.user.click(submit);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(prompt).toHaveFocus();
+      await view.user.keyboard('{End}{Backspace}');
+      expect(prompt).toHaveValue('🐟\n红');
+      expect(prompt).not.toHaveAttribute('aria-invalid', 'true');
+      expect(prompt).toHaveAccessibleDescription(/0 remaining/);
+      await view.user.click(submit);
+      await waitFor(() => expect(accepted).toHaveBeenCalledOnce());
+      expect(fetch).toHaveBeenCalledTimes(2);
+      for (const [, init] of fetch.mock.calls)
+        expect(JSON.parse(String(init?.body)).prompt).toBe('🐟\n红');
+    },
+  );
+
   it('retains prompt and count across different model limits and submits only after correction', async () => {
     const first = { ...modelFixture(), display_name: 'First model' };
     const second = {
@@ -274,12 +322,20 @@ describe('picture book page state', () => {
     expect(screen.getByText(/Choose an available size again/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Reserve currency and join queue' })).toBeDisabled();
     await view.user.selectOptions(screen.getByLabelText('Exact size'), '512x768');
+    expect(screen.getByText('Check the image count first.')).toBeVisible();
+    expect(
+      screen.getByText((_, el) => el?.tagName === 'DD' && el.textContent === '3 paper + 1 brush'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Reserve currency and join queue' })).toBeDisabled();
+    await view.user.clear(screen.getByLabelText('Image count'));
+    await view.user.type(screen.getByLabelText('Image count'), '2');
     expect(
       screen.getByText(
-        (_, element) => element?.tagName === 'DD' && element.textContent === '12 paper + 4 brushes',
+        (_, element) => element?.tagName === 'DD' && element.textContent === '6 paper + 2 brushes',
       ),
     ).toBeVisible();
     await view.user.selectOptions(screen.getByLabelText('Image model'), first.id);
+    expect(screen.getByLabelText('Image count')).toHaveValue(4);
     expect(screen.getByLabelText('Width')).toHaveValue(512);
     expect(screen.getByLabelText('Height')).toHaveValue(512);
     await view.user.selectOptions(screen.getByLabelText('Image model'), second.id);
@@ -387,7 +443,7 @@ describe('picture book page state', () => {
     expect(screen.getByText(/model configuration changed/i)).toBeVisible();
     expect(
       screen.getAllByText(
-        (_, element) => element?.tagName === 'DD' && element.textContent === '2 paper + 1 brushes',
+        (_, element) => element?.tagName === 'DD' && element.textContent === '2 paper + 1 brush',
       ).length,
     ).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Reserve currency and join queue' })).toBeDisabled();

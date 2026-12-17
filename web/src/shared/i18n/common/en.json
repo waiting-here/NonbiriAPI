@@ -1203,6 +1203,7 @@
       "lengthCharacters": "characters",
       "units": {
         "paper": "paper",
+        "brush": "brush",
         "brushes": "brushes"
       }
     },
