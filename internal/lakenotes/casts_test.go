@@ -36,6 +36,11 @@ func TestSingleCastReplayGenerationAndCumulativeBudget(t *testing.T) {
 	if e != nil || repeated.Value.Cast.ID != c.ID || f.random.draws.Load() != draws {
 		t.Fatal(repeated, e)
 	}
+	if c.Readonly || !repeated.Value.Cast.Readonly || repeated.Value.Cast.Paused ||
+		repeated.Value.Profile.Cast == nil || !repeated.Value.Profile.Cast.Readonly ||
+		repeated.Value.Cast.Generation != c.Generation || repeated.Value.Cast.Revision != c.Revision {
+		t.Fatal("the second tab should observe the live cast without taking control")
+	}
 	if _, e = f.service.Action(f.ctx(f.user), f.user, testKey(62), ActionInput{ExpectedProfileRevision: start.Value.Profile.Revision, Action: rules.Action{Name: "rest"}}); !errors.Is(e, ErrConflict) {
 		t.Fatal(e)
 	}
@@ -156,6 +161,20 @@ func TestControllerReceiptsKeepOnlyReplayIdentity(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+	// An earlier controller may be retrying a lost reply after a takeover.
+	// Reading its receipt must never grant it control of today's live cast.
+	if resumed.Value.Cast.Readonly {
+		t.Fatal("the fresh resume did not get control")
+	}
+	for i, op := range controllers {
+		for _, key := range []string{testKey(270 + i), testKey(280 + i)} {
+			got, err := op.run(key)
+			if err != nil || !got.Replayed || !got.Value.Cast.Readonly || got.Value.Cast.Paused ||
+				got.Value.Cast.Generation != resumed.Value.Cast.Generation {
+				t.Fatalf("replayed %q may not resume a live cast: %v", op.path, err)
+			}
+		}
 	}
 	// Both shapes must read the latest controller, including a lease that
 	// expires before replay. Neither may re-roll, resume or advance the cast.

@@ -352,16 +352,7 @@ function LakeContent({ account }: { account: string }) {
     return () => controller.dispose();
   }, [controller]);
   useEffect(() => {
-    const view = query.data;
-    const status = controller.snapshot().status;
-    // The cached cast may have ended while this route was closed.
-    if (
-      query.isSuccess &&
-      query.isFetchedAfterMount &&
-      view?.cast &&
-      !['running', 'saving', 'unknown', 'checking'].includes(status)
-    )
-      controller.adopt({ profile: view, cast: view.cast });
+    if (query.isSuccess && query.isFetchedAfterMount) controller.observe(query.data);
   }, [query.data, query.isSuccess, query.isFetchedAfterMount, controller]);
   const update = (view: ProfileView) => client.setQueryData(lakeKeys(account), view);
   const collection = useRetainedOperation(
@@ -452,9 +443,17 @@ function LakeContent({ account }: { account: string }) {
   const blocked = view.readonly || unfinished || locked;
   const onAction = async (input: Action) => {
     if (blocked) return;
+    collection.reset();
+    control.reset();
     return action.mutateAsync({ ...input, expected_profile_revision: view.revision });
   };
   const progress = state.result ? castProgress(state.status, view.readonly) : null;
+  const hint =
+    !locked && !view.readonly && !unfinished && control.outcome === 'conflict'
+      ? control.variables?.kind === 'resume'
+        ? 'castEnded'
+        : 'startChanged'
+      : progress?.hint;
   const saveAction =
     progress?.action === 'takeOver' || progress?.action === 'resume'
       ? 'checkSaved'
@@ -471,10 +470,18 @@ function LakeContent({ account }: { account: string }) {
       return;
     }
     const cast = current.result?.cast;
-    if (cast && (next === 'resume' || next === 'takeOver'))
+    if (cast && cast.id === view.cast?.id && (next === 'resume' || next === 'takeOver')) {
+      action.reset();
+      collection.reset();
       control.mutate({ kind: 'resume', id: cast.id, input: controlInput(cast) });
+    }
   };
-  const showStateError = state.status === 'saveFailed' ? state.error : null;
+  const failed =
+    (state.status === 'saveFailed' ? state.error : null) ??
+    (collection.outcome === 'failed' ? collection.error : null) ??
+    (action.outcome === 'failed' ? action.error : null) ??
+    (control.outcome === 'failed' ? control.error : null);
+  const unknown = [action, control, collection].some((op) => op.outcome === 'unknown');
   return (
     <div className="page lake-page">
       <PageHeader
@@ -512,11 +519,16 @@ function LakeContent({ account }: { account: string }) {
           tick: () => controller.tick(),
           act: onAction,
           claimCollection: async (location) => {
-            if (!blocked) return collection.mutateAsync(location);
+            if (blocked) return;
+            action.reset();
+            control.reset();
+            return collection.mutateAsync(location);
           },
           start: () => {
-            if (!blocked)
-              control.mutate({ kind: 'start', expected_profile_revision: view.revision });
+            if (blocked) return;
+            action.reset();
+            collection.reset();
+            control.mutate({ kind: 'start', expected_profile_revision: view.revision });
           },
           resume,
           pause,
@@ -527,21 +539,12 @@ function LakeContent({ account }: { account: string }) {
         }}
       />
       <Card className="lake-platform-controls">
-        {collection.error ? <ErrorState error={collection.error} /> : null}
-        {collection.outcome === 'unknown' ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            onClick={() => {
-              if (collection.variables) collection.mutate(collection.variables);
-            }}
-            disabled={collection.isPending}
-          >
-            {text('retry')}
-          </button>
+        {failed ? <ErrorState error={failed} /> : null}
+        {!locked && (action.outcome === 'conflict' || collection.outcome === 'conflict') ? (
+          <p role="status">{text('actionChanged')}</p>
         ) : null}
         <p className="lake-save-note">
-          {text('saveHelp')} <span role="status">{progress ? text(progress.hint) : null}</span>
+          {text('saveHelp')} <span role="status">{hint ? text(hint) : null}</span>
         </p>
         {saveAction && (unfinished || saveAction === 'retry') ? (
           <button
@@ -553,10 +556,7 @@ function LakeContent({ account }: { account: string }) {
             {text(saveAction)}
           </button>
         ) : null}
-        {showStateError || action.error || control.error ? (
-          <ErrorState error={showStateError ?? action.error ?? control.error} />
-        ) : null}
-        {action.outcome === 'unknown' || control.outcome === 'unknown' ? (
+        {unknown ? (
           <div role="status">
             <p>{text('saveUnknown')}</p>
             <button
@@ -565,7 +565,10 @@ function LakeContent({ account }: { account: string }) {
               onClick={() => {
                 if (action.outcome === 'unknown' && action.variables)
                   action.mutate(action.variables);
-                else if (control.variables) control.mutate(control.variables);
+                else if (collection.outcome === 'unknown' && collection.variables)
+                  collection.mutate(collection.variables);
+                else if (control.outcome === 'unknown' && control.variables)
+                  control.mutate(control.variables);
               }}
             >
               {text('retry')}

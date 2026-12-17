@@ -3095,8 +3095,11 @@ export function mountLake(root, bridge) {
       return 1000 + this.level * 50;
     }
     returnToIdle() {
+      if (['success', 'failed'].includes(this.state)) this.resetCast();
+    }
+    resetCast() {
       this.clearCatchFeedback();
-      if (!['success', 'failed'].includes(this.state)) return;
+      this.paused = false;
       this.state = 'idle';
       this.bitePreparationRemaining = 0;
       this.input.clear();
@@ -3595,7 +3598,13 @@ export function mountLake(root, bridge) {
       refreshMenus();
       confirmedProfile = structuredClone(game.profile);
     }
-    if (!c || !result) return;
+    if (!c || !result) {
+      if (lastCast) {
+        lastCast = lastPhase = terminalShown = '';
+        game.resetCast();
+      }
+      return;
+    }
     const phase = c.phase;
     if (terminalShown === result.cast.id && game.state === 'idle') return;
     if (result.cast.id !== lastCast) {

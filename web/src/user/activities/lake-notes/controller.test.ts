@@ -182,18 +182,35 @@ describe('Lake cast control', () => {
     controller.adopt(result, true);
     controller.tick();
     await controller.readCurrent();
+    controller.observe({ ...result.profile, cast: null });
     controller.tick();
     expect(controller.queuedTicks()).toBe(2);
     vi.mocked(server.checkpoint).mockRejectedValueOnce(new ApiError('network_error', 'Lost', 0));
     await expect(controller.pause()).rejects.toThrow();
     expect(controller.snapshot().status).toBe('unknown');
     await controller.readCurrent();
+    controller.observe({ ...result.profile, cast: null });
     expect(server.read).not.toHaveBeenCalled();
     await controller.retry();
     const [first, retry] = vi.mocked(server.checkpoint).mock.calls;
     expect(retry).toEqual(first);
     expect(controller.snapshot().status).toBe('paused');
     expect(controller.snapshot().result?.cast.ack_tick).toBe(2);
+  });
+
+  it('observes the current cast when a recovered receipt targets an earlier one', () => {
+    const current = fixture(10);
+    current.cast.id = 'lnc_BBBBBBBBBBBBBBBBBBBBBB';
+    current.profile.cast = current.cast;
+    const previous = fixture().cast;
+    previous.phase = 'cancelled';
+    previous.paused = previous.readonly = true;
+    const controller = new LakeController(transport(current));
+    controller.adopt({ cast: previous, profile: current.profile }, true);
+    controller.tick();
+    expect(controller.snapshot().status).toBe('readonly');
+    expect(controller.snapshot().result?.cast.id).toBe(current.cast.id);
+    expect(controller.queuedTicks()).toBe(0);
   });
 
   it('keeps the last confirmed cast visible on a failed read and allows a fresh read', async () => {

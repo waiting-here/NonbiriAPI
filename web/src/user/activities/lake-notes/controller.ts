@@ -7,6 +7,7 @@ import {
   type CastResult,
   type CheckpointInput,
   type ControlInput,
+  type ProfileView,
 } from './api';
 
 export interface CastTransport {
@@ -68,14 +69,38 @@ export class LakeController {
   activate() {
     this.stopped = false;
   }
+  observe(profile: ProfileView) {
+    if (
+      this.stopped ||
+      this.inFlight ||
+      this.controlling ||
+      this.attempt ||
+      this.value.status === 'checking'
+    )
+      return;
+    if (profile.cast) this.adopt({ profile, cast: profile.cast });
+    else if (this.confirmed && this.value.status !== 'terminal') {
+      // A conflicting resume can refresh the profile after another tab finished.
+      this.confirmed = null;
+      this.predicted = null;
+      this.publish('readonly');
+    }
+  }
   adopt(result: CastResult, control = false) {
     if (this.stopped || this.inFlight) return;
+    // A recovered receipt may still refer to an earlier, completed cast.
+    const current = result.profile.cast;
+    if (current && current.id !== result.cast.id) {
+      result = { profile: result.profile, cast: current };
+      control = false;
+    }
     this.confirmed = structuredClone(result);
     this.inputs = [];
     this.attempt = null;
     this.held = false;
     this.pausing = false;
-    this.controlling = control && !result.cast.paused && !terminalPhase(result.cast.phase);
+    this.controlling =
+      control && !result.cast.readonly && !result.cast.paused && !terminalPhase(result.cast.phase);
     this.running = this.controlling;
     this.rebase();
     this.publish(

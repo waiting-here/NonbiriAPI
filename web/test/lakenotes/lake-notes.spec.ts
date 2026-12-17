@@ -264,6 +264,12 @@ test('two tabs check a changed cast before resuming and preserve moves on pause'
   const other = second.locator('.lake-original #overlayButton');
   const note = first.locator('.lake-save-note');
   const writes: string[] = [];
+  const otherWrites: string[] = [];
+  second.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path.startsWith(base + '/casts'))
+      otherWrites.push(path.split('/').at(-1)!);
+  });
   first.on('request', (request) => {
     const path = new URL(request.url()).pathname;
     if (request.method() === 'POST' && path.startsWith(base + '/casts/'))
@@ -276,6 +282,9 @@ test('two tabs check a changed cast before resuming and preserve moves on pause'
   try {
     await configure(admin);
     await first.goto(game);
+    await second.goto(game);
+    const secondStart = second.locator('.lake-original #startButton');
+    await expect(secondStart).toBeEnabled();
     await first.route(
       '**/casts/*/checkpoint',
       async (route) => {
@@ -286,8 +295,19 @@ test('two tabs check a changed cast before resuming and preserve moves on pause'
     );
     await first.locator('.lake-original #startButton').click();
     await expect.poll(() => writes).toEqual(['checkpoint']);
-    await second.goto(game);
+    // Both tabs saw an empty lake. The second start returns the existing cast,
+    // without advancing it, spending more bait or granting control.
+    const before = await profile(ctx);
+    const existing = second.waitForResponse('**/games/lake-notes/casts');
+    await secondStart.click();
+    expect((await existing).status()).toBe(200);
+    const otherNote = second.locator('.lake-save-note');
+    await expect(otherNote).toContainText(u.takeOverHint);
     await expect(other).toHaveText(u.takeOver);
+    expect(otherWrites).toEqual(['casts']);
+    const seen = await profile(ctx);
+    expect(seen.cast).toEqual(before.cast);
+    expect(seen.profile.baitStock).toEqual(before.profile.baitStock);
     const takeover = second.waitForResponse('**/casts/*/resume');
     await other.click();
     expect((await takeover).status()).toBe(200);
