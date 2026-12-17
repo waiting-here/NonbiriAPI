@@ -17,6 +17,7 @@ interface ControlChange<T, Result> {
     context: OperationContext,
   ) => Promise<'applied' | 'not_recorded' | 'superseded'>;
   refresh: (source: 'write' | 'receipt') => Promise<void>;
+  onConflict?: () => Promise<void>;
   onSaved?: () => void;
 }
 
@@ -33,6 +34,7 @@ export function useControlChange<T, Result>({
   write,
   check,
   refresh,
+  onConflict,
   onSaved,
 }: ControlChange<T, Result>) {
   const [missing, setMissing] = useState<'missing' | 'expired' | 'superseded' | null>(null);
@@ -41,7 +43,11 @@ export function useControlChange<T, Result>({
     ({ input }: Attempt<T>, key, context) => write(input, key, context),
     async (attempt, error, context) => {
       if (error) {
-        if (!responseOutcomeUnknown(error) || !context.operationKey) return;
+        if (!responseOutcomeUnknown(error)) {
+          await onConflict?.();
+          return;
+        }
+        if (!context.operationKey) return;
         setMissing(null);
         const status = await check(attempt.input, context.operationKey, context);
         context.assertCurrent();

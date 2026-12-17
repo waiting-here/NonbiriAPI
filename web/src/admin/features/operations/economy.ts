@@ -593,24 +593,6 @@ export const getPools = (
     }),
     (value) => page(value, 'shared pool page', normalizePool),
   );
-export const patchActivitiesConfig = (body: unknown, key: string) =>
-  decoded(
-    '/admin/api/activities/config',
-    normalizeActivitiesConfig,
-    idempotentOptions(key, { method: 'PATCH', json: body }),
-  );
-export const putThursdayNext = (body: unknown, key: string) =>
-  decoded(
-    '/admin/api/activities/thursday/next',
-    normalizePeriod,
-    idempotentOptions(key, { method: 'PUT', json: body }),
-  );
-export const resumeThursday = (id: string, revision: string, key: string) =>
-  decoded(
-    `/admin/api/activities/thursday/${encodeURIComponent(opaqueID(id, 'thu_', 'Thursday period id'))}/resume`,
-    normalizePeriod,
-    idempotentOptions(key, { method: 'POST', json: { expected_revision: revision } }),
-  );
 export const getGamesConfig = () => decoded('/admin/api/games/config', normalizeGamesConfig);
 export const getActiveCounts = () =>
   decoded('/admin/api/games/active-counts', normalizeActiveCounts);

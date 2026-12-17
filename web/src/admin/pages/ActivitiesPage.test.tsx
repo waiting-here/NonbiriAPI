@@ -305,19 +305,31 @@ describe('automatic activity schedules', () => {
   });
 
   it.each(['PATCH', 'PUT'])(
-    'replays the original %s instead of suggesting a draft merge after a lost reply',
+    'checks the original %s without resubmitting after a lost reply and an unavailable receipt',
     async (method) => {
       const writes = installActivities(null);
       const installed = globalThis.fetch;
-      let response: Response | undefined;
+      const checks: { key: string | null; body: unknown; path: string }[] = [];
       const keys: (string | null)[] = [];
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+            location.origin,
+          );
+          if (url.pathname.endsWith('/status') && init?.method === 'POST') {
+            checks.push({
+              key: new Headers(init.headers).get('Idempotency-Key'),
+              body: JSON.parse(String(init.body)),
+              path: url.pathname,
+            });
+            if (checks.length === 1) throw new TypeError('Check failed');
+            return Response.json({ status: 'applied' });
+          }
           if (init?.method !== method) return installed(input, init);
           keys.push(new Headers(init.headers).get('Idempotency-Key'));
-          if (response) return response.clone();
-          response = (await installed(input, init)).clone();
+          await installed(input, init);
           return new Response(
             JSON.stringify({
               error: { code: 'service_unavailable', message: 'Reply interrupted' },
@@ -338,7 +350,8 @@ describe('automatic activity schedules', () => {
       const name = settings ? 'Save activity settings' : 'Save and schedule';
       await view.user.click(screen.getByRole('button', { name }));
       const action = await screen.findByRole('button', { name: 'Check again' });
-      expect(screen.getByText(/same operation ID/)).toBeVisible();
+      expect(screen.getByText(/could not be checked/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Review and retry' })).toBeNull();
       expect(screen.queryByRole('button', { name: /Review latest/ })).toBeNull();
       if (settings) {
         expect(screen.queryByRole('button', { name })).toBeNull();
@@ -353,22 +366,44 @@ describe('automatic activity schedules', () => {
           : 'Schedule saved. Activity switches and other settings are unchanged.',
       );
       expect(keys[0]).toBeTruthy();
-      expect(keys).toEqual([keys[0], keys[0]]);
+      expect(keys).toHaveLength(1);
+      const expected = {
+        key: keys[0],
+        body: writes[0],
+        path: settings
+          ? '/admin/api/activities/config/status'
+          : '/admin/api/activities/thursday/next/status',
+      };
+      expect(checks).toEqual([expected, expected]);
       expect(writes).toHaveLength(1);
     },
   );
 
-  it.each(['PATCH', 'PUT'])(
-    'shows the receipt and reads only if the %s refresh fails',
-    async (method) => {
+  it.each([
+    ['PATCH', false],
+    ['PATCH', true],
+    ['PUT', false],
+    ['PUT', true],
+  ] as const)(
+    'keeps saved values during a failed %s refresh (reply lost: %s)',
+    async (method, lost) => {
       const settings = method === 'PATCH';
       const writes = installActivities(null);
       const installed = globalThis.fetch;
       let missing = true;
+      let checks = 0;
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = String(input instanceof Request ? input.url : input);
+          if (lost && init?.method === method) {
+            await installed(input, init);
+            throw new TypeError('Write response lost');
+          }
+          if (url.endsWith('/status')) {
+            checks++;
+            return Response.json({ status: 'applied' });
+          }
           if (
             url.endsWith(settings ? '/activities/config' : '/activities/thursday') &&
             (init?.method ?? 'GET') === 'GET' &&
@@ -412,8 +447,166 @@ describe('automatic activity schedules', () => {
           ? 'Activity settings saved.'
           : 'Schedule saved. Activity switches and other settings are unchanged.',
       );
+      expect(checks).toBe(lost ? 1 : 0);
       expect(input).toHaveValue('9.5');
       expect(writes).toHaveLength(1);
+    },
+  );
+
+  it.each(['resume', 'period', 'settings'] as const)(
+    'only retries %s after fresh confirmation and a final receipt check',
+    async (kind) => {
+      const settlement = {
+        frozen_pool: '1.3',
+        contribution_count: '3',
+        eligible_contribution_count: '2',
+        processed_count: '1',
+        payout_total: '0.42',
+        rollover: '0',
+      };
+      const resuming = kind === 'resume';
+      const settings = kind === 'settings';
+      const frozen: Period = { ...previousPeriod, state: 'settling', settlement };
+      const writes = installActivities(resuming ? frozen : null);
+      const server = globalThis.fetch;
+      const attempts: { key: string | null; body: unknown; path: string }[] = [];
+      const checks: typeof attempts = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (!init?.method || init.method === 'GET') return server(input, init);
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+            location.origin,
+          );
+          const attempt = {
+            key: new Headers(init.headers).get('Idempotency-Key'),
+            path: url.pathname.replace(/\/status$/, ''),
+            body: JSON.parse(String(init.body)),
+          };
+          if (url.pathname.endsWith('/status')) {
+            checks.push(attempt);
+            return Response.json({ status: 'not_recorded' });
+          }
+          attempts.push(attempt);
+          if (attempts.length === 1) throw new TypeError('Write never arrived');
+          if (!resuming) return server(input, init);
+          Object.assign(frozen, {
+            state: 'settled',
+            terminal_at: frozen.closes_at + 10,
+            revision: '10',
+            settlement: { ...settlement, processed_count: '2' },
+          });
+          return Response.json(frozen);
+        }),
+      );
+      const view = await renderActivities();
+      if (resuming) {
+        await view.user.click(await screen.findByRole('button', { name: /resume/i }));
+        await view.user.click(
+          within(screen.getByRole('alertdialog')).getByRole('button', {
+            name: 'Resume settlement',
+          }),
+        );
+      } else {
+        const field = settings ? await screen.findByLabelText('Welfare cap (credits)') : view.entry;
+        await waitFor(() => expect(field).toBeEnabled());
+        fireEvent.change(field, { target: { value: '7.25' } });
+        await view.user.click(
+          screen.getByRole('button', {
+            name: settings ? 'Save activity settings' : 'Save and schedule',
+          }),
+        );
+      }
+      await view.user.click(await screen.findByRole('button', { name: 'Check again' }));
+      const review = await screen.findByRole('button', { name: 'Review and retry' });
+      await view.user.click(review);
+      expect(attempts).toHaveLength(1);
+      expect(attempts[0].key).toBeTruthy();
+      expect(checks).toEqual([attempts[0], attempts[0]]);
+      const dialog = screen.getByRole('alertdialog');
+      expect(dialog).toHaveTextContent(resuming ? frozen.period_key : '7.25');
+      await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(attempts).toHaveLength(1);
+      await view.user.click(review);
+      await view.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'Retry original action',
+        }),
+      );
+      await screen.findByText(
+        resuming
+          ? 'Settlement resumed.'
+          : settings
+            ? 'Activity settings saved.'
+            : 'Schedule saved. Activity switches and other settings are unchanged.',
+      );
+      expect(checks).toEqual([attempts[0], attempts[0], attempts[0]]);
+      expect(attempts).toEqual([attempts[0], attempts[0]]);
+      expect(writes).toHaveLength(resuming ? 0 : 1);
+    },
+  );
+
+  it.each(['race', 'late', 'check-failed', 'expired'] as const)(
+    'does not reinstate a superseded or unverified period draft on retry (%s)',
+    async (mode) => {
+      const current = { ...scheduled };
+      const writes = installActivities(current);
+      const server = globalThis.fetch;
+      let checks = 0;
+      let attempts = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method === 'PUT') {
+            attempts++;
+            throw new TypeError('No reply');
+          }
+          if (init?.method === 'POST' && String(input).endsWith('/status')) {
+            checks++;
+            if (checks === 2) {
+              if (mode === 'check-failed') throw new TypeError('No receipt lookup');
+              Object.assign(current, { revision: '10', entry: mode === 'late' ? '7' : '2.75' });
+            }
+            return Response.json({
+              status: checks === 3 && mode === 'late' ? 'applied' : 'not_recorded',
+            });
+          }
+          return server(input, init);
+        }),
+      );
+      const view = await renderActivities();
+      await waitFor(() => expect(view.entry).toBeEnabled());
+      fireEvent.change(view.entry, { target: { value: '7' } });
+      await view.user.click(screen.getByRole('button', { name: 'Save and schedule' }));
+      await view.user.click(await screen.findByRole('button', { name: 'Review and retry' }));
+      if (mode === 'expired') vi.mocked(Date.now).mockReturnValue(Date.now() + 86_400_000);
+      await view.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'Retry original action',
+        }),
+      );
+      if (mode === 'race') {
+        expect(
+          (await screen.findByText('Current settings → your edits')).closest('.period-review'),
+        ).toHaveTextContent('2.75 → 7');
+        expect(screen.getByRole('button', { name: 'Save and schedule' })).toBeDisabled();
+      } else if (mode === 'late') {
+        await screen.findByText(
+          'Schedule saved. Activity switches and other settings are unchanged.',
+        );
+        expect(view.entry).toBeEnabled();
+      } else {
+        await screen.findByText(
+          mode === 'expired' ? /retry window has closed/ : /could not be checked/,
+        );
+        expect(view.entry).toBeDisabled();
+      }
+      expect(view.entry).toHaveValue('7');
+      expect(checks).toBe(mode === 'expired' ? 1 : mode === 'check-failed' ? 2 : 3);
+      expect(screen.queryByRole('button', { name: 'Review and retry' })).toBeNull();
+      expect(attempts).toBe(1);
+      expect(writes).toHaveLength(0);
     },
   );
 

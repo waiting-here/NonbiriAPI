@@ -45,9 +45,6 @@ import { useLoanText } from '@shared/components/loanCopy';
 import { percentBP } from '../features/games/config';
 import { formatBeijingTime, nextThursdaySchedule } from '../features/operations/thursdaySchedule';
 import {
-  patchActivitiesConfig,
-  putThursdayNext,
-  resumeThursday,
   thursdayMutationRevision,
   type ActivitiesConfig,
   type Period,
@@ -61,14 +58,19 @@ import {
 } from '../features/operations/adminPages';
 import { useAdminSession } from '../data';
 import { ButtonLink } from '../features/operations/ButtonLink';
-import { useRetainedOperation } from '../features/operations/useRetainedOperation';
-import { PeriodReview } from '../features/activities/PeriodReview';
+import {
+  useActivityChange,
+  configChange,
+  periodChange,
+  resumeChange,
+  type SettlementCheckpoint,
+} from '../features/activities/useActivityChange';
+import { PeriodReview, PeriodValues } from '../features/activities/PeriodReview';
 import {
   changedPeriodFields,
   draftForPeriod,
   type PeriodDraft,
   type PeriodEdit,
-  type PeriodMutation,
 } from '../features/activities/periodDraft';
 import './activities.css';
 
@@ -133,7 +135,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   const fund = useFundStatus(account, scopeReady);
   const [configOverride, setConfigOverride] = useState<ActivitiesConfig | null>(null);
   const [configBase, setConfigBase] = useState<ActivitiesConfig | null>(null);
-  const [confirmResume, setConfirmResume] = useState<{ id: string; revision: string } | null>(null);
+  const [confirmResume, setConfirmResume] = useState<SettlementCheckpoint | null>(null);
   const [periodOverride, setPeriodOverride] = useState<PeriodEdit | null>(null);
   const [nextSchedule, setNextSchedule] = useState(() => nextThursdaySchedule(Date.now()));
   useEffect(() => {
@@ -174,59 +176,64 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     !scheduledPeriod
       ? t('admin.activities.config.periodRequired')
       : null;
+  const clearConfig = () => {
+    setConfigOverride(null);
+    setConfigBase(null);
+  };
   const refreshConfig = async () => {
     await config.refetch({ throwOnError: true });
   };
   const refreshPeriod = async () => {
+    // The period is the authoritative result. Optional context can recover independently.
     await Promise.all([
-      refreshConfig(),
+      config.refetch(),
       thursday.refetch({ throwOnError: true }),
       pools.refetch(),
       fund.refetch(),
     ]);
   };
-  const saveConfig = useRetainedOperation(
-    (input: ActivitiesConfig, key) =>
-      patchActivitiesConfig(
-        {
-          expected_revision: input.revision,
-          master_enabled: input.master_enabled,
-          welfare: input.welfare,
-          thursday: input.thursday,
-          loan_enabled: input.loan_enabled,
-          loan_tiers: input.loan_tiers,
-          loan_a: input.loan_a,
-          loan_b: input.loan_b,
-        },
-        key,
-      ),
-    refreshConfig,
-  );
-  const savePeriod = useRetainedOperation(
-    (input: PeriodMutation, key) =>
-      putThursdayNext(
-        {
-          expected_revision: input.expected_revision,
-          ...(input.expected_period_id ? { expected_period_id: input.expected_period_id } : {}),
-          period_key: input.period_key,
-          opens_at: input.opens_at,
-          literature: input.literature,
-          entry: input.entry,
-          per_user_limit: Number(input.per_user_limit),
-          pumps_bp: {
-            platform: percentBP(input.platform),
-            welfare: percentBP(input.welfare),
-            next_pool: percentBP(input.next_pool),
-          },
-        },
-        key,
-      ),
-    refreshPeriod,
-  );
-  const resume = useRetainedOperation(
-    (input: { id: string; revision: string }, key) => resumeThursday(input.id, input.revision, key),
-    refreshPeriod,
-  );
+  const saveConfig = useActivityChange(configChange, {
+    refresh: refreshConfig,
+    onSaved: clearConfig,
+    canRetry: async (input) => {
+      const latest = await config.refetch({ throwOnError: true });
+      return latest.data?.revision === input.revision;
+    },
+  });
+  const savePeriod = useActivityChange(periodChange, {
+    refresh: refreshPeriod,
+    onSaved: () => setPeriodOverride(null),
+    canRetry: async (input) => {
+      const schedule = await thursday.refetch({ throwOnError: true });
+      const latest = schedule.data?.period;
+      if (input.expected_period_id)
+        return (
+          latest?.state === 'configured' &&
+          latest.id === input.expected_period_id &&
+          latest.revision === input.expected_revision &&
+          input.opens_at * 1000 > Date.now()
+        );
+      if (latest && ['configured', 'open', 'settling'].includes(latest.state)) return false;
+      const settings = await config.refetch({ throwOnError: true });
+      const next = nextThursdaySchedule(Date.now());
+      if (next.opens_at !== input.opens_at) {
+        setNextSchedule(next);
+        return false;
+      }
+      return settings.data?.revision === input.expected_revision;
+    },
+  });
+  const resume = useActivityChange(resumeChange, {
+    refresh: refreshPeriod,
+    canRetry: async (input) => {
+      const { data } = await thursday.refetch({ throwOnError: true });
+      return (
+        data?.period?.state === 'settling' &&
+        data.period.id === input.id &&
+        data.period.revision === input.revision
+      );
+    },
+  });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const refresh = () => setNow(Date.now());
@@ -257,11 +264,25 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     !thursday.isFetching &&
     thursdayMutationRevision(config.data, period) !== null &&
     (!periodNeedsConfigRevision || (!config.error && !config.isFetching));
-  const configReceipt = saveConfig.outcome === 'refresh-failed' ? saveConfig.data : undefined;
-  const periodReceipt = savePeriod.outcome === 'refresh-failed' ? savePeriod.data : undefined;
-  const periodDraft = periodReceipt
-    ? draftForPeriod(periodReceipt)
-    : (periodOverride?.values ?? draftForPeriod(period));
+  const configAttempt = saveConfig.variables?.input;
+  const periodAttempt = savePeriod.variables?.input;
+  const resumeAttempt = resume.variables?.input;
+  const configReceipt = saveConfig.needsRead ? (saveConfig.data ?? configAttempt) : undefined;
+  const submittedConfig = saveConfig.unknown || saveConfig.needsRead ? configAttempt : undefined;
+  const submittedPeriod = savePeriod.unknown || savePeriod.needsRead ? periodAttempt : undefined;
+  const periodDraft = submittedPeriod ?? periodOverride?.values ?? draftForPeriod(period);
+  const configChangedAfter =
+    saveConfig.isSuccess &&
+    configAttempt &&
+    config.data &&
+    changedSettings(configAttempt, config.data).length > 0;
+  const periodChangedAfter =
+    savePeriod.isSuccess &&
+    periodAttempt &&
+    (!period ||
+      period.opens_at !== periodAttempt.opens_at ||
+      (periodAttempt.expected_period_id && periodAttempt.expected_period_id !== period.id) ||
+      changedPeriodFields(periodAttempt, draftForPeriod(period)).length > 0);
   const currentSchedule = scheduledPeriod ?? nextSchedule;
   const periodUnchanged =
     period?.state === 'configured' &&
@@ -289,8 +310,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     rates.reduce((sum, rate) => sum + rate, 0) >= 10000;
   const configBusy = waitingForResult(saveConfig) || !scopeReady;
   const periodBusy = waitingForResult(savePeriod);
-  const submittedConfig = saveConfig.outcome === 'unknown' ? saveConfig.variables : undefined;
-  const submittedPeriod = savePeriod.outcome === 'unknown' ? savePeriod.variables : periodReceipt;
+
   const schedule = submittedPeriod ?? currentSchedule;
   const editPeriod = (patch: Partial<PeriodDraft>) => {
     savePeriod.reset();
@@ -314,8 +334,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     setPeriodOverride(null);
     savePeriod.reset();
   };
-  const writePeriod = (input: PeriodMutation) =>
-    savePeriod.mutate(input, { onSuccess: () => setPeriodOverride(null) });
+
   const submitPeriod = () => {
     const revision = thursdayMutationRevision(config.data, period);
     if (
@@ -344,7 +363,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         setPeriodOverride({ base: period, values: periodDraft, schedule: nextSchedule });
       return;
     }
-    writePeriod({
+    savePeriod.submit({
       ...periodDraft,
       entry: activityAmount(periodDraft.entry)!,
       literature,
@@ -354,10 +373,6 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       expected_revision: revision,
       ...(period?.state === 'configured' ? { expected_period_id: period.id } : {}),
     });
-  };
-  const clearConfig = () => {
-    setConfigOverride(null);
-    setConfigBase(null);
   };
   const editConfig = (next: ActivitiesConfig) => {
     saveConfig.reset();
@@ -369,8 +384,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     setConfigBase(base);
     setConfigOverride(next);
   };
-  const writeConfig = (input: ActivitiesConfig) =>
-    saveConfig.mutate(input, { onSuccess: clearConfig });
+
   const reviewSettings = () => {
     if (!configBase || !configDraft || !config.data) return;
     const next = reviewConfig(configBase, configDraft, config.data);
@@ -399,11 +413,23 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       isUnauthorized(config.error) ||
       isUnauthorized(thursday.error) ||
       isUnauthorized(pools.error) ||
-      isUnauthorized(fund.error)
+      isUnauthorized(fund.error) ||
+      isUnauthorized(saveConfig.refreshError) ||
+      isUnauthorized(savePeriod.refreshError) ||
+      isUnauthorized(resume.refreshError)
     ) {
       clearStationSession(client, 'admin');
     }
-  }, [client, config.error, pools.error, thursday.error, fund.error]);
+  }, [
+    client,
+    config.error,
+    pools.error,
+    thursday.error,
+    fund.error,
+    saveConfig.refreshError,
+    savePeriod.refreshError,
+    resume.refreshError,
+  ]);
   const commitPoolFilters = (nextType: '' | Pool['pool_type'], nextState: '' | Pool['state']) => {
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -418,14 +444,27 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       return next;
     });
   };
-  const authorityError = [sessionError, config.error, thursday.error, pools.error, fund.error].find(
-    (error) => isUnauthorized(error) || isForbidden(error),
-  );
+  const authorityError = [
+    sessionError,
+    config.error,
+    thursday.error,
+    pools.error,
+    fund.error,
+    saveConfig.refreshError,
+    savePeriod.refreshError,
+    resume.refreshError,
+  ].find((error) => isUnauthorized(error) || isForbidden(error));
   if (authorityError) return <ErrorState error={authorityError} />;
   return (
     <div className="page activities-admin-page">
       <DraftLeaveGuard
-        dirty={configChanges > 0 || periodDirty}
+        dirty={
+          configChanges > 0 ||
+          periodDirty ||
+          waitingForResult(saveConfig) ||
+          waitingForResult(savePeriod) ||
+          waitingForResult(resume)
+        }
         allowNavigation={({ currentLocation, nextLocation }) =>
           currentLocation.pathname === nextLocation.pathname
         }
@@ -496,14 +535,14 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       >
         {sessionError ? (
           <ErrorState error={sessionError} />
-        ) : config.error && !configReceipt ? (
+        ) : config.error && !submittedConfig ? (
           <ErrorState error={config.error} onRetry={() => void config.refetch()} />
         ) : null}
         {!sessionError && config.isPending && <LoadingState />}
         {configDraft && config.data && (
           <>
             <ActivitySettings
-              config={configReceipt ?? configDraft}
+              config={configReceipt ?? submittedConfig ?? configDraft}
               needsReview={configStale && !submittedConfig}
               disabled={configBusy}
               onChange={editConfig}
@@ -524,10 +563,28 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
               <ActivityFeedback
                 operation={saveConfig}
                 refreshing={config.isFetching}
-                saved={text('活动设置已保存。', 'Activity settings saved.')}
-                retry={() => {
-                  if (saveConfig.variables) writeConfig(saveConfig.variables);
-                }}
+                saved={
+                  configChangedAfter
+                    ? text(
+                        '上次保存后，活动设置又有变化。这里显示最新设置。',
+                        'The settings have changed since your save. The latest values are shown.',
+                      )
+                    : text('活动设置已保存。', 'Activity settings saved.')
+                }
+                retryTitle={text('重试保存活动设置？', 'Retry saving activity settings?')}
+                details={
+                  configBase &&
+                  configAttempt && (
+                    <SettingsChanges
+                      base={configBase}
+                      current={configBase}
+                      draft={configAttempt}
+                      submitted
+                      onReview={reviewSettings}
+                      disabled
+                    />
+                  )
+                }
               />
             )}
             <SaveBar
@@ -548,7 +605,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 Boolean(configDependency) ||
                 Boolean(config.error)
               }
-              onSave={() => writeConfig(normalizedConfig(configDraft))}
+              onSave={() => saveConfig.submit(normalizedConfig(configDraft))}
               onDiscard={() => {
                 clearConfig();
                 saveConfig.reset();
@@ -594,7 +651,8 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 <ErrorState error={sessionError} />
               ) : thursday.isPending ? (
                 <LoadingState />
-              ) : thursday.error && periodReceipt ? null : thursday.error ? (
+              ) : thursday.error &&
+                (submittedPeriod || resume.needsRead || resume.unknown) ? null : thursday.error ? (
                 <ErrorState error={thursday.error} onRetry={() => void thursday.refetch()} />
               ) : period ? (
                 <>
@@ -669,7 +727,12 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         variant="danger"
                         disabled={!scopeReady || waitingForResult(resume)}
                         onClick={() =>
-                          setConfirmResume({ id: period.id, revision: period.revision })
+                          setConfirmResume({
+                            id: period.id,
+                            revision: period.revision,
+                            period_key: period.period_key,
+                            settlement: period.settlement,
+                          })
                         }
                       >
                         {t('admin.activities.thursday.resume')}
@@ -686,18 +749,35 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
               <ActivityFeedback
                 operation={resume}
                 refreshing={config.isFetching || thursday.isFetching}
-                retry={() => {
-                  if (resume.variables) resume.mutate(resume.variables);
-                }}
+                settlement
+                retryTitle={text('重试恢复星期四结算？', 'Retry Thursday settlement?')}
+                details={
+                  resumeAttempt && (
+                    <Note tone="warn">
+                      {text(
+                        `将继续结算 ${resumeAttempt.period_key} 的活动，可能向参与者发放积分。`,
+                        `Resuming ${resumeAttempt.period_key} may pay credits to participants.`,
+                      )}
+                      {resumeAttempt.settlement && (
+                        <p>
+                          {text('原进度（已处理人数）', 'Participants already processed')} ·{' '}
+                          {formatCount(resumeAttempt.settlement.processed_count).display}
+                        </p>
+                      )}
+                    </Note>
+                  )
+                }
                 saved={text('已继续结算。', 'Settlement resumed.')}
               />
               <div className="activities-thursday-schedule nb-stack">
                 <h3>
                   {submittedPeriod
                     ? text('上次提交的排期', 'Submitted schedule')
-                    : scheduledPeriod
-                      ? t('admin.activities.period.updateTitle')
-                      : t('admin.activities.period.createTitle')}
+                    : periodLocked
+                      ? text('本期参与规则', 'Current participation rules')
+                      : scheduledPeriod
+                        ? t('admin.activities.period.updateTitle')
+                        : t('admin.activities.period.createTitle')}
                 </h3>
                 {sessionError ? (
                   <ErrorState error={sessionError} />
@@ -855,13 +935,30 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                       <ActivityFeedback
                         operation={savePeriod}
                         refreshing={config.isFetching || thursday.isFetching}
-                        retry={() => {
-                          if (savePeriod.variables) writePeriod(savePeriod.variables);
-                        }}
-                        saved={text(
-                          '排期已保存。活动开关和其他设置没有改动。',
-                          'Schedule saved. Activity switches and other settings are unchanged.',
-                        )}
+                        retryTitle={text('重试保存周四排期？', 'Retry this Thursday schedule?')}
+                        details={
+                          periodAttempt && (
+                            <div className="activity-review">
+                              <strong>{t('admin.activities.period.windowBeijing')}</strong>
+                              <span>
+                                {formatBeijingTime(periodAttempt.opens_at)} —{' '}
+                                {formatBeijingTime(periodAttempt.closes_at)}
+                              </span>
+                              <PeriodValues to={periodAttempt} />
+                            </div>
+                          )
+                        }
+                        saved={
+                          periodChangedAfter
+                            ? text(
+                                '上次保存后，排期又有变化。这里显示最新内容。',
+                                'The schedule has changed since your save. The latest values are shown.',
+                              )
+                            : text(
+                                '排期已保存。活动开关和其他设置没有改动。',
+                                'Schedule saved. Activity switches and other settings are unchanged.',
+                              )
+                        }
                       />
                     )}
                     {periodStale && periodOverride && !submittedPeriod && (
@@ -1102,8 +1199,8 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           danger
           title={text('恢复星期四活动结算？', 'Resume Thursday settlement?')}
           description={text(
-            `将为期次 ${period.period_key} 继续执行结算。`,
-            `Settlement will resume for ${period.period_key}.`,
+            `将为期次 ${confirmResume.period_key} 继续执行结算。`,
+            `Settlement will resume for ${confirmResume.period_key}.`,
           )}
           confirmLabel={text('恢复结算', 'Resume settlement')}
           cancelLabel={t('common.cancel')}
@@ -1111,12 +1208,15 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
             period.id !== confirmResume.id ||
             period.revision !== confirmResume.revision ||
             period.state !== 'settling' ||
+            waitingForResult(resume) ||
+            !scopeReady ||
+            !!thursday.error ||
             thursday.isFetching
           }
           onCancel={() => setConfirmResume(null)}
           onConfirm={() => {
             setConfirmResume(null);
-            resume.mutate(confirmResume);
+            resume.submit(confirmResume);
           }}
         />
       )}
@@ -1124,8 +1224,13 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   );
 }
 
-function waitingForResult(op: { isPending: boolean; outcome: string }) {
-  return op.isPending || op.outcome === 'unknown' || op.outcome === 'refresh-failed';
+function waitingForResult(op: {
+  isPending: boolean;
+  isChecking: boolean;
+  unknown: boolean;
+  needsRead: boolean;
+}) {
+  return op.isPending || op.isChecking || op.unknown || op.needsRead;
 }
 
 export function ActivitiesPage() {
