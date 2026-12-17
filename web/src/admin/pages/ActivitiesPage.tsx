@@ -2,6 +2,7 @@ import { useFundStatus } from '../features/creditfund/useFundStatus';
 import { useLocation } from 'react-router';
 import { ActivitySettings, SettingsChanges } from '../features/activities/ActivitySettings';
 import { ActivityFeedback } from '../features/activities/ActivityFeedback';
+import { SettlementDetails, SettlementFacts } from '../features/activities/SettlementProgress';
 import {
   activityAmount,
   validPositiveAmount,
@@ -267,6 +268,16 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   const configAttempt = saveConfig.variables?.input;
   const periodAttempt = savePeriod.variables?.input;
   const resumeAttempt = resume.variables?.input;
+  // A completed period is absent from the next active-period read. Keep
+  // its own receipt separate from any newly scheduled period.
+  const completed =
+    resume.isSuccess &&
+    resume.data?.state === 'settled' &&
+    resume.data.id === resumeAttempt?.id &&
+    resume.data.period_key === resumeAttempt.period_key &&
+    resume.data.id !== period?.id
+      ? resume.data
+      : null;
   const configReceipt = saveConfig.needsRead ? (saveConfig.data ?? configAttempt) : undefined;
   const submittedConfig = saveConfig.unknown || saveConfig.needsRead ? configAttempt : undefined;
   const submittedPeriod = savePeriod.unknown || savePeriod.needsRead ? periodAttempt : undefined;
@@ -700,26 +711,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         <dd>{period.literature}</dd>
                       </div>
                     )}
-                    {period.settlement ? (
-                      <>
-                        <div>
-                          <dt>{t('admin.activities.thursday.processed')}</dt>
-                          <dd>
-                            {formatCount(period.settlement.processed_count).display} /{' '}
-                            {formatCount(period.settlement.contribution_count).display}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>{t('admin.activities.thursday.payoutRollover')}</dt>
-                          <dd>
-                            <CreditNumber value={formatCredits(period.settlement.payout_total)} />{' '}
-                            {t('admin.activities.units.credits')} /{' '}
-                            <CreditNumber value={formatCredits(period.settlement.rollover)} />{' '}
-                            {t('admin.activities.units.credits')}
-                          </dd>
-                        </div>
-                      </>
-                    ) : null}
+                    {period.settlement && <SettlementFacts value={period.settlement} />}
                   </dl>
                   {period.state === 'settling' ? (
                     <div className="nb-actions">
@@ -751,23 +743,21 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 refreshing={config.isFetching || thursday.isFetching}
                 settlement
                 retryTitle={text('重试恢复星期四结算？', 'Retry Thursday settlement?')}
-                details={
-                  resumeAttempt && (
-                    <Note tone="warn">
-                      {text(
-                        `将继续结算 ${resumeAttempt.period_key} 的活动，可能向参与者发放积分。`,
-                        `Resuming ${resumeAttempt.period_key} may pay credits to participants.`,
-                      )}
-                      {resumeAttempt.settlement && (
-                        <p>
-                          {text('原进度（已处理人数）', 'Participants already processed')} ·{' '}
-                          {formatCount(resumeAttempt.settlement.processed_count).display}
-                        </p>
-                      )}
-                    </Note>
+                details={resumeAttempt && <SettlementDetails checkpoint={resumeAttempt} />}
+                saved={
+                  completed?.settlement ? (
+                    <>
+                      <strong>
+                        {completed.period_key} · {periodStateLabels.settled}
+                      </strong>
+                      <dl className="nb-facts">
+                        <SettlementFacts value={completed.settlement} />
+                      </dl>
+                    </>
+                  ) : (
+                    text('已继续结算。', 'Settlement resumed.')
                   )
                 }
-                saved={text('已继续结算。', 'Settlement resumed.')}
               />
               <div className="activities-thursday-schedule nb-stack">
                 <h3>
@@ -1198,10 +1188,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           open
           danger
           title={text('恢复星期四活动结算？', 'Resume Thursday settlement?')}
-          description={text(
-            `将为期次 ${confirmResume.period_key} 继续执行结算。`,
-            `Settlement will resume for ${confirmResume.period_key}.`,
-          )}
+          description={<SettlementDetails checkpoint={confirmResume} />}
           confirmLabel={text('恢复结算', 'Resume settlement')}
           cancelLabel={t('common.cancel')}
           confirmDisabled={

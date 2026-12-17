@@ -85,7 +85,7 @@ function installActivities(initialPeriod: Period | null, rejectWrite = false, po
         return reply(config);
       }
       if (method === 'GET' && url.pathname === '/admin/api/activities/thursday')
-        return reply({ period });
+        return reply({ period: period?.state === 'settled' ? null : period });
       if (method === 'GET' && url.pathname === '/admin/api/pools')
         return reply({
           data: pool ? [pool] : [],
@@ -453,6 +453,40 @@ describe('automatic activity schedules', () => {
     },
   );
 
+  it.each([
+    { participants: undefined, processed: '1', entries: '3', progress: '1' },
+    { participants: '2', processed: '1', entries: '37', progress: '1 / 2' },
+    { participants: '0', processed: '0', entries: '0', progress: 'No participants' },
+  ])(
+    'separates participant progress from $entries entries',
+    async ({ participants, processed, entries, progress }) => {
+      const writes = installActivities({
+        ...previousPeriod,
+        state: 'settling',
+        per_user_limit: 40,
+        settlement: {
+          frozen_pool: entries,
+          contribution_count: entries,
+          eligible_contribution_count: '0',
+          ...(participants !== undefined ? { participant_count: participants } : {}),
+          processed_count: processed,
+          payout_total: '0',
+          rollover: '0',
+        },
+      });
+      const view = await renderActivities();
+      const displayed = await screen.findByText('Participants processed');
+      expect(displayed.nextElementSibling?.textContent).toBe(progress);
+      expect(screen.getByText(`${entries} (0 eligible at freeze)`)).toBeVisible();
+      await view.user.click(screen.getByRole('button', { name: /resume/i }));
+      const confirm = screen.getByRole('alertdialog');
+      expect(confirm).toHaveTextContent(`Participants processed · ${progress}`);
+      expect(confirm).toHaveTextContent('may pay credits');
+      await view.user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      expect(writes).toHaveLength(0);
+    },
+  );
+
   it.each(['resume', 'period', 'settings'] as const)(
     'only retries %s after fresh confirmation and a final receipt check',
     async (kind) => {
@@ -460,6 +494,7 @@ describe('automatic activity schedules', () => {
         frozen_pool: '1.3',
         contribution_count: '3',
         eligible_contribution_count: '2',
+        participant_count: '2',
         processed_count: '1',
         payout_total: '0.42',
         rollover: '0',
@@ -526,6 +561,7 @@ describe('automatic activity schedules', () => {
       expect(checks).toEqual([attempts[0], attempts[0]]);
       const dialog = screen.getByRole('alertdialog');
       expect(dialog).toHaveTextContent(resuming ? frozen.period_key : '7.25');
+      if (resuming) expect(dialog).toHaveTextContent('Participants processed · 1 / 2');
       await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(attempts).toHaveLength(1);
       await view.user.click(review);
@@ -536,7 +572,7 @@ describe('automatic activity schedules', () => {
       );
       await screen.findByText(
         resuming
-          ? 'Settlement resumed.'
+          ? `${frozen.period_key} · Settled`
           : settings
             ? 'Activity settings saved.'
             : 'Schedule saved. Activity switches and other settings are unchanged.',
@@ -544,6 +580,12 @@ describe('automatic activity schedules', () => {
       expect(checks).toEqual([attempts[0], attempts[0], attempts[0]]);
       expect(attempts).toEqual([attempts[0], attempts[0]]);
       expect(writes).toHaveLength(resuming ? 0 : 1);
+      if (resuming) {
+        expect(screen.getByText('2 / 2')).toBeVisible();
+        expect(screen.getByText('3 (2 eligible at freeze)')).toBeVisible();
+        expect(screen.queryByRole('button', { name: /resume/i })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Save and schedule' })).toBeVisible();
+      }
     },
   );
 
