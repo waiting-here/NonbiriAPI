@@ -10,6 +10,25 @@ const failure = {
   rejection_reason: null,
 } satisfies Parameters<typeof logResult>[0];
 describe('caller-safe log result presentation', () => {
+  it('uses the specific admission reason when the caller received a generic error', () => {
+    expect(
+      logResult({
+        ...failure,
+        phase: 'pre_handler',
+        caller_error_code: 'service_unavailable',
+        rejection_reason: 'unbound_model',
+      }).key,
+    ).toBe('noUsableKey');
+    expect(
+      logResult({
+        ...failure,
+        phase: 'pre_handler',
+        caller_status: 402,
+        caller_error_code: 'insufficient_credits',
+        rejection_reason: 'invalid_request',
+      }).key,
+    ).toBe('rejected');
+  });
   it('distinguishes accepted discovery tasks from successful model calls', () => {
     const accepted = { ...failure, caller_result_class: 'success' as const, caller_status: 202 };
     expect(logResult({ ...accepted, route_kind: 'model_discovery' })).toMatchObject({

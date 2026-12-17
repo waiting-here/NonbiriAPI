@@ -20,7 +20,7 @@ export function logResult(
   }
   if (row.caller_result_class === null) return { key: 'pending', tone: 'info' } as const;
   if (row.caller_result_class === 'cancelled') return { key: 'cancelled', tone: 'warn' } as const;
-  const code = row.caller_error_code ?? row.rejection_reason;
+  const code = row.rejection_reason ?? row.caller_error_code;
   if (code === 'insufficient_credits')
     return { key: 'credits', tone: 'bad', hint: 'creditsHint' } as const;
   if (code === 'unbound_model') return { key: 'noUsableKey', tone: 'bad' } as const;

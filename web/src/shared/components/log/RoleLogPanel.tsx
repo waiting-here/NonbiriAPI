@@ -59,6 +59,7 @@ import {
 import { InspectionWorkspace } from './InspectionWorkspace';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { CopyValue } from '@shared/components/CopyValue';
+import { LogRecovery } from './LogRecovery';
 import { LogDetailPanel } from './LogDetailPanel';
 import { RequestRouteDecision } from './RequestRouteDecision';
 import { LogFilters, type LogFilterField } from './LogFilters';
@@ -144,83 +145,6 @@ const LOG_DEFAULT_PAGE_SIZE: PageSize = 20;
 
 function requestFrom(detail: NumberedRoleLogDetail): RoleLogRow {
   return detail.request;
-}
-
-function UserFailureRecoveryLinks({
-  request,
-  hasAttempts,
-}: {
-  request: Extract<RoleLogRow, { role: 'user' }>;
-  hasAttempts: boolean;
-}) {
-  const { t } = useTranslation();
-  if (request.caller_result_class !== 'failed') return null;
-  const code = request.rejection_reason ?? request.caller_error_code ?? '';
-  const status = request.caller_status ?? 0;
-  const links: Array<{ to: string; label: string }> = [];
-
-  if (code === 'unauthorized' || (status === 401 && request.rejection_stage === 'authorization')) {
-    links.push({ to: '/keys', label: t('logs.recovery.checkCallerKey') });
-  } else if (code === 'insufficient_credits' || status === 402) {
-    links.push({ to: '/', label: t('logs.recovery.goCheckin') });
-    links.push({ to: '/credits', label: t('logs.recovery.viewCredits') });
-  } else if (request.kind === 'charity') {
-    if (code === 'forbidden' || code === 'level_denied') {
-      links.push({
-        to: '/charity?tab=models&allowed_for_me=true&currently_available=true',
-        label: t('logs.recovery.browseAllowedCharity'),
-      });
-    } else if (
-      code === 'no_usable_key' ||
-      code === 'upstream' ||
-      status === 429 ||
-      status >= 500 ||
-      hasAttempts
-    ) {
-      const modelType = request.route_kind.slice('charity_'.length);
-      links.push({
-        to: `/charity?tab=models&allowed_for_me=true&currently_available=true&model_type=${encodeURIComponent(modelType)}`,
-        label: t('logs.recovery.browseAvailableCharity'),
-      });
-    }
-  } else if (request.kind === 'self') {
-    if (code === 'unbound_model' || code === 'not_found') {
-      links.push({
-        to: `/models?q=${encodeURIComponent(request.model)}`,
-        label: t('logs.recovery.checkPersonalModel'),
-      });
-    } else if (hasAttempts || code === 'upstream' || status >= 400) {
-      links.push({ to: '/endpoints', label: t('logs.recovery.checkServicesAndKeys') });
-      if (request.model) {
-        links.push({
-          to: `/models?q=${encodeURIComponent(request.model)}`,
-          label: t('logs.recovery.checkPersonalModel'),
-        });
-      }
-    }
-  }
-
-  if (
-    links.length === 0 &&
-    (status === 400 || status === 422 || code === 'invalid_request' || code === 'content_too_short')
-  ) {
-    links.push({
-      to: request.model ? `/debug?model=${encodeURIComponent(request.model)}` : '/debug',
-      label: t('logs.recovery.openDebug'),
-    });
-    links.push({ to: '/keys#client', label: t('logs.recovery.checkClientSetup') });
-  }
-
-  if (links.length === 0) return null;
-  return (
-    <div className="nb-actions log-recovery-actions">
-      {links.map((item) => (
-        <Link key={item.to} className="nb-btn nb-btn--secondary nb-btn--sm" to={item.to}>
-          {item.label}
-        </Link>
-      ))}
-    </div>
-  );
 }
 
 function LogTime({ at }: { at: number }) {
@@ -360,6 +284,8 @@ function AttemptTable({
   }, [focusAttemptSeq, locatingFocus, open]);
   if (!('attempts' in detail)) return null;
   const attempts = detail.attempts;
+  if (detail.request.phase === 'pre_handler' && !focusAttemptSeq && attempts.data.length === 0)
+    return null;
   const focused = attempts.data.find((attempt) => attempt.attempt_seq === focusAttemptSeq);
   const focusMissing = focusAttemptSeq !== undefined && !locatingFocus && focused === undefined;
   const table = (
@@ -387,7 +313,11 @@ function AttemptTable({
       {locatingFocus ? (
         <p role="status">{t('common.loading')}</p>
       ) : attempts.data.length === 0 ? (
-        <p>{t('common.operations.logs.noAttempts')}</p>
+        <p>
+          {'attempt_count' in detail.request && detail.request.attempt_count === '0'
+            ? t('common.operations.logs.noAttempts')
+            : t('common.operations.logs.noMatchingAttempts')}
+        </p>
       ) : (
         <ol className="log-attempts">
           {attempts.data.map((attempt) => (
@@ -1238,24 +1168,6 @@ function ScopedRoleLogPanel({
       )
     ) : null;
 
-  const resultHint = (row: RoleLogRow, hasFailureSummary: boolean) => {
-    const result = logResult(row);
-    if (!result.hint) return null;
-    if (['keyHint', 'rateHint', 'retryHint'].includes(result.hint)) {
-      if (row.role === 'user' && row.route_kind.startsWith('charity_'))
-        return t('common.operations.logs.presentation.charityUpstreamHint');
-      if (hasFailureSummary) return null;
-    }
-    const hintKeys = {
-      creditsHint: 'common.operations.logs.presentation.creditsHint',
-      keyHint: 'common.operations.logs.presentation.keyHint',
-      rateHint: 'common.operations.logs.presentation.rateHint',
-      retryHint: 'common.operations.logs.presentation.retryHint',
-      discoveryAcceptedHint: 'common.operations.logs.discoveryAcceptedHint',
-    } as const;
-    return t(hintKeys[result.hint]);
-  };
-
   let detailBody: ReactNode = null;
   if (selectedID && detail.isPending) detailBody = t('common.loading');
   else if (selectedID && detail.error)
@@ -1615,7 +1527,8 @@ function ScopedRoleLogPanel({
                           {t('logs.stoppedBeforeDispatch', { status: detailRequest.caller_status })}
                         </p>
                       )}
-                      {(detailRequest.phase === 'pre_handler' ||
+                      {((detailRequest.phase === 'pre_handler' &&
+                        detailRequest.rejection_reason !== 'service_unavailable') ||
                         detailRequest.rejection_detail) && (
                         <div className="log-outcome__reason">
                           <strong>{t('logs.rejectionDetail')}</strong>
@@ -1631,19 +1544,11 @@ function ScopedRoleLogPanel({
                           <strong>{t('logs.rejectionSuggestion')}</strong>
                           <p>{rejectionDescription(detailRequest.rejection_detail.suggestion)}</p>
                         </div>
-                      ) : (
-                        resultHint(detailRequest, Boolean(failureGroups?.length))
-                      )}
-                      {detailRequest.role === 'user' ? (
-                        <UserFailureRecoveryLinks
-                          request={detailRequest}
-                          hasAttempts={Boolean(
-                            detailData &&
-                            'attempts' in detailData &&
-                            detailData.attempts.data.length > 0,
-                          )}
-                        />
                       ) : null}
+                      <LogRecovery
+                        request={detailRequest}
+                        hasFailureSummary={Boolean(failureGroups?.length)}
+                      />
                     </Note>
                     {Boolean(failureGroups?.length) && (
                       <AttemptFailureSummary groups={failureGroups} />

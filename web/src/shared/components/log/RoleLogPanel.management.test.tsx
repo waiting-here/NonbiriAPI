@@ -71,14 +71,21 @@ function LocationProbe() {
 function fixtures(
   role: 'admin' | 'steward' | 'user',
   available = true,
-  failure?: { summary: FailureGroup[]; suggestion?: string; routeKind?: string },
+  failure?: {
+    summary: FailureGroup[];
+    suggestion?: string;
+    routeKind?: string;
+    status?: number;
+    code?: string;
+    model?: string;
+  },
   attemptOverrides: readonly Record<string, unknown>[] = [{}, {}],
 ) {
   const failedResult = failure
     ? {
         caller_result_class: 'failed',
-        caller_status: 400,
-        caller_error_code: 'upstream',
+        caller_status: failure.status ?? 400,
+        caller_error_code: failure.code ?? 'upstream',
         route_kind: failure.routeKind ?? request.route_kind,
         ...(failure.suggestion
           ? {
@@ -100,7 +107,9 @@ function fixtures(
     attempt_count: String(attemptOverrides.length),
   };
   const row: Record<string, unknown> =
-    role === 'user' ? { ...managedRequest, model: 'public model' } : managedRequest;
+    role === 'user'
+      ? { ...managedRequest, model: failure?.model ?? 'public model' }
+      : managedRequest;
   const charityCaller = role === 'user' && charity;
   if (charityCaller) delete row.attempt_count;
   const root =
@@ -389,9 +398,10 @@ const authFailures = [
 ];
 const quotaFailures = [{ reason: 'google_daily_requests', status_code: 429, count: 5 }];
 const preciseSuggestion = 'Review authorization for the selected upstream model.';
-const retryHint = 'Retry later, or add a second source to the model.';
+const retryHint =
+  'Before sending again, check what arrived and what the provider billed to avoid paying twice.';
 const charityHint =
-  'Try again later or choose another charity model. If the problem persists, include this request ID when reporting it.';
+  'Check what arrived and your credit history. Include the request ID if you contact site staff.';
 
 it.each([
   { role: 'admin', summary: [...authFailures, ...quotaFailures], expectedHint: null },
@@ -427,6 +437,87 @@ it.each([
         within(panel).queryByRole('region', { name: 'Failures across all attempts' }),
       ).not.toBeInTheDocument();
     }
+  },
+);
+
+it.each([
+  {
+    name: 'provider billing',
+    status: 402,
+    code: 'upstream',
+    links: ['/endpoints', '/models?q=public%20model'],
+    exclude: ['/', '/credits'],
+  },
+  {
+    name: 'platform billing',
+    status: 402,
+    code: 'insufficient_credits',
+    links: ['/', '/credits'],
+    exclude: ['/endpoints'],
+  },
+  {
+    name: 'hidden provider',
+    status: 503,
+    code: 'upstream',
+    model: '[redacted]/public',
+    links: ['/models'],
+    exclude: ['/models?q=%5Bredacted%5D%2Fpublic'],
+  },
+  {
+    name: 'model check',
+    status: 503,
+    code: 'upstream',
+    routeKind: 'model_discovery',
+    links: ['/endpoints'],
+    exclude: ['/models?q=public%20model', '/credits?request_id=' + requestID],
+  },
+  {
+    name: 'unknown cause',
+    status: 503,
+    code: 'service_unavailable',
+    links: ['/credits?request_id=' + requestID],
+    exclude: ['/endpoints', '/models?q=public%20model'],
+  },
+  {
+    name: 'model validation',
+    status: 400,
+    code: 'invalid_request',
+    model: '[redacted]',
+    links: ['/keys#client', '/debug'],
+    exclude: ['/endpoints'],
+  },
+  {
+    name: 'charity billing',
+    status: 402,
+    code: 'upstream',
+    routeKind: 'charity_chat_completions',
+    links: ['/credits?request_id=' + requestID],
+    exclude: ['/', '/credits', '/endpoints'],
+  },
+])(
+  'offers the correct next step for $name',
+  async ({ status, code, model, routeKind, links, exclude }) => {
+    fixtures('user', true, {
+      summary: [],
+      routeKind: routeKind ?? 'openai_chat_completions',
+      status,
+      code,
+      model,
+    });
+    await renderHistoricalLogs(<RoleLogPanel role="user" accountId="viewer" />, {
+      station: 'user',
+      role: 'user',
+      route: '/logs?status=400&request_id=' + requestID,
+    });
+    const dialog = await screen.findByRole('dialog', { name: /Log details/ });
+    await within(dialog).findByText(requestID);
+    const paths = within(dialog)
+      .getAllByRole('link')
+      .map((item) => item.getAttribute('href'));
+    expect(paths).toEqual(expect.arrayContaining(links));
+    for (const path of exclude) expect(paths).not.toContain(path);
+    if (code === 'service_unavailable')
+      expect(dialog).toHaveTextContent('The cause was not recorded');
   },
 );
 
