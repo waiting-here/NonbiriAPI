@@ -197,6 +197,21 @@ test('credit history filters, jumps between stable pages and fits a mobile viewp
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.locator('.credit-history__table tbody tr')).toHaveCount(50);
   await expect(page.getByRole('link', { name: 'View request' })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.addStyleTag({ content: ':root {font-size:200%!important}' });
+  const regions = page.locator(
+    '.records-tabs,.credit-history__periods,.credit-history__time-note,.credit-history__table,.credit-history .nb-pager,.credit-history .nb-filter__actions',
+  );
+  await expect(regions.first()).toBeVisible();
+  await expect
+    .poll(() =>
+      regions.evaluateAll((els) =>
+        els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className),
+      ),
+    )
+    .toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   consoleErrors.assertNone();
 });
 
