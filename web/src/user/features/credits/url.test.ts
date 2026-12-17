@@ -5,6 +5,19 @@ import { parseCreditHistorySearch } from './url';
 const anchor = 'op_000000000000000000001A';
 
 describe('credit history URL state', () => {
+  it('preserves only a single exact request ID and flags broken links for review', () => {
+    const id = 'req_' + 'B'.repeat(21) + 'g';
+    const valid = parseCreditHistorySearch('category=api&request_id=' + id);
+    expect(valid.filter.request_id).toBe(id);
+    expect(valid.invalidRequest).toBe(false);
+    expect(parseCreditHistorySearch(valid.canonicalSearch).filter).toEqual(valid.filter);
+    for (const invalid of ['', id + 'x', id + '&request_id=' + id, 'req_' + 'B'.repeat(22)]) {
+      const broken = parseCreditHistorySearch('category=api&request_id=' + invalid);
+      expect(broken.invalidRequest).toBe(true);
+      expect(broken.canonicalSearch).toBe('category=api');
+    }
+  });
+
   it('defaults to the first page and the stored page size', () => {
     const state = parseCreditHistorySearch('', 50);
 

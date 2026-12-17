@@ -55,6 +55,37 @@
     grid-column: auto;
   }
 }
+@container nb-filter (width >= 86rem) {
+  .credit-history .nb-filter__row {
+    grid-template-columns:
+      minmax(16rem, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr) repeat(2, minmax(15rem, 1.25fr))
+      auto;
+  }
+  .credit-history .nb-filter__search > .nb-field--span {
+    grid-column: auto;
+  }
+}
+.credit-history__request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2);
+  margin-bottom: var(--nb-space-2);
+}
+.credit-history__request h2 {
+  margin: 0;
+  font-size: var(--nb-font-size-md);
+  overflow-wrap: anywhere;
+}
+.credit-history__request code {
+  display: block;
+  font-size: var(--nb-font-size-sm);
+  font-weight: var(--nb-font-weight-regular);
+}
+.credit-history__request + .nb-fold {
+  margin-bottom: var(--nb-space-3);
+}
 @container nb-filter (width < 32rem) {
   .credit-history .nb-filter__row {
     grid-template-columns: minmax(0, 1fr);
