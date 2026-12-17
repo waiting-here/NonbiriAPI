@@ -50,6 +50,10 @@ const keys = {
   exchangeUnknown: 'user.lakeNotes.exchangeUnknown',
   exchangeSaved: 'user.lakeNotes.exchangeSaved',
   exchangeConflict: 'user.lakeNotes.exchangeConflict',
+  directionClosed: 'user.lakeNotes.directionClosed',
+  exchangeFishing: 'user.lakeNotes.exchangeFishing',
+  refreshFailed: 'user.lakeNotes.refreshFailed',
+  refreshProgress: 'user.lakeNotes.refreshProgress',
   batchInvalid: 'user.lakeNotes.batchInvalid',
   saveUnknown: 'user.lakeNotes.saveUnknown',
 } as const;

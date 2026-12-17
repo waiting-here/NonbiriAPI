@@ -17,7 +17,7 @@ async function profile(ctx: BrowserContext): Promise<ProfileView> {
   expect(response.status()).toBe(200);
   return response.json();
 }
-async function configure(ctx: BrowserContext, enabled = true) {
+async function configure(ctx: BrowserContext, enabled = true, coins = '3') {
   const config = await (await api(ctx, adminBase, 'GET', undefined, true)).json();
   const result = await api(
     ctx,
@@ -33,8 +33,8 @@ async function configure(ctx: BrowserContext, enabled = true) {
             d,
             {
               enabled: true,
-              source_amount: d.startsWith('coins') ? '3' : '125',
-              target_amount: d.startsWith('coins') ? '125' : '3',
+              source_amount: d.startsWith('coins') ? coins : '125',
+              target_amount: d.startsWith('coins') ? '125' : coins,
             },
           ]),
         ),
@@ -222,7 +222,52 @@ test('free permanent play, menus, four exchanges and restart recovery', async ({
   await ctx.close();
   await admin.close();
 });
-test('unknown exchange reuses its receipt after the game closes', async ({ browser }) => {
+test('two tabs see a revised exchange rate and recover from a stale preview', async ({
+  browser,
+}) => {
+  const admin = await context(browser, true),
+    ctx = await context(browser, false, 2, 'en', 390);
+  const first = await ctx.newPage(),
+    second = await ctx.newPage();
+  try {
+    await configure(admin);
+    const game = fixture().user_url + '/games/lake-notes';
+    await first.goto(game);
+    const batches = first.getByLabel(u.batches, { exact: true });
+    const preview = first.getByRole('button', { name: u.quote, exact: true });
+    const confirm = first.getByRole('button', { name: u.exchangeConfirm, exact: true });
+    await first.getByLabel(u.direction, { exact: true }).selectOption('general_to_coins');
+    await batches.fill('2');
+    await configure(admin, true, '7');
+    await preview.click();
+    await expect(first.locator('.lake-exchange')).toContainText(/Exchange rate:.*7 coins/i);
+    await expect(first.locator('.lake-quote')).toContainText(/14 coins/i);
+    await noOverflow(first);
+
+    await second.goto(game);
+    await second.getByLabel(u.direction, { exact: true }).selectOption('general_to_coins');
+    await second.getByRole('button', { name: u.quote, exact: true }).click();
+    await second.getByRole('button', { name: u.exchangeConfirm, exact: true }).click();
+    await expect(second.getByText(u.exchangeSaved, { exact: true })).toBeVisible();
+    const latest = await profile(ctx);
+    await confirm.click();
+    await expect(first.getByText(u.exchangeConflict, { exact: true })).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await expect(batches).toHaveValue('2');
+    await preview.click();
+    await expect(confirm).toBeEnabled();
+    await expect(first.getByText(u.exchangeConflict, { exact: true })).toHaveCount(0);
+    await expect(first.getByRole('alert')).toHaveCount(0);
+    expect((await profile(ctx)).wallet).toEqual(latest.wallet);
+  } finally {
+    await ctx.close();
+    await admin.close();
+  }
+});
+
+test('unknown exchange reuses its receipt after a failed refresh and game closure', async ({
+  browser,
+}) => {
   const admin = await context(browser, true),
     ctx = await context(browser, false, 2),
     page = await ctx.newPage();
@@ -237,18 +282,32 @@ test('unknown exchange reuses its receipt after the game closes', async ({ brows
     else await route.fulfill({ response });
   });
   await page.getByLabel(u.direction, { exact: true }).selectOption('general_to_coins');
+  const batches = page.getByLabel(u.batches, { exact: true });
+  await batches.fill('2');
   await page.getByRole('button', { name: u.quote, exact: true }).click();
   await expect(page.locator('.lake-quote')).toBeVisible();
   await page.getByRole('button', { name: u.exchangeConfirm, exact: true }).click();
   await expect(page.getByText(u.exchangeUnknown, { exact: true })).toBeVisible();
+  // The exchange advanced the profile but its reply was lost. Starting from
+  // the stale page triggers a refresh. Losing that read must not lose the key.
+  await page.route('**' + base + '/profile', (route) => route.abort('failed'), { times: 2 });
+  const start = page.waitForResponse('**' + base + '/casts');
+  await page.locator('.lake-original #startButton').click();
+  expect((await start).status()).toBe(409);
+  const read = page.getByRole('button', { name: u.refreshProgress, exact: true });
+  await expect(read).toBeVisible();
+  await expect(page.getByText(u.exchangeUnknown, { exact: true })).toBeVisible();
+  await expect(batches).toHaveValue('2');
   await configure(admin, false);
+  await read.click();
+  await expect(page.getByText(u.closed, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: u.retry, exact: true }).click();
   await expect(page.getByText(u.exchangeSaved, { exact: true })).toBeVisible();
   expect(keys).toHaveLength(2);
   expect(keys[1]).toBe(keys[0]);
   const after = await profile(ctx);
-  expect(BigInt(after.profile.coins) - BigInt(before.profile.coins)).toBe(3n);
-  expect(BigInt(before.wallet.general_milli) - BigInt(after.wallet.general_milli)).toBe(125n);
+  expect(BigInt(after.profile.coins) - BigInt(before.profile.coins)).toBe(6n);
+  expect(BigInt(before.wallet.general_milli) - BigInt(after.wallet.general_milli)).toBe(250n);
   await ctx.close();
   await admin.close();
 });

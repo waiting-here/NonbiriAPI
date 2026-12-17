@@ -10,6 +10,24 @@
 .lake-back {
   font-weight: var(--nb-font-weight-semibold);
 }
+.lake-exchange {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--nb-space-3);
+}
+.lake-exchange :is(h2, p) {
+  margin: 0;
+}
+.lake-form,
+.lake-form fieldset {
+  min-width: 0;
+  max-width: 100%;
+}
+.lake-quote {
+  font-weight: var(--nb-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
 .lake-form fieldset {
   display: flex;
   gap: var(--nb-space-3);
@@ -21,6 +39,7 @@
 }
 .lake-form fieldset .nb-field {
   min-width: min(100%, 14rem);
+  max-width: 100%;
 }
 .lake-save-note,
 .lake-exchange-hint {

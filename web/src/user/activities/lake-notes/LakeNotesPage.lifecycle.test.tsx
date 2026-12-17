@@ -288,8 +288,12 @@ test.each(['first read', 'automatic retry', 'manual retry'])(
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    if (read === 'manual retry')
-      fireEvent.click(await screen.findByRole('button', { name: 'common.retry' }));
+    if (read === 'manual retry') {
+      expect(await screen.findByText('refreshFailed')).toBeVisible();
+      fireEvent.click(screen.getByText('cast fixture'));
+      expect(startCall).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'refreshProgress' }));
+    }
     await waitFor(() => expect(client.getQueryData(lakeKeys(account))).toEqual(afterRestart));
     expect(screen.getByTestId('controller-revision')).toBeEmptyDOMElement();
     server = fixture();
