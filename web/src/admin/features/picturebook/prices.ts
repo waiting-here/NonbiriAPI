@@ -2,6 +2,7 @@ import { parseInputNumber } from '@shared/utils/parseInputNumber';
 import { decodePricingPolicy } from '@shared/picturebook/publicApi';
 import type { ImageModel, Price } from '@shared/picturebook/publicTypes';
 import type { PricingPolicy } from '@shared/picturebook/capabilities';
+import type { AdminModel, ModelInput } from './adminApi';
 
 export interface PriceDraft {
   paper: string;
@@ -48,4 +49,17 @@ export function draftPricing(value: PriceDraft): PricingPolicy {
       height: priceDimension(row.height),
     })),
   });
+}
+
+export function modelDraft(
+  model: AdminModel,
+  enabled = model.enabled,
+  prices = initialPrices(model),
+): ModelInput | null {
+  try {
+    const pricing = draftPricing(prices);
+    return { expected_revision: model.revision, enabled, price: pricing.default, pricing };
+  } catch {
+    return null;
+  }
 }

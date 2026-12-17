@@ -904,6 +904,100 @@ test('real linked size editors preserve drafts and quote all four modes without 
   }
 });
 
+test('two administrator tabs keep unrelated drafts when a model changes before the batch save', async ({
+  browser,
+}) => {
+  const admin = await context(browser, 0, 'en', true);
+  const user = await context(browser);
+  try {
+    const beforeStats = await control(user, 'stats');
+    const beforeWallet = await (await api(user, base + '/wallet')).json();
+    const beforeTasks = await (await api(user, base + '/tasks')).json();
+    const models = (await (await api(admin, adminBase + '/models', 'GET', undefined, true)).json())
+      .data as AdminModel[];
+    const first = models.find((item) => item.id === fixture().model_id)!;
+    const [second, third] = models.filter((item) => item.id !== first.id);
+    const read = async (model: AdminModel) =>
+      (await (
+        await api(admin, adminBase + '/models/' + model.id, 'GET', undefined, true)
+      ).json()) as AdminModel;
+    const open = async (width: number) => {
+      const tab = await admin.newPage();
+      await tab.setViewportSize({ width, height: 844 });
+      await tab.goto(fixture().admin_url + '/limited-activities?activity=picture-book');
+      await tab.getByRole('tab', { name: 'Model catalog', exact: true }).click();
+      const name = tab.getByLabel('Choose a model to configure');
+      const paper = tab.getByRole('textbox', { name: 'Sketch paper per image', exact: true });
+      const edit = async (model: AdminModel, price: string, keep = false) => {
+        await name.selectOption(model.id);
+        if (keep) await tab.getByRole('button', { name: 'Keep draft and switch' }).click();
+        await expect(name).toHaveValue(model.id);
+        await paper.fill(price);
+        await tab.getByRole('textbox', { name: 'Brushes per image', exact: true }).fill('1');
+      };
+      const saveOne = async (model: AdminModel, price: string) => {
+        await edit(model, price);
+        const written = tab.waitForResponse(
+          (r) => r.url().endsWith('/models/' + model.id) && r.request().method() === 'PUT',
+        );
+        await tab.getByRole('button', { name: 'Save model settings', exact: true }).click();
+        expect((await written).status()).toBe(200);
+        await expect(paper).toBeEditable();
+        expect((await read(model)).price.paper).toBe(price);
+      };
+      return { tab, paper, edit, saveOne };
+    };
+    const a = await open(390),
+      b = await open(1280);
+    const batchPosts: string[][] = [];
+    a.tab.on('request', (request) => {
+      if (request.url().endsWith('/models/batch') && request.method() === 'POST')
+        batchPosts.push(request.postDataJSON().models.map((row: { id: string }) => row.id));
+    });
+    const select = async (model: AdminModel) =>
+      a.tab.getByRole('checkbox', { name: model.upstream_model_id, exact: true }).check();
+    await select(first);
+    await select(second!);
+    await a.edit(first, '11');
+    await a.edit(second!, '22', true);
+    const save = a.tab.getByRole('button', { name: 'Save selected models', exact: true });
+    await expect(save).toBeEnabled();
+    expect(batchPosts).toHaveLength(0);
+    await b.saveOne(first, '77');
+    await save.click();
+    const discard = a.tab.getByRole('button', { name: 'Discard this draft and reload' });
+    await expect(discard).toBeVisible();
+    await noHorizontalOverflow(a.tab);
+    expect((await read(first)).price.paper).toBe('77');
+    expect((await read(second!)).revision).toBe(second!.revision);
+    await expect(a.paper).toHaveValue('22');
+    await discard.click();
+    await expect(save).toBeEnabled();
+    await expect(discard).toHaveCount(0);
+    await expect(a.paper).toHaveValue('22');
+    await b.saveOne(third!, '33');
+    await save.click();
+    await expect(a.tab.getByText('Saved 2 models together.')).toBeVisible();
+    await expect(a.paper).toBeEditable();
+    expect(batchPosts).toEqual([
+      [first.id, second!.id],
+      [first.id, second!.id],
+    ]);
+    for (const [model, price] of [
+      [first, '77'],
+      [second!, '22'],
+      [third!, '33'],
+    ] as const)
+      expect((await read(model)).price.paper).toBe(price);
+    expect(await control(user, 'stats')).toEqual(beforeStats);
+    expect(await (await api(user, base + '/wallet')).json()).toEqual(beforeWallet);
+    expect(await (await api(user, base + '/tasks')).json()).toEqual(beforeTasks);
+  } finally {
+    await admin.close();
+    await user.close();
+  }
+});
+
 test('real endpoint adaptation hides saved values and blocks stale browser writes', async ({
   browser,
 }) => {

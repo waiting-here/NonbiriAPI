@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18next from 'i18next';
 import { I18nextProvider } from 'react-i18next';
@@ -73,6 +73,7 @@ async function setup(
   failRefreshes = 0,
   beforeModelResponse?: () => Promise<void>,
   beforeUpstreamReload?: () => Promise<void>,
+  account = 'fixture-admin',
 ) {
   let failures = failModelSaves;
   const writes: unknown[] = [];
@@ -86,6 +87,8 @@ async function setup(
   let liveModel = structuredClone(model);
   let upstreamReads = 0;
   let modelReads = 0;
+  let staleRead = false;
+  const searches: string[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: unknown, init?: RequestInit) => {
@@ -164,15 +167,24 @@ async function setup(
       }
       if (url.includes('/models/')) {
         modelReads++;
+        if (staleRead) {
+          staleRead = false;
+          return json(model);
+        }
         return json(liveModel);
       }
-      if (url.includes('/models?'))
+      if (url.includes('/models?')) {
+        const query = new URL(url, 'https://example.invalid').searchParams.get('q') ?? '';
+        searches.push(query);
+        if (query === 'offline')
+          return json({ code: 'temporarily_unavailable', message: 'Offline' }, 503);
         return json({ data: [liveModel], total: 1, revision: '0', page: 1, page_size: 20 });
+      }
       throw new Error('Unexpected picture book request: ' + url);
     }),
   );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+  client.setQueryData(['admin', 'session'], { admin: { username: account } });
   const i18n = i18next.createInstance();
   await i18n.init({
     lng: 'en',
@@ -187,7 +199,7 @@ async function setup(
         element: (
           <>
             <Link to="/other">Leave page</Link>
-            <AdminContent account="fixture-admin" />
+            <AdminContent key={account} account={account} />
           </>
         ),
       },
@@ -212,6 +224,10 @@ async function setup(
     batchKeys,
     refreshWrites,
     refreshKeys,
+    searches,
+    delayRevisionOnce: () => {
+      staleRead = true;
+    },
     reads: () => ({ upstreamReads, modelReads }),
     user: userEvent.setup(),
     client,
@@ -355,7 +371,9 @@ describe('picture book draft navigation', () => {
 
   it('cannot discard a pending or uncertain save from the model-switch prompt and preserves its retry identity', async () => {
     let release!: () => void;
-    const responseGate = new Promise<void>((resolve) => { release = resolve; });
+    const responseGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const view = await setup(1, true, 0, 0, () => responseGate);
     await screen.findByRole('option', { name: /synthetic-image/ });
     await view.user.selectOptions(screen.getByLabelText('Choose a model to configure'), model.id);
@@ -377,13 +395,17 @@ describe('picture book draft navigation', () => {
     await waitFor(() => expect(view.writes).toHaveLength(2));
     expect(view.writes[0]).toEqual(view.writes[1]);
     expect(view.writeKeys[0]).toEqual(view.writeKeys[1]);
-    await waitFor(() => expect(screen.getByLabelText('Choose a model to configure')).toHaveValue(''));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Choose a model to configure')).toHaveValue(''),
+    );
     view.client.clear();
   });
 
   it('locks endpoint and key editing during an explicit authoritative reload', async () => {
     let release!: () => void;
-    const readGate = new Promise<void>((resolve) => { release = resolve; });
+    const readGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const view = await setup(0, false, 0, 0, undefined, () => readGate);
     await screen.findByLabelText('Service base URL');
     await view.user.click(screen.getByRole('button', { name: 'Reload saved settings' }));
@@ -398,12 +420,17 @@ describe('picture book draft navigation', () => {
 
   it('locks old model configuration until the saved service has been authoritatively reloaded', async () => {
     let release!: () => void;
-    const readGate = new Promise<void>((resolve) => { release = resolve; });
+    const readGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const view = await setup(0, false, 0, 0, undefined, () => readGate);
     await screen.findByRole('option', { name: /synthetic-image/ });
     await view.user.selectOptions(screen.getByLabelText('Choose a model to configure'), model.id);
     await view.user.clear(screen.getByLabelText('Service base URL'));
-    await view.user.type(screen.getByLabelText('Service base URL'), 'https://replacement.example.invalid/v1');
+    await view.user.type(
+      screen.getByLabelText('Service base URL'),
+      'https://replacement.example.invalid/v1',
+    );
     await view.user.click(screen.getByRole('button', { name: 'Save service settings' }));
     await waitFor(() => expect(view.upstreamWrites).toHaveLength(1));
     await waitFor(() => expect(view.reads().upstreamReads).toBeGreaterThan(1));
@@ -412,7 +439,9 @@ describe('picture book draft navigation', () => {
     expect(screen.getByLabelText('Choose a model to configure')).toBeDisabled();
     await act(async () => release());
     await waitFor(() => expect(screen.getByLabelText('Sketch paper per image')).toBeEnabled());
-    expect(screen.getByLabelText('Service base URL')).toHaveValue('https://replacement.example.invalid/v1');
+    expect(screen.getByLabelText('Service base URL')).toHaveValue(
+      'https://replacement.example.invalid/v1',
+    );
     expect(view.writes).toHaveLength(0);
     view.client.clear();
   });
@@ -468,6 +497,75 @@ describe('picture book draft navigation', () => {
     expect(view.batchWrites[1]).toHaveProperty('models.0.input.pricing.default.paper', '7');
     await view.user.click(screen.getByRole('button', { name: 'Save service settings' }));
     await waitFor(() => expect(view.upstreamWrites[0]).toHaveProperty('expected_revision', '2'));
+    view.client.clear();
+  });
+
+  it('shows the effect of disabling a model and does not restore a pending batch in another workspace', async () => {
+    const first = await setup(0, false, 1);
+    await screen.findByRole('option', { name: /synthetic-image/ });
+    await first.user.selectOptions(
+      await screen.findByLabelText('Choose a model to configure'),
+      model.id,
+    );
+    await first.user.click(screen.getByLabelText('Make this model available'));
+    await first.user.click(screen.getByLabelText('synthetic-image'));
+    await screen.findByText(/Disabling a model cancels and refunds queued tasks\. Running/);
+    await first.user.click(screen.getByRole('button', { name: 'Save selected models' }));
+    await screen.findByRole('button', { name: 'Retry the same batch save' });
+    first.unmount();
+    first.client.clear();
+    const next = await setup(0, false, 0, 0, undefined, undefined, 'different-workspace');
+    expect(await screen.findByLabelText('synthetic-image')).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Retry the same batch save' })).toBeNull();
+    expect(next.batchWrites).toEqual([]);
+    next.client.clear();
+  });
+  it('only retries reads after a batch save, even with no editor and a stale model response', async () => {
+    const view = await setup();
+    const checkbox = await screen.findByLabelText('synthetic-image');
+    await view.user.click(checkbox);
+    view.delayRevisionOnce();
+    await view.user.click(screen.getByRole('button', { name: 'Save selected models' }));
+    const retry = await screen.findByRole('button', { name: 'Retry reading models' });
+    expect(screen.getByText('Saved 1 model.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save selected models' })).toBeNull();
+    expect(checkbox).toBeDisabled();
+    expect(checkbox).not.toBeChecked();
+    expect(view.reads().modelReads).toBe(1);
+    await view.user.click(retry);
+    await waitFor(() => expect(screen.getByLabelText('synthetic-image')).toBeEnabled());
+    expect(view.reads().modelReads).toBe(2);
+    expect(view.batchWrites).toHaveLength(1);
+    expect(view.writes).toEqual([]);
+    await view.user.selectOptions(screen.getByLabelText('Choose a model to configure'), model.id);
+    await view.user.click(screen.getByRole('button', { name: 'Save model settings' }));
+    await waitFor(() => expect(view.writes[0]).toHaveProperty('expected_revision', '3'));
+    view.client.clear();
+  });
+
+  it('retains a batch retry through a failed search and checks the entire UTF-8 input', async () => {
+    const view = await setup(0, false, 1);
+    await view.user.click(await screen.findByLabelText('synthetic-image'));
+    await view.user.click(screen.getByRole('button', { name: 'Save selected models' }));
+    await screen.findByRole('button', { name: 'Retry the same batch save' });
+    const input = screen.getByLabelText('Search the full model catalog');
+    const query = (q: string) => fireEvent.change(input, { target: { value: q } });
+    const term = '🎨'.repeat(32);
+    query(term + 'a');
+    expect(input).toHaveValue(term + 'a');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(view.searches).not.toContain(term + 'a');
+    query(term);
+    await waitFor(() => expect(view.searches).toContain(term));
+    query('offline');
+    await waitFor(() => expect(view.searches).toContain('offline'));
+    await waitFor(() => expect(screen.queryByLabelText('synthetic-image')).toBeNull());
+    expect(screen.getByLabelText('Choose a model to configure')).toBeDisabled();
+    await view.user.click(screen.getByRole('button', { name: 'Retry the same batch save' }));
+    await screen.findByText('Saved 1 model.');
+    expect(view.batchWrites).toHaveLength(2);
+    expect(view.batchWrites[1]).toEqual(view.batchWrites[0]);
+    expect(view.batchKeys[1]).toBe(view.batchKeys[0]);
     view.client.clear();
   });
 

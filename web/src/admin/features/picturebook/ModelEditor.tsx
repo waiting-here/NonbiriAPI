@@ -25,7 +25,7 @@ import type { ImageModel, SubmitInput } from '@shared/picturebook/publicTypes';
 import { ApiError } from '@shared/query/http';
 import { checkModel, saveModel, type AdminModel, type ModelInput } from './adminApi';
 import { PriceFields } from './PriceFields';
-import { draftPricing, initialPrices } from './prices';
+import { initialPrices, modelDraft } from './prices';
 
 export interface ModelDraftHandle {
   saveDraft: () => Promise<boolean>;
@@ -59,14 +59,7 @@ export const ModelEditor = forwardRef<
   const inherited = value.parameter_capabilities
     .filter((field) => field.source === 'inherited')
     .map((field) => parameterLabel(field.key, t));
-  const draft = useMemo((): ModelInput | null => {
-    try {
-      const pricing = draftPricing(prices);
-      return { expected_revision: value.revision, enabled, price: pricing.default, pricing };
-    } catch {
-      return null;
-    }
-  }, [value.revision, enabled, prices]);
+  const draft = useMemo(() => modelDraft(value, enabled, prices), [value, enabled, prices]);
   const callbacks = useRef({ onDraft, onDirty });
   useEffect(() => {
     callbacks.current = { onDraft, onDirty };
@@ -94,7 +87,7 @@ export const ModelEditor = forwardRef<
   const currentSignature = JSON.stringify({ enabled, prices, sampleValues });
   const submit = async (): Promise<boolean> => {
     if (saved) return true;
-    if (save.pending) return false;
+    if (save.pending || disabled) return false;
     if (!save.input && !draft) {
       setShowRequired(true);
       focusInvalidField(form.current);
@@ -193,8 +186,8 @@ export const ModelEditor = forwardRef<
           {saved ? (
             <p role="status">
               {t(
-                '模型配置已保存。正在重新读取；如未刷新，请重新读取选中模型。',
-                'Model settings saved. Reloading; use Reload selected model if needed.',
+                '已保存模型配置，正在读取新版本。',
+                'Model settings saved. Loading the new version.',
               )}
             </p>
           ) : null}
