@@ -80,6 +80,7 @@ function fixtures(
     model?: string;
   },
   attemptOverrides: readonly Record<string, unknown>[] = [{}, {}],
+  reply?: { failed?: boolean | string; charge: string },
 ) {
   const failedResult = failure
     ? {
@@ -102,6 +103,7 @@ function fixtures(
   const managedRequest = {
     ...request,
     ...failedResult,
+    usage: reply ? { ...usage, charge: reply.charge } : usage,
     charity_model: charity ? request.charity_model : null,
     charity_model_id: charity && available ? '31' : null,
     attempt_count: String(attemptOverrides.length),
@@ -132,11 +134,13 @@ function fixtures(
             ? charityCaller
               ? {
                   request: row,
+                  delivery: reply && { http_status: 200, bytes: 35, failed: reply.failed },
                   caller_safe_result: { class: row.caller_result_class },
                   failure_summary: failure?.summary,
                 }
               : {
                   request: row,
+                  delivery: reply && { http_status: 200, bytes: 35, failed: reply.failed },
                   failure_summary: failure?.summary,
                   attempts: {
                     data: attemptOverrides.map((overrides, index) => {
@@ -518,6 +522,43 @@ it.each([
     for (const path of exclude) expect(paths).not.toContain(path);
     if (code === 'service_unavailable')
       expect(dialog).toHaveTextContent('The cause was not recorded');
+  },
+);
+
+it.each([
+  { role: 'user', failed: true, charge: '1.531', link: true },
+  { role: 'admin', failed: true, charge: '1.531', link: false },
+  { role: 'steward', failed: true, charge: '1.531', link: false },
+  { role: 'user', failed: false, charge: '1.531', link: true },
+  { role: 'user', failed: true, charge: '0', link: true },
+  { role: 'user', failed: 'unknown', charge: '0', link: false },
+  { role: 'user', failed: undefined, charge: '0', link: false },
+] as const)(
+  'reports delivery separately for $role with failed=$failed and charge=$charge',
+  async ({ role, failed, charge, link }) => {
+    fixtures(role, true, undefined, undefined, { failed, charge });
+    const view = await renderHistoricalLogs(<RoleLogPanel role={role} accountId="viewer" />, {
+      station: role === 'admin' ? 'admin' : 'user',
+      role: role === 'steward' ? 'level6' : role,
+      route: '/logs?request_id=' + requestID,
+    });
+    const dialog = await screen.findByRole('dialog', { name: /Log details/ });
+    await within(dialog).findByText(requestID);
+    const outcome = dialog.querySelector('.nb-note');
+    expect(outcome).toHaveTextContent('Success');
+    if (failed === true) {
+      expect(outcome).toHaveTextContent('Error writing the reply');
+      if (charge !== '0') expect(outcome).toHaveTextContent('1.531');
+    } else expect(outcome).not.toHaveTextContent('Error writing the reply');
+    const history = within(dialog).queryByRole('link', { name: 'View credits for this request' });
+    if (link) expect(history).toHaveAttribute('href', '/credits?request_id=' + requestID);
+    else expect(history).toBeNull();
+    await view.user.click(
+      within(dialog).getByRole('button', { name: 'Copy request summary for this page' }),
+    );
+    const summary = await navigator.clipboard.readText();
+    expect(summary).toContain(requestID);
+    expect(summary.includes('Error writing the reply')).toBe(failed === true);
   },
 );
 

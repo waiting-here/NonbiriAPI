@@ -4106,6 +4106,8 @@
       "unknownCause": "The cause was not recorded. Send the request ID to site staff for review.",
       "unknownCauseManagement": "The cause was not recorded. Use the request ID to check routing and service logs for that time.",
       "requestCredits": "View credits for this request",
+      "writeFailure": "Error writing the reply",
+      "checkReply": "The client may have received only part of the reply. Check what arrived and any charges before sending again.",
       "callCharge": "The recorded charge is {{amount}} credits.",
       "shortDeduction": "Short-content deductions are recorded separately from call charges."
     },

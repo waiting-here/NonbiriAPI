@@ -92,9 +92,11 @@ function nextSteps(row: UserLogRow) {
 export function LogRecovery({
   request,
   hasFailureSummary,
+  writeFailed,
 }: {
   request: RoleLogRow;
   hasFailureSummary: boolean;
+  writeFailed: boolean;
 }) {
   const { t } = useTranslation();
   const location = useLocation();
@@ -102,7 +104,7 @@ export function LogRecovery({
   const links = request.role === 'user' ? nextSteps(request) : [];
   const unsuccessful =
     request.caller_result_class === 'failed' || request.caller_result_class === 'cancelled';
-  const charged = unsuccessful && request.usage.charge !== '0';
+  const charged = request.caller_result_class !== null && request.usage.charge !== '0';
   const deduction = request.automatic_actions?.includes('short_content_deduction');
   // A zero call charge can coexist with a release or a separate short-content deduction.
   const showHistory =
@@ -110,15 +112,18 @@ export function LogRecovery({
     request.route_kind !== 'model_discovery' &&
     (charged ||
       deduction ||
-      (unsuccessful &&
+      ((unsuccessful || writeFailed) &&
         request.phase === 'handler' &&
         request.caller_error_code !== 'insufficient_credits'));
   return (
     <>
-      {charged && (
+      {charged && (unsuccessful || writeFailed) && (
         <p>{t('logs.recovery.callCharge', { amount: formatCredits(request.usage.charge) })}</p>
       )}
       {deduction && <p>{t('logs.recovery.shortDeduction')}</p>}
+      {writeFailed &&
+        request.caller_result_class === 'success' &&
+        request.route_kind !== 'model_discovery' && <p>{t('logs.recovery.checkReply')}</p>}
       {hint && <p>{t(hint)}</p>}
       {(showHistory || links.length > 0) && (
         <div className="nb-actions log-recovery-actions">

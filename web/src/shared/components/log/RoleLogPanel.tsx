@@ -1188,6 +1188,9 @@ function ScopedRoleLogPanel({
 
   const detailData = detail.error ? undefined : detail.data;
   const detailRequest = detailData ? requestFrom(detailData) : null;
+  const writeFailed = detailData?.delivery?.failed === true;
+  const writeFailure = writeFailed ? t('logs.recovery.writeFailure') : undefined;
+  const outcome = detailRequest && logResult(detailRequest);
   const failureGroups =
     role !== 'user' && detailData && 'failure_summary' in detailData
       ? detailData.failure_summary
@@ -1493,6 +1496,7 @@ function ScopedRoleLogPanel({
                         detailRequest.id,
                         formatDateTime(detailRequest.started_at),
                         resultLabel(detailRequest),
+                        writeFailure,
                         detailRequest.request_path,
                         detailRequest.caller_error_code,
                         detailRequest.caller_status,
@@ -1507,20 +1511,29 @@ function ScopedRoleLogPanel({
                   : undefined
               }
               result={
-                detailRequest ? (
+                detailRequest && outcome ? (
                   <>
                     <Note
-                      tone={logResult(detailRequest).tone}
-                      title={t(
-                        logResultCopyKey(
-                          role,
-                          logResult(detailRequest).key,
-                          detailRequest.rejection_reason ?? detailRequest.caller_error_code,
+                      tone={
+                        writeFailed && detailRequest.caller_result_class === 'success'
+                          ? 'warn'
+                          : outcome.tone
+                      }
+                      title={[
+                        t(
+                          logResultCopyKey(
+                            role,
+                            outcome.key,
+                            detailRequest.rejection_reason ?? detailRequest.caller_error_code,
+                          ),
+                          {
+                            status: detailRequest.caller_status ?? '—',
+                          },
                         ),
-                        {
-                          status: detailRequest.caller_status ?? '—',
-                        },
-                      )}
+                        writeFailure,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     >
                       {detailRequest.phase === 'pre_handler' && (
                         <p>
@@ -1548,6 +1561,7 @@ function ScopedRoleLogPanel({
                       <LogRecovery
                         request={detailRequest}
                         hasFailureSummary={Boolean(failureGroups?.length)}
+                        writeFailed={writeFailed}
                       />
                     </Note>
                     {Boolean(failureGroups?.length) && (

@@ -4106,6 +4106,8 @@
       "unknownCause": "没有记录具体原因。请把请求 ID 发给站务核对。",
       "unknownCauseManagement": "没有记录具体原因。请按请求 ID 核对当时的路由和服务日志。",
       "requestCredits": "查看这次积分变动",
+      "writeFailure": "发送回复时出错",
+      "checkReply": "客户端可能只收到一部分。重发前请先核对已收到的内容和费用。",
       "callCharge": "本次记录的调用费为 {{amount}} 积分。",
       "shortDeduction": "内容过短的扣分与调用费分开记录。"
     },
