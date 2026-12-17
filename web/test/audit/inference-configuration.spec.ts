@@ -231,6 +231,15 @@ test('administrator saves inherited five-limit profiles and batches only the sel
     await expect(listName).toHaveAttribute('title', first.username);
     await page.setViewportSize({ width: 390, height: 844 });
     const selectionTarget = listRow.getByRole('checkbox').locator('..');
+    const selectPage = page.getByRole('checkbox', { name: limits.selectPageLimits, exact: true });
+    await expect(selectPage).toBeVisible();
+    await expect(listRow.getByRole('checkbox')).toHaveAccessibleDescription(
+      new RegExp('^#' + first.id + ' '),
+    );
+    await selectPage.check();
+    await expect(listRow.getByRole('checkbox')).toBeChecked();
+    await selectPage.uncheck();
+    await expect(listRow.getByRole('checkbox')).not.toBeChecked();
     await expect(selectionTarget).toBeVisible();
     const selectionBox = await selectionTarget.boundingBox();
     expect(selectionBox?.width).toBeGreaterThanOrEqual(40);

@@ -44,6 +44,7 @@ import {
   OutcomeNote,
   Segmented,
   Tabs,
+  type DataColumn,
   type OutcomePresentation,
 } from '@shared/components/ui';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
@@ -88,6 +89,7 @@ import {
   managementRoot,
   type AdminUser,
   type AccountState,
+  type ManagedAccount,
   type ManagementRole,
 } from '@shared/operations/managedUsers';
 import {
@@ -1283,6 +1285,7 @@ export function UserManagement({
   const invalidDiscordIDDraft =
     discordIDDraft.trim() !== '' && !validDiscordID(discordIDDraft.trim());
   const userResults = usePageResults(t('management.users.listTitle'));
+  const rowPrefix = useId();
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: `${role}.users`,
@@ -1689,55 +1692,58 @@ export function UserManagement({
                   }
                   selectedKey={selection}
                   columns={[
-                    {
-                      key: 'limit_selection',
-                      header: (
-                        <span className="user-list-selection-heading">
-                          <span className="nb-sr">{t('management.users.limitSelection')}</span>
-                          <TableCheckbox
-                            aria-label={t('management.users.selectPageLimits')}
-                            checked={
-                              eligibleUsers.length > 0 &&
-                              limitSelected.length === eligibleUsers.length
-                            }
-                            indeterminate={
-                              limitSelected.length > 0 &&
-                              limitSelected.length < eligibleUsers.length
-                            }
-                            disabled={batchBusy || users.isFetching || eligibleUsers.length === 0}
-                            onChange={(event) =>
-                              setLimitSelected(
-                                event.target.checked ? eligibleUsers.map((user) => user.id) : [],
-                              )
-                            }
-                          />
-                        </span>
-                      ),
-                      cell: 'select',
-                      render: (entry) => (
-                        <span className="user-list-selection">
-                          {entry.account_state === 'active' &&
-                          mayBatch &&
-                          canEditInferenceLimits(entry.user, role, account, actorLevel === 5) ? (
-                            <TableCheckbox
-                              aria-label={t('management.users.selectLimitUser', {
-                                user: entry.user.username,
-                              })}
-                              checked={limitSelected.includes(entry.user.id)}
-                              disabled={batchBusy || users.isFetching}
-                              onChange={(event) =>
-                                setLimitSelected(
-                                  event.target.checked
-                                    ? [...limitSelected, entry.user.id]
-                                    : limitSelected.filter((id) => id !== entry.user.id),
-                                )
-                              }
-                            />
-                          ) : null}
-                        </span>
-                      ),
-                    },
-
+                    ...(eligibleUsers.length
+                      ? ([
+                          {
+                            key: 'limit_selection',
+                            header: (
+                              <span className="user-list-selection-heading">
+                                <TableCheckbox
+                                  aria-label={t('management.users.selectPageLimits')}
+                                  text={t('management.users.selectPageLimits')}
+                                  title={t('management.users.selectPageLimits')}
+                                  checked={limitSelected.length === eligibleUsers.length}
+                                  indeterminate={
+                                    limitSelected.length > 0 &&
+                                    limitSelected.length < eligibleUsers.length
+                                  }
+                                  disabled={batchBusy || users.isFetching}
+                                  onChange={(event) =>
+                                    setLimitSelected(
+                                      event.target.checked
+                                        ? eligibleUsers.map((user) => user.id)
+                                        : [],
+                                    )
+                                  }
+                                />
+                              </span>
+                            ),
+                            cell: 'select',
+                            render: (entry) => (
+                              <span className="user-list-selection">
+                                {entry.account_state === 'active' &&
+                                eligibleUsers.some((user) => user.id === entry.user.id) ? (
+                                  <TableCheckbox
+                                    aria-describedby={`${rowPrefix}-user-${entry.user.id}`}
+                                    aria-label={t('management.users.selectLimitUser', {
+                                      user: entry.user.username,
+                                    })}
+                                    checked={limitSelected.includes(entry.user.id)}
+                                    disabled={batchBusy || users.isFetching}
+                                    onChange={(event) =>
+                                      setLimitSelected(
+                                        event.target.checked
+                                          ? [...limitSelected, entry.user.id]
+                                          : limitSelected.filter((id) => id !== entry.user.id),
+                                      )
+                                    }
+                                  />
+                                ) : null}
+                              </span>
+                            ),
+                          },
+                        ] satisfies DataColumn<ManagedAccount>[])
+                      : []),
                     {
                       key: 'user',
                       header: (
@@ -1771,6 +1777,7 @@ export function UserManagement({
                               {deleted ? accountLabels.deleted : entry.user.username}
                             </button>
                             <span
+                              id={deleted ? undefined : `${rowPrefix}-user-${id}`}
                               title={
                                 '#' +
                                 (id ?? accountLabels.unknown) +

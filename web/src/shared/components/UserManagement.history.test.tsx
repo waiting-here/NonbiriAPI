@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { managedUserFixture } from '../../../test/fixtures/managedUsers';
 import { UserLimitBatch } from './UserLimitBatch';
+import { defaultStewardPermissions } from '@shared/operations/stewardPermissions';
 import { ApiError } from '@shared/query/http';
 import * as managedUsers from '@shared/operations/managedUsers';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -107,6 +108,8 @@ it('shows a former account to a steward without management actions or administra
     { station: 'user', role: 'level6', route: '/steward?tab=users', locale: 'en' },
   );
   await screen.findByRole('button', { name: 'View' });
+  expect(screen.queryByRole('checkbox', { name: 'Select eligible users on this page' })).toBeNull();
+  expect(screen.queryByText('Edit selected users’ inference limits')).toBeNull();
   await view.user.click(screen.getByRole('button', { name: 'View' }));
   await screen.findByRole('heading', { name: 'Deleted account' });
   expect(screen.getByText('Former user ID').nextElementSibling).toHaveTextContent('7');
@@ -147,6 +150,47 @@ it('links the exact deletion alert with the administrator list state but hides i
     },
   );
   expect(screen.queryByRole('link', { name: 'Related alert' })).toBeNull();
+});
+
+it('distinguishes an incomplete numeric limit from inheritance and applies each steward ceiling', async () => {
+  const { limits } = defaultStewardPermissions(5);
+  const view = await renderWithProviders(
+    <UserLimitBatch
+      role="steward"
+      users={[managedUserFixture('7')]}
+      selected={['7']}
+      onSelected={vi.fn()}
+      refresh={async () => {}}
+      onBusy={vi.fn()}
+      loading={false}
+      limits={{ ...limits, 'users.rpm_limit_max': '27', 'users.concurrency_limit_max': '0' }}
+      blockedInheritedLimits={['global_rpm_limit']}
+    />,
+    { station: 'user', role: 'level5', locale: 'en' },
+  );
+  await view.user.click(screen.getByText('Edit selected users’ inference limits'));
+  const mode = screen.getByRole('combobox', { name: 'Global RPM per user action' });
+  const save = screen.getByRole('button', { name: 'Apply to selected users' });
+  expect(within(mode).getByRole('option', { name: 'Inherit default' })).toBeDisabled();
+  await view.user.selectOptions(mode, 'set');
+  const field = screen.getByRole('textbox', { name: 'Global RPM per user' });
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(field).toHaveAccessibleDescription(/whole number from 1 to 27/);
+  expect(screen.queryByText(/leave blank for defaults/)).toBeNull();
+  expect(save).toBeDisabled();
+  await view.user.type(field, '28');
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  await view.user.clear(field);
+  await view.user.type(field, '27');
+  expect(save).toBeEnabled();
+  expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  const [concurrency] = screen.getAllByRole('combobox', { name: /concurrency.*action/i });
+  expect(within(concurrency!).getByRole('option', { name: 'Set a value' })).toBeDisabled();
+  await view.user.selectOptions(mode, 'keep');
+  const other = screen.getAllByRole('combobox', { name: /RPM.*action/i })[1]!;
+  await view.user.selectOptions(other, 'inherit');
+  expect(save).toBeEnabled();
+  expect(screen.queryByRole('textbox')).toBeNull();
 });
 
 it('confirms the selected users and limit, then retries only uncertain items with the original key', async () => {

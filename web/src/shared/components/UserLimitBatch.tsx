@@ -12,7 +12,7 @@ import { responseOutcomeUnknown, operationKey } from '@shared/operations/api';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import { formatCount } from '@shared/utils/formatNumber';
-import { Button, Field, Fold, Note } from './ui';
+import { Button, Field, Fold } from './ui';
 import { ErrorState } from './States';
 import {
   INFERENCE_LIMITS,
@@ -94,18 +94,19 @@ export function UserLimitBatch({
     managementRoot(role),
   );
   const values: InferenceLimitPatch = {};
-  let invalid = false;
+  const invalidKeys = new Set<InferenceLimitKey>();
   for (const { key, max } of INFERENCE_LIMITS) {
     const field = draft[key];
     if (field.mode === 'inherit') {
-      if (blockedInheritedLimits?.includes(key)) invalid = true;
+      if (blockedInheritedLimits?.includes(key)) invalidKeys.add(key);
       else values[key] = null;
     } else if (field.mode === 'set') {
       const value = parseInferenceLimit(field.value, inferenceCeiling(key, max, limits));
-      if (value === undefined || value === null) invalid = true;
+      if (value === undefined || value === null) invalidKeys.add(key);
       else values[key] = value;
     }
   }
+  const invalid = invalidKeys.size > 0;
   const chosen = users.filter((user) => selected.includes(user.id));
   const failed = results.filter(
     ({ state }) => state === 'failed' || state === 'unknown' || state === 'queued',
@@ -197,59 +198,79 @@ export function UserLimitBatch({
           </span>
         </div>
         <fieldset className="nb-form user-limit-batch-fields" disabled={locked}>
-          {INFERENCE_LIMITS.map(({ key, label, max }) => (
-            <div className="nb-grid nb-grid--2" key={key}>
-              <Field
-                label={t('management.users.batchLimitAction', { label: t(label) })}
-                help={
-                  blockedInheritedLimits?.includes(key)
-                    ? t('common.governance.inheritAboveCeiling')
-                    : undefined
-                }
-              >
-                {(props) => (
-                  <select
-                    {...props}
-                    value={draft[key].mode}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        [key]: { ...draft[key], mode: event.target.value as DraftValue['mode'] },
-                      })
-                    }
-                  >
-                    <option value="keep">{t('management.users.batchLimitKeep')}</option>
-                    <option value="inherit" disabled={blockedInheritedLimits?.includes(key)}>
-                      {t('management.users.batchLimitInherit')}
-                    </option>
-                    <option value="set">{t('management.users.batchLimitSet')}</option>
-                  </select>
-                )}
-              </Field>
-              {draft[key].mode === 'set' && (
+          {INFERENCE_LIMITS.map(({ key, label, max }) => {
+            const ceiling = inferenceCeiling(key, max, limits);
+            const blocked = blockedInheritedLimits?.includes(key);
+            return (
+              <div className="nb-grid nb-grid--2" key={key}>
                 <Field
-                  label={t(label)}
+                  label={t('management.users.batchLimitAction', { label: t(label) })}
                   help={
-                    limits &&
-                    t('common.governance.ceiling', { max: inferenceCeiling(key, max, limits) })
+                    blocked
+                      ? t('common.governance.inheritAboveCeiling')
+                      : ceiling === 0
+                        ? t('management.users.batchNoValue')
+                        : undefined
                   }
                 >
                   {(props) => (
-                    <input
+                    <select
                       {...props}
-                      inputMode="numeric"
-                      value={draft[key].value}
+                      value={draft[key].mode}
                       onChange={(event) =>
-                        setDraft({ ...draft, [key]: { ...draft[key], value: event.target.value } })
+                        setDraft({
+                          ...draft,
+                          [key]: { ...draft[key], mode: event.target.value as DraftValue['mode'] },
+                        })
                       }
-                    />
+                    >
+                      <option value="keep">{t('management.users.batchLimitKeep')}</option>
+                      <option value="inherit" disabled={blocked}>
+                        {t('management.users.batchLimitInherit')}
+                      </option>
+                      <option value="set" disabled={ceiling === 0}>
+                        {t('management.users.batchLimitSet')}
+                      </option>
+                    </select>
                   )}
                 </Field>
-              )}
-            </div>
-          ))}
+                {draft[key].mode === 'set' && (
+                  <Field
+                    label={t(label)}
+                    error={
+                      invalidKeys.has(key)
+                        ? ceiling === 0
+                          ? t('management.users.batchNoValue')
+                          : t('management.users.batchValueRange', {
+                              max: formatCount(String(ceiling)).display,
+                            })
+                        : undefined
+                    }
+                    help={
+                      limits && !invalidKeys.has(key)
+                        ? t('common.governance.ceiling', { max: ceiling })
+                        : undefined
+                    }
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        inputMode="numeric"
+                        value={draft[key].value}
+                        onChange={(event) =>
+                          setDraft({
+                            ...draft,
+                            [key]: { ...draft[key], value: event.target.value },
+                          })
+                        }
+                      />
+                    )}
+                  </Field>
+                )}
+              </div>
+            );
+          })}
         </fieldset>
-        {invalid && <Note tone="bad">{t('management.users.limitInvalid')}</Note>}
         <div className="nb-actions">
           {results.length === 0 ? (
             <Button

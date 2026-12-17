@@ -184,8 +184,10 @@
   white-space: nowrap;
 }
 @container nb-card-table (width >= 0rem) {
-  .user-list-selection-heading .nb-table-check {
-    display: none;
+  .user-management .nb-table th:has(.user-list-selection-heading) {
+    width: 100%;
+    text-align: start;
+    white-space: normal;
   }
   .user-management .nb-table td:has(.user-list-selection) {
     grid-column: 2;
