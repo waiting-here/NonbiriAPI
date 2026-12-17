@@ -46,39 +46,34 @@ export function ConfirmDialog({
       busy={busy}
       initialFocusRef={cancelRef}
       className="dialog nb-dialog"
+      backdropClassName="dialog-backdrop nb-dialog-backdrop nb-confirm-backdrop"
       role="alertdialog"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
     >
-      <div className="dialog-title-row">
-        <h2 id={titleId}>{title}</h2>
-        {showClose ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="dialog-close"
-            aria-label={t('common.close')}
-            disabled={busy}
-            onClick={onCancel}
-          >
-            ×
-          </Button>
-        ) : null}
-      </div>
       <div className="nb-dialog__scroll">
+        <div className="dialog-title-row">
+          <h2 id={titleId}>{title}</h2>
+          {showClose ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="dialog-close"
+              aria-label={t('common.close')}
+              disabled={busy}
+              onClick={onCancel}
+            >
+              ×
+            </Button>
+          ) : null}
+        </div>
         <div id={descriptionId} className="dialog-description">
           {description}
         </div>
         {children ? <div className="dialog-body">{children}</div> : null}
       </div>
       <div className="dialog-actions nb-dialog-actions">
-        <Button
-          ref={cancelRef}
-          type="button"
-
-          onClick={onCancel}
-          disabled={busy}
-        >
+        <Button ref={cancelRef} type="button" onClick={onCancel} disabled={busy}>
           {cancelLabel ?? t('common.cancel')}
         </Button>
         <Button

@@ -250,7 +250,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
-  margin-block: var(--nb-space-3);
+  margin-block-end: var(--nb-space-3);
+}
+.nb-dialog .dialog-title-row h2 {
+  margin-block: 0;
+  text-wrap: balance;
 }
 
 .nb-dialog-actions {
@@ -267,44 +271,46 @@
   text-wrap: balance;
 }
 @media (width <= 40rem), (height <= 32rem) {
-  .nb-dialog-backdrop:has(> .nb-dialog) {
-    padding: min(2dvh, var(--nb-space-2));
+  .nb-dialog-backdrop.nb-confirm-backdrop {
+    padding: min(2dvh, 2dvw, var(--nb-space-2));
     grid-template-columns: minmax(0, 1fr);
   }
   .nb-dialog {
     min-inline-size: 0;
     max-height: min(95dvh, 46rem);
-    padding: var(--nb-space-3);
+    border-radius: min(var(--nb-radius-2xl), 5dvh, 5dvw);
+    padding: min(3dvh, 4dvw, var(--nb-space-3));
     overflow-y: auto;
-  }
-  .nb-dialog > .dialog-title-row {
-    flex-shrink: 0;
-  }
-  .nb-dialog .dialog-title-row h2 {
-    margin-block: 0;
-    text-wrap: balance;
   }
   .nb-dialog__scroll {
     min-height: min(22dvh, 4rem);
-    margin-block: var(--nb-space-2);
-  }
-  .nb-dialog-actions {
-    gap: var(--nb-space-2);
-    padding-top: var(--nb-space-2);
-  }
-  .nb-dialog-actions .nb-btn {
-    padding-inline: var(--nb-space-2);
-  }
-}
-@media (height <= 32rem) {
-  .nb-dialog {
-    padding-block: var(--nb-space-2);
+    gap: min(3dvh, var(--nb-space-3));
+    margin-block-end: min(2dvh, var(--nb-space-2));
   }
   .nb-dialog .nb-dialog-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: min(2dvh, var(--nb-space-2));
+    padding-top: min(2dvh, var(--nb-space-2));
   }
   .nb-dialog-actions .nb-btn {
+    padding-inline: min(2dvw, var(--nb-space-2));
+  }
+}
+@media (height <= 24rem) {
+  .nb-dialog .nb-dialog-actions .nb-btn {
+    min-height: clamp(44px, 16dvh, 2.5rem);
+    padding-block: min(2dvh, var(--nb-space-2));
+  }
+}
+@media (height <= 32rem) and (orientation: landscape) {
+  .nb-dialog .nb-dialog-actions {
+    flex-flow: row nowrap;
+    align-items: stretch;
+  }
+  .nb-dialog .nb-dialog-actions .nb-btn {
+    flex: 1 1 auto;
+    width: auto;
+    min-inline-size: 32%;
+    padding-block: min(2dvh, var(--nb-space-2));
     font-size: var(--nb-font-size-sm);
   }
 }

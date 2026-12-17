@@ -42,18 +42,29 @@ async function expectReadableConfirmation(
   const viewport = page.viewportSize()!;
   const original = await page.evaluate(() => document.documentElement.style.fontSize);
   try {
-    await page.evaluate(() => (document.documentElement.style.fontSize = '22px'));
-    for (const size of [
-      { width: 568, height: 320 },
-      { width: 320, height: 568 },
-    ]) {
-      await page.setViewportSize(size);
+    for (const [width, height, font] of [
+      [568, 320, 22],
+      [320, 568, 22],
+      [320, 568, 32],
+      [320, 512, 32],
+      [320, 320, 32],
+      [568, 320, 32],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate((px) => (document.documentElement.style.fontSize = px + 'px'), font);
       const space = await dialog.evaluate((box) => {
         const body = box.querySelector<HTMLElement>('.nb-dialog__scroll')!;
         const controls = Array.from(
           box.querySelectorAll<HTMLButtonElement>('.dialog-actions button'),
         );
+        const visible = body.getBoundingClientRect();
+        body.scrollTo({ top: body.scrollHeight, behavior: 'instant' });
+        const bottom = body.lastElementChild!.getBoundingClientRect().bottom;
+        body.scrollTo({ top: 0, behavior: 'instant' });
+        const top = body.firstElementChild!.getBoundingClientRect().top;
         return {
+          fits: box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1,
+          readable: bottom <= visible.bottom + 1 && top >= visible.top - 1,
           lines: body.clientHeight / parseFloat(getComputedStyle(body).lineHeight),
           overflow: body.scrollWidth - body.clientWidth,
           actions:
@@ -67,19 +78,26 @@ async function expectReadableConfirmation(
                 r.bottom <= innerHeight + 1 &&
                 button.scrollWidth <= button.clientWidth + 1 &&
                 button.scrollHeight <= button.clientHeight + 1 &&
-                button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+                [0.12, 0.5, 0.88].every((portion) =>
+                  button.contains(
+                    document.elementFromPoint(r.x + r.width / 2, r.y + r.height * portion),
+                  ),
+                )
               );
             }),
         };
       });
       const folder = process.env.NONBIRI_OVERLAY_SCREENSHOTS;
-      if (folder && size.width === 568) {
+      if (folder && width === 568) {
         mkdirSync(folder, { recursive: true });
         await page.screenshot({
-          path: join(folder, `landscape-${test.info().testId}-${subject}.png`),
+          path: join(folder, `landscape-${test.info().testId}-${subject}-${font}.png`),
         });
       }
-      expect(space.lines, JSON.stringify({ size, space })).toBeGreaterThanOrEqual(2);
+      const diagnostic = JSON.stringify({ width, height, font, space });
+      expect(space.lines, diagnostic).toBeGreaterThanOrEqual(2);
+      expect(space.fits, diagnostic).toBe(true);
+      expect(space.readable, diagnostic).toBe(true);
       expect(space.overflow).toBeLessThanOrEqual(1);
       expect(space.actions).toBe(true);
     }
