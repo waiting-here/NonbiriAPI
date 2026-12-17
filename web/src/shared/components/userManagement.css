@@ -17,7 +17,7 @@
     container: nb-card-table / inline-size;
   }
 }
-.user-management .nb-table {
+.user-management .user-list-table {
   table-layout: fixed;
 }
 .user-management .nb-table th:has(.user-list-selection-heading) {
@@ -122,6 +122,17 @@
   margin-block-end: var(--nb-space-2);
 }
 
+.user-resource-editor {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 4rem) + var(--nb-space-4));
+}
+
+.user-resource-amount {
+  display: block;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .user-action-reason {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -162,7 +173,7 @@
   .user-danger-row {
     align-items: start;
   }
-  .user-management .nb-table {
+  .user-management .user-list-table {
     table-layout: auto;
   }
 }

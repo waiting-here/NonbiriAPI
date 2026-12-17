@@ -380,13 +380,17 @@ function UserAuthority({
 
   const setTab = (next: UserTab) => {
     setSelectedTab(next === 'permissions' ? 'overview' : next);
-    if (grantsRequested === (next === 'permissions')) return;
-    const address = new URLSearchParams(params);
-    if (next === 'permissions') address.set('panel', 'permissions');
-    else address.delete('panel');
-    setParams(address, { replace: true, preventScrollReset: true });
+    setParams(
+      (address) => {
+        if (next === 'permissions') address.set('panel', 'permissions');
+        else address.delete('panel');
+        return address;
+      },
+      { replace: true, preventScrollReset: true },
+    );
   };
   const [penaltiesVisited, setPenaltiesVisited] = useState(false);
+  const [resourcesVisited, setResourcesVisited] = useState(false);
   const [coordinating, setCoordinating] = useState(false);
   const [economyReview, setEconomyReview] = useState<{
     intent: EconomyIntent;
@@ -405,6 +409,7 @@ function UserAuthority({
   const endpointMax = Number(limits?.['users.endpoint_limit_max'] ?? 10000);
   const profileEditable = editable && may('users.profile');
   const levelEditable = editable && may('users.level');
+  const resourcesEditable = editable && may('users.resources');
   const limitsEditable = editable && may('users.limits');
   const economyTargets = (['balance', 'game_balance', 'donation_credit'] as const).filter(
     (target) =>
@@ -646,6 +651,7 @@ function UserAuthority({
         onChange={(next) => {
           setTab(next);
           if (next === 'penalties') setPenaltiesVisited(true);
+          if (next === 'resources') setResourcesVisited(true);
         }}
       />
       <section
@@ -1109,24 +1115,21 @@ function UserAuthority({
           )}
         </section>
       ) : null}
-      {tab === 'resources' ? (
+      {tab === 'resources' || resourcesVisited ? (
         <section
+          hidden={tab !== 'resources'}
           role="tabpanel"
           id={`${tabID}-resources-panel`}
           aria-labelledby={`${tabID}-resources`}
         >
           <UserResources
+            key={JSON.stringify([role, account, user.id, resourcesEditable])}
+            userName={user.username}
+            onAuthorityLoss={onAuthorityLoss}
             role={role}
             account={account}
             userId={user.id}
-            editable={
-              editable &&
-              (role === 'admin' ||
-                actorLevel === 6 ||
-                (permissions ?? defaultStewardPermissions(actorLevel)).permissions[
-                  'users.resources'
-                ])
-            }
+            editable={resourcesEditable}
           />
         </section>
       ) : null}
@@ -1673,6 +1676,7 @@ export function UserManagement({
               <div {...userResults} aria-busy={listLoading}>
                 <DataTable
                   dense
+                  tableClassName="user-list-table"
                   caption={t('management.users.listTitle')}
                   rows={users.data.data}
                   rowKey={(entry) =>

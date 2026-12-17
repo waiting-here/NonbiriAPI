@@ -131,6 +131,125 @@ test('resource inventory is read only for default level 5 and adjustable through
   }
 });
 
+test('resource recovery reads the exact receipt and only a confirmed retry can apply a missed adjustment', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const target = state.users.find((user) => user.level === 1)!;
+  const admin = await session(browser, state, 'admin');
+  const root = state.admin_url;
+  const path = `/admin/api/users/${target.id}/resources`;
+  const t = copy.management.resources;
+  const read = async () =>
+    BigInt(
+      ((await get(admin, root, path)).resources as ManagedResource[]).find(
+        (r) => r.id === 'lake:coins',
+      )!.quantity,
+    );
+  const before = await read();
+  const page = await admin.newPage();
+  const open = async (tab: Page, quantity: string, reason: string) => {
+    await tab.goto(`${root}/users?user=${target.id}`);
+    await tab.getByRole('tab', { name: t.title, exact: true }).click();
+    const panel = tab.getByRole('region', { name: t.title, exact: true });
+    await panel.getByLabel(t.search, { exact: true }).fill('Lake coins');
+    await panel.getByRole('button', { name: t.adjust, exact: true }).click();
+    await panel.getByLabel(t.quantity, { exact: true }).fill(quantity);
+    await panel.getByLabel(t.reason, { exact: true }).fill(reason);
+    return panel;
+  };
+  const submit = async (tab: Page) => {
+    await tab.getByRole('button', { name: t.review, exact: true }).click();
+    const review = tab.getByRole('alertdialog');
+    await expect(review).toContainText('#' + target.id);
+    await review.getByRole('button', { name: t.confirm, exact: true }).click();
+  };
+  const writes: { key: string; body: string | null }[] = [],
+    checks: typeof writes = [];
+  page.on('request', (request) => {
+    const item = () => ({ key: request.headers()['idempotency-key'], body: request.postData() });
+    if (request.url() === root + path && request.method() === 'PATCH') writes.push(item());
+    if (request.url() === root + path + '/status' && request.method() === 'POST')
+      checks.push(item());
+  });
+  let lose: 'before' | 'after' | null = 'before';
+  await page.route(root + path, async (route) => {
+    if (route.request().method() !== 'PATCH' || !lose) return route.continue();
+    if (lose === 'after') {
+      const result = await route.fetch();
+      expect(result.status()).toBe(200);
+    }
+    lose = null;
+    await route.fulfill({
+      status: 503,
+      json: { error: { code: 'temporarily_unavailable', message: 'Simulated reply loss' } },
+    });
+  });
+  try {
+    const note = '🐋'.repeat(300) + ' full note';
+    const panel = await open(page, '7', note);
+    const action = (name: string) => panel.getByRole('button', { name, exact: true });
+    const saved = panel.getByText(copy.common.outcome.saved, { exact: true });
+    await submit(page);
+    await expect(action(t.inspect)).toBeEnabled();
+    await page.getByRole('tab', { name: copy.management.users.tabOverview, exact: true }).click();
+    await page.getByRole('tab', { name: t.title, exact: true }).click();
+    await action(copy.common.outcome.recheck).click();
+    await expect(action(t.inspect)).toBeEnabled();
+    expect(writes).toHaveLength(1);
+    expect(checks).toEqual([writes[0], writes[0]]);
+    expect(await read()).toBe(before);
+    await action(t.inspect).click();
+    await expect(page.getByRole('alertdialog')).toContainText(note);
+    await page.getByRole('button', { name: t.again, exact: true }).click();
+    await expect(saved).toBeVisible();
+    expect(writes).toEqual([writes[0], writes[0]]);
+    expect(checks).toEqual([writes[0], writes[0], writes[0]]);
+    expect(await read()).toBe(before + 7n);
+    await open(page, '4', 'Lost after commit');
+    const second = await admin.newPage();
+    const other = await open(second, '9', 'Other tab');
+    await submit(second);
+    await expect(other.getByText(copy.common.outcome.saved, { exact: true })).toBeVisible();
+    await second.close();
+    // First show the real stale-quantity conflict before simulating a lost reply.
+    await submit(page);
+    await action(copy.common.outcome.reload).click();
+    await expect(panel.getByLabel(t.reason, { exact: true })).toHaveValue('Lost after commit');
+    await expect(
+      panel.getByText(`${before + 16n} → ${before + 20n}`, { exact: true }),
+    ).toBeVisible();
+    lose = 'after';
+    await submit(page);
+    await expect(saved).toBeVisible();
+    expect(writes).toHaveLength(4);
+    expect(checks).toHaveLength(4);
+    expect(checks.at(-1)).toEqual(writes.at(-1));
+    expect(writes[2].key).not.toBe(writes[3].key);
+    expect(await read()).toBe(before + 20n);
+  } finally {
+    try {
+      const now = await read();
+      if (now > before) {
+        const restore = await admin.request.patch(root + path, {
+          headers: { Origin: root, 'Idempotency-Key': randomUUID() },
+          data: {
+            asset: 'lake:coins',
+            direction: 'decrease',
+            quantity: String(now - before),
+            expected_quantity: String(now),
+            reason: 'Restore resource test inventory',
+          },
+        });
+        expect.soft(restore.status()).toBe(200);
+        expect.soft(await read()).toBe(before);
+      }
+    } finally {
+      await admin.close();
+    }
+  }
+});
+
 async function session(browser: Browser, state: Fixture, role: 'admin' | 5 | 6) {
   const origin = role === 'admin' ? state.admin_url : state.user_url;
   const cookie =

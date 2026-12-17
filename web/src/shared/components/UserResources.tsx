@@ -3,13 +3,17 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { managementRoot, type ManagementRole } from '@shared/operations/managedUsers';
 import {
-  adjustManagedResource,
+  resourceAdjustmentLimit,
   getManagedResources,
   resourceAdjustmentPreview,
   type ManagedResource,
   type ResourceAdjustment,
 } from '@shared/operations/managedResources';
-import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { isUnauthorized, isManagementForbidden } from '@shared/query/http';
+import { exceedsCodePointLimit, hasForbiddenScalar } from '@shared/utils/textLimits';
+import { useResourceAdjustment } from './useResourceAdjustment';
+import { UserActionDescription } from './UserActionDescription';
+import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import {
   Button,
   DataTable,
@@ -27,11 +31,15 @@ export function UserResources({
   role,
   account,
   userId,
+  userName,
+  onAuthorityLoss,
   editable,
 }: {
   role: ManagementRole;
   account: string;
   userId: string;
+  userName: string;
+  onAuthorityLoss?: () => void;
   editable: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -47,67 +55,124 @@ export function UserResources({
   const [filter, setFilter] = useState('');
   const [group, setGroup] = useState('all');
   const [selected, setSelected] = useState<ManagedResource | null>(null);
+  const [previous, setPrevious] = useState<string | null>(null);
+  const [switchTo, setSwitchTo] = useState<ManagedResource | null>(null);
+  const focusEditor = () => {
+    editor.current?.focus({ preventScroll: true });
+    editor.current?.scrollIntoView?.({ block: 'start' });
+  };
   useEffect(() => {
-    if (selected) editor.current?.scrollIntoView?.({ block: 'nearest' });
+    if (selected) focusEditor();
   }, [selected]);
   const [direction, setDirection] = useState<ResourceAdjustment['direction']>('increase');
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState('');
-  const [confirm, setConfirm] = useState<ResourceAdjustment | null>(null);
+  const [review, setReview] = useState<{ input: ResourceAdjustment; retry: boolean } | null>(null);
+  const confirm = review?.input;
   const query = useQuery({
     queryKey: [...managementRoot(role), 'resources', account, userId],
     queryFn: ({ signal }) => getManagedResources(role, userId, signal),
-    staleTime: 0,
+    retry: false,
     refetchOnWindowFocus: false,
   });
   const refresh = async () => {
     const result = await query.refetch();
     if (result.error) throw result.error;
   };
-  const mutation = useRetainedOperation(
-    (input: ResourceAdjustment, key, context) =>
-      adjustManagedResource(role, userId, input, key, context.signal),
-    async (_input, error) => {
-      if (!error) {
-        await refresh();
-        setSelected(null);
-      }
-    },
-    managementRoot(role),
+  const mutation = useResourceAdjustment(role, userId, refresh, () => setSelected(null));
+  const denied = [query.error, mutation.error, mutation.refreshError].some(
+    (error) => isUnauthorized(error) || isManagementForbidden(error),
   );
-  const locked =
-    mutation.isPending || ['unknown', 'conflict', 'refresh-failed'].includes(mutation.outcome);
-  const recheck = () => {
-    if (mutation.outcome === 'unknown' && mutation.variables) mutation.mutate(mutation.variables);
-    else if (mutation.outcome === 'refresh-failed') void mutation.refresh();
-    else
-      void refresh()
-        .then(() => {
-          setSelected(null);
-          mutation.reset();
-        })
-        .catch(() => undefined);
+  useEffect(() => {
+    if (denied) onAuthorityLoss?.();
+  }, [denied, onAuthorityLoss]);
+
+  const busy = mutation.isPending || mutation.isChecking || query.isFetching;
+  const unresolved = mutation.unknown || mutation.needsRead;
+  const locked = busy || unresolved || denied || !editable;
+  const dirty =
+    selected !== null &&
+    (!!quantity || !!reason || direction !== 'increase' || unresolved || mutation.isPending);
+  const live = selected && query.data?.find((r) => r.id === selected.id);
+  const conflict =
+    !unresolved &&
+    selected !== null &&
+    (mutation.outcome === 'conflict' ||
+      !live ||
+      live.quantity !== selected.quantity ||
+      live.minimum !== selected.minimum ||
+      live.capacity !== selected.capacity ||
+      live.maximum !== selected.maximum);
+  const edit = (item: ManagedResource | null) => {
+    if (locked) return;
+    setSelected(item);
+    setQuantity('');
+    setReason('');
+    setDirection('increase');
+    setPrevious(null);
+    mutation.reset();
   };
-  const outcome: OutcomePresentation =
-    mutation.outcome === 'unknown'
-      ? { kind: 'unknown', recheck }
-      : mutation.outcome === 'conflict'
-        ? { kind: 'conflict', reload: recheck }
-        : mutation.outcome === 'refresh-failed'
-          ? { kind: 'savedRefreshFailed', recheck }
-          : mutation.isSuccess
-            ? { kind: 'saved' }
-            : { kind: 'idle' };
+  const reload = async () => {
+    if (!selected || locked) return;
+    const result = await query.refetch();
+    if (result.error) return;
+    const latest = result.data?.find((r) => r.id === selected.id);
+    if (!latest) return;
+    setPrevious(latest.quantity === selected.quantity ? null : selected.quantity);
+    setSelected(latest);
+    mutation.reset();
+  };
+  const outcome: OutcomePresentation = mutation.needsRead
+    ? { kind: 'savedRefreshFailed', recheck: () => void mutation.refresh() }
+    : mutation.unknown
+      ? { kind: 'unknown', recheck: () => void mutation.check() }
+      : conflict
+        ? { kind: 'conflict', reload: () => void reload(), inputPreserved: true }
+        : mutation.isSuccess
+          ? { kind: 'saved' }
+          : { kind: 'idle' };
+  const message = mutation.expired
+    ? t('management.resources.expired')
+    : mutation.unknown && mutation.refreshError
+      ? t('management.resources.checkFailed')
+      : mutation.retryable
+        ? t('management.resources.notRecorded')
+        : conflict
+          ? t(live ? 'management.resources.conflict' : 'management.resources.missing')
+          : undefined;
   const name = (r: ManagedResource) =>
     i18n.resolvedLanguage?.startsWith('zh') ? r.name : r.name_en;
   const next = selected ? resourceAdjustmentPreview(selected, direction, quantity) : null;
-  const valid =
-    next !== null &&
-    reason.trim().length > 0 &&
-    [...reason].length <= 512 &&
-    [...reason].every(
-      (char) => char.charCodeAt(0) >= 32 && (char.charCodeAt(0) < 127 || char.charCodeAt(0) > 159),
-    );
+  const maximum = selected ? resourceAdjustmentLimit(selected, direction) : '0';
+  const reasonError = exceedsCodePointLimit(reason, 512)
+    ? t('management.resources.reasonLong')
+    : hasForbiddenScalar(reason)
+      ? t('management.resources.reasonControl')
+      : reason && /^\p{White_Space}+$/u.test(reason)
+        ? t('management.resources.reasonRequired')
+        : undefined;
+  const valid = !conflict && !query.error && next !== null && !!reason && !reasonError;
+  const newLake = query.data?.some((r) => r.id === 'lake:gear:bambooPole' && r.quantity === '0');
+  const lakeChange =
+    direction === 'increase'
+      ? newLake
+        ? t('management.resources.lakeFirst')
+        : undefined
+      : selected?.id === 'lake:xp'
+        ? t('management.resources.lakeSkills')
+        : selected?.id.startsWith('lake:gear:')
+          ? t('management.resources.lakeGear')
+          : selected?.id.startsWith('lake:bait:') && next === '0'
+            ? t('management.resources.lakeBait')
+            : undefined;
+  const impact =
+    selected?.group === 'whale'
+      ? t('management.resources.whaleBalance')
+      : selected?.group === 'cards'
+        ? t('management.resources.cardChanges')
+        : selected?.group === 'lake'
+          ? [t('management.resources.lakeCast'), lakeChange].filter(Boolean).join(' ')
+          : undefined;
   const items = (query.data ?? []).filter(
     (r) =>
       (group === 'all' || r.group === group) &&
@@ -117,20 +182,40 @@ export function UserResources({
   if (!query.data) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   return (
     <section className="nb-stack" aria-label={t('management.resources.title')}>
+      {editable && dirty ? (
+        <DraftLeaveGuard
+          dirty
+          allowNavigation={({ currentLocation, nextLocation }) => {
+            const params = new URLSearchParams(nextLocation.search);
+            return (
+              currentLocation.pathname === nextLocation.pathname &&
+              params.get('user') === userId &&
+              (role === 'admin' || params.get('tab') === 'users')
+            );
+          }}
+        />
+      ) : null}
       <SectionHead
         title={t('management.resources.title')}
         description={t('management.resources.description')}
       />
       {!editable ? <Note>{t('management.resources.readOnly')}</Note> : null}
       <QueryFeedback query={query} />
-      {query.error ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
+      {query.error && !mutation.needsRead ? (
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      ) : null}
       {selected && editable ? (
-        <div ref={editor}>
+        <div ref={editor} tabIndex={-1} className="user-resource-editor">
           <Card>
             <SectionHead
               title={name(selected)}
               description={t('management.resources.adjustHelp')}
             />
+            {previous && !conflict ? (
+              <Note tone="warn">
+                {t('management.resources.changed', { before: previous, after: selected.quantity })}
+              </Note>
+            ) : null}
             <Segmented
               label={t('management.resources.direction')}
               value={direction}
@@ -147,71 +232,89 @@ export function UserResources({
             />
             <Field
               label={t('management.resources.quantity')}
-              help={t('management.resources.maximum', { maximum: selected.maximum })}
+              help={
+                maximum === '0'
+                  ? t('management.resources.unavailable')
+                  : t('management.resources.maximum', { maximum })
+              }
               error={
-                quantity && next === null ? t('management.resources.invalidAmount') : undefined
+                quantity && next === null && maximum !== '0'
+                  ? t('management.resources.invalidAmount', { maximum })
+                  : undefined
               }
             >
               {(field) => (
                 <input
                   {...field}
                   inputMode="numeric"
-                  maxLength={40}
                   value={quantity}
                   disabled={locked}
                   onChange={(event) => setQuantity(event.target.value)}
                 />
               )}
             </Field>
-            <p aria-live="polite">
+            <p className="user-resource-amount" aria-live="polite">
               {t('management.resources.beforeAfter', {
                 before: selected.quantity,
                 after: next ?? '—',
               })}
             </p>
-            <Field label={t('management.resources.reason')}>
+            <Field label={t('management.resources.reason')} error={reasonError}>
               {(field) => (
-                <input
+                <textarea
                   {...field}
+                  rows={2}
+                  required
                   value={reason}
-                  maxLength={512}
                   disabled={locked}
                   onChange={(event) => setReason(event.target.value)}
                 />
               )}
             </Field>
-            <Note>
-              {t(
-                selected.group === 'whale'
-                  ? 'management.resources.whaleBalance'
-                  : 'management.resources.relatedChanges',
-              )}
-            </Note>
+            {impact ? <Note>{impact}</Note> : null}
             <div className="nb-actions">
               <Button
                 variant="primary"
                 disabled={locked || !valid}
                 onClick={() =>
-                  setConfirm({
-                    asset: selected.id,
-                    direction,
-                    quantity,
-                    expected_quantity: selected.quantity,
-                    reason,
+                  setReview({
+                    retry: false,
+                    input: {
+                      asset: selected.id,
+                      direction,
+                      quantity,
+                      expected_quantity: selected.quantity,
+                      reason,
+                    },
                   })
                 }
               >
                 {t('management.resources.review')}
               </Button>
-              <Button disabled={locked} onClick={() => setSelected(null)}>
+              <Button disabled={locked} onClick={() => edit(null)}>
                 {t('common.cancel')}
               </Button>
             </div>
           </Card>
         </div>
       ) : null}
-      <OutcomeNote outcome={outcome} busy={mutation.isPending} />
-      {mutation.error && outcome.kind === 'idle' ? <ErrorState error={mutation.error} /> : null}
+      {editable && !denied ? <OutcomeNote outcome={outcome} busy={busy} body={message} /> : null}
+      {editable && mutation.retryable && !denied ? (
+        <div className="nb-actions">
+          <Button
+            disabled={busy}
+            onClick={() => {
+              if (mutation.variables) setReview({ input: mutation.variables.input, retry: true });
+            }}
+          >
+            {t('management.resources.inspect')}
+          </Button>
+        </div>
+      ) : null}
+      {mutation.error && (outcome.kind === 'idle' || denied) ? (
+        <ErrorState error={mutation.error} />
+      ) : null}
+      {denied && mutation.refreshError ? <ErrorState error={mutation.refreshError} /> : null}
       <div className="nb-toolbar">
         <div className="nb-actions">
           <Field label={t('management.resources.search')} size="medium">
@@ -238,7 +341,7 @@ export function UserResources({
         </div>
         <div className="nb-actions">
           <Button
-            disabled={locked || query.isFetching}
+            disabled={busy || denied || mutation.needsRead || conflict}
             onClick={() => void refresh().catch(() => undefined)}
           >
             {t('common.refresh')}
@@ -272,7 +375,7 @@ export function UserResources({
               mobileLabel: t('management.resources.owned'),
               cell: 'meta',
               align: 'num',
-              render: (r) => r.quantity,
+              render: (r) => <span className="user-resource-amount">{r.quantity}</span>,
             },
             ...(editable
               ? [
@@ -280,49 +383,84 @@ export function UserResources({
                     key: 'adjust',
                     header: t('management.resources.adjust'),
                     cell: 'action' as const,
-                    render: (r: ManagedResource) => (
-                      <Button
-                        disabled={locked}
-                        onClick={() => {
-                          setSelected(r);
-                          setQuantity('');
-                          setReason('');
-                          setDirection('increase');
-                          mutation.reset();
-                        }}
-                      >
-                        {t('management.resources.adjust')}
-                      </Button>
-                    ),
+                    render: (r: ManagedResource) =>
+                      r.minimum === r.capacity ? (
+                        <span>{t('management.resources.fixed')}</span>
+                      ) : (
+                        <Button
+                          disabled={locked || !!query.error}
+                          onClick={() => {
+                            if (r.id === selected?.id) focusEditor();
+                            else if (dirty) setSwitchTo(r);
+                            else edit(r);
+                          }}
+                        >
+                          {t('management.resources.adjust')}
+                        </Button>
+                      ),
                   },
                 ]
               : []),
           ]}
         />
       )}
-      {confirm && selected ? (
+      {switchTo && selected && editable && !denied ? (
+        <ConfirmDialog
+          open
+          title={t('management.resources.replaceTitle')}
+          description={t('management.resources.replaceDraft', {
+            current: name(selected),
+            next: name(switchTo),
+          })}
+          confirmLabel={t('management.resources.replaceConfirm')}
+          danger
+          confirmDisabled={locked || !!query.error}
+          onCancel={() => setSwitchTo(null)}
+          onConfirm={() => {
+            edit(switchTo);
+            setSwitchTo(null);
+          }}
+        />
+      ) : null}
+      {confirm && selected && editable && !denied ? (
         <ConfirmDialog
           open
           title={t('management.resources.confirmTitle')}
-          confirmLabel={t('management.resources.confirm')}
-          danger={confirm.direction === 'decrease'}
+          confirmLabel={t(
+            review.retry ? 'management.resources.again' : 'management.resources.confirm',
+          )}
+          danger={confirm.direction === 'decrease' || review.retry}
           description={
-            <>
-              <p>
+            <UserActionDescription user={{ id: userId, username: userName }}>
+              <p className="nb-wrap-anywhere">
                 {name(selected)} ·{' '}
+                {t(
+                  confirm.direction === 'increase'
+                    ? 'management.resources.increase'
+                    : 'management.resources.decrease',
+                )}{' '}
+                {confirm.quantity}
+              </p>
+              <p className="user-resource-amount">
                 {t('management.resources.beforeAfter', {
                   before: confirm.expected_quantity,
-                  after: next,
+                  after: resourceAdjustmentPreview(selected, confirm.direction, confirm.quantity),
                 })}
               </p>
-              <p>{confirm.reason}</p>
-            </>
+              {review.retry ? <Note tone="warn">{t('management.resources.caution')}</Note> : null}
+              {!review.retry && conflict ? <Note tone="warn">{message}</Note> : null}
+              {impact ? <p>{impact}</p> : null}
+              <p className="user-action-reason">
+                <bdi>{confirm.reason}</bdi>
+              </p>
+            </UserActionDescription>
           }
-          busy={locked}
-          onCancel={() => setConfirm(null)}
+          confirmDisabled={busy || (review.retry ? !mutation.retryable : locked || !valid)}
+          onCancel={() => setReview(null)}
           onConfirm={() => {
-            setConfirm(null);
-            mutation.mutate(confirm);
+            setReview(null);
+            if (review.retry) void mutation.retry();
+            else mutation.submit(confirm);
           }}
         />
       ) : null}
