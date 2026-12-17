@@ -45,6 +45,11 @@ func TestRecoveryCoveringAccessPathAndPopulatedBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	receiptPlan := recoveryQueryPlan(t, store.ReadDB(), controlReceiptQuery, string(ScopeControlMutation), make([]byte, 32), make([]byte, 32), decisionNow)
+	if !strings.Contains(receiptPlan, "SEARCH idempotency_records") || !strings.Contains(receiptPlan, "scope=? AND actor_scope_hash=? AND key_hash=?") {
+		t.Fatalf("receipt lookup needs the entire key:\n%s", receiptPlan)
+	}
+	t.Logf("status query plan:\n%s", receiptPlan)
 	plan := recoveryQueryPlan(t, database, recoveryBatchSelector, decisionNow, 100)
 	if strings.Count(plan, "SEARCH idempotency_records USING COVERING INDEX idx_idempotency_recovery") != 2 ||
 		!strings.Contains(plan, "MERGE (UNION ALL)") || strings.Contains(plan, "TEMP B-TREE") || strings.Contains(plan, "SCAN idempotency_records") {

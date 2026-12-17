@@ -59,6 +59,7 @@ func (api *httpAPI) userRoutes() []managementRoute {
 		{http.MethodGet, api.role.route(routeUser), api.getUser},
 		{http.MethodGet, api.role.route(routeUserResources), api.getResources},
 		{http.MethodPatch, api.role.route(routeUserResources), api.patchResources},
+		{http.MethodPost, api.role.route(routeResourceStatus), api.resourceAdjustmentStatus},
 		{http.MethodGet, api.role.route(routeCallerKey), api.getCallerKey},
 		{http.MethodPost, api.role.route(routeCallerKeyRevoke), api.revokeCallerKey},
 		{http.MethodGet, api.role.route(routeUserLoans), api.getLoans},

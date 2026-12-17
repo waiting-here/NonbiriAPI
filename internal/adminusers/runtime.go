@@ -1051,23 +1051,31 @@ func (service *Service) setBan(ctx context.Context, adminID, userID int64, role 
 	return MutationResult[struct{}]{Status: http.StatusNoContent, Body: []byte{}}, nil
 }
 
-func beginControlMutation(ctx context.Context, tx *sql.Tx, adminID int64, role managementRole, control ControlMutation, now int64) (idempotency.Decision, error) {
+func controlReceiptInput(adminID int64, role managementRole, control ControlMutation, now int64) (idempotency.BeginInput, error) {
 	actor, err := idempotency.ActorScopeHash(role.actorKind(), strconv.FormatInt(adminID, 10))
 	if err != nil {
-		return idempotency.Decision{}, ErrInvalidRequest
+		return idempotency.BeginInput{}, ErrInvalidRequest
 	}
-	managementlog.ChangedFields(ctx, control.CanonicalBody)
 	digest, err := idempotency.RequestDigest(idempotency.DigestInput{
 		ActorScopeHash: actor, Method: control.Method, Route: control.Route,
 		PathResourceIDs: control.PathIDs, Body: control.CanonicalBody,
 	})
 	if err != nil {
-		return idempotency.Decision{}, ErrInvalidRequest
+		return idempotency.BeginInput{}, ErrInvalidRequest
 	}
-	decision, err := idempotency.Begin(ctx, tx, idempotency.BeginInput{
+	return idempotency.BeginInput{
 		Scope: idempotency.ScopeControlMutation, ActorHash: actor, Key: control.IdempotencyKey,
 		RequestHash: digest, DecisionNow: now,
-	})
+	}, nil
+}
+
+func beginControlMutation(ctx context.Context, tx *sql.Tx, adminID int64, role managementRole, control ControlMutation, now int64) (idempotency.Decision, error) {
+	input, err := controlReceiptInput(adminID, role, control, now)
+	if err != nil {
+		return idempotency.Decision{}, err
+	}
+	managementlog.ChangedFields(ctx, control.CanonicalBody)
+	decision, err := idempotency.Begin(ctx, tx, input)
 	if errors.Is(err, idempotency.ErrConflict) || errors.Is(err, idempotency.ErrInProgress) {
 		return idempotency.Decision{}, ErrConflict
 	}

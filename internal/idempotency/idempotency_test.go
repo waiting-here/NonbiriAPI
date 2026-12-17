@@ -66,6 +66,31 @@ func beginTx(t *testing.T, store *db.Store) *sql.Tx {
 	return tx
 }
 
+func TestControlAppliedRequiresCompletedSuccess(t *testing.T) {
+	store := openStore(t)
+	actor, digest := actorAndDigest(t, "/admin/api/users/{id}/resources", struct{}{})
+	input := idempotency.BeginInput{Scope: idempotency.ScopeControlMutation, ActorHash: actor, Key: testKey, RequestHash: digest, DecisionNow: 100}
+	tx := beginTx(t, store)
+	defer tx.Rollback()
+	decision, err := idempotency.Begin(t.Context(), tx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := idempotency.ControlApplied(t.Context(), tx, input); applied || !errors.Is(err, idempotency.ErrInProgress) {
+		t.Fatal(applied, err)
+	}
+	if err = idempotency.Complete(t.Context(), tx, decision, 400, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := idempotency.ControlApplied(t.Context(), tx, input); applied || !errors.Is(err, idempotency.ErrState) {
+		t.Fatal(applied, err)
+	}
+	input.Scope = idempotency.ScopeRewardRedemption
+	if applied, err := idempotency.ControlApplied(t.Context(), tx, input); applied || err == nil {
+		t.Fatal(applied, err)
+	}
+}
+
 func TestControlMutationReplayConflictAndExpiryBoundary(t *testing.T) {
 	store := openStore(t)
 	actor, digest := actorAndDigest(t, "/api/endpoints/{id}/keys/{keyId}", struct {

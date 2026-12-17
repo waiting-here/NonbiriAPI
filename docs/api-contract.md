@@ -3593,3 +3593,8 @@ in [steward permissions](steward-permissions.md#additional-user-resources), incl
 exact payloads, current authority, whole-number limits, inventory compare-and-swap,
 idempotent replay and dependent Lake Notes changes. They do not grant authority to
 adjust general credits, game credits or donation credit through this route.
+
+Use `POST /admin/api/users/{id}/resources/status` or
+`POST /api/steward/users/{id}/resources/status` with the original adjustment
+body and idempotency key to check a receipt without replaying the adjustment.
+A missing receipt does not prove that the adjustment failed.

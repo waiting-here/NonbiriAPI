@@ -379,6 +379,23 @@ and cannot contain control characters. The response contains updated `resources`
 and exact `changes` (`field`, `before`, `after`). Inventory, ledger postings,
 management history and the idempotency receipt commit together.
 
+After a lost adjustment response, send the original PATCH body and
+`Idempotency-Key` to `POST /admin/api/users/{id}/resources/status` or
+`POST /api/steward/users/{id}/resources/status` on the same site. This read
+requires the adjustment permission and current target eligibility. It checks
+the existing 24-hour receipt for this actor, role, user and exact adjustment.
+It never performs the adjustment, reserves a key, returns past inventory,
+extends retention or adds an adjustment to management history.
+
+- `{"status":"applied"}` confirms the original change. Read the inventory
+  separately for its current quantities.
+- `{"status":"not_recorded"}` means no live receipt was visible at that instant.
+  The original request could still be running or its receipt may have expired.
+  Only a deliberate retry of the same PATCH with the same key within the original
+  24 hours can repeat the attempt. After that, verify the management history.
+- A mismatched live receipt or an unresolved in-progress record returns 409.
+  A failed status check never establishes whether the change took effect.
+
 Drawing material changes use the balanced ledger. Gacha adjustments preserve pity,
 welcome/check-in status, purchase statistics and historical collection claims;
 cards are owned or absent, without duplicate conversion. Lake Notes adjustments

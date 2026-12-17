@@ -308,6 +308,8 @@ func StewardRoutePermission(method, path string) string {
 			return "users.loans.read"
 		case strings.Contains(p, "/penalties"):
 			return "users.penalties.read"
+		case method == "POST" && strings.HasSuffix(p, "/resources/status"):
+			return "users.resources"
 		case strings.HasSuffix(p, "/resources"):
 			if read {
 				return "users.read"
