@@ -397,13 +397,24 @@ describe('owner donation pages', () => {
     await waitFor(() => expect(keyViews).toEqual(['ended', 'all']));
   });
 
-  it('flattens single-key donation detail without inner key filter tabs or pagination', async () => {
+  it('shows a single key through temporary errors without nested filters or a pager', async () => {
+    let keyStatus = 200;
     const keyViews: (string | null)[] = [];
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(async (input) => {
         const url = new URL(String(input), 'https://fixture.example');
         if (url.pathname === '/api/donations/1/keys') {
+          if (keyStatus !== 200)
+            return json(
+              {
+                error: {
+                  code: keyStatus === 404 ? 'not_found' : 'unavailable',
+                  message: 'Test read failure',
+                },
+              },
+              keyStatus,
+            );
           keyViews.push(url.searchParams.get('view'));
           return json(page([{ ...key(1), donation_id: '1' }], url.searchParams));
         }
@@ -422,6 +433,13 @@ describe('owner donation pages', () => {
     expect(keyViews).toEqual(['all']);
     expect(within(region).queryByRole('tablist')).not.toBeInTheDocument();
     expect(within(region).queryByRole('navigation')).not.toBeInTheDocument();
+    keyStatus = 503;
+    await view.queryClient.invalidateQueries({ queryKey: economyKeys.donations });
+    await within(region).findByRole('button', { name: 'Retry' });
+    expect(within(region).getByText(/head1…tail/)).toBeVisible();
+    keyStatus = 404;
+    await view.user.click(within(region).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(within(region).queryByText(/head1…tail/)).not.toBeInTheDocument());
   });
   it('does not follow a late batch cursor after the account changes', async () => {
     let finish!: (response: Response) => void;

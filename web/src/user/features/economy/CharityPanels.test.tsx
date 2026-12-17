@@ -1,6 +1,7 @@
 import { ApiError } from '@shared/query/http';
 import { screen, waitFor, within } from '@testing-library/react';
 import { type ReactElement, type ReactNode } from 'react';
+import { Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installNativeDialog } from '../../../../test/unit/nativeDialog';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../../test/unit/support';
@@ -49,6 +50,7 @@ vi.mock('../../data', async (loadOriginal) => ({
 vi.mock('./queries', async (loadOriginal) => ({
   ...(await loadOriginal<typeof import('./queries')>()),
   useDonationIntake: vi.fn(),
+  useDonation: vi.fn(),
   useCreateDonation: vi.fn(),
   useEditDonation: vi.fn(),
   useWithdrawDonation: vi.fn(),
@@ -484,6 +486,74 @@ describe('donation composer recovery', () => {
       isFetching: false,
       refetch: vi.fn(),
     } as never);
+  });
+
+  it('retains the same owner editor only over temporary detail read failures', async () => {
+    const edit = successfulMutation(),
+      withdraw = successfulMutation();
+    vi.mocked(economyQueries.useEditDonation).mockReturnValue(edit as never);
+    vi.mocked(economyQueries.useWithdrawDonation).mockReturnValue(withdraw as never);
+    vi.mocked(economyQueries.useTerminateDonation).mockReturnValue(successfulMutation() as never);
+    const detail = {
+      data: {
+        id: '41',
+        status: 'pending',
+        revision: '9',
+        description: 'Original',
+        keys: [],
+        createdAt: 1_788_100_000,
+        updatedAt: 1_788_100_010,
+      },
+      error: null as Error | null,
+      isFetching: false,
+      isPending: false,
+      refetch: vi.fn(),
+    };
+    vi.mocked(economyQueries.useDonation).mockReturnValue(detail as never);
+    const page = () => (
+      <Routes>
+        <Route path="/charity/donations/:donationId" element={<CharityPage />} />
+      </Routes>
+    );
+    const view = await renderWithProviders(page(), {
+      station: 'user',
+      role: 'user',
+      route: '/charity/donations/41',
+    });
+    await view.user.click(screen.getByRole('button', { name: 'Edit' }));
+    const field = screen.getByRole('textbox', { name: /donation description/i });
+    await view.user.clear(field);
+    await view.user.type(field, 'My draft');
+    detail.error = new ApiError('service_unavailable', 'Temporary problem', 503);
+    view.rerender(page());
+    expect(field).toBeInTheDocument();
+    expect(field).toBeDisabled();
+    expect(field).toHaveValue('My draft');
+    detail.error = null;
+    view.rerender(page());
+    expect(field).toBeEnabled();
+    expect(field).toHaveValue('My draft');
+    await view.user.click(screen.getByRole('button', { name: 'Withdraw' }));
+    const dialog = await screen.findByRole('alertdialog');
+    detail.error = new ApiError('service_unavailable', 'Temporary problem', 503);
+    view.rerender(page());
+    expect(within(dialog).getByRole('button', { name: 'Withdraw' })).toBeDisabled();
+    await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(withdraw.mutateAsync).not.toHaveBeenCalled();
+    expect(field).toHaveValue('My draft');
+    for (const status of [403, 404]) {
+      detail.error = new ApiError(
+        status === 404 ? 'not_found' : 'forbidden',
+        'No longer available',
+        status,
+      );
+      view.rerender(page());
+      expect(
+        screen.queryByRole('textbox', { name: /donation description/i }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText('Original')).not.toBeInTheDocument();
+    }
+    expect(edit.mutateAsync).not.toHaveBeenCalled();
   });
 
   it('shows the configured donation notice and falls back to the built-in copy', async () => {

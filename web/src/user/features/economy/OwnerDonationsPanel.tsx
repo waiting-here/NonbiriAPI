@@ -17,8 +17,7 @@ import { EmptyState, ErrorState, LoadingState } from '@shared/components/States'
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { formatDateTime } from '@shared/utils/datetime';
-import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
-import { isStationSessionChanged } from '@shared/charityManagement';
+import { isTemporaryReadError } from '@shared/query/http';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { copyForRecurringLimits } from '@shared/components/recurringLimitsCopy';
 import { DonationKeyPanel } from './CharityPanels';
@@ -68,8 +67,7 @@ function inFamily(key: QueryKey | undefined, prefix: QueryKey): boolean {
   );
 }
 
-const accessLost = (error: unknown) =>
-  isUnauthorized(error) || isManagementForbidden(error) || isStationSessionChanged(error);
+const canShowLastRead = (error: unknown) => !error || isTemporaryReadError(error);
 
 export function OwnerDonationsPanel({
   accountID,
@@ -288,7 +286,7 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         ) : null}
         {queryValid && query.isPending ? <LoadingState /> : null}
-        {query.data && !accessLost(query.error) ? (
+        {query.data && canShowLastRead(query.error) ? (
           <>
             {!query.data.data.length ? (
               <EmptyState
@@ -512,7 +510,7 @@ export function OwnerDonationKeys({
     <>
       {query.error ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
       {query.isPending ? <LoadingState /> : null}
-      {query.data && !accessLost(query.error) ? (
+      {query.data && canShowLastRead(query.error) ? (
         <>
           {!query.data.data.length ? <p>{t('user.charity.noRemainingKeys')}</p> : null}
           <fieldset

@@ -1332,8 +1332,7 @@ export function DonationCard({
     blockedMutation.reconcileGeneration > blockedAuthority.baselineGeneration,
   );
   const waitingForAuthority = blockedAuthority !== null && !authorityAdvanced;
-  const busy =
-    disabled ||
+  const pending =
     edit.isPending ||
     withdraw.isPending ||
     terminate.isPending ||
@@ -1341,12 +1340,14 @@ export function DonationCard({
     withdraw.isReconciling ||
     terminate.isReconciling ||
     waitingForAuthority;
+  const busy = pending || disabled;
   const visibleError = authorityAdvanced ? null : localError;
   const visibleSuccessKey = authorityAdvanced ? 'user.charity.mutationReconciled' : successKey;
   const showEditor = editing && donation.status === 'pending';
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     setLocalError(null);
     setValidation('');
     setSuccessKey(undefined);
@@ -1382,7 +1383,7 @@ export function DonationCard({
     : null;
 
   const confirm = async () => {
-    if (!confirmation) return;
+    if (!confirmation || busy) return;
     setLocalError(null);
     setValidation('');
     setSuccessKey(undefined);
@@ -1615,7 +1616,8 @@ export function DonationCard({
         )}
         confirmLabel={t(`user.charity.${confirmation === 'withdraw' ? 'withdraw' : 'terminate'}`)}
         danger
-        busy={busy}
+        busy={pending}
+        confirmDisabled={disabled}
         onCancel={() => setConfirmation(null)}
         onConfirm={() => void confirm()}
       />
