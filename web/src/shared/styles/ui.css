@@ -1846,6 +1846,9 @@ button.nb-row:hover {
   font-size: var(--nb-font-size-xs);
 }
 
+[data-page-results] {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
+}
 .nb-pager,
 .pagination.nb-pager {
   display: flex;

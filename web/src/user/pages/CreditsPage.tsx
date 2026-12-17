@@ -20,6 +20,7 @@ import { listReturnPath } from '@shared/operations/listReturn';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { TimeInput } from '@shared/components/TimeInput';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { DEFAULT_PAGE } from '@shared/operations/usePagePager';
 import { browserTimeZone, createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
 import { formatDateTime } from '@shared/utils/datetime';
@@ -48,6 +49,7 @@ function CreditHistory({
   scopeReset?: boolean;
 }) {
   const { copy, reason } = useCreditCopy();
+  const results = usePageResults(copy.title);
   const client = useQueryClient();
   const location = useLocation();
   const url = useCreditHistoryUrl(scopeReset);
@@ -419,7 +421,11 @@ function CreditHistory({
         ) : (
           filters
         )}
-        <div className="credit-history__results" aria-busy={busy && data !== undefined}>
+        <div
+          {...results}
+          className="credit-history__results"
+          aria-busy={busy && data !== undefined}
+        >
           {history.error && data ? (
             <>
               <ErrorState error={history.error} onRetry={() => void history.refetch()} />
@@ -501,6 +507,7 @@ function CreditHistory({
               )}
               <div className="credit-history__pagination">
                 <PagePagination
+                  resultsId={results.id}
                   metadata={{
                     page: data.page,
                     page_size: data.page_size,

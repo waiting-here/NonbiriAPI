@@ -1,8 +1,9 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import type { FormEvent } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { PagePagination } from './PagePagination';
+import { usePageResults } from './usePageResults';
 import { CursorPagination } from './CursorPagination';
 import { SimplePager } from './SimplePager';
 import { normalizePageMetadata, PAGE_SIZES, type PageMetadata } from './pageNumbers';
@@ -18,6 +19,53 @@ function metadata(overrides: Partial<PageMetadata> = {}): PageMetadata {
 }
 
 describe('PagePagination', () => {
+  it('moves focus only to the requested list and scrolls only if its start is offscreen', async () => {
+    function List({ name }: { name: string }) {
+      const results = usePageResults(name);
+      return (
+        <section aria-label={name}>
+          <div {...results}>{name}</div>
+          <PagePagination
+            metadata={metadata()}
+            resultsId={results.id}
+            onPageChange={vi.fn()}
+            onPageSizeChange={vi.fn()}
+          />
+        </section>
+      );
+    }
+    const view = await renderWithProviders(
+      <>
+        <List name="Matches" />
+        <List name="Events" />
+      </>,
+      { station: 'admin', role: 'admin' },
+    );
+    const list = screen.getByRole('group', { name: 'Matches' });
+    const events = screen.getByRole('group', { name: 'Events' });
+    const second = within(screen.getByRole('region', { name: 'Events' }));
+    expect(second.getByRole('navigation')).toHaveAttribute('aria-controls', events.id);
+    list.scrollIntoView = vi.fn();
+    events.scrollIntoView = vi.fn();
+    const box = vi
+      .spyOn(events, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, -300, 240, 1200));
+    const jump = second.getByRole('textbox', { name: 'Go to page' });
+    await view.user.clear(jump);
+    await view.user.type(jump, '0{Enter}');
+    expect(jump).toHaveFocus();
+    await view.user.click(second.getByRole('button', { name: '2' }));
+    expect(events.scrollIntoView).not.toHaveBeenCalled();
+    await view.user.click(second.getByRole('button', { name: 'Next' }));
+    expect(events).toHaveFocus();
+    expect(events.scrollIntoView).toHaveBeenCalledOnce();
+    box.mockReturnValue(new DOMRect(0, 130, 240, 260));
+    await view.user.selectOptions(second.getByRole('combobox'), '50');
+    expect(events).toHaveFocus();
+    expect(events.scrollIntoView).toHaveBeenCalledOnce();
+    expect(list.scrollIntoView).not.toHaveBeenCalled();
+  });
+
   it('hides a single cursor/simple page and preserves their callbacks on later pages', async () => {
     const previous = vi.fn();
     const next = vi.fn();

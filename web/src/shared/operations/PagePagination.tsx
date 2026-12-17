@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { revealPageResults } from './usePageResults';
 import {
   isPageNumber,
   isPageSize,
@@ -11,6 +12,7 @@ import {
 
 interface PagePaginationProps {
   metadata: PageMetadata;
+  resultsId?: string;
   requestedPage?: string;
   onPageChange: (page: string) => void;
   onPageSizeChange: (size: PageSize) => void;
@@ -40,6 +42,7 @@ export function PagePagination(props: PagePaginationProps) {
 
 function PagePaginationControls({
   metadata,
+  resultsId,
   onPageChange,
   onPageSizeChange,
   busy = false,
@@ -55,6 +58,11 @@ function PagePaginationControls({
   const total = BigInt(metadata.total_items);
   const current = BigInt(metadata.page);
   const last = BigInt(metadata.total_pages) > maxPage ? maxPage : BigInt(metadata.total_pages);
+  const turn = (page: string) => {
+    if (busy) return;
+    if (page !== metadata.page) revealPageResults(resultsId);
+    onPageChange(page);
+  };
   const go = () => {
     if (busy) return;
     if (!isPageNumber(jump, maxPage)) {
@@ -64,11 +72,15 @@ function PagePaginationControls({
     const selected = BigInt(jump) > last ? last.toString() : jump;
     setJump(selected);
     setInvalid(false);
-    onPageChange(selected);
+    turn(selected);
   };
   if (total === 0n) return null;
   return (
-    <nav className="pagination page-pagination nb-pager" aria-label={t('common.pagination')}>
+    <nav
+      className="pagination page-pagination nb-pager"
+      aria-label={t('common.pagination')}
+      aria-controls={resultsId}
+    >
       <span className="nb-pager__total" aria-live="polite">
         {total === 1n
           ? t('common.pageControls.oneItem')
@@ -80,7 +92,7 @@ function PagePaginationControls({
             type="button"
             aria-label={t('common.previous')}
             disabled={busy || current <= 1n}
-            onClick={() => onPageChange((current - 1n).toString())}
+            onClick={() => turn((current - 1n).toString())}
           >
             ‹
           </button>
@@ -96,7 +108,7 @@ function PagePaginationControls({
                 className="nb-pager__number"
                 aria-current={page === current ? 'page' : undefined}
                 disabled={busy}
-                onClick={() => onPageChange(page.toString())}
+                onClick={() => turn(page.toString())}
               >
                 {page.toString()}
               </button>
@@ -109,7 +121,7 @@ function PagePaginationControls({
             type="button"
             aria-label={t('common.next')}
             disabled={busy || current >= last}
-            onClick={() => onPageChange((current + 1n).toString())}
+            onClick={() => turn((current + 1n).toString())}
           >
             ›
           </button>
@@ -153,7 +165,9 @@ function PagePaginationControls({
             disabled={busy}
             onChange={(event) => {
               const size = Number(event.target.value);
-              if (isPageSize(size) && pageSizes.includes(size)) onPageSizeChange(size);
+              if (busy || !isPageSize(size) || !pageSizes.includes(size)) return;
+              if (size !== metadata.page_size) revealPageResults(resultsId);
+              onPageSizeChange(size);
             }}
           >
             {pageSizes.map((size) => (

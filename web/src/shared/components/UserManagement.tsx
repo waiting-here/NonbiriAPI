@@ -64,6 +64,7 @@ import {
   StatusBadge,
 } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { isPageNumber } from '@shared/operations/pageNumbers';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import {
@@ -1281,6 +1282,7 @@ export function UserManagement({
   const invalidUserIDDraft = userIDDraft.trim() !== '' && !validUserID(userIDDraft.trim());
   const invalidDiscordIDDraft =
     discordIDDraft.trim() !== '' && !validDiscordID(discordIDDraft.trim());
+  const userResults = usePageResults(t('management.users.listTitle'));
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: `${role}.users`,
@@ -1675,7 +1677,7 @@ export function UserManagement({
                 body={t('management.users.emptyBody')}
               />
             ) : (
-              <div aria-busy={users.isFetching}>
+              <div {...userResults} aria-busy={users.isFetching}>
                 <DataTable
                   dense
                   caption={t('management.users.listTitle')}
@@ -1883,6 +1885,7 @@ export function UserManagement({
             )}
             {scopeReady && !sessionError && !users.error && users.data ? (
               <PagePagination
+                resultsId={userResults.id}
                 metadata={users.data.pagination}
                 requestedPage={pager.page}
                 busy={users.isFetching || batchBusy}

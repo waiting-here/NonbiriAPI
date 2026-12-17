@@ -22,6 +22,7 @@ import { resumeRetention } from '../features/operations/maintenance';
 import './alerts.css';
 import { ApiError, isForbidden, isUnauthorized } from '@shared/query/http';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { queryPath } from '@shared/operations/api';
 import {
   AttemptReason,
@@ -280,6 +281,7 @@ export function AlertsPage() {
     selectedTarget?.id ?? null,
     scopeReady && !session.isPending && !session.isFetching && Boolean(focusedID),
   );
+  const alertResults = usePageResults(t('admin.alerts.title'));
   const pager = useUrlPagePager({
     station: 'admin',
     listType: ALERTS_LIST_TYPE,
@@ -1118,7 +1120,7 @@ export function AlertsPage() {
           ) : !pageData ? (
             <LoadingState />
           ) : (
-            <div aria-busy={busy}>
+            <div {...alertResults} aria-busy={busy}>
               {busy ? <LoadingState /> : null}
               {pageData.data.length === 0 ? (
                 <EmptyState title={t('admin.alerts.empty')} body={t('admin.alerts.emptyBody')} />
@@ -1288,6 +1290,7 @@ export function AlertsPage() {
                 />
               )}
               <PagePagination
+                resultsId={alertResults.id}
                 metadata={pageData.pagination}
                 requestedPage={pager.page}
                 busy={busy}

@@ -13,6 +13,9 @@ import {
   SectionHead,
 } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { usePageResults } from '@shared/operations/usePageResults';
+import { retainQueryScope } from '@shared/query/retain';
+import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
@@ -127,17 +130,11 @@ export function BlacklistManagement({
     resetKey: `${q}|${actorKind}|${actorUserID}|${filterDiscordID}`,
     clearOnWindowChange: 'event_account',
   });
+  const listResults = usePageResults(label.title);
+  const listScope = [...listKeys, accountID, q, actorKind, actorUserID, filterDiscordID];
   const result = useQuery({
-    queryKey: [
-      ...listKeys,
-      accountID,
-      q,
-      actorKind,
-      actorUserID,
-      filterDiscordID,
-      pager.page,
-      pager.pageSize,
-    ],
+    queryKey: [...listScope, pager.page, pager.pageSize],
+    placeholderData: retainQueryScope(listScope),
     queryFn: ({ signal }) =>
       getBlacklist(
         role,
@@ -177,8 +174,11 @@ export function BlacklistManagement({
     pageParam: 'event_page',
     pageSizeParam: 'event_page_size',
   });
+  const eventResults = usePageResults(`${label.events}: ${selected}`);
+  const eventScope = [...listKeys, 'events', accountID, selected];
   const events = useQuery({
-    queryKey: [...listKeys, 'events', accountID, selected, eventPager.page, eventPager.pageSize],
+    queryKey: [...eventScope, eventPager.page, eventPager.pageSize],
+    placeholderData: retainQueryScope(eventScope),
     queryFn: ({ signal }) =>
       getBlacklistEvents(role, selected, eventPager.page, eventPager.pageSize, signal),
     enabled: Boolean(accountID && selected) && !sessionError && !sessionFetching,
@@ -230,6 +230,7 @@ export function BlacklistManagement({
     Boolean(sessionError) ||
     mutation.isPending ||
     mutation.outcome === 'unknown' ||
+    result.isPlaceholderData ||
     result.isFetching ||
     sessionFetching;
   const id = discordID.trim();
@@ -505,7 +506,12 @@ export function BlacklistManagement({
                 }
               />
             ) : (
-              <div ref={listRef} tabIndex={-1} onFocusCapture={remember}>
+              <div
+                {...listResults}
+                ref={listRef}
+                aria-busy={result.isFetching}
+                onFocusCapture={remember}
+              >
                 <DataTable
                   caption={label.title}
                   rows={result.data.data}
@@ -611,6 +617,7 @@ export function BlacklistManagement({
               </div>
             )}
             <PagePagination
+              resultsId={listResults.id}
               metadata={result.data.pagination}
               requestedPage={pager.page}
               busy={busy}
@@ -622,11 +629,10 @@ export function BlacklistManagement({
       </Card>
       {selected && accountID && !sessionError && !sessionFetching ? (
         <div
+          {...eventResults}
           className="blacklist-events"
-          tabIndex={-1}
           ref={detailRef}
           role="region"
-          aria-label={`${label.events}: ${selected}`}
           aria-busy={events.isFetching}
         >
           <Card>
@@ -638,6 +644,7 @@ export function BlacklistManagement({
                 </Button>
               }
             />
+            <QueryFeedback query={events} />
             {events.isPending ? (
               <LoadingState />
             ) : events.error ? (
@@ -657,6 +664,7 @@ export function BlacklistManagement({
             )}
             {events.data && (
               <PagePagination
+                resultsId={eventResults.id}
                 metadata={events.data.pagination}
                 requestedPage={eventPager.page}
                 onPageChange={eventPager.setPage}

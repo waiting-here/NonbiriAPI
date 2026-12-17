@@ -194,8 +194,10 @@ it.each(['admin', 'steward'] as const)(
       '50',
     );
     expect(await events.findByText('Event 50')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Events: ' + id })).toHaveFocus();
     await rendered.user.click(events.getByRole('button', { name: 'Next' }));
     expect(await events.findByText('Event 75')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Events: ' + id })).toHaveFocus();
     expect(reads.filter((read) => read.startsWith(base + '?'))).toHaveLength(1);
     expect(reads[0]).toContain('page=2');
     expect(reads[0]).toContain('q=Policy');

@@ -6,6 +6,7 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { formatDateTime } from '@shared/utils/datetime';
 import { useUserAuthority, type Issue } from '../features/operations/data';
@@ -78,6 +79,9 @@ export function IssuesPage() {
   );
   const pageData = issues.data;
   const busy = issues.isFetching;
+  const results = usePageResults(
+    t(state === 'current' ? 'user.issues.currentTab' : 'user.issues.closedTab'),
+  );
 
   return (
     <div className="page nb-stack">
@@ -122,7 +126,7 @@ export function IssuesPage() {
             ) : issues.error && !pageData ? (
               <ErrorState error={issues.error} onRetry={() => void issues.refetch()} />
             ) : pageData ? (
-              <div className="nb-stack" aria-busy={busy}>
+              <div {...results} className="nb-stack" aria-busy={busy}>
                 {issues.error ? (
                   <ErrorState error={issues.error} onRetry={() => void issues.refetch()} />
                 ) : null}
@@ -220,6 +224,7 @@ export function IssuesPage() {
                   </div>
                 )}
                 <PagePagination
+                  resultsId={results.id}
                   metadata={pageData.pagination}
                   busy={busy}
                   onPageChange={pager.setPage}
