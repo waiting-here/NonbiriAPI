@@ -167,6 +167,64 @@ async function chooseLinkedSize(page: Page | Locator, mode: SizeCapability['mode
 }
 
 test.describe.configure({ mode: 'serial' });
+test('editing a draft while its real quote is in flight leaves the queue and wallet untouched', async ({
+  browser,
+}) => {
+  const user = await context(browser);
+  const snapshot = async () => {
+    const state = [];
+    for (const path of ['/wallet', '/queue', '/tasks?page_size=20']) {
+      const response = await api(user, base + path);
+      expect(response.status()).toBe(200);
+      state.push(await response.json());
+    }
+    return state;
+  };
+  try {
+    const page = await user.newPage();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(fixture().user_url + '/activities/picture-book');
+    const prompt = page.getByRole('textbox', { name: /^Prompt/ });
+    const count = page.getByLabel('Image count');
+    await prompt.fill('first private-browser-prompt');
+    await count.fill('2');
+    await page.getByLabel('Width', { exact: true }).fill('288');
+    await page.getByLabel('Height', { exact: true }).fill('400');
+    const before = await snapshot();
+    const posts: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST') posts.push(new URL(r.url()).pathname);
+    });
+    let complete!: (status: number) => void;
+    const delivered = new Promise<number>((resolve) => {
+      complete = resolve;
+    });
+    await page.route(
+      '**' + base + '/quote',
+      async (route) => {
+        const response = await route.fetch();
+        await count.fill('1');
+        await prompt.fill('updated private-browser-prompt');
+        await route.fulfill({ response });
+        complete(response.status());
+      },
+      { times: 1 },
+    );
+    const reserve = page.getByRole('button', { name: 'Reserve currency and join queue' });
+    await reserve.click();
+    expect(await delivered).toBe(200);
+    await expect(page.getByText(/Price check canceled/)).toBeVisible();
+    await expect(reserve).toBeEnabled();
+    await expect(prompt).toHaveValue('updated private-browser-prompt');
+    await expect(count).toHaveValue('1');
+    expect(await snapshot()).toEqual(before);
+    expect(posts).toEqual([base + '/quote']);
+    await noHorizontalOverflow(page);
+  } finally {
+    await user.close();
+  }
+});
+
 test('real queue cancellation and partial success retain exact accounting and browser privacy', async ({
   browser,
 }) => {

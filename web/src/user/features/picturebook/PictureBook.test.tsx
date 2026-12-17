@@ -30,6 +30,132 @@ function quoted(body: string) {
   });
 }
 
+describe('checking a picture price before queueing it', () => {
+  const reserve = () => screen.getByRole('button', { name: 'Reserve currency and join queue' });
+  const first = { ...modelFixture(), display_name: 'Ink' };
+  const second = { ...modelFixture(), id: 'imdl_BBBBBBBBBBBBBBBBBBBBBA', display_name: 'Paint' };
+
+  async function pendingQuote() {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const quotes: string[] = [],
+      orders: string[] = [];
+    const accepted = vi.fn();
+    const render = (overrides: Partial<React.ComponentProps<typeof ModelForm>> = {}) => (
+      <ModelForm
+        account="1"
+        models={[first, second]}
+        available
+        wallet={wallet}
+        onAccepted={accepted}
+        {...overrides}
+      />
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: unknown, init?: RequestInit) => {
+        const body = String(init?.body);
+        if (String(path).endsWith('/quote')) {
+          quotes.push(body);
+          return quotes.length === 1 ? pending : quoted(body);
+        }
+        orders.push(body);
+        return reply({ task: taskFixture() });
+      }),
+    );
+    const view = await renderWithProviders(render(), { station: 'user', role: 'user' });
+    view.queryClient.setQueryData(['user', 'session'], session);
+    await view.user.type(screen.getByLabelText(/Prompt \*/), 'synthetic-order-original');
+    await view.user.clear(screen.getByLabelText('Image count'));
+    await view.user.type(screen.getByLabelText('Image count'), '4');
+    await view.user.click(reserve());
+    await waitFor(() => expect(quotes).toHaveLength(1));
+    const release = async (failure = false) => {
+      await act(async () => {
+        finish(failure ? new Response(null, { status: 503 }) : quoted(quotes[0]));
+        await pending;
+      });
+    };
+    return { view, quotes, orders, accepted, release, render };
+  }
+
+  it.each([
+    'edit',
+    'restore',
+    'model',
+    'close',
+    'removed',
+    'price',
+    'balance',
+    'cancel',
+    'leave',
+  ] as const)('does not queue an obsolete quote after %s', async (kind) => {
+    const { view, orders, accepted, release, render } = await pendingQuote();
+    const input = screen.getByLabelText(/Prompt \*/);
+    if (kind === 'cancel')
+      await view.user.click(screen.getByRole('button', { name: 'Cancel price check' }));
+    else if (kind === 'edit' || kind === 'restore') {
+      await view.user.clear(input);
+      await view.user.type(
+        input,
+        kind === 'restore' ? 'synthetic-order-original' : 'synthetic-order-revised',
+      );
+    } else if (kind === 'model') {
+      await view.user.selectOptions(screen.getByLabelText('Image model'), second.id);
+    } else if (kind === 'removed') view.rerender(render({ models: [second] }));
+    else if (kind === 'close') view.rerender(render({ available: false }));
+    else if (kind === 'price')
+      view.rerender(render({ models: [{ ...first, pricing_revision: '3' }] }));
+    else if (kind === 'balance')
+      view.rerender(render({ wallet: { ...wallet, sketch_brush: '1' } }));
+    else view.unmount();
+    await release();
+    expect(orders).toHaveLength(0);
+    expect(accepted).not.toHaveBeenCalled();
+    if (kind !== 'leave') {
+      expect(screen.getByLabelText(/Prompt \*/)).toHaveValue(
+        kind === 'edit' ? 'synthetic-order-revised' : 'synthetic-order-original',
+      );
+      expect(screen.getByLabelText('Image count')).toHaveValue(4);
+      if (kind === 'removed') {
+        expect(screen.getByText(/choose an available model/i)).toBeVisible();
+        expect(screen.queryByText(/load the latest/i)).toBeNull();
+        expect(reserve()).toBeDisabled();
+        await view.user.selectOptions(screen.getByLabelText('Image model'), second.id);
+        expect(reserve()).toBeEnabled();
+      } else if (kind === 'balance' || kind === 'price' || kind === 'close')
+        expect(reserve()).toBeDisabled();
+      else expect(reserve()).toBeEnabled();
+    }
+  });
+  it.each([false, true])(
+    'allows a new confirmation before the previous price check settles (error %s)',
+    async (failure) => {
+      const { view, quotes, orders, accepted, release } = await pendingQuote();
+      const input = screen.getByLabelText(/Prompt \*/);
+      await view.user.clear(input);
+      await view.user.type(input, 'synthetic-order-revised');
+      await view.user.clear(screen.getByLabelText('Image count'));
+      await view.user.type(screen.getByLabelText('Image count'), '1');
+      expect(reserve()).toBeEnabled();
+      await view.user.click(reserve());
+      await waitFor(() => expect(accepted).toHaveBeenCalledOnce());
+      await release(failure);
+      expect(quotes).toHaveLength(2);
+      expect(orders).toHaveLength(1);
+      expect(JSON.parse(orders[0])).toMatchObject({ prompt: 'synthetic-order-revised', n: 1 });
+      expect(accepted).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('alert')).toBeNull();
+      assertNoSensitiveQueryCache(view.queryClient, [
+        'synthetic-order-original',
+        'synthetic-order-revised',
+      ]);
+    },
+  );
+});
+
 describe('picture book page state', () => {
   it('retains prompt and count across different model limits and submits only after correction', async () => {
     const first = { ...modelFixture(), display_name: 'First model' };
@@ -199,6 +325,10 @@ describe('picture book page state', () => {
     ).toBeVisible();
     await view.user.click(screen.getByRole('button', { name: 'Reserve currency and join queue' }));
     await screen.findByText(/retry this order with the same content and price/i);
+    view.rerender(
+      <ModelForm account="1" models={[]} available={false} wallet={wallet} onAccepted={accepted} />,
+    );
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
     expect(screen.getByLabelText(/Prompt \*/)).toBeDisabled();
     expect(screen.getByLabelText('Image model')).toBeDisabled();
     assertNoSensitiveQueryCache(view.queryClient, ['synthetic-private-prompt-marker']);
