@@ -39,11 +39,6 @@ func fixedDecimal(raw json.RawMessage) (*big.Rat, error) {
 	return valueRat, nil
 }
 
-func fixedFloatDecimal(value float64) *big.Rat {
-	rational, _ := new(big.Rat).SetString(strconv.FormatFloat(value, 'f', -1, 64))
-	return rational
-}
-
 func fixedCanonicalNumber(raw json.RawMessage) (float64, error) {
 	exact, err := fixedDecimal(raw)
 	if err != nil {
@@ -51,7 +46,7 @@ func fixedCanonicalNumber(raw json.RawMessage) (float64, error) {
 	}
 	value, err := scalar(raw)
 	number, ok := value.(float64)
-	if err != nil || !ok || exact.Cmp(fixedFloatDecimal(number)) != 0 {
+	if err != nil || !ok || exact.Cmp(decimalRat(number)) != 0 {
 		return 0, ErrInvalid
 	}
 	return number, nil
@@ -68,16 +63,16 @@ func validateFixedNumbers(input SubmitInput, rules []ParameterRule) error {
 		if err != nil || rule.Type == "integer" && !value.IsInt() {
 			return ErrInvalid
 		}
-		if rule.Minimum != nil && value.Cmp(fixedFloatDecimal(*rule.Minimum)) < 0 || rule.Maximum != nil && value.Cmp(fixedFloatDecimal(*rule.Maximum)) > 0 {
+		if rule.Minimum != nil && value.Cmp(decimalRat(*rule.Minimum)) < 0 || rule.Maximum != nil && value.Cmp(decimalRat(*rule.Maximum)) > 0 {
 			return ErrInvalid
 		}
 		if rule.Step != nil {
 			base := new(big.Rat)
 			if rule.Minimum != nil {
-				base = fixedFloatDecimal(*rule.Minimum)
+				base = decimalRat(*rule.Minimum)
 			}
 			difference := new(big.Rat).Sub(value, base)
-			if !difference.Quo(difference, fixedFloatDecimal(*rule.Step)).IsInt() {
+			if !difference.Quo(difference, decimalRat(*rule.Step)).IsInt() {
 				return ErrInvalid
 			}
 		}

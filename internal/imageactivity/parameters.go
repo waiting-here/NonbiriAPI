@@ -57,6 +57,21 @@ func textLength(value, unit string) int {
 	}
 	return -1
 }
+func decimalRat(value float64) *big.Rat {
+	rational, _ := new(big.Rat).SetString(strconv.FormatFloat(value, 'f', -1, 64))
+	return rational
+}
+
+// Subtract after converting both decimal endpoints. A binary subtraction
+// first can shift a legal offset such as 0.3 - 0.1 off a 0.1 grid.
+func onDecimalStep(value, base, step float64) bool {
+	if step <= 0 || !finite(value) || !finite(base) || !finite(step) {
+		return false
+	}
+	difference := new(big.Rat).Sub(decimalRat(value), decimalRat(base))
+	return difference.Quo(difference, decimalRat(step)).IsInt()
+}
+
 func ruleValue(rule ParameterRule, value any, enum bool) error {
 	switch rule.Type {
 	case "string":
@@ -90,13 +105,7 @@ func ruleValue(rule ParameterRule, value any, enum bool) error {
 			if rule.Minimum != nil {
 				base = *rule.Minimum
 			}
-			rat := func(f float64) *big.Rat {
-				v, _ := new(big.Rat).SetString(strconv.FormatFloat(f, 'f', -1, 64))
-				return v
-			}
-			d := new(big.Rat).Sub(rat(n), rat(base))
-			d.Quo(d, rat(*rule.Step))
-			if !d.IsInt() {
+			if !onDecimalStep(n, base, *rule.Step) {
 				return ErrInvalid
 			}
 		}

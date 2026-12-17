@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"math/big"
 	"reflect"
 	"sort"
-	"strconv"
 )
 
 type CapabilitySupport string
@@ -348,7 +346,7 @@ func narrowerThanSource(source, manual ParameterRule) bool {
 		return false
 	}
 	if source.Step != nil {
-		if manual.Step == nil || !integralDecimalRatio(*manual.Step, *source.Step) {
+		if manual.Step == nil || !onDecimalStep(*manual.Step, 0, *source.Step) {
 			return false
 		}
 		base := float64(0)
@@ -359,7 +357,7 @@ func narrowerThanSource(source, manual ParameterRule) bool {
 		if manual.Minimum != nil {
 			manualBase = *manual.Minimum
 		}
-		if !integralDecimalRatio(manualBase-base, *source.Step) {
+		if !onDecimalStep(manualBase, base, *source.Step) {
 			return false
 		}
 	}
@@ -381,17 +379,6 @@ func narrowerThanSource(source, manual ParameterRule) bool {
 		}
 	}
 	return source.Dimensions == nil || reflect.DeepEqual(source.Dimensions, manual.Dimensions)
-}
-
-func integralDecimalRatio(numerator, denominator float64) bool {
-	if denominator <= 0 || !finite(numerator) || !finite(denominator) {
-		return false
-	}
-	toRat := func(n float64) *big.Rat {
-		v, _ := new(big.Rat).SetString(strconv.FormatFloat(n, 'f', -1, 64))
-		return v
-	}
-	return new(big.Rat).Quo(toRat(numerator), toRat(denominator)).IsInt()
 }
 
 // CompileCapability compiles safe source facts and manual constraints without
