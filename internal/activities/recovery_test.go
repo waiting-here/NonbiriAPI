@@ -182,7 +182,8 @@ func TestSettlementWorkerRetryBackoffAndCloseAreBounded(t *testing.T) {
 	}
 }
 
-func TestSettlementResumeReplaysSameCheckpoint(t *testing.T) {
+func frozenSinglePayout(t *testing.T) (*activityFixture, periodRecord, int64) {
+	t.Helper()
 	opensAt := beijingThursday(2027, 4, 1)
 	fixture := newActivityFixture(t, opensAt-1)
 	userID, _ := fixture.seedUser("resume", false)
@@ -206,7 +207,11 @@ func TestSettlementResumeReplaysSameCheckpoint(t *testing.T) {
 	if _, _, err := fixture.repository.RunSettlementStep(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	frozen := fixture.period(created.Value.ID)
+	return fixture, fixture.period(created.Value.ID), userID
+}
+
+func TestSettlementResumeReplaysSameCheckpoint(t *testing.T) {
+	fixture, frozen, _ := frozenSinglePayout(t)
 	mutation := fixture.control(http.MethodPost, routeAdminThursdayResume, map[string]any{"expected_revision": frozen.revision}, frozen.id)
 	first, _, err := fixture.repository.ResumeThursday(context.Background(), fixture.adminID, frozen.id, mutation, frozen.revision)
 	if err != nil || first.Value.State != PeriodStateSettled || first.Value.Entry != "0.001" ||

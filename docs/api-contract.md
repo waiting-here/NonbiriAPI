@@ -2084,13 +2084,21 @@ Announcement mutations return a bounded receipt and the detail is fetched separa
 
 The activity master switch pauses admission while preserving each activity's switch. Thursday may remain enabled after its last period settles; this idle state does not block public configuration, administrator branding, unrelated settings or startup. A change from effectively disabled to enabled still requires a configured, open or settling Thursday period in the same configuration transaction.
 
-The administrator page automatically schedules a new Thursday period for the next Thursday at 00:00 Beijing time (UTC+8), lasting 24 hours. On Thursday itself, a new period targets the following week. The page generates the date-based `period_key` and matching `opens_at`; neither requires manual input. Editing an existing configured period preserves its scheduled date. Saving the period and enabling the activity remain separate actions.
+The administrator page automatically schedules a new Thursday period for the next Thursday at 00:00 Beijing time (UTC+8), lasting 24 hours. On Thursday itself, a new period targets the following week. The page generates the date-based `period_key` and matching `opens_at` automatically. A draft that crosses midnight into Thursday displays the new date for review before it can be scheduled. Editing an existing configured period preserves its scheduled date. Saving the period and enabling the activity remain separate actions.
 
 `PUT /admin/api/activities/thursday/next` checks both date fields, the Beijing Thursday window and the activity state. Each request identifies the version the administrator actually reviewed.
 
 - To create a period, omit `expected_period_id` and set `expected_revision` to the activity configuration revision. Creation conflicts if another tab already scheduled a period.
 - To edit a scheduled period, send its `id` as `expected_period_id` and its own `revision` as `expected_revision`. A missing or different target, a stale revision or a period that has already started returns HTTP 409. Empty and null identifiers are invalid.
 - On conflict, reload the current schedule and review changes before saving. Older editing pages need a refresh. Previously completed requests retain their receipts for the original replay window.
+
+Append `/status` to any of the three activity write routes (config, next period, resume) and POST the original body with its original `Idempotency-Key` to check the receipt. The caller must still be the administrator. The lookup uses the original method, path IDs and normalized body, including the period ID for an edit.
+
+- `{"status":"applied"}` confirms that operation. Load the current settings or period to see any later changes.
+- `{"status":"not_recorded"}` means no live receipt was found. The write may still be in progress or the receipt may have expired. Recheck the current target and revision before offering a deliberate retry with the same key and body inside the original 24-hour window.
+- A different request using a recorded key returns HTTP 409. A failed lookup cannot establish the write result.
+
+Checks do not reserve keys, extend receipts, change settings or advance payouts. A successful write followed by a failed refresh requires only a fresh read.
 
 Thursday `literature` accepts empty text or up to 1,024 Unicode characters and 4,096 UTF-8 bytes. LF newlines and tabs are allowed; other control characters are rejected. CRLF input is normalized to LF before idempotency comparison and storage, and responses use LF. The user activity response exposes `thursday.next` only when both the activity master switch and Thursday switch are enabled. Its fields are `period_id`, `opens_at`, `closes_at`, `literature`, `entry`, `per_user_limit` and `pool_balance`. The page shows the current period before a separate next-period preview. Contributions remain restricted to the current open period.
 
