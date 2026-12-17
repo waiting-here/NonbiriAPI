@@ -591,6 +591,10 @@
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-subtle);
 }
+.nb-field__error,
+.nb-field__help {
+  overflow-wrap: anywhere;
+}
 .nb-field__help {
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);

@@ -371,6 +371,20 @@ for (const width of [1440, 390]) {
         return route.fulfill({ json: activity });
       });
       await page.goto(ADMIN_ORIGIN + '/limited-activities?activity=picture-book');
+      const cap = page.getByLabel('Total cumulative brush exchange cap');
+      const oversized = '3402823669209384634633746074317682114556';
+      await cap.fill(oversized);
+      await expect(cap).toHaveValue(oversized);
+      await expect(cap).toHaveAttribute('aria-invalid', 'true');
+      await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+      await expect(cap).toBeFocused();
+      const capField = cap.locator('xpath=ancestor::*[contains(@class,"nb-field")][1]');
+      await expect(capField.getByRole('alert')).toBeVisible();
+      expect(await capField.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+        1,
+      );
+      expect(calls.some((call) => call.path === prefix && call.method === 'PUT')).toBe(false);
+      await cap.fill(activity.module_config.brush_cap);
       await page.getByRole('tab', { name: 'Image generation service', exact: true }).click();
       await expect(page.getByLabel(/JSON|pointer|RPM|Concurrent generation/)).toHaveCount(0);
       await page.getByLabel('Service base URL').fill('https://images.example.invalid/v1');
