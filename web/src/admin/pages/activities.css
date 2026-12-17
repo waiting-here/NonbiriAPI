@@ -90,6 +90,19 @@
 .activity-review .nb-amount {
   font-size: inherit;
 }
+.period-review {
+  scroll-margin-block: 6rem;
+  margin-block-start: var(--nb-space-2);
+  overflow-wrap: anywhere;
+}
+.period-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.period-copy {
+  display: block;
+  white-space: pre-wrap;
+}
 .activity-tiers .nb-fields__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

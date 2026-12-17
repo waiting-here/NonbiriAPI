@@ -62,44 +62,15 @@ import {
 import { useAdminSession } from '../data';
 import { ButtonLink } from '../features/operations/ButtonLink';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
+import { PeriodReview } from '../features/activities/PeriodReview';
+import {
+  changedPeriodFields,
+  draftForPeriod,
+  type PeriodDraft,
+  type PeriodEdit,
+  type PeriodMutation,
+} from '../features/activities/periodDraft';
 import './activities.css';
-
-interface PeriodDraft {
-  literature: string;
-  entry: string;
-  per_user_limit: string;
-  platform: string;
-  welfare: string;
-  next_pool: string;
-}
-
-type PeriodMutation = PeriodDraft & {
-  period_key: string;
-  opens_at: number;
-  closes_at: number;
-  expected_revision: string;
-};
-
-const emptyPeriodDraft = (): PeriodDraft => ({
-  literature: '',
-  entry: '',
-  per_user_limit: '1',
-  platform: '0',
-  welfare: '0',
-  next_pool: '0',
-});
-
-const draftForPeriod = (period: Period | null): PeriodDraft =>
-  period
-    ? {
-        literature: period.literature,
-        entry: period.entry,
-        per_user_limit: String(period.per_user_limit),
-        platform: String(period.pumps_bp.platform / 100),
-        welfare: String(period.pumps_bp.welfare / 100),
-        next_pool: String(period.pumps_bp.next_pool / 100),
-      }
-    : emptyPeriodDraft();
 
 interface ActivitiesPageContentProps {
   account: string;
@@ -163,10 +134,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   const [configOverride, setConfigOverride] = useState<ActivitiesConfig | null>(null);
   const [configBase, setConfigBase] = useState<ActivitiesConfig | null>(null);
   const [confirmResume, setConfirmResume] = useState<{ id: string; revision: string } | null>(null);
-  const [periodOverride, setPeriodOverride] = useState<{
-    base: Period | null;
-    values: PeriodDraft;
-  } | null>(null);
+  const [periodOverride, setPeriodOverride] = useState<PeriodEdit | null>(null);
   const [nextSchedule, setNextSchedule] = useState(() => nextThursdaySchedule(Date.now()));
   useEffect(() => {
     const refresh = () => setNextSchedule(nextThursdaySchedule(Date.now()));
@@ -239,6 +207,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       putThursdayNext(
         {
           expected_revision: input.expected_revision,
+          ...(input.expected_period_id ? { expected_period_id: input.expected_period_id } : {}),
           period_key: input.period_key,
           opens_at: input.opens_at,
           literature: input.literature,
@@ -277,12 +246,10 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       window.removeEventListener('focus', refresh);
     };
   }, [now, period?.opens_at, period?.closes_at]);
-  const naturalWindow =
-    !!period && period.opens_at * 1_000 <= now && now < period.closes_at * 1_000;
   const periodLocked =
     period?.state === 'open' ||
     period?.state === 'settling' ||
-    (period?.state === 'configured' && naturalWindow);
+    (period?.state === 'configured' && period.opens_at * 1_000 <= now);
   const periodNeedsConfigRevision = period?.state !== 'configured';
   const periodAuthorityReady =
     thursday.data !== undefined &&
@@ -295,11 +262,19 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   const periodDraft = periodReceipt
     ? draftForPeriod(periodReceipt)
     : (periodOverride?.values ?? draftForPeriod(period));
+  const currentSchedule = scheduledPeriod ?? nextSchedule;
+  const periodUnchanged =
+    period?.state === 'configured' &&
+    !changedPeriodFields(draftForPeriod(period), periodDraft).length;
+  const periodDirty =
+    !!periodOverride &&
+    changedPeriodFields(draftForPeriod(periodOverride.base), periodOverride.values).length > 0;
   const periodStale =
     periodOverride !== null &&
     (periodOverride.base?.id !== period?.id ||
       periodOverride.base?.revision !== period?.revision ||
-      periodOverride.base?.state !== period?.state);
+      periodOverride.base?.state !== period?.state ||
+      periodOverride.schedule.opens_at !== currentSchedule.opens_at);
   const validUserLimit =
     /^\d+$/.test(periodDraft.per_user_limit) &&
     Number(periodDraft.per_user_limit) >= 1 &&
@@ -316,23 +291,27 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   const periodBusy = waitingForResult(savePeriod);
   const submittedConfig = saveConfig.outcome === 'unknown' ? saveConfig.variables : undefined;
   const submittedPeriod = savePeriod.outcome === 'unknown' ? savePeriod.variables : periodReceipt;
-  const schedule = submittedPeriod ?? scheduledPeriod ?? nextSchedule;
+  const schedule = submittedPeriod ?? currentSchedule;
   const editPeriod = (patch: Partial<PeriodDraft>) => {
     savePeriod.reset();
     const base = periodOverride ? periodOverride.base : period;
     const values = { ...periodDraft, ...patch };
     setPeriodOverride(
-      JSON.stringify(values) === JSON.stringify(draftForPeriod(base)) ? null : { base, values },
+      JSON.stringify(values) === JSON.stringify(draftForPeriod(base))
+        ? null
+        : { base, values, schedule: periodOverride?.schedule ?? currentSchedule },
     );
   };
-  const reviewLatestPeriod = () => {
-    if (!periodOverride) return;
-    const original = draftForPeriod(periodOverride.base);
-    const values = draftForPeriod(period);
-    for (const key of Object.keys(original) as (keyof PeriodDraft)[]) {
-      if (periodDraft[key] !== original[key]) values[key] = periodDraft[key];
-    }
-    setPeriodOverride({ base: period, values });
+  const reviewLatestPeriod = (values: PeriodDraft) => {
+    setPeriodOverride(
+      changedPeriodFields(draftForPeriod(period), values).length
+        ? { base: period, values, schedule: currentSchedule }
+        : null,
+    );
+    savePeriod.reset();
+  };
+  const discardPeriod = () => {
+    setPeriodOverride(null);
     savePeriod.reset();
   };
   const writePeriod = (input: PeriodMutation) =>
@@ -343,6 +322,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       !periodAuthorityReady ||
       periodLocked ||
       periodStale ||
+      periodUnchanged ||
       periodBusy ||
       !validPositiveAmount(periodDraft.entry) ||
       !validUserLimit ||
@@ -352,7 +332,18 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     )
       return;
     const submittedSchedule = scheduledPeriod ?? nextThursdaySchedule(Date.now());
-    if (!scheduledPeriod) setNextSchedule(submittedSchedule);
+    if (scheduledPeriod && scheduledPeriod.opens_at * 1000 <= Date.now()) {
+      setNow(Date.now());
+      void thursday.refetch();
+      return;
+    }
+    if (!scheduledPeriod && submittedSchedule.opens_at !== nextSchedule.opens_at) {
+      // A sleeping tab can miss the boundary before its focus/timer event.
+      setNextSchedule(submittedSchedule);
+      if (!periodOverride)
+        setPeriodOverride({ base: period, values: periodDraft, schedule: nextSchedule });
+      return;
+    }
     writePeriod({
       ...periodDraft,
       entry: activityAmount(periodDraft.entry)!,
@@ -361,6 +352,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       opens_at: submittedSchedule.opens_at,
       closes_at: submittedSchedule.closes_at,
       expected_revision: revision,
+      ...(period?.state === 'configured' ? { expected_period_id: period.id } : {}),
     });
   };
   const clearConfig = () => {
@@ -433,12 +425,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   return (
     <div className="page activities-admin-page">
       <DraftLeaveGuard
-        dirty={
-          configChanges > 0 ||
-          (periodOverride !== null &&
-            JSON.stringify(periodOverride.values) !==
-              JSON.stringify(draftForPeriod(periodOverride.base)))
-        }
+        dirty={configChanges > 0 || periodDirty}
         allowNavigation={({ currentLocation, nextLocation }) =>
           currentLocation.pathname === nextLocation.pathname
         }
@@ -483,7 +470,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
               ? text('正在保存', 'Saving')
               : waitingForResult(savePeriod)
                 ? text('请核对保存结果', 'Check the save result')
-                : periodOverride
+                : periodDirty
                   ? text('有修改待保存', 'Unsaved changes')
                   : period
                     ? periodStateLabels[period.state]
@@ -645,7 +632,8 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                       <dd>
                         <CreditNumber value={formatCredits(period.entry)} />{' '}
                         {t('admin.activities.units.credits')} /{' '}
-                        {formatCount(period.per_user_limit).display}
+                        {formatCount(period.per_user_limit).display}{' '}
+                        {text('次', period.per_user_limit === 1 ? 'entry' : 'entries')}
                       </dd>
                     </div>
                     {period.literature && (
@@ -863,33 +851,28 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         )}
                       </Note>
                     )}
-                    <ActivityFeedback
-                      operation={savePeriod}
-                      refreshing={config.isFetching || thursday.isFetching}
-                      retry={() => {
-                        if (savePeriod.variables) writePeriod(savePeriod.variables);
-                      }}
-                      saved={text(
-                        '排期已保存。活动开关和其他设置没有改动。',
-                        'Schedule saved. Activity switches and other settings are unchanged.',
-                      )}
-                    />
-                    {periodStale && !submittedPeriod && (
-                      <Note tone="warn">
-                        <p>
-                          {text(
-                            '服务端期次已更新。核对最新期次后可保留你改过的字段。',
-                            'The period changed on the server. Review the latest period to keep the fields you edited.',
-                          )}
-                        </p>
-                        <Button
-                          variant="secondary"
-                          disabled={!periodAuthorityReady || periodLocked || periodBusy}
-                          onClick={reviewLatestPeriod}
-                        >
-                          {text('按最新期次核对', 'Review latest period')}
-                        </Button>
-                      </Note>
+                    {!(periodStale && savePeriod.outcome === 'conflict') && (
+                      <ActivityFeedback
+                        operation={savePeriod}
+                        refreshing={config.isFetching || thursday.isFetching}
+                        retry={() => {
+                          if (savePeriod.variables) writePeriod(savePeriod.variables);
+                        }}
+                        saved={text(
+                          '排期已保存。活动开关和其他设置没有改动。',
+                          'Schedule saved. Activity switches and other settings are unchanged.',
+                        )}
+                      />
+                    )}
+                    {periodStale && periodOverride && !submittedPeriod && (
+                      <PeriodReview
+                        edit={periodOverride}
+                        current={period}
+                        schedule={currentSchedule}
+                        disabled={!periodAuthorityReady || periodLocked || periodBusy}
+                        onReview={reviewLatestPeriod}
+                        onDiscard={discardPeriod}
+                      />
                     )}
                     {!validPositiveAmount(periodDraft.entry) && (
                       <p id="period-entry-hint" className="nb-small nb-muted">
@@ -907,6 +890,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                           !periodAuthorityReady ||
                           periodLocked ||
                           periodStale ||
+                          periodUnchanged ||
                           !validUserLimit ||
                           periodBusy ||
                           invalidPumps ||
@@ -920,14 +904,11 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                       >
                         {text('保存并排期', 'Save and schedule')}
                       </Button>
-                      {periodOverride ? (
+                      {periodOverride && (!periodStale || periodLocked || !periodAuthorityReady) ? (
                         <Button
                           variant="secondary"
                           disabled={!scopeReady || periodBusy}
-                          onClick={() => {
-                            setPeriodOverride(null);
-                            savePeriod.reset();
-                          }}
+                          onClick={discardPeriod}
                         >
                           {t('common.cancel')}
                         </Button>

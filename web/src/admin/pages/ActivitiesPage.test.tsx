@@ -28,6 +28,14 @@ const previousPeriod: Period = {
   terminal_at: null,
 };
 
+const scheduled: Period = {
+  ...previousPeriod,
+  state: 'configured',
+  period_key: '2026-09-17',
+  opens_at: Date.parse('2026-09-17T00:00:00+08:00') / 1_000,
+  closes_at: Date.parse('2026-09-18T00:00:00+08:00') / 1_000,
+};
+
 const welfarePool: Pool = {
   id: `pol_${'C'.repeat(21)}A`,
   pool_type: 'welfare',
@@ -248,6 +256,7 @@ describe('automatic activity schedules', () => {
           literature: 'Next announcement',
         }),
       );
+      expect(writes[0]).not.toHaveProperty('expected_period_id');
       await screen.findByRole('heading', { name: 'Update configured next period' });
     },
   );
@@ -451,7 +460,7 @@ describe('automatic activity schedules', () => {
   });
 
   it('keeps a period edit until the operator reviews a newer version and preserves untouched server fields', async () => {
-    const period = { ...previousPeriod, state: 'configured' } as const;
+    const period = { ...scheduled };
     const writes = installActivities(period);
     const view = await renderActivities();
     await waitFor(() => expect(view.entry).toBeEnabled());
@@ -473,10 +482,120 @@ describe('automatic activity schedules', () => {
     await waitFor(() =>
       expect(writes[0]).toMatchObject({
         expected_revision: '10',
+        expected_period_id: period.id,
         literature: 'Server edit',
         entry: '4',
       }),
     );
+  });
+
+  it.each([true, false])(
+    'reviews a new period even if the revision matches the blank form, keep=%s',
+    async (keep) => {
+      const writes = installActivities(null);
+      const view = await renderActivities();
+      await waitFor(() => expect(view.entry).toBeEnabled());
+      const save = screen.getByRole('button', { name: 'Save and schedule' });
+      const literature = screen.getByLabelText('Literature');
+      fireEvent.change(view.entry, { target: { value: '7' } });
+      fireEvent.change(literature, { target: { value: 'Draft announcement' } });
+      const publish = (revision: string, entry: string) =>
+        act(async () => {
+          view.queryClient.setQueryData(adminPageKeys.thursday('fixture-admin'), {
+            period: { ...scheduled, revision, entry },
+          });
+        });
+      await publish('4', '1.5');
+      expect(await screen.findByText('A period is already scheduled')).toBeVisible();
+      const review = screen.getByText('Current settings → your edits').closest('.period-review')!;
+      expect(review).toHaveTextContent('1.5 → 7');
+      expect(review).toHaveTextContent('Previous announcement');
+      expect(review).toHaveTextContent('Draft announcement');
+      expect(save).toBeDisabled();
+      if (!keep) {
+        await view.user.click(screen.getByRole('button', { name: 'Use current schedule' }));
+        expect(view.entry).toHaveValue('1.5');
+        expect(literature).toHaveValue('Previous announcement');
+        expect(save).toBeDisabled();
+        expect(writes).toHaveLength(0);
+        return;
+      }
+      const reviewChanges = () =>
+        view.user.click(screen.getByRole('button', { name: 'Review latest period' }));
+      await reviewChanges();
+      expect(view.entry).toHaveValue('7');
+      expect(screen.getByLabelText('Per-user limit')).toHaveValue(2);
+      expect(save).toBeEnabled();
+      await publish('5', '2.75');
+      await waitFor(() => expect(save).toBeDisabled());
+      expect(
+        screen.getByText('Current settings → your edits').closest('.period-review'),
+      ).toHaveTextContent('2.75 → 7');
+      await reviewChanges();
+      expect(writes).toHaveLength(0);
+      await view.user.click(save);
+      await waitFor(() =>
+        expect(writes[0]).toMatchObject({
+          expected_revision: '5',
+          expected_period_id: scheduled.id,
+          entry: '7',
+          literature: 'Draft announcement',
+          per_user_limit: 2,
+          pumps_bp: scheduled.pumps_bp,
+        }),
+      );
+    },
+  );
+
+  it('keeps newer amounts and rates when only formatting changed locally', async () => {
+    const period = { ...scheduled };
+    const writes = installActivities(period);
+    const view = await renderActivities();
+    await waitFor(() => expect(view.entry).toBeEnabled());
+    const save = screen.getByRole('button', { name: 'Save and schedule' });
+    expect(save).toBeDisabled();
+    fireEvent.change(view.entry, { target: { value: '1.000' } });
+    fireEvent.change(screen.getByLabelText('Platform fee (%)'), { target: { value: '1.00' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Literature'), {
+      target: { value: 'New announcement' },
+    });
+    Object.assign(period, {
+      entry: '2',
+      revision: '10',
+      pumps_bp: { ...period.pumps_bp, platform: 245 },
+    });
+    await act(async () => {
+      await view.queryClient.invalidateQueries({
+        queryKey: adminPageKeys.thursday('fixture-admin'),
+      });
+    });
+    const incoming = await screen.findByText('Latest values to keep');
+    expect(incoming.closest('.period-review')).toHaveTextContent('1 → 2');
+    expect(incoming.closest('.period-review')).toHaveTextContent('1% → 2.45%');
+    await view.user.click(screen.getByRole('button', { name: 'Review latest period' }));
+    expect(view.entry).toHaveValue('2');
+    await view.user.click(save);
+    await waitFor(() =>
+      expect(writes[0]).toMatchObject({
+        entry: '2',
+        literature: 'New announcement',
+        pumps_bp: { platform: 245 },
+        expected_period_id: period.id,
+      }),
+    );
+  });
+
+  it('cannot edit a period that opened while the tab was suspended', async () => {
+    const writes = installActivities(scheduled);
+    const view = await renderActivities();
+    await waitFor(() => expect(view.entry).toBeEnabled());
+    fireEvent.change(view.entry, { target: { value: '7' } });
+    vi.mocked(Date.now).mockReturnValue(scheduled.opens_at * 1000);
+    fireEvent.click(screen.getByRole('button', { name: 'Save and schedule' }));
+    await screen.findByText('The activity is open or settling; its rules cannot be edited.');
+    expect(view.entry).toBeDisabled();
+    expect(writes).toHaveLength(0);
   });
 
   it('keeps an empty or out-of-range per-user limit out of a schedule write', async () => {
@@ -544,14 +663,15 @@ describe('automatic activity schedules', () => {
     fireEvent.focus(window);
     await screen.findByText(scheduledWindow('2027-01-07 00:00 — 2027-01-08 00:00'));
     expect(screen.getByLabelText('Literature')).toHaveValue('Retained draft');
-    await view.user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Save and schedule' })).toBeDisabled();
+    await view.user.click(screen.getByRole('button', { name: 'Discard edits' }));
     expect(view.entry).toHaveValue('');
     expect(screen.getByLabelText('Literature')).toHaveValue('');
     expect(screen.getByText(scheduledWindow('2027-01-07 00:00 — 2027-01-08 00:00'))).toBeVisible();
     expect(writes).toHaveLength(0);
   });
 
-  it('recalculates a new schedule on submission after a suspended tab crosses the boundary', async () => {
+  it('asks for review before moving a suspended draft to another Thursday', async () => {
     vi.mocked(Date.now).mockReturnValue(Date.parse('2026-12-30T15:59:59Z'));
     const writes = installActivities(null);
     const view = await renderActivities();
@@ -559,7 +679,17 @@ describe('automatic activity schedules', () => {
     await view.user.type(view.entry, '1');
     await view.user.type(screen.getByLabelText('Literature'), 'After midnight');
     vi.mocked(Date.now).mockReturnValue(Date.parse('2026-12-30T16:00:00Z'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save and schedule' }));
+    const save = screen.getByRole('button', { name: 'Save and schedule' });
+    fireEvent.click(save);
+    const warning = await screen.findByText('Review the new date');
+    expect(warning.closest('[role="alert"]')).toHaveTextContent(
+      '2026-12-31 00:00 → 2027-01-07 00:00',
+    );
+    expect(writes).toHaveLength(0);
+    expect(save).toBeDisabled();
+    await view.user.click(screen.getByRole('button', { name: 'Review latest period' }));
+    expect(writes).toHaveLength(0);
+    await view.user.click(save);
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toEqual(
       expect.objectContaining({

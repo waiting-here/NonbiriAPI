@@ -115,6 +115,7 @@ for (const scenario of [
     await page.getByRole('button', { name: saveLabel, exact: true }).click();
     await expect(page.getByRole('heading', { name: updateTitle, exact: true })).toBeVisible();
     expect(writes).toHaveLength(1);
+    expect(writes[0]).not.toHaveProperty('expected_period_id');
     expect(writes[0]).toMatchObject({
       expected_revision: '5',
       period_key: '2027-01-07',
@@ -133,12 +134,13 @@ for (const scenario of [
     await page.getByRole('button', { name: saveLabel, exact: true }).click();
     await expect.poll(() => writes.length).toBe(2);
     expect(writes[1]).toMatchObject({
+      expected_period_id: `thu_${'A'.repeat(22)}`,
       expected_revision: '1',
       period_key: '2027-01-07',
       opens_at: writes[0].opens_at,
       literature: 'Updated announcement',
     });
-    await expect(page.getByRole('button', { name: saveLabel, exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: saveLabel, exact: true })).toBeDisabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
