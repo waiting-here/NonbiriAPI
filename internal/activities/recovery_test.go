@@ -130,6 +130,8 @@ func TestSettlementUsesFixedParticipantBatchesAndClearsCheckpoint(t *testing.T) 
 	if checkpoint.state != PeriodStateSettling || !checkpoint.settlementCursor.Valid {
 		t.Fatalf("checkpoint period=%+v", checkpoint)
 	}
+	total := fmt.Sprint(SettlementBatchSize + 1)
+	assertThursdayProgress(t, fixture, created.Value.ID, fmt.Sprint(SettlementBatchSize), total, total, total)
 	assertReservedRows(t, fixture.store.DB(), "2")
 	second, _, err := fixture.repository.RunSettlementStep(context.Background())
 	if err != nil || second.ProcessedRows != 1 || second.More {
@@ -215,7 +217,8 @@ func TestSettlementResumeReplaysSameCheckpoint(t *testing.T) {
 	mutation := fixture.control(http.MethodPost, routeAdminThursdayResume, map[string]any{"expected_revision": frozen.revision}, frozen.id)
 	first, _, err := fixture.repository.ResumeThursday(context.Background(), fixture.adminID, frozen.id, mutation, frozen.revision)
 	if err != nil || first.Value.State != PeriodStateSettled || first.Value.Entry != "0.001" ||
-		first.Value.Settlement == nil || first.Value.Settlement.PayoutTotal != "0.001" {
+		first.Value.Settlement == nil || first.Value.Settlement.PayoutTotal != "0.001" ||
+		first.Value.Settlement.ParticipantCount != "1" || first.Value.Settlement.ProcessedCount != "1" {
 		t.Fatalf("resume result=%+v err=%v", first, err)
 	}
 	replayed, facts, err := fixture.repository.ResumeThursday(context.Background(), fixture.adminID, frozen.id, mutation, frozen.revision)

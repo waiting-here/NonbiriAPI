@@ -67,6 +67,7 @@ func TestThursdayCapacityContributionAndSettlement(t *testing.T) {
 	if err != nil || !first.Changed || !first.More {
 		t.Fatalf("freeze step = %+v err=%v", first, err)
 	}
+	assertThursdayProgress(t, fixture, periodID, "0", "2", "3", "2")
 	second, _, err := fixture.repository.RunSettlementStep(context.Background())
 	if err != nil || !second.Changed || second.More || second.ProcessedRows != 2 {
 		t.Fatalf("settlement step = %+v err=%v", second, err)

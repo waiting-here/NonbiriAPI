@@ -2100,6 +2100,10 @@ Append `/status` to any of the three activity write routes (config, next period,
 
 Checks do not reserve keys, extend receipts, change settings or advance payouts. A successful write followed by a failed refresh requires only a fresh read.
 
+Thursday settlement progress counts participants. In `settlement`, `processed_count` counts completed participant records and `participant_count` counts all participants, including those who could not receive a payout. Both are decimal strings. Repeated entries by the same participant increase `contribution_count`, while `eligible_contribution_count` counts eligible entries at the freeze. Neither entry count measures people paid.
+
+`GET /admin/api/activities/thursday` returns the active period or, in its absence, the most recent configuration error or a null period. A resume response can include a completed settlement even after it leaves this view. Older receipts may omit `participant_count`. In that case show only the processed count.
+
 Thursday `literature` accepts empty text or up to 1,024 Unicode characters and 4,096 UTF-8 bytes. LF newlines and tabs are allowed; other control characters are rejected. CRLF input is normalized to LF before idempotency comparison and storage, and responses use LF. The user activity response exposes `thursday.next` only when both the activity master switch and Thursday switch are enabled. Its fields are `period_id`, `opens_at`, `closes_at`, `literature`, `entry`, `per_user_limit` and `pool_balance`. The page shows the current period before a separate next-period preview. Contributions remain restricted to the current open period.
 
 `GET /admin/api/pools` accepts `pool_type=welfare|thursday` and `state=open|closed`, plus `cursor,limit` or numbered `page,page_size`; the response keeps the pool page envelope and adds `pagination` only in numbered mode. The page filters are independent and exact.

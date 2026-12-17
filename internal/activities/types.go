@@ -71,6 +71,7 @@ type SettlementView struct {
 	FrozenPool                string `json:"frozen_pool"`
 	ContributionCount         string `json:"contribution_count"`
 	EligibleContributionCount string `json:"eligible_contribution_count"`
+	ParticipantCount          string `json:"participant_count,omitempty"`
 	ProcessedCount            string `json:"processed_count"`
 	PayoutTotal               string `json:"payout_total"`
 	Rollover                  string `json:"rollover"`

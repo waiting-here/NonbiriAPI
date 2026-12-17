@@ -171,6 +171,11 @@ func readPeriodRecordTx(ctx context.Context, tx *sql.Tx, periodID string) (perio
 	return record, nil
 }
 
+// Each participant has one row, even after deletion or multiple contributions.
+// The settlement flag is constrained to 0 or 1.
+const thursdayProgressSQL = `SELECT COUNT(*), COALESCE(SUM(settled),0)
+FROM thursday_participants WHERE period_id=?`
+
 func projectPeriodTx(ctx context.Context, tx *sql.Tx, record periodRecord) (Period, error) {
 	period := Period{
 		ID: record.id, PeriodKey: record.periodKey, State: record.state,
@@ -186,14 +191,15 @@ func projectPeriodTx(ctx context.Context, tx *sql.Tx, record periodRecord) (Peri
 		period.TerminalAt = &value
 	}
 	if record.state == PeriodStateSettling || record.state == PeriodStateSettled {
-		var processed int64
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM thursday_participants WHERE period_id=? AND settled=1`, record.id).Scan(&processed); err != nil {
-			return Period{}, classifyDatabaseError("count settled Thursday participants", err)
+		var participants, processed int64
+		if err := tx.QueryRowContext(ctx, thursdayProgressSQL, record.id).Scan(&participants, &processed); err != nil {
+			return Period{}, classifyDatabaseError("count Thursday participants", err)
 		}
 		period.Settlement = &SettlementView{
 			FrozenPool:                formatMilliPoints(record.frozenPool.Big()),
 			ContributionCount:         record.frozenContributionCount.Decimal(),
 			EligibleContributionCount: record.eligibleContributionCount.Decimal(),
+			ParticipantCount:          strconv.FormatInt(participants, 10),
 			ProcessedCount:            strconv.FormatInt(processed, 10),
 			PayoutTotal:               formatMilliPoints(record.payoutTotal.Big()),
 			Rollover:                  formatMilliPoints(record.rollover.Big()),
