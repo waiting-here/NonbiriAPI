@@ -343,6 +343,99 @@ test('administrator saves inherited five-limit profiles and batches only the sel
   }
 });
 
+test('another tab changing one limit requires a fresh review for that user only', async ({
+  browser,
+}) => {
+  const { context, origin } = await session(browser, 'admin');
+  try {
+    const query = '?account_state=active&page=1&page_size=10';
+    const base = '/admin/api/users';
+    const list = await read<{ data: AdminUser[] }>(context, origin, base + query);
+    const [a, b] = list.data.filter((u) => !u.is_admin);
+    const path = base + '/' + b.id;
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(origin + '/users' + query);
+    const select = (u: AdminUser) =>
+      page.getByRole('checkbox', {
+        name: limits.selectLimitUser.replace('{{user}}', u.username),
+        exact: true,
+      });
+    await select(a).check();
+    await select(b).check();
+    const batch = await fold(page, limits.batchLimits);
+    const apply = (parent: Locator) =>
+      parent.getByRole('button', { name: limits.batchLimitApply, exact: true });
+    await batch
+      .getByLabel(limits.batchLimitAction.replace('{{label}}', limits.globalRPMLimit), {
+        exact: true,
+      })
+      .selectOption('set');
+    const field = batch.getByLabel(limits.globalRPMLimit, { exact: true });
+    await field.fill('63');
+    await apply(batch).click();
+    const confirm = page.getByRole('alertdialog', { name: limits.batchLimitApply });
+    await expect(confirm.getByRole('listitem')).toHaveCount(2);
+
+    const other = await context.newPage();
+    await other.goto(origin + '/users?user=' + b.id);
+    await other.getByRole('tab', { name: limits.tabLimits, exact: true }).click();
+    await other.getByLabel(limits.globalRPMLimit, { exact: true }).fill('65');
+    await save(other, other.getByRole('button', { name: limits.saveProfile, exact: true }), path);
+    const changed = await read<AdminUser>(context, origin, path);
+    expect(changed.global_rpm_limit).toBe('65');
+
+    const writes: { path: string; revision: string; key?: string }[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'PATCH' && new URL(r.url()).pathname.startsWith(base + '/')) {
+        writes.push({
+          path: new URL(r.url()).pathname,
+          revision: r.postDataJSON().expected_revision,
+          key: r.headers()['idempotency-key'],
+        });
+      }
+    });
+    const conflict = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === path && r.request().method() === 'PATCH',
+    );
+    await apply(confirm).click();
+    expect((await conflict).status()).toBe(409);
+    const report = batch.getByRole('list', { name: limits.batchResultList });
+    await expect(
+      report.getByRole('listitem').filter({ hasText: '#' + a.id + ' · ' + limits.batchLimitSaved }),
+    ).toHaveCount(1);
+    const rejected = report
+      .getByRole('listitem')
+      .filter({ hasText: '#' + b.id + ' · ' + limits.batchLimitFailed });
+    await expect(rejected).toContainText('65');
+    await expect(rejected).toContainText('63');
+    await expect(batch.getByRole('button', { name: limits.batchLimitRetry })).toHaveCount(0);
+    expect((await read<AdminUser>(context, origin, path)).global_rpm_limit).toBe('65');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(1);
+
+    await batch.getByRole('button', { name: limits.batchLimitNew }).click();
+    await expect(select(a)).not.toBeChecked();
+    await expect(select(b)).toBeChecked();
+    await expect(field).toHaveValue('63');
+    await apply(batch).click();
+    await expect(confirm.getByRole('listitem')).toHaveCount(1);
+    await expect(confirm.getByRole('listitem')).toContainText(b.username);
+    await save(page, apply(confirm), path);
+    await expect(report.getByRole('listitem')).toContainText(
+      '#' + b.id + ' · ' + limits.batchLimitSaved,
+    );
+    expect(writes.map((w) => w.path)).toEqual([base + '/' + a.id, path, path]);
+    expect(writes.map((w) => w.revision)).toEqual([a.revision, b.revision, changed.revision]);
+    expect(writes[2].key).toBeTruthy();
+    expect(writes[2].key).not.toBe(writes[1].key);
+    expect((await read<AdminUser>(context, origin, path)).global_rpm_limit).toBe('63');
+  } finally {
+    await context.close();
+  }
+});
+
 test('level five sees read-only profile fields and edits lower-user limits within its hierarchy', async ({
   browser,
 }, info) => {

@@ -196,10 +196,12 @@ interface ErrorDetail {
 export function ErrorState({
   error,
   onRetry,
+  retryLabel,
   detail,
 }: {
   error: unknown;
   onRetry?: () => void;
+  retryLabel?: string;
   /** Explicitly supplied, already-cleaned detail for an authorized surface. */
   detail?: ErrorDetail;
 }) {
@@ -230,7 +232,7 @@ export function ErrorState({
         ) : null}
         {onRetry && !unauthorized ? (
           <Button type="button" onClick={onRetry}>
-            {t('common.retry')}
+            {retryLabel ?? t('common.retry')}
           </Button>
         ) : null}
       </div>

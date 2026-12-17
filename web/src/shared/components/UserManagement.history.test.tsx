@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { managedUserFixture } from '../../../test/fixtures/managedUsers';
 import { UserLimitBatch } from './UserLimitBatch';
 import { defaultStewardPermissions } from '@shared/operations/stewardPermissions';
@@ -233,4 +233,191 @@ it('confirms the selected users and limit, then retries only uncertain items wit
   await waitFor(() => expect(screen.getAllByText(/Saved/, { selector: 'li' })).toHaveLength(2));
   expect(writes.mock.calls.map((call) => call[1])).toEqual(['7', '8', '8']);
   expect(writes.mock.calls[2]?.slice(0, 4)).toEqual(writes.mock.calls[1]?.slice(0, 4));
+});
+
+async function applyTwoLimits(failure: 'lost' | 'conflict' | 'refresh' | 'page') {
+  const initial = ['7', '8'].map((id) => ({ ...managedUserFixture(id), username: 'Shared name' }));
+  const other = [{ ...managedUserFixture('21'), username: 'Shared name' }];
+  const refreshed = initial.map((u, i) => ({
+    ...u,
+    revision: '2',
+    global_rpm_limit: failure === 'conflict' && i === 1 ? '65' : '63',
+    effective_global_rpm_limit: failure === 'conflict' && i === 1 ? '65' : '63',
+  }));
+  const writes = vi.spyOn(managedUsers, 'mutateManagedUser').mockResolvedValueOnce(refreshed[0]!);
+  if (failure === 'conflict')
+    writes.mockRejectedValueOnce(new ApiError('conflict', 'Already edited', 409));
+  else if (failure === 'refresh') writes.mockResolvedValueOnce(refreshed[1]!);
+  else writes.mockRejectedValueOnce(new ApiError('network_error', 'The response was lost.', 0));
+  writes.mockResolvedValue(refreshed[1]!);
+  let failedReads = 0;
+  const reads = vi
+    .spyOn(managedUsers, 'getManagedAccountsPage')
+    .mockImplementation(async (_role, _state, _banned, _query, _level, page, page_size) => {
+      if (
+        writes.mock.calls.length === 2 &&
+        (failure === 'lost' || failure === 'refresh') &&
+        !failedReads++
+      ) {
+        throw new ApiError('unavailable', 'Refresh interrupted.', 503);
+      }
+      const rows = page === '2' ? other : writes.mock.calls.length ? refreshed : initial;
+      return {
+        data: rows.map((user) => ({ account_state: 'active' as const, user })),
+        pagination: { page, page_size, total_items: '21', total_pages: '2' },
+        next_cursor: null,
+      };
+    });
+  const view = await renderWithProviders(
+    <UserManagement role="admin" account="fixture-admin" scopeReady sessionError={null} />,
+    { station: 'admin', role: 'admin', locale: 'en', route: '/users' },
+  );
+  view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+  const all = await screen.findByRole('checkbox', { name: 'Select eligible users on this page' });
+  await view.user.click(all);
+  await view.user.click(screen.getByText('Edit selected users’ inference limits'));
+  await view.user.selectOptions(
+    screen.getByRole('combobox', { name: 'Global RPM per user action' }),
+    'set',
+  );
+  await view.user.type(screen.getByRole('textbox', { name: 'Global RPM per user' }), '63');
+  await view.user.click(screen.getByRole('button', { name: 'Apply to selected users' }));
+  const preview = await screen.findByRole('alertdialog');
+  const names = within(preview).getAllByRole('listitem');
+  expect(names).toHaveLength(2);
+  for (const [n, id] of ['7', '8'].entries())
+    expect(names[n]).toHaveTextContent('Shared name · ' + id);
+  await view.user.click(within(preview).getByRole('button', { name: 'Apply to selected users' }));
+  await waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(1));
+  await waitFor(() => expect(screen.queryByText(/Saving selected users/)).toBeNull());
+  return { view, writes, reads };
+}
+
+it('retains the original uncertain user after the list refresh fails', async () => {
+  const { view, writes } = await applyTwoLimits('lost');
+  const retry = await screen.findByRole('button', { name: /Retry .*users/ });
+  expect(retry).toBeEnabled();
+  const report = screen.getByRole('list', { name: 'Last bulk edit' });
+  const rows = within(report).getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('Shared name · #7 · Saved');
+  expect(rows[1]).toHaveTextContent('Shared name · #8');
+  expect(report).toHaveTextContent(/result is uncertain/i);
+  await view.user.click(retry);
+  await waitFor(() =>
+    expect(within(report).getAllByText(/Saved/, { selector: 'li' })).toHaveLength(2),
+  );
+  expect(writes.mock.calls.map((call) => call[1])).toEqual(['7', '8', '8']);
+  expect(writes.mock.calls[2]!.slice(0, 4)).toEqual(writes.mock.calls[1]!.slice(0, 4));
+});
+
+it('keeps an unfinished bulk edit separate from the next page and its selection', async () => {
+  const { view, writes } = await applyTwoLimits('page');
+  const next = await screen.findByRole('button', { name: 'Next' });
+  await waitFor(() => expect(next).toBeEnabled());
+  await view.user.click(next);
+  const other = await screen.findByRole('checkbox', { name: /Shared name/, description: /#21/ });
+  expect(other).not.toBeChecked();
+  await view.user.click(other);
+  const retry = await screen.findByRole('button', { name: /Retry .*users/ });
+  await view.user.click(retry);
+  await waitFor(() => expect(writes).toHaveBeenCalledTimes(3));
+  expect(writes.mock.calls.map((call) => call[1])).toEqual(['7', '8', '8']);
+  expect(writes.mock.calls[2]!.slice(0, 4)).toEqual(writes.mock.calls[1]!.slice(0, 4));
+  await view.user.click(await screen.findByRole('button', { name: 'Start a new edit' }));
+  expect(other).toBeChecked();
+});
+
+it('reads after a confirmed bulk edit without repeating either write', async () => {
+  const { view, writes, reads } = await applyTwoLimits('refresh');
+  const report = await screen.findByRole('list', { name: 'Last bulk edit' });
+  expect(within(report).getAllByText(/Saved/, { selector: 'li' })).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: /Retry .*users/ })).toBeNull();
+  const reload = screen.getByRole('button', { name: 'Reload user list' });
+  await view.user.click(reload);
+  await waitFor(() => expect(reads).toHaveBeenCalledTimes(3));
+  expect(writes).toHaveBeenCalledTimes(2);
+  expect(
+    await screen.findByRole('checkbox', { name: 'Select eligible users on this page' }),
+  ).toBeVisible();
+  expect(report).toBeVisible();
+});
+
+it('requires a new review when a user revision changed instead of replaying a rejected patch', async () => {
+  const { view, writes } = await applyTwoLimits('conflict');
+  const report = await screen.findByRole('list', { name: 'Last bulk edit' });
+  expect(screen.queryByRole('button', { name: /Retry .*users/ })).toBeNull();
+  expect(report).toHaveTextContent('65');
+  expect(report).toHaveTextContent('63');
+  await view.user.click(screen.getByRole('button', { name: 'Start a new edit' }));
+  const kept = await screen.findByRole('checkbox', { name: /Shared name/, description: /#8/ });
+  expect(kept).toBeChecked();
+  expect(
+    screen.getByRole('checkbox', { name: /Shared name/, description: /#7/ }),
+  ).not.toBeChecked();
+  expect(writes).toHaveBeenCalledTimes(2);
+  await view.user.click(screen.getByRole('button', { name: 'Apply to selected users' }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+  await view.user.click(within(dialog).getByRole('button', { name: 'Apply to selected users' }));
+  await waitFor(() => expect(writes).toHaveBeenCalledTimes(3));
+  expect(writes.mock.calls[2]![1]).toBe('8');
+  expect(writes.mock.calls[2]![2]).toMatchObject({
+    expected_revision: '2',
+    global_rpm_limit: '63',
+  });
+  expect(writes.mock.calls[2]![3]).not.toBe(writes.mock.calls[1]![3]);
+});
+
+it('drops a pending bulk report when the current account changes', async () => {
+  const { view, writes } = await applyTwoLimits('page');
+  const retry = await screen.findByRole('button', { name: 'Retry unfinished users' });
+  const leave = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(leave);
+  expect(leave.defaultPrevented).toBe(true);
+  await view.user.click(screen.getByRole('button', { name: 'Start a new edit' }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toHaveTextContent(/results are still uncertain/);
+  await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(retry).toBeVisible();
+  await act(async () => {
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'another-fixture' } });
+  });
+  expect(screen.queryByRole('list', { name: 'Last bulk edit' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Retry unfinished users' })).toBeNull();
+  expect(writes).toHaveBeenCalledTimes(2);
+});
+
+it('hides the old user rows when a new search is loading while retaining them only for page turns', async () => {
+  let release!: () => void;
+  const ready = new Promise<void>((done) => {
+    release = done;
+  });
+  const reads = vi
+    .spyOn(managedUsers, 'getManagedAccountsPage')
+    .mockImplementation(async (_role, _state, _banned, query, _level, page, page_size) => {
+      if (query) await ready;
+      return {
+        data: [{ account_state: 'active' as const, user: managedUserFixture(query ? '8' : '7') }],
+        pagination: { page, page_size, total_items: '1', total_pages: '1' },
+        next_cursor: null,
+      };
+    });
+  const view = await renderWithProviders(
+    <UserManagement role="admin" account="fixture-admin" scopeReady sessionError={null} />,
+    { station: 'admin', role: 'admin', locale: 'en', route: '/users' },
+  );
+  const first = await screen.findByRole('checkbox', { name: 'Select member-7 for limits' });
+  await view.user.click(first);
+  const field = screen.getByLabelText('Search users');
+  await view.user.type(field, 'member-8{Enter}');
+  await waitFor(() => expect(reads.mock.calls.at(-1)?.[3]).toBe('member-8'));
+  try {
+    expect(screen.queryByRole('checkbox', { name: 'Select member-7 for limits' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'member-7' })).toBeNull();
+  } finally {
+    await act(async () => release());
+  }
+  expect(
+    await screen.findByRole('checkbox', { name: 'Select member-8 for limits' }),
+  ).not.toBeChecked();
 });

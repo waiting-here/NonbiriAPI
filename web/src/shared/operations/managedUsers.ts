@@ -380,10 +380,10 @@ export const managedUserKeys = {
       query,
       level,
       userID,
-      page,
-      size,
       state,
       discordID,
+      page,
+      size,
     ] as const,
   callerKey: (role: ManagementRole, account: string, id: string) =>
     [...managementRoot(role), 'caller-key', account, id] as const,

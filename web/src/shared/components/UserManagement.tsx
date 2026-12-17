@@ -74,6 +74,7 @@ import {
   isNotFoundError,
   isUnauthorized,
 } from '@shared/query/http';
+import { retainQueryScope } from '@shared/query/retain';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { accountCopy, accountHistoryCopy } from './accountCopy';
 import { formatCredits } from '../../user/games/common/strict';
@@ -1293,19 +1294,20 @@ export function UserManagement({
     scopeReady,
     resetKey: `${accountState}|${banned}|${query}|${level}|${userID}|${discordID}`,
   });
+  const listKey = managedUserKeys.list(
+    role,
+    account,
+    banned,
+    query,
+    level,
+    userID,
+    pager.page,
+    pager.pageSize,
+    accountState,
+    discordID,
+  );
   const users = useQuery({
-    queryKey: managedUserKeys.list(
-      role,
-      account,
-      banned,
-      query,
-      level,
-      userID,
-      pager.page,
-      pager.pageSize,
-      accountState,
-      discordID,
-    ),
+    queryKey: listKey,
     queryFn: ({ signal }) =>
       getManagedAccountsPage(
         role,
@@ -1321,13 +1323,10 @@ export function UserManagement({
       ),
     retry: false,
     enabled: scopeReady && filtersValid,
-    placeholderData: (previous, previousQuery) =>
-      filtersValid &&
-      previousQuery?.queryKey[3] === account &&
-      previousQuery.queryKey[10] === accountState
-        ? previous
-        : undefined,
+    // Only the final page and page size can change while showing the previous rows.
+    placeholderData: filtersValid ? retainQueryScope(listKey.slice(0, -2)) : undefined,
   });
+  const listLoading = users.isFetching || users.isPlaceholderData;
   const detail = useQuery({
     queryKey: managedUserKeys.detail(role, account, selected),
     queryFn: ({ signal }) => getManagedUserDetail(role, selected, signal),
@@ -1340,20 +1339,8 @@ export function UserManagement({
     retry: false,
     enabled: Boolean(selectedDeleted) && scopeReady,
   });
-  const batchScope = JSON.stringify([
-    account,
-    role,
-    actorLevel,
-    permissions?.revision,
-    query,
-    banned,
-    level,
-    userID,
-    discordID,
-    accountState,
-    pager.page,
-    pager.pageSize,
-  ]);
+  const batchAuthority = JSON.stringify([account, role, actorLevel, permissions?.revision]);
+  const batchScope = JSON.stringify([batchAuthority, listKey]);
   const [limitSelection, setLimitSelection] = useState<{ scope: string; ids: string[] }>({
     scope: '',
     ids: [],
@@ -1449,7 +1436,7 @@ export function UserManagement({
       : '';
   const navigationReady =
     !users.isPending &&
-    !users.isFetching &&
+    !listLoading &&
     (!selection ||
       (selected
         ? !detail.isPending && !detail.isFetching
@@ -1643,24 +1630,23 @@ export function UserManagement({
           <Card>
             {embedded ? <h2>{t('management.users.listTitle')}</h2> : null}
             {accountState === 'deleted' ? <p>{accountHistoryCopy(t).coverage}</p> : null}
-            {scopeReady &&
-            !sessionError &&
-            !users.error &&
-            users.data &&
-            eligibleUsers.length > 0 ? (
+            {scopeReady && !sessionError && mayBatch ? (
               <UserLimitBatch
-                key={batchScope}
+                key={batchAuthority}
+                scope={batchScope}
                 role={role}
-                users={eligibleUsers}
+                users={filtersValid && !users.error ? eligibleUsers : []}
                 limits={batchPolicy?.limits}
                 blockedInheritedLimits={batchPolicy ? blockedInheritedLimits : undefined}
                 selected={limitSelected}
                 onSelected={setLimitSelected}
                 onBusy={setBatchBusy}
-                loading={users.isFetching}
+                loading={listLoading}
                 refresh={async () => {
+                  if (!filtersValid) return;
                   const result = await users.refetch();
-                  if (result.error) throw result.error;
+                  // The list has its own read-only retry below the per-user report.
+                  if (result.error) return;
                   if (selected) {
                     const current = await detail.refetch();
                     if (current.error) throw current.error;
@@ -1673,14 +1659,18 @@ export function UserManagement({
             ) : users.isPending ? (
               <LoadingState />
             ) : users.error ? (
-              <ErrorState error={users.error} onRetry={() => void users.refetch()} />
+              <ErrorState
+                error={users.error}
+                retryLabel={t('management.users.reloadList')}
+                onRetry={() => void users.refetch()}
+              />
             ) : users.data.data.length === 0 ? (
               <EmptyState
                 title={t('management.users.empty')}
                 body={t('management.users.emptyBody')}
               />
             ) : (
-              <div {...userResults} aria-busy={users.isFetching}>
+              <div {...userResults} aria-busy={listLoading}>
                 <DataTable
                   dense
                   caption={t('management.users.listTitle')}
@@ -1707,7 +1697,7 @@ export function UserManagement({
                                     limitSelected.length > 0 &&
                                     limitSelected.length < eligibleUsers.length
                                   }
-                                  disabled={batchBusy || users.isFetching}
+                                  disabled={batchBusy || listLoading}
                                   onChange={(event) =>
                                     setLimitSelected(
                                       event.target.checked
@@ -1729,7 +1719,7 @@ export function UserManagement({
                                       user: entry.user.username,
                                     })}
                                     checked={limitSelected.includes(entry.user.id)}
-                                    disabled={batchBusy || users.isFetching}
+                                    disabled={batchBusy || listLoading}
                                     onChange={(event) =>
                                       setLimitSelected(
                                         event.target.checked
@@ -1766,7 +1756,7 @@ export function UserManagement({
                               className="user-list-name"
                               title={deleted ? accountLabels.deleted : entry.user.username}
                               type="button"
-                              disabled={!scopeReady || users.isFetching}
+                              disabled={!scopeReady || listLoading}
                               aria-label={deleted ? t('management.users.view') : undefined}
                               onClick={() =>
                                 deleted
@@ -1820,7 +1810,7 @@ export function UserManagement({
                               <button
                                 type="button"
                                 className="user-list-grants"
-                                disabled={!scopeReady || users.isFetching}
+                                disabled={!scopeReady || listLoading}
                                 onClick={() => selectUser(entry.user.id, true)}
                                 aria-label={t('management.permissions.openFor', {
                                   name: entry.user.username,
@@ -1895,7 +1885,7 @@ export function UserManagement({
                 resultsId={userResults.id}
                 metadata={users.data.pagination}
                 requestedPage={pager.page}
-                busy={users.isFetching || batchBusy}
+                busy={listLoading || batchBusy}
                 onPageChange={pager.setPage}
                 onPageSizeChange={pager.setPageSize}
               />
