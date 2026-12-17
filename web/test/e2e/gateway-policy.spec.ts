@@ -224,7 +224,16 @@ for (const [width, theme] of [
         if (role !== 'owner') await page.getByText('Failure strategy', { exact: true }).click();
         const control = page.locator('.failure-policy-control').first();
         await expect(control).toBeVisible();
-        await control.getByLabel(copy.label).fill('0');
+        const field = control.getByLabel(copy.label);
+        const overflow = '1'.repeat(40);
+        await field.fill(overflow);
+        await expect(field).toHaveValue(overflow);
+        await expect(field).toHaveAccessibleDescription(/340282366920938463463374607431768211455/);
+        await expect(control.getByRole('button', { name: copy.save, exact: true })).toBeDisabled();
+        await field.fill('340282366920938463463374607431768211455');
+        await expect(control.getByRole('button', { name: copy.save, exact: true })).toBeEnabled();
+        expect(writes).toEqual([]);
+        await field.fill('0');
         await expect(control.getByRole('combobox')).toHaveCount(0);
         await expect(
           control.getByText(commonEn.common.smartBackoff.automaticHelp, { exact: true }),

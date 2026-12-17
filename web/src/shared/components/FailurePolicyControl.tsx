@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { charityKeys } from '@shared/operations/charity';
 import { responseOutcomeUnknown } from '@shared/operations/api';
+import { U128_MAX } from '@shared/operations/wire';
 import {
   saveFailurePolicy,
   validFailureThreshold,
@@ -36,18 +37,27 @@ export function FailureThresholdInput({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
+  const valid = validFailureThreshold(value);
+  const error = valid
+    ? undefined
+    : /^[1-9]\d{38,}$/.test(value)
+      ? t('common.failurePolicy.tooLarge', { maximum: U128_MAX.toString() })
+      : t('common.failurePolicy.invalid');
   return (
     <div className="failure-policy-input">
-      <Field label={t('common.failurePolicy.label')} help={t('common.failurePolicy.help')}>
+      <Field
+        label={t('common.failurePolicy.label')}
+        help={t('common.failurePolicy.help')}
+        error={error}
+      >
         {(props) => (
           <input
             {...props}
             type="text"
             inputMode="numeric"
-            maxLength={39}
             value={value}
             disabled={disabled}
-            aria-invalid={!validFailureThreshold(value)}
+            aria-invalid={!valid}
             onClick={(event) => event.stopPropagation()}
             onChange={(event) => onChange(event.target.value)}
           />

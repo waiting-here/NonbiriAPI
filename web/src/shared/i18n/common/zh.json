@@ -310,7 +310,8 @@
       "recalculate": "保存后保留失败次数，并重新计算报错下架状态。",
       "save": "保存失败策略",
       "done": "失败策略已保存并重新计算。",
-      "invalid": "请填写有效的连续失败阈值。"
+      "invalid": "请填 0 或正整数，开头不要多写 0。",
+      "tooLarge": "下架阈值不能超过 {{maximum}}。"
     },
     "smartBackoff": {
       "unavailableTime": "重试时间暂不可用",

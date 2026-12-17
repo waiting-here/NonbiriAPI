@@ -310,7 +310,8 @@
       "recalculate": "Saving keeps the failure count and recalculates automatic disabling.",
       "save": "Save failure policy",
       "done": "Failure policy saved and recalculated.",
-      "invalid": "Enter a valid consecutive failure threshold."
+      "invalid": "Enter 0 or a positive whole number without leading zeros.",
+      "tooLarge": "The disable threshold cannot exceed {{maximum}}."
     },
     "smartBackoff": {
       "unavailableTime": "Retry time unavailable",

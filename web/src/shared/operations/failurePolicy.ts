@@ -2,10 +2,10 @@ import { normalizeSmartBackoffFields, type SmartBackoffFields } from './smartBac
 import { ApiError } from '@shared/query/http';
 import { decoded, idempotentOptions } from './api';
 import { charityScopePath } from './charityScope';
-import { boolean, decimal, decimalID, invalidResponse, record } from './wire';
+import { boolean, decimal, decimalID, invalidResponse, record, U128_MAX } from './wire';
 
 export function validFailureThreshold(value: string): boolean {
-  return /^(0|[1-9][0-9]{0,38})$/.test(value) && BigInt(value) <= (1n << 128n) - 1n;
+  return /^(0|[1-9][0-9]{0,38})$/.test(value) && BigInt(value) <= U128_MAX;
 }
 export interface FailurePolicy extends SmartBackoffFields {
   donation_id: string;

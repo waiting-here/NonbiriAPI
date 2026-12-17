@@ -1020,10 +1020,19 @@ describe('donation composer recovery', () => {
     await view.user.click(first.querySelector('summary')!);
     const threshold = (element: HTMLElement) =>
       within(element).getByRole('textbox', { name: 'Consecutive failure disable threshold' });
+    const overflow = '1'.repeat(40);
+    await view.user.clear(threshold(first));
+    await view.user.paste(overflow);
+    expect(threshold(first)).toHaveValue(overflow);
+    expect(threshold(first)).toHaveAccessibleDescription(/340282366920938463463374607431768211455/);
     await view.user.clear(threshold(first));
     await view.user.type(threshold(first), '4');
     const bulk = screen.getByText('Fill selected keys').closest('details')!;
     await view.user.click(bulk.querySelector('summary')!);
+    await view.user.clear(threshold(bulk));
+    await view.user.paste(overflow);
+    expect(threshold(bulk)).toHaveValue(overflow);
+    expect(within(bulk).getByRole('button', { name: 'Apply failure threshold' })).toBeDisabled();
     await view.user.clear(threshold(bulk));
     await view.user.type(threshold(bulk), '7');
     await view.user.click(within(bulk).getByRole('button', { name: 'Apply failure threshold' }));
