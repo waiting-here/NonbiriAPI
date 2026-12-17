@@ -1069,6 +1069,30 @@ func controlReceiptInput(adminID int64, role managementRole, control ControlMuta
 	}, nil
 }
 
+// controlReceiptStatus runs inside the same read transaction that authorized
+// the actor and target. A missing receipt is not a decision to replay.
+func (s *Service) controlReceiptStatus(ctx context.Context, tx *sql.Tx, actor int64, role managementRole, control ControlMutation) (string, error) {
+	now := s.now().Unix()
+	if !validNow(now) {
+		return "", ErrUnavailable
+	}
+	input, err := controlReceiptInput(actor, role, control, now)
+	if err != nil {
+		return "", err
+	}
+	applied, err := idempotency.ControlApplied(ctx, tx, input)
+	if errors.Is(err, idempotency.ErrConflict) || errors.Is(err, idempotency.ErrInProgress) {
+		return "", ErrConflict
+	}
+	if err != nil {
+		return "", classifyDatabaseError("check control receipt", err)
+	}
+	if applied {
+		return "applied", nil
+	}
+	return "not_recorded", nil
+}
+
 func beginControlMutation(ctx context.Context, tx *sql.Tx, adminID int64, role managementRole, control ControlMutation, now int64) (idempotency.Decision, error) {
 	input, err := controlReceiptInput(adminID, role, control, now)
 	if err != nil {

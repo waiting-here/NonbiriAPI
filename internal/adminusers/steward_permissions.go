@@ -13,6 +13,7 @@ import (
 )
 
 const routeStewardPermissions = "/admin/api/users/{id}/steward-permissions"
+const routeStewardPermissionStatus = routeStewardPermissions + "/status"
 
 func (s *Service) beginPermissionManagement(ctx context.Context, actorID, userID int64, role managementRole, readOnly bool) (*sql.Tx, authz.StewardPermissions, error) {
 	tx, err := s.beginManagement(ctx, actorID, role, readOnly)
@@ -61,58 +62,96 @@ func (api *httpAPI) getStewardPermissions(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, policy)
 }
 
-func (api *httpAPI) putStewardPermissions(w http.ResponseWriter, r *http.Request, actor AdminPrincipal) {
+type policyChange struct {
+	userID   int64
+	expected int64
+	policy   authz.StewardPermissions
+	control  ControlMutation
+}
+
+func (api *httpAPI) readPolicyChange(w http.ResponseWriter, r *http.Request) (policyChange, bool) {
 	id, ok := pathUserID(r)
 	if !ok {
 		writeError(w, ErrNotFound)
-		return
+		return policyChange{}, false
 	}
 	if !requireEmptyQuery(w, r) {
-		return
+		return policyChange{}, false
 	}
 	object, ok := decodeStrictObject(w, r)
 	if !ok {
-		return
+		return policyChange{}, false
 	}
 	if !exactObject(object, "expected_revision", "permissions", "limits", "donation_scope") {
 		writeError(w, ErrInvalidRequest)
-		return
+		return policyChange{}, false
 	}
 	revision, ok := requiredString(object, "expected_revision")
 	expected, err := strconv.ParseInt(revision, 10, 64)
 	if !ok || err != nil || expected < 0 || expected == math.MaxInt64 || strconv.FormatInt(expected, 10) != revision {
 		writeError(w, ErrInvalidRequest)
-		return
+		return policyChange{}, false
 	}
 	scope, scopeOK := requiredString(object, "donation_scope")
 	if !scopeOK {
 		writeError(w, ErrInvalidRequest)
-		return
+		return policyChange{}, false
 	}
 	p := authz.StewardPermissions{Revision: revision, DonationScope: authz.DonationScope(scope)}
 	// Pointer values keep JSON null distinct from false.
 	var booleans map[string]*bool
 	if json.Unmarshal(object["permissions"], &booleans) != nil || json.Unmarshal(object["limits"], &p.Limits) != nil {
 		writeError(w, ErrInvalidRequest)
-		return
+		return policyChange{}, false
 	}
 	p.Permissions = make(map[string]bool, len(booleans))
 	for key, value := range booleans {
 		if value == nil {
 			writeError(w, ErrInvalidRequest)
-			return
+			return policyChange{}, false
 		}
 		p.Permissions[key] = *value
 	}
 	if authz.ValidateStewardPermissions(p) != nil {
 		writeError(w, ErrInvalidRequest)
-		return
+		return policyChange{}, false
 	}
 	control, ok := makeControl(w, r, api.role.route(routeStewardPermissions), id, map[string]any{"expected_revision": revision, "permissions": p.Permissions, "limits": p.Limits, "donation_scope": p.DonationScope})
 	if !ok {
+		return policyChange{}, false
+	}
+	control.Method = http.MethodPut
+	return policyChange{id, expected, p, control}, true
+}
+
+func (api *httpAPI) stewardPermissionStatus(w http.ResponseWriter, r *http.Request, actor AdminPrincipal) {
+	change, ok := api.readPolicyChange(w, r)
+	if !ok {
 		return
 	}
-	result, err := api.service.replaceStewardPermissions(r.Context(), actor.UserID, id, api.role, control, expected, p)
+	tx, policy, err := api.service.beginPermissionManagement(r.Context(), actor.UserID, change.userID, api.role, true)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	defer tx.Rollback()
+	status, err := api.service.controlReceiptStatus(r.Context(), tx, actor.UserID, api.role, change.control)
+	if err == nil {
+		err = commitTx(tx, "commit steward permission receipt read")
+	}
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": status, "policy": policy})
+}
+
+func (api *httpAPI) putStewardPermissions(w http.ResponseWriter, r *http.Request, actor AdminPrincipal) {
+	change, ok := api.readPolicyChange(w, r)
+	if !ok {
+		return
+	}
+	result, err := api.service.replaceStewardPermissions(r.Context(), actor.UserID, change.userID, api.role, change.control, change.expected, change.policy)
 	if err != nil {
 		writeError(w, err)
 		return

@@ -309,13 +309,14 @@ func responseCode(t *testing.T, recorder *httptest.ResponseRecorder) string {
 
 func TestRegisterRoutesOwnsOnlyFrozenCorrectiveSurface(t *testing.T) {
 	fixture := newAdminUsersFixture(t)
-	if len(fixture.registrar.routes) != 30 {
+	if len(fixture.registrar.routes) != 31 {
 		t.Fatalf("registered routes=%d", len(fixture.registrar.routes))
 	}
 	want := map[string]bool{
 		"GET " + routeEndpointTagRules: true, "PUT " + routeEndpointTagRules: true, "DELETE " + routeEndpointTagRules: true,
 		"GET " + routeStewardPermissions: true, "PUT " + routeStewardPermissions: true,
-		"GET " + routeBlacklist: true, "POST " + routeBlacklist: true, "POST " + routeBlacklistRemove: true,
+		"POST " + routeStewardPermissionStatus: true,
+		"GET " + routeBlacklist:                true, "POST " + routeBlacklist: true, "POST " + routeBlacklistRemove: true,
 		"GET " + routeBlacklistEvents: true, "GET " + routeDeletedUser: true, "GET " + routeDeletionDuelAborts: true,
 		"GET " + routeCallerKey: true, "POST " + routeCallerKeyRevoke: true,
 		"GET " + routeUsers: true, "GET " + routeUser: true, "PATCH " + routeUser: true,

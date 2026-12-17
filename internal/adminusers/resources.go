@@ -71,30 +71,6 @@ func validResourceAdjustment(input rewards.ResourceAdjustment) bool {
 	return rewards.ValidateResourceAdjustment(input) == nil && validReason(input.Reason) && strings.TrimSpace(input.Reason) != "" && utf8.RuneCountInString(input.Reason) <= 512
 }
 
-func (s *Service) resourceAdjustmentApplied(ctx context.Context, actor, user int64, role managementRole, control ControlMutation) (bool, error) {
-	now := s.now().Unix()
-	if !validNow(now) {
-		return false, ErrUnavailable
-	}
-	tx, _, _, err := s.beginResourceManagement(ctx, actor, user, role, adjustmentCheck)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	input, err := controlReceiptInput(actor, role, control, now)
-	if err != nil {
-		return false, err
-	}
-	applied, err := idempotency.ControlApplied(ctx, tx, input)
-	if errors.Is(err, idempotency.ErrConflict) || errors.Is(err, idempotency.ErrInProgress) {
-		return false, ErrConflict
-	}
-	if err != nil {
-		return false, classifyDatabaseError("check resource adjustment receipt", err)
-	}
-	return applied, commitTx(tx, "commit resource receipt read")
-}
-
 func (s *Service) adjustResource(ctx context.Context, actor, user int64, role managementRole, control ControlMutation, input rewards.ResourceAdjustment) (MutationResult[rewards.ResourceAdjustmentResult], error) {
 	var zero MutationResult[rewards.ResourceAdjustmentResult]
 	if !validResourceAdjustment(input) {
@@ -207,14 +183,19 @@ func (api *httpAPI) resourceAdjustmentStatus(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	applied, err := api.service.resourceAdjustmentApplied(r.Context(), actor.UserID, id, api.role, control)
+	tx, _, _, err := api.service.beginResourceManagement(r.Context(), actor.UserID, id, api.role, adjustmentCheck)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	status := "not_recorded"
-	if applied {
-		status = "applied"
+	defer tx.Rollback()
+	status, err := api.service.controlReceiptStatus(r.Context(), tx, actor.UserID, api.role, control)
+	if err == nil {
+		err = commitTx(tx, "commit resource receipt read")
+	}
+	if err != nil {
+		writeError(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": status})
 }

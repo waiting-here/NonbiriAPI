@@ -73,8 +73,22 @@ account. GET accepts no query or body and returns
 The scope, every boolean and every limit listed below are required. Unknown or
 missing keys, null values and noncanonical or out-of-range limits are rejected. Revision is
 a canonical decimal string; `"0"` means no stored policy. A stale revision or
-conflicting idempotency request returns 409. Reuse the identical request and key
-when the result is unknown.
+conflicting idempotency request returns 409.
+
+If the PUT response is lost, send its exact body and `Idempotency-Key` to
+`POST /admin/api/users/{id}/steward-permissions/status` or
+`POST /api/steward/users/{id}/steward-permissions/status` on the original site.
+This read returns `{status,policy}` under current delegation rules. The policy
+and receipt come from the same snapshot. The check never changes permissions,
+adds a grant audit, reserves a key or extends the 24-hour receipt window.
+
+- `applied` confirms the original update at `expected_revision + 1`. A newer
+  policy takes precedence even if someone has since undone the exact change.
+- `not_recorded` means no unexpired receipt was found. The PUT could still be in
+  progress. If the revision changed, reconcile drafts against the returned policy.
+  Only retry a deliberately confirmed original request with the same key and
+  unchanged revision within the original window. A failed check proves nothing
+  about the write.
 
 `GET /api/me` includes `user.steward_permissions` with this complete shape.
 Level 6 receives all actions, maximum limits and full donation scope; levels 1–4

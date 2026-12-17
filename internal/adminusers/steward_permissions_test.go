@@ -7,7 +7,86 @@ import (
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 )
+
+func TestStewardPermissionReceiptDistinguishesLaterReversal(t *testing.T) {
+	f, manager := newStewardUsersFixture(t)
+	target := f.seedUser("grant-target", false)
+	peer := f.seedUser("other-steward", false)
+	level := func(id int64, n int) {
+		t.Helper()
+		if _, err := f.store.DB().Exec("UPDATE users SET level=? WHERE id=?", n, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	level(target, 5)
+	level(peer, 6)
+	const key = "policy-change-checked-001"
+	const field = "users.rpm_limit_max"
+	payload := func(revision, amount string) string {
+		t.Helper()
+		p := authz.DefaultStewardPermissions(5)
+		p.Limits[field] = amount
+		data, err := json.Marshal(map[string]any{"expected_revision": revision, "permissions": p.Permissions, "limits": p.Limits, "donation_scope": p.DonationScope})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	body := payload("0", "800")
+	check := func(who int64, data string, want int, status, revision, rpm string) {
+		t.Helper()
+		resp := stewardUserRequest(t, f, who, target, "POST", routeStewardPermissionStatus, "", data, key)
+		if resp.Code != want {
+			t.Fatalf("lookup %d expected %d: %s", resp.Code, want, resp.Body)
+		}
+		if want != 200 {
+			return
+		}
+		var out struct {
+			Status string                   `json:"status"`
+			Policy authz.StewardPermissions `json:"policy"`
+		}
+		if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil || out.Status != status || out.Policy.Revision != revision || out.Policy.Limits[field] != rpm {
+			t.Fatalf("lookup got %s %v", resp.Body, err)
+		}
+	}
+	put := func(who int64, data, identity string) {
+		t.Helper()
+		resp := stewardUserRequest(t, f, who, target, "PUT", routeStewardPermissions, "", data, identity)
+		if resp.Code != 200 {
+			t.Fatalf("policy save %d %s", resp.Code, resp.Body)
+		}
+	}
+	check(manager, body, 200, "not_recorded", "0", "4096")
+	check(target, body, 403, "", "", "")
+	check(manager, "{}", 400, "", "", "")
+	put(manager, body, key)
+	check(manager, body, 200, "applied", "1", "800")
+	check(manager, payload("0", "801"), 409, "", "", "")
+	check(manager, payload("1", "800"), 409, "", "", "")
+	check(peer, body, 200, "not_recorded", "1", "800")
+	put(peer, payload("1", "4096"), "another-policy-change-002")
+	check(manager, body, 200, "applied", "2", "4096")
+	// Even an exact replay must not restore a change a later editor undid.
+	put(manager, body, key)
+	check(manager, body, 200, "applied", "2", "4096")
+	var count int
+	if err := f.store.ReadDB().QueryRow("SELECT count(*) FROM steward_permission_audits WHERE user_id=?", target).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("audit count %d %v", count, err)
+	}
+	level(manager, 5)
+	check(manager, body, 403, "", "", "")
+	level(manager, 6)
+	level(target, 4)
+	check(manager, body, 403, "", "", "")
+	for _, route := range []string{routeStewardPermissionStatus, roleSteward.route(routeStewardPermissionStatus)} {
+		if _, write := managementlog.DescribeRoute("POST", route); write {
+			t.Fatalf("receipt recorded as grant: %s", route)
+		}
+	}
+}
 
 func TestPerUserStewardPermissionsDelegationBoundsAndRevokedReplay(t *testing.T) {
 	f, manager := newStewardUsersFixture(t)

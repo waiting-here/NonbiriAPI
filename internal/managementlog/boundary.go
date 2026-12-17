@@ -29,8 +29,8 @@ func DescribeRoute(method, pattern string) (Metadata, bool) {
 		// Releasing a private read result does not change managed resources.
 		return Metadata{}, false
 	}
-	if method == http.MethodPost && path == "users/{id}/resources/status" {
-		// Receipt checks neither replay an adjustment nor change inventory.
+	if method == http.MethodPost && (path == "users/{id}/resources/status" || path == "users/{id}/steward-permissions/status") {
+		// A read of the original receipt cannot change inventory or grants.
 		return Metadata{}, false
 	}
 	if strings.HasPrefix(path, "auth/") || path == "logout" || path == "login" || strings.HasPrefix(path, "management-operations/cleanup/prepare") {

@@ -55,6 +55,7 @@ func (api *httpAPI) userRoutes() []managementRoute {
 		{http.MethodGet, api.role.route(routeUsers), api.listUsers},
 		{http.MethodGet, api.role.route(routeStewardPermissions), api.getStewardPermissions},
 		{http.MethodPut, api.role.route(routeStewardPermissions), api.putStewardPermissions},
+		{http.MethodPost, api.role.route(routeStewardPermissionStatus), api.stewardPermissionStatus},
 		{http.MethodGet, api.role.route(routeDeletedUser), api.getDeletedUser},
 		{http.MethodGet, api.role.route(routeUser), api.getUser},
 		{http.MethodGet, api.role.route(routeUserResources), api.getResources},
