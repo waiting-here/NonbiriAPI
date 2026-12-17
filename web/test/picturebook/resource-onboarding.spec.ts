@@ -667,7 +667,9 @@ test('partial completion keeps finished models and retries only the unfinished c
     await manual(page, 'first-chat', prefix);
     await manual(page, 'second-chat', prefix);
     const keys: string[] = [];
+    const targets: string[] = [];
     await page.route('**/bindings/batch-receipt', async (route) => {
+      targets.push(new URL(route.request().url()).pathname);
       keys.push(route.request().headers()['idempotency-key']);
       if (keys.length === 2)
         await route.fulfill({
@@ -681,7 +683,7 @@ test('partial completion keeps finished models and retries only the unfinished c
     });
     await connect(page, 'en', 2).click();
     const retry = page.getByRole('button', {
-      name: connectionCopy('en').resumeUnrecorded,
+      name: en.user.core['common.retrySame'],
       exact: true,
     });
     await expect(retry).toBeEnabled();
@@ -689,10 +691,25 @@ test('partial completion keeps finished models and retries only the unfinished c
     expect(partial).toHaveLength(2);
     expect(partial.map((model) => model.binding_count).sort()).toEqual(['0', '1']);
     expect(keys).toHaveLength(2);
+    const checked = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/resource-operation-status') &&
+        response.request().postDataJSON()?.operation_key === keys[1],
+    );
+    await page.getByRole('button', { name: connectionCopy('en').checkResult, exact: true }).click();
+    expect(await (await checked).json()).toMatchObject({ status: 'not_recorded' });
+    await expect(retry).toBeEnabled();
+    expect(keys).toHaveLength(2);
+    expect((await models(user, prefix)).map((model) => model.binding_count).sort()).toEqual([
+      '0',
+      '1',
+    ]);
     await retry.click();
     await expect(page.getByText(connectionCopy('en').mappingSaved, { exact: true })).toHaveCount(2);
     expect(keys).toHaveLength(3);
     expect(keys[2]).toBe(keys[1]);
+    expect(targets[0]).not.toBe(targets[1]);
+    expect(targets[2]).toBe(targets[1]);
     expect((await models(user, prefix)).map((model) => model.binding_count)).toEqual(['1', '1']);
     await screenshot(page, 'resources-partial-continued-en.png');
   } finally {
