@@ -537,6 +537,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--nb-space-2);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.nb-form-actions__buttons > .nb-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 @media (width < 40rem) {
   .nb-form-actions__buttons {
@@ -1572,13 +1580,28 @@ button.nb-row:hover {
   overflow-wrap: anywhere;
 }
 .nb-facts--inline {
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 0.4rem var(--nb-space-5);
+  container: nb-facts / inline-size;
+  min-inline-size: 0;
+  grid-template-columns: fit-content(42%) minmax(0, 1fr);
+  gap: 0.4rem min(6%, var(--nb-space-5));
   /* A label stays level with its value when the value row also holds a copy button. */
   align-items: baseline;
 }
 .nb-facts--inline > div {
   display: contents;
+}
+.nb-facts--inline dt {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+/* Both direct dt/dd pairs and groups using display: contents occur in cards. */
+@container nb-facts (width < 18rem) {
+  .nb-facts--inline :is(dt, dd) {
+    grid-column: 1 / -1;
+  }
+  .nb-facts--inline dt {
+    margin-block-start: var(--nb-space-1);
+  }
 }
 
 .nb-stats {

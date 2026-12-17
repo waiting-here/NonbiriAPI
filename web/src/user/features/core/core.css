@@ -222,6 +222,23 @@
   padding: var(--nb-space-3);
 }
 
+.core-state:not(.core-state--empty) {
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.core-state:not(.core-state--empty) > :is(div, span) {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+.core-state .nb-btn,
+.personal-model-summary-bar .nb-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 /* Empty lists match the shared empty state: centred cloud, title, short help and actions. */
 .core-state--empty {
   flex-direction: column;
@@ -1465,6 +1482,13 @@
   justify-content: space-between;
   gap: var(--nb-space-3);
   padding: var(--nb-space-3) var(--nb-space-4);
+}
+
+.personal-model-summary-bar > .nb-inline {
+  max-inline-size: 100%;
+}
+.personal-model-summary-bar .nb-facts {
+  contain-intrinsic-inline-size: 30rem;
 }
 
 @media (width < 48rem) {

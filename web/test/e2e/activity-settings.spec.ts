@@ -1,7 +1,8 @@
 import { creditFund } from '../fixtures/creditFund';
 import { attendancePage, attendanceAssets } from '../unit/attendance';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
 import { ADMIN_ORIGIN } from './ports';
 import { collectConsoleViolations, mockRoleSession, mockPublicConfig, mockJson } from './support';
 import { limitedActivity } from '../fixtures/limitedActivities';
@@ -96,8 +97,7 @@ test('schedule Fat Fish from the directory without changing the picture book', a
   guard.assertNone();
 });
 
-test('mobile sign-in editor extends the event to cover the last milestone', async ({ page }) => {
-  const guard = collectConsoleViolations(page);
+async function mockActivitySettings(page: Page, period: unknown = null) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   await mockPublicConfig(page, 'admin');
@@ -128,7 +128,7 @@ test('mobile sign-in editor extends the event to cover the last milestone', asyn
     origin: ADMIN_ORIGIN,
     method: 'GET',
     path: '/admin/api/activities/thursday',
-    body: { period: null },
+    body: { period },
   });
   await mockJson(page, {
     origin: ADMIN_ORIGIN,
@@ -159,6 +159,63 @@ test('mobile sign-in editor extends the event to cover the last milestone', asyn
       })),
     ],
   });
+}
+
+test('Thursday progress remains readable after enlarging text and rotating the screen', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  const { period } = JSON.parse(
+    readFileSync(
+      resolve(process.cwd(), '..', 'internal/activities/testdata/admin_thursday_state.json'),
+      'utf8',
+    ),
+  );
+  await mockActivitySettings(page, period);
+  await page.goto(ADMIN_ORIGIN + '/activities#thursday');
+  const facts = page.locator('#thursday .nb-facts').first();
+  await expect(facts.getByText('1 / 2', { exact: true })).toBeVisible();
+  await expect(facts.getByText('3 (2 eligible at freeze)', { exact: true })).toBeVisible();
+
+  for (const [width, height, font] of [
+    [320, 568, 32],
+    [568, 320, 32],
+    [1440, 900, 16],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((size) => (document.documentElement.style.fontSize = size + 'px'), font);
+    const result = await facts.evaluate((group) => {
+      const { left, right } = group.getBoundingClientRect();
+      const cells = Array.from(group.querySelectorAll('dt,dd'));
+      const clipped = cells.filter((cell) => {
+        const box = cell.getBoundingClientRect();
+        return (
+          box.width < 1 ||
+          box.left < left - 1 ||
+          box.right > right + 1 ||
+          cell.scrollWidth > cell.clientWidth + 1
+        );
+      });
+      const label = cells.find((el) => el.textContent === 'Participants processed')!;
+      const value = label.nextElementSibling!.getBoundingClientRect();
+      return {
+        clipped: clipped.map((cell) => cell.textContent),
+        width: value.width,
+        below: value.top >= label.getBoundingClientRect().bottom - 1,
+        overhang: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    expect(result.clipped).toEqual([]);
+    expect(result.width).toBeGreaterThan(font * 3);
+    expect(result.below).toBe(font === 32);
+    expect(result.overhang).toBeLessThanOrEqual(1);
+  }
+  guard.assertNone();
+});
+
+test('mobile sign-in editor extends the event to cover the last milestone', async ({ page }) => {
+  const guard = collectConsoleViolations(page);
+  await mockActivitySettings(page);
   await page.goto(ADMIN_ORIGIN + '/activities#attendance');
   await page.getByRole('button', { name: 'Create activity' }).click();
   const dialog = page.getByRole('dialog');

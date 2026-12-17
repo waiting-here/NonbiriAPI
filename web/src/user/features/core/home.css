@@ -290,6 +290,7 @@
 }
 .home-page .core-checkin-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding: var(--nb-space-3) var(--nb-space-4);
   gap: var(--nb-space-2);
   background: var(--nb-color-surface-alt);
@@ -302,6 +303,7 @@
 }
 .home-page .core-checkin-card h3 {
   font-size: var(--nb-font-size-md);
+  overflow-wrap: anywhere;
 }
 .home-checkin-status {
   display: flex;
@@ -496,6 +498,26 @@
   }
   .home-checklist .nb-stepper__step {
     padding: var(--nb-space-2);
+  }
+}
+@container home-dashboard (width < 18rem) {
+  .home-page .nb-btn {
+    max-inline-size: 100%;
+    padding-inline: min(0.6rem, 5%);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+  .home-start,
+  .home-wallet,
+  .home-checkins,
+  .home-page .core-checkin-card,
+  .home-page .core-state--compact {
+    padding-inline: var(--nb-space-2);
+  }
+  .home-wallet .nb-stats,
+  .home-checklist .nb-stepper__step {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

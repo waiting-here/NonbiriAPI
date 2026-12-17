@@ -138,3 +138,61 @@ for (const { width, locale, columns } of viewports) {
     }
   });
 }
+
+test('large text leaves check-in recovery and the original choice readable', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  let ready = false;
+  const requests: string[] = [];
+  await page.route(USER_ORIGIN + '/api/checkin**', async (route) => {
+    const request = route.request();
+    requests.push(request.method() + ' ' + new URL(request.url()).pathname);
+    if (!ready) {
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'service_unavailable', message: 'Please try later.' } },
+      });
+    }
+    await route.fulfill({
+      json: {
+        enabled: true,
+        mutually_exclusive: true,
+        blocked_by_other_checkin: false,
+        asset_type: 'general',
+        checked_in_today: false,
+        balance: '0',
+        award_min: '0.001',
+        award_max: '123456789.123',
+        balance_cap: '0',
+      },
+    });
+  });
+  await page.goto(USER_ORIGIN);
+  await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
+  const failures = page.locator('.core-checkin-card .core-state--error');
+  await expect(failures).toHaveCount(2);
+  const card = page.locator('.core-checkin-card').filter({ hasText: 'General-credit check-in' });
+  const retry = card.getByRole('button', { name: 'Retry' });
+  const readable = () =>
+    card.evaluate((element) =>
+      [element, ...element.querySelectorAll('.core-state, button')].every((item) => {
+        const rect = item.getBoundingClientRect();
+        return (
+          rect.width > 0 &&
+          rect.left >= 0 &&
+          rect.right <= innerWidth + 1 &&
+          item.scrollWidth <= item.clientWidth + 1
+        );
+      }),
+    );
+  expect(await readable()).toBe(true);
+  const before = requests.length;
+  ready = true;
+  await retry.click();
+  await expect(card.getByRole('button', { name: 'Check in' })).toBeEnabled();
+  expect(await readable()).toBe(true);
+  await expect(failures).toHaveCount(1);
+  expect(requests.slice(before)).toEqual(['GET /api/checkin']);
+});
