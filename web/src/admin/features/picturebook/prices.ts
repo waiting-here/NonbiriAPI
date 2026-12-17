@@ -1,5 +1,6 @@
+import { parseInputNumber } from '@shared/utils/parseInputNumber';
 import { decodePricingPolicy } from '@shared/picturebook/publicApi';
-import type { ImageModel } from '@shared/picturebook/publicTypes';
+import type { ImageModel, Price } from '@shared/picturebook/publicTypes';
 import type { PricingPolicy } from '@shared/picturebook/capabilities';
 
 export interface PriceDraft {
@@ -23,15 +24,28 @@ export function initialPrices(model: Pick<ImageModel, 'price' | 'pricing'>): Pri
   };
 }
 
+export function priceDimension(text: string) {
+  const n = parseInputNumber(text);
+  return n !== null && Number.isInteger(n) && n >= 1 && n <= 65536 ? n : null;
+}
+
+export function wholeUnits(text: string) {
+  return text.trim().replace(/^0+(?=[0-9])/, '');
+}
+
+function price(row: Price) {
+  return { paper: wholeUnits(row.paper), brush: wholeUnits(row.brush) };
+}
+
 export function draftPricing(value: PriceDraft): PricingPolicy {
   return decodePricingPolicy({
-    default: { paper: value.paper, brush: value.brush },
+    default: price(value),
     fallback: value.fallback,
-    tiers: value.tiers,
+    tiers: value.tiers.map((row) => ({ tier: row.tier, ...price(row) })),
     sizes: value.sizes.map((row) => ({
-      ...row,
-      width: Number(row.width),
-      height: Number(row.height),
+      ...price(row),
+      width: priceDimension(row.width),
+      height: priceDimension(row.height),
     })),
   });
 }

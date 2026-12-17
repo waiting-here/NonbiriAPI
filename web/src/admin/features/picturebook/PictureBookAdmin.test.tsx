@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { assertNoSensitiveQueryCache, renderWithProviders } from '../../../../test/unit/support';
 import {
@@ -344,17 +344,35 @@ describe('image configuration boundaries', () => {
     await view.user.type(screen.getByLabelText('Price width 2'), '512');
     await view.user.type(screen.getByLabelText('Price height 2'), '512');
     await view.user.click(screen.getByRole('button', { name: 'Save model settings' }));
-    await screen.findByText(/sizes or tiers cannot repeat/);
+    expect(screen.getByLabelText('Price width 2')).toHaveAccessibleDescription(/size price 1/i);
+    expect(screen.getByLabelText('Price width 2')).toHaveFocus();
     expect(writes).toHaveLength(0);
     await view.user.click(screen.getByRole('button', { name: 'Remove size price 2' }));
     await view.user.clear(screen.getByLabelText('Size sketch paper 1'));
     await view.user.type(screen.getByLabelText('Size sketch paper 1'), '0');
     await view.user.clear(screen.getByLabelText('Size brushes 1'));
     await view.user.type(screen.getByLabelText('Size brushes 1'), '0');
+    await view.user.click(screen.getByText('Optional size prices'));
     await view.user.click(screen.getByRole('button', { name: 'Save model settings' }));
+    expect(screen.getByLabelText('Size sketch paper 1')).toHaveAccessibleDescription(
+      /both be zero/i,
+    );
+    expect(screen.getByLabelText('Size sketch paper 1')).toHaveFocus();
+    expect(screen.getByLabelText('Size sketch paper 1')).toBeVisible();
     expect(writes).toHaveLength(0);
     await view.user.clear(screen.getByLabelText('Size sketch paper 1'));
     await view.user.type(screen.getByLabelText('Size sketch paper 1'), '7');
+    const width = screen.getByLabelText('Price width 1');
+    await view.user.clear(width);
+    // user-event normalizes number inputs through Number() before React receives the text.
+    fireEvent.change(width, { target: { value: '511.9999999999999999' } });
+    expect((width as HTMLInputElement).value).toBe('511.9999999999999999');
+    await view.user.click(screen.getByRole('button', { name: 'Save model settings' }));
+    expect(width).toHaveFocus();
+    expect(width).toHaveAccessibleDescription(/65,?536/);
+    expect(writes).toHaveLength(0);
+    await view.user.clear(width);
+    await view.user.type(width, '512.0');
     await view.user.selectOptions(
       screen.getByLabelText('When no size price matches'),
       'unavailable',

@@ -2,15 +2,26 @@ import { usePictureBookText } from '@shared/picturebook/copy';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Field, Fields, Fold, FormActions } from '@shared/components/ui';
-import type { ImageModel } from '@shared/picturebook/publicTypes';
-import type { PriceDraft } from './prices';
+import { currencyUnits, maxCurrencyUnits } from '@shared/picturebook/capabilities';
+import type { ImageModel, Price } from '@shared/picturebook/publicTypes';
+import { priceDimension, wholeUnits, type PriceDraft } from './prices';
+
+function firstRows(keys: (string | null)[]) {
+  const rows = new Map<string, number>();
+  keys.forEach((key, index) => {
+    if (key !== null && !rows.has(key)) rows.set(key, index + 1);
+  });
+  return rows;
+}
 
 export function PriceFields({
   model,
   value,
   onChange,
+  showRequired = false,
 }: {
-  readonly model: Pick<ImageModel, 'size_capability'>;
+  readonly model: Pick<ImageModel, 'size_capability' | 'pricing'>;
+  readonly showRequired?: boolean;
   readonly value: PriceDraft;
   readonly onChange: (next: PriceDraft) => void;
 }) {
@@ -27,47 +38,95 @@ export function PriceFields({
     ...new Set([
       ...(model.size_capability?.combinations ?? []).flatMap((row) => (row.tier ? [row.tier] : [])),
       ...(model.size_capability?.auto ? ['auto'] : []),
+      ...(model.pricing?.tiers ?? []).map((row) => row.tier),
       ...value.tiers.map((row) => row.tier),
     ]),
   ];
-  const nextTier = tiers.find((tier) => !value.tiers.some((row) => row.tier === tier));
+  const tierRows = firstRows(value.tiers.map((row) => row.tier));
+  const sizes = value.sizes.map((row) => {
+    const width = priceDimension(row.width);
+    const height = priceDimension(row.height);
+    return { width, height, key: width && height ? width + 'x' + height : null };
+  });
+  const sizeRows = firstRows(sizes.map((row) => row.key));
+  const nextTier = tiers.find((tier) => !tierRows.has(tier));
   const nextSize = model.size_capability?.combinations?.find(
-    (row) =>
-      row.width &&
-      row.height &&
-      !value.sizes.some(
-        (price) => Number(price.width) === row.width && Number(price.height) === row.height,
-      ),
+    (row) => row.width && row.height && !sizeRows.has(row.width + 'x' + row.height),
   );
-  const currency = (label: string, amount: string, update: (next: string) => void) => (
-    <Field size="short" label={label}>
-      {(props) => (
-        <input
-          {...props}
-          inputMode="numeric"
-          pattern="0|[1-9][0-9]*"
-          maxLength={39}
-          value={amount}
-          required
-          onChange={(event) => update(event.target.value)}
-        />
-      )}
-    </Field>
-  );
+  const dimensionError = (index: number, axis: 'width' | 'height') => {
+    const row = sizes[index];
+    if (row[axis] === null)
+      return showRequired || value.sizes[index][axis] !== ''
+        ? t('请输入 1 到 65536 之间的整数。', 'Enter a whole number from 1 to 65,536.')
+        : undefined;
+    const first = row.key ? sizeRows.get(row.key) : undefined;
+    if (axis === 'width' && first && first !== index + 1)
+      return t(
+        '和尺寸价格 ' + first + ' 重复，请修改宽度或高度。',
+        'This matches size price ' + first + '. Change the width or height.',
+      );
+  };
+  const unitError = (raw: string) => {
+    if (!raw && !showRequired) return;
+    const units = wholeUnits(raw);
+    if (!units) return t('请填价格，不收时填 0。', 'Enter a price, or 0 to charge nothing.');
+    if (!/^[0-9]+$/.test(units))
+      return t('请填 0 或正整数。', 'Enter 0 or a positive whole number.');
+    if (currencyUnits(units) === null)
+      return t(
+        '价格不能超过 ' + maxCurrencyUnits + '。',
+        'The maximum price is ' + maxCurrencyUnits + '.',
+      );
+  };
+  const units = (
+    row: Price,
+    paperLabel: string,
+    brushLabel: string,
+    update: (next: Price) => void,
+  ) => {
+    const paper = wholeUnits(row.paper),
+      brush = wholeUnits(row.brush);
+    return (['paper', 'brush'] as const).map((key) => {
+      const error =
+        key === 'paper' && paper === '0' && brush === '0'
+          ? t('纸和笔不能同时为 0。', 'Paper and brushes cannot both be zero.')
+          : unitError(row[key]);
+      return (
+        <Field
+          key={key}
+          size="short"
+          label={key === 'paper' ? paperLabel : brushLabel}
+          error={error}
+        >
+          {(props) => (
+            <input
+              {...props}
+              inputMode="numeric"
+              value={row[key]}
+              required
+              onChange={(event) =>
+                update({ paper: row.paper, brush: row.brush, [key]: event.target.value })
+              }
+            />
+          )}
+        </Field>
+      );
+    });
+  };
   return (
     <>
       <Fields>
-        {currency(t('每张草稿纸价格', 'Sketch paper per image'), value.paper, (paper) =>
-          onChange({ ...value, paper }),
-        )}
-        {currency(t('每张画笔价格', 'Brushes per image'), value.brush, (brush) =>
-          onChange({ ...value, brush }),
+        {units(
+          value,
+          t('每张草稿纸价格', 'Sketch paper per image'),
+          t('每张画笔价格', 'Brushes per image'),
+          (price) => onChange({ ...value, ...price }),
         )}
       </Fields>
       <p className="picturebook-help">
         {t(
-          '价格使用整数，两种活动币至少一种大于0。',
-          'Prices are whole units; at least one activity currency must be greater than zero.',
+          '按张填写整数。只收一种画材时，另一项填 0。',
+          'Use whole units per image. Enter 0 for a supply you don’t charge.',
         )}
       </p>
       <Field label={t('未指定尺寸价格时', 'When no size price matches')}>
@@ -107,6 +166,16 @@ export function PriceFields({
               </legend>
               <Fields>
                 <Field
+                  error={
+                    tierRows.get(row.tier) === index + 1
+                      ? undefined
+                      : t(
+                          '和档位价格 ' + tierRows.get(row.tier) + ' 重复，请改选其他档位。',
+                          'This matches tier price ' +
+                            tierRows.get(row.tier) +
+                            '. Choose another tier.',
+                        )
+                  }
                   label={
                     <>
                       {t('价格档位', 'Price tier')} {index + 1}
@@ -134,24 +203,17 @@ export function PriceFields({
                     </select>
                   )}
                 </Field>
-                {currency(
+                {units(
+                  row,
                   t('档位草稿纸', 'Tier sketch paper') + ' ' + (index + 1),
-                  row.paper,
-                  (paper) =>
+                  t('档位画笔', 'Tier brushes') + ' ' + (index + 1),
+                  (price) =>
                     onChange({
                       ...value,
                       tiers: value.tiers.map((entry, i) =>
-                        i === index ? { ...entry, paper } : entry,
+                        i === index ? { ...entry, ...price } : entry,
                       ),
                     }),
-                )}
-                {currency(t('档位画笔', 'Tier brushes') + ' ' + (index + 1), row.brush, (brush) =>
-                  onChange({
-                    ...value,
-                    tiers: value.tiers.map((entry, i) =>
-                      i === index ? { ...entry, brush } : entry,
-                    ),
-                  }),
                 )}
               </Fields>
               <FormActions>
@@ -197,6 +259,7 @@ export function PriceFields({
                   <Field
                     size="short"
                     key={axis}
+                    error={dimensionError(index, axis)}
                     label={
                       <>
                         {axis === 'width'
@@ -228,24 +291,17 @@ export function PriceFields({
                     )}
                   </Field>
                 ))}
-                {currency(
+                {units(
+                  row,
                   t('尺寸草稿纸', 'Size sketch paper') + ' ' + (index + 1),
-                  row.paper,
-                  (paper) =>
+                  t('尺寸画笔', 'Size brushes') + ' ' + (index + 1),
+                  (price) =>
                     onChange({
                       ...value,
                       sizes: value.sizes.map((entry, i) =>
-                        i === index ? { ...entry, paper } : entry,
+                        i === index ? { ...entry, ...price } : entry,
                       ),
                     }),
-                )}
-                {currency(t('尺寸画笔', 'Size brushes') + ' ' + (index + 1), row.brush, (brush) =>
-                  onChange({
-                    ...value,
-                    sizes: value.sizes.map((entry, i) =>
-                      i === index ? { ...entry, brush } : entry,
-                    ),
-                  }),
                 )}
               </Fields>
               <FormActions>

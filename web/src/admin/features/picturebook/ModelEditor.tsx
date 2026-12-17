@@ -51,8 +51,9 @@ export const ModelEditor = forwardRef<
     [checkResult, setCheckResult] = useState<Awaited<ReturnType<typeof checkModel>> | null>(null),
     [checkError, setCheckError] = useState<unknown>(null),
     [checkedSignature, setCheckedSignature] = useState('');
-  const [saved, setSaved] = useState(false),
-    [formError, setFormError] = useState<unknown>(null);
+  const [saved, setSaved] = useState(false);
+  const [showRequired, setShowRequired] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const save = useImageOperation('admin', saveModel);
   const available = value.capability_readiness === 'ready' && (value.configured || !value.missing);
   const inherited = value.parameter_capabilities
@@ -94,18 +95,9 @@ export const ModelEditor = forwardRef<
   const submit = async (): Promise<boolean> => {
     if (saved) return true;
     if (save.pending) return false;
-    setFormError(null);
     if (!save.input && !draft) {
-      setFormError(
-        new ApiError(
-          'invalid_request',
-          t(
-            '请检查整数价格、尺寸和档位；每项价格至少一种活动币大于0，尺寸或档位不能重复。',
-            'Check whole-unit prices, sizes and tiers. Each price needs at least one positive currency, and sizes or tiers cannot repeat.',
-          ),
-          400,
-        ),
-      );
+      setShowRequired(true);
+      focusInvalidField(form.current);
       return false;
     }
     const input = save.input ?? { id: value.id, input: draft! };
@@ -162,6 +154,8 @@ export const ModelEditor = forwardRef<
           </div>
         ) : null}
         <form
+          ref={form}
+          noValidate
           className="picturebook-stack"
           onSubmit={(event) => {
             event.preventDefault();
@@ -175,7 +169,12 @@ export const ModelEditor = forwardRef<
               disabled={save.locked || saved || disabled || (!available && !enabled)}
               onChange={setEnabled}
             />
-            <PriceFields model={value} value={prices} onChange={setPrices} />
+            <PriceFields
+              model={value}
+              value={prices}
+              showRequired={showRequired}
+              onChange={setPrices}
+            />
           </fieldset>
           <p className="nb-small nb-muted">
             {t(
@@ -199,7 +198,7 @@ export const ModelEditor = forwardRef<
               )}
             </p>
           ) : null}
-          {formError || save.error ? <ErrorState error={formError ?? save.error} /> : null}
+          {save.error ? <ErrorState error={save.error} /> : null}
           <FormActions>
             <Button variant="primary" type="submit" disabled={save.pending || saved || disabled}>
               {save.uncertain

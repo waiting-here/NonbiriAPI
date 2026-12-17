@@ -407,7 +407,16 @@ for (const width of [1440, 390]) {
           await editor.getByRole('button', { name: 'Add tier price' }).click();
           await editor.getByLabel('Tier sketch paper 1').fill('3');
           await editor.getByRole('button', { name: 'Add size price' }).click();
-          await editor.getByLabel('Price width 1').fill('768');
+          const widthOne = editor.getByLabel('Price width 1');
+          await widthOne.fill('767.9999999999999999');
+          await editor.getByLabel('Price height 1').fill('432');
+          await editor.getByText('Optional size prices', { exact: true }).click();
+          await editor.getByRole('button', { name: 'Save model settings' }).click();
+          await expect(widthOne).toBeFocused();
+          await expect(widthOne).toHaveAccessibleDescription(/65,536/);
+          await expect(widthOne).toHaveValue('767.9999999999999999');
+          expect(saves).toHaveLength(0);
+          await widthOne.fill('768');
           await editor.getByLabel('Price height 1').fill('432');
           await editor.getByLabel('Size sketch paper 1').fill('7');
           await editor.getByLabel('Size brushes 1').fill('0');
