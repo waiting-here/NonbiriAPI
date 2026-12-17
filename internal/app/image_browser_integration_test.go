@@ -441,8 +441,12 @@ func (f *imageBrowserFixture) initialize() {
 	}
 	for _, user := range f.users {
 		for asset, quantity := range map[string]string{"sketch_paper": "100", "sketch_brush": "20"} {
+			price := "1000"
+			if asset == "sketch_brush" {
+				price = "10000"
+			}
 			f.call("POST", "/api/limited-activities/picture-book/exchange",
-				map[string]string{"asset": asset, "quantity": quantity}, user.Cookie, false)
+				map[string]string{"asset": asset, "quantity": quantity, "expected_unit_price": price}, user.Cookie, false)
 		}
 	}
 }

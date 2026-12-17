@@ -87,10 +87,14 @@ Wallet responses contain `general`, `sketch_paper`, and `sketch_brush` as exact 
 For example, this request exchanges general credits for two sheets of paper.
 
 ```json
-{"asset":"sketch_paper","quantity":"2"}
+{"asset":"sketch_paper","quantity":"2","expected_unit_price":"1000"}
 ```
 
 Only `sketch_paper` and `sketch_brush` are accepted. Quantity is a positive whole number encoded as a string. The default cost is 1000 general credits per sheet or 10000 per brush. Exchanges cannot be reversed and the two activity currencies cannot be exchanged for one another.
+
+For a new exchange, send the unit price the user reviewed as `expected_unit_price`. Take this decimal string from the selected item's `paper_price` or `brush_price` in the activity details. A missing or changed price stops a new debit with HTTP 409. Refresh the details and show the revised total before asking the user to confirm. A change to the other item's price leaves this exchange valid.
+
+To check an uncertain result, resend the original request with the same key and body, including requests made before the price field was introduced. An existing receipt remains available during its normal replay window even after a price change.
 
 The general-credit deduction, activity-currency issuance, cumulative counter and receipt commit in one transaction. A failed exchange changes none of them. Values must fit the ledger's signed 128-bit magnitude after conversion to milliunits; multiplication is exact and overflow is rejected.
 

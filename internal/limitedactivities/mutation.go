@@ -67,6 +67,14 @@ func (s *Service) Exchange(ctx context.Context, user int64, key string, input Ex
 	if !input.Asset.IsActivity() {
 		return result, ErrInvalid
 	}
+	var expected int64
+	if input.ExpectedUnitPrice != "" {
+		price, err := parsePrice(input.ExpectedUnitPrice)
+		if err != nil {
+			return result, err
+		}
+		expected = price
+	}
 	quantity, err := db.ParseU128Decimal(input.Quantity)
 	if err != nil || input.Quantity != quantity.Decimal() || quantity.Big().Sign() <= 0 {
 		return result, ErrInvalid
@@ -115,6 +123,11 @@ func (s *Service) Exchange(ctx context.Context, user int64, key string, input Ex
 	unit := paper
 	if input.Asset == ledger.SketchBrush {
 		unit = brush
+	}
+	// Prices are strictly positive. A client without a confirmed price may
+	// recover its earlier receipt above, but cannot authorize a fresh debit.
+	if expected != unit {
+		return result, errPriceChanged
 	}
 	cost, err := ledger.AmountFromBig(new(big.Int).Mul(quantity.Big(), big.NewInt(unit)))
 	if err != nil {

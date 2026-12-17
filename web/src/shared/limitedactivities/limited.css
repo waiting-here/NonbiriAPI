@@ -195,6 +195,9 @@
   border-top: 1px solid var(--nb-color-border);
 }
 .limited-exchange-cost {
+  display: grid;
+  gap: var(--nb-space-1);
+  min-width: 0;
   margin: 0;
   font-weight: var(--nb-font-weight-medium);
 }

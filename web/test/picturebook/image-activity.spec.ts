@@ -12,6 +12,7 @@ import {
 } from '@playwright/test';
 import type { ImageTask } from '../../src/shared/picturebook/publicTypes';
 import type { SizeCapability } from '../../src/shared/picturebook/capabilities';
+import type { ActivityWallet, PictureBookDetail } from '../../src/shared/limitedactivities/api';
 import type { AdminModel } from '../../src/admin/features/picturebook/adminApi';
 
 interface FixtureState {
@@ -939,5 +940,94 @@ test('real endpoint adaptation hides saved values and blocks stale browser write
   } finally {
     await owner.close();
     await other.close();
+  }
+});
+
+test('exchange checks the displayed price and recovers the same receipt across price changes', async ({
+  browser,
+}) => {
+  const user = await context(browser, 1);
+  const admin = await context(browser, 0, 'en', true);
+  const readWallet = async () => {
+    const response = await api(user, base + '/wallet');
+    expect(response.status()).toBe(200);
+    return (await response.json()) as ActivityWallet;
+  };
+  const readConfig = async () => {
+    const response = await api(admin, adminBase, 'GET', undefined, true);
+    expect(response.status()).toBe(200);
+    return (await response.json()) as PictureBookDetail;
+  };
+  const price = async (paper_price: string) => {
+    const { revision, visible, paused, starts_at, ends_at, module_config } = await readConfig();
+    const { brush_price, brush_cap } = module_config;
+    const response = await api(
+      admin,
+      adminBase,
+      'PUT',
+      {
+        expected_revision: revision,
+        visible,
+        paused,
+        starts_at,
+        ends_at,
+        module_config: { paper_price, brush_price, brush_cap },
+      },
+      true,
+    );
+    expect(response.status()).toBe(200);
+  };
+  const original = (await readConfig()).module_config.paper_price;
+  try {
+    expect(original).toBe('1000');
+    const wallet = await readWallet();
+    const page = await user.newPage();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(fixture().user_url + '/activities/picture-book');
+    const panel = page.locator('.limited-exchange-card');
+    const confirm = panel.getByRole('button', { name: 'Confirm exchange' });
+    const quantity = panel.getByRole('textbox', { name: /^Quantity/ });
+    await quantity.fill('2');
+    await expect(panel.locator('output')).toHaveText('2,000');
+    await price('2750.5');
+    const exchangePath = base + '/exchange';
+    const conflict = page.waitForResponse(fixture().user_url + exchangePath);
+    await confirm.click();
+    expect((await conflict).status()).toBe(409);
+    await expect(panel.getByText(/No credits were charged/)).toBeVisible();
+    await expect(quantity).toHaveValue('2');
+    await expect(panel.locator('output')).toHaveText('5,501');
+    expect(await readWallet()).toEqual(wallet);
+
+    // Lose only the response. Change the offer again before the user sees the result.
+    await page.route(
+      '**' + exchangePath,
+      async (route) => {
+        const saved = await route.fetch();
+        expect(saved.status()).toBe(200);
+        await price(original);
+        await route.abort('failed');
+      },
+      { times: 1 },
+    );
+    await confirm.click();
+    const retry = panel.getByRole('button', { name: 'Retry the same exchange' });
+    await expect(retry).toBeEnabled();
+    await expect(quantity).toBeDisabled();
+    await expect(panel.locator('output')).toHaveText('5,501');
+    const paid = {
+      ...wallet,
+      general: String(BigInt(wallet.general) - 5501n),
+      sketch_paper: String(BigInt(wallet.sketch_paper) + 2n),
+    };
+    expect(await readWallet()).toEqual(paid);
+    await retry.click();
+    await expect(panel.getByText(/Exchanged 2 .*General credits charged 5,501/)).toBeVisible();
+    await expect(panel.locator('output')).toHaveText('2,000');
+    expect(await readWallet()).toEqual(paid);
+  } finally {
+    if ((await readConfig()).module_config.paper_price !== original) await price(original);
+    await admin.close();
+    await user.close();
   }
 });

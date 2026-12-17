@@ -100,7 +100,7 @@ func TestImageActivityRootMaintenanceBanDeletionAndExport(t *testing.T) {
 		path string
 		body any
 	}{
-		{base + "/exchange", map[string]string{"asset": "sketch_paper", "quantity": "1"}},
+		{base + "/exchange", map[string]string{"asset": "sketch_paper", "quantity": "1", "expected_unit_price": "1000"}},
 		{base + "/tasks", map[string]any{"model_id": model["id"], "expected_model_revision": model["revision"], "prompt": "new", "n": 1}},
 	} {
 		response := f.request("POST", mutation.path, mutation.body, f.users[1].Cookie, false)

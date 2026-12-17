@@ -164,6 +164,7 @@ export type ExchangeResult = ReturnType<typeof decodeExchange>;
 export interface ExchangeInput {
   asset: ActivityAsset;
   quantity: string;
+  expected_unit_price: string;
 }
 export interface ActivityConfigInput {
   expected_revision: string;
@@ -187,10 +188,21 @@ export function exchange(input: ExchangeInput, key: string) {
   } catch {
     throw new ApiError('invalid_request', 'Enter a positive whole quantity.', 400);
   }
+  const price = normalizePrice(input.expected_unit_price);
   return decoded(
     '/api/limited-activities/picture-book/exchange',
-    decodeExchange,
-    idempotentOptions(key, { method: 'POST', json: input }),
+    (value) => {
+      const result = decodeExchange(value);
+      const { receipt } = result;
+      if (
+        receipt.asset !== input.asset ||
+        receipt.quantity !== input.quantity ||
+        receipt.unit_price !== price
+      )
+        invalidResponse('exchange confirmation');
+      return result;
+    },
+    idempotentOptions(key, { method: 'POST', json: { ...input, expected_unit_price: price } }),
   );
 }
 export function updateConfig(input: ActivityConfigInput, key: string) {

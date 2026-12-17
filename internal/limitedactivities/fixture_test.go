@@ -260,7 +260,11 @@ func (f *fixture) fund(t *testing.T, id, points int64) {
 	})
 }
 func (f *fixture) exchange(id int64, n int, asset ledger.Asset, quantity string) (MutationResult[ExchangeResult], error) {
-	return f.service.Exchange(f.ctx(id), id, key(n), ExchangeInput{asset, quantity})
+	price := "1000"
+	if asset == ledger.SketchBrush {
+		price = "10000"
+	}
+	return f.service.Exchange(f.ctx(id), id, key(n), ExchangeInput{Asset: asset, Quantity: quantity, ExpectedUnitPrice: price})
 }
 func supply(t *testing.T, d Detail) ExchangeSupply {
 	t.Helper()
