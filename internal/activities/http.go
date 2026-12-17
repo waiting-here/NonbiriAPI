@@ -342,6 +342,7 @@ type pumpsWire struct {
 }
 
 type thursdayNextWire struct {
+	ExpectedPeriodID requestField[string]    `json:"expected_period_id"`
 	ExpectedRevision requestField[string]    `json:"expected_revision"`
 	PeriodKey        requestField[string]    `json:"period_key"`
 	OpensAt          requestField[int64]     `json:"opens_at"`
@@ -375,12 +376,20 @@ func (api *httpAPI) putThursdayNext(writer http.ResponseWriter, request *http.Re
 		"entry": body.Entry.Value, "per_user_limit": body.PerUserLimit.Value,
 		"pumps_bp": map[string]any{"platform": pumps.Platform, "welfare": pumps.Welfare, "next_pool": pumps.NextPool},
 	}
+	if body.ExpectedPeriodID.Set {
+		if !db.ValidateOpaqueID(body.ExpectedPeriodID.Value, "thu_") {
+			writeActivitiesError(writer, ErrInvalidRequest)
+			return
+		}
+		canonical["expected_period_id"] = body.ExpectedPeriodID.Value
+	}
 	mutation, ok := bodyControlMutation(writer, request, routeAdminThursdayNext, nil, canonical)
 	if !ok {
 		return
 	}
 	result, err := api.service.PutThursdayNext(request.Context(), principal.UserID, mutation, ThursdayNextMutation{
-		ExpectedRevision: revision, PeriodKey: body.PeriodKey.Value, OpensAt: body.OpensAt.Value,
+		ExpectedPeriodID: body.ExpectedPeriodID.Value, ExpectedRevision: revision,
+		PeriodKey: body.PeriodKey.Value, OpensAt: body.OpensAt.Value,
 		Literature: body.Literature.Value, Entry: body.Entry.Value, PerUserLimit: body.PerUserLimit.Value, PumpsBP: pumps,
 	})
 	if err != nil {

@@ -274,7 +274,8 @@ ORDER BY opens_at DESC,id DESC LIMIT 1`))
 }
 
 func validThursdayNextInput(input ThursdayNextMutation) (ledger.Amount, error) {
-	if input.ExpectedRevision < 1 || !validLiterature(input.Literature) || input.PerUserLimit < 1 || input.PerUserLimit > 1000 ||
+	if (input.ExpectedPeriodID != "" && !db.ValidateOpaqueID(input.ExpectedPeriodID, "thu_")) ||
+		input.ExpectedRevision < 1 || !validLiterature(input.Literature) || input.PerUserLimit < 1 || input.PerUserLimit > 1000 ||
 		input.PumpsBP.Platform < 0 || input.PumpsBP.Platform > 9999 ||
 		input.PumpsBP.Welfare < 0 || input.PumpsBP.Welfare > 9999 ||
 		input.PumpsBP.NextPool < 0 || input.PumpsBP.NextPool > 9999 ||
@@ -332,7 +333,9 @@ func (r *Repository) PutThursdayNext(ctx context.Context, adminID int64, mutatio
 	}
 	var record periodRecord
 	if found {
-		if configured.revision != input.ExpectedRevision || configured.state != PeriodStateConfigured {
+		// The first period and its configuration can both be at revision one.
+		// Only an editor that observed this particular period may replace it.
+		if configured.id != input.ExpectedPeriodID || configured.revision != input.ExpectedRevision || configured.state != PeriodStateConfigured {
 			return MutationResult[Period]{}, PublishFacts{}, ErrConflict
 		}
 		nextRevision, err := checkedNextRevision(configured.revision)
@@ -371,6 +374,9 @@ WHERE id=? AND period_id=? AND pool_type='thursday' AND state='open' AND revisio
 			return MutationResult[Period]{}, PublishFacts{}, err
 		}
 	} else {
+		if input.ExpectedPeriodID != "" {
+			return MutationResult[Period]{}, PublishFacts{}, ErrConflict
+		}
 		config, err := readActivityConfigTx(ctx, tx)
 		if err != nil {
 			return MutationResult[Period]{}, PublishFacts{}, err

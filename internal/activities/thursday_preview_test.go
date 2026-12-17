@@ -22,13 +22,17 @@ func TestThursdayLiteratureHTTPNormalizationAndBounds(t *testing.T) {
 	if err := RegisterRoutes(users, admins, service); err != nil {
 		t.Fatal(err)
 	}
-	put := func(literature, revision, key string) *httptest.ResponseRecorder {
+	put := func(literature, target, revision, key string) *httptest.ResponseRecorder {
 		t.Helper()
-		payload, err := json.Marshal(map[string]any{
+		body := map[string]any{
 			"expected_revision": revision, "period_key": "2027-05-06", "opens_at": opensAt,
 			"literature": literature, "entry": "0.1", "per_user_limit": 2,
 			"pumps_bp": map[string]int{"platform": 100, "welfare": 100, "next_pool": 100},
-		})
+		}
+		if target != "" {
+			body["expected_period_id"] = target
+		}
+		payload, err := json.Marshal(body)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +42,7 @@ func TestThursdayLiteratureHTTPNormalizationAndBounds(t *testing.T) {
 		admins.handlers[http.MethodPut+" "+routeAdminThursdayNext](response, request, AdminPrincipal{UserID: fixture.adminID})
 		return response
 	}
-	first := put("First line\r\n\tSecond line", "1", "thursday-multiline-replay")
+	first := put("First line\r\n\tSecond line", "", "1", "thursday-multiline-replay")
 	if first.Code != 200 {
 		t.Fatalf("save: %d %s", first.Code, first.Body.String())
 	}
@@ -49,12 +53,12 @@ func TestThursdayLiteratureHTTPNormalizationAndBounds(t *testing.T) {
 	if period.Literature != "First line\n\tSecond line" {
 		t.Fatalf("stored literature: %q", period.Literature)
 	}
-	replay := put("First line\n\tSecond line", "1", "thursday-multiline-replay")
+	replay := put("First line\n\tSecond line", "", "1", "thursday-multiline-replay")
 	if replay.Code != 200 || !bytes.Equal(first.Body.Bytes(), replay.Body.Bytes()) {
 		t.Fatalf("normalized replay: %d %s", replay.Code, replay.Body.String())
 	}
 	for index, value := range []string{"lone\rreturn", "nul\x00", "vertical\vtab", "del\x7f", "c1\u0085", strings.Repeat("界", 1025)} {
-		response := put(value, period.Revision, "thursday-invalid-text-"+strconv.Itoa(index))
+		response := put(value, period.ID, period.Revision, "thursday-invalid-text-"+strconv.Itoa(index))
 		if response.Code != 400 {
 			t.Fatalf("invalid text %d: %d %s", index, response.Code, response.Body.String())
 		}
@@ -63,7 +67,7 @@ func TestThursdayLiteratureHTTPNormalizationAndBounds(t *testing.T) {
 		t.Fatal("malformed UTF-8 accepted")
 	}
 	for index, value := range []string{"", strings.Repeat("🙂", 1024)} {
-		response := put(value, period.Revision, "thursday-valid-bound-"+strconv.Itoa(index))
+		response := put(value, period.ID, period.Revision, "thursday-valid-bound-"+strconv.Itoa(index))
 		if response.Code != 200 {
 			t.Fatalf("valid text: %d %s", response.Code, response.Body.String())
 		}

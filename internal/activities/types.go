@@ -203,6 +203,7 @@ type ActivitiesConfigPatch struct {
 }
 
 type ThursdayNextMutation struct {
+	ExpectedPeriodID string
 	ExpectedRevision int64
 	PeriodKey        string
 	OpensAt          int64
