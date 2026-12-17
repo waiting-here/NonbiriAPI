@@ -31,22 +31,25 @@ export function SettingsChanges({
   current,
   draft,
   base,
+  submitted,
   onReview,
   disabled,
 }: {
   current: ActivitiesConfig;
   draft: ActivitiesConfig;
   base: ActivitiesConfig;
+  submitted: boolean;
   onReview: () => void;
   disabled: boolean;
 }) {
   const text = useLoanText();
   const { t } = useTranslation();
-  const keys = changedSettings(base, draft);
-  const stale = current.revision !== draft.revision;
-  if (!keys.length && !stale) return null;
-  const before = configValues(current);
+  const stale = !submitted && current.revision !== draft.revision;
+  const original = configValues(base);
+  const before = submitted ? original : configValues(current);
   const after = configValues(draft);
+  const keys = changedSettings(base, draft).filter((key) => before[key] !== after[key]);
+  if (!keys.length && !stale) return null;
   const { issues } = checkLoanDraft(draft);
   const label: Record<ConfigKey, string> = {
     master: text('活动总开关', 'Activities'),
@@ -74,18 +77,43 @@ export function SettingsChanges({
   }
   return (
     <div className="activity-review">
-      <strong>{text('当前设置 → 保存后', 'Current → after saving')}</strong>
-      <ul>
-        {keys.map((key) => (
-          <li key={key}>
-            <span>{label[key]}</span>
-            <span>
-              {display(key, before[key])} →{' '}
-              <b>{issues[key] ? text('待修正', 'Check value') : display(key, after[key])}</b>
-            </span>
-          </li>
-        ))}
-      </ul>
+      {stale && (
+        <>
+          <strong>{text('编辑期间已变更', 'Changed since you started editing')}</strong>
+          <ul>
+            {changedSettings(base, current).map((key) => (
+              <li key={key}>
+                <span>{label[key]}</span>
+                <span>
+                  {display(key, original[key])} → <b>{display(key, before[key])}</b>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {keys.length > 0 && (
+        <>
+          <strong>
+            {submitted
+              ? text('原设置 → 已提交的值', 'Original settings → submitted values')
+              : stale
+                ? text('当前设置 → 你的草稿', 'Current settings → your draft')
+                : text('当前设置 → 保存后', 'Current → after saving')}
+          </strong>
+          <ul>
+            {keys.map((key) => (
+              <li key={key}>
+                <span>{label[key]}</span>
+                <span>
+                  {display(key, before[key])} →{' '}
+                  <b>{issues[key] ? text('待修正', 'Check value') : display(key, after[key])}</b>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {stale && (
         <Note
           tone="warn"
@@ -95,10 +123,15 @@ export function SettingsChanges({
             </Button>
           }
         >
-          {text(
-            '设置已经更新。箭头前是当前值。核对后只保留你改过的项，确认无误再保存。',
-            'The settings changed. Each arrow starts with the current value. Review keeps only your edits. Save when ready.',
-          )}
+          {keys.length
+            ? text(
+                '核对后保留你改过的项，其余采用最新设置。试算会重新计算，确认后再保存。',
+                'Review keeps your edits and updates the other fields. Check the new estimates before saving.',
+              )
+            : text(
+                '最新设置已包含你的修改。核对后即可清除相同的草稿。',
+                'Your edits already match the latest settings. Review to clear the draft.',
+              )}
         </Note>
       )}
     </div>
@@ -107,12 +140,14 @@ export function SettingsChanges({
 
 export function ActivitySettings({
   config,
+  needsReview,
   disabled,
   onChange,
   welfareBalance,
   needsPeriod,
 }: {
   config: ActivitiesConfig;
+  needsReview: boolean;
   disabled: boolean;
   onChange: (value: ActivitiesConfig) => void;
   welfareBalance?: bigint;
@@ -249,7 +284,7 @@ export function ActivitySettings({
                   {text('低保池余额', 'Welfare pool')} <Amount value={welfareBalance} /> ·{' '}
                 </>
               )}
-              {share !== null && cap !== null && (
+              {!needsReview && share !== null && cap !== null && (
                 <>
                   {text('单次金额试算', 'Estimated payout per claim')}{' '}
                   <Amount
@@ -299,12 +334,17 @@ export function ActivitySettings({
                 'The platform pays game credits and collects general credits at confirmation. The platform’s game balance and the borrower’s general balance may go below zero.',
               )}
               meta={
-                validLoan
-                  ? text('到账 × ', 'Receive × ') +
-                    normalized.loan_a +
-                    text(' · 还款 × ', ' · Repay × ') +
-                    normalized.loan_b
-                  : text('请检查额度与比例', 'Check amounts and ratios')
+                needsReview
+                  ? text(
+                      '按最新设置核对后重新试算',
+                      'Review the latest settings to update the estimates',
+                    )
+                  : validLoan
+                    ? text('到账 × ', 'Receive × ') +
+                      normalized.loan_a +
+                      text(' · 还款 × ', ' · Repay × ') +
+                      normalized.loan_b
+                    : text('请检查额度与比例', 'Check amounts and ratios')
               }
             >
               <fieldset className="nb-fieldset" disabled={disabled}>
@@ -361,7 +401,7 @@ export function ActivitySettings({
                       key={index}
                       error={tierError(index)}
                       help={
-                        validLoan ? (
+                        validLoan && !needsReview ? (
                           <>
                             {text('到账', 'Receive')}{' '}
                             <Amount

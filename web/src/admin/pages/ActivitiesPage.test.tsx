@@ -269,6 +269,145 @@ describe('automatic activity schedules', () => {
     await waitFor(() => expect(writes[1]).toMatchObject({ entry: '1' }));
   });
 
+  it('distinguishes the current ratios from an older draft until review', async () => {
+    const writes = installActivities(null);
+    const view = await renderActivities();
+    await view.user.click(await screen.findByText('Cyber loan amounts and ratios'));
+    const third = screen.getByLabelText('Tier 3');
+    fireEvent.change(third, { target: { value: '3000000000001' } });
+    const panel = third.closest('details')!;
+    expect(panel).toHaveTextContent('3,900,000,000,001.3');
+    act(() => {
+      view.queryClient.setQueryData<ActivitiesConfig>(
+        adminPageKeys.activitiesConfig('fixture-admin'),
+        (old) => old && { ...old, revision: '5', loan_b: '3' },
+      );
+    });
+    await screen.findByRole('button', { name: 'Review latest settings' });
+    expect(panel).not.toHaveTextContent('3,900,000,000,001.3');
+    expect(screen.getByText('Changed since you started editing')).toBeVisible();
+    expect(screen.getByText('× 3', { exact: true })).toBeVisible();
+    expect(third).toHaveValue('3000000000001');
+    await view.user.click(screen.getByRole('button', { name: 'Review latest settings' }));
+    expect(third).toHaveAccessibleDescription(/3,000,000,000,000/);
+    expect(screen.getByLabelText('Repayment ratio')).toHaveValue('3');
+    expect(screen.getByRole('button', { name: 'Save activity settings' })).toBeDisabled();
+    expect(writes).toHaveLength(0);
+  });
+
+  it.each(['PATCH', 'PUT'])(
+    'replays the original %s instead of suggesting a draft merge after a lost reply',
+    async (method) => {
+      const writes = installActivities(null);
+      const installed = globalThis.fetch;
+      let response: Response | undefined;
+      const keys: (string | null)[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method !== method) return installed(input, init);
+          keys.push(new Headers(init.headers).get('Idempotency-Key'));
+          if (response) return response.clone();
+          response = (await installed(input, init)).clone();
+          return new Response(
+            JSON.stringify({
+              error: { code: 'service_unavailable', message: 'Reply interrupted' },
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } },
+          );
+        }),
+      );
+      const view = await renderActivities();
+      const settings = method === 'PATCH';
+      const input = settings ? await screen.findByLabelText('Welfare cap (credits)') : view.entry;
+      await waitFor(() => expect(input).toBeEnabled());
+      fireEvent.change(input, { target: { value: '7' } });
+      if (!settings)
+        fireEvent.change(screen.getByLabelText('Literature'), {
+          target: { value: 'First period' },
+        });
+      const name = settings ? 'Save activity settings' : 'Save and schedule';
+      await view.user.click(screen.getByRole('button', { name }));
+      const action = await screen.findByRole('button', { name: 'Check again' });
+      expect(screen.getByText(/same operation ID/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Review latest/ })).toBeNull();
+      if (settings) {
+        expect(screen.queryByRole('button', { name })).toBeNull();
+        expect(screen.getByText('Original settings → submitted values')).toBeVisible();
+      }
+      expect(input).toBeDisabled();
+      expect(keys).toHaveLength(1);
+      await view.user.click(action);
+      await screen.findByText(
+        settings
+          ? 'Activity settings saved.'
+          : 'Schedule saved. Activity switches and other settings are unchanged.',
+      );
+      expect(keys[0]).toBeTruthy();
+      expect(keys).toEqual([keys[0], keys[0]]);
+      expect(writes).toHaveLength(1);
+    },
+  );
+
+  it.each(['PATCH', 'PUT'])(
+    'shows the receipt and reads only if the %s refresh fails',
+    async (method) => {
+      const settings = method === 'PATCH';
+      const writes = installActivities(null);
+      const installed = globalThis.fetch;
+      let missing = true;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input instanceof Request ? input.url : input);
+          if (
+            url.endsWith(settings ? '/activities/config' : '/activities/thursday') &&
+            (init?.method ?? 'GET') === 'GET' &&
+            writes.length &&
+            missing
+          ) {
+            return new Response(
+              JSON.stringify({
+                error: { code: 'service_unavailable', message: 'Refresh interrupted' },
+              }),
+              { status: 503, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return installed(input, init);
+        }),
+      );
+      const view = await renderActivities();
+      const input = settings ? await screen.findByLabelText('Welfare cap (credits)') : view.entry;
+      await waitFor(() => expect(input).toBeEnabled());
+      fireEvent.change(input, { target: { value: '9.5' } });
+      if (!settings)
+        fireEvent.change(screen.getByLabelText('Literature'), {
+          target: { value: 'Confirmed schedule' },
+        });
+      await view.user.click(
+        screen.getByRole('button', {
+          name: settings ? 'Save activity settings' : 'Save and schedule',
+        }),
+      );
+      const action = await screen.findByRole('button', { name: 'Check again' });
+      expect(screen.getByText('Saved, but the latest version could not be loaded.')).toBeVisible();
+      expect(screen.queryByText(/same operation ID/)).toBeNull();
+      expect(writes).toHaveLength(1);
+      expect(input).toHaveValue('9.5');
+      expect(input).toBeDisabled();
+      if (!settings) expect(screen.getByLabelText('Literature')).toHaveValue('Confirmed schedule');
+      missing = false;
+      await view.user.click(action);
+      await screen.findByText(
+        settings
+          ? 'Activity settings saved.'
+          : 'Schedule saved. Activity switches and other settings are unchanged.',
+      );
+      expect(input).toHaveValue('9.5');
+      expect(writes).toHaveLength(1);
+    },
+  );
+
   it('keeps a welfare edit when an unrelated setting changes in another tab', async () => {
     const writes = installActivities(null);
     const view = await renderActivities();
