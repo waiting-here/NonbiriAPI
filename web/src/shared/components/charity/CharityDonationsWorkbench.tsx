@@ -830,21 +830,25 @@ function DonationKeyPages({
                   key={key.id}
                   accountId={accountId}
                   item={key}
-                  donation={item}
+                  // A summary can advance while the key page still holds its previous values.
+                  donation={{ id: item.id, status: item.status, revision: key.donation_revision }}
                   role={role}
                   refresh={refresh}
                   refreshLimits={async (reason) => {
-                    if (
-                      !(await refreshKeyLimits(client, role, reason, [
-                        [...charityKeys.donation(role, item.id), accountId],
-                        queryKey,
-                      ]))
-                    )
+                    const detailKey = [...charityKeys.donation(role, item.id), accountId];
+                    if (!(await refreshKeyLimits(client, role, reason, [detailKey, queryKey])))
                       return null;
                     const current = client
                       .getQueryData<NonNullable<typeof keys.data>>(queryKey)
                       ?.data.find((entry) => entry.id === key.id);
                     if (!current) throw new ApiError('not_found', 'Donation key not found.', 404);
+                    const latest = client.getQueryData<ManagedDonation>(detailKey);
+                    if (current.donation_revision !== latest?.revision)
+                      throw new ApiError(
+                        'service_unavailable',
+                        'Donation details changed during the read.',
+                        503,
+                      );
                     return { item: current, donationRevision: current.donation_revision };
                   }}
                   onCapabilityLoss={onCapabilityLoss}

@@ -54,6 +54,8 @@ for (const [width, theme] of [
         let threshold = '10';
         let revision = '1';
         const writes: unknown[] = [];
+        const testInterruptedRead = width === 390 && theme === 'light' && role === 'admin';
+        let interruptKeys = testInterruptedRead;
         const dialogs: string[] = [];
         page.on('dialog', async (dialog) => {
           dialogs.push(dialog.type());
@@ -184,6 +186,13 @@ for (const [width, theme] of [
           if (url.pathname.endsWith('/7/uses'))
             return route.fulfill({ json: numberedResponse([], '1', 100) });
           if (url.pathname.endsWith('/7')) return route.fulfill({ json: donation() });
+          if (url.pathname.endsWith('/7/keys') && interruptKeys && writes.length) {
+            interruptKeys = false;
+            return route.fulfill({
+              status: 503,
+              json: { error: { code: 'service_unavailable', message: 'Temporarily unavailable' } },
+            });
+          }
           if (url.pathname.endsWith('/7/keys'))
             return route.fulfill({
               json: numberedResponse(
@@ -241,6 +250,16 @@ for (const [width, theme] of [
         await expect(control.locator('.failure-policy-warning')).toBeVisible();
         await control.getByRole('button', { name: copy.save, exact: true }).click();
         await expect.poll(() => writes.length).toBe(1);
+        if (testInterruptedRead) {
+          const retry = page.getByRole('button', { name: 'Retry', exact: true });
+          await expect(retry).toBeVisible();
+          await expect(field).toHaveValue('0');
+          await expect(field).toBeDisabled();
+          await retry.click();
+          await expect(field).toBeEnabled();
+          await expect(control.getByRole('button', { name: 'Check again' })).toHaveCount(0);
+          expect(writes).toHaveLength(1);
+        }
         if (role !== 'owner') {
           const disclosure = page.getByText('Failure strategy', { exact: true });
           await expect(
@@ -350,7 +369,8 @@ for (const [width, theme] of [
               ),
             });
         }
-        violations.assertNone();
+        if (testInterruptedRead) violations.assertSingleResourceError(503);
+        else violations.assertNone();
       });
     }
   });

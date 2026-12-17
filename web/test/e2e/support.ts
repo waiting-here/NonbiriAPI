@@ -704,6 +704,7 @@ export const webGLReadbackWarning =
 
 export function collectConsoleViolations(page: Page, allowedWarning?: string | RegExp) {
   const violations: ConsoleViolation[] = [];
+  const resourceErrors: number[] = [];
   const record = (type: string, value: string) => {
     violations.push({
       type,
@@ -719,6 +720,11 @@ export function collectConsoleViolations(page: Page, allowedWarning?: string | R
     )
       return;
     if (message.type() === 'error' || message.type() === 'warning') {
+      const status =
+        /^Failed to load resource: the server responded with a status of ([45]\d\d)\b/.exec(
+          message.text(),
+        );
+      if (message.type() === 'error' && status) resourceErrors.push(Number(status[1]));
       record(message.type(), message.text());
     }
   });
@@ -726,6 +732,10 @@ export function collectConsoleViolations(page: Page, allowedWarning?: string | R
   return {
     assertNone() {
       expect(violations, 'console violations are represented only by type and length').toEqual([]);
+    },
+    assertSingleResourceError(status: number) {
+      expect(violations).toHaveLength(1);
+      expect(resourceErrors).toEqual([status]);
     },
   };
 }

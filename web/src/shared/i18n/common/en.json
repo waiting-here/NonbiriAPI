@@ -311,7 +311,11 @@
       "save": "Save failure policy",
       "done": "Failure policy saved and recalculated.",
       "invalid": "Enter 0 or a positive whole number without leading zeros.",
-      "tooLarge": "The disable threshold cannot exceed {{maximum}}."
+      "tooLarge": "The disable threshold cannot exceed {{maximum}}.",
+      "retry": "Retry this save",
+      "retryHelp": "Checking only reads the current settings. Retrying checks again and resends the original threshold only if the donation has not changed.",
+      "readFailed": "Could not load the current settings. Nothing was resubmitted. Check again first.",
+      "changedAgain": "The threshold changed after your save. The latest value is shown."
     },
     "smartBackoff": {
       "unavailableTime": "Retry time unavailable",

@@ -1,4 +1,6 @@
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
+import type { OwnerDonationKeySummary, OwnerDonationPage } from './donationPages';
 import { DonationStatusBadge } from '@shared/components/UseSummary';
 import { DonationUsesPanel } from '@shared/components/DonationUsesPanel';
 import { ServiceHealth } from '@shared/components/ResourceHealth';
@@ -58,6 +60,7 @@ import {
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
 import {
   useCreateDonation,
+  economyKeys,
   useEditDonation,
   useTerminateDonation,
   useWithdrawDonation,
@@ -1001,6 +1004,7 @@ export function DonationKeyPanel({
   donationStatus,
   donationSummary,
   donationRevision,
+  keyPage,
   compact = false,
   showDonationLink = true,
   returnTo,
@@ -1012,6 +1016,7 @@ export function DonationKeyPanel({
   donationStatus?: Donation['status'];
   donationSummary?: Donation['useSummary'];
   donationRevision?: string;
+  keyPage?: QueryKey;
   compact?: boolean;
   showDonationLink?: boolean;
   returnTo?: string;
@@ -1020,6 +1025,24 @@ export function DonationKeyPanel({
   const { t, i18n } = useTranslation();
   const controlCopy = charityControlCopy(i18n.language);
   const states = keyStateKeys(donationKey);
+  const client = useQueryClient();
+  const refreshPolicy = async () => {
+    if (!donationId) return;
+    await client.invalidateQueries({ queryKey: economyKeys.donations });
+    const detail = client.getQueryState<Donation>(economyKeys.donation(donationId));
+    if (!detail?.data || detail.error || detail.isInvalidated || detail.fetchStatus !== 'idle')
+      return;
+    if (!keyPage)
+      return detail.data.keys.some((item) => item.id === donationKey.id)
+        ? detail.data.revision
+        : undefined;
+    const page = client.getQueryState<OwnerDonationPage<OwnerDonationKeySummary>>(keyPage);
+    if (!page?.data || page.error || page.isInvalidated || page.fetchStatus !== 'idle') return;
+    const current = page.data.data.find((item) => item.id === donationKey.id);
+    return current?.donationRevision === detail.data.revision
+      ? current.donationRevision
+      : undefined;
+  };
   const blockingReasons = keyBlockingReasons(donationKey);
   return (
     <article className="economy-donation-key">
@@ -1257,6 +1280,7 @@ export function DonationKeyPanel({
           keyID={donationKey.id}
           revision={donationRevision}
           threshold={donationKey.failureDisableThreshold}
+          refresh={refreshPolicy}
         />
       ) : null}
       {accountID && donationId && donationRevision ? (

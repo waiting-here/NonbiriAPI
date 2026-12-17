@@ -270,12 +270,13 @@ export function DonationKeyEditor(
             })}
           >
             <FailurePolicyControl
+              key={props.accountId}
               role={props.role}
               donationID={props.donation.id}
               keyID={props.item.id}
               revision={props.donation.revision}
               threshold={props.item.failure_disable_threshold}
-              refresh={props.refresh}
+              refresh={async () => (await props.refreshLimits('reconcile'))?.donationRevision}
             />
           </Fold>
         </>

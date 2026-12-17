@@ -483,8 +483,9 @@ export function OwnerDonationKeys({
   const effectivePage = singleKey ? '1' : pager.page;
   const effectivePageSize = singleKey ? 20 : pager.pageSize;
   const family = [...economyKeys.donations, 'keys-page', accountID, donationID, view];
+  const keyPage = [...family, effectivePage, effectivePageSize];
   const query = useQuery({
-    queryKey: [...family, effectivePage, effectivePageSize],
+    queryKey: keyPage,
     queryFn: ({ signal }) =>
       economySessionRequest(
         client,
@@ -526,6 +527,7 @@ export function OwnerDonationKeys({
                 donationStatus={status}
                 donationSummary={summary}
                 donationRevision={key.donationRevision}
+                keyPage={keyPage}
                 accountID={accountID}
                 showDonationLink={false}
                 returnTo={returnTo}
