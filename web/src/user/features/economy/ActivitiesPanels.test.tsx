@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
 import { renderWithProviders } from '../../../../test/unit/support';
@@ -286,28 +286,27 @@ describe('activity cards', () => {
         />,
         { station: 'user', role: 'user' },
       );
-      expect(
-        screen.getByRole('heading', { name: activityCopy.thursday.nextPreview }),
-      ).toBeInTheDocument();
-      expect(screen.getByText('New event', { selector: 'strong' })).toBeInTheDocument();
-      const button = screen.getByRole('button', {
-        name: withCurrent
-          ? 'Enter again · 50.001 general credits'
-          : activityCopy.thursday.contributeOnce,
-      });
       if (withCurrent) {
-        const headings = screen.getAllByRole('heading', { level: 3 });
-        expect(headings.map((heading) => heading.textContent)).toEqual([
-          activityCopy.thursday.currentPeriod,
-          activityCopy.thursday.nextPreview,
-        ]);
+        expect(screen.getByText('New event', { selector: 'strong' })).not.toBeVisible();
+        await view.user.click(screen.getByText(activityCopy.thursday.nextPreview));
+      } else {
+        expect(
+          screen.getByRole('heading', { name: activityCopy.thursday.nextPreview }),
+        ).toBeVisible();
+      }
+      expect(screen.getByText('New event', { selector: 'strong' })).toBeVisible();
+      if (withCurrent) {
+        const button = screen.getByRole('button', { name: 'Enter again · 50.001 general credits' });
+        expect(
+          screen.getByRole('heading', { name: activityCopy.thursday.currentPeriod }),
+        ).toBeVisible();
         await view.user.click(button);
         expect(contributionMutation.mutateAsync).toHaveBeenCalledWith({
           periodId: thursday.current!.periodId,
           expectedRevision: thursday.current!.revision,
         });
       } else {
-        expect(button).toBeDisabled();
+        expect(screen.queryByRole('button')).toBeNull();
         expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
       }
     },
@@ -385,11 +384,41 @@ describe('activity cards', () => {
     view.rerender(card());
     expect(screen.getByRole('button', { name: activityCopy.welfare.claim })).toBeDisabled();
     view.rerender(card('2026-09-01'));
+    expect(screen.getByText('2026-09-01', { selector: 'time' })).toBeVisible();
     expect(screen.getByText(/2026-08-31 · Received/)).toHaveTextContent(
       '2026-08-31 · Received 1 game credit',
     );
     await view.user.click(screen.getByRole('button', { name: activityCopy.welfare.claim }));
     expect(claimMutation.mutateAsync).toHaveBeenLastCalledWith('2026-09-01');
+  });
+
+  it('keeps the live countdown on server time when the device clock changes', async () => {
+    vi.useFakeTimers();
+    try {
+      const now = Date.now();
+      const view = await renderWithProviders(
+        <ThursdayCard
+          account="7"
+          masterAvailable
+          thursday={{
+            ...thursday,
+            current: { ...thursday.current!, closesAt: thursday.serverNow + 90 },
+          }}
+        />,
+        { station: 'user', role: 'user' },
+      );
+      const clock = view.container.querySelector('.economy-countdown strong');
+      expect(clock).toHaveTextContent('00:01:30');
+      vi.setSystemTime(now + 3_600_000);
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(clock).toHaveTextContent('00:01:29');
+      vi.setSystemTime(now - 3_600_000);
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(clock).toHaveTextContent('00:01:28');
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a settled result only until the next period becomes open', async () => {
@@ -408,7 +437,7 @@ describe('activity cards', () => {
       />,
       { station: 'user', role: 'user' },
     );
-    expect(screen.getByText(activityCopy.thursday.lastResultTitle)).toBeInTheDocument();
+    expect(screen.getByText(activityCopy.thursday.lastResultTitle)).toBeVisible();
     rendered.rerender(
       <ThursdayCard
         account="7"

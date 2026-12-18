@@ -306,6 +306,7 @@ export interface ThursdayView {
 }
 
 export interface ActivitiesSnapshot {
+  refreshAt?: number;
   loan: import('@shared/operations/loans').LoanView;
   master: ActivitiesMaster;
   welfare: WelfareView;

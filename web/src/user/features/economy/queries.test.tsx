@@ -20,6 +20,7 @@ import {
   useWithdrawDonation,
 } from './queries';
 import type { ActivitiesSnapshot, Donation } from './types';
+import { useActivityRefresh } from './useActivityRefresh';
 
 const mocks = vi.hoisted(() => ({
   claimWelfare: vi.fn(),
@@ -179,6 +180,124 @@ describe('activity query authority recovery', () => {
     const unsubscribe = observer.subscribe(() => undefined);
     return { observer, unsubscribe };
   }
+
+  it('reads once on the server schedule even if the device clock is wrong, then retries only the read', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2045-07-11T11:59:21Z'));
+    const live = { ...OLD_SNAPSHOT, refreshAt: OLD_SNAPSHOT.thursday.serverNow + 2 };
+    const next = { ...NEW_SNAPSHOT, welfare: { ...NEW_SNAPSHOT.welfare, siteDay: '2026-09-01' } };
+    mocks.getActivities
+      .mockResolvedValueOnce(live)
+      .mockRejectedValueOnce(new ApiError('network_error', 'offline', 0))
+      .mockResolvedValue(next);
+    const { result, unmount } = renderHook(() => useActivityRefresh(useActivities()), { wrapper });
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(1999));
+      expect(mocks.getActivities).toHaveBeenCalledTimes(1);
+      expect(result.current).toBeUndefined();
+      await act(() => vi.advanceTimersByTimeAsync(50));
+      expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+      expect(result.current?.pending).toBe(false);
+      await act(async () => {
+        window.dispatchEvent(new Event('pageshow'));
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(65_000);
+      });
+      expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        result.current?.retry();
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(mocks.getActivities).toHaveBeenCalledTimes(3);
+      expect(queryClient.getQueryData(economyKeys.activities)).toEqual(next);
+      expect(result.current).toBeUndefined();
+      expect(mocks.claimWelfare).not.toHaveBeenCalled();
+      expect(mocks.contributeThursday).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['paused', 'running'])(
+    'reschedules on an event and reads once when resuming with a %s monotonic clock',
+    async (clock) => {
+      vi.useFakeTimers();
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+      const now = OLD_SNAPSHOT.thursday.serverNow;
+      mocks.getActivities
+        .mockResolvedValueOnce({ ...OLD_SNAPSHOT, refreshAt: now + 2 })
+        .mockResolvedValue(NEW_SNAPSHOT);
+      const { unmount } = renderHook(
+        () => {
+          const read = useActivities();
+          useActivityAccountEvents(true, '7');
+          return useActivityRefresh(read);
+        },
+        { wrapper },
+      );
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(500));
+        await act(async () => {
+          handlers.onReplace({ ...OLD_SNAPSHOT, refreshAt: now + 90 }, '5');
+          await vi.advanceTimersByTimeAsync(20);
+        });
+        await act(() => vi.advanceTimersByTimeAsync(3000));
+        expect(mocks.getActivities).toHaveBeenCalledTimes(1);
+        hidden.mockReturnValue(true);
+        act(() => {
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        if (clock === 'paused') vi.setSystemTime(Date.now() + 100_000);
+        else await act(() => vi.advanceTimersByTimeAsync(100_000));
+        expect(mocks.getActivities).toHaveBeenCalledTimes(1);
+        hidden.mockReturnValue(false);
+        await act(async () => {
+          document.dispatchEvent(new Event('visibilitychange'));
+          window.dispatchEvent(new Event('pageshow'));
+          await vi.advanceTimersByTimeAsync(25);
+        });
+        expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+        expect(queryClient.getQueryData(economyKeys.activities)).toEqual(NEW_SNAPSHOT);
+      } finally {
+        unmount();
+        hidden.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('discards a late timer response if the account stream delivers a complete result first', async () => {
+    vi.useFakeTimers();
+    const request = deferred<ActivitiesSnapshot>();
+    mocks.getActivities
+      .mockResolvedValueOnce({ ...OLD_SNAPSHOT, refreshAt: OLD_SNAPSHOT.thursday.serverNow + 1 })
+      .mockReturnValue(request.promise);
+    const { unmount, result } = renderHook(
+      () => {
+        const read = useActivities();
+        useActivityAccountEvents(true, '7');
+        return useActivityRefresh(read);
+      },
+      { wrapper },
+    );
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(1100));
+      expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+      expect(result.current?.pending).toBe(true);
+      await act(async () => {
+        handlers.onReplace(NEW_SNAPSHOT, '8');
+        request.resolve(OLD_SNAPSHOT);
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(queryClient.getQueryData(economyKeys.activities)).toEqual(NEW_SNAPSHOT);
+      expect(result.current).toBeUndefined();
+      expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
 
   it('keeps its stream across a refresh with the same account and permissions', async () => {
     const rendered = renderHook(() => useActivityAccountEvents(true, '7'), {

@@ -13,6 +13,7 @@ import {
   WelfareCard,
 } from '../features/economy/ActivitiesPanels';
 import { useActivities, useActivityAccountEvents } from '../features/economy/queries';
+import { useActivityRefresh } from '../features/economy/useActivityRefresh';
 import { LoanCard } from '../features/economy/LoanCard';
 import { GachaEntry, GachaPoolEntries } from '../activities/gacha/GachaEntry';
 import { useGachaEntry } from '../activities/gacha/entry';
@@ -56,6 +57,7 @@ function ActivitiesContent() {
   const { t } = useTranslation();
   const session = useUserSession();
   const activities = useActivities();
+  const refresh = useActivityRefresh(activities);
   const gacha = useGachaEntry();
   const accountID = session.data?.user.id;
   const stream = useActivityAccountEvents(
@@ -128,6 +130,7 @@ function ActivitiesContent() {
                   key={`welfare:${accountID}`}
                   account={accountID ?? ''}
                   welfare={activities.data.welfare}
+                  refresh={refresh}
                   masterAvailable={activities.data.master.available}
                 />
               </ActivitySlot>
@@ -139,6 +142,7 @@ function ActivitiesContent() {
                   key={`thursday:${accountID}`}
                   account={accountID ?? ''}
                   thursday={activities.data.thursday}
+                  refresh={refresh}
                   masterAvailable={activities.data.master.available}
                 />
               </ActivitySlot>

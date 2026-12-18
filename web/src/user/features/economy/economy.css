@@ -321,8 +321,7 @@
   overflow-wrap: anywhere;
 }
 
-.economy-key-metadata,
-.economy-activity-details {
+.economy-key-metadata {
   margin-top: var(--nb-space-4);
 }
 

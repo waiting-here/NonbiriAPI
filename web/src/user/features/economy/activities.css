@@ -6,7 +6,6 @@
 }
 .economy-activities-page .economy-activities-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--nb-space-4);
   align-items: stretch;
 }
@@ -19,10 +18,10 @@
 .activity-slot.is-available > summary {
   display: none;
 }
-.activity-slot.is-available > .nb-fold__body {
+.activity-slot > .nb-fold__body {
   padding: 0;
 }
-.activity-slot.is-available .activity-slot__body {
+.activity-slot__body {
   display: grid;
   min-width: 0;
 }
@@ -32,8 +31,31 @@
 .activity-slot__body > .card {
   margin: 0;
 }
-.activity-slot:not(.is-available) .activity-slot__body {
-  padding: var(--nb-space-4);
+.activity-slot:not(.is-available) .activity-slot__body > .card {
+  padding-top: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.activity-slot:not(.is-available) .economy-activity-card .card-title-row {
+  display: none;
+}
+@container permanent-activities (width < 21rem) {
+  .activity-slot:not(.is-available) > summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--nb-space-2);
+    padding-inline: var(--nb-space-3);
+    overflow-wrap: anywhere;
+  }
+  .activity-slot > summary::after {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+  .activity-slot > summary .nb-badge {
+    max-width: 100%;
+    white-space: normal;
+  }
 }
 .economy-activities-page .loan-card {
   grid-column: 1 / -1;
@@ -112,7 +134,7 @@
 .activity-slot > summary .nb-badge {
   margin-left: auto;
 }
-@container permanent-activities (width < 46rem) {
+@container permanent-activities (width < 42rem) {
   .economy-activities-page .economy-activities-grid {
     grid-template-columns: minmax(0, 1fr);
   }

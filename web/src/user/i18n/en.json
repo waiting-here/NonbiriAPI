@@ -2539,8 +2539,6 @@
       "stream": {
         "recoveryFailed": "Activity updates are temporarily unavailable."
       },
-      "poolBalance": "Pool balance (general credits)",
-      "poolUnavailable": "Unavailable",
       "siteDay": "Site day",
       "welfare": {
         "title": "Daily game welfare",
@@ -2585,10 +2583,10 @@
         },
         "body": {
           "unavailable": "You can’t join this round right now. Check back later.",
-          "not_open": "Not lunchtime yet. Check when the next round opens.",
+          "not_open": "Entries open at the time shown below.",
           "open": "Share the bucket. Each entry costs the same number of general credits. There’s a per-person limit. Your share of the distributable pool depends on your fraction of all entries and can be less than you put in.",
           "settling": "Entries are closed. Shares are being calculated.",
-          "ended": "That’s a wrap. See the latest result below.",
+          "ended": "This round is over.",
           "configuration_error": "This round’s rules are unavailable. Try again later."
         },
         "currentPoolBalance": "Current pool",
@@ -2601,10 +2599,7 @@
         "myCount": "My contributions",
         "myContributed": "My total contributed",
         "closesIn": "Closes in",
-        "currentDeadline": "Current deadline",
         "opensIn": "Opens in",
-        "noPrediction": "Settlement in progress…",
-        "contributeOnce": "Contribute once",
         "limitReached": "No entries left this round",
         "contributionAccepted": "Entry #{{entryNumber}} accepted for this round.",
         "earlierEntry": "Entry #{{entryNumber}} was accepted for that round.",

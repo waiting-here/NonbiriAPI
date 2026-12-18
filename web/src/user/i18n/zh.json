@@ -2539,8 +2539,6 @@
       "stream": {
         "recoveryFailed": "暂时无法更新活动状态。"
       },
-      "poolBalance": "资金池余额（通用积分）",
-      "poolUnavailable": "不可用",
       "siteDay": "站点日期",
       "welfare": {
         "title": "每日游戏低保",
@@ -2588,7 +2586,7 @@
           "not_open": "还没到饭点，先看下期开场时间。",
           "open": "今天这桶大家分。每次投入相同的通用积分，每人有次数上限。截止后，按投入次数占比分配可发部分，可能少于投入。",
           "settling": "本期已停止投入，正在按份分配。",
-          "ended": "这期散场啦。往下看最近一次的结果。",
+          "ended": "本期已结束。",
           "configuration_error": "本期规则暂时不可用，请稍后再试。"
         },
         "currentPoolBalance": "当前池余额",
@@ -2601,10 +2599,7 @@
         "myCount": "我的投入次数",
         "myContributed": "我的投入总额",
         "closesIn": "距离关闭",
-        "currentDeadline": "当前截止时间",
         "opensIn": "距离开放",
-        "noPrediction": "结算正在进行……",
-        "contributeOnce": "投入一次",
         "limitReached": "本期次数已用完",
         "contributionAccepted": "已记为本期第 {{entryNumber}} 次投入。",
         "earlierEntry": "此前的投入已确认，计为当期第 {{entryNumber}} 次。",

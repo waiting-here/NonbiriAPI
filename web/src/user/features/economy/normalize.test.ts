@@ -393,6 +393,18 @@ describe('economy closed-wire normalizers', () => {
     expect(donation.keys[0].usage.callsUsed).toBe('9007199254740993');
   });
 
+  it('schedules the earliest live change without rejecting old snapshots or invalid optional hints', () => {
+    const { server_now: now, current } = ACTIVITY_FIXTURE.thursday;
+    const scheduled = (at: unknown) =>
+      normalizeActivitiesSnapshot({ ...ACTIVITY_FIXTURE, refresh_at: at }).refreshAt;
+    expect(scheduled(now + 10)).toBe(now + 10);
+    expect(scheduled(current.closes_at + 1)).toBe(current.closes_at);
+    for (const value of [undefined, 0, now, now - 1, now + 0.5, 'later', Number.MAX_SAFE_INTEGER]) {
+      expect(scheduled(value)).toBe(current.closes_at);
+    }
+    expect(normalizeActivitiesSnapshot(ACTIVITY_FIXTURE).refreshAt).toBe(current.closes_at);
+  });
+
   it('computes welfare floor and zero awards in integer milli-credits', () => {
     const snapshot = normalizeActivitiesSnapshot(ACTIVITY_FIXTURE);
     expect(calculateWelfareAward(snapshot.welfare)).toBe('0.999');

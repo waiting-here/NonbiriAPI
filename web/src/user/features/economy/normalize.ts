@@ -1078,7 +1078,12 @@ function normalizeThursday(value: unknown): ActivitiesSnapshot['thursday'] {
 }
 
 export function normalizeActivitiesSnapshot(value: unknown): ActivitiesSnapshot {
-  const item = record(value, 'activities snapshot', ['master', 'welfare', 'thursday', 'loan']);
+  const item = record(
+    value,
+    'activities snapshot',
+    ['master', 'welfare', 'thursday', 'loan'],
+    ['refresh_at'],
+  );
   const loan = normalizeLoanView(item.loan);
   const master = normalizeMaster(item.master);
   const welfare = normalizeWelfare(item.welfare);
@@ -1097,7 +1102,26 @@ export function normalizeActivitiesSnapshot(value: unknown): ActivitiesSnapshot 
     }
   }
   if (loan.available && !master.available) invalid('loan availability overlay');
-  return { master, welfare, thursday, loan };
+  // A missing or unusable scheduling hint must not discard balances. The
+  // opening and closing times also work with snapshots from older servers.
+  const deadlines = [
+    item.refresh_at,
+    thursday.state === 'open' && thursday.current?.closesAt,
+    thursday.next?.opensAt,
+  ].filter(
+    (at): at is number =>
+      typeof at === 'number' &&
+      Number.isSafeInteger(at) &&
+      at > thursday.serverNow &&
+      at <= MAX_UNIX_SECONDS,
+  );
+  return {
+    master,
+    welfare,
+    thursday,
+    loan,
+    ...(deadlines.length ? { refreshAt: Math.min(...deadlines) } : {}),
+  };
 }
 
 export function normalizeWelfareReceipt(
