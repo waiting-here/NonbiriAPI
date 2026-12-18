@@ -750,6 +750,51 @@ function assertExpectedNetworkErrors(
   ).toEqual([]);
 }
 
+test('LinkLink follows the server clock when the player adjusts the system time', async ({
+  page,
+}) => {
+  const serverTime = 1_800_000_000_000;
+  const { current } = await installStandardFixture(page, '6x8');
+  current.server_now = current.deadline - 3;
+  await signedIn(page, VIEWPORTS[0]!);
+  await page.clock.install({ time: serverTime });
+  await page.clock.pauseAt(serverTime + 1_000);
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/games/linklink/session')
+      reads.push(request.method());
+  });
+  await page.goto(USER_ORIGIN + '/games/linklink');
+  const clock = page.locator('.linklink-countdown');
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(40);
+        return clock.count();
+      },
+      { intervals: [10, 25, 50] },
+    )
+    .toBe(1);
+  await expect(clock).toHaveText('3s left');
+  const initial = reads.length;
+  expect(initial).toBeGreaterThan(0);
+  await page.clock.setSystemTime(serverTime - 3_600_000);
+  await page.clock.runFor(1_000);
+  await expect(clock).toHaveText('2s left');
+  if (process.env.NONBIRI_VISUAL_DIR) await screenshot(page, '6x8', 'clock-adjustment');
+  await page.clock.setSystemTime(serverTime + 3_600_000);
+  await page.clock.runFor(1_000);
+  await expect(clock).toHaveText('1s left');
+  expect(reads).toHaveLength(initial);
+  current.server_now = current.deadline;
+  const check = page.waitForResponse(USER_ORIGIN + '/api/games/linklink/session');
+  await page.clock.runFor(1_000);
+  await check;
+  await expect(clock).toHaveText('0s left');
+  await page.clock.runFor(1_000);
+  expect(reads.slice(initial)).toEqual(['GET']);
+});
+
 for (const spec of ['6x8', '8x8', '10x10'] as const) {
   test(`LinkLink ${spec} fits the frozen formula and keeps edge paths aligned`, async ({
     page,

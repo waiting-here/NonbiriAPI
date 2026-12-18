@@ -1246,7 +1246,7 @@
           "start": "Start {{spec}}",
           "active": "Active board",
           "progress": "{{removed}} / {{total}} pairs removed",
-          "remaining": "{{seconds}} seconds remaining",
+          "remaining": "{{seconds}}s left",
           "selectFirst": "Connect identical pictures with no more than two turns.",
           "matchRejected": "That pair could not be removed. Try another pair near the edge.",
           "rearranged": "No moves remained, so the game rearranged the tiles for free.",
@@ -1263,7 +1263,7 @@
             "none": "No performance score",
             "elapsed": "Elapsed play time",
             "remaining": "Time left",
-            "seconds": "{{seconds}} seconds",
+            "seconds": "{{seconds}}s",
             "new": "Start another board",
             "cancelled": "Board cancelled on server restart"
           },

@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAuthoritativeCountdown } from './countdown';
 
 describe('authoritative countdown projection', () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it('counts from the server projection, requests one re-read at zero, and resets by identity', () => {
     vi.useFakeTimers();
@@ -30,6 +33,94 @@ describe('authoritative countdown projection', () => {
 
     rerender({ identity: 'session:2', deadline: 205, serverNow: 200 });
     expect(result.current).toBe(5);
+  });
+
+  it.each([-3_600_000, 3_600_000])(
+    'keeps counting across a device clock change of %i ms',
+    (shift) => {
+      vi.useFakeTimers();
+      const elapsed = vi.fn();
+      const { result } = renderHook(() => useAuthoritativeCountdown('match', 103, 100, elapsed));
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(result.current).toBe(2);
+      vi.setSystemTime(Date.now() + shift);
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(result.current).toBe(1);
+      expect(elapsed).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(result.current).toBe(0);
+      expect(elapsed).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it('uses the latest reader without starting the same clock again', () => {
+    vi.useFakeTimers();
+    const reads = vi.fn();
+    const { result, rerender } = renderHook(
+      (tag: string) => useAuthoritativeCountdown('session', 102, 100, () => reads(tag)),
+      { initialProps: 'old' },
+    );
+    act(() => vi.advanceTimersByTime(750));
+    rerender('new');
+    act(() => vi.advanceTimersByTime(250));
+    expect(result.current).toBe(1);
+    act(() => vi.advanceTimersByTime(1_250));
+    expect(result.current).toBe(0);
+    expect(reads.mock.calls).toEqual([['new']]);
+  });
+
+  it('uses each new server time, extension and terminal state before another timer tick', () => {
+    vi.useFakeTimers();
+    const read = vi.fn();
+    const initialProps: { deadline: number | null; now: number } = { deadline: 105, now: 100 };
+    const { result, rerender } = renderHook(
+      ({ deadline, now }) => useAuthoritativeCountdown('same', deadline, now, read),
+      { initialProps },
+    );
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(result.current).toBe(4);
+    rerender({ deadline: 105, now: 104 });
+    expect(result.current).toBe(1);
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(read).toHaveBeenCalledTimes(1);
+    rerender({ deadline: 107, now: 105 });
+    expect(result.current).toBe(2);
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    rerender({ deadline: null, now: 107 });
+    expect(result.current).toBeNull();
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('waits for the foreground after suspension and ignores a second resume event', () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const read = vi.fn();
+    const { result, unmount } = renderHook(() =>
+      useAuthoritativeCountdown('queue', 120, 100, read),
+    );
+    hidden.mockReturnValue(true);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    vi.setSystemTime(Date.now() + 25_000);
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(read).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(result.current).toBe(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    act(() => {
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('does not invent a deadline for a terminal projection', () => {
