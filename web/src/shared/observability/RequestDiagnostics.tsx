@@ -2,7 +2,7 @@ import { LogReadError, logAccessLost } from './logReadAccess';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Fold } from '@shared/components/ui/Fold';
-import { copyText } from '@shared/utils/clipboard';
+import { useCopyFeedback } from '@shared/components/useCopyFeedback';
 import {
   errorBytes,
   getErrorBody,
@@ -332,8 +332,12 @@ export function RawErrorViewer({
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
+  const displayText = useCallback(
+    () => (showRaw ? decoded?.text() : (formatted ?? decoded?.text())) ?? '',
+    [decoded, formatted, showRaw],
+  );
+  const { copy, copied, failed } = useCopyFeedback(displayText);
   if (!decoded) return <p role="alert">{t('common.diagnostics.couldNotLoadTheErrorBody')}</p>;
-  const displayText = () => (showRaw ? decoded.text() : (formatted ?? decoded.text()));
   return (
     <div className="request-diagnostics">
       {body.ipv4_redacted && (
@@ -377,11 +381,8 @@ export function RawErrorViewer({
         <button
           className="nb-btn nb-btn--secondary"
           type="button"
-          onClick={() => {
-            void copyText(displayText()).then((ok) =>
-              setNotice(ok ? t('common.diagnostics.copied') : t('common.diagnostics.copyFailed')),
-            );
-          }}
+          disabled={emptyBody}
+          onClick={() => void copy()}
         >
           {t('common.diagnostics.copyText')}
         </button>
@@ -391,6 +392,11 @@ export function RawErrorViewer({
             : t('common.diagnostics.downloadOriginal')}
         </button>
       </div>
+      {(copied || failed) && (
+        <p role="status">
+          {t(copied ? 'common.diagnostics.copied' : 'common.diagnostics.copyFailed')}
+        </p>
+      )}
       <Fold
         title={t('common.diagnostics.bodyPreview')}
         defaultOpen={body.bytes_saved <= 16_384}

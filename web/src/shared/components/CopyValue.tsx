@@ -1,7 +1,15 @@
 import { Button } from '@shared/components/ui/Button';
-import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { copyText } from '@shared/utils/clipboard';
+import { useCopyFeedback } from '@shared/components/useCopyFeedback';
+
+export function CopyStatus({ copied, failed }: { copied: boolean; failed: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <span role="status" className={failed ? undefined : 'sr-only'}>
+      {copied ? t('common.copied') : failed ? t('common.copyFailed') : ''}
+    </span>
+  );
+}
 
 export function CopyValue({
   value,
@@ -16,12 +24,7 @@ export function CopyValue({
   variant?: 'ghost' | 'secondary';
 }) {
   const { t } = useTranslation();
-  const [result, setResult] = useState<{ value: string; ok: boolean }>();
-  useEffect(() => {
-    if (!result) return;
-    const timer = window.setTimeout(() => setResult(undefined), 2500);
-    return () => window.clearTimeout(timer);
-  }, [result]);
+  const { copy, copied, failed } = useCopyFeedback(value);
   return (
     <span className="nb-copy-value">
       {showValue ? <code>{value}</code> : null}
@@ -29,15 +32,11 @@ export function CopyValue({
         type="button"
         variant={variant}
         aria-label={t('common.copyValue', { label })}
-        onClick={() => {
-          void copyText(value).then((ok) => setResult({ value, ok }));
-        }}
+        onClick={() => void copy()}
       >
-        {result?.value === value && result.ok ? t('common.copied') : t('common.copy')}
+        {copied ? t('common.copied') : t('common.copy')}
       </Button>
-      <span role="status" className={result?.ok ? 'sr-only' : undefined}>
-        {result?.value === value ? t(result.ok ? 'common.copied' : 'common.copyFailed') : ''}
-      </span>
+      <CopyStatus copied={copied} failed={failed} />
     </span>
   );
 }

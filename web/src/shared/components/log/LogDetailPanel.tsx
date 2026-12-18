@@ -1,7 +1,8 @@
 import { Button } from '@shared/components/ui/Button';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { copyText } from '@shared/utils/clipboard';
+import { CopyStatus } from '@shared/components/CopyValue';
+import { useCopyFeedback } from '@shared/components/useCopyFeedback';
 import { Fold } from '@shared/components/ui/Fold';
 import './logs.css';
 
@@ -19,13 +20,7 @@ interface LogDetailPanelProps {
 }
 export function LogDetailPanel({ fields, diagnostics, result, headers }: LogDetailPanelProps) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const feedbackSeed = diagnostics?.text ?? '';
-  const [seededFor, setSeededFor] = useState(feedbackSeed);
-  if (seededFor !== feedbackSeed) {
-    setSeededFor(feedbackSeed);
-    setCopied(false);
-  }
+  const { copy, copied, failed } = useCopyFeedback(diagnostics?.text ?? '');
   const renderFields = (values: readonly LogDetailField[]) => (
     <dl className="nb-facts nb-facts--inline log-detail-facts">
       {values.map((field) => (
@@ -42,14 +37,22 @@ export function LogDetailPanel({ fields, diagnostics, result, headers }: LogDeta
       <div className="log-detail-content">
         {result}
         {diagnostics && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => void copyText(diagnostics.text).then((ok) => setCopied(ok))}
-          >
-            {copied ? t('common.copied') : t('logs.copyVisibleSummary')}
-          </Button>
+          <>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void copy()}>
+              {copied ? t('common.copied') : t('logs.copyVisibleSummary')}
+            </Button>
+            <CopyStatus copied={copied} failed={failed} />
+            {failed && (
+              <textarea
+                readOnly
+                rows={5}
+                className="nb-textarea"
+                aria-label={t('logs.copyVisibleSummary')}
+                value={diagnostics.text}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            )}
+          </>
         )}
         {headers}
         {renderFields(fields.filter((field) => !field.technical))}
