@@ -6,10 +6,11 @@ import type { DonationUse, UseRole } from '@shared/operations/donationUses';
 import { renderWithProviders } from '../../../test/unit/support';
 import { DonationRerankSettings } from './DonationRerankSettings';
 
-const mocks = vi.hoisted(() => ({ mutate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ mutate: vi.fn(), check: vi.fn() }));
 vi.mock('@shared/operations/donationUses', async (original) => ({
   ...(await original<typeof import('@shared/operations/donationUses')>()),
   mutateDonationUse: mocks.mutate,
+  checkDonationUse: mocks.check,
 }));
 function fixture(): DonationUse {
   return {
@@ -56,7 +57,10 @@ function fixture(): DonationUse {
     },
   };
 }
-beforeEach(() => mocks.mutate.mockReset().mockResolvedValue({}));
+beforeEach(() => {
+  mocks.mutate.mockReset().mockResolvedValue({});
+  mocks.check.mockReset();
+});
 async function setup(role: UseRole = 'admin', initial = fixture()) {
   let server = initial;
   const refresh = vi.fn();
@@ -171,11 +175,11 @@ describe('charity rerank overrides', () => {
   );
   it('retains the draft and one operation identity when an unknown result is checked', async () => {
     const view = await setup();
-    let attempts = 0;
-    mocks.mutate.mockImplementation(async () => {
-      if (++attempts < 3) throw new ApiError('network_error', 'Response lost', 0);
-      return {};
-    });
+    mocks.mutate.mockRejectedValue(new ApiError('network_error', 'Response lost', 0));
+    mocks.check
+      .mockReset()
+      .mockResolvedValueOnce({ status: 'not_recorded' })
+      .mockResolvedValue({ status: 'applied' });
     await view.user.selectOptions(screen.getByRole('combobox'), 'custom');
     const path = screen.getByRole('textbox');
     await view.user.clear(path);
@@ -185,8 +189,10 @@ describe('charity rerank overrides', () => {
     expect(path).toHaveValue('/retained/reranks');
     await view.user.click(screen.getByRole('button', { name: 'Check saved result' }));
     await screen.findByText('Saved.');
-    expect(mocks.mutate.mock.calls).toHaveLength(3);
-    expect(new Set(mocks.mutate.mock.calls.map((call) => call[5])).size).toBe(1);
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    for (const call of mocks.check.mock.calls)
+      expect(call.slice(0, 6)).toEqual(mocks.mutate.mock.calls[0]!.slice(0, 6));
     expect(path).toHaveValue('/retained/reranks');
   });
   it.each(['owner', 'steward'] as const)(

@@ -114,6 +114,7 @@ describe('owner protocol resubmission', () => {
   async function setup(lost = false, showControls = false) {
     const writes: { body: unknown; key: string | null }[] = [];
     const reads: string[] = [];
+    const checks: typeof writes = [];
     let withdrawn = false;
     vi.stubGlobal(
       'fetch',
@@ -133,6 +134,13 @@ describe('owner protocol resubmission', () => {
               },
             ],
           });
+        if (url.pathname === '/api/donations/3/uses/status' && init?.method === 'POST') {
+          checks.push({
+            body: JSON.parse(String(init.body)),
+            key: new Headers(init.headers).get('Idempotency-Key'),
+          });
+          return json({ status: 'applied' });
+        }
         if (url.pathname === '/api/donations/3/uses' && init?.method === 'POST') {
           writes.push({
             body: JSON.parse(String(init.body)),
@@ -192,7 +200,7 @@ describe('owner protocol resubmission', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Submit update' })).toBeEnabled(),
     );
-    return { ...view, writes, reads };
+    return { ...view, writes, reads, checks };
   }
   it('uses the newly withdrawn revision in a sharing form that was already open', async () => {
     const view = await setup(false, true);
@@ -233,12 +241,12 @@ describe('owner protocol resubmission', () => {
       discovery_source_revision: null,
     });
   });
-  it('replays an uncertain resubmission with its original complete body and operation key', async () => {
+  it('checks an uncertain resubmission with its original complete body and operation key', async () => {
     const view = await setup(true);
     await view.user.click(screen.getByRole('button', { name: 'Submit update' }));
     await screen.findByText('Update submitted for review.');
-    expect(view.writes).toHaveLength(2);
-    expect(view.writes[0]).toEqual(view.writes[1]);
+    expect(view.writes).toHaveLength(1);
+    expect(view.checks).toEqual(view.writes);
     expect(view.writes[0]?.key).toBeTruthy();
   });
 });

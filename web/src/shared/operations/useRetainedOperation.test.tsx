@@ -259,6 +259,52 @@ describe('retained operation station authority', () => {
     client.clear();
   });
 
+  it('retries a failed read after a later rejection without rereading a previous success', async () => {
+    const { client, wrapper } = setup();
+    const rejected = new ApiError('conflict', 'The source changed.', 409);
+    const execute = vi.fn(async (input: { id: string }) => {
+      if (input.id === '9') throw rejected;
+      return 'done';
+    });
+    const reconcile = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Read failed'))
+      .mockResolvedValue(undefined);
+    const hook = renderHook(
+      () =>
+        useRetainedOperation(execute, reconcile, ['admin', 'operations'], {
+          reconcileRejected: true,
+        }),
+      { wrapper },
+    );
+    await act(async () => {
+      await hook.result.current.mutateAsync({ id: '7' });
+    });
+    await act(async () => {
+      await expect(hook.result.current.mutateAsync({ id: '9' })).rejects.toBe(rejected);
+    });
+    expect(hook.result.current.outcome).toBe('conflict');
+    expect(hook.result.current.refreshError).toBeInstanceOf(Error);
+    await act(async () => {
+      await Promise.all([hook.result.current.refresh(), hook.result.current.refresh()]);
+    });
+    expect(hook.result.current.refreshError).toBeNull();
+    expect(hook.result.current.outcome).toBe('conflict');
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(reconcile.mock.calls.map((c) => [c[0].id, c[1]])).toEqual([
+      ['7', null],
+      ['9', rejected],
+      ['9', rejected],
+    ]);
+    act(() => login(client, 'second'));
+    await act(async () => {
+      await hook.result.current.refresh();
+    });
+    expect(reconcile).toHaveBeenCalledTimes(3);
+    hook.unmount();
+    client.clear();
+  });
   it('keeps a confirmed save when its refresh fails and retries only the read', async () => {
     const { client, wrapper } = setup();
     const execute = vi.fn(async () => 'saved');

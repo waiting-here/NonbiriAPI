@@ -423,7 +423,31 @@ export function useRetainedOperation<TVariables, TResult>(
       if (inFlight.current) setOutcome(inFlight.current.input.dispatched ? 'unknown' : 'idle');
     },
     refresh: async () => {
-      if (confirmed.current && current(confirmed.current)) await refresh(confirmed.current, null);
+      // A rejected change can also leave a stale view. Only repeat its read,
+      // and never refresh a previous success in place of the latest attempt.
+      const input = latest.current;
+      if (!input || inFlight.current || checking.current || !current(input)) return;
+      const error = mutation.error;
+      const accepted = confirmed.current;
+      const saved = outcome === 'confirmed' || outcome === 'refresh-failed';
+      const rejected =
+        options.reconcileRejected &&
+        error &&
+        !responseOutcomeUnknown(error) &&
+        !isFinalAuthorityLoss(error) &&
+        (outcome === 'failed' || outcome === 'conflict');
+      const target = saved ? accepted : rejected ? input : null;
+      if (!target || !current(target)) return;
+      checking.current = target;
+      active.current.add(target);
+      setIsChecking(true);
+      try {
+        await refresh(target, saved ? null : error);
+      } finally {
+        active.current.delete(target);
+        checking.current = null;
+        if (mounted.current) setIsChecking(false);
+      }
     },
     check: async () => {
       await checkPending();

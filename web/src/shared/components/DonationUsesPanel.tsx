@@ -108,6 +108,7 @@ export function DonationUsesPanel({
     <div className="nb-stack">
       {role !== 'owner' && !donationKeyId ? (
         <DonationUsesReviewAll
+          key={JSON.stringify([role, accountId, donationId])}
           role={role}
           donationId={donationId}
           donationRevision={donationRevision}
@@ -122,6 +123,7 @@ export function DonationUsesPanel({
       ) : null}
       {role === 'owner' && donationKeyId ? (
         <DonationKeyActions
+          key={JSON.stringify([role, accountId, donationId, donationKeyId])}
           role={role}
           accountId={accountId}
           donationId={donationId}

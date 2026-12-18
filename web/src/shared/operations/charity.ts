@@ -18,7 +18,7 @@ import {
   type ConnectorType,
   type ServiceProjection,
 } from '@shared/connections';
-import { normalizeUseSummary, type UseSummary } from './donationUses';
+import { normalizeUseSummary, readDonationStatus, type UseSummary } from './donationUses';
 import {
   normalizeServiceStatuses,
   normalizeBindingAvailability,
@@ -1353,6 +1353,15 @@ export interface PendingDonationReviewInput {
   reason: string;
   uses: { use_id: string; expected_revision: string; expected_review_revision: string | null }[];
 }
+const pendingReviewPath = (role: CharityRole, id: string) =>
+  `${base(role)}/donations/${encodeURIComponent(decimalID(id, `${role} donation id`))}/pending-review`;
+export const checkPendingDonationReview = async (
+  role: CharityRole,
+  id: string,
+  body: PendingDonationReviewInput,
+  key: string,
+  signal?: AbortSignal,
+) => (await readDonationStatus(pendingReviewPath(role, id), body, key, signal)).status;
 export const reviewPendingDonation = (
   role: CharityRole,
   id: string,
@@ -1361,7 +1370,7 @@ export const reviewPendingDonation = (
   signal?: AbortSignal,
 ): Promise<AdminDonation | StewardDonation> =>
   decoded(
-    `${base(role)}/donations/${encodeURIComponent(decimalID(id, `${role} donation id`))}/pending-review`,
+    pendingReviewPath(role, id),
     (value) => {
       const item = normalizeManagementDonation(value);
       if (item.id !== id) invalidResponse('donation identity');

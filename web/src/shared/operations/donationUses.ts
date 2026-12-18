@@ -4,6 +4,7 @@ import {
   boolean,
   decimal,
   decimalID,
+  invalidResponse,
   nullableDecimalID,
   nullableString,
   nullableUnixSecond,
@@ -389,44 +390,102 @@ export function reviewDonationUses(
     idempotentOptions(key, { method: 'POST', json: { items }, signal }),
   );
 }
+const useActions = {
+  patch: { method: 'PATCH', suffix: '' },
+  withdraw: { method: 'DELETE', suffix: '/pending' },
+  reset: { method: 'POST', suffix: '/failure-streak-reset' },
+  release_rate_limit: { method: 'POST', suffix: '/rate-limit-release' },
+} as const;
+export type UseAction = keyof typeof useActions;
+
+function actionPath(role: UseRole, donationId: string, useId: string, action: UseAction) {
+  return path(role, donationId) + '/' + encodeURIComponent(useId) + useActions[action].suffix;
+}
+
+function resetForUse(value: unknown, id: string) {
+  const result = serviceFailureReset(value);
+  if (result.use_id !== id) invalidResponse('service reset identity');
+  return result;
+}
+
+export function readDonationStatus(
+  originalPath: string,
+  input: unknown,
+  key: string,
+  signal?: AbortSignal,
+  resetId?: string,
+) {
+  return decoded(
+    originalPath + '/status',
+    (value) => {
+      const row = record(value, ['status', 'failure_reset'], 'donation action result', ['status']);
+      const status = oneOf(
+        row.status,
+        ['applied', 'not_recorded', 'superseded'] as const,
+        'donation action status',
+      );
+      const failure_reset =
+        resetId && status === 'applied' ? resetForUse(row.failure_reset, resetId) : undefined;
+      return { status, failure_reset };
+    },
+    idempotentOptions(key, { method: 'POST', json: input, signal }),
+  );
+}
+
+export function checkDonationUse(
+  role: UseRole,
+  donationId: string,
+  useId: string,
+  action: UseAction,
+  input: Record<string, unknown>,
+  key: string,
+  signal?: AbortSignal,
+) {
+  return readDonationStatus(
+    actionPath(role, donationId, useId, action),
+    input,
+    key,
+    signal,
+    action === 'reset' ? useId : undefined,
+  );
+}
+
 export function mutateDonationUse(
   role: UseRole,
   donationId: string,
   useId: string,
-  action: 'patch' | 'withdraw' | 'reset' | 'release_rate_limit',
+  action: UseAction,
   input: Record<string, unknown>,
   key: string,
   signal?: AbortSignal,
 ): Promise<{ failure_reset?: ServiceFailureReset }> {
   return decoded(
-    path(role, donationId) +
-      '/' +
-      encodeURIComponent(useId) +
-      (action === 'withdraw'
-        ? '/pending'
-        : action === 'reset'
-          ? '/failure-streak-reset'
-          : action === 'release_rate_limit'
-            ? '/rate-limit-release'
-            : ''),
+    actionPath(role, donationId, useId, action),
     (value) => {
-      const row = record(value ?? {}, ['failure_reset'], 'use receipt', []);
+      const row = record(value ?? {}, ['id', 'donation_id', 'failure_reset'], 'use receipt', []);
+      if (
+        (row.id != null && row.id !== useId) ||
+        (row.donation_id != null && row.donation_id !== donationId)
+      )
+        invalidResponse('donation use identity');
       return {
         failure_reset:
-          row.failure_reset == null ? undefined : serviceFailureReset(row.failure_reset),
+          action === 'reset' && row.failure_reset != null
+            ? resetForUse(row.failure_reset, useId)
+            : undefined,
       };
     },
-    idempotentOptions(key, {
-      method:
-        action === 'withdraw'
-          ? 'DELETE'
-          : action === 'reset' || action === 'release_rate_limit'
-            ? 'POST'
-            : 'PATCH',
-      json: input,
-      signal,
-    }),
+    idempotentOptions(key, { method: useActions[action].method, json: input, signal }),
   );
+}
+
+export async function checkAddedDonationUses(
+  donationId: string,
+  input: AddDonationUsesInput,
+  key: string,
+  signal?: AbortSignal,
+) {
+  return (await readDonationStatus(path('owner', donationId), input, key, signal)).status;
 }
 
 export interface AddDonationUsesInput {

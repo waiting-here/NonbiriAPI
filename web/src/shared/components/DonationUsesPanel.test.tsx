@@ -7,7 +7,13 @@ import { useState } from 'react';
 import { charityKeys } from '@shared/operations/charity';
 import { DonationUseReviewResults, DonationUsesPanel } from './DonationUsesPanel';
 import { NATIVE_SERVICES } from '@shared/nativeServices';
-const mocks = vi.hoisted(() => ({ get: vi.fn(), review: vi.fn(), start: vi.fn(), read: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  review: vi.fn(),
+  check: vi.fn(),
+  start: vi.fn(),
+  read: vi.fn(),
+}));
 vi.mock('@shared/operations/donationDiscovery', async (original) => ({
   ...(await original<typeof import('@shared/operations/donationDiscovery')>()),
   startDonationDiscovery: mocks.start,
@@ -20,6 +26,7 @@ vi.mock('@shared/operations/donationUses', async (original) => ({
 vi.mock('@shared/operations/charity', async (original) => ({
   ...(await original<typeof import('@shared/operations/charity')>()),
   reviewPendingDonation: mocks.review,
+  checkPendingDonationReview: mocks.check,
 }));
 const version = (number: string, status: 'approved' | 'pending') => ({
   credential_id: '8',
@@ -345,11 +352,11 @@ describe('normal donation review details', () => {
     mocks.get.mockImplementation(async (_role, _donation, _page, size) =>
       page([row('6', '9'), row('7', '9')], size),
     );
-    let attempts = 0;
-    mocks.review.mockImplementation(async () => {
-      if (++attempts < 3) throw new ApiError('network_error', 'Response lost', 0);
-      return {};
-    });
+    mocks.review.mockRejectedValue(new ApiError('network_error', 'Response lost', 0));
+    mocks.check
+      .mockReset()
+      .mockRejectedValueOnce(new ApiError('network_error', 'Read failed', 0))
+      .mockResolvedValue('applied');
     const view = await setup();
     await view.user.click(screen.getByRole('button', { name: 'Approve pending content' }));
     await view.user.click(
@@ -361,10 +368,10 @@ describe('normal donation review details', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Approve pending content' })).toBeEnabled(),
     );
-    expect(mocks.review).toHaveBeenCalledTimes(3);
-    expect(mocks.review.mock.calls[0]!.slice(2, 4)).toEqual(
-      mocks.review.mock.calls[2]!.slice(2, 4),
-    );
+    expect(mocks.review).toHaveBeenCalledTimes(1);
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    for (const call of mocks.check.mock.calls)
+      expect(call.slice(0, 4)).toEqual(mocks.review.mock.calls[0]!.slice(0, 4));
   });
   it('retains successful write receipts and retries only reads after a real refresh error', async () => {
     function Detail() {

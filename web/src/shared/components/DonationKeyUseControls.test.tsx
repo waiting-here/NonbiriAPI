@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
 import { renderWithProviders } from '../../../test/unit/support';
@@ -6,11 +6,12 @@ import type { DonationUse } from '@shared/operations/donationUses';
 import { donationUseBatches } from '@shared/operations/useDonationUses';
 import { DonationKeyUseControls } from './DonationKeyUseControls';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), mutate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), mutate: vi.fn(), check: vi.fn() }));
 vi.mock('@shared/operations/donationUses', async (original) => ({
   ...(await original<typeof import('@shared/operations/donationUses')>()),
   getDonationUses: mocks.get,
   mutateDonationUse: mocks.mutate,
+  checkDonationUse: mocks.check,
 }));
 const version = {
   credential_id: '8',
@@ -55,6 +56,7 @@ async function setup(rows: DonationUse[]) {
     pagination: { page: '1', page_size: 100, total_items: String(rows.length), total_pages: '1' },
   }));
   mocks.mutate.mockReset().mockResolvedValue({});
+  mocks.check.mockReset().mockResolvedValue({ status: 'not_recorded' });
   const view = await renderWithProviders(
     <DonationKeyUseControls role="owner" accountId="1" donationId="3" donationKeyId="4" />,
     { station: 'user', role: 'user' },
@@ -170,6 +172,16 @@ describe('key-wide sharing controls', () => {
       return {};
     });
     await view.user.click(screen.getByRole('button', { name: 'Pause sharing' }));
+    const retry = await screen.findByRole('button', { name: 'Review and retry' });
+    expect(mocks.mutate.mock.calls.map((call) => call[2])).toEqual(['6', '7']);
+    expect(mocks.check.mock.calls[0]!.slice(0, 6)).toEqual(mocks.mutate.mock.calls[1]!.slice(0, 6));
+    await view.user.click(retry);
+    await view.user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Retry original action',
+      }),
+    );
+
     await screen.findByText('Saved.');
     expect(mocks.mutate.mock.calls.map((call) => call[2])).toEqual(['6', '7', '7']);
     expect(mocks.mutate.mock.calls[0]![4]).toEqual({ expected_revision: '9', enabled: false });
@@ -179,13 +191,231 @@ describe('key-wide sharing controls', () => {
     expect(mocks.mutate.mock.calls.some((call) => call[2] === '8')).toBe(false);
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
-  it('keeps uncertain withdrawal recovery inside the single key confirmation', async () => {
-    const view = await setup([row('6')]);
-    let attempts = 0;
-    mocks.mutate.mockImplementation(async () => {
-      if (++attempts < 3) throw new ApiError('network_error', 'Response lost', 0);
+  it('waits for consent to start later services when a lost result is confirmed', async () => {
+    const rows = [row('6'), row('7'), { ...row('8'), native_service: 'embeddings' as const }];
+    const view = await setup(rows);
+    mocks.mutate.mockImplementation(async (_role, _id, id) => {
+      if (id === '7') throw new ApiError('network_error', 'Response lost', 0);
       return {};
     });
+    mocks.check.mockResolvedValueOnce({ status: 'applied' });
+    await view.user.click(screen.getByRole('button', { name: 'Pause sharing' }));
+    const review = await screen.findByRole('button', { name: 'Review remaining services' });
+    expect(screen.getByText(/Completed 2 of 3/)).toBeVisible();
+    expect(screen.getByText('Responses · Completed')).toBeVisible();
+    expect(screen.getByText('Embeddings · Not started')).toBeVisible();
+    expect(mocks.mutate.mock.calls.map((call) => call[2])).toEqual(['6', '7']);
+    expect(mocks.check.mock.calls.map((call) => call[2])).toEqual(['7']);
+    act(() => {
+      view.queryClient.setQueriesData({ queryKey: ['user', 'donation-uses'] }, [
+        ...rows,
+        { ...row('9'), native_service: 'completions' },
+      ]);
+    });
+    await view.user.click(review);
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Embeddings')).toBeVisible();
+    expect(dialog.queryByText('Responses')).not.toBeInTheDocument();
+    expect(dialog.queryByText('Completions')).not.toBeInTheDocument();
+    await view.user.click(dialog.getByRole('button', { name: 'Continue remaining services' }));
+    await screen.findByText('Saved.');
+    expect(mocks.mutate.mock.calls.map((call) => call[2])).toEqual(['6', '7', '8']);
+    expect(mocks.check.mock.calls.map((call) => call[2])).toEqual(['7', '8']);
+    expect(mocks.check.mock.calls[1]!.slice(0, 6)).toEqual(mocks.mutate.mock.calls[2]!.slice(0, 6));
+  });
+
+  it('stops at a late receipt inside retry so the next service gets a separate decision', async () => {
+    const view = await setup([row('6'), row('7')]);
+    mocks.mutate.mockRejectedValueOnce(new ApiError('network_error', 'Response lost', 0));
+    mocks.check
+      .mockResolvedValueOnce({ status: 'not_recorded' })
+      .mockResolvedValueOnce({ status: 'applied' });
+
+    await view.user.click(screen.getByRole('button', { name: 'Pause sharing' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Review and retry' }));
+    await view.user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Retry original action',
+      }),
+    );
+    const review = await screen.findByRole('button', { name: 'Review remaining services' });
+    expect(mocks.check.mock.calls.map((call) => call[2])).toEqual(['6', '6']);
+    expect(mocks.mutate.mock.calls.map((call) => call[2])).toEqual(['6']);
+    expect(screen.getByText('Responses · Not started')).toBeVisible();
+    await view.user.click(review);
+    const remaining = within(await screen.findByRole('alertdialog'));
+    expect(remaining.queryByText('Chat completions')).toBeNull();
+    await view.user.click(remaining.getByRole('button', { name: 'Continue remaining services' }));
+    await screen.findByText('Saved.');
+    expect(mocks.check.mock.calls.map((call) => call[2])).toEqual(['6', '6', '7']);
+    expect(mocks.mutate.mock.calls.map((call) => call[2])).toEqual(['6', '7']);
+  });
+
+  it('never reopens a confirmed withdrawal while retrying a slow refresh', async () => {
+    const view = await setup([row('6')]);
+    mocks.get.mockRejectedValueOnce(new ApiError('network_error', 'Offline', 0));
+    await view.user.click(screen.getByRole('button', { name: 'Withdraw pending content' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await view.user.click(within(dialog).getByRole('button', { name: 'Withdraw pending content' }));
+    const refresh = await screen.findByRole('button', { name: 'Check again' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    mocks.get.mockImplementationOnce(async () => {
+      await gate;
+      return {
+        data: [row('6')],
+        pagination: { page: '1', page_size: 100, total_items: '1', total_pages: '1' },
+      };
+    });
+    try {
+      await view.user.click(refresh);
+      await waitFor(() => expect(view.queryClient.isFetching()).toBeGreaterThan(0));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    } finally {
+      await act(async () => resume());
+    }
+    await screen.findByText('Saved.');
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+    expect(mocks.check).not.toHaveBeenCalled();
+  });
+
+  it('keeps the completed prefix on a definite rejection and retries just the failed refresh', async () => {
+    const rows = [row('6'), row('7'), { ...row('8'), native_service: 'embeddings' as const }];
+    const view = await setup(rows);
+    mocks.mutate
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new ApiError('conflict', 'Changed', 409));
+    mocks.get.mockRejectedValueOnce(new ApiError('network_error', 'Offline', 0));
+    await view.user.click(screen.getByRole('button', { name: 'Pause sharing' }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByText('Chat completions · Completed')).toBeVisible();
+    expect(screen.getByText('Responses · Rejected')).toBeVisible();
+    expect(screen.getByText('Embeddings · Not started')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Pause sharing' })).toBeDisabled();
+    await view.user.click(retry);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Pause sharing' })).toBeEnabled(),
+    );
+    expect(mocks.mutate.mock.calls.map((call) => call[2])).toEqual(['6', '7']);
+    expect(mocks.check).not.toHaveBeenCalled();
+    expect(screen.getByText('Chat completions · Completed')).toBeVisible();
+  });
+
+  it.each(['applied', 'superseded'] as const)(
+    'checks again before retry when the result becomes %s',
+    async (status) => {
+      const view = await setup([row('6')]);
+      mocks.mutate.mockRejectedValue(new ApiError('network_error', 'Response lost', 0));
+      mocks.check
+        .mockResolvedValueOnce({ status: 'not_recorded' })
+        .mockResolvedValueOnce({ status });
+      await view.user.click(screen.getByRole('button', { name: 'Pause sharing' }));
+      await view.user.click(await screen.findByRole('button', { name: 'Review and retry' }));
+      await view.user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Retry original action',
+        }),
+      );
+      if (status === 'applied') await screen.findByText('Saved.');
+      else {
+        await screen.findByText(/The details changed/);
+        expect(screen.queryByText('Saved.')).toBeNull();
+      }
+      expect(mocks.check).toHaveBeenCalledTimes(2);
+      expect(mocks.mutate).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('button', { name: 'Review and retry' })).toBeNull();
+    },
+  );
+
+  it('keeps the original action locked when a check fails and expires during the retry decision', async () => {
+    const view = await setup([row('6')]);
+    mocks.mutate.mockRejectedValue(new ApiError('network_error', 'Response lost', 0));
+    mocks.check.mockRejectedValueOnce(new ApiError('network_error', 'Check failed', 0));
+    await view.user.click(screen.getByRole('button', { name: 'Pause sharing' }));
+    await screen.findByText(/could not be verified/);
+    expect(screen.queryByRole('button', { name: 'Review and retry' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pause sharing' })).toBeDisabled();
+    await view.user.click(screen.getByRole('button', { name: 'Check saved result' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Review and retry' }));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      mocks.check.mockImplementationOnce(async () => {
+        clock.mockReturnValue(now + 86400000);
+        return { status: 'not_recorded' };
+      });
+      await view.user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Retry original action',
+        }),
+      );
+      await screen.findByText(/24-hour retry window has closed/);
+      expect(mocks.mutate).toHaveBeenCalledTimes(1);
+      expect(mocks.check).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole('button', { name: 'Review and retry' })).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('invalidates an open withdrawal when a different service is now pending', async () => {
+    const view = await setup([row('6')]);
+    await view.user.click(screen.getByRole('button', { name: 'Withdraw pending content' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Chat completions')).toBeVisible();
+    act(() => {
+      view.queryClient.setQueriesData({ queryKey: ['user', 'donation-uses'] }, [row('7')]);
+    });
+    await dialog.findByText(/pending services changed/);
+    const submit = dialog.getByRole('button', { name: 'Withdraw pending content' });
+    expect(submit).toBeDisabled();
+    await view.user.click(submit);
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it('retains both reset results across a lost reply and refresh failure', async () => {
+    const rows = [row('6'), row('7')].map((use) => ({
+      ...use,
+      capabilities: { ...use.capabilities, can_reset_failures: true },
+    }));
+    const view = await setup(rows);
+    const saved = (use: DonationUse, n: string) => ({
+      failure_reset: {
+        use_id: use.id,
+        native_service: use.native_service,
+        status: 'reset',
+        failure_streak_before: n,
+        failure_disabled_before: false,
+        retry_after_until: null,
+        backoff_retry_at: null,
+        manually_disabled: false,
+      },
+    });
+    mocks.mutate
+      .mockResolvedValueOnce(saved(rows[0]!, '13'))
+      .mockRejectedValueOnce(new ApiError('network_error', 'Lost reset', 0));
+    mocks.check.mockResolvedValueOnce({ status: 'applied', ...saved(rows[1]!, '17') });
+    mocks.get.mockRejectedValueOnce(new ApiError('network_error', 'Offline', 0));
+    await view.user.click(screen.getByRole('button', { name: 'Reset eligible uses' }));
+    const retry = await screen.findByRole('button', { name: 'Check again' });
+    for (const count of [13, 17])
+      expect(screen.getByText(new RegExp('failures cleared.*' + count))).toBeVisible();
+    await view.user.click(retry);
+    await screen.findByText('Saved.');
+    expect(mocks.mutate).toHaveBeenCalledTimes(2);
+    expect(mocks.check).toHaveBeenCalledTimes(1);
+    for (const count of [13, 17])
+      expect(screen.getByText(new RegExp('failures cleared.*' + count))).toBeVisible();
+  });
+  it('keeps uncertain withdrawal recovery inside the single key confirmation', async () => {
+    const view = await setup([row('6')]);
+    mocks.mutate.mockRejectedValue(new ApiError('network_error', 'Response lost', 0));
+    mocks.check
+      .mockResolvedValueOnce({ status: 'not_recorded' })
+      .mockResolvedValue({ status: 'applied' });
     await view.user.click(screen.getByRole('button', { name: 'Withdraw pending content' }));
     const dialog = await screen.findByRole('alertdialog');
     await view.user.click(within(dialog).getByRole('button', { name: 'Withdraw pending content' }));
@@ -193,10 +423,10 @@ describe('key-wide sharing controls', () => {
       await within(dialog).findByRole('button', { name: 'Check saved result' }),
     );
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-    expect(mocks.mutate).toHaveBeenCalledTimes(3);
-    expect(mocks.mutate.mock.calls[0]!.slice(2, 6)).toEqual(
-      mocks.mutate.mock.calls[2]!.slice(2, 6),
-    );
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    for (const call of mocks.check.mock.calls)
+      expect(call.slice(0, 6)).toEqual(mocks.mutate.mock.calls[0]!.slice(0, 6));
   });
 });
 

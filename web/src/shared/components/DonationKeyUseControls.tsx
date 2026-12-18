@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { isTemporaryReadError } from '@shared/query/http';
 import {
@@ -7,33 +7,35 @@ import {
   type KeyUseScope,
 } from '@shared/operations/useDonationUses';
 import { useTranslation } from 'react-i18next';
-import { operationKey, responseOutcomeUnknown } from '@shared/operations/api';
-import { mutateDonationUse, type DonationUse } from '@shared/operations/donationUses';
+import { NATIVE_SERVICE_LABEL_KEYS } from '@shared/nativeServices';
 import {
-  useRetainedOperation,
-  type OperationContext,
-} from '@shared/operations/useRetainedOperation';
+  keyActionLabels,
+  keyPlan,
+  selectedUses,
+  selectionChanged,
+  useDonationKeyAction,
+  type KeyAction,
+  type KeyPlan,
+} from '@shared/operations/useDonationKeyAction';
+import { DonationActionFeedback } from './DonationActionFeedback';
+import { Button } from './ui';
 import { charityKeys } from '@shared/operations/charity';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ErrorState, LoadingState } from './States';
 import { Note } from './ui';
 import './DonationKeyUseControls.css';
 import { FailureResetDetails } from './FailureResetDetails';
-import type { ServiceFailureReset } from '@shared/operations/failureReset';
 import { DonationRerankSettings } from './DonationRerankSettings';
-
-type Write = {
-  id: string;
-  key: string;
-  action: 'patch' | 'withdraw' | 'reset' | 'release_rate_limit';
-  input: Record<string, unknown>;
-};
-type Action =
-  'pause' | 'resume' | 'discoveryOn' | 'discoveryOff' | 'withdraw' | 'reset' | 'release_rate_limit';
 
 export function DonationKeyUseControls(props: KeyUseScope) {
   const query = useDonationUses(props);
-  return <DonationKeyActions {...props} query={query} />;
+  return (
+    <DonationKeyActions
+      key={JSON.stringify([props.role, props.accountId, props.donationId, props.donationKeyId])}
+      {...props}
+      query={query}
+    />
+  );
 }
 
 export function DonationKeyActions({
@@ -47,10 +49,7 @@ export function DonationKeyActions({
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const root = role === 'admin' ? ['admin', 'operations'] : ['user'];
-  const receipts = useRef(new Set<string>());
-  const [resets, setResets] = useState<ServiceFailureReset[]>([]);
-  const [confirm, setConfirm] = useState<Write[] | null>(null);
+  const [withdrawal, setWithdrawal] = useState<{ plan: KeyPlan; sent: boolean } | null>(null);
   const refresh = async () => {
     const queryKey =
       role === 'owner' ? ['user', 'economy', 'donations', accountId] : charityKeys.root(role);
@@ -59,116 +58,90 @@ export function DonationKeyActions({
       client.invalidateQueries({ queryKey }, { throwOnError: true }),
     ]);
   };
-  const run = async (writes: Write[], context: OperationContext) => {
-    for (const write of writes) {
-      context.assertCurrent();
-      if (receipts.current.has(write.key)) continue;
-      const result = await mutateDonationUse(
-        role,
-        donationId,
-        write.id,
-        write.action,
-        write.input,
-        write.key,
-        context.signal,
-      );
-      context.commit(() => {
-        receipts.current.add(write.key);
-        if (result.failure_reset) setResets((previous) => [...previous, result.failure_reset!]);
-      });
+  const { operation, progress, start } = useDonationKeyAction(role, donationId, refresh);
+  const rows = !query.error || isTemporaryReadError(query.error) ? (query.data ?? []) : [];
+  const unavailable = !query.isSuccess || query.isFetching;
+  const busy = operation.isPending || operation.isChecking;
+  const locked =
+    unavailable || busy || operation.unknown || operation.needsRead || !!operation.refreshError;
+  const plan = operation.variables?.input;
+  const inDialog = !!withdrawal && (!withdrawal.sent || operation.isPending || operation.unknown);
+  const changed =
+    withdrawal && !withdrawal.sent && query.isSuccess && selectionChanged(withdrawal.plan, rows);
+  const continuing = operation.unknown && !progress.sent;
+  const begin = (action: KeyAction) => {
+    if (locked) return;
+    const next = keyPlan(rows, action);
+    if (!next.writes.length) return;
+    if (action === 'withdraw') {
+      setWithdrawal({ plan: next, sent: false });
+    } else {
+      setWithdrawal(null);
+      start(next);
     }
   };
-  const operation = useRetainedOperation<Write[], void>(
-    (writes, _key, context) => run(writes, context),
-    async (writes, error, context) => {
-      if (error && responseOutcomeUnknown(error)) await run(writes, context);
-      if (!error || responseOutcomeUnknown(error)) context.commit(() => setConfirm(null));
-      await refresh();
-      if (error && responseOutcomeUnknown(error)) return { operationConfirmed: true };
-    },
-    root,
-  );
-  const rows = !query.error || isTemporaryReadError(query.error) ? (query.data ?? []) : [];
-  const hasSource = (row: DonationUse) =>
-    Boolean(row.pending?.discovery_source_id || row.approved?.discovery_source_id);
-  const applicable = (action: Action) =>
-    rows.filter((row) => {
-      if (action === 'reset' || action === 'release_rate_limit')
-        return row.capabilities.can_reset_failures && row.approved;
-      if (!row.capabilities.can_manage || (!row.pending && !row.approved)) return false;
-      if (action === 'withdraw') return row.pending;
-      if (action === 'pause') return row.enabled;
-      if (action === 'resume') return !row.enabled;
-      return hasSource(row) && row.discovery_enabled === (action === 'discoveryOff');
-    });
-  const locked =
-    !query.isSuccess ||
-    query.isFetching ||
-    operation.isPending ||
-    operation.outcome === 'unknown' ||
-    Boolean(operation.refreshError);
-  const begin = (action: Action) => {
-    operation.reset();
-    receipts.current.clear();
-    setResets([]);
-    const writes = applicable(action).map((row): Write => ({
-      id: row.id,
-      key: operationKey(),
-      action:
-        action === 'withdraw' || action === 'reset' || action === 'release_rate_limit'
-          ? action
-          : 'patch',
-      input: {
-        expected_revision: row.revision,
-        ...(action === 'pause' || action === 'resume'
-          ? { enabled: action === 'resume' }
-          : action === 'discoveryOn' || action === 'discoveryOff'
-            ? { discovery_enabled: action === 'discoveryOn' }
-            : {}),
-      },
-    }));
-    if (action === 'withdraw') setConfirm(writes);
-    else operation.mutate(writes);
-  };
-  const button = (action: Action, key: string) =>
-    applicable(action).length ? (
-      <button
-        type="button"
-        className="nb-btn nb-btn--secondary"
-        disabled={locked}
-        onClick={() => begin(action)}
-      >
-        {t(key)}
-      </button>
+  const button = (action: KeyAction) =>
+    selectedUses(rows, action).length ? (
+      <Button disabled={locked} onClick={() => begin(action)}>
+        {t(keyActionLabels[action])}
+      </Button>
     ) : null;
-  const feedback = (
-    <>
-      {operation.error ? <ErrorState error={operation.error} /> : null}
-      {operation.outcome === 'unknown' ? (
-        <Note tone="warn">
-          <p>{t('common.connections.unknownResult')}</p>
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            disabled={operation.isPending}
-            onClick={() => void operation.check()}
-          >
-            {t('common.connections.checkResult')}
-          </button>
-        </Note>
-      ) : null}
-      {operation.refreshError ? (
-        <ErrorState
-          error={operation.refreshError}
-          onRetry={operation.isSuccess ? () => void operation.refresh() : undefined}
-        />
-      ) : null}
-    </>
+  const scope = <p>{t('common.connections.retryKey', { id: donationId, key: donationKeyId })}</p>;
+  const serviceNames = (plan: KeyPlan, skip: number) => (
+    <ul className="nb-small">
+      {plan.writes.slice(skip).map((row) => (
+        <li key={row.id}>{t(NATIVE_SERVICE_LABEL_KEYS[row.service])}</li>
+      ))}
+    </ul>
   );
+  const state = (index: number) => {
+    if (index < progress.done) return t('common.connections.serviceCompleted');
+    if (index > progress.done || !progress.sent) return t('common.connections.serviceNotStarted');
+    if (operation.unknown || operation.superseded) return t('common.connections.serviceUnknown');
+    if (operation.isError) return t('common.connections.serviceNotApplied');
+    return t('common.connections.serviceRunning');
+  };
+  const feedback = plan ? (
+    <>
+      {!operation.isSuccess && (
+        <div className="nb-small">
+          <strong>
+            {t(keyActionLabels[plan.action])} ·{' '}
+            {t('common.connections.servicesSaved', {
+              done: progress.done,
+              total: plan.writes.length,
+            })}
+          </strong>
+          <ul>
+            {plan.writes.map((row, index) => (
+              <li key={row.id}>
+                {t(NATIVE_SERVICE_LABEL_KEYS[row.service])} · {state(index)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <FailureResetDetails services={progress.resets} />
+      <DonationActionFeedback
+        operation={operation}
+        inDialog={inDialog}
+        title={t(keyActionLabels[plan.action])}
+        disabled={unavailable}
+        continuing={continuing}
+        danger={plan.action === 'withdraw'}
+        details={
+          <>
+            {scope}
+            {serviceNames(plan, progress.done)}
+          </>
+        }
+      />
+    </>
+  ) : null;
   return (
     <div className="donation-key-use-controls nb-stack nb-stack--sm">
       {query.isPending ? <LoadingState /> : null}
-      {query.error && !operation.refreshError ? (
+      {query.error && (!operation.refreshError || operation.unknown) ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : null}
       {query.isSuccess &&
@@ -182,19 +155,17 @@ export function DonationKeyActions({
       <div className="nb-actions">
         {role === 'owner' ? (
           <>
-            {button('pause', 'common.connections.pauseSharedKey')}
-            {button('resume', 'common.connections.resumeSharedKey')}
-            {button('discoveryOn', 'common.connections.enableKeyDiscovery')}
-            {button('discoveryOff', 'common.connections.disableKeyDiscovery')}
-            {button('withdraw', 'common.connections.withdrawPendingContent')}
+            {button('pause')}
+            {button('resume')}
+            {button('discoveryOn')}
+            {button('discoveryOff')}
+            {button('withdraw')}
           </>
         ) : null}
-        {button('reset', 'common.governance.resetUses')}
-        {button('release_rate_limit', 'common.connections.releaseKeyRateLimit')}
+        {button('reset')}
+        {button('release_rate_limit')}
       </div>
-      {operation.isSuccess ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
-      <FailureResetDetails services={resets} />
-      {!confirm ? feedback : null}
+      {!inDialog ? feedback : null}
       {rows
         .filter((row) => row.native_service === 'rerank')
         .map((row) => (
@@ -208,17 +179,37 @@ export function DonationKeyActions({
           />
         ))}
       <ConfirmDialog
-        open={Boolean(confirm)}
+        open={inDialog}
         title={t('common.connections.withdrawPendingContent')}
         description={t('common.connections.withdrawKeepsApproved')}
-        confirmLabel={t('common.connections.withdrawPendingContent')}
-        busy={operation.isPending}
-        confirmDisabled={locked}
-        onCancel={() => setConfirm(null)}
-        onConfirm={() => confirm && operation.mutate(confirm)}
+        confirmLabel={
+          withdrawal?.sent
+            ? t(
+                continuing
+                  ? 'common.connections.continueServices'
+                  : 'common.connections.retryOriginal',
+              )
+            : t('common.connections.withdrawPendingContent')
+        }
+        busy={busy}
+        confirmDisabled={
+          unavailable || !!changed || (withdrawal?.sent ? !operation.retryable : locked)
+        }
+        onCancel={() => setWithdrawal(null)}
+        onConfirm={() => {
+          if (!withdrawal || busy || unavailable || changed) return;
+          if (withdrawal.sent) {
+            if (operation.retryable) void operation.retry();
+          } else if (!locked) {
+            setWithdrawal({ ...withdrawal, sent: true });
+            start(withdrawal.plan);
+          }
+        }}
         danger
       >
-        {feedback}
+        {scope}
+        {changed ? <Note tone="warn">{t('common.connections.changedSelection')}</Note> : null}
+        {withdrawal?.sent ? feedback : withdrawal ? serviceNames(withdrawal.plan, 0) : null}
       </ConfirmDialog>
     </div>
   );
