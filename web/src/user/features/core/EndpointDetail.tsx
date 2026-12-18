@@ -1215,7 +1215,6 @@ function EndpointKeyCard({
   readFailed,
   onChooseConnection,
   initialModelsOpen = false,
-  initialManual = false,
   summaryOnly = false,
   focusOnEdit = false,
   initialEditing = false,
@@ -1228,7 +1227,6 @@ function EndpointKeyCard({
   onAutoRefreshStarted?: () => void;
   onDeleted?: () => void;
   initialModelsOpen?: boolean;
-  initialManual?: boolean;
   summaryOnly?: boolean;
   focusOnEdit?: boolean;
   initialEditing?: boolean;
@@ -1260,8 +1258,12 @@ function EndpointKeyCard({
   const [modelsOpen, setModelsOpen] = useState(initialModelsOpen);
   const [modelsVisited, setModelsVisited] = useState(initialModelsOpen);
   const [catalogReveal, setCatalogReveal] = useState(0);
-  const [manualRequest, setManualRequest] = useState(initialManual ? 1 : 0);
-  const routesOpen = new URLSearchParams(location.search).has(`routes_${keyData.id}_page`);
+  const keyParams = new URLSearchParams(location.search);
+  const routesOpen = keyParams.has(`routes_${keyData.id}_page`);
+  const manualActive = keyParams.get('manual_key') === keyData.id;
+  const [manualRequest, setManualRequest] = useState(
+    initialModelsOpen && !autoRefresh && !routesOpen && manualActive ? 1 : 0,
+  );
   const showModels = modelsOpen || routesOpen;
   const focusKey = (target: 'models' | 'manual' | 'edit' | 'routes') => {
     const next = new URLSearchParams(location.search);
@@ -1269,7 +1271,7 @@ function EndpointKeyCard({
     next.delete('edit_key');
     next.delete('manual_key');
     if (target === 'edit') next.set('edit_key', '1');
-    if (target === 'manual') next.set('manual_key', '1');
+    if (target === 'manual') next.set('manual_key', keyData.id);
     if (target === 'routes') next.set('routes_' + keyData.id + '_page', '1');
     navigate(location.pathname + '?' + next.toString(), { state: location.state });
   };
@@ -1282,17 +1284,21 @@ function EndpointKeyCard({
     setModelsVisited(true);
     setModelsOpen(true);
   };
-  const leaveManual = () => {
-    const params = new URLSearchParams(location.search);
-    if (!params.has('manual_key')) return;
-    params.delete('manual_key');
-    navigate({ search: params.toString() }, { replace: true, state: location.state });
+  const rememberManual = (active: boolean) => {
+    // Each key keeps its own manual page. Only the active key should reopen
+    // that catalog on reload, even when the list has just one result.
+    if (active === manualActive) return;
+    const next = new URLSearchParams(keyParams);
+    if (active) next.set('manual_key', keyData.id);
+    else next.delete('manual_key');
+    navigate({ search: next.toString() }, { replace: true, state: location.state });
   };
   const openManualModels = () => {
     if (summaryOnly) {
       focusKey('manual');
       return;
     }
+    rememberManual(true);
     setManualRequest((current) => current + 1);
     openModels();
   };
@@ -1863,8 +1869,9 @@ function EndpointKeyCard({
                     accountId={accountId}
                     entry={endpoint}
                     entryKey={keyData}
+                    manualActive={manualActive}
                     manualRequest={manualRequest}
-                    onLeaveManual={leaveManual}
+                    onManualChange={rememberManual}
                   />
                   <KeyBrowseSummary
                     ref={bindRoutes}
@@ -2210,6 +2217,8 @@ export function EndpointDetail({
     setLastAddedKey(key.id);
     const next = new URLSearchParams(location.search);
     next.delete('edit_key');
+    if (key.discovery_source_id) next.delete('manual_key');
+    else next.set('manual_key', key.id);
     next.delete('key_id');
     next.set('focus_key_id', key.id);
     navigate(location.pathname + '?' + next.toString(), { state: location.state });
@@ -2670,7 +2679,6 @@ function FocusedEndpointKey({
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const editKey = params.get('edit_key') === '1';
-  const manualKey = params.get('manual_key') === '1' && !params.has(`routes_${keyId}_page`);
   params.delete('focus_key_id');
   params.delete('key_id');
   params.delete('edit_key');
@@ -2749,7 +2757,6 @@ function FocusedEndpointKey({
               onAutoRefreshStarted={onAutoRefreshStarted}
               onDeleted={() => navigate(listPath, { replace: true, state: location.state })}
               initialModelsOpen={!editKey}
-              initialManual={manualKey && !editKey}
               initialEditing={editKey}
               onModelsLockChange={onModelsLockChange}
             />

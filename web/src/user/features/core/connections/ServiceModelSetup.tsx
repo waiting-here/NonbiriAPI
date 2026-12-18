@@ -23,11 +23,13 @@ export function ServiceModelSetup({
   autoRefresh = false,
   onAutoRefreshStarted,
   onLockChange,
+  manualActive,
   manualRequest = 0,
-  onLeaveManual,
+  onManualChange,
 }: {
+  manualActive?: boolean;
   manualRequest?: number;
-  onLeaveManual?: () => void;
+  onManualChange?: (active: boolean) => void;
   onLockChange?: (locked: boolean) => void;
   accountId: string;
   entry: Endpoint;
@@ -42,9 +44,9 @@ export function ServiceModelSetup({
     onLockChange?.(batchLocked);
     return () => onLockChange?.(false);
   }, [batchLocked, onLockChange]);
-  const [view, setView] = useState<'automatic' | 'manual'>(
-    manualRequest || (autoRefresh && !entryKey.discovery_source_id) ? 'manual' : 'automatic',
-  );
+  // The endpoint owns its catalog in the URL. Setup forms have no such route.
+  const [localManual, setLocalManual] = useState(autoRefresh && !entryKey.discovery_source_id);
+  const view = (manualActive ?? localManual) ? 'manual' : 'automatic';
   const manualEditor = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<DiscoveryModel[]>([]);
   const [manageManual, setManageManual] = useState(true);
@@ -197,20 +199,25 @@ export function ServiceModelSetup({
     setSelecting(false);
     setSelectionError(undefined);
   };
-  const [lastManualRequest, setLastManualRequest] = useState(manualRequest);
-  if (manualRequest !== lastManualRequest) {
-    setLastManualRequest(manualRequest);
+  // Restoring a history entry changes the catalog without asking the
+  // editor to take focus. An explicit menu command does both.
+  const [lastTarget, setLastTarget] = useState({ view, manualRequest });
+  if (view !== lastTarget.view || manualRequest !== lastTarget.manualRequest) {
+    setLastTarget({ view, manualRequest });
     setSelecting(false);
     setSelectionError(undefined);
-    setView('manual');
     setManageManual(true);
   }
   useLayoutEffect(() => {
-    if (!manualRequest) return;
     selectionRequest.current?.abort();
+  }, [view, manualRequest]);
+  const focusedRequest = useRef(0);
+  useLayoutEffect(() => {
+    if (view !== 'manual' || focusedRequest.current === manualRequest) return;
     // The menu returns focus to its trigger while closing. Wait until the
     // editor is visible, but don't follow a delayed key over another control.
     const frame = requestAnimationFrame(() => {
+      focusedRequest.current = manualRequest;
       const editor = manualEditor.current;
       if (!editor || editor.hidden) return;
       const active = document.activeElement;
@@ -224,7 +231,7 @@ export function ServiceModelSetup({
       editor.scrollIntoView?.({ block: 'start', behavior: 'instant' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [manualRequest]);
+  }, [view, manualRequest]);
   return (
     <div className="nb-stack service-key-models">
       <div className="nb-stack nb-stack--sm">
@@ -307,9 +314,7 @@ export function ServiceModelSetup({
         ]}
         onChange={(next) => {
           changeScope();
-          setView(next);
-          setManageManual(true);
-          if (next === 'automatic') onLeaveManual?.();
+          (onManualChange ?? setLocalManual)(next === 'manual');
         }}
       >
         {view === 'manual' ? (

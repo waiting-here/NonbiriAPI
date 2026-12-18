@@ -107,6 +107,7 @@ async function installEndpointRoutes(
   entryRequests: URLSearchParams[],
   bindingRequests: URLSearchParams[],
   keys = [endpointKey],
+  manualCount = 0,
 ): Promise<void> {
   await page.route(USER_ORIGIN + '/api/connections**', async (route) => {
     const url = new URL(route.request().url());
@@ -147,8 +148,22 @@ async function installEndpointRoutes(
       json: numberedPage(endpointId === endpoint.id ? keys : [], url.searchParams),
     });
   });
-  await page.route(`${USER_ORIGIN}/api/endpoints/11/keys/2/models?**`, (route) =>
-    route.fulfill({
+  await page.route(`${USER_ORIGIN}/api/endpoints/11/keys/2/models?**`, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const { data, pagination } = numberedPage(
+      Array.from({ length: params.get('source') === 'manual' ? manualCount : 0 }, (_, index) => ({
+        id: String(index + 1),
+        source_type: 'manual',
+        upstream_model_id: 'Manual-' + (index + 1),
+        provider: '',
+        source_revision: '1',
+        pair_revision: '1',
+        created_at: 1_700_000_000,
+        updated_at: 1_700_000_001,
+      })),
+      params,
+    );
+    return route.fulfill({
       json: {
         evidence: {
           state: 'unknown',
@@ -159,12 +174,12 @@ async function installEndpointRoutes(
           count: null,
         },
         automatic_entries: [],
-        manual_entries: [],
+        manual_entries: data,
         next_cursor: null,
-        pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+        pagination,
       },
-    }),
-  );
+    });
+  });
 
   await mockJson(page, {
     origin: USER_ORIGIN,
@@ -403,4 +418,38 @@ test('opening linked models from a list returns to that key and discards only it
   await expect(first).toBeInViewport();
   await page.getByRole('link', { name: 'Back to all keys' }).click();
   await expect(page).toHaveURL(outer);
+});
+
+test('refresh restores the manual page only for the selected key and catalog', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  await installEndpointRoutes(page, [], [], [endpointKey], 21);
+  await page.goto(USER_ORIGIN + '/endpoints/11?keys_page_size=20');
+  const manual = page.getByRole('tab', { name: 'Manual models' });
+  const fetched = page.getByRole('tab', { name: 'Fetched models' });
+  const last = page.getByText('Manual-21', { exact: true });
+  await expect(fetched).toHaveAttribute('aria-selected', 'true');
+  const length = await page.evaluate(() => history.length);
+  await manual.click();
+  const list = page.getByRole('group', { name: 'Manually added models', exact: true });
+  await list.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(last).toBeInViewport();
+  expect(await page.evaluate(() => history.length)).toBe(length + 1);
+  await page.reload();
+  await expect(manual).toHaveAttribute('aria-selected', 'true');
+  await expect(last).toBeInViewport();
+  await fetched.click();
+  await expect(fetched).toHaveAttribute('aria-selected', 'true');
+  await page.goBack();
+  await expect(manual).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('Manual-1', { exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(fetched).toHaveAttribute('aria-selected', 'true');
+  await page.reload();
+  await expect(fetched).toHaveAttribute('aria-selected', 'true');
+  await expect(last).toBeHidden();
+  await manual.click();
+  await expect(last).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('keys_page_size')).toBe('20');
 });
