@@ -303,3 +303,35 @@ for (const [width, locale, theme] of [
     errors.assertNone();
   });
 }
+
+test('an unavailable donation contains the return link with enlarged text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  await page.route('**/api/donations/51', (route) =>
+    route.fulfill({
+      status: 404,
+      json: { error: { code: 'not_found', message: 'Unavailable.' } },
+    }),
+  );
+  await page.goto(USER_ORIGIN + '/charity/donations/51');
+  const state = page.locator('.empty-state');
+  const link = state.getByRole('link', { name: en.user.charity.backToDonations });
+  await expect(link).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  const bounds = await state.evaluate((element) => {
+    const frame = element.getBoundingClientRect();
+    const target = element.querySelector('a')!.getBoundingClientRect();
+    return Math.max(
+      frame.left - target.left,
+      target.right - frame.right,
+      element.scrollWidth - element.clientWidth,
+    );
+  });
+  expect(bounds).toBeLessThanOrEqual(1);
+  await link.click();
+  await expect(page).toHaveURL(USER_ORIGIN + '/charity?tab=donations');
+});

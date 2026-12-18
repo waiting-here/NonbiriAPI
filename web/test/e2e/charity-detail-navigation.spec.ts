@@ -1168,6 +1168,42 @@ for (const station of ['admin', 'user'] as const) {
   );
 }
 
+test('an unavailable donation keeps the short retry action on one line and allows returning to the queue', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 390, 'zh');
+  const fixture = initialState();
+  await installManagementRoutes(page, 'user', fixture);
+  await page.route(
+    '**' + setup.root + '/donations/20',
+    (route) => {
+      return fulfillJSON(route, { error: { code: 'not_found', message: 'Unavailable.' } }, 404);
+    },
+    { times: 1 },
+  );
+  await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations&donation_id=20');
+  const state = page.locator('.nb-detail-target .empty-state');
+  await expect(state.getByRole('heading')).toHaveText('当前无法查看这笔捐赠');
+  const retry = state.getByRole('button', { name: '重试', exact: true });
+  await expect(retry).toBeVisible();
+  const lines = await retry.evaluate((button) => {
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    return range.getClientRects().length;
+  });
+  expect(lines).toEqual(1);
+  expect(fixture.detailReads).toHaveLength(0);
+  await retry.click();
+  await expect(state).toHaveCount(0);
+  expect(fixture.detailReads).toHaveLength(1);
+  await page.getByRole('button', { name: '返回列表', exact: true }).click();
+  await expect(page.locator('.nb-detail-target')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/donation_id=/);
+  await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
+  setup.consoleGuard.assertSingleResourceError(404);
+});
+
 for (const station of ['admin', 'user'] as const) {
   test(
     station + ' opens a bound donation key and returns to its model configuration',

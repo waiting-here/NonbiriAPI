@@ -152,9 +152,11 @@
 
 .empty-state.nb-state > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--nb-space-2);
-  max-width: 36rem;
+  width: min(100%, 36rem);
+  overflow-wrap: anywhere;
 }
 
 .empty-state.nb-state h2 {
@@ -169,10 +171,18 @@
 
 .empty-state .state-actions {
   display: flex;
+  width: 100%;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--nb-space-2);
   margin-top: var(--nb-space-2);
+}
+
+.empty-state .state-actions .nb-btn {
+  max-width: 100%;
+  padding-inline: min(1rem, 6%);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 @media (width < 40rem) {
