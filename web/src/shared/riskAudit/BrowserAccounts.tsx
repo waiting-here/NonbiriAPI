@@ -7,6 +7,7 @@ import { AccountIdentity } from './AccountIdentity';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { DataTable } from '@shared/components/ui';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
@@ -32,6 +33,7 @@ export function BrowserAccounts({
   inspect?: Inspect;
 }) {
   const { t } = useTranslation();
+  const results = usePageResults(t('common.audit.browsers.viewAccounts'));
   const stamp = useDateTimeFormatter();
   const [params, setParams] = useSearchState();
   const rawPage = params.get('audit_browser_account_page');
@@ -54,98 +56,105 @@ export function BrowserAccounts({
     !query.isPlaceholderData &&
     query.data?.associations.some((row) => row.user_id === selectedID);
   useEffect(() => {
-    if (selectedHere)
+    if (selectedHere && table.current !== document.activeElement)
       table.current
         ?.querySelector('.review-person[data-selected="true"]')
         ?.scrollIntoView?.({ block: 'nearest' });
   }, [selectedHere, selectedID]);
-  if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (!query.data) return <LoadingState />;
   return (
-    <div className="nb-stack" ref={table}>
-      <QueryFeedback query={query} />
-      {selectedPage &&
-        !selectedHere &&
-        !query.isFetching &&
-        (page !== selectedPage ? (
-          <div>
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary nb-btn--sm"
-              onClick={() =>
+    <div {...results} className="nb-stack" ref={table}>
+      {query.error ? (
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      ) : !query.data ? (
+        <LoadingState />
+      ) : (
+        <>
+          <QueryFeedback query={query} />
+          {selectedPage &&
+            !selectedHere &&
+            !query.isFetching &&
+            (page !== selectedPage ? (
+              <div>
+                <button
+                  type="button"
+                  className="nb-btn nb-btn--secondary nb-btn--sm"
+                  onClick={() =>
+                    setParams((previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.delete('audit_browser_account_page');
+                      return next;
+                    })
+                  }
+                >
+                  {t('common.audit.browsers.locate', { id: selectedID })}
+                </button>
+              </div>
+            ) : (
+              <p role="status">{t('common.audit.browsers.changed', { id: selectedID })}</p>
+            ))}
+          <DataTable
+            caption={t('common.audit.browsers.viewAccounts')}
+            rows={query.data.associations}
+            rowKey={(row) => row.user_id}
+            columns={[
+              {
+                key: 'user',
+                header: t('common.riskAudit.user'),
+                cell: 'title',
+                render: (row) => (
+                  <AccountIdentity
+                    inspect={inspect}
+                    account={row}
+                    newest={row.first_seen === query.data.last_added}
+                    selected={row.user_id === selectedID}
+                    role={role}
+                    profiles={profiles && query.data.can_read_users}
+                    browserID={browserID}
+                  />
+                ),
+              },
+              {
+                key: 'first',
+                header: t('common.audit.browsers.first'),
+                mobileLabel: t('common.audit.browsers.first'),
+                cell: 'meta',
+                render: (row) => stamp(row.first_seen),
+              },
+              {
+                key: 'latest',
+                header: t('common.audit.browsers.latest'),
+                mobileLabel: t('common.audit.browsers.latest'),
+                cell: 'meta',
+                render: (row) => stamp(row.last_seen),
+              },
+            ]}
+          />
+          <div role="group" aria-label={t('common.audit.browsers.accountPages')}>
+            <PagePagination
+              resultsId={results.id}
+              metadata={query.data}
+              requestedPage={page}
+              alwaysShowJump
+              busy={query.isFetching}
+              onPageChange={(value) =>
                 setParams((previous) => {
                   const next = new URLSearchParams(previous);
+                  next.set('audit_browser_account_page', value);
+                  return next;
+                })
+              }
+              onPageSizeChange={(value) =>
+                setParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  next.set('audit_browser_account_size', String(value));
                   next.delete('audit_browser_account_page');
                   return next;
                 })
               }
-            >
-              {t('common.audit.browsers.locate', { id: selectedID })}
-            </button>
+            />
           </div>
-        ) : (
-          <p role="status">{t('common.audit.browsers.changed', { id: selectedID })}</p>
-        ))}
-      <DataTable
-        caption={t('common.audit.browsers.viewAccounts')}
-        rows={query.data.associations}
-        rowKey={(row) => row.user_id}
-        columns={[
-          {
-            key: 'user',
-            header: t('common.riskAudit.user'),
-            cell: 'title',
-            render: (row) => (
-              <AccountIdentity
-                inspect={inspect}
-                account={row}
-                newest={row.first_seen === query.data.last_added}
-                selected={row.user_id === selectedID}
-                role={role}
-                profiles={profiles && query.data.can_read_users}
-                browserID={browserID}
-              />
-            ),
-          },
-          {
-            key: 'first',
-            header: t('common.audit.browsers.first'),
-            mobileLabel: t('common.audit.browsers.first'),
-            cell: 'meta',
-            render: (row) => stamp(row.first_seen),
-          },
-          {
-            key: 'latest',
-            header: t('common.audit.browsers.latest'),
-            mobileLabel: t('common.audit.browsers.latest'),
-            cell: 'meta',
-            render: (row) => stamp(row.last_seen),
-          },
-        ]}
-      />
-      <div role="group" aria-label={t('common.audit.browsers.accountPages')}>
-        <PagePagination
-          metadata={query.data}
-          requestedPage={page}
-          alwaysShowJump
-          busy={query.isFetching}
-          onPageChange={(value) =>
-            setParams((previous) => {
-              const next = new URLSearchParams(previous);
-              next.set('audit_browser_account_page', value);
-              return next;
-            })
-          }
-          onPageSizeChange={(value) =>
-            setParams((previous) => {
-              const next = new URLSearchParams(previous);
-              next.set('audit_browser_account_size', String(value));
-              next.delete('audit_browser_account_page');
-              return next;
-            })
-          }
-        />
-      </div>
+        </>
+      )}
     </div>
   );
 }

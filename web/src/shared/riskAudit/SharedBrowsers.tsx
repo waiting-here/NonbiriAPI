@@ -12,6 +12,7 @@ import type { BrowserFilters as Filters } from './browserAPI';
 import './sharedBrowsers.css';
 import { Card, EmptyState, ErrorState, LoadingState, SectionHead } from '@shared/components/States';
 import { Fold, Note } from '@shared/components/ui';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
@@ -31,6 +32,7 @@ export function SharedBrowsers({
   inspect?: Inspect;
 }) {
   const { t } = useTranslation();
+  const results = usePageResults(t('common.audit.browsers.title'));
   const client = useQueryClient();
   const stamp = useDateTimeFormatter();
   const [params, setParams] = useSearchState();
@@ -168,134 +170,139 @@ export function SharedBrowsers({
       >
         {controls}
       </NarrowFilters>
-      {invalidMinimum ? null : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : query.data ? (
-        <>
-          {query.data.items.length === 0 ? (
-            <EmptyState
-              title={t(filtered ? 'common.audit.browsers.noMatch' : 'common.audit.browsers.empty')}
-              illustration={filtered ? 'search' : 'empty'}
-              body={t(
-                filters.q && !query.data.can_read_users && !validAccount(filters.q.trim())
-                  ? 'common.audit.browsers.onlyID'
-                  : filtered
-                    ? 'common.audit.browsers.noMatchHelp'
-                    : 'common.audit.browsers.emptyHelp',
-              )}
-            />
-          ) : (
-            query.data.items.map((group) => {
-              const expanded = params.get('audit_browser') === group.browser_id;
-              return (
-                <Card key={group.browser_id} className="review-browser">
-                  <div id={'browser-group-' + group.browser_id} tabIndex={-1}>
-                    <SectionHead
-                      title={t('common.audit.browsers.group', {
-                        id: group.browser_id.slice(-12),
-                      })}
-                      description={t('common.audit.browsers.accounts', {
-                        total: formatCount(group.users).display,
-                      })}
-                    />
-                  </div>
-                  <p className="nb-small nb-muted review-browser-dates">
-                    <span>
-                      {t('common.audit.browsers.added')}
-                      {t('common.audit.browsers.time', { time: stamp(group.last_added) })}
-                    </span>
-                    <span>
-                      {t('common.audit.browsers.active')}
-                      {t('common.audit.browsers.time', { time: stamp(group.last_seen) })}
-                    </span>
-                  </p>
-                  <Fold
-                    plain
-                    lazy
-                    title={t('common.audit.browsers.viewAccounts')}
-                    open={expanded}
-                    onOpenChange={(open) =>
-                      setParams((previous) => {
-                        const next = new URLSearchParams(previous);
-                        if (open) {
-                          if (next.get('audit_browser') !== group.browser_id)
-                            next.delete('audit_browser_account_page');
-                          next.set('audit_browser', group.browser_id);
-                        } else next.delete('audit_browser');
-                        return next;
-                      })
-                    }
-                  >
-                    {expanded ? (
-                      <BrowserAccounts
-                        inspect={inspect}
-                        profiles={query.data.can_read_users}
-                        role={role}
-                        scopeKey={scopeKey}
-                        selectedID={filters.user_id}
-                        position={group.member_position}
-                        browserID={group.browser_id}
+      <div {...results} className="nb-stack">
+        {invalidMinimum ? null : query.error ? (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : query.data ? (
+          <>
+            {query.data.items.length === 0 ? (
+              <EmptyState
+                title={t(
+                  filtered ? 'common.audit.browsers.noMatch' : 'common.audit.browsers.empty',
+                )}
+                illustration={filtered ? 'search' : 'empty'}
+                body={t(
+                  filters.q && !query.data.can_read_users && !validAccount(filters.q.trim())
+                    ? 'common.audit.browsers.onlyID'
+                    : filtered
+                      ? 'common.audit.browsers.noMatchHelp'
+                      : 'common.audit.browsers.emptyHelp',
+                )}
+              />
+            ) : (
+              query.data.items.map((group) => {
+                const expanded = params.get('audit_browser') === group.browser_id;
+                return (
+                  <Card key={group.browser_id} className="review-browser">
+                    <div id={'browser-group-' + group.browser_id} tabIndex={-1}>
+                      <SectionHead
+                        title={t('common.audit.browsers.group', {
+                          id: group.browser_id.slice(-12),
+                        })}
+                        description={t('common.audit.browsers.accounts', {
+                          total: formatCount(group.users).display,
+                        })}
                       />
-                    ) : null}
-                  </Fold>
-                  {!expanded && (
-                    <>
-                      {group.preview.length < group.users && (
-                        <small>
-                          {t('common.audit.browsers.preview', { shown: group.preview.length })}
-                        </small>
-                      )}
-                      <ul className="nb-browser-preview">
-                        {group.preview.map((account) => (
-                          <li key={account.user_id}>
-                            <AccountIdentity
-                              inspect={inspect}
-                              account={account}
-                              role={role}
-                              profiles={query.data.can_read_users}
-                              selected={account.user_id === filters.user_id}
-                              newest={account.first_seen === group.last_added}
-                              browserID={group.browser_id}
-                            />
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                </Card>
-              );
-            })
-          )}
-          <p className="nb-small nb-muted">{t('common.audit.browsers.observations')}</p>
-          <div role="group" aria-label={t('common.audit.browsers.groupPages')}>
-            <PagePagination
-              metadata={query.data}
-              requestedPage={page}
-              alwaysShowJump
-              busy={query.isFetching}
-              onPageChange={(value) =>
-                setParams((previous) => {
-                  const next = new URLSearchParams(previous);
-                  next.set('audit_browser_page', value);
-                  next.delete('audit_browser');
-                  return next;
-                })
-              }
-              onPageSizeChange={(value) =>
-                setParams((previous) => {
-                  const next = new URLSearchParams(previous);
-                  next.set('audit_browser_size', String(value));
-                  next.set('audit_browser_page', '1');
-                  next.delete('audit_browser');
-                  return next;
-                })
-              }
-            />
-          </div>
-        </>
-      ) : (
-        <LoadingState />
-      )}
+                    </div>
+                    <p className="nb-small nb-muted review-browser-dates">
+                      <span>
+                        {t('common.audit.browsers.added')}
+                        {t('common.audit.browsers.time', { time: stamp(group.last_added) })}
+                      </span>
+                      <span>
+                        {t('common.audit.browsers.active')}
+                        {t('common.audit.browsers.time', { time: stamp(group.last_seen) })}
+                      </span>
+                    </p>
+                    <Fold
+                      plain
+                      lazy
+                      title={t('common.audit.browsers.viewAccounts')}
+                      open={expanded}
+                      onOpenChange={(open) =>
+                        setParams((previous) => {
+                          const next = new URLSearchParams(previous);
+                          if (open) {
+                            if (next.get('audit_browser') !== group.browser_id)
+                              next.delete('audit_browser_account_page');
+                            next.set('audit_browser', group.browser_id);
+                          } else next.delete('audit_browser');
+                          return next;
+                        })
+                      }
+                    >
+                      {expanded ? (
+                        <BrowserAccounts
+                          inspect={inspect}
+                          profiles={query.data.can_read_users}
+                          role={role}
+                          scopeKey={scopeKey}
+                          selectedID={filters.user_id}
+                          position={group.member_position}
+                          browserID={group.browser_id}
+                        />
+                      ) : null}
+                    </Fold>
+                    {!expanded && (
+                      <>
+                        {group.preview.length < group.users && (
+                          <small>
+                            {t('common.audit.browsers.preview', { shown: group.preview.length })}
+                          </small>
+                        )}
+                        <ul className="nb-browser-preview">
+                          {group.preview.map((account) => (
+                            <li key={account.user_id}>
+                              <AccountIdentity
+                                inspect={inspect}
+                                account={account}
+                                role={role}
+                                profiles={query.data.can_read_users}
+                                selected={account.user_id === filters.user_id}
+                                newest={account.first_seen === group.last_added}
+                                browserID={group.browser_id}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                  </Card>
+                );
+              })
+            )}
+            <p className="nb-small nb-muted">{t('common.audit.browsers.observations')}</p>
+            <div role="group" aria-label={t('common.audit.browsers.groupPages')}>
+              <PagePagination
+                resultsId={results.id}
+                metadata={query.data}
+                requestedPage={page}
+                alwaysShowJump
+                busy={query.isFetching}
+                onPageChange={(value) =>
+                  setParams((previous) => {
+                    const next = new URLSearchParams(previous);
+                    next.set('audit_browser_page', value);
+                    next.delete('audit_browser');
+                    return next;
+                  })
+                }
+                onPageSizeChange={(value) =>
+                  setParams((previous) => {
+                    const next = new URLSearchParams(previous);
+                    next.set('audit_browser_size', String(value));
+                    next.set('audit_browser_page', '1');
+                    next.delete('audit_browser');
+                    return next;
+                  })
+                }
+              />
+            </div>
+          </>
+        ) : (
+          <LoadingState />
+        )}
+      </div>
     </div>
   );
 }

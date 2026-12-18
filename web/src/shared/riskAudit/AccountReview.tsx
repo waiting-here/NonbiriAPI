@@ -8,6 +8,7 @@ import { queryPath } from '@shared/operations/api';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { formatCount } from '@shared/utils/formatNumber';
 import { sourceQualityLabel } from '@shared/observability/sourceLabels';
+import { usePageResults, usePageTurnOnMount } from '@shared/operations/usePageResults';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
 import { riskAPI, type Detail, type Stats } from './api';
@@ -313,6 +314,8 @@ export function UserDetail({
   const selectedModel = params.get('audit_user_model') ?? '';
   const invalidModel = modelTooLong(selectedModel);
   const { t } = useTranslation();
+  const results = usePageResults(c.request);
+  const { request: requestTurn, reveal } = usePageTurnOnMount();
   const stamp = useStamp();
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -482,52 +485,60 @@ export function UserDetail({
         </NarrowFilters>
       </Card>
       {invalidModel ? null : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        <div {...results} ref={reveal}>
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        </div>
       ) : query.data ? (
         <>
           <DetailBody detail={query.data} c={c} />
-          <h2>{c.request}</h2>
-          {query.data.requests.items.length === 0 && <p className="review-no-results">{c.empty}</p>}
-          {query.data.requests.items.map((item) => (
-            <RequestView key={item.log_id} item={item} scope={scope} />
-          ))}
-          <Coverage value={query.data.requests.coverage} c={c} />
-          {query.data.requests.page &&
-            query.data.requests.page_size &&
-            query.data.requests.total_items &&
-            query.data.requests.total_pages && (
-              <PagePagination
-                metadata={{
-                  page: query.data.requests.page,
-                  page_size: query.data.requests.page_size,
-                  total_items: query.data.requests.total_items,
-                  total_pages: query.data.requests.total_pages,
-                }}
-                requestedPage={page}
-                pageSizes={[20, 50, 100]}
-                busy={query.isFetching}
-                onPageChange={(next) =>
-                  setParams((previous) => {
-                    const p = new URLSearchParams(previous);
-                    p.set('audit_user_page', next);
-                    return p;
-                  })
-                }
-                onPageSizeChange={(next) =>
-                  setParams((previous) => {
-                    const p = new URLSearchParams(previous);
-                    p.set('audit_user_size', String(next));
-                    p.set('audit_user_page', '1');
-                    return p;
-                  })
-                }
-              />
+          <div key={page + '/' + size} {...results} className="nb-stack" ref={reveal}>
+            <h2>{c.request}</h2>
+            {query.data.requests.items.length === 0 && (
+              <p className="review-no-results">{c.empty}</p>
             )}
-          {query.data.requests.changed && (
-            <p role="status">
-              {c.partial}: {c.sourcePage}
-            </p>
-          )}
+            {query.data.requests.items.map((item) => (
+              <RequestView key={item.log_id} item={item} scope={scope} />
+            ))}
+            <Coverage value={query.data.requests.coverage} c={c} />
+            {query.data.requests.page &&
+              query.data.requests.page_size &&
+              query.data.requests.total_items &&
+              query.data.requests.total_pages && (
+                <PagePagination
+                  resultsId={results.id}
+                  onTurn={requestTurn}
+                  metadata={{
+                    page: query.data.requests.page,
+                    page_size: query.data.requests.page_size,
+                    total_items: query.data.requests.total_items,
+                    total_pages: query.data.requests.total_pages,
+                  }}
+                  requestedPage={page}
+                  pageSizes={[20, 50, 100]}
+                  busy={query.isFetching}
+                  onPageChange={(next) =>
+                    setParams((previous) => {
+                      const p = new URLSearchParams(previous);
+                      p.set('audit_user_page', next);
+                      return p;
+                    })
+                  }
+                  onPageSizeChange={(next) =>
+                    setParams((previous) => {
+                      const p = new URLSearchParams(previous);
+                      p.set('audit_user_size', String(next));
+                      p.set('audit_user_page', '1');
+                      return p;
+                    })
+                  }
+                />
+              )}
+            {query.data.requests.changed && (
+              <p role="status">
+                {c.partial}: {c.sourcePage}
+              </p>
+            )}
+          </div>
         </>
       ) : (
         <LoadingState />

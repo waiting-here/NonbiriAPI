@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { DataTable, Field, FilterBar, Fold, Note } from '@shared/components/ui';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { PagePagination } from '@shared/operations/PagePagination';
 import type { PageSize } from '@shared/operations/pageNumbers';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
@@ -157,6 +158,7 @@ interface HeaderRow {
 }
 function HeaderList({ entries, responses }: { entries: HeaderRow[]; responses: boolean }) {
   const { t } = useTranslation();
+  const results = usePageResults(t('common.headers.list'));
   const [search, setSearch] = useState('');
   const [page, setPage] = useState('1');
   const [size, setSize] = useState<PageSize>(20);
@@ -230,30 +232,33 @@ function HeaderList({ entries, responses }: { entries: HeaderRow[]; responses: b
           </Field>
         }
       />
-      {visible.length ? (
-        <DataTable
-          caption={t('common.headers.list')}
-          rows={visible}
-          rowKey={(row) => row.key}
-          columns={columns}
+      <div {...results} className="nb-stack">
+        {visible.length ? (
+          <DataTable
+            caption={t('common.headers.list')}
+            rows={visible}
+            rowKey={(row) => row.key}
+            columns={columns}
+          />
+        ) : (
+          <EmptyState title={t('common.headers.noMatch')} body={t('common.headers.noMatchBody')} />
+        )}
+        <PagePagination
+          resultsId={results.id}
+          metadata={{
+            page: String(current),
+            page_size: size,
+            total_items: String(filtered.length),
+            total_pages: String(last),
+          }}
+          alwaysShowJump
+          onPageChange={setPage}
+          onPageSizeChange={(next) => {
+            setSize(next);
+            setPage('1');
+          }}
         />
-      ) : (
-        <EmptyState title={t('common.headers.noMatch')} body={t('common.headers.noMatchBody')} />
-      )}
-      <PagePagination
-        metadata={{
-          page: String(current),
-          page_size: size,
-          total_items: String(filtered.length),
-          total_pages: String(last),
-        }}
-        alwaysShowJump
-        onPageChange={setPage}
-        onPageSizeChange={(next) => {
-          setSize(next);
-          setPage('1');
-        }}
-      />
+      </div>
     </>
   );
 }

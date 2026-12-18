@@ -72,6 +72,7 @@ it('shows an evidence caveat, preserves account IDs and navigates pages without 
   const accounts = within(screen.getByRole('group', { name: 'Account pages' }));
   await view.user.click(accounts.getByRole('button', { name: '6' }));
   expect(await screen.findByRole('link', { name: 'User 101' })).toBeVisible();
+  expect(screen.getByRole('group', { name: 'View linked accounts' })).toHaveFocus();
   expect(fetchAccounts).toHaveBeenLastCalledWith(
     'steward',
     group.browser_id,
@@ -94,6 +95,7 @@ it('shows an evidence caveat, preserves account IDs and navigates pages without 
     ),
   );
   expect(await screen.findByRole('heading', { name: 'Browser group fe0eaf179ab0' })).toBeVisible();
+  expect(screen.getByRole('group', { name: 'Accounts sharing a browser' })).toHaveFocus();
   expect(screen.queryByRole('link', { name: 'User 9007199254740993' })).not.toBeInTheDocument();
   await view.user.selectOptions(screen.getByLabelText('Items per page'), '50');
   await waitFor(() =>

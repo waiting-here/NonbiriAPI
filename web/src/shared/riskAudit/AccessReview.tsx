@@ -6,6 +6,7 @@ import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { Field } from '@shared/components/ui/Field';
 import { Fold } from '@shared/components/ui';
 import { useSearchState } from '@shared/operations/useSearchState';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
 import { formatCount } from '@shared/utils/formatNumber';
@@ -25,6 +26,7 @@ export function Access({
   inspect,
 }: Scope & { inspect: Inspect }) {
   const { t } = useTranslation();
+  const results = usePageResults(c.access);
   const client = useQueryClient();
   const [invalid, setInvalid] = useState(false);
   const stamp = useStamp();
@@ -285,73 +287,76 @@ export function Access({
       ) : (
         <LoadingState />
       )}
-      <QueryFeedback query={events} />
-      {events.error && !events.isFetching ? (
-        <ErrorState error={events.error} onRetry={() => void events.refetch()} />
-      ) : events.data ? (
-        <>
-          {events.data.items.length === 0 ? (
-            <EmptyState title={c.empty} body={c.accessHelp} />
-          ) : (
-            events.data.items.map((e) => (
-              <Card key={e.id} className="review-request">
-                <div className="review-section-line">
-                  <div>
-                    <strong>
-                      {pathLabel(e.path_kind)} · {e.http_status} · {e.response_kind}
-                    </strong>
-                    <p>
-                      {stamp(e.occurred_at)} · {c.user}: {e.user_id} · {c.key}:{' '}
-                      {e.caller_key_generation ?? c.unknown}
-                    </p>
+      <div {...results} className="nb-stack">
+        <QueryFeedback query={events} />
+        {events.error && !events.isFetching ? (
+          <ErrorState error={events.error} onRetry={() => void events.refetch()} />
+        ) : events.data ? (
+          <>
+            {events.data.items.length === 0 ? (
+              <EmptyState title={c.empty} body={c.accessHelp} />
+            ) : (
+              events.data.items.map((e) => (
+                <Card key={e.id} className="review-request">
+                  <div className="review-section-line">
+                    <div>
+                      <strong>
+                        {pathLabel(e.path_kind)} · {e.http_status} · {e.response_kind}
+                      </strong>
+                      <p>
+                        {stamp(e.occurred_at)} · {c.user}: {e.user_id} · {c.key}:{' '}
+                        {e.caller_key_generation ?? c.unknown}
+                      </p>
+                    </div>
+                    {canRead && (
+                      <button
+                        type="button"
+                        className="nb-btn nb-btn--secondary nb-btn--sm"
+                        data-review-id={e.user_id}
+                        onClick={() =>
+                          inspect(e.user_id, { from: events.data.from, to: events.data.to })
+                        }
+                      >
+                        {c.inspect}
+                      </button>
+                    )}
                   </div>
-                  {canRead && (
-                    <button
-                      type="button"
-                      className="nb-btn nb-btn--secondary nb-btn--sm"
-                      data-review-id={e.user_id}
-                      onClick={() =>
-                        inspect(e.user_id, { from: events.data.from, to: events.data.to })
-                      }
-                    >
-                      {c.inspect}
-                    </button>
-                  )}
-                </div>
-                <SourceView source={e.source} c={c} />
-              </Card>
-            ))
-          )}
-          {events.data.changed && (
-            <p role="status">
-              {c.partial}: {c.sourcePage}
-            </p>
-          )}
-          <PagePagination
-            metadata={events.data}
-            requestedPage={page}
-            pageSizes={[20, 50, 100]}
-            busy={events.isFetching}
-            onPageChange={(next) =>
-              setParams((previous) => {
-                const p = new URLSearchParams(previous);
-                p.set('audit_access_page', next);
-                return p;
-              })
-            }
-            onPageSizeChange={(next) =>
-              setParams((previous) => {
-                const p = new URLSearchParams(previous);
-                p.set('audit_access_size', String(next));
-                p.set('audit_access_page', '1');
-                return p;
-              })
-            }
-          />
-        </>
-      ) : (
-        <LoadingState />
-      )}
+                  <SourceView source={e.source} c={c} />
+                </Card>
+              ))
+            )}
+            {events.data.changed && (
+              <p role="status">
+                {c.partial}: {c.sourcePage}
+              </p>
+            )}
+            <PagePagination
+              resultsId={results.id}
+              metadata={events.data}
+              requestedPage={page}
+              pageSizes={[20, 50, 100]}
+              busy={events.isFetching}
+              onPageChange={(next) =>
+                setParams((previous) => {
+                  const p = new URLSearchParams(previous);
+                  p.set('audit_access_page', next);
+                  return p;
+                })
+              }
+              onPageSizeChange={(next) =>
+                setParams((previous) => {
+                  const p = new URLSearchParams(previous);
+                  p.set('audit_access_size', String(next));
+                  p.set('audit_access_page', '1');
+                  return p;
+                })
+              }
+            />
+          </>
+        ) : (
+          <LoadingState />
+        )}
+      </div>
     </div>
   );
 }
