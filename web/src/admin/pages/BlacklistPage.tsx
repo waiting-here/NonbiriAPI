@@ -510,7 +510,7 @@ export function BlacklistManagement({
                 {...listResults}
                 ref={listRef}
                 aria-busy={result.isFetching}
-                onFocusCapture={remember}
+                onFocusCapture={(event) => remember(event.target)}
               >
                 <DataTable
                   caption={label.title}

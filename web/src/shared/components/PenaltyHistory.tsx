@@ -136,7 +136,7 @@ function usePenaltyDetail<T extends { id: string }>(label: string) {
       id: detail.id + '-' + item.id,
       className: 'penalty-open',
       onClick: (event: MouseEvent<HTMLButtonElement>) => {
-        remember(event);
+        remember(event.currentTarget);
         setSelected(item);
       },
     }),

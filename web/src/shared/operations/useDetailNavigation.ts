@@ -19,9 +19,9 @@ export function useDetailNavigation<
     detailNode.current = node;
   }, []);
 
-  const remember = useCallback((event?: { currentTarget: EventTarget }) => {
+  const remember = useCallback((trigger?: HTMLElement) => {
     // Touch activation need not focus the button before its list unmounts.
-    const active = event?.currentTarget ?? document.activeElement;
+    const active = trigger ?? document.activeElement;
     if (
       active instanceof HTMLElement &&
       listNode.current?.contains(active) &&

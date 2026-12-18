@@ -15,7 +15,11 @@ function NavigationProbe({
   return (
     <div ref={listRef} tabIndex={-1} data-testid="list">
       {showTrigger ? (
-        <button id="navigation-trigger" type="button" onClick={remember}>
+        <button
+          id="navigation-trigger"
+          type="button"
+          onClick={(event) => remember(event.currentTarget)}
+        >
           Open
         </button>
       ) : null}
