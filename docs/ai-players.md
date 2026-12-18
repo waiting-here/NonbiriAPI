@@ -37,6 +37,10 @@ Personalization starts off. You can allow all companions in the same game to use
 
 Contributing to global history requires separate, explicit consent when a match starts. Only normally completed games against a built-in opponent qualify. Abandoned or cancelled games and games with a technical substitution or failure are excluded. Official companions can read deidentified eligible records and aggregate counts.
 
+The game saves memory and sharing separately. If you change either one
+in another tab, review the current choices before you start a new match.
+An ongoing match keeps the choices you made when it started.
+
 Each match selects up to 100 personal and 1,000 compatible global records. Overlapping records count once toward the shared 128 MiB uncompressed limit. Your account export includes your preferences, retained games and actions. Account deletion removes these records and their history links.
 
 ## Program availability

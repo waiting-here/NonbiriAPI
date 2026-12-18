@@ -85,12 +85,12 @@ func TestAccountExportIncludesRegisteredCompanionGames(t *testing.T) {
 			t.Fatal(err)
 		}
 		path := "/api/games/" + game + "/companion"
-		request := func(method, suffix, body string) map[string]any {
+		request := func(method, suffix, body string, status int) map[string]any {
 			t.Helper()
 			key := fmt.Sprintf("%020d%02d", i, len(suffix))
 			rec := testApplicationRequest(t, f.app.handler, method, auditUserHost, path+suffix, body, f.cookies,
 				map[string]string{"Content-Type": "application/json", "Origin": "http://" + auditUserHost, "Idempotency-Key": key})
-			if rec.Code != 200 {
+			if rec.Code != status {
 				t.Fatalf("%s %s HTTP %d: %s", game, suffix, rec.Code, rec.Body.String())
 			}
 			var result map[string]any
@@ -99,8 +99,22 @@ func TestAccountExportIncludesRegisteredCompanionGames(t *testing.T) {
 			}
 			return result
 		}
-		request("PUT", "/preferences", `{"memory":"opponent","contribute":true}`)
-		match := request("POST", "/matches", `{"mode":"standard","program":"official","difficulty":1}`)
+		request("PUT", "/preferences", `{"memory":"none","contribute":true}`, 200)
+		request("PATCH", "/preferences", `{"expected_contribute":true,"contribute":false}`, 200)
+		saved := request("PATCH", "/preferences", `{"expected_memory":"none","memory":"opponent"}`, 200)
+		if saved["contribute"] != false || saved["memory"] != "opponent" {
+			t.Fatalf("%s changed sharing while editing memory: %v", game, saved)
+		}
+		stale := request("POST", "/matches", `{"mode":"standard","program":"official","difficulty":1,"expected_preferences":{"memory":"opponent","contribute":true}}`, 409)
+		if stale["error"].(map[string]any)["code"] != "refresh_required" {
+			t.Fatalf("%s wrong stale setup response: %v", game, stale)
+		}
+		const start = `{"mode":"standard","program":"official","difficulty":1,"expected_preferences":{"memory":"opponent","contribute":false}}`
+		match := request("POST", "/matches", start, 200)
+		request("PATCH", "/preferences", `{"expected_contribute":false,"contribute":true}`, 200)
+		if replay := request("POST", "/matches", start, 200); replay["id"] != match["id"] {
+			t.Fatalf("%s lost the original match after preferences changed", game)
+		}
 		ids[game] = match["id"].(string)
 		if game == "likes" {
 			options := match["space"].(map[string]any)["examples"].([]any)
@@ -108,10 +122,10 @@ func TestAccountExportIncludesRegisteredCompanionGames(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request("POST", "/matches/"+ids[game]+"/actions", string(action))
+			request("POST", "/matches/"+ids[game]+"/actions", string(action), 200)
 		}
 		if game != "gwent" {
-			request("POST", "/matches/"+ids[game]+"/abandon", "{}")
+			request("POST", "/matches/"+ids[game]+"/abandon", "{}", 200)
 		}
 	}
 	doc := export()
@@ -119,7 +133,7 @@ func TestAccountExportIncludesRegisteredCompanionGames(t *testing.T) {
 		v := readSection(doc, game)
 		if v.Preferences.Memory != "opponent" || !v.Preferences.Contribute || len(v.Matches) != 1 ||
 			v.Matches[0].Match.ID != ids[game] || v.Matches[0].Match.Game != game || v.Matches[0].Match.Program != "official" ||
-			v.Matches[0].Match.Version != 0 || v.Matches[0].Memory != "opponent" || !v.Matches[0].Contribute {
+			v.Matches[0].Match.Version != 0 || v.Matches[0].Memory != "opponent" || v.Matches[0].Contribute {
 			t.Fatalf("%s companion preferences and game not preserved", game)
 		}
 		expected := "abandoned"

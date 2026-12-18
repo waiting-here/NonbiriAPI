@@ -49,6 +49,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, msg = httperr.CodeRateLimited, "Game start limit reached."
 	case errors.Is(err, errInput), errors.Is(err, resources.ErrInvalidRequest):
 		code, msg = httperr.CodeInvalidRequest, "Invalid setup or game action."
+	case errors.Is(err, errPreferencesChanged):
+		code, msg = httperr.CodeRefreshRequired, "Review the updated memory and sharing choices before continuing."
 	case errors.Is(err, errConflict), errors.Is(err, resources.ErrConflict):
 		code, msg = httperr.CodeConflict, "The match or decision has changed."
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, resources.ErrNotFound):
@@ -142,11 +144,7 @@ func (s *Service) request(r *http.Request, user int64, game, op string) (any, er
 		}
 		return out, nil
 	case "/preferences":
-		var p preferences
-		if strict(body, &p) != nil || p.Memory != "none" && p.Memory != "shared" && p.Memory != "opponent" {
-			return nil, errInput
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO companion_preferences(user_id,game,memory,contribute) VALUES(?,?,?,?) ON CONFLICT(user_id,game) DO UPDATE SET memory=excluded.memory,contribute=excluded.contribute`, user, game, p.Memory, p.Contribute)
+		p, err := savePreferences(ctx, tx, user, game, r.Method, body)
 		if err != nil {
 			return nil, err
 		}
