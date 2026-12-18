@@ -100,6 +100,22 @@ describe('shared endpoint management', () => {
     },
   );
 
+  it('takes previous endpoints off screen when searching for another user', async () => {
+    fixture();
+    const view = await renderWithProviders(<Page read />, {
+      station: 'user',
+      route: '/steward/endpoints',
+    });
+    await screen.findByText(baseURL);
+    const next = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', next);
+    await view.user.type(screen.getByRole('textbox', { name: copy.common.userId }), '43{Enter}');
+    await waitFor(() => expect(next).toHaveBeenCalled());
+    expect(screen.queryByText(baseURL)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show users' })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: copy.common.userId })).toHaveValue('43');
+  });
+
   it('grants overview and exact user expansion without tag controls', async () => {
     const requests = fixture();
     const view = await renderWithProviders(<Page read />, {

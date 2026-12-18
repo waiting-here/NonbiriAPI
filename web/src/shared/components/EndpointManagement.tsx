@@ -74,12 +74,14 @@ function EndpointUsersPanel({
     queryFn: ({ signal }) =>
       getEndpointUsersPage(role, baseURL, pager.page, pager.pageSize, signal),
     retry: false,
-    placeholderData: (previous, query) =>
-      query?.queryKey[3] === account && query.queryKey[4] === baseURL ? previous : undefined,
   });
   useEndpointAccessError(role, result.error);
   return (
-    <div className="nb-stack" aria-busy={result.isFetching}>
+    <div
+      {...pager.results(t('management.endpoints.users'))}
+      className="nb-stack"
+      aria-busy={result.isFetching}
+    >
       {result.isPending ? (
         <LoadingState />
       ) : isStewardPermissionDenied(result.error) ? (
@@ -146,10 +148,8 @@ function EndpointUsersPanel({
         <PagePagination
           alwaysShowJump
           metadata={result.data.pagination}
-          requestedPage={pager.page}
+          {...pager.controls}
           busy={result.isFetching}
-          onPageChange={pager.setPage}
-          onPageSizeChange={pager.setPageSize}
         />
       ) : null}
     </div>
@@ -199,8 +199,6 @@ export function EndpointManagement({
       getEndpointsPage(role, query, pager.page, pager.pageSize, signal, tag, userId),
     retry: false,
     enabled: scopeReady && canRead,
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[3] === account ? previous : undefined,
   });
   const selectionScope = `${query}:${tag}:${userId}:${pager.page}:${pager.pageSize}`;
   const [selection, setSelection] = useState<{ scope: string; urls: string[] }>({
@@ -416,161 +414,142 @@ export function EndpointManagement({
           ) : null}
           {tags.isSuccess ? <Note tone="ok">{t('management.endpoints.tagsSaved')}</Note> : null}
           {sessionError ? <ErrorState error={sessionError} /> : null}
-          {result.isPending ? (
-            <LoadingState />
-          ) : isStewardPermissionDenied(result.error) ? (
-            <StewardPermissionNotice />
-          ) : result.error ? (
-            <ErrorState error={result.error} onRetry={() => void result.refetch()} />
-          ) : result.data.data.length === 0 ? (
-            <EmptyState title={t('common.noResults')} body={t('common.noResultsBody')} />
-          ) : (
-            <div className="nb-wide-table-region">
-              <DataTable
-                caption={t('management.endpoints.title')}
-                rows={result.data.data}
-                rowKey={(group) => group.base_url}
-                columns={[
-                  ...(canTag
-                    ? [
-                        {
-                          key: 'select',
-                          header: (
-                            <TableCheckbox
-                              indeterminate={
-                                selected.length > 0 && selected.length < selectable.length
-                              }
-                              text={t('management.endpoints.selectAll')}
-                              title={t('management.endpoints.selectAll')}
-                              aria-label={t('management.endpoints.selectAll')}
-                            checked={
-                              selectable.length > 0 &&
-                              selectable.every((group) => selected.includes(group.base_url))
-                            }
-                            disabled={
-                              tags.isPending || result.isFetching || selectable.length === 0
-                            }
-                            onChange={(event) =>
-                              select(
-                                event.target.checked
-                                  ? selectable.map((group) => group.base_url)
-                                  : [],
-                              )
-                            }
-                          />
-                        ),
-                        cell: 'select' as const,
-                        render: (group: EndpointOverview) => (
-                          <TableCheckbox
-                            aria-label={t('management.endpoints.selectEndpoint', {
-                              url: group.base_url,
-                            })}
-                            checked={selected.includes(group.base_url)}
-                            disabled={
-                              tags.isPending || result.isFetching || group.tag_rules.length > 0
-                            }
-                            title={
-                              group.tag_rules.length
-                                ? t('management.endpoints.rules.managedBy', {
-                                    patterns: group.tag_rules
-                                      .map((rule) => rule.pattern)
-                                      .join(', '),
-                                  })
-                                : undefined
-                            }
-                            onChange={(event) =>
-                              select(
-                                event.target.checked
-                                  ? [...selected, group.base_url]
-                                  : selected.filter((url) => url !== group.base_url),
-                              )
-                            }
-                          />
-                        ),
-                      },
-                    ]
-                  : []),
-                {
-                  key: 'url',
-                  header: t('management.endpoints.baseUrl'),
-                  cell: 'title',
-                  render: (group) => (
-                    <span className="mono endpoint-management-url">{group.base_url}</span>
-                  ),
-                },
-                {
-                  key: 'tags',
-                  header: t('management.endpoints.tags'),
-                  cell: 'status',
-                  mobileLabel: t('management.endpoints.tags'),
-                  render: (group) => (
-                    <div className="nb-stack endpoint-tag-cell">
-                      <div className="endpoint-tag-badges">
-                        {group.tags.length
-                          ? group.tags.map((value) => (
-                              <span className={endpointTagBadgeClass(value)} key={value}>
-                                {endpointTagKeys[value as keyof typeof endpointTagKeys]
-                                  ? t(endpointTagKeys[value as keyof typeof endpointTagKeys])
-                                  : value}
-                              </span>
-                            ))
-                          : t('management.endpoints.untagged')}
-                      </div>
-                      {canTag && !group.tag_rules.length && (
-                        <Fold plain title={t('management.endpoints.tags')}>
-                          <div className="nb-actions">
-                            {ENDPOINT_TAGS.map((tag) => (
-                              <Button
-                                size="sm"
-                                key={tag}
-                                aria-pressed={group.manual_tags.includes(tag)}
-                                disabled={tags.isPending || result.isFetching}
-                                onClick={() =>
-                                  tags.mutate({
-                                    urls: [group.base_url],
-                                    tag,
-                                    add: !group.manual_tags.includes(tag),
-                                  })
+          <div {...pager.results(t('management.endpoints.title'))} className="nb-stack">
+            {result.isPending ? (
+              <LoadingState />
+            ) : isStewardPermissionDenied(result.error) ? (
+              <StewardPermissionNotice />
+            ) : result.error ? (
+              <ErrorState error={result.error} onRetry={() => void result.refetch()} />
+            ) : result.data.data.length === 0 ? (
+              <EmptyState title={t('common.noResults')} body={t('common.noResultsBody')} />
+            ) : (
+              <div className="nb-wide-table-region">
+                <DataTable
+                  caption={t('management.endpoints.title')}
+                  rows={result.data.data}
+                  rowKey={(group) => group.base_url}
+                  columns={[
+                    ...(canTag
+                      ? [
+                          {
+                            key: 'select',
+                            header: (
+                              <TableCheckbox
+                                indeterminate={
+                                  selected.length > 0 && selected.length < selectable.length
                                 }
-                              >
-                                {t(endpointTagKeys[tag])}
-                              </Button>
-                            ))}
+                                text={t('management.endpoints.selectAll')}
+                                title={t('management.endpoints.selectAll')}
+                                aria-label={t('management.endpoints.selectAll')}
+                                checked={
+                                  selectable.length > 0 &&
+                                  selectable.every((group) => selected.includes(group.base_url))
+                                }
+                                disabled={
+                                  tags.isPending || result.isFetching || selectable.length === 0
+                                }
+                                onChange={(event) =>
+                                  select(
+                                    event.target.checked
+                                      ? selectable.map((group) => group.base_url)
+                                      : [],
+                                  )
+                                }
+                              />
+                            ),
+                            cell: 'select' as const,
+                            render: (group: EndpointOverview) => (
+                              <TableCheckbox
+                                aria-label={t('management.endpoints.selectEndpoint', {
+                                  url: group.base_url,
+                                })}
+                                checked={selected.includes(group.base_url)}
+                                disabled={
+                                  tags.isPending || result.isFetching || group.tag_rules.length > 0
+                                }
+                                title={
+                                  group.tag_rules.length
+                                    ? t('management.endpoints.rules.managedBy', {
+                                        patterns: group.tag_rules
+                                          .map((rule) => rule.pattern)
+                                          .join(', '),
+                                      })
+                                    : undefined
+                                }
+                                onChange={(event) =>
+                                  select(
+                                    event.target.checked
+                                      ? [...selected, group.base_url]
+                                      : selected.filter((url) => url !== group.base_url),
+                                  )
+                                }
+                              />
+                            ),
+                          },
+                        ]
+                      : []),
+                    {
+                      key: 'url',
+                      header: t('management.endpoints.baseUrl'),
+                      cell: 'title',
+                      render: (group) => (
+                        <span className="mono endpoint-management-url">{group.base_url}</span>
+                      ),
+                    },
+                    {
+                      key: 'tags',
+                      header: t('management.endpoints.tags'),
+                      cell: 'status',
+                      mobileLabel: t('management.endpoints.tags'),
+                      render: (group) => (
+                        <div className="nb-stack endpoint-tag-cell">
+                          <div className="endpoint-tag-badges">
+                            {group.tags.length
+                              ? group.tags.map((value) => (
+                                  <span className={endpointTagBadgeClass(value)} key={value}>
+                                    {endpointTagKeys[value as keyof typeof endpointTagKeys]
+                                      ? t(endpointTagKeys[value as keyof typeof endpointTagKeys])
+                                      : value}
+                                  </span>
+                                ))
+                              : t('management.endpoints.untagged')}
                           </div>
-                        </Fold>
-                      )}
-                      {group.tag_rules.length ? (
-                        <>
-                          <p className="nb-muted endpoint-management-url">
-                            {t('management.endpoints.rules.managedBy', {
-                              patterns: group.tag_rules.map((rule) => rule.pattern).join(', '),
-                            })}
-                          </p>
-                          <Fold plain title={t('management.endpoints.rules.sources')}>
-                            <p className="nb-muted">
-                              {t('management.endpoints.rules.manualOriginal')}:{' '}
-                              {group.manual_tags.length
-                                ? group.manual_tags
-                                    .map((value) =>
-                                      endpointTagKeys[value as keyof typeof endpointTagKeys]
-                                        ? t(endpointTagKeys[value as keyof typeof endpointTagKeys])
-                                        : value,
-                                    )
-                                    .join(', ')
-                                : t('management.endpoints.untagged')}
-                            </p>
-                            <ul className="endpoint-rule-sources">
-                              {group.tag_rules.map((rule) => (
-                                <li key={rule.pattern}>
-                                  <code>{rule.pattern}</code> ·{' '}
-                                  {t(
-                                    rule.action === 'remove'
-                                      ? 'management.endpoints.rules.clearTags'
-                                      : 'management.endpoints.rules.addTags',
-                                  )}
-                                  {rule.action === 'add'
-                                    ? ': ' +
-                                      rule.tags
+                          {canTag && !group.tag_rules.length && (
+                            <Fold plain title={t('management.endpoints.tags')}>
+                              <div className="nb-actions">
+                                {ENDPOINT_TAGS.map((tag) => (
+                                  <Button
+                                    size="sm"
+                                    key={tag}
+                                    aria-pressed={group.manual_tags.includes(tag)}
+                                    disabled={tags.isPending || result.isFetching}
+                                    onClick={() =>
+                                      tags.mutate({
+                                        urls: [group.base_url],
+                                        tag,
+                                        add: !group.manual_tags.includes(tag),
+                                      })
+                                    }
+                                  >
+                                    {t(endpointTagKeys[tag])}
+                                  </Button>
+                                ))}
+                              </div>
+                            </Fold>
+                          )}
+                          {group.tag_rules.length ? (
+                            <>
+                              <p className="nb-muted endpoint-management-url">
+                                {t('management.endpoints.rules.managedBy', {
+                                  patterns: group.tag_rules.map((rule) => rule.pattern).join(', '),
+                                })}
+                              </p>
+                              <Fold plain title={t('management.endpoints.rules.sources')}>
+                                <p className="nb-muted">
+                                  {t('management.endpoints.rules.manualOriginal')}:{' '}
+                                  {group.manual_tags.length
+                                    ? group.manual_tags
                                         .map((value) =>
                                           endpointTagKeys[value as keyof typeof endpointTagKeys]
                                             ? t(
@@ -581,97 +560,122 @@ export function EndpointManagement({
                                             : value,
                                         )
                                         .join(', ')
-                                    : ''}
-                                </li>
-                              ))}
-                            </ul>
-                          </Fold>
-                        </>
-                      ) : null}
-                    </div>
-                  ),
-                },
-                ...(['user_count', 'endpoint_count', 'key_count'] as const).map((key, index) => ({
-                  key,
-                  header: t(
-                    [
-                      'management.endpoints.users',
-                      'management.endpoints.endpointCount',
-                      'management.endpoints.keys',
-                    ][index],
-                  ),
-                  cell: 'meta' as const,
-                  align: 'num' as const,
-                  mobileLabel: t(
-                    [
-                      'management.endpoints.users',
-                      'management.endpoints.endpointCount',
-                      'management.endpoints.keys',
-                    ][index],
-                  ),
-                  render: (group: {
-                    user_count: string;
-                    endpoint_count: string;
-                    key_count: string;
-                  }) => formatCount(group[key]).display,
-                })),
-                {
-                  key: 'expand',
-                  header: t('common.workflow.actions'),
-                  cell: 'action',
-                  align: 'action',
-                  render: (group) => (
-                    <div className="nb-actions">
-                      {canReadLogs && (
-                        <Link
-                          to={
-                            (role === 'admin' ? '/logs?' : '/steward?tab=logs&') +
-                            'endpoint_base_url=' +
-                            encodeURIComponent(group.base_url)
-                          }
-                          state={{ returnTo: location.pathname + location.search }}
-                        >
-                          {t('management.users.viewLogs')}
-                        </Link>
-                      )}
-                      <Button
-                        type="button"
-                        aria-expanded={expanded === group.base_url}
-                        onClick={() => toggleExpanded(group.base_url)}
-                      >
-                        {t(
-                          expanded === group.base_url
-                            ? 'management.endpoints.hideUsers'
-                            : 'management.endpoints.showUsers',
-                        )}
-                      </Button>
-                    </div>
-                  ),
-                },
-              ]}
-              renderDetail={(group) =>
-                expanded === group.base_url ? (
-                  <EndpointUsersPanel
-                    canReadUsers={canReadUsers}
-                    role={role}
-                    account={account}
-                    baseURL={group.base_url}
-                  />
-                ) : null
-              }
+                                    : t('management.endpoints.untagged')}
+                                </p>
+                                <ul className="endpoint-rule-sources">
+                                  {group.tag_rules.map((rule) => (
+                                    <li key={rule.pattern}>
+                                      <code>{rule.pattern}</code> ·{' '}
+                                      {t(
+                                        rule.action === 'remove'
+                                          ? 'management.endpoints.rules.clearTags'
+                                          : 'management.endpoints.rules.addTags',
+                                      )}
+                                      {rule.action === 'add'
+                                        ? ': ' +
+                                          rule.tags
+                                            .map((value) =>
+                                              endpointTagKeys[value as keyof typeof endpointTagKeys]
+                                                ? t(
+                                                    endpointTagKeys[
+                                                      value as keyof typeof endpointTagKeys
+                                                    ],
+                                                  )
+                                                : value,
+                                            )
+                                            .join(', ')
+                                        : ''}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </Fold>
+                            </>
+                          ) : null}
+                        </div>
+                      ),
+                    },
+                    ...(['user_count', 'endpoint_count', 'key_count'] as const).map(
+                      (key, index) => ({
+                        key,
+                        header: t(
+                          [
+                            'management.endpoints.users',
+                            'management.endpoints.endpointCount',
+                            'management.endpoints.keys',
+                          ][index],
+                        ),
+                        cell: 'meta' as const,
+                        align: 'num' as const,
+                        mobileLabel: t(
+                          [
+                            'management.endpoints.users',
+                            'management.endpoints.endpointCount',
+                            'management.endpoints.keys',
+                          ][index],
+                        ),
+                        render: (group: {
+                          user_count: string;
+                          endpoint_count: string;
+                          key_count: string;
+                        }) => formatCount(group[key]).display,
+                      }),
+                    ),
+                    {
+                      key: 'expand',
+                      header: t('common.workflow.actions'),
+                      cell: 'action',
+                      align: 'action',
+                      render: (group) => (
+                        <div className="nb-actions">
+                          {canReadLogs && (
+                            <Link
+                              to={
+                                (role === 'admin' ? '/logs?' : '/steward?tab=logs&') +
+                                'endpoint_base_url=' +
+                                encodeURIComponent(group.base_url)
+                              }
+                              state={{ returnTo: location.pathname + location.search }}
+                            >
+                              {t('management.users.viewLogs')}
+                            </Link>
+                          )}
+                          <Button
+                            type="button"
+                            aria-expanded={expanded === group.base_url}
+                            onClick={() => toggleExpanded(group.base_url)}
+                          >
+                            {t(
+                              expanded === group.base_url
+                                ? 'management.endpoints.hideUsers'
+                                : 'management.endpoints.showUsers',
+                            )}
+                          </Button>
+                        </div>
+                      ),
+                    },
+                  ]}
+                  renderDetail={(group) =>
+                    expanded === group.base_url ? (
+                      <EndpointUsersPanel
+                        canReadUsers={canReadUsers}
+                        role={role}
+                        account={account}
+                        baseURL={group.base_url}
+                      />
+                    ) : null
+                  }
+                />
+              </div>
+            )}
+            {!result.error && result.data ? (
+              <PagePagination
+                alwaysShowJump
+                metadata={result.data.pagination}
+                {...pager.controls}
+                busy={result.isFetching}
               />
-            </div>
-          )}
-          {!result.error && result.data ? (
-            <PagePagination
-              alwaysShowJump
-              metadata={result.data.pagination}
-              requestedPage={pager.page}
-              busy={result.isFetching}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          ) : null}
+            ) : null}
+          </div>
           {userId ? <p className="nb-muted">{t('management.endpoints.userFilterHint')}</p> : null}
         </PanelBody>
       </Panel>

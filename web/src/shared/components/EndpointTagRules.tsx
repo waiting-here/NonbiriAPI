@@ -288,85 +288,85 @@ export function EndpointTagRules({
         />
       ) : null}
       {mutation.isSuccess ? <Note tone="ok">{t('management.endpoints.rules.saved')}</Note> : null}
-      {rules.isPending ? (
-        <LoadingState />
-      ) : isStewardPermissionDenied(rules.error) ? (
-        <StewardPermissionNotice />
-      ) : rules.error ? (
-        <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />
-      ) : rules.data.data.length === 0 ? (
-        <EmptyState
-          title={t('management.endpoints.rules.empty')}
-          body={t('management.endpoints.rules.emptyBody')}
-        />
-      ) : (
-        <DataTable
-          caption={t('management.endpoints.rules.title')}
-          rows={rules.data.data}
-          rowKey={(rule) => rule.pattern}
-          columns={[
-            {
-              key: 'pattern',
-              header: t('management.endpoints.rules.pattern'),
-              cell: 'title',
-              render: (rule) => <code className="endpoint-management-url">{rule.pattern}</code>,
-            },
-            {
-              key: 'action',
-              header: t('management.endpoints.rules.action'),
-              cell: 'meta',
-              mobileLabel: t('management.endpoints.rules.action'),
-              render: (rule) =>
-                rule.action === 'remove' ? (
-                  t('management.endpoints.rules.clearTags')
-                ) : (
-                  <div className="endpoint-tag-badges">
-                    {rule.tags.map((tag) => (
-                      <span className={endpointTagBadgeClass(tag)} key={tag}>
-                        {label(tag)}
-                      </span>
-                    ))}
-                  </div>
-                ),
-            },
-            ...(canTag
-              ? [
-                  {
-                    key: 'actions',
-                    header: t('common.workflow.actions'),
-                    cell: 'action' as const,
-                    render: (rule: EndpointTagRule) => (
-                      <div className="nb-actions">
-                        <Button
-                          disabled={busy}
-                          onClick={() => {
-                            mutation.reset();
-                            setEditor({ editing: true, rule: { ...rule, tags: [...rule.tags] } });
-                          }}
-                        >
-                          {t('management.endpoints.rules.edit')}
-                        </Button>
-                        <Button disabled={busy} onClick={() => setRemoving(rule)}>
-                          {t('management.endpoints.rules.delete')}
-                        </Button>
-                      </div>
-                    ),
-                  },
-                ]
-              : []),
-          ]}
-        />
-      )}
-      {rules.data && !rules.error ? (
-        <PagePagination
-          alwaysShowJump
-          metadata={rules.data.pagination}
-          requestedPage={pager.page}
-          busy={rules.isFetching}
-          onPageChange={pager.setPage}
-          onPageSizeChange={pager.setPageSize}
-        />
-      ) : null}
+      <div {...pager.results(t('management.endpoints.rules.title'))} className="nb-stack">
+        {rules.isPending ? (
+          <LoadingState />
+        ) : isStewardPermissionDenied(rules.error) ? (
+          <StewardPermissionNotice />
+        ) : rules.error ? (
+          <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />
+        ) : rules.data.data.length === 0 ? (
+          <EmptyState
+            title={t('management.endpoints.rules.empty')}
+            body={t('management.endpoints.rules.emptyBody')}
+          />
+        ) : (
+          <DataTable
+            caption={t('management.endpoints.rules.title')}
+            rows={rules.data.data}
+            rowKey={(rule) => rule.pattern}
+            columns={[
+              {
+                key: 'pattern',
+                header: t('management.endpoints.rules.pattern'),
+                cell: 'title',
+                render: (rule) => <code className="endpoint-management-url">{rule.pattern}</code>,
+              },
+              {
+                key: 'action',
+                header: t('management.endpoints.rules.action'),
+                cell: 'meta',
+                mobileLabel: t('management.endpoints.rules.action'),
+                render: (rule) =>
+                  rule.action === 'remove' ? (
+                    t('management.endpoints.rules.clearTags')
+                  ) : (
+                    <div className="endpoint-tag-badges">
+                      {rule.tags.map((tag) => (
+                        <span className={endpointTagBadgeClass(tag)} key={tag}>
+                          {label(tag)}
+                        </span>
+                      ))}
+                    </div>
+                  ),
+              },
+              ...(canTag
+                ? [
+                    {
+                      key: 'actions',
+                      header: t('common.workflow.actions'),
+                      cell: 'action' as const,
+                      render: (rule: EndpointTagRule) => (
+                        <div className="nb-actions">
+                          <Button
+                            disabled={busy}
+                            onClick={() => {
+                              mutation.reset();
+                              setEditor({ editing: true, rule: { ...rule, tags: [...rule.tags] } });
+                            }}
+                          >
+                            {t('management.endpoints.rules.edit')}
+                          </Button>
+                          <Button disabled={busy} onClick={() => setRemoving(rule)}>
+                            {t('management.endpoints.rules.delete')}
+                          </Button>
+                        </div>
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+        {rules.data && !rules.error ? (
+          <PagePagination
+            alwaysShowJump
+            metadata={rules.data.pagination}
+            {...pager.controls}
+            busy={rules.isFetching}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
