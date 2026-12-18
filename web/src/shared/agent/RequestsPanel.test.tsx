@@ -157,6 +157,7 @@ it('clears selection when changing pages and shows model, HTTP status and report
   expect(screen.getByRole('button', { name: 'Clear selected (1)' })).toBeEnabled();
   await view.user.click(screen.getByRole('button', { name: 'Next' }));
   expect(await screen.findByRole('checkbox', { name: 'Select request 2' })).not.toBeChecked();
+  expect(screen.getByRole('group', { name: 'Request history' })).toHaveFocus();
   expect(screen.getByRole('button', { name: 'Clear selected (0)' })).toBeDisabled();
 });
 

@@ -141,30 +141,32 @@ function ArchiveResults({
     enabled: active,
     retry: false,
   });
-  return query.isPending ? (
-    <LoadingState />
-  ) : query.error ? (
-    <AgentError error={query.error} onRetry={() => void query.refetch()} />
-  ) : (
-    <>
-      {query.data.items.length ? (
-        query.data.items.map((row) => (
-          <section key={row.request_id} className="nb-stack nb-stack--sm">
-            <AgentTime value={row.created_at} />
-            <RawData title={t('common.agent.modelResult')} value={row.message ?? row.error} />
-          </section>
-        ))
+  return (
+    <div {...pager.results(t('common.agent.modelResults'))} className="nb-stack">
+      {query.isPending ? (
+        <LoadingState />
+      ) : query.error ? (
+        <AgentError error={query.error} onRetry={() => void query.refetch()} />
       ) : (
-        <AgentEmpty body={t('common.agent.archiveEmpty')} />
+        <>
+          {query.data.items.length ? (
+            query.data.items.map((row) => (
+              <section key={row.request_id} className="nb-stack nb-stack--sm">
+                <AgentTime value={row.created_at} />
+                <RawData title={t('common.agent.modelResult')} value={row.message ?? row.error} />
+              </section>
+            ))
+          ) : (
+            <AgentEmpty body={t('common.agent.archiveEmpty')} />
+          )}
+          <PagePagination
+            metadata={pageMetadata(query.data)}
+            {...pager.controls}
+            busy={query.isFetching}
+          />
+        </>
       )}
-      <PagePagination
-        metadata={pageMetadata(query.data)}
-        requestedPage={pager.page}
-        busy={query.isFetching}
-        onPageChange={pager.setPage}
-        onPageSizeChange={pager.setPageSize}
-      />
-    </>
+    </div>
   );
 }
 export function ArchivesPanel({ account, active }: { account: string; active: boolean }) {
@@ -229,60 +231,62 @@ export function ArchivesPanel({ account, active }: { account: string; active: bo
               </div>
             </Tabs>
           </div>
-        ) : query.isPending ? (
-          <LoadingState />
-        ) : query.error ? (
-          <AgentError error={query.error} onRetry={() => void query.refetch()} />
         ) : (
-          <>
-            <QueryFeedback query={query} />
-            {query.data.items.length ? (
-              <DataTable
-                caption={t('common.agent.archives')}
-                rows={query.data.items}
-                rowKey={(row) => row.actor_id}
-                columns={[
-                  {
-                    key: 'actor',
-                    header: t('common.agent.actor'),
-                    cell: 'title',
-                    render: (row) => <span>{row.label || row.actor_id}</span>,
-                  },
-                  {
-                    key: 'role',
-                    header: t('common.agent.messageRole'),
-                    cell: 'meta',
-                    render: (row) => t(roleLabels[row.role] ?? 'common.agent.roles.steward'),
-                  },
-                  {
-                    key: 'time',
-                    header: t('common.agent.updated'),
-                    cell: 'meta',
-                    render: (row) => <AgentTime value={row.updated_at} />,
-                  },
-                  {
-                    key: 'actions',
-                    header: t('common.agent.actions'),
-                    cell: 'action',
-                    render: (row) => (
-                      <Button variant="secondary" onClick={() => select(row.actor_id)}>
-                        {t('common.agent.open')}
-                      </Button>
-                    ),
-                  },
-                ]}
-              />
+          <div {...pager.results(t('common.agent.archives'))} className="nb-stack">
+            {query.isPending ? (
+              <LoadingState />
+            ) : query.error ? (
+              <AgentError error={query.error} onRetry={() => void query.refetch()} />
             ) : (
-              <AgentEmpty body={t('common.agent.archiveEmpty')} />
+              <>
+                <QueryFeedback query={query} />
+                {query.data.items.length ? (
+                  <DataTable
+                    caption={t('common.agent.archives')}
+                    rows={query.data.items}
+                    rowKey={(row) => row.actor_id}
+                    columns={[
+                      {
+                        key: 'actor',
+                        header: t('common.agent.actor'),
+                        cell: 'title',
+                        render: (row) => <span>{row.label || row.actor_id}</span>,
+                      },
+                      {
+                        key: 'role',
+                        header: t('common.agent.messageRole'),
+                        cell: 'meta',
+                        render: (row) => t(roleLabels[row.role] ?? 'common.agent.roles.steward'),
+                      },
+                      {
+                        key: 'time',
+                        header: t('common.agent.updated'),
+                        cell: 'meta',
+                        render: (row) => <AgentTime value={row.updated_at} />,
+                      },
+                      {
+                        key: 'actions',
+                        header: t('common.agent.actions'),
+                        cell: 'action',
+                        render: (row) => (
+                          <Button variant="secondary" onClick={() => select(row.actor_id)}>
+                            {t('common.agent.open')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                ) : (
+                  <AgentEmpty body={t('common.agent.archiveEmpty')} />
+                )}
+                <PagePagination
+                  metadata={pageMetadata(query.data)}
+                  {...pager.controls}
+                  busy={query.isFetching}
+                />
+              </>
             )}
-            <PagePagination
-              metadata={pageMetadata(query.data)}
-              requestedPage={pager.page}
-              busy={query.isFetching}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          </>
+          </div>
         )}
       </PanelBody>
     </Panel>

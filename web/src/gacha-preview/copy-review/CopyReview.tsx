@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, PageHeader } from '@shared/components/States';
 import { Button } from '@shared/components/ui/Button';
@@ -309,7 +309,7 @@ export function CopyReview({ backHref }: { backHref?: string } = {}) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(10);
   const fileInput = useRef<HTMLInputElement>(null);
-  const results = useRef<HTMLHeadingElement>(null);
+  const resultsId = useId();
 
   const { draft, issue } = session;
   const modified = draft.edits.size;
@@ -390,10 +390,6 @@ export function CopyReview({ backHref }: { backHref?: string } = {}) {
     ['rarity', data.rarities.map((rarity) => [rarity, rarity])],
   ];
   const noEdits = filters.changed && !modified;
-  function focusResults() {
-    results.current?.focus({ preventScroll: true });
-    results.current?.parentElement?.scrollIntoView({ block: 'start' });
-  }
 
   return (
     <main className="copy-review">
@@ -514,10 +510,14 @@ export function CopyReview({ backHref }: { backHref?: string } = {}) {
           />
         ))}
       />
-      <section className="copy-review__results" aria-label={label('results')}>
-        <h2 className="sr-only" tabIndex={-1} ref={results}>
-          {label('results')}
-        </h2>
+      <section
+        className="copy-review__results"
+        id={resultsId}
+        tabIndex={-1}
+        data-page-results=""
+        aria-label={label('results')}
+      >
+        <h2 className="sr-only">{label('results')}</h2>
         <div className="copy-review__count" aria-live="polite">
           {english
             ? visible.length.toLocaleString() + ' shown · ' + modified.toLocaleString() + ' edited'
@@ -553,6 +553,7 @@ export function CopyReview({ backHref }: { backHref?: string } = {}) {
           />
         )}
         <PagePagination
+          resultsId={resultsId}
           alwaysShowJump
           metadata={{
             page: String(currentPage),
@@ -562,12 +563,10 @@ export function CopyReview({ backHref }: { backHref?: string } = {}) {
           }}
           onPageChange={(next) => {
             setPage(Number(next));
-            focusResults();
           }}
           onPageSizeChange={(next) => {
             setPageSize(next);
             setPage(1);
-            focusResults();
           }}
         />
       </section>
