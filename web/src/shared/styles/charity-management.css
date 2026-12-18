@@ -10,7 +10,8 @@
 .charity-management :is(.charity-model-editor, .donation-key-editor) {
   width: 100%;
 }
-.charity-donations .nb-btn,
+/* A short table action must keep its intrinsic width in the 1% action column. */
+.charity-donations .nb-btn:not(.nb-row-action),
 .economy-donation-card .nb-btn,
 .charity-management .donation-key-editor .nb-btn {
   max-inline-size: 100%;
