@@ -1,6 +1,6 @@
 import { ModalSurface } from './OverlaySurface';
 import { Button } from '@shared/components/ui/Button';
-import { useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 interface ConfirmDialogProps {
@@ -9,6 +9,7 @@ interface ConfirmDialogProps {
   description: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   busy?: boolean;
   confirmDisabled?: boolean;
   danger?: boolean;
@@ -24,6 +25,7 @@ export function ConfirmDialog({
   description,
   confirmLabel,
   cancelLabel,
+  returnFocusRef,
   busy = false,
   confirmDisabled = false,
   danger = false,
@@ -45,6 +47,7 @@ export function ConfirmDialog({
       onClose={onCancel}
       busy={busy}
       initialFocusRef={cancelRef}
+      returnFocusRef={returnFocusRef}
       className="dialog nb-dialog"
       backdropClassName="dialog-backdrop nb-dialog-backdrop nb-confirm-backdrop"
       role="alertdialog"

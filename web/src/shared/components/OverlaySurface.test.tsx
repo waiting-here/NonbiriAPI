@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -27,6 +27,71 @@ function Nested() {
   );
 }
 describe('overlay integration', () => {
+  it.each([false, true])(
+    'restores the active editor after a switch, replacing it: %s',
+    async (replace) => {
+      const user = userEvent.setup();
+      function Workflow() {
+        const [dialog, setDialog] = useState(false);
+        const [name, setName] = useState('First');
+        const target = useRef<HTMLFormElement>(null);
+        return (
+          <>
+            <form aria-label={name} key={name} tabIndex={-1} ref={target} />
+            <button onClick={() => setDialog(true)}>Switch</button>
+            <ConfirmDialog
+              open={dialog}
+              title="Change item?"
+              description="Confirm"
+              confirmLabel="Change"
+              returnFocusRef={target}
+              onCancel={() => setDialog(false)}
+              onConfirm={() => {
+                setName('Second');
+                setDialog(false);
+              }}
+            />
+          </>
+        );
+      }
+      render(<Workflow />);
+      await user.click(screen.getByRole('button', { name: 'Switch' }));
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+      if (replace) await user.click(screen.getByRole('button', { name: 'Change' }));
+      else await user.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(screen.getByRole('form', { name: replace ? 'Second' : 'First' })).toHaveFocus(),
+      );
+    },
+  );
+
+  it('returns to the opening button if the requested destination disappeared', async () => {
+    const user = userEvent.setup();
+    function Workflow() {
+      const [dialog, setDialog] = useState(false);
+      const target = useRef<HTMLFormElement>(null);
+      return (
+        <>
+          <button onClick={() => setDialog(true)}>Open</button>
+          <ConfirmDialog
+            open={dialog}
+            title="Review"
+            description="Check"
+            confirmLabel="Continue"
+            returnFocusRef={target}
+            onCancel={() => setDialog(false)}
+            onConfirm={() => setDialog(false)}
+          />
+        </>
+      );
+    }
+    render(<Workflow />);
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    await user.click(trigger);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
   it('consumes Escape in a busy confirmation before its native parent receives it', async () => {
     const user = userEvent.setup();
     const nativeKeyDown = vi.fn(),

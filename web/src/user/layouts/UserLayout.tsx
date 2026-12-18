@@ -1,7 +1,7 @@
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
-import { useDrawerOverlay } from '@shared/components/OverlaySurface';
+import { useDrawerOverlay } from '@shared/components/overlayBehavior';
 import { MfaChallenge } from '../features/mfa/MfaChallenge';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';

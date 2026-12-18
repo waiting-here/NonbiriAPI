@@ -1,7 +1,7 @@
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
-import { useDrawerOverlay } from '@shared/components/OverlaySurface';
+import { useDrawerOverlay } from '@shared/components/overlayBehavior';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet } from 'react-router';
