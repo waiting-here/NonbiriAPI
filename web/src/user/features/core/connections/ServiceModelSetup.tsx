@@ -67,16 +67,28 @@ export function ServiceModelSetup({
     pageSizeParam: `manual_${entryKey.id}_page_size`,
   });
   const editingManual = view === 'manual' && manageManual;
-  const pager = editingManual ? manualPager : selectionPager;
-  const catalog = useNumberedCatalog(
+  const [manualVisited, setManualVisited] = useState(editingManual);
+  if (editingManual && !manualVisited) setManualVisited(true);
+  // The editor owns unsaved text and any unresolved operation. Keep its
+  // unfiltered page independent of the search or selection currently shown.
+  const manualCatalog = useNumberedCatalog(
+    accountId,
+    entry.id,
+    entryKey.id,
+    'manual',
+    { page: manualPager.page, pageSize: manualPager.pageSize },
+    editingManual,
+  );
+  const choices = useNumberedCatalog(
     accountId,
     entry.id,
     entryKey.id,
     view,
-    { page: pager.page, pageSize: pager.pageSize },
-    true,
-    editingManual ? '' : search,
+    { page: selectionPager.page, pageSize: selectionPager.pageSize },
+    !editingManual,
+    search,
   );
+  const catalog = editingManual ? manualCatalog : choices;
   const refresh = useConnectionOperation(accountId, () => undefined);
   const available =
     entry.enabled &&
@@ -297,20 +309,24 @@ export function ServiceModelSetup({
             if (!value) setSearchDraft('');
           }}
         />
-        {editingManual ? (
-          <PairManualCatalog
-            accountId={accountId}
-            endpointId={entry.id}
-            keyId={entryKey.id}
-            catalog={catalog}
-            pager={manualPager}
-          />
-        ) : (
+        {manualVisited ? (
+          <div hidden={!editingManual}>
+            <PairManualCatalog
+              key={scopeKey}
+              accountId={accountId}
+              endpointId={entry.id}
+              keyId={entryKey.id}
+              catalog={manualCatalog}
+              pager={manualPager}
+            />
+          </div>
+        ) : null}
+        {!editingManual ? (
           <>
             {selectionError ? (
               <CoreErrorPanel compact error={selectionError} onRetry={() => void selectMatches()} />
             ) : null}
-            <div {...pager.results(t('user.services.modelsForKey', { key: keyLabel }))}>
+            <div {...selectionPager.results(t('user.services.modelsForKey', { key: keyLabel }))}>
               {catalog.isPending ? (
                 <CoreLoading compact />
               ) : catalog.error ? (
@@ -386,7 +402,7 @@ export function ServiceModelSetup({
                   {catalog.data ? (
                     <PagePagination
                       metadata={catalog.data.pagination}
-                      {...pager.controls}
+                      {...selectionPager.controls}
                       busy={catalog.isFetching || unapplied}
                     />
                   ) : null}
@@ -394,7 +410,7 @@ export function ServiceModelSetup({
               )}
             </div>
           </>
-        )}
+        ) : null}
         {selected.length ? (
           <div className="nb-stack">
             <div className="nb-between">

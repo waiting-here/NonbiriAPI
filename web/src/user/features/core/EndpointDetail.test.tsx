@@ -1383,6 +1383,44 @@ describe('key model operation feedback', () => {
     ]);
   });
 
+  it('keeps the manual import and its original retry across both catalog switches', async () => {
+    let writes = 0;
+    const view = await renderKeyFeedback(async (input, init) => {
+      const url = new URL(String(input), 'https://app.example');
+      if (url.pathname === '/api/endpoints/11/keys') return jsonResponse(keyPage(endpointKey));
+      if (url.pathname.endsWith('/models/manual') && init?.method === 'POST') {
+        writes++;
+        throw new TypeError('Response lost');
+      }
+      if (url.pathname === '/api/resource-operation-status')
+        return jsonResponse({ status: 'not_recorded' });
+      if (url.pathname.endsWith('/models')) return jsonResponse(catalogPage([]));
+      throw Error('Unexpected ' + url.pathname);
+    });
+    const switchView = async (name: string) => view.user.click(screen.getByRole('tab', { name }));
+    const open = () => screen.getByRole('textbox', { name: 'Provider model name' });
+    await switchView('Manual models');
+    fireEvent.change(open(), { target: { value: 'one\ntwo' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note (optional)' }), {
+      target: { value: 'Test provider' },
+    });
+    await view.user.click(screen.getByRole('button', { name: 'Choose models to add' }));
+    expect(screen.queryByRole('textbox', { name: 'Provider model name' })).toBeNull();
+    await view.user.click(screen.getByRole('button', { name: 'Manage manual models' }));
+    expect(open()).toHaveValue('one\ntwo');
+    await view.user.click(screen.getByRole('button', { name: 'Add by name' }));
+    const retry = () => screen.findByRole('button', { name: 'Retry the original action' });
+    await waitFor(async () => expect(await retry()).toBeEnabled());
+    await switchView('Fetched models');
+    expect(screen.queryByRole('button', { name: 'Retry the original action' })).toBeNull();
+    await switchView('Manual models');
+    expect(open()).toHaveValue('one\ntwo');
+    expect(open()).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Note (optional)' })).toHaveValue('Test provider');
+    expect(await retry()).toBeEnabled();
+    expect(writes).toBe(1);
+  });
+
   it('preserves a manual import draft and shows the actual rejection before a corrected save', async () => {
     let imported = false;
     let writes = 0;
