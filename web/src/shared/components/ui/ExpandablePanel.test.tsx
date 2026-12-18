@@ -72,3 +72,32 @@ it('focuses the requested input on open without moving focus on subsequent edits
   await userEvent.setup().keyboard('123');
   expect(field).toHaveValue('123');
 });
+
+it('can preserve a new focus during loading and still focus the next explicit open', async () => {
+  const host = (loaded: boolean, open: boolean) => (
+    <StrictMode>
+      <button type="button">Back</button>
+      {loaded && (
+        <ExpandablePanel
+          open={open}
+          title="Models"
+          closeLabel="Close"
+          onClose={() => {}}
+          preserveFocusOnMount
+        >
+          Results
+        </ExpandablePanel>
+      )}
+    </StrictMode>
+  );
+  const { rerender } = render(host(false, false));
+  const back = screen.getByRole('button', { name: 'Back' });
+  back.focus();
+  rerender(host(true, true));
+  expect(back).toHaveFocus();
+  rerender(host(true, false));
+  rerender(host(true, true));
+  expect(screen.getByRole('heading', { name: 'Models' })).toHaveFocus();
+  rerender(host(true, false));
+  expect(back).toHaveFocus();
+});

@@ -1,5 +1,5 @@
 import { Button } from '@shared/components/ui/Button';
-import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, type ReactNode, type Ref } from 'react';
 import './expandable-panel.css';
 
 export function ExpandablePanel({
@@ -13,6 +13,9 @@ export function ExpandablePanel({
   dismissOnEscape = false,
   footer,
   initialFocus,
+  initialFocusBlock = 'center',
+  headingRef,
+  preserveFocusOnMount = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -24,13 +27,18 @@ export function ExpandablePanel({
   children: ReactNode;
   footer?: ReactNode;
   initialFocus?: (panel: HTMLElement) => HTMLElement | null;
+  initialFocusBlock?: ScrollLogicalPosition;
+  headingRef?: Ref<HTMLHeadingElement>;
+  /** A delayed, initially open panel should not interrupt another control. */
+  preserveFocusOnMount?: boolean;
 }) {
   const ref = useRef<HTMLElement>(null);
   const titleID = useId();
+  const initiallyOpen = useRef(open);
   const focusOnOpen = useEffectEvent((panel: HTMLElement) => {
     const field = initialFocus?.(panel);
     if (field && panel.contains(field)) {
-      field.scrollIntoView?.({ block: 'center' });
+      field.scrollIntoView?.({ block: initialFocusBlock });
       field.focus({ preventScroll: true });
     } else {
       panel.scrollIntoView?.({ block: 'start' });
@@ -38,13 +46,19 @@ export function ExpandablePanel({
     }
   });
   useEffect(() => {
-    if (!open || !ref.current) return;
+    if (!open) {
+      initiallyOpen.current = false;
+      return;
+    }
+    if (!ref.current) return;
     const previous = document.activeElement;
+    if (initiallyOpen.current && preserveFocusOnMount && previous && previous !== document.body)
+      return;
     focusOnOpen(ref.current);
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
-  }, [open]);
+  }, [open, preserveFocusOnMount]);
   if (!open && unmountOnClose) return null;
   return (
     <section
@@ -61,7 +75,7 @@ export function ExpandablePanel({
       aria-busy={busy}
     >
       <div className="nb-expandable-panel__head">
-        <h2 id={titleID} tabIndex={-1}>
+        <h2 ref={headingRef} id={titleID} tabIndex={-1}>
           {title}
         </h2>
         <Button type="button" disabled={busy} onClick={onClose}>
