@@ -2154,6 +2154,9 @@ export function EndpointDetail({
     next.set('focus_key_id', key.id);
     navigate(location.pathname + '?' + next.toString(), { state: location.state });
   };
+  const keysTitle = text('user.services.keysForEndpoint', {
+    endpoint: endpoint.data.note || endpoint.data.base_url,
+  });
   const keyActions = (
     <>
       <button
@@ -2382,7 +2385,7 @@ export function EndpointDetail({
           {BigInt(endpoint.data.key_count) > 10n || filters.active ? (
             <ResourceFilterBar control={filters} />
           ) : null}
-          <div {...keyPager.results(t('endpoints.key'))}>
+          <div {...keyPager.results(keysTitle)}>
             {!filters.blocked && keys.error && keys.data ? (
               <CoreErrorPanel compact error={keys.error} onRetry={() => void keys.refetch()} />
             ) : null}
@@ -2400,7 +2403,7 @@ export function EndpointDetail({
             ) : (
               <DataTable<EndpointKey>
                 wrapClassName="services-key-table"
-                caption={t('endpoints.key')}
+                caption={keysTitle}
                 columns={[
                   { key: 'key', header: t('endpoints.key'), cell: 'title', render: () => null },
                   {

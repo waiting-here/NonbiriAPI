@@ -2194,7 +2194,6 @@
         "endpointKeys": "Keys ({{count}})",
         "noEndpoints": "No matching services",
         "noEndpointsBody": "Try another search or clear the service filter.",
-        "keyTitle": "Keys for {{endpoint}}",
         "noKeys": "No matching keys",
         "noKeysBody": "Try another search or clear the key filter.",
         "selectedUnavailable": "A selected key is no longer eligible. Refresh the list or remove the key before submitting.",
@@ -3772,6 +3771,7 @@
       "statuses": "At least one success returns 200; all confirmed failures return 422; no success with unfinished items returns 504. Reusing the same key with different content returns 409."
     },
     "services": {
+      "keysForEndpoint": "Keys for {{endpoint}}",
       "backToAllKeys": "Back to all keys",
       "backToModelSources": "Back to model sources",
       "rotationRevisionChanged": "This key changed while you were reviewing it. Check the updated list of endpoints and donations before replacing it.",

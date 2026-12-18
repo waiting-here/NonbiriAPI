@@ -844,7 +844,7 @@ export function DonationResourcePicker({
           <div className="donation-resource-picker__section-heading">
             <div>
               <h4 ref={keyHeading} tabIndex={-1}>
-                {t('user.charity.resourcePicker.keyTitle', {
+                {t('user.services.keysForEndpoint', {
                   endpoint: activeEndpointTitle,
                 })}
               </h4>
@@ -863,7 +863,7 @@ export function DonationResourcePicker({
               {keySearchForm}
               <div
                 {...keyPager.results(
-                  t('user.charity.resourcePicker.keyTitle', { endpoint: activeEndpointTitle }),
+                  t('user.services.keysForEndpoint', { endpoint: activeEndpointTitle }),
                 )}
                 className="nb-stack"
               >
@@ -887,7 +887,7 @@ export function DonationResourcePicker({
                         ) : null}
                         <ul
                           className="donation-resource-picker__key-list"
-                          aria-label={t('user.charity.resourcePicker.keyTitle', {
+                          aria-label={t('user.services.keysForEndpoint', {
                             endpoint: activeEndpointTitle,
                           })}
                         >

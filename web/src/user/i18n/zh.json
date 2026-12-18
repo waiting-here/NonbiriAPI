@@ -2194,7 +2194,6 @@
         "endpointKeys": "{{count}} 把密钥",
         "noEndpoints": "没有匹配的服务",
         "noEndpointsBody": "请尝试其他搜索词或清空服务筛选。",
-        "keyTitle": "{{endpoint}} 的密钥",
         "noKeys": "没有匹配的密钥",
         "noKeysBody": "请尝试其他搜索词或清空密钥筛选。",
         "selectedUnavailable": "有密钥已不符合捐赠条件。请刷新列表，或移除这把密钥再提交。",
@@ -3772,6 +3771,7 @@
       "statuses": "至少一项成功返回 200；全部已确认失败返回 422；没有成功且仍有未完成项返回 504。不同内容共用同一 key 返回 409。"
     },
     "services": {
+      "keysForEndpoint": "{{endpoint}} 的密钥",
       "backToAllKeys": "返回全部密钥",
       "backToModelSources": "返回模型来源",
       "rotationRevisionChanged": "这把密钥刚刚更新过。请重新查看受影响的端点和捐赠，再决定是否替换。",

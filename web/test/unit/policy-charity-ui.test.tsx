@@ -700,25 +700,16 @@ describe('experimental policy and charity controls', () => {
     await within(keyCard).findByText('Wait in queue · Queue limit: 7');
 
     await rendered.user.click(screen.getByRole('button', { name: '＋ Add key' }));
-    await rendered.user.type(screen.getByLabelText('Key'), marker);
-    await rendered.user.type(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Key note'),
-      'created key',
-    );
-    await rendered.user.clear(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Maximum concurrency'),
-    );
-    await rendered.user.type(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Maximum concurrency'),
-      '2',
-    );
-    await rendered.user.clear(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Maximum RPM'),
-    );
-    await rendered.user.type(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Maximum RPM'),
-      '30',
-    );
+    const secret = screen.getByLabelText('Key');
+    expect(secret).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('group', { name: 'Keys for primary' })).not.toContainElement(secret);
+    const creation = within(secret.closest('form')!);
+    await rendered.user.type(secret, marker);
+    await rendered.user.type(creation.getByLabelText('Key note'), 'created key');
+    await rendered.user.clear(creation.getByLabelText('Maximum concurrency'));
+    await rendered.user.type(creation.getByLabelText('Maximum concurrency'), '2');
+    await rendered.user.clear(creation.getByLabelText('Maximum RPM'));
+    await rendered.user.type(creation.getByLabelText('Maximum RPM'), '30');
     await rendered.user.click(screen.getByLabelText(/I own this credential/));
     await rendered.user.click(screen.getByLabelText('Ask the provider not to store chats'));
     await rendered.user.click(screen.getByRole('button', { name: 'Add key' }));
@@ -1154,11 +1145,12 @@ describe('experimental policy and charity controls', () => {
     });
     await screen.findByText('sk-a…tail');
     await rendered.user.click(screen.getByRole('button', { name: '＋ Add key' }));
-    await rendered.user.type(screen.getByLabelText('Key'), marker);
-    await rendered.user.type(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Key note'),
-      'created key',
-    );
+    const secret = screen.getByLabelText('Key');
+    expect(secret).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('group', { name: 'Keys for primary' })).not.toContainElement(secret);
+    const creation = within(secret.closest('form')!);
+    await rendered.user.type(secret, marker);
+    await rendered.user.type(creation.getByLabelText('Key note'), 'created key');
     await rendered.user.click(screen.getByLabelText(/I own this credential/));
     await rendered.user.click(screen.getByRole('button', { name: 'Add key' }));
     await waitFor(() => expect(keyReads).toBeGreaterThan(1));
