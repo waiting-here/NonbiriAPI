@@ -592,19 +592,22 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
       header: sharedText('user.models.sourcePath'),
       mobileLabel: textModel('sources'),
       cell: 'meta',
-      render: (model) => (
-        <span className="model-source-preview">
-          {model.browse?.preview.length ? <PreviewSources preview={model.browse.preview} /> : null}
-          <span className="nb-sub">
-            {model.browse
-              ? textModel('sourceCount', {
-                  total: model.binding_count,
-                  available: model.browse.available_binding_count,
-                })
-              : textModel('sourceTotal', { total: model.binding_count })}
+      render: (model) =>
+        model.binding_count === '0' ? null : (
+          <span className="model-source-preview">
+            {model.browse?.preview.length ? (
+              <PreviewSources preview={model.browse.preview} />
+            ) : null}
+            <span className="nb-sub">
+              {model.browse
+                ? textModel('sourceCount', {
+                    total: model.binding_count,
+                    available: model.browse.available_binding_count,
+                  })
+                : textModel('sourceTotal', { total: model.binding_count })}
+            </span>
           </span>
-        </span>
-      ),
+        ),
     },
     {
       key: 'status',
@@ -854,7 +857,11 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
             ) : (
               <DataTable
                 caption={t('models.title')}
-                columns={columns}
+                columns={
+                  models.data.data.some((row) => row.binding_count !== '0')
+                    ? columns
+                    : columns.filter((column) => column.key !== 'sources')
+                }
                 rows={models.data.data}
                 rowKey={(model) => model.id}
                 onRowClick={(model, event) => {

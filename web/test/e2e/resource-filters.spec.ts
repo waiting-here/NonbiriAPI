@@ -342,6 +342,7 @@ test('an explicit return to model page one starts at the first model on a phone'
   await mockRoleSession(page, 'user', 'user');
   const models = Array.from({ length: 21 }, (_, index) => ({
     ...unbound,
+    binding_count: index === 1 ? '2' : '0',
     id: String(index + 1),
     model: 'Logical' + (index + 1),
     full_name: 'Vendor/Logical' + (index + 1),
@@ -357,6 +358,15 @@ test('an explicit return to model page one starts at the first model on a phone'
   await page.goto(`${USER_ORIGIN}/models?page=1&page_size=20`);
   const first = page.locator('button[title="Vendor/Logical1"]');
   const last = page.locator('button[title="Vendor/Logical21"]');
+  const empty = page.getByRole('row').filter({ has: first });
+  await expect(empty.getByText('No connections configured', { exact: true })).toBeVisible();
+  await expect(empty.locator('[data-column="sources"]')).toBeHidden();
+  await expect(empty.getByRole('button', { name: 'Connect & preflight' })).toBeVisible();
+  const connected = page
+    .getByRole('row')
+    .filter({ has: page.locator('button[title="Vendor/Logical2"]') });
+  await expect(connected.locator('[data-column="sources"]')).toHaveText('2 total');
+  await expect(connected.getByText('Unknown', { exact: true })).toBeVisible();
   const next = page.getByRole('button', { name: 'Next', exact: true });
   await next.scrollIntoViewIfNeeded();
   await expect(first).not.toBeInViewport();
@@ -365,6 +375,21 @@ test('an explicit return to model page one starts at the first model on a phone'
   await page.getByRole('button', { name: 'Previous', exact: true }).click();
   await expect(first).toBeInViewport();
   await expect(page.locator('[data-page-results]').filter({ has: first })).toBeFocused();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const sourceHeading = page.getByRole('columnheader', {
+    name: 'Service and key → Upstream model',
+  });
+  await expect(sourceHeading).toBeVisible();
+  await next.click();
+  await expect(last).toBeInViewport();
+  await expect(sourceHeading).toHaveCount(0);
+  await expect(
+    page
+      .getByRole('row')
+      .filter({ has: last })
+      .getByText('No connections configured', { exact: true }),
+  ).toBeVisible();
   guard.assertNone();
 });
 

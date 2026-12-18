@@ -194,7 +194,7 @@
       "clientValue": "Use in your client",
       "sources": "Sources",
       "sourceCount": "{{total}} ({{available}} available)",
-      "sourceTotal": "Sources ({{total}})",
+      "sourceTotal": "{{total}} total",
       "orderedSummary": "Use in order",
       "randomSummary": "Share randomly",
       "retrySummary": "Switch after errors",
