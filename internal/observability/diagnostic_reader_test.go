@@ -406,6 +406,15 @@ func TestDiagnosticListFindsOlderEventsAcrossGaps(t *testing.T) {
 		{DiagnosticFilter{Kind: "image_task"}, second, ""},
 		{DiagnosticFilter{Kind: "model_discovery"}, last + "," + first, ""},
 		{DiagnosticFilter{UserID: f.admin.UserID}, third, ""},
+		{DiagnosticFilter{UserID: f.admin.UserID, Kind: "image_discovery"}, third, ""},
+		{DiagnosticFilter{UserID: f.owner, Limit: 2}, last + "," + second, second},
+		{DiagnosticFilter{UserID: f.owner, Before: second, Limit: 2}, first, ""},
+		{DiagnosticFilter{UserID: f.owner, Kind: "model_discovery"}, last + "," + first, ""},
+		{DiagnosticFilter{UserID: f.owner, Kind: "image_task"}, second, ""},
+		{DiagnosticFilter{UserID: f.owner, Kind: "image_discovery"}, "", ""},
+		{DiagnosticFilter{UserID: f.owner, Kind: "api_request"}, "", ""},
+		{DiagnosticFilter{UserID: f.owner, Kind: "api_request", Storage: "missing"}, "1000000", ""},
+		{DiagnosticFilter{UserID: f.ordinary.UserID}, "", ""},
 		{DiagnosticFilter{Kind: "api_request"}, "", ""},
 		{DiagnosticFilter{Storage: "missing"}, "1000000", ""},
 	} {
@@ -450,6 +459,24 @@ func TestDiagnosticListLimitsOrdinaryHistory(t *testing.T) {
 			if !strings.Contains(plan, index) {
 				t.Fatalf("missing %s: %s", index, plan)
 			}
+		}
+	}
+}
+
+func TestDiagnosticListNarrowsCandidatesByAccount(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	now := f.repository.now().Unix()
+	filter, err := normalizeDiagnosticFilter(DiagnosticFilter{UserID: f.ordinary.UserID}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, args := diagnosticListQuery(filter, now, false)
+	plan := errorLookupPlan(t, f.repository.db, q, args...)
+	// On a fresh database the selected account can drive all three lookups.
+	// After ANALYZE the planner may prefer the narrower operation index.
+	for _, predicate := range []string{"(user_id=?)", "(actor_user_id=?)"} {
+		if !strings.Contains(plan, predicate) {
+			t.Fatalf("unscoped diagnostic lookup, missing %s: %s", predicate, plan)
 		}
 	}
 }

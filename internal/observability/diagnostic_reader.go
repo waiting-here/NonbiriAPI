@@ -227,33 +227,48 @@ func scanDiagnostic(row diagnosticScanner, body *[]byte) (DiagnosticItem, error)
 // The three branches are disjoint by the foreign-key check on each event.
 // Start with narrow indexes. Ordering the full event table by id can visit
 // every ordinary API error to find a single older discovery.
-func independentDiagnosticEvents(kind string) string {
-	const tasks = "SELECT b.id FROM request_error_bodies b WHERE b.task_id IS NOT NULL"
-	const operations = "SELECT b.id FROM request_error_bodies b WHERE b.operation_id IS NOT NULL"
-	pulls := "SELECT b.id FROM request_logs l JOIN request_error_bodies b ON b.request_log_id=l.id WHERE " + requestkind.LogOperationSQL() + "='model_discovery'"
-	switch kind {
+func independentDiagnosticEvents(f DiagnosticFilter) (string, []any) {
+	tasks := "SELECT b.id FROM request_error_bodies b WHERE b.task_id IS NOT NULL"
+	operations := "SELECT b.id FROM request_error_bodies b WHERE b.operation_id IS NOT NULL"
+	pulls := "SELECT b.id FROM request_logs l JOIN request_error_bodies b ON b.request_log_id=l.id"
+	var args []any
+	if f.UserID > 0 {
+		// Bind the same account once for any combination of sources.
+		args = []any{f.UserID}
+		// Separate aliases let SQLite start from either covering index
+		// (operation or account) and join through the event index before
+		// reading full log rows. Most discovery calls have no error body.
+		pulls += " JOIN request_logs owned ON owned.id=b.request_log_id AND owned.user_id=?1"
+		tasks = "SELECT b.id FROM image_activity_tasks t JOIN request_error_bodies b ON b.task_id=t.id WHERE t.user_id=?1"
+		operations = "SELECT b.id FROM accepted_operations o JOIN request_error_bodies b ON b.operation_id=o.id WHERE o.actor_user_id=?1"
+	}
+	pulls += " WHERE " + requestkind.LogOperationSQL() + "='model_discovery'"
+	switch f.Kind {
 	case "model_discovery":
-		return pulls
+		return pulls, args
 	case "image_task":
-		return tasks
+		return tasks, args
 	case "image_discovery":
-		return operations
+		return operations, args
 	case "all":
-		return pulls + " UNION ALL " + tasks + " UNION ALL " + operations
+		return pulls + " UNION ALL " + tasks + " UNION ALL " + operations, args
 	default:
-		return "SELECT NULL AS id WHERE 0"
+		return "SELECT NULL AS id WHERE 0", nil
 	}
 }
 
 func diagnosticListQuery(f DiagnosticFilter, now int64, recent bool) (string, []any) {
 	joins := diagnosticJoins
+	var args []any
 	if f.Storage == "" && f.SubjectID == "" && !recent {
-		// Preserve the candidate-first join order. The original live and kind
-		// predicates still decide which rows can be returned.
-		joins = " FROM (" + independentDiagnosticEvents(f.Kind) + ") candidates CROSS JOIN request_error_bodies e ON e.id=candidates.id" + diagnosticRelations
+		// Preserve the candidate-first join order. The original live, user
+		// and kind predicates still decide which rows can be returned.
+		candidates, params := independentDiagnosticEvents(f)
+		joins = " FROM (" + candidates + ") candidates CROSS JOIN request_error_bodies e ON e.id=candidates.id" + diagnosticRelations
+		args = params
 	}
 	query := "SELECT " + diagnosticColumns + joins + " WHERE " + diagnosticLive + " AND e.created_at>=? AND e.created_at<?"
-	args := []any{now, now - RetentionSeconds, now - RetentionSeconds, now - RetentionSeconds, f.From, f.To}
+	args = append(args, now, now-RetentionSeconds, now-RetentionSeconds, now-RetentionSeconds, f.From, f.To)
 	if f.Storage == "" {
 		query += " AND (l.id IS NULL OR l.route_kind='model_discovery')"
 	} else {
