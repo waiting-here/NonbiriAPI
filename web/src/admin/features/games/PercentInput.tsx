@@ -1,4 +1,6 @@
-import { useState, type ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
+import { wholeNumberInput } from '@shared/utils/numberInput';
+import { useNumberDraft } from './numberDrafts';
 import { Affix } from '@shared/components/ui';
 
 type Props = Omit<ComponentProps<typeof Affix>, 'value' | 'onChange'> & {
@@ -6,7 +8,7 @@ type Props = Omit<ComponentProps<typeof Affix>, 'value' | 'onChange'> & {
   onBasisChange: (value: number) => void;
 };
 export function PercentInput({ basisPoints, onBasisChange, max = 100, ...props }: Props) {
-  const [draft, setDraft] = useState<{ raw: string; parsed: number }>();
+  const [draft, setDraft] = useNumberDraft(props.name);
   const value =
     draft && Object.is(basisPoints, draft.parsed)
       ? draft.raw
@@ -29,6 +31,39 @@ export function PercentInput({ basisPoints, onBasisChange, max = 100, ...props }
         const parsed = points <= Number(max) * 100 ? points : Number.NaN;
         setDraft({ raw, parsed });
         onBasisChange(parsed);
+      }}
+    />
+  );
+}
+
+type IntegerProps = Omit<ComponentProps<typeof Affix>, 'value' | 'min' | 'max' | 'onChange'> & {
+  name: string;
+  value: number;
+  min: number;
+  max: number;
+  onValueChange: (value: number) => void;
+};
+
+export function IntegerInput({ value, min, max, onValueChange, ...props }: IntegerProps) {
+  const [draft, setDraft] = useNumberDraft(props.name);
+  return (
+    <Affix
+      {...props}
+      type="text"
+      inputMode="numeric"
+      value={
+        draft && Object.is(value, draft.parsed)
+          ? draft.raw
+          : Number.isFinite(value)
+            ? String(value)
+            : ''
+      }
+      aria-invalid={Number.isNaN(value) || undefined}
+      onChange={(event) => {
+        const raw = event.target.value;
+        const parsed = wholeNumberInput(raw, min, max) ?? Number.NaN;
+        setDraft({ raw, parsed });
+        onValueChange(parsed);
       }}
     />
   );

@@ -1421,7 +1421,7 @@ describe('standalone Admin Games feature', () => {
     fireEvent.change(input, { target: { value: '100' } });
     await rendered.user.click(save);
     expect(await screen.findByText('Invalid fishing economy.')).toBeVisible();
-    expect(input).toHaveValue(100);
+    expect(input).toHaveValue('100');
     expect(server.state).toEqual(initialGameConfig);
     expect(server.patches).toHaveLength(1);
     await rendered.user.click(screen.getByText('Treasure multipliers', { exact: true }));
@@ -1478,7 +1478,6 @@ describe('standalone Admin Games feature', () => {
     expect(screen.getByRole('button', { name: 'LinkLink Game settings' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Three-player RPS Game settings' })).toBeDisabled();
     for (const input of within(fishing).getAllByRole('textbox')) expect(input).toBeDisabled();
-    for (const input of within(fishing).getAllByRole('spinbutton')) expect(input).toBeDisabled();
     expect(within(fishing).getByRole('button', { name: 'Close' })).toBeDisabled();
     expect(within(fishing).getByRole('button', { name: /Discard edits made to/ })).toBeDisabled();
     expect(within(fishing).getByRole('button', { name: 'Save all changes' })).toBeDisabled();

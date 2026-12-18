@@ -455,6 +455,62 @@ test('reads the entire pasted stake, quick amount and ticket before saving', asy
   guard.assertNone();
 });
 
+test('keeps incomplete game numbers across panels and rejects a filtered price', async ({
+  context,
+  page,
+}) => {
+  const config = {
+    current: structuredClone(INITIAL_CONFIG),
+    patches: [] as Record<string, unknown>[],
+  };
+  const guard = await prepare(context, page, config);
+  await page.goto(ADMIN_ORIGIN + '/games');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const open = button('Fishing Game settings');
+  const save = button('Save all changes');
+  await open.click();
+  const worm = page.getByLabel('Worm bait', { exact: true });
+  await worm.selectText();
+  await worm.pressSequentially('8g00');
+  expect(await worm.inputValue()).toBe('8g00');
+  await expect(save).toBeDisabled();
+  await worm.fill(' 8.010 ');
+  await expect(save).toBeEnabled();
+  const ratio = page.getByLabel('Standard bait RTP', { exact: true });
+  for (const invalid of ['1e2', '1.0000000000000001', '8a7']) {
+    await ratio.fill(invalid);
+    await expect(ratio).toHaveValue(invalid);
+    await expect(save).toBeDisabled();
+  }
+  const chance = page.getByLabel('Blue-fish probability', { exact: true });
+  await chance.fill('9.999');
+  await button('Done, keep draft').click();
+  await button('Blackjack Game settings').click();
+  await button('Done, keep draft').click();
+  await button('Find setting').click();
+  await expect(ratio).toBeFocused();
+  await expect(ratio).toHaveValue('8a7');
+  await expect(chance).toHaveValue('9.999');
+  await ratio.fill('87');
+  await chance.fill('9.99');
+  await expect(save).toBeEnabled();
+  await page.getByRole('button', { name: /Discard edits made to/ }).click();
+  await open.click();
+  await expect(ratio).toHaveValue('8a7');
+  await expect(chance).toHaveValue('9.999');
+  await ratio.fill('0');
+  await chance.fill('9.99');
+  expect(config.patches).toHaveLength(0);
+  await save.click();
+  await expect.poll(() => config.patches.length).toBe(1);
+  expect(config.current.fishing).toMatchObject({
+    bait_prices: { worm: '8.01' },
+    rtp_percent: { standard: 0 },
+    blue_fish_chance_bps: 999,
+  });
+  guard.assertNone();
+});
+
 test('admin validates quick amount count, duplicates and limits before saving the complete list', async ({
   context,
   page,

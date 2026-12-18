@@ -3,7 +3,7 @@ import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { LakeFields } from '../features/lakenotes/LakeFields';
 import './games.css';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +21,7 @@ import {
 } from '../features/operations/economy';
 import { ButtonLink } from '../features/operations/ButtonLink';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
+import { NumberDraftContext, type NumberDrafts } from '../features/games/numberDrafts';
 import { DuelConfiguration } from '../features/games/Configuration';
 import {
   CatchFields,
@@ -67,6 +68,32 @@ import {
 } from '../features/games/gameDraft';
 
 type Write = { pause: boolean; config: GamesConfig };
+function focusProblem(name?: string) {
+  const panel = document.querySelector<HTMLElement>(
+    '.admin-games-page .nb-expandable-panel:not([hidden])',
+  );
+  if (!panel) return;
+  const inputs = Array.from(
+    panel.querySelectorAll<HTMLInputElement>('input:not([type="checkbox"])'),
+  );
+  const field =
+    inputs.find((field) => field.name === name) ??
+    inputs.find(
+      (field) =>
+        field.getAttribute('aria-invalid') === 'true' ||
+        !field.validity.valid ||
+        field.value === '',
+    ) ??
+    inputs[0];
+  let fold = field?.closest('details');
+  while (fold) {
+    fold.open = true;
+    fold = fold.parentElement?.closest('details') ?? null;
+  }
+  field?.scrollIntoView?.({ block: 'center' });
+  field?.focus({ preventScroll: true });
+}
+
 function GamesEditor({
   authority,
   refresh,
@@ -84,14 +111,16 @@ function GamesEditor({
   const storageKey = previousModulesKey + ':' + (session.data?.admin.username ?? 'current');
   const [previous, setPrevious] = useState(() => readPause(authority, storageKey));
   const [draft, setDraft] = useState(authority);
+  const numberState = useState<NumberDrafts>({});
+  const [numbers, setNumbers] = numberState;
   const [base, setBase] = useState(authority);
   const [confirmPause, setConfirmPause] = useState(false);
   const [review, setReview] = useState(false);
   const [params, setParams] = useSearchParams();
   const active = moduleNames.find((name) => name === params.get('game')) ?? null;
   // A direct link, Back and the directory should all undo to the draft on entry.
-  const [opening, setOpening] = useState({ game: active, draft });
-  if (opening.game !== active) setOpening({ game: active, draft });
+  const [opening, setOpening] = useState({ game: active, draft, numbers });
+  if (opening.game !== active) setOpening({ game: active, draft, numbers });
   const setActive = (game: ConfigGame | null) => {
     if (active === game) return;
     const next = new URLSearchParams(params);
@@ -117,6 +146,7 @@ function GamesEditor({
   if (base.revision !== authority.revision && !changed && !locked) {
     setBase(authority);
     setDraft(authority);
+    setNumbers({});
     setPrevious(readPause(authority, storageKey));
     setRemembered({});
   }
@@ -133,6 +163,7 @@ function GamesEditor({
     save.reset();
     setBase(authority);
     setDraft(authority);
+    setNumbers({});
     setRemembered({});
     setReview(false);
     setActive(null);
@@ -172,6 +203,7 @@ function GamesEditor({
         setConfirmPause(false);
       } else {
         setDraft(current);
+        setNumbers({});
         setBase(current);
       }
       setReview(false);
@@ -187,40 +219,25 @@ function GamesEditor({
     if (problem || !changed || stale || locked) return;
     void write({ pause: false, config: canonical });
   };
-  const focusProblem = () => {
-    const panel = document.querySelector<HTMLElement>(
-      '.admin-games-page .nb-expandable-panel:not([hidden])',
-    );
-    if (!panel) return;
-    const inputs = Array.from(
-      panel.querySelectorAll<HTMLInputElement>('input:not([type="checkbox"])'),
-    );
-    const field =
-      inputs.find((field) => field.name === problem?.field) ??
-      inputs.find(
-        (field) =>
-          field.getAttribute('aria-invalid') === 'true' ||
-          !field.validity.valid ||
-          field.value === '',
-      ) ??
-      inputs[0];
-    let fold = field?.closest('details');
-    while (fold) {
-      fold.open = true;
-      fold = fold.parentElement?.closest('details') ?? null;
-    }
-    field?.scrollIntoView?.({ block: 'center' });
-    field?.focus();
-  };
+  // Opening a panel may be a deferred route change. Focus after the new
+  // panel has actually mounted and placed focus on its heading.
+  const pendingFocus = useRef<ConfigGame | null>(null);
+  useEffect(() => {
+    if (!active || pendingFocus.current !== active) return;
+    pendingFocus.current = null;
+    if (problem?.game === active) focusProblem(problem.field);
+  }, [active, problem?.game, problem?.field]);
   const open = (game: ConfigGame) => {
-    setActive(game);
-    requestAnimationFrame(() => {
-      if (problem?.game === game) focusProblem();
-      else if (active === game)
-        document
-          .querySelector('.admin-games-page .nb-expandable-panel')
-          ?.scrollIntoView?.({ block: 'start' });
-    });
+    if (active !== game) {
+      pendingFocus.current = game;
+      setActive(game);
+    } else if (problem?.game === game) {
+      focusProblem(problem.field);
+    } else {
+      document
+        .querySelector('.admin-games-page .nb-expandable-panel')
+        ?.scrollIntoView?.({ block: 'start' });
+    }
   };
   const close = () => {
     if (!save.isPending) setActive(null);
@@ -229,7 +246,9 @@ function GamesEditor({
     if (locked) return;
     if (active) {
       // An untouched panel can receive a refreshed revision while it stays open.
-      const snapshot = opening.draft.revision === base.revision ? opening.draft : base;
+      const sameVersion = opening.draft.revision === base.revision;
+      const snapshot = sameVersion ? opening.draft : base;
+      setNumbers(sameVersion ? opening.numbers : {});
       const original = snapshot[active];
       edit((current) => ({ ...current, [active]: original }));
     }
@@ -402,93 +421,97 @@ function GamesEditor({
           {failure}
         </ConfirmDialog>
       )}
-      <ExpandablePanel
-        key={active ?? 'closed'}
-        open={active !== null}
-        title={active ? label(active) : ''}
-        closeLabel={t('common.close')}
-        onClose={close}
-        busy={save.isPending}
-        footer={
-          <>
-            <Button variant="secondary" disabled={locked} onClick={discardGame}>
-              {t('admin.games.discardGameEdits', { game: active ? label(active) : '' })}
-            </Button>
-            <Button variant="secondary" disabled={save.isPending} onClick={close}>
-              {t('admin.audit.keepGameDraft')}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={locked || !changed || !!problem || stale}
-              onClick={submit}
-            >
-              {t('admin.games.saveAllChanges')}
-            </Button>
-          </>
-        }
-      >
-        {active && (
-          <div className="admin-game-panel-switch">
-            <Toggle
-              label={text('开放此游戏', 'Open this game')}
-              checked={draft[active].enabled}
-              disabled={locked}
-              onChange={(enabled) => toggle(active, enabled)}
-            />
-            {!draft.master_enabled && (
-              <Button
-                disabled={locked}
-                onClick={() => edit((current) => ({ ...current, master_enabled: true }))}
-              >
-                {text('开启总开关', 'Enable master switch')}
+      <NumberDraftContext.Provider value={numberState}>
+        <ExpandablePanel
+          key={active ?? 'closed'}
+          open={active !== null}
+          title={active ? label(active) : ''}
+          closeLabel={t('common.close')}
+          onClose={close}
+          busy={save.isPending}
+          footer={
+            <>
+              <Button variant="secondary" disabled={locked} onClick={discardGame}>
+                {t('admin.games.discardGameEdits', { game: active ? label(active) : '' })}
               </Button>
-            )}
-            {(active === 'bidding' || active === 'likes' || active === 'gwent') && (
-              <>
-                <ButtonLink size="sm" to={'/games/companions?game=' + active}>
-                  {text('AI 陪玩', 'AI companions')}
+              <Button variant="secondary" disabled={save.isPending} onClick={close}>
+                {t('admin.audit.keepGameDraft')}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={locked || !changed || !!problem || stale}
+                onClick={submit}
+              >
+                {t('admin.games.saveAllChanges')}
+              </Button>
+            </>
+          }
+        >
+          {active && (
+            <div className="admin-game-panel-switch">
+              <Toggle
+                label={text('开放此游戏', 'Open this game')}
+                checked={draft[active].enabled}
+                disabled={locked}
+                onChange={(enabled) => toggle(active, enabled)}
+              />
+              {!draft.master_enabled && (
+                <Button
+                  disabled={locked}
+                  onClick={() => edit((current) => ({ ...current, master_enabled: true }))}
+                >
+                  {text('开启总开关', 'Enable master switch')}
+                </Button>
+              )}
+              {(active === 'bidding' || active === 'likes' || active === 'gwent') && (
+                <>
+                  <ButtonLink size="sm" to={'/games/companions?game=' + active}>
+                    {text('AI 陪玩', 'AI companions')}
+                  </ButtonLink>
+                  <ButtonLink size="sm" to={'/games/history?game=' + active}>
+                    {text('对战记录', 'Match history')}
+                  </ButtonLink>
+                </>
+              )}
+              {active === 'blackjack' && (
+                <ButtonLink size="sm" to="/games/blackjack/history">
+                  {text('二十一点历史', 'Blackjack history')}
                 </ButtonLink>
-                <ButtonLink size="sm" to={'/games/history?game=' + active}>
-                  {text('对战记录', 'Match history')}
-                </ButtonLink>
-              </>
-            )}
-            {active === 'blackjack' && (
-              <ButtonLink size="sm" to="/games/blackjack/history">
-                {text('二十一点历史', 'Blackjack history')}
-              </ButtonLink>
-            )}
-          </div>
-        )}
-        {issue}
-        {!confirmPause && failure}
-        {active === 'lakenotes' && <LakeFields draft={draft} edit={edit} disabled={locked} />}
-        {active === 'bluewhale' && <BluewhaleFields draft={draft} edit={edit} disabled={locked} />}
-        {active === 'steadycatch' && <CatchFields draft={draft} edit={edit} disabled={locked} />}
-        {active === 'fishing' ? (
-          <FishingFields draft={draft} edit={edit} disabled={locked} />
-        ) : null}
-        {active === 'linklink' ? (
-          <LinklinkFields draft={draft} edit={edit} disabled={locked} />
-        ) : null}
-        {active === 'rps' ? <RPSFields draft={draft} edit={edit} disabled={locked} /> : null}
-        {(active === 'bidding' || active === 'likes' || active === 'gwent') && draft[active] ? (
-          <DuelConfiguration
-            game={active}
-            value={draft[active]}
-            disabled={locked}
-            onChange={(value) => edit((current) => ({ ...current, [active]: value }))}
-          />
-        ) : null}
-        {active === 'blackjack' ? (
-          <BlackjackConfiguration
-            value={draft.blackjack}
-            disabled={locked}
-            onChange={(value) => edit((current) => ({ ...current, blackjack: value }))}
-          />
-        ) : null}
-        {reviewBlock}
-      </ExpandablePanel>
+              )}
+            </div>
+          )}
+          {issue}
+          {!confirmPause && failure}
+          {active === 'lakenotes' && <LakeFields draft={draft} edit={edit} disabled={locked} />}
+          {active === 'bluewhale' && (
+            <BluewhaleFields draft={draft} edit={edit} disabled={locked} />
+          )}
+          {active === 'steadycatch' && <CatchFields draft={draft} edit={edit} disabled={locked} />}
+          {active === 'fishing' ? (
+            <FishingFields draft={draft} edit={edit} disabled={locked} />
+          ) : null}
+          {active === 'linklink' ? (
+            <LinklinkFields draft={draft} edit={edit} disabled={locked} />
+          ) : null}
+          {active === 'rps' ? <RPSFields draft={draft} edit={edit} disabled={locked} /> : null}
+          {(active === 'bidding' || active === 'likes' || active === 'gwent') && draft[active] ? (
+            <DuelConfiguration
+              game={active}
+              value={draft[active]}
+              disabled={locked}
+              onChange={(value) => edit((current) => ({ ...current, [active]: value }))}
+            />
+          ) : null}
+          {active === 'blackjack' ? (
+            <BlackjackConfiguration
+              value={draft.blackjack}
+              disabled={locked}
+              onChange={(value) => edit((current) => ({ ...current, blackjack: value }))}
+            />
+          ) : null}
+          {reviewBlock}
+        </ExpandablePanel>
+      </NumberDraftContext.Provider>
     </div>
   );
 }
