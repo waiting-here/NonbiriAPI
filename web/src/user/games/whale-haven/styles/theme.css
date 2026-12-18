@@ -1035,15 +1035,131 @@
     pointer-events: none;
   }
 
-  .guest-actor--observed {
-    margin: 0;
+  /* In a neighbor's room the host can be out, or three whales can be
+     present. Keep their words, names and bowl on separate rows. */
+  .visit-room {
+    position: relative;
+    grid-column: 1 / -1;
+    grid-row: 3;
+    align-self: end;
+    z-index: 11;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px 8px calc(76px + env(safe-area-inset-bottom, 0px));
     pointer-events: none;
+    overflow-wrap: anywhere;
   }
-
+  :is(.visit-lines, .visit-party) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: end;
+    gap: 8px;
+  }
+  .visit-lines {
+    gap: 14px;
+  }
+  .visit-lines :is(.whale-speech, .away-sign) {
+    position: relative;
+    inset: auto;
+    transform: none;
+    max-width: min(100%, 21rem);
+    padding: 0.45rem 0.75rem;
+    animation: none;
+  }
+  .visit-lines .whale-speech__speaker {
+    display: block;
+    position: relative;
+    inset: auto;
+    width: fit-content;
+    max-width: calc(100% - 10px);
+    padding: 0.1rem 0.5rem;
+    margin: 0 0 0.25rem;
+    white-space: normal;
+  }
+  .visit-lines .whale-speech__speaker::before {
+    transform: none;
+    border-radius: var(--nb-radius-control);
+    border-inline-start: 4px solid var(--champagne-gold);
+  }
+  .visit-lines .whale-speech__speaker::after {
+    content: none;
+  }
+  .visit-party {
+    align-items: start;
+  }
   .observed-guests {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
+    display: contents;
+  }
+  .visit-actor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    width: max(var(--visit-width), min(6rem, 50% - 4px));
+    max-width: 100%;
+    margin: 0;
+  }
+  .visit-actor > div {
+    display: grid;
+    place-items: end center;
+    width: var(--visit-width);
+    height: calc(var(--visit-width) * 1.08);
+  }
+  .visit-actor .guest-tag {
+    position: static;
+    transform: none;
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+    padding-inline: 0.45em;
+    border-radius: var(--nb-radius-control);
+    text-wrap: balance;
+  }
+  .visit-actor .guest-tag span {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .guest-tag--host {
+    background: #e0f4f1;
+    color: #0e2b27;
+    border-color: #7fcfc1;
+  }
+  .visit-room .diegetic-prop {
+    position: static;
+    flex-direction: row;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    transform: none;
+    gap: 6px;
+  }
+  .visit-room .diegetic-prop__img {
+    width: clamp(60px, 14cqi, 92px);
+  }
+  .visit-room .diegetic-prop__badge {
+    max-width: 100%;
+    flex-wrap: wrap;
+    white-space: normal;
+    padding: 0.24em 0.7em;
+    font-size: 0.72rem;
+    border-radius: var(--nb-radius-control);
+  }
+  @container whale-stage (width < 17.5rem) {
+    .visit-room {
+      padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+  @container whale-stage (width >= 62rem) {
+    .visit-room {
+      padding: 20px 13% 90px;
+    }
+    .visit-room .diegetic-prop {
+      position: absolute;
+      width: 14%;
+      right: 1%;
+      bottom: 6%;
+      flex-direction: column;
+    }
   }
 
   @keyframes guestSwimAway {
@@ -1427,6 +1543,10 @@
     background: var(--nb-color-accent-quiet);
   }
 
+  .hud-resource__add > svg {
+    width: min(100%, 18px);
+    height: min(100%, 18px);
+  }
   .hud-resource__add:hover:not(:disabled) {
     background: var(--nb-color-accent-soft);
   }
@@ -1656,6 +1776,47 @@
     transition: width 0.35s ease;
   }
 
+  .ocean-visit-banner :is(.visit-keeper, .visit-actions) {
+    display: flex;
+    align-items: center;
+    gap: min(0.45rem, 9px);
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .visit-keeper h2 {
+    margin: 0;
+    scroll-margin-block-start: min(14svh, 8rem);
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 0.5em;
+    font-size: var(--nb-font-size-sm);
+    line-height: 1.4;
+    font-weight: 700;
+    text-wrap: balance;
+  }
+  .visit-keeper h2 span {
+    font-size: 0.9em;
+    font-weight: 500;
+    color: #d9f2ec;
+  }
+  .ocean-visit-banner :is(.nb-btn, .nb-badge) {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ocean-visit-banner .nb-btn {
+    padding-inline: 0.65em;
+    border-radius: var(--nb-radius-control);
+  }
+  .visit-keeper .nb-badge {
+    border-radius: var(--nb-radius-control);
+    padding-inline: 0.45em;
+  }
+
   /* Visiting Neighbor Floating Banner */
   .ocean-visit-banner {
     position: absolute;
@@ -1675,16 +1836,6 @@
     gap: 0.65rem;
     flex-wrap: wrap;
     box-shadow: 0 8px 24px rgba(5, 18, 30, 0.26);
-  }
-
-  .visit-banner-select {
-    max-width: 240px;
-    padding: 0.28rem 0.55rem;
-    border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.26);
-    background: rgba(8, 25, 40, 0.72);
-    color: #f4fbfd;
-    font-size: 0.76rem;
   }
 
   /* =========================================================
@@ -2734,12 +2885,6 @@
       padding: 0.45rem 0.65rem;
       gap: 0.42rem;
       border-radius: 14px;
-    }
-
-    .visit-banner-select {
-      max-width: 100%;
-      flex: 1 1 150px;
-      min-width: 0;
     }
 
     /* Bottom Glass Dock & Slide-Up Sheet */

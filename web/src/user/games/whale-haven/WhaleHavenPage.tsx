@@ -95,7 +95,8 @@ function WhaleGame() {
   const lock = useRef(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
   const [tab, setTab] = useState<DeckTabId | null>(null);
-  const [guestFocus, setGuestFocus] = useState<string>();
+  const [socialFocus, setSocialFocus] = useState<string>();
+  const roomTrigger = useRef<Element | null>(null);
   const [settings, setSettings] = useState(false);
   const [menu, setMenu] = useState<MenuPresentationMode>(() => {
     try {
@@ -105,14 +106,13 @@ function WhaleGame() {
     }
   });
   const lastTab = useRef<DeckTabId>('feed');
+  const searchTrigger = useRef<HTMLButtonElement | null>(null);
   const [spokenReply, setSpokenReply] = useState('');
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark');
   const [pure, setPure] = useState(false);
   const [bg, setBg] = useState<string | null>(null);
   const [view, setView] = useState<string | null>(null);
-  const [departure, setDeparture] = useState<{ peer: NeighborStation; preset?: string } | null>(
-    null,
-  );
+  const [departure, setDeparture] = useState<NeighborStation | null>(null);
   const [confirmation, setConfirmation] = useState<PendingChoice | null>(null);
   const [impulse, setImpulse] = useState<RigImpulseEvent | null>(null);
   const nextImpulse = useRef(0);
@@ -136,16 +136,36 @@ function WhaleGame() {
     retry: false,
   });
   const viewing = visit.data?.house;
-  function deck(id: DeckTabId) {
+  // Move focus only for an explicit visit or return. A background profile read
+  // must not move the player away from a field or an open menu.
+  useLayoutEffect(() => {
+    const trigger = roomTrigger.current;
+    if (!trigger || (door && !viewing && !visit.isError)) return;
+    roomTrigger.current = null;
+    if (document.activeElement !== trigger && document.activeElement !== document.body) return;
+    const target = document.getElementById(
+      door ? (visit.isError ? 'whale-return' : 'whale-visit-title') : 'whale-status',
+    );
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: door ? 'start' : 'nearest', inline: 'nearest' });
+  }, [door, viewing, visit.isError, tab]);
+
+  function deck(id: DeckTabId, target?: string) {
     setPure(false);
     lastTab.current = id;
-    setGuestFocus(undefined);
+    searchTrigger.current = null;
+    setSocialFocus(target);
     setTab(id);
     setSettings(false);
   }
   function closeDeck() {
     setTab(null);
-    document.getElementById('whale-dock-' + lastTab.current)?.focus({ preventScroll: true });
+    const trigger = searchTrigger.current?.isConnected
+      ? searchTrigger.current
+      : document.getElementById('whale-dock-' + lastTab.current);
+    searchTrigger.current = null;
+    trigger?.focus({ preventScroll: true });
+    trigger?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
   useEffect(() => soundEngine.mount(), []);
   useEffect(() => {
@@ -493,7 +513,14 @@ function WhaleGame() {
     }
     deck(tab ?? lastTab.current);
   }
+  function returnHome() {
+    if (door) roomTrigger.current = document.activeElement;
+    setView(null);
+    setTab(null);
+    setSettings(false);
+  }
   function preview(peer: NeighborStation) {
+    roomTrigger.current = document.activeElement;
     setView(peer.id);
     setTab(null);
   }
@@ -524,18 +551,17 @@ function WhaleGame() {
         ) : door && (visit.isError || !visit.data) ? (
           <section className="card">
             {visit.isError ? (
-              <ErrorState error={visit.error} onRetry={() => void visit.refetch()} />
+              <ErrorState
+                error={visit.error}
+                onRetry={() => {
+                  roomTrigger.current = document.activeElement;
+                  void visit.refetch();
+                }}
+              />
             ) : (
               <LoadingState />
             )}
-            <button
-              type="button"
-              className="nb-btn"
-              onClick={() => {
-                setView(null);
-                setTab(null);
-              }}
-            >
+            <button id="whale-return" type="button" className="nb-btn" onClick={returnHome}>
               {t('回到我的小筑', 'Return to my haven')}
             </button>
           </section>
@@ -564,10 +590,7 @@ function WhaleGame() {
             onCloseSettings={() => setSettings(false)}
             onOpenWardrobe={() => deck('wardrobe')}
             onOpenFeed={() => deck('feed')}
-            onReturnHome={() => {
-              setView(null);
-              setTab(null);
-            }}
+            onReturnHome={returnHome}
             onViewNeighbor={(id) => {
               const p = snap.neighbors.find((n) => n.id === id);
               if (p) preview(p);
@@ -576,8 +599,10 @@ function WhaleGame() {
             onTogglePinNeighbor={(neighborId) =>
               void dispatch({ type: 'toggle_pin_neighbor', neighborId })
             }
-            onOpenNeighborSearch={() => deck('social')}
-            onRandomVisitView={() => deck('social')}
+            onOpenNeighborSearch={(trigger) => {
+              deck('social', 'whale-neighbors');
+              searchTrigger.current = trigger;
+            }}
             onInteractWhale={(zone, streak) => {
               void dispatch({ type: 'interact', zone, streak });
               return zone === 'head' ? 'cheerful' : 'pout';
@@ -595,12 +620,9 @@ function WhaleGame() {
               else deck('feed');
             }}
             onToggleSleep={(forceSleep) => void dispatch({ type: 'toggle_sleep', forceSleep })}
-            onOpenGuestCatch={(id) => {
-              deck('social');
-              setGuestFocus(id);
-            }}
-            onSendWhaleHere={(id, preset) => {
-              if (viewing?.id === id) setDeparture({ peer: viewing, preset });
+            onOpenGuestCatch={(id) => deck('social', id ? 'whale-guest-' + id : undefined)}
+            onSendWhaleHere={(id) => {
+              if (viewing?.id === id) setDeparture(viewing);
             }}
             onRecallWhale={() => void dispatch({ type: 'recall_home' })}
             busy={busy}
@@ -611,11 +633,7 @@ function WhaleGame() {
                 activeTab={settings ? null : tab}
                 isHome={!viewing}
                 settingsOpen={settings}
-                onHome={() => {
-                  setView(null);
-                  setTab(null);
-                  setSettings(false);
-                }}
+                onHome={returnHome}
                 onToggleSettings={() => setSettings(!settings)}
                 onSelectTab={(id) => {
                   if (id === tab && !settings) closeDeck();
@@ -627,9 +645,7 @@ function WhaleGame() {
               tab && (
                 <ControlDeck
                   activeTab={tab}
-                  focusTarget={
-                    tab === 'social' && guestFocus ? 'whale-guest-' + guestFocus : undefined
-                  }
+                  focusTarget={tab === 'social' ? socialFocus : undefined}
                   menuMode={effectiveMenu}
                   hidden={settings || pure}
                   onClose={closeDeck}
@@ -664,7 +680,7 @@ function WhaleGame() {
                       }}
                       refreshing={data.isFetching || visit.isFetching}
                       onPreview={preview}
-                      onDepart={(peer) => setDeparture({ peer })}
+                      onDepart={setDeparture}
                     />
                   )}
                   {tab === 'exchange' && (
@@ -731,8 +747,7 @@ function WhaleGame() {
       {departure && (
         <DepartureDialog
           recovering={!!recovery.dialog}
-          neighbor={departure.peer}
-          initialMessage={departure.preset}
+          neighbor={departure}
           dailyWageLimitReached={
             values.guest_wage_bp > 0 &&
             snap.wallet.dailySocialPearlsGained >= values.daily_social_pearls

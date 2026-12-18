@@ -1293,6 +1293,20 @@
       padding-inline: 10px;
     }
   }
+  @media (height < 440px) {
+    .deck-sheet-grabber {
+      padding-block: 4px 0;
+    }
+    .deck-header {
+      padding-block: 4px;
+    }
+    .deck-header__wave {
+      display: none;
+    }
+    .deck-body {
+      padding-block: 8px;
+    }
+  }
   @container whale-deck (width < 24rem) {
     .decor-shelf li {
       grid-template-columns: 40px minmax(0, 1fr);

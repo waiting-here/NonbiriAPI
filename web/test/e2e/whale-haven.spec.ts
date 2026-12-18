@@ -932,7 +932,109 @@ test('an observer sees guests, an empty room and a closed door on the same visit
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(guests).toHaveCount(0);
   await button('回到我的小筑').click();
+  await expect(page.locator('.hud-status-trigger')).toBeFocused();
   await expect(button('唠嗑')).toBeVisible();
+});
+
+test('neighbors, visitors and the bowl stay readable with large text and an optional message', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 320, height: 812 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.social.open = true;
+  const house: NeighborHouse = {
+    house: { ...neighbor, whaleName: '蓝色小肥鱼蓝色小肥鱼' },
+    guests: [],
+  };
+  const writes: Action[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/neighbors/search')) return route.fulfill({ json: { items: [neighbor] } });
+    if (path.endsWith('/neighbors/house')) return route.fulfill({ json: house });
+    if (route.request().method() === 'POST') writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  await page.addStyleTag({ content: 'html {font-size:32px!important}' });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const title = page.getByRole('heading', { name: /Neighbor view/ });
+  const find = button('Find neighbors');
+  const field = page.getByRole('searchbox', { name: 'Find neighbors' });
+  const message = page.getByRole('combobox', { name: 'Message for the host' });
+  const room = page.locator('.ocean-frame');
+  const collisions = () =>
+    room.evaluate((frame) => {
+      const bounds = frame.getBoundingClientRect();
+      const elements = Array.from(
+        frame.querySelectorAll(
+          '.ocean-visit-banner,.whale-speech,.guest-tag,.diegetic-prop__badge,.floating-dock',
+        ),
+      );
+      const issues: string[] = [];
+      elements.forEach((el, i) => {
+        const a = el.getBoundingClientRect();
+        if (
+          a.left < bounds.left - 1 ||
+          a.right > bounds.right + 1 ||
+          el.scrollWidth > el.clientWidth + 1
+        )
+          issues.push(el.className);
+        for (const peer of elements.slice(i + 1)) {
+          const b = peer.getBoundingClientRect();
+          if (
+            Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + 1 &&
+            Math.min(a.right, b.right) > Math.max(a.left, b.left) + 1
+          )
+            issues.push(el.className + ' overlaps ' + peer.className);
+        }
+      });
+      return issues;
+    });
+  await button('Visits').click();
+  await button('View haven').click();
+  await expect(title).toBeFocused();
+  await expect.poll(collisions).toEqual([]);
+  await button('Send my whale here').click();
+  await expect(message).toHaveValue('');
+  await message.selectOption('visit_1');
+  await expect(message).toHaveAccessibleDescription(/顺着网线来借碗白米饭，多谢款待！$/);
+  await message.press('Escape');
+  await expect(button('Send my whale here')).toBeFocused();
+  await find.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAccessibleDescription(/whale name/);
+  await expect(page.locator('label[for="whale-neighbors"]')).toBeInViewport({ ratio: 0.95 });
+  await expect(field).toBeInViewport({ ratio: 0.95 });
+  await field.press('Escape');
+  await expect(find).toBeFocused();
+  await button('Return home').click();
+  await expect(room.locator('.hud-status-trigger')).toBeFocused();
+  expect(writes).toEqual([]);
+  house.guests = [
+    { whaleName: '月牙', whaleOutfit: 'winter_snow', stage: 'working', mine: false },
+    { whaleName: '海星', whaleOutfit: 'maid_classic', stage: 'eating', mine: false },
+  ];
+  await button('Explore').click();
+  await expect(field).toBeInViewport({ ratio: 0.95 });
+  await button('View haven').click();
+  await expect(title).toBeFocused();
+  await expect(room.locator('.guest-tag')).toHaveCount(3);
+  await expect(button('Send my whale here')).toHaveCount(0);
+  for (const size of [
+    { width: 320, height: 812 },
+    { width: 667, height: 320 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect.poll(collisions).toEqual([]);
+  }
+  expect(writes).toEqual([]);
+  errors.assertNone();
 });
 
 test('selecting the second guest opens its own controls and respects consent', async ({ page }) => {

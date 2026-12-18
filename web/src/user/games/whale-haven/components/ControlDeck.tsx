@@ -185,14 +185,19 @@ export function ControlDeck({
   }, [activeTab]);
   useLayoutEffect(() => {
     if (hidden) return;
-    const guest = focusTarget && document.getElementById(focusTarget);
-    if (guest && body.current?.contains(guest)) {
-      guest.focus({ preventScroll: true });
-      guest.scrollIntoView({ block: 'nearest' });
+    const target = focusTarget && document.getElementById(focusTarget);
+    const content = body.current;
+    if (target && content?.contains(target)) {
+      target.focus({ preventScroll: true });
+      // Show the field with its label, keeping the control in view on short screens.
+      const field = target.getBoundingClientRect();
+      const label = target.closest('.wh-field, label')?.getBoundingClientRect() ?? field;
+      const box = content.getBoundingClientRect();
+      content.scrollTop += Math.max(label.top - 6, field.bottom - box.height + 6) - box.top;
     } else {
       heading.current?.focus({ preventScroll: true });
-      panel.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
+    panel.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [activeTab, hidden, focusTarget]);
 
   const active = DECK_TABS_META.find((tab) => tab.id === activeTab) ?? DECK_TABS_META[0];

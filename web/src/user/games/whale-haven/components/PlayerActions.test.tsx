@@ -419,6 +419,27 @@ describe('player exchange limits and consent', () => {
       expect.any(Function),
     );
   });
+  it('previews only the selected visit message and sends its identifier', async () => {
+    const dispatch = vi.fn().mockResolvedValue(true);
+    const peer = { id: 'next', gameProfilePublic: false, anonymousCode: '11' } as NeighborStation;
+    const { user } = await renderWithProviders(
+      <DepartureDialog busy={false} dispatch={dispatch} neighbor={peer} onClose={vi.fn()} />,
+      { station: 'user', locale: 'zh' },
+    );
+    const message = screen.getByRole('combobox', { name: '串门口信' });
+    expect(message).toHaveValue('');
+    await user.selectOptions(message, 'visit_1');
+    expect(message).toHaveAccessibleDescription(/多谢款待！$/);
+    await user.selectOptions(message, '');
+    expect(message).not.toHaveAccessibleDescription();
+    await user.selectOptions(message, 'visit_2');
+    expect(message).toHaveAccessibleDescription(/真好看！$/);
+    await user.click(screen.getByRole('button', { name: '出发' }));
+    expect(dispatch).toHaveBeenCalledWith(
+      { type: 'send_visit', target: 'next', allowHire: false, presetId: 'visit_2' },
+      expect.any(Function),
+    );
+  });
   it('does not send home a returning guest using a confirmation from its previous visit', async () => {
     const p = profile();
     const guest = {
@@ -549,6 +570,11 @@ describe('player exchange limits and consent', () => {
       );
       const dialog = screen.getByRole('alertdialog');
       expect(dialog).toHaveAccessibleDescription(/20%.*7/);
+      const note = within(dialog).getByRole('combobox');
+      await user.selectOptions(note, 'hire_1');
+      expect(note).toHaveAccessibleDescription(/下班结小鲸币工资！$/);
+      await user.selectOptions(note, '');
+      expect(note).not.toHaveAccessibleDescription();
       await user.click(
         within(dialog).getByRole('button', { name: locale === 'en' ? 'Confirm' : '确认' }),
       );

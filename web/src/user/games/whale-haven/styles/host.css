@@ -98,7 +98,11 @@ html:has(.whale-haven .ocean-frame) {
 .whale-haven .deck-panel {
   z-index: 40;
   --deck-top: calc(var(--nb-topbar-height, 4rem) + 6px);
-  --deck-room: max(208px, calc(100dvh - var(--deck-top) - 90px - env(safe-area-inset-bottom, 0px)));
+  --deck-min: clamp(144px, 100dvh - var(--deck-top) - 4px, 208px);
+  --deck-room: max(
+    var(--deck-min),
+    calc(100dvh - var(--deck-top) - 90px - env(safe-area-inset-bottom, 0px))
+  );
   scroll-margin-block-start: 2px;
 }
 .whale-haven .deck-panel--drawer {
@@ -136,6 +140,14 @@ html:has(.whale-haven .ocean-frame) {
   max-width: 100%;
   gap: var(--nb-space-1);
   min-width: 0;
+}
+.wh-field select {
+  min-width: 0;
+  max-width: 100%;
+}
+.wh-message {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
 }
 .wh-field .kit-input {
   margin: 0;
@@ -314,6 +326,9 @@ html:has(.whale-haven .ocean-frame) {
   grid-template-rows: auto auto minmax(var(--whale-scene-space), 1fr);
   align-content: start;
 }
+.whale-haven .ocean-frame:has(.visit-room) {
+  grid-template-rows: auto auto minmax(min-content, 1fr);
+}
 .whale-haven .hud-strip {
   grid-column: 1 / -1;
   grid-row: 1;
@@ -462,7 +477,7 @@ html:has(.whale-haven .ocean-frame) {
   .whale-haven .deck-panel--sheet {
     max-height: min(
       74%,
-      max(208px, calc(var(--deck-room) - 38px)),
+      max(var(--deck-min), calc(var(--deck-room) - 38px)),
       calc(100% - 128px - env(safe-area-inset-bottom, 0px))
     );
   }
