@@ -246,6 +246,12 @@
   }
 }
 
+.user-limit-batch .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .user-limit-batch-fields {
   margin: 0;
   padding: 0;

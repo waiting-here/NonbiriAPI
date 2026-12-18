@@ -421,3 +421,135 @@ it('hides the old user rows when a new search is loading while retaining them on
     await screen.findByRole('checkbox', { name: 'Select member-8 for limits' }),
   ).not.toBeChecked();
 });
+
+it.each(['admin', 'steward'] as const)(
+  'applies the displayed user ID with the next %s choice, without exposing the previous selection',
+  async (role) => {
+    const reads: URL[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.origin,
+      );
+      reads.push(url);
+      const id = url.searchParams.get('user_id')!;
+      return Response.json({
+        data: [{ account_state: 'active', ...managedUserFixture(id), discord_id: '123' }],
+        next_cursor: null,
+        pagination: { page: '1', page_size: 20, total_items: '1', total_pages: '1' },
+      });
+    });
+    const admin = role === 'admin';
+    const { user } = await renderWithProviders(
+      <UserManagement role={role} account="9" scopeReady sessionError={null} />,
+      {
+        station: admin ? 'admin' : 'user',
+        role: admin ? 'admin' : 'level6',
+        locale: 'en',
+        route: admin ? '/users?user_id=42' : '/steward?tab=users&user_id=42',
+      },
+    );
+    await user.click(await screen.findByRole('checkbox', { name: 'Select member-42 for limits' }));
+    expect(screen.getByText('#42 · 123')).toBeInTheDocument();
+    await user.click(screen.getByText(/More filters/));
+    const field = screen.getByLabelText('User ID');
+    await user.clear(field);
+    await user.type(field, '43');
+    expect(screen.queryByRole('checkbox', { name: /member-42/ })).toBeNull();
+    expect(screen.getByText('Edit selected users’ inference limits')).not.toBeVisible();
+    expect(reads).toHaveLength(1);
+    await user.clear(field);
+    await user.type(field, '42');
+    expect(screen.getByRole('checkbox', { name: /member-42/ })).toBeChecked();
+    await user.clear(field);
+    await user.type(field, '43');
+    await user.type(screen.getByRole('searchbox'), ' member- ');
+    await user.selectOptions(screen.getByLabelText('Level'), '1');
+    expect(await screen.findByRole('checkbox', { name: /member-43/ })).not.toBeChecked();
+    expect(reads).toHaveLength(2);
+    expect(Object.fromEntries(reads[1]!.searchParams)).toMatchObject({
+      level: '1',
+      q: 'member-',
+      user_id: '43',
+      page: '1',
+    });
+  },
+);
+
+it('requires explicit corrections to ambiguous user links before querying or opening either account', async () => {
+  const reads: URL[] = [];
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(
+      input instanceof Request ? input.url : String(input),
+      window.location.origin,
+    );
+    reads.push(url);
+    return Response.json({
+      data: [],
+      next_cursor: null,
+      pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+    });
+  });
+  const { user } = await renderWithProviders(
+    <UserManagement role="admin" account="admin" scopeReady sessionError={null} />,
+    {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route:
+        '/users?user=42&deleted=43&user_id=7&user_id=8&level=9&is_banned=true&is_banned=false&account_state=active&discord_id=123',
+    },
+  );
+  expect(await screen.findByText(/does not identify a single account/)).toBeVisible();
+  const ban = screen.getByLabelText('Ban status');
+  expect(ban).toHaveAttribute('aria-invalid', 'true');
+  await user.selectOptions(ban, '');
+  expect(ban).toHaveValue('');
+  await user.selectOptions(screen.getByLabelText('Level'), '3');
+  expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+  expect(reads).toHaveLength(0);
+  await user.type(screen.getByLabelText('User ID'), '9{Enter}');
+  await waitFor(() => expect(reads).toHaveLength(1));
+  expect(reads[0]!.pathname).toBe('/admin/api/users');
+  expect(Object.fromEntries(reads[0]!.searchParams)).toMatchObject({
+    account_state: 'active',
+    user_id: '9',
+    discord_id: '123',
+    level: '3',
+  });
+  expect(reads[0]!.searchParams.has('is_banned')).toBe(false);
+  expect(screen.queryByText(/does not identify a single account/)).toBeNull();
+});
+
+it.each(['user=42&user=43', 'deleted=1&deleted=2', 'user=42&deleted=1', 'user=42&user_id=43'])(
+  'does not auto-open ambiguous detail %s on an otherwise valid list',
+  async (params) => {
+    const reads: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.origin,
+      );
+      reads.push(url.pathname);
+      return Response.json({
+        data: [],
+        next_cursor: null,
+        pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+      });
+    });
+    const { user } = await renderWithProviders(
+      <UserManagement role="admin" account="admin" scopeReady sessionError={null} />,
+      {
+        station: 'admin',
+        role: 'admin',
+        locale: 'en',
+        route: '/users?' + params,
+      },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Clear account selection' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/does not identify a single account/)).toBeNull(),
+    );
+    expect(reads).toEqual(['/admin/api/users']);
+  },
+);

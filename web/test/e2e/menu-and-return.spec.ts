@@ -15,6 +15,7 @@ for (const width of [1024, 390]) {
         expect(new URL(route.request().url()).pathname).toBe(
           '/admin/api/blacklist/123456789012345678/remove',
         );
+        expect(route.request().postDataJSON()).toEqual({ expected_version: 'b'.repeat(64) });
         removed = true;
         writes += 1;
         await route.fulfill({ status: 204 });
@@ -28,6 +29,8 @@ for (const width of [1024, 390]) {
                 {
                   discord_id: '123456789012345678',
                   reason: 'Synthetic reason',
+                  version: 'b'.repeat(64),
+                  event_count: '1',
                   created_at: 1800000000,
                   user_id: '42',
                 },
@@ -64,6 +67,11 @@ for (const width of [1024, 390]) {
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
     await expect(menu).toBeHidden();
+    await trigger.click();
+    await remove.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(trigger).toBeFocused();
+    expect(writes).toBe(0);
     await trigger.click();
     await remove.click();
     await page

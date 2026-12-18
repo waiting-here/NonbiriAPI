@@ -307,6 +307,73 @@ test('administrator labels and filters non-commercial aggregation gateways in bo
   }
 });
 
+test('a blacklist confirmation cannot remove notes appended in another tab', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const admin = await session(browser, 'admin');
+  const id = '17999888111777111999';
+  const path = '/admin/api/blacklist';
+  const words = commonEn.common.blacklist;
+  const initial = 'Original reason in an isolated directory';
+  const added = 'New note written while the confirmation was open';
+  const origin = state.admin_url;
+  try {
+    await write(admin, origin, path, { discord_id: id, reason: initial });
+    const first = await admin.newPage();
+    await first.goto(origin + '/blacklist?discord_id=' + id);
+    const actions = first.getByRole('button', { name: words.action + ': ' + id, exact: true });
+    const open = async () => {
+      await actions.click();
+      await first.getByRole('menuitem', { name: words.remove }).click();
+      const dialog = first.getByRole('alertdialog');
+      await expect(dialog).toContainText(initial);
+      return dialog;
+    };
+    const pending = await open();
+    const second = await admin.newPage();
+    await second.goto(origin + '/blacklist');
+    await second.getByRole('button', { name: words.addTitle, exact: true }).click();
+    await second.getByRole('textbox', { name: 'Discord ID', exact: true }).fill(id);
+    await second.getByRole('textbox', { name: words.reason, exact: true }).fill(added);
+    await second.getByRole('button', { name: words.add, exact: true }).click();
+    await second
+      .getByRole('alertdialog')
+      .getByRole('button', { name: words.add, exact: true })
+      .click();
+    await expect(second.getByText(words.added, { exact: false })).toBeVisible();
+    const eventPath = path + '/' + id + '/events?page=1&page_size=20';
+    const notes = async () =>
+      (await read(admin, origin, eventPath)).data.map((e: { safe_note: string }) => e.safe_note);
+    expect(await notes()).toEqual([initial, added]);
+    const confirm = async (dialog: typeof pending) => {
+      const response = first.waitForResponse(
+        (r) =>
+          r.request().method() === 'POST' &&
+          new URL(r.url()).pathname === path + '/' + id + '/remove',
+      );
+      await dialog.getByRole('button', { name: words.remove, exact: true }).click();
+      return (await response).status();
+    };
+    const status = await confirm(pending);
+    const remaining = (
+      await read(admin, origin, path + '?discord_id=' + id + '&page=1&page_size=20')
+    ).data;
+    expect({ status, remaining: remaining.length }).toEqual({ status: 409, remaining: 1 });
+    expect(await notes()).toEqual([initial, added]);
+    await expect(first.getByText(/changed since/i)).toBeVisible();
+    const current = await open();
+    await expect(current).toContainText(/2 (?:reason|record|event)/);
+    expect(await confirm(current)).toBe(204);
+    await expect(actions).toHaveCount(0);
+    expect(
+      (await read(admin, origin, path + '?discord_id=' + id + '&page=1&page_size=20')).data,
+    ).toEqual([]);
+  } finally {
+    await admin.close();
+  }
+});
+
 test('administrator submits user, blacklist and announcement list filters', async ({ browser }) => {
   const state = fixture(),
     admin = await session(browser, 'admin');

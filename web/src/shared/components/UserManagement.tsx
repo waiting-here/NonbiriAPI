@@ -1,9 +1,10 @@
 import { TableCheckbox } from './ui/TableCheckbox';
 import { CreditNumber } from '@shared/components/CreditNumber';
-import { TextFilterBar } from '@shared/components/ui/TextFilterBar';
-import { useSearchDraft } from '@shared/operations/useSearchDraft';
-import { validDiscordID, validUserID } from '@shared/utils/identifiers';
-import { managementReason, validManagementSearch } from '@shared/utils/textLimits';
+import { DirectoryFilterBar } from '@shared/components/DirectoryFilterBar';
+import { useDirectoryChoice, useDirectoryFilters } from '@shared/operations/useDirectoryFilters';
+import { singleFilter } from '@shared/operations/useSearchDraft';
+import { validUserID } from '@shared/utils/identifiers';
+import { managementReason } from '@shared/utils/textLimits';
 import { ManagedUserRestrictions } from './ManagedUserRestrictions';
 import { UserActionDescription } from './UserActionDescription';
 import { UserReasonField } from './UserReasonField';
@@ -66,7 +67,6 @@ import {
 } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePageResults } from '@shared/operations/usePageResults';
-import { isPageNumber } from '@shared/operations/pageNumbers';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import {
   isForbidden,
@@ -89,7 +89,6 @@ import {
   managedUserKeys,
   managementRoot,
   type AdminUser,
-  type AccountState,
   type ManagedAccount,
   type ManagementRole,
 } from '@shared/operations/managedUsers';
@@ -376,7 +375,7 @@ function UserAuthority({
     'overview' | 'limits' | 'economy' | 'resources' | 'penalties' | 'donations' | 'permissions';
   const [params, setParams] = useSearchState();
   const [selectedTab, setSelectedTab] = useState<UserTab>('overview');
-  const grantsRequested = params.get('panel') === 'permissions';
+  const grantsRequested = singleFilter(params, 'panel') === 'permissions';
 
   const setTab = (next: UserTab) => {
     setSelectedTab(next === 'permissions' ? 'overview' : next);
@@ -1261,33 +1260,57 @@ export function UserManagement({
   const accountLabels = accountCopy(t);
   const client = useQueryClient();
   const [searchParams, setSearchParams] = useSearchState();
-  const rawBanned = searchParams.get('is_banned');
-  const banned: '' | 'true' | 'false' =
-    rawBanned === 'true' || rawBanned === 'false' ? rawBanned : '';
-  const rawAccountState = searchParams.get('account_state');
-  const accountState: AccountState =
-    rawAccountState === 'active' || rawAccountState === 'deleted' ? rawAccountState : 'all';
-  const query = (searchParams.get('q') ?? '').trim();
-  const rawLevel = searchParams.get('level') ?? '';
-  const level = ['1', '2', '3', '4', '5', '6'].includes(rawLevel) ? rawLevel : '';
-  const userID = searchParams.get('user_id') ?? '';
-  const discordID = searchParams.get('discord_id') ?? '';
-  const invalidIdentity =
-    (userID !== '' && !validUserID(userID)) || (discordID !== '' && !validDiscordID(discordID));
-  const filtersValid = !invalidIdentity && validManagementSearch(query, { bytes: 512 });
-  const selectedValue = searchParams.get('user') ?? '';
-  const selected = filtersValid && validUserID(selectedValue) ? selectedValue : '';
-  const selectedDeletedValue = searchParams.get('deleted');
-  const selectedDeleted =
-    filtersValid && isPageNumber(selectedDeletedValue, 9_223_372_036_854_775_807n)
-      ? selectedDeletedValue
-      : '';
-  const [queryDraft, setQueryDraft] = useSearchDraft(query);
-  const [userIDDraft, setUserIDDraft] = useSearchDraft(userID, 'user_id');
-  const [discordIDDraft, setDiscordIDDraft] = useSearchDraft(discordID, 'discord_id');
-  const invalidUserIDDraft = userIDDraft.trim() !== '' && !validUserID(userIDDraft.trim());
-  const invalidDiscordIDDraft =
-    discordIDDraft.trim() !== '' && !validDiscordID(discordIDDraft.trim());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const stateFilter = useDirectoryChoice(
+    searchParams,
+    'account_state',
+    t('common.account.stateFilter'),
+    [
+      ['all', accountLabels.allAccounts],
+      ['active', accountLabels.activeAccounts],
+      ['deleted', accountLabels.deletedAccounts],
+    ],
+  );
+  const banFilter = useDirectoryChoice(
+    searchParams,
+    'is_banned',
+    t('management.users.filterStatus'),
+    [
+      ['', t('common.all')],
+      ['false', t('management.users.active')],
+      ['true', t('management.users.banned')],
+    ],
+  );
+  const levelFilter = useDirectoryChoice(searchParams, 'level', t('management.users.level'), [
+    ['', t('common.all')],
+    ...['1', '2', '3', '4', '5', '6'].map((value) => [value, value] as const),
+  ]);
+  const filters = useDirectoryFilters(searchParams, setSearchParams, {
+    userField: 'user_id',
+    choices: [stateFilter, banFilter, levelFilter],
+    close: ['user', 'panel', 'deleted'],
+    disabled: batchBusy,
+  });
+  const { valid: filtersValid, showResults } = filters;
+  const accountState = stateFilter.applied;
+  const banned = banFilter.applied;
+  const level = levelFilter.applied;
+  const query = filters.query.applied;
+  const userID = filters.user.applied;
+  const discordID = filters.discord.applied;
+  const activeID = singleFilter(searchParams, 'user');
+  const deletedID = singleFilter(searchParams, 'deleted');
+  const invalidSelection =
+    activeID === null ||
+    deletedID === null ||
+    (!!activeID &&
+      (!validUserID(activeID) ||
+        !!deletedID ||
+        accountState === 'deleted' ||
+        (!!userID && activeID !== userID))) ||
+    (!!deletedID && (!validUserID(deletedID) || accountState === 'active'));
+  const selected = filtersValid && !invalidSelection ? activeID : '';
+  const selectedDeleted = filtersValid && !invalidSelection ? deletedID : '';
   const userResults = usePageResults(t('management.users.listTitle'));
   const rowPrefix = useId();
   const pager = useUrlPagePager({
@@ -1348,7 +1371,6 @@ export function UserManagement({
     scope: '',
     ids: [],
   });
-  const [batchBusy, setBatchBusy] = useState(false);
   useEffect(() => {
     // Returning to a previous page starts a fresh explicit selection.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1395,43 +1417,6 @@ export function UserManagement({
         clearStationSession(client, role);
     }
   }, [client, detail.error, deletedDetail.error, users.error, role, onAuthorityLoss]);
-  const commitListState = (
-    nextQuery: string,
-    nextBanned: typeof banned,
-    nextLevel = level,
-    nextUserID = userID,
-    nextAccountState: AccountState = accountState,
-    nextDiscordID = discordID,
-  ) => {
-    if (batchBusy) return;
-    if (
-      (nextUserID !== '' && !validUserID(nextUserID)) ||
-      (nextDiscordID !== '' && !validDiscordID(nextDiscordID))
-    )
-      return;
-    setSearchParams((previous) => {
-      const next = new URLSearchParams(previous);
-      if (nextQuery) next.set('q', nextQuery);
-      else next.delete('q');
-      if (nextBanned) next.set('is_banned', nextBanned);
-      else next.delete('is_banned');
-      if (nextLevel) next.set('level', nextLevel);
-      else next.delete('level');
-      if (nextUserID) next.set('user_id', nextUserID);
-      else next.delete('user_id');
-      if (nextDiscordID) next.set('discord_id', nextDiscordID);
-      else next.delete('discord_id');
-      next.set('account_state', nextAccountState);
-      next.delete('page');
-      next.set('page', '1');
-      next.delete('page_size');
-      next.set('page_size', String(pager.pageSize));
-      next.delete('user');
-      next.delete('panel');
-      next.delete('deleted');
-      return next;
-    });
-  };
   const selection = selected
     ? `user:${selected}`
     : selectedDeleted
@@ -1498,141 +1483,26 @@ export function UserManagement({
       <div className={`nb-md${selection ? ' has-selection' : ''}`}>
         <div className="nb-md__list nb-stack" ref={listRef} tabIndex={-1}>
           <Card>
-            <TextFilterBar
-              appliedValue={query}
-              otherFiltersChanged={
-                userIDDraft.trim() !== userID || discordIDDraft.trim() !== discordID
-              }
+            <DirectoryFilterBar
+              filters={filters}
               query={users}
               label={t('management.users.searchAria')}
-              value={queryDraft}
-              onChange={setQueryDraft}
               placeholder={t('management.users.searchPlaceholder')}
-              limit={{ bytes: 512 }}
-              trim
-              disabled={batchBusy}
-              submitDisabled={invalidUserIDDraft || invalidDiscordIDDraft}
-              secondaryAlwaysVisible={invalidIdentity}
-              activeCount={
-                [userID, discordID, banned, level, accountState !== 'all'].filter(Boolean).length
-              }
-              onReset={() => {
-                if (batchBusy) return;
-                setQueryDraft('');
-                setUserIDDraft('');
-                setDiscordIDDraft('');
-                commitListState('', '', '', '', 'all', '');
-              }}
-              onSubmit={(term) =>
-                commitListState(
-                  term,
-                  banned,
-                  level,
-                  userIDDraft.trim(),
-                  accountState,
-                  discordIDDraft.trim(),
-                )
-              }
-              secondary={
-                <>
-                  <Field
-                    label={t('management.users.userId')}
-                    size="short"
-                    error={invalidUserIDDraft ? t('management.users.userIdInvalid') : undefined}
-                  >
-                    {(field) => (
-                      <input
-                        {...field}
-                        aria-label={t('management.users.userId')}
-                        disabled={batchBusy}
-                        placeholder="#ID"
-                        inputMode="numeric"
-                        value={userIDDraft}
-                        onChange={(event) => setUserIDDraft(event.target.value)}
-                      />
-                    )}
-                  </Field>
-                  <Field
-                    label={t('management.users.discordId')}
-                    size="short"
-                    error={invalidDiscordIDDraft ? accountLabels.discordInvalid : undefined}
-                  >
-                    {(field) => (
-                      <input
-                        {...field}
-                        aria-label={t('management.users.discordId')}
-                        disabled={batchBusy}
-                        placeholder="Discord ID"
-                        inputMode="numeric"
-                        value={discordIDDraft}
-                        onChange={(event) => setDiscordIDDraft(event.target.value)}
-                      />
-                    )}
-                  </Field>
-                  <Field label={t('common.account.stateFilter')} size="short">
-                    {(field) => (
-                      <select
-                        {...field}
-                        disabled={batchBusy}
-                        value={accountState}
-                        onChange={(event) =>
-                          commitListState(
-                            query,
-                            banned,
-                            level,
-                            userID,
-                            event.target.value as AccountState,
-                          )
-                        }
-                      >
-                        <option value="all">{accountLabels.allAccounts}</option>
-                        <option value="active">{accountLabels.activeAccounts}</option>
-                        <option value="deleted">{accountLabels.deletedAccounts}</option>
-                      </select>
-                    )}
-                  </Field>
-                  <Field label={t('management.users.filterStatus')} size="short">
-                    {(field) => (
-                      <select
-                        {...field}
-                        disabled={batchBusy}
-                        value={banned}
-                        onChange={(event) =>
-                          commitListState(query, event.target.value as typeof banned, level, userID)
-                        }
-                      >
-                        <option value="">{t('common.all')}</option>
-                        <option value="false">{t('management.users.active')}</option>
-                        <option value="true">{t('management.users.banned')}</option>
-                      </select>
-                    )}
-                  </Field>
-                  <Field label={t('management.users.level')} size="short">
-                    {(field) => (
-                      <select
-                        {...field}
-                        disabled={batchBusy}
-                        value={level}
-                        onChange={(event) =>
-                          commitListState(query, banned, event.target.value, userID)
-                        }
-                      >
-                        <option value="">{t('common.all')}</option>
-                        {[1, 2, 3, 4, 5, 6].map((value) => (
-                          <option key={value} value={value}>
-                            {value}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </Field>
-                </>
-              }
             />
+            {invalidSelection ? (
+              <Note tone="warn">
+                <p>{t('management.users.userInvalid')}</p>
+                <Button type="button" onClick={closeUser}>
+                  {t('management.users.clearUser')}
+                </Button>
+              </Note>
+            ) : null}
           </Card>
           <Card>
             {embedded ? <h2>{t('management.users.listTitle')}</h2> : null}
-            {accountState === 'deleted' ? <p>{accountHistoryCopy(t).coverage}</p> : null}
+            {showResults && accountState === 'deleted' ? (
+              <p>{accountHistoryCopy(t).coverage}</p>
+            ) : null}
             {scopeReady && !sessionError && mayBatch ? (
               <UserLimitBatch
                 key={batchAuthority}
@@ -1644,6 +1514,7 @@ export function UserManagement({
                 selected={limitSelected}
                 onSelected={setLimitSelected}
                 onBusy={setBatchBusy}
+                pendingFilters={!showResults}
                 loading={listLoading}
                 refresh={async () => {
                   if (!filtersValid) return;
@@ -1657,7 +1528,7 @@ export function UserManagement({
                 }}
               />
             ) : null}
-            {!filtersValid ? null : sessionError ? (
+            {!showResults ? null : sessionError ? (
               <ErrorState error={sessionError} />
             ) : users.isPending ? (
               <LoadingState />
@@ -1781,7 +1652,9 @@ export function UserManagement({
                             >
                               #{id ?? accountLabels.unknown} ·{' '}
                               {discord
-                                ? `${discord.slice(0, 4)}…${discord.slice(-4)}`
+                                ? discord.length <= 9
+                                  ? discord
+                                  : `${discord.slice(0, 4)}…${discord.slice(-4)}`
                                 : t('management.users.discordUnlinked')}
                             </span>
                           </div>
@@ -1884,7 +1757,7 @@ export function UserManagement({
                 />
               </div>
             )}
-            {scopeReady && !sessionError && !users.error && users.data ? (
+            {showResults && scopeReady && !sessionError && !users.error && users.data ? (
               <PagePagination
                 resultsId={userResults.id}
                 metadata={users.data.pagination}

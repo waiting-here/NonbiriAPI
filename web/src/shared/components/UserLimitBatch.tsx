@@ -50,6 +50,7 @@ type BatchProps = {
   onSelected: (ids: string[]) => void;
   refresh: () => Promise<unknown>;
   onBusy: (busy: boolean) => void;
+  pendingFilters?: boolean;
   loading: boolean;
   limits?: StewardPermissions['limits'];
   blockedInheritedLimits?: ManagedLimitKey[];
@@ -197,7 +198,7 @@ export function UserLimitBatch(props: BatchProps) {
   };
   if (!first && !users.length && !operation.error) return null;
   return (
-    <div {...section}>
+    <div className="user-limit-batch" {...section} hidden={props.pendingFilters && !first}>
       <Fold
         plain
         title={t('management.users.batchLimits')}
@@ -273,6 +274,7 @@ export function UserLimitBatch(props: BatchProps) {
         ) : users.length > 0 ? (
           <LimitEditor
             {...props}
+            loading={loading || !!props.pendingFilters}
             key={scope}
             correction={correction}
             onApply={(items) => {

@@ -1,3 +1,14 @@
+.blacklist-confirm-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.blacklist-feedback {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.blacklist-feedback p {
+  margin-block: var(--nb-space-2);
+}
 .blacklist-identity {
   display: grid;
   min-width: 0;
@@ -17,6 +28,15 @@
 }
 .blacklist-results {
   container: blacklist / inline-size;
+}
+.blacklist-results > .nb-filter:not(:last-child) {
+  margin-block-end: var(--nb-space-4);
+}
+.blacklist-results .nb-note .nb-btn,
+.blacklist-feedback .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .blacklist-events,
 .blacklist-results .nb-more > button {

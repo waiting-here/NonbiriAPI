@@ -452,6 +452,7 @@ test('blacklist add and remove work on desktop and narrow screens', async ({ pag
           discord_id: '123456789012345678',
           reason,
         });
+      else expect(request.postDataJSON()).toEqual({ expected_version: 'a'.repeat(64) });
       await route.fulfill({ status: 204 });
       return;
     }
@@ -481,6 +482,8 @@ test('blacklist add and remove work on desktop and narrow screens', async ({ pag
             reason,
             created_at: 1800000000,
             user_id: '42',
+            version: 'a'.repeat(64),
+            event_count: '1',
           },
         ]
       : [];

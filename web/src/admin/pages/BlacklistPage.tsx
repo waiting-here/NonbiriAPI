@@ -1,6 +1,6 @@
 import { Fields, FormActions } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -13,20 +13,22 @@ import {
   SectionHead,
 } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { usePageResults } from '@shared/operations/usePageResults';
+import { revealPageResults, usePageResults } from '@shared/operations/usePageResults';
 import { retainQueryScope } from '@shared/query/retain';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { AsyncLeaveDialog } from '@shared/components/AsyncLeaveDialog';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { TextFilterBar } from '@shared/components/ui/TextFilterBar';
+import { DirectoryFilterBar } from '@shared/components/DirectoryFilterBar';
+import { useDirectoryChoice, useDirectoryFilters } from '@shared/operations/useDirectoryFilters';
 import { TextSummary } from '@shared/components/TextSummary';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
-import { useSearchDraft } from '@shared/operations/useSearchDraft';
-import { validDiscordID, validUserID } from '@shared/utils/identifiers';
+import { singleFilter } from '@shared/operations/useSearchDraft';
+import { validDiscordID } from '@shared/utils/identifiers';
 import { exceedsCodePointLimit, validManagementSearch } from '@shared/utils/textLimits';
-import { Button, DataTable, MoreMenu } from '@shared/components/ui';
+import { Button, DataTable, MoreMenu, Note } from '@shared/components/ui';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import './blacklist.css';
 import { ReasonText } from '@shared/components/ReasonText';
@@ -47,6 +49,7 @@ export function BlacklistPage() {
   return (
     <BlacklistManagement
       role="admin"
+      key={session.data?.admin.username ?? 'anonymous'}
       accountID={session.data ? `admin:${session.data.admin.username}` : undefined}
       sessionError={session.error}
       sessionFetching={session.isFetching}
@@ -61,6 +64,8 @@ interface BlacklistManagementProps {
   sessionError: unknown;
   sessionFetching: boolean;
   refreshSession: () => void;
+  canAdd?: boolean;
+  canReadUsers?: boolean;
   onAuthorityLoss?: () => void;
   /** Rendered inside a page that already owns the h1. */
   embedded?: boolean;
@@ -69,6 +74,8 @@ interface BlacklistManagementProps {
 export function BlacklistManagement({
   role,
   accountID,
+  canAdd = role === 'admin',
+  canReadUsers = role === 'admin',
   sessionError,
   sessionFetching,
   refreshSession,
@@ -86,7 +93,6 @@ export function BlacklistManagement({
     added: t('common.blacklist.added'),
     removed: t('common.blacklist.removed'),
     invalidDiscord: t('common.account.discordInvalid'),
-    invalidUser: t('management.users.userIdInvalid'),
     invalidReason: t('common.blacklist.reasonInvalid'),
     search: t('common.blacklist.search'),
     empty: t('common.blacklist.empty'),
@@ -98,8 +104,6 @@ export function BlacklistManagement({
     remove: t('common.blacklist.remove'),
     firstActor: t('common.blacklist.firstActor'),
     actorKind: t('common.blacklist.actorKind'),
-    actorUserID: t('common.blacklist.actorUserID'),
-    exactDiscord: t('common.blacklist.exactDiscord'),
     events: t('common.blacklist.events'),
     eventNote: t('common.blacklist.eventNote'),
     noEvents: t('common.blacklist.noEvents'),
@@ -113,14 +117,20 @@ export function BlacklistManagement({
   };
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const q = (params.get('q') ?? '').trim();
-  const actorKind = params.get('actor_kind') ?? '';
-  const actorUserID = params.get('actor_user_id') ?? '';
-  const filterDiscordID = params.get('discord_id') ?? '';
-  const invalidIdentity =
-    (actorUserID !== '' && !validUserID(actorUserID)) ||
-    (filterDiscordID !== '' && !validDiscordID(filterDiscordID));
-  const filtersValid = !invalidIdentity && validManagementSearch(q, { bytes: 512 });
+  const actor = useDirectoryChoice(params, 'actor_kind', label.actorKind, [
+    ['', t('common.blacklist.all')],
+    ...Object.entries(actorLabels),
+  ]);
+  const filters = useDirectoryFilters(params, setParams, {
+    userField: 'actor_user_id',
+    choices: [actor],
+    close: ['event_account', 'event_page'],
+  });
+  const { valid: filtersValid } = filters;
+  const q = filters.query.applied;
+  const actorKind = actor.applied;
+  const actorUserID = filters.user.applied;
+  const filterDiscordID = filters.discord.applied;
   const listKeys = role === 'admin' ? ['admin', 'blacklist'] : ['user', 'steward', 'blacklist'];
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
@@ -152,13 +162,11 @@ export function BlacklistManagement({
   const [panelOpen, setPanelOpen] = useState(false);
   const [discordID, setDiscordID] = useState('');
   const [reason, setReason] = useState('');
-  const [search, setSearch] = useSearchDraft(q);
-  const [actorDraft, setActorDraft] = useSearchDraft(actorUserID, 'actor_user_id');
-  const [discordDraft, setDiscordDraft] = useSearchDraft(filterDiscordID, 'discord_id');
-  const invalidActor = actorDraft.trim() !== '' && !validUserID(actorDraft.trim());
-  const invalidDiscord = discordDraft.trim() !== '' && !validDiscordID(discordDraft.trim());
-  const eventID = params.get('event_account') ?? '';
-  const selected = validDiscordID(eventID) ? eventID : '';
+  const eventID = singleFilter(params, 'event_account');
+  const invalidEvent =
+    eventID === null ||
+    (!!eventID && (!validDiscordID(eventID) || (!!filterDiscordID && eventID !== filterDiscordID)));
+  const selected = filtersValid && !invalidEvent ? eventID : '';
   const setSelected = (id: string) =>
     setParams((current) => {
       if (id) current.set('event_account', id);
@@ -190,15 +198,24 @@ export function BlacklistManagement({
     selected ? `${selected}:${visit}` : '',
     !sessionFetching && (!filtersValid || !result.isPending),
   );
-  const [notice, setNotice] = useState('');
-  type BlacklistIntent = { id: string; reason: string; add: boolean };
+  const showEvents = (id: string) => {
+    if (selected === id) setVisit((previous) => previous + 1);
+    else setSelected(id);
+  };
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const dialogTarget = useRef<HTMLElement>(null);
+  const feedbackRef = useCallback((node: HTMLDivElement | null) => {
+    dialogTarget.current = node;
+  }, []);
+  type BlacklistIntent = { id: string; reason: string } & (
+    { add: true } | { add: false; version: string; count: string }
+  );
   const [confirmation, setConfirmation] = useState<BlacklistIntent | null>(null);
   const mutation = useRetainedOperation<BlacklistIntent, void>(
     async (input, key, context) => {
       if (input.add) await addBlacklist(role, input.id, input.reason, key, context.signal);
-      else await removeBlacklist(input.id, key, context.signal);
+      else await removeBlacklist(input.id, input.version, key, context.signal);
       context.commit(() => {
-        setNotice(input.add ? label.added : label.removed);
         if (input.add) {
           setDiscordID('');
           setReason('');
@@ -206,7 +223,7 @@ export function BlacklistManagement({
         } else if (selected === input.id) setSelected('');
       });
     },
-    () => client.invalidateQueries({ queryKey: listKeys }, { throwOnError: true }),
+    () => client.invalidateQueries({ queryKey: listKeys }),
     listKeys,
   );
   useEffect(() => {
@@ -225,14 +242,20 @@ export function BlacklistManagement({
       else if ([result.error, events.error].some(isUnauthorized)) clearStationSession(client, role);
     }
   }, [client, events.error, onAuthorityLoss, result.error, role]);
-  const busy =
+  const change = mutation.variables;
+  const unknown = mutation.outcome === 'unknown';
+  const pending = mutation.isPending || unknown;
+  const reading =
     !accountID ||
     Boolean(sessionError) ||
-    mutation.isPending ||
-    mutation.outcome === 'unknown' ||
     result.isPlaceholderData ||
     result.isFetching ||
     sessionFetching;
+  const busy = pending || reading;
+  const reloadList = () => {
+    revealPageResults(listResults.id);
+    void result.refetch();
+  };
   const id = discordID.trim();
   const why = reason.replace(/\r\n?/g, '\n');
   const invalidTarget = discordID !== '' && !validDiscordID(id);
@@ -243,44 +266,62 @@ export function BlacklistManagement({
       !validManagementSearch(why.replace(/[\n\t]/g, ''), 2000));
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!id || !why || invalidTarget || invalidReason || busy) return;
-    setNotice('');
+    if (!canAdd || !id || !why || invalidTarget || invalidReason || busy) return;
     mutation.reset();
     setConfirmation({ id, reason: why, add: true });
   };
-  const applySearch = (term: string) => {
-    setParams((previous) => {
-      const next = new URLSearchParams(previous);
-      if (term) next.set('q', term);
-      else next.delete('q');
-      if (discordDraft.trim()) next.set('discord_id', discordDraft.trim());
-      else next.delete('discord_id');
-      if (actorDraft.trim()) next.set('actor_user_id', actorDraft.trim());
-      else next.delete('actor_user_id');
-      if (actorKind) next.set('actor_kind', actorKind);
-      else next.delete('actor_kind');
-      next.set('page', '1');
-      next.delete('event_account');
-      next.delete('event_page');
-      return next;
-    });
-  };
-  const feedback = (
-    <>
-      {notice ? <p role="status">{notice}</p> : null}
-      {mutation.error ? (
-        <ErrorState
-          error={mutation.error}
-          onRetry={() => {
-            if (mutation.variables) mutation.mutate(mutation.variables);
-          }}
-        />
-      ) : null}
-      {mutation.refreshError ? (
-        <ErrorState error={mutation.refreshError} onRetry={() => void mutation.refresh()} />
-      ) : null}
-    </>
-  );
+  const feedback =
+    mutation.isPending || change ? (
+      <div
+        className="blacklist-feedback nb-stack"
+        aria-live="polite"
+        ref={feedbackRef}
+        tabIndex={-1}
+        data-page-results=""
+      >
+        {mutation.isPending ? (
+          <LoadingState />
+        ) : change ? (
+          <>
+            {mutation.isSuccess ? (
+              <Note tone="ok">
+                <strong>Discord ID · {change.id}</strong>
+                <p>{change.add ? label.added : label.removed}</p>
+              </Note>
+            ) : unknown ? (
+              <Note tone="warn" title={t('common.blacklist.unknown')}>
+                <p>
+                  {change.add ? label.add : label.remove} · {change.id}
+                </p>
+                <p className="blacklist-confirm-reason">{change.reason}</p>
+                <Button
+                  type="button"
+                  disabled={
+                    Boolean(sessionError) ||
+                    sessionFetching ||
+                    !accountID ||
+                    (change.add ? !canAdd : role !== 'admin')
+                  }
+                  onClick={() => {
+                    dialogTarget.current?.focus({ preventScroll: true });
+                    mutation.mutate(change);
+                  }}
+                >
+                  {t(change.add ? 'common.blacklist.retryAdd' : 'common.blacklist.retryRemoval')}
+                </Button>
+              </Note>
+            ) : !change.add && mutation.outcome === 'conflict' ? (
+              <Note tone="warn">
+                <strong>Discord ID · {change.id}</strong>
+                <p>{t('common.blacklist.changed')}</p>
+              </Note>
+            ) : mutation.error ? (
+              <ErrorState error={mutation.error} />
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    ) : null;
   const authorityError = [result.error, events.error, mutation.error].find(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
   );
@@ -288,11 +329,14 @@ export function BlacklistManagement({
   return (
     <div className="page blacklist-management">
       {(() => {
-        const add = (
+        const add = canAdd && (
           <Button
             variant="primary"
-            disabled={!accountID || Boolean(sessionError)}
-            onClick={() => setPanelOpen(true)}
+            disabled={!accountID || Boolean(sessionError) || pending}
+            onClick={() => {
+              mutation.reset();
+              setPanelOpen(true);
+            }}
           >
             {label.addTitle}
           </Button>
@@ -303,65 +347,82 @@ export function BlacklistManagement({
           <PageHeader title={label.title} description={label.description} actions={add} />
         );
       })()}
-      <ExpandablePanel
-        open={panelOpen}
-        onClose={() => setPanelOpen(false)}
-        title={label.addTitle}
-        closeLabel={t('common.close')}
-        busy={mutation.isPending}
-      >
-        <p className="blacklist-consequence">{label.description}</p>
-        <form onSubmit={submit} className="nb-stack" onChange={() => setNotice('')}>
-          <Fields>
-            <Field
-              label="Discord ID"
-              size="short"
-              error={invalidTarget ? label.invalidDiscord : undefined}
-            >
-              {(field) => (
-                <input
-                  {...field}
-                  value={discordID}
-                  onChange={(event) => setDiscordID(event.target.value)}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  required
-                  disabled={busy}
-                />
-              )}
-            </Field>
-            <Field
-              label={label.reason}
-              size="long"
-              error={invalidReason ? label.invalidReason : undefined}
-            >
-              {(field) => (
-                <textarea
-                  {...field}
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
-                  required
-                  disabled={busy}
-                />
-              )}
-            </Field>
-          </Fields>
-          <FormActions>
-            <Button
-              type="submit"
-              variant="danger"
-              disabled={busy || invalidTarget || invalidReason}
-            >
-              {label.add}
-            </Button>
-          </FormActions>
-        </form>
-        {panelOpen ? feedback : null}
-      </ExpandablePanel>
+      <AsyncLeaveDialog
+        dirty={pending || !!discordID || !!reason}
+        allowNavigation={({ currentLocation, nextLocation }) =>
+          currentLocation.pathname === nextLocation.pathname &&
+          new URLSearchParams(currentLocation.search).get('tab') ===
+            new URLSearchParams(nextLocation.search).get('tab')
+        }
+      />
+      {canAdd ? (
+        <ExpandablePanel
+          open={panelOpen}
+          onClose={() => setPanelOpen(false)}
+          title={label.addTitle}
+          closeLabel={t('common.close')}
+          busy={mutation.isPending}
+        >
+          <p className="blacklist-consequence">{label.description}</p>
+          <form
+            onSubmit={submit}
+            className="nb-stack"
+            onChange={() => {
+              if (!pending) mutation.reset();
+            }}
+          >
+            <Fields>
+              <Field
+                label="Discord ID"
+                size="short"
+                error={invalidTarget ? label.invalidDiscord : undefined}
+              >
+                {(field) => (
+                  <input
+                    {...field}
+                    value={discordID}
+                    onChange={(event) => setDiscordID(event.target.value)}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    required
+                    disabled={busy}
+                  />
+                )}
+              </Field>
+              <Field
+                label={label.reason}
+                size="long"
+                error={invalidReason ? label.invalidReason : undefined}
+              >
+                {(field) => (
+                  <textarea
+                    {...field}
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    required
+                    disabled={busy}
+                  />
+                )}
+              </Field>
+            </Fields>
+            <FormActions>
+              <Button
+                type="submit"
+                variant="danger"
+                disabled={busy || invalidTarget || invalidReason}
+              >
+                {label.add}
+              </Button>
+            </FormActions>
+          </form>
+        </ExpandablePanel>
+      ) : null}
       <ConfirmDialog
+        returnFocusRef={dialogTarget}
         open={
           confirmation !== null &&
           Boolean(accountID) &&
+          (confirmation.add ? canAdd : role === 'admin') &&
           !isManagementForbidden(mutation.error) &&
           !isUnauthorized(mutation.error)
         }
@@ -370,148 +431,107 @@ export function BlacklistManagement({
           <>
             <p>Discord ID: {confirmation?.id}</p>
             <p>{confirmation?.add ? label.description : t('common.governance.removeBlacklist')}</p>
-            <p>
-              {label.reason}: {confirmation?.reason}
+            {confirmation && !confirmation.add && confirmation.count !== '0' ? (
+              <p>
+                {t(
+                  confirmation.count === '1'
+                    ? 'common.blacklist.oneReason'
+                    : 'common.blacklist.reasonCount',
+                  { total: confirmation.count },
+                )}
+              </p>
+            ) : null}
+            <p className="blacklist-confirm-reason">
+              {confirmation?.add ? label.reason : t('common.blacklist.firstReason')} ·{' '}
+              {confirmation?.reason}
             </p>
           </>
         }
         confirmLabel={confirmation?.add ? label.add : label.remove}
         danger
         busy={mutation.isPending}
-        onCancel={() => setConfirmation(null)}
+        confirmDisabled={busy}
+        onCancel={() => {
+          dialogTarget.current = confirmation?.add ? null : menuButton.current;
+          setConfirmation(null);
+        }}
         onConfirm={() => {
-          if (confirmation) {
+          if (confirmation && !busy) {
+            dialogTarget.current = null;
             mutation.mutate(confirmation);
             setConfirmation(null);
           }
         }}
-      />
-      {!panelOpen ? feedback : null}
+      >
+        {confirmation && !confirmation.add && confirmation.count !== '0' ? (
+          <Button
+            type="button"
+            onClick={() => {
+              dialogTarget.current = null;
+              showEvents(confirmation.id);
+              setConfirmation(null);
+            }}
+          >
+            {t('common.blacklist.viewReasons')}
+          </Button>
+        ) : null}
+      </ConfirmDialog>
+      {feedback}
       <Card className="blacklist-results">
-        <TextFilterBar
-          appliedValue={q}
-          otherFiltersChanged={
-            actorDraft.trim() !== actorUserID || discordDraft.trim() !== filterDiscordID
-          }
+        <DirectoryFilterBar
+          filters={filters}
           query={result}
           label={label.search}
-          value={search}
-          onChange={setSearch}
           placeholder={t('common.blacklist.searchPlaceholder')}
-          limit={{ bytes: 512 }}
-          trim
-          secondaryAlwaysVisible={invalidIdentity}
-          submitDisabled={invalidActor || invalidDiscord}
-          onSubmit={applySearch}
-          activeCount={[actorKind, actorUserID, filterDiscordID].filter(Boolean).length}
-          onReset={() => {
-            setSearch('');
-            setActorDraft('');
-            setDiscordDraft('');
-            setParams((previous) => {
-              const next = new URLSearchParams(previous);
-              for (const key of [
-                'q',
-                'actor_kind',
-                'actor_user_id',
-                'discord_id',
-                'event_account',
-                'event_page',
-              ])
-                next.delete(key);
-              next.set('page', '1');
-              return next;
-            });
-          }}
-          secondary={
-            <>
-              <Field
-                label={label.exactDiscord}
-                size="short"
-                error={invalidDiscord ? label.invalidDiscord : undefined}
-              >
-                {(field) => (
-                  <input
-                    {...field}
-                    value={discordDraft}
-                    placeholder="Discord ID"
-                    onChange={(event) => setDiscordDraft(event.target.value)}
-                    inputMode="numeric"
-                  />
-                )}
-              </Field>
-              <Field label={label.actorKind} size="short">
-                {(field) => (
-                  <select
-                    {...field}
-                    value={actorKind}
-                    onChange={(event) =>
-                      setParams((previous) => {
-                        const next = new URLSearchParams(previous);
-                        if (event.target.value) next.set('actor_kind', event.target.value);
-                        else next.delete('actor_kind');
-                        next.set('page', '1');
-                        next.delete('event_account');
-                        next.delete('event_page');
-                        return next;
-                      })
-                    }
-                  >
-                    <option value="">{t('common.blacklist.all')}</option>
-                    <option value="admin">{actorLabels.admin}</option>
-                    <option value="steward5">{actorLabels.steward5}</option>
-                    <option value="steward6">{actorLabels.steward6}</option>
-                    <option value="automatic">{actorLabels.automatic}</option>
-                    <option value="unknown">{actorLabels.unknown}</option>
-                  </select>
-                )}
-              </Field>
-              <Field
-                label={label.actorUserID}
-                size="short"
-                error={invalidActor ? label.invalidUser : undefined}
-              >
-                {(field) => (
-                  <input
-                    {...field}
-                    value={actorDraft}
-                    placeholder="#ID"
-                    onChange={(event) => setActorDraft(event.target.value)}
-                    inputMode="numeric"
-                  />
-                )}
-              </Field>
-            </>
-          }
         />
-        {sessionError ? (
-          <ErrorState error={sessionError} onRetry={refreshSession} />
-        ) : !filtersValid ? null : result.error ? (
-          <ErrorState error={result.error} onRetry={() => void result.refetch()} />
-        ) : !result.data ? (
-          <LoadingState />
-        ) : (
-          <>
-            {result.data.data.length === 0 ? (
-              <EmptyState
-                title={
-                  params.get('q') || actorKind || actorUserID || filterDiscordID
-                    ? label.empty
-                    : t('common.blacklist.emptyInitial')
-                }
-                body={
-                  params.get('q') || actorKind || actorUserID || filterDiscordID
-                    ? label.emptyBody
-                    : t('common.blacklist.emptyInitialBody')
-                }
-              />
-            ) : (
-              <div
-                {...listResults}
-                ref={listRef}
-                aria-busy={result.isFetching}
-                onFocusCapture={(event) => remember(event.target)}
-              >
+        {invalidEvent ? (
+          <Note tone="warn">
+            <p>{t('common.blacklist.repeatedAccount')}</p>
+            <Button type="button" onClick={() => setSelected('')}>
+              {t('common.blacklist.closeEvents')}
+            </Button>
+          </Note>
+        ) : null}
+        <div {...listResults} ref={listRef} aria-busy={result.isFetching}>
+          {sessionError ? (
+            <ErrorState error={sessionError} onRetry={refreshSession} />
+          ) : !filters.showResults ? null : result.error ? (
+            <ErrorState
+              error={result.error}
+              retryLabel={t('common.blacklist.reload')}
+              onRetry={reloadList}
+            />
+          ) : !result.data ? (
+            <LoadingState />
+          ) : (
+            <>
+              {role === 'admin' &&
+              result.data.data.some((item) => !item.version || item.event_count === undefined) ? (
+                <Note tone="warn">
+                  <p>{t('common.blacklist.versionMissing')}</p>
+                  <Button disabled={reading} onClick={reloadList}>
+                    {t('common.blacklist.reload')}
+                  </Button>
+                </Note>
+              ) : null}
+              {result.data.data.length === 0 ? (
+                <EmptyState
+                  title={
+                    q || actorKind || actorUserID || filterDiscordID
+                      ? label.empty
+                      : t('common.blacklist.emptyInitial')
+                  }
+                  body={
+                    q || actorKind || actorUserID || filterDiscordID
+                      ? label.emptyBody
+                      : t(
+                          canAdd
+                            ? 'common.blacklist.emptyInitialBody'
+                            : 'common.blacklist.readOnly',
+                        )
+                  }
+                />
+              ) : (
                 <DataTable
                   caption={label.title}
                   rows={result.data.data}
@@ -524,7 +544,7 @@ export function BlacklistManagement({
                       render: (item) => (
                         <div className="blacklist-identity">
                           <code>{item.discord_id}</code>
-                          {item.user_id ? (
+                          {item.user_id && canReadUsers ? (
                             <Link
                               to={
                                 role === 'admin'
@@ -534,6 +554,10 @@ export function BlacklistManagement({
                             >
                               {label.account} #{item.user_id}
                             </Link>
+                          ) : item.user_id ? (
+                            <small>
+                              {label.account} #{item.user_id}
+                            </small>
                           ) : (
                             <small>{label.noAccount}</small>
                           )}
@@ -580,28 +604,32 @@ export function BlacklistManagement({
                       cell: 'action',
                       render: (item) => (
                         <MoreMenu
+                          onOpen={(trigger) => {
+                            remember(trigger);
+                            menuButton.current = trigger;
+                          }}
                           label={`${label.action}: ${item.discord_id}`}
                           items={[
                             {
                               label: label.events,
-                              disabled: busy,
-                              onSelect: () => {
-                                if (selected === item.discord_id)
-                                  setVisit((previous) => previous + 1);
-                                else setSelected(item.discord_id);
-                              },
+                              disabled: reading || mutation.isPending,
+                              onSelect: () => showEvents(item.discord_id),
                             },
                             ...(role === 'admin'
                               ? [
                                   {
                                     label: label.remove,
                                     danger: true,
-                                    disabled: busy,
+                                    disabled:
+                                      busy || !item.version || item.event_count === undefined,
                                     onSelect: () => {
-                                      setNotice('');
+                                      if (!item.version || item.event_count === undefined) return;
+                                      mutation.reset();
                                       setConfirmation({
                                         id: item.discord_id,
                                         reason: item.reason,
+                                        version: item.version,
+                                        count: item.event_count,
                                         add: false,
                                       });
                                     },
@@ -614,20 +642,22 @@ export function BlacklistManagement({
                     },
                   ]}
                 />
-              </div>
-            )}
-            <PagePagination
-              resultsId={listResults.id}
-              metadata={result.data.pagination}
-              requestedPage={pager.page}
-              busy={busy}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          </>
-        )}
+              )}
+            </>
+          )}
+        </div>
+        {filters.showResults && !sessionError && !result.error && result.data ? (
+          <PagePagination
+            resultsId={listResults.id}
+            metadata={result.data.pagination}
+            requestedPage={pager.page}
+            busy={reading || mutation.isPending}
+            onPageChange={pager.setPage}
+            onPageSizeChange={pager.setPageSize}
+          />
+        ) : null}
       </Card>
-      {selected && accountID && !sessionError && !sessionFetching ? (
+      {filters.showResults && selected && accountID && !sessionError && !sessionFetching ? (
         <div
           {...eventResults}
           className="blacklist-events"

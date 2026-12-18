@@ -362,7 +362,9 @@ export function StewardPage() {
               ) : null}
               {section === 'blacklist' ? (
                 <BlacklistManagement
-                  key={`blacklist:${authority.data.id}`}
+                  key={`blacklist:${authorityScope}`}
+                  canAdd={has('blacklist.add')}
+                  canReadUsers={has('users.read')}
                   role="steward"
                   accountID={`steward:${authority.data.id}`}
                   sessionError={authority.error}
