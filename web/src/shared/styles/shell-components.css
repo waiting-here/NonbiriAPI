@@ -29,12 +29,13 @@
 
 .nb-public-shell__main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1 0 auto;
   width: min(100%, var(--nb-content-readable));
   min-width: 0;
   place-items: center;
   margin: 0 auto;
-  padding: clamp(var(--nb-space-8), 10vw, var(--nb-space-16)) var(--nb-space-4);
+  padding: clamp(var(--nb-space-8), 10vw, var(--nb-space-16)) var(--nb-page-gutter);
 }
 
 .nb-public-shell__footer {

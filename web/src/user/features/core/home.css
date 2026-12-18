@@ -291,7 +291,7 @@
 .home-page .core-checkin-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  padding: var(--nb-space-3) var(--nb-space-4);
+  padding: var(--nb-space-3) var(--nb-page-gutter);
   gap: var(--nb-space-2);
   background: var(--nb-color-surface-alt);
   border-radius: var(--nb-radius-control);

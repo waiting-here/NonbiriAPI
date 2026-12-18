@@ -35,6 +35,7 @@
 .nb-panel__head :is(h2, h3) {
   font-size: var(--nb-font-size-lg);
   font-weight: var(--nb-font-weight-semibold);
+  overflow-wrap: anywhere;
 }
 .nb-panel__head p {
   color: var(--nb-color-text-muted);
@@ -44,9 +45,6 @@
   padding: var(--nb-space-5);
   display: grid;
   gap: var(--nb-space-4);
-}
-.nb-panel__body--flush {
-  padding: 0;
 }
 .nb-panel__foot {
   display: flex;
@@ -67,11 +65,14 @@
 @media (width <= 40rem) {
   .nb-panel__head,
   .nb-panel__body {
-    padding: var(--nb-space-4);
+    padding: var(--nb-space-4) var(--nb-page-gutter);
   }
   .nb-panel__foot {
-    padding: var(--nb-space-3) var(--nb-space-4);
+    padding: var(--nb-space-3) var(--nb-page-gutter);
   }
+}
+.nb-panel__body--flush {
+  padding: 0;
 }
 
 .nb-fold {
@@ -89,8 +90,8 @@
   list-style: none;
   display: flex;
   align-items: center;
-  gap: var(--nb-space-3);
-  padding: var(--nb-space-4) var(--nb-space-5);
+  gap: min(var(--nb-space-3), 4vw);
+  padding: var(--nb-space-4) min(var(--nb-space-5), 6vw);
   cursor: pointer;
   border-radius: var(--nb-radius-card);
   transition: background-color var(--nb-motion-micro) var(--nb-motion-ease);
@@ -122,6 +123,7 @@
   display: grid;
   gap: 2px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .nb-fold__title strong {
   font-size: var(--nb-font-size-md);
@@ -136,7 +138,7 @@
   white-space: nowrap;
 }
 .nb-fold__body {
-  padding: 0 var(--nb-space-5) var(--nb-space-5);
+  padding: 0 min(var(--nb-space-5), 6vw) var(--nb-space-5);
   display: grid;
   gap: var(--nb-space-4);
 }
@@ -1708,9 +1710,9 @@ button.nb-row:hover {
 .nb-note {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: var(--nb-space-3);
+  gap: min(var(--nb-space-3), 4vw);
   align-items: start;
-  padding: var(--nb-space-3) var(--nb-space-4);
+  padding: var(--nb-space-3) var(--nb-page-gutter);
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-info-soft);
   border: 1px solid color-mix(in srgb, var(--nb-color-info) 22%, transparent);
@@ -1898,7 +1900,7 @@ button.nb-row:hover {
     overflow-wrap: anywhere;
     text-wrap: balance;
     text-align: center;
-    padding: 0.45rem 0.7rem;
+    padding: 0.45rem min(0.7rem, 3vw);
     margin-bottom: 0;
     border-bottom: 0;
     border-radius: var(--nb-radius-control);

@@ -81,6 +81,73 @@ for (const width of [1440, 390])
     });
   }
 
+for (const required of [false, true]) {
+  test(`large text keeps authenticator setup square and readable (required=${required})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    await mockAccountMfa(page, { required });
+    await page.goto(USER_ORIGIN + '/account');
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    await page.evaluate(async () => await document.fonts.ready);
+    if (!required) {
+      const enable = page.getByRole('button', { name: en.mfa.enable, exact: true });
+      await expect(enable).toBeVisible();
+      const overflow = await page
+        .locator(
+          '.account-preference-row .nb-seg, .account-preference-row .nb-seg label, .mfa-actions button',
+        )
+        .evaluateAll((elements) =>
+          elements
+            .filter((el) => el.scrollWidth > el.clientWidth + 1)
+            .map((el) => [el.className, el.clientWidth, el.scrollWidth]),
+        );
+      expect.soft(overflow).toEqual([]);
+      await enable.click();
+    }
+    const qr = page.getByRole('img', { name: en.mfa.qrLabel });
+    await expect(qr).toBeVisible();
+    await expect.poll(() => qr.evaluate((el) => (el as HTMLCanvasElement).width)).toBe(224);
+    const confirm = page.getByRole('button', { name: en.mfa.confirmSetup, exact: true });
+    await expect(confirm).toBeVisible();
+    for (const width of [320, 305, 390, 568]) {
+      await page.setViewportSize({ width, height: 740 });
+      const metrics = await qr.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const frame = el.closest('[role="alertdialog"], .mfa-challenge')!;
+        const parent = el.parentElement!.getBoundingClientRect();
+        return {
+          width: rect.width,
+          height: rect.height,
+          offset: Math.round(rect.left),
+          right: rect.right,
+          inside: rect.left >= parent.left - 1 && rect.right <= parent.right + 1,
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          clipped: Array.from(
+            frame.querySelectorAll('button,summary,h2,p,form,.mfa-setup,.mfa-stack'),
+          )
+            .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1)
+            .map((e) => [e.className, e.clientWidth, e.scrollWidth]),
+        };
+      });
+      expect.soft(metrics.width, JSON.stringify(metrics)).toBeGreaterThan(0);
+      expect
+        .soft(Math.abs(metrics.height - metrics.width), JSON.stringify(metrics))
+        .toBeLessThan(1);
+      expect.soft(metrics.right, JSON.stringify(metrics)).toBeLessThanOrEqual(width + 1);
+      expect.soft(metrics.offset).toBeGreaterThanOrEqual(0);
+      expect.soft(metrics.inside).toBe(true);
+      expect.soft(metrics.overflow).toBeLessThanOrEqual(0);
+      expect.soft(metrics.clipped).toEqual([]);
+    }
+  });
+}
+
 test('optional account enables and disables an authenticator with a new code', async ({ page }) => {
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');

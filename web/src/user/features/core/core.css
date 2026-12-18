@@ -1472,7 +1472,10 @@
 }
 
 .model-detail-actions .nb-btn {
-  white-space: nowrap;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-inline: min(1rem, 5vw);
 }
 
 .personal-model-summary-bar {

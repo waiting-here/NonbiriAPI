@@ -88,4 +88,5 @@
 }
 .home-announcements__archive {
   justify-self: start;
+  padding-inline: var(--nb-page-gutter);
 }

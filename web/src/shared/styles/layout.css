@@ -78,7 +78,7 @@
   width: 100%;
   min-width: 0;
   margin-inline: auto;
-  padding: clamp(1rem, 2.4vw, 1.9rem) clamp(1rem, 3.5vw, 2rem) 3.5rem;
+  padding: clamp(1rem, 2.4vw, 1.9rem) clamp(var(--nb-page-gutter), 3.5vw, 2rem) 3.5rem;
 }
 
 .site-footer {
@@ -150,7 +150,7 @@
 
 .card {
   min-width: 0;
-  padding: clamp(1rem, 2.2vw, 1.25rem);
+  padding: clamp(1rem, 2.2vw, 1.25rem) clamp(var(--nb-page-gutter), 2.2vw, 1.25rem);
   background: var(--nb-portal-surface);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);

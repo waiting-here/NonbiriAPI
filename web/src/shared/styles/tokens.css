@@ -129,6 +129,8 @@
   --nb-space-3: 0.75rem;
   --nb-space-4: 1rem;
   --nb-space-5: 1.25rem;
+  /* Keep a full line usable when large text increases several nested insets. */
+  --nb-page-gutter: min(var(--nb-space-4), 5vw);
   --nb-space-6: 1.5rem;
   --nb-space-7: 1.75rem;
   --nb-space-8: 2rem;
