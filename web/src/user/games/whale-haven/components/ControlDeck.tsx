@@ -1,6 +1,7 @@
 import { useWhaleText } from '../copy';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Profile } from '../api';
+import { hasExchangeLot } from '../exchange';
 import {
   ArrowRightLeft,
   Footprints,
@@ -66,15 +67,11 @@ export function FloatingDock({
   const values = profile.settings.values;
   const hasConchGachaBadge = (snapshot.wallet.conchShards ?? 0) >= values.conch_cost_shards;
   const hasSocialBadge = !!profile.social.away || profile.social.guests.length > 0;
-  const hasExchangeBadge =
-    snapshot.wallet.pearls >= values.lot_pearls &&
-    snapshot.wallet.dailyPearlExchanged < values.daily_exchange_pearls &&
-    BigInt(snapshot.wallet.generalMilli) < BigInt(values.wallet_cap_milli);
 
   const hasBadge = (id: DeckTabId) => {
     if (id === 'feed') return hasConchGachaBadge;
     if (id === 'social') return hasSocialBadge;
-    if (id === 'exchange') return profile.settings.exchange_enabled && hasExchangeBadge;
+    if (id === 'exchange') return hasExchangeLot(profile);
     return false;
   };
 

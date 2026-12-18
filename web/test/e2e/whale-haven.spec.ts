@@ -1308,10 +1308,12 @@ test('an English keeper can see the blocked exchange and keep the pending wage s
     });
   });
   await page.goto(USER_ORIGIN + '/games/whale-haven');
-  await page
+  const coins = page
     .getByRole('navigation', { name: 'Haven navigation' })
-    .getByRole('button', { name: 'Coins' })
-    .click();
+    .getByRole('button', { name: 'Coins' });
+  await expect(coins).toBeVisible();
+  await expect(coins.locator('.dock-item__dot')).toHaveCount(0);
+  await coins.click();
   await expect(page.getByText('Available now', { exact: false })).toContainText('0 lots');
   await expect(page.getByText('Remaining today', { exact: false })).toContainText('75 whale coins');
   await expect(page.getByText('One lot would take', { exact: false })).toBeVisible();

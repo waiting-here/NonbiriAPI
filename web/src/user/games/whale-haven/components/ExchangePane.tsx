@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { getQuote, type Profile, type Quote } from '../api';
 import { useWhaleText } from '../copy';
+import { exchangePerLot } from '../exchange';
 
 export function ExchangePane({
   profile,
@@ -66,11 +67,7 @@ export function ExchangePane({
   const limit = availability.data;
   const valid = /^[1-9]\d{0,15}$/.test(lots) && !!limit && BigInt(lots) <= BigInt(limit.max_lots);
   const unit = t('通用积分', 'general credits');
-  const gross = BigInt(values.lot_gross_milli);
-  const cuts = [values.platform_cut_bp, values.welfare_cut_bp, values.thursday_cut_bp].map(
-    (bp) => (gross * BigInt(bp)) / 10000n,
-  );
-  const net = gross - cuts[0] - cuts[1] - cuts[2];
+  const { cuts, net } = exchangePerLot(values);
   const noLots = limit?.max_lots === '0';
   const invalidLots = !!limit && !noLots && !valid;
   const dailyBlocked = limit && BigInt(limit.daily_source_remaining) < BigInt(values.lot_pearls);

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import { getQuote, type Profile, type Quote } from '../api';
 import { ExchangePane } from './ExchangePane';
+import { hasExchangeLot } from '../exchange';
 import { SocialPane, DepartureDialog } from './SocialPane';
 import { WhaleNamingModal } from './WhaleNamingModal';
 import type { NeighborStation } from '../game/types';
@@ -79,6 +80,42 @@ const props = () => ({
   onCollect: vi.fn(),
   onRefresh: vi.fn(),
 });
+describe('availability on the Coins button', () => {
+  it('checks the net of one lot after rounding each share separately', () => {
+    const room = profile();
+    const terms = room.settings.values;
+    Object.assign(terms, { lot_gross_milli: 19, wallet_cap_milli: 100 });
+    // 10%, 10% and 5% of 19 round down to 1, 1 and 0.
+    const wallet = room.snapshot.wallet;
+    wallet.generalMilli = '84';
+    expect(hasExchangeLot(room)).toBe(false);
+    wallet.generalMilli = '83';
+    expect(hasExchangeLot(room)).toBe(true);
+    wallet.generalMilli = '9223372036854775808000';
+    expect(hasExchangeLot(room)).toBe(false);
+    wallet.generalMilli = '-9223372036854775808000';
+    expect(hasExchangeLot(room)).toBe(true);
+  });
+  it('counts whole pending coins and needs room for all five coins today', () => {
+    const room = profile();
+    room.settings.values.wallet_cap_milli = 300000000;
+    Object.assign(room.snapshot.wallet, {
+      pearls: 3,
+      pendingSocialPearls: 1,
+      wageProgress: 0.99,
+      dailyPearlExchanged: 70,
+    });
+    expect(hasExchangeLot(room)).toBe(false);
+    room.snapshot.wallet.pendingSocialPearls = 2;
+    expect(hasExchangeLot(room)).toBe(true);
+    room.snapshot.wallet.dailyPearlExchanged = 71;
+    expect(hasExchangeLot(room)).toBe(false);
+    room.snapshot.wallet.dailyPearlExchanged = 0;
+    room.settings.exchange_enabled = false;
+    expect(hasExchangeLot(room)).toBe(false);
+  });
+});
+
 describe('player exchange limits and consent', () => {
   it.each([
     {
