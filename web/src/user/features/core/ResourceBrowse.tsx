@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -171,10 +172,12 @@ export function EndpointBindingPages({
 }
 
 function KeyBindingPages({
+  ref,
   accountId,
   endpointId,
   keyId,
 }: {
+  ref?: Ref<HTMLDivElement>;
   accountId: string;
   endpointId: string;
   keyId: string;
@@ -193,7 +196,7 @@ function KeyBindingPages({
     pageSize: pager.pageSize,
   });
   return (
-    <div {...pager.results(t('endpoints.routing'))} aria-busy={query.isFetching}>
+    <div ref={ref} {...pager.results(t('endpoints.routing'))} aria-busy={query.isFetching}>
       {query.error ? (
         <CoreErrorPanel compact error={query.error} onRetry={() => void query.refetch()} />
       ) : !query.data ? (
@@ -214,11 +217,13 @@ function KeyBindingPages({
 }
 
 export function KeyBrowseSummary({
+  ref,
   accountId,
   endpointId,
   keyData,
   onRefresh,
 }: {
+  ref?: Ref<HTMLDivElement>;
   accountId: string;
   endpointId: string;
   keyData: EndpointKey;
@@ -231,7 +236,7 @@ export function KeyBrowseSummary({
   const summary = keyData.browse;
   if (!summary)
     return (
-      <div>
+      <div ref={ref} data-page-results="" tabIndex={-1}>
         <p className="core-inline-warning">{t('endpoints.routingUnknown')}</p>
         <button type="button" className="nb-btn nb-btn--secondary" onClick={onRefresh}>
           {t('common.refresh')}
@@ -244,7 +249,9 @@ export function KeyBrowseSummary({
         <h3>{t('endpoints.routing')}</h3>
       </div>
       {summary.binding_count === '0' ? (
-        <p className="core-muted">{t('endpoints.routingNone')}</p>
+        <div ref={ref} data-page-results="" tabIndex={-1} className="core-muted">
+          {t('endpoints.routingNone')}
+        </div>
       ) : (
         <>
           <p>
@@ -278,7 +285,12 @@ export function KeyBrowseSummary({
               : t('browse.allConnections', { count: summary.binding_count })}
           </button>
           {open ? (
-            <KeyBindingPages accountId={accountId} endpointId={endpointId} keyId={keyData.id} />
+            <KeyBindingPages
+              ref={ref}
+              accountId={accountId}
+              endpointId={endpointId}
+              keyId={keyData.id}
+            />
           ) : null}
         </>
       )}

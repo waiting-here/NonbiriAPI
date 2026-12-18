@@ -20,6 +20,7 @@ import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { useResourceFilters, useResourceListScroll } from './useResourceFilters';
 import { ResourceFilterBar, FilteredResourceEmpty } from './ResourceFilterControls';
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -42,7 +43,7 @@ import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { KeyLimitFields, KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
 import { PageHeader, SectionHead } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { revealPageResults } from '@shared/operations/usePageResults';
+import { revealPageResults, usePageTurnOnMount } from '@shared/operations/usePageResults';
 import { RequestAdaptationEditor } from '@shared/components/RequestAdaptationEditor';
 import {
   donationReturnPath,
@@ -1266,6 +1267,7 @@ function EndpointKeyCard({
     if (routes) next.set('routes_' + keyData.id + '_page', '1');
     navigate(location.pathname + '?' + next.toString(), { state: location.state });
   };
+  const modelsHeading = useRef<HTMLHeadingElement>(null);
   const openModels = () => {
     if (summaryOnly) {
       focusKey();
@@ -1274,14 +1276,37 @@ function EndpointKeyCard({
     setModelsVisited(true);
     setModelsOpen(true);
   };
+  const showModelPanel = () => {
+    if (!summaryOnly && showModels) {
+      modelsHeading.current?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+      modelsHeading.current?.focus({ preventScroll: true });
+    }
+    openModels();
+  };
+  const routeStart = useRef<HTMLDivElement>(null);
+  const { request, reveal } = usePageTurnOnMount();
+  const bindRoutes = useCallback(
+    (node: HTMLDivElement | null) => {
+      routeStart.current = node;
+      reveal(node);
+    },
+    [reveal],
+  );
   const openRoutes = () => {
     if (summaryOnly) {
       focusKey(false, true);
       return;
     }
+    // The panel handles its own first focus. If already open, jump to
+    // the current page or its loading state without adding a second entry.
+    if (showModels) {
+      request();
+      reveal(routeStart.current);
+    }
+    if (routesOpen) return;
     setModelsVisited(true);
     const params = new URLSearchParams(location.search);
-    if (!routesOpen) params.set(`routes_${keyData.id}_page`, '1');
+    params.set(`routes_${keyData.id}_page`, '1');
     navigate(`${location.pathname}?${params.toString()}`, { state: location.state });
   };
   const closeModels = () => {
@@ -1584,7 +1609,11 @@ function EndpointKeyCard({
           {discoveredCount !== null ? (
             <span className="nb-num">{discoveredCount}</span>
           ) : evidence?.state === 'failed' ? (
-            <button type="button" className="nb-btn nb-btn--ghost nb-btn--sm" onClick={openModels}>
+            <button
+              type="button"
+              className="nb-btn nb-btn--ghost nb-btn--sm"
+              onClick={showModelPanel}
+            >
               {t('endpoints.discoveryFailedTitle')}
             </button>
           ) : (
@@ -1632,6 +1661,7 @@ function EndpointKeyCard({
           <button
             type="button"
             className="nb-btn nb-btn--ghost nb-btn--sm"
+            id={summaryOnly ? 'key-routes-' + keyData.id : undefined}
             onClick={openRoutes}
             aria-label={t('browse.modelCount', { count: keyData.browse?.model_count ?? '—' })}
           >
@@ -1654,7 +1684,7 @@ function EndpointKeyCard({
                 type="button"
                 className="nb-btn nb-btn--secondary nb-btn--sm"
                 id={summaryOnly ? 'key-models-' + keyData.id : undefined}
-                onClick={openModels}
+                onClick={showModelPanel}
               >
                 {ui('user.services.viewModels')}
               </button>
@@ -1676,7 +1706,7 @@ function EndpointKeyCard({
                 {
                   label: <span title={blockTitle}>{t('endpoints.manualTitle')}</span>,
                   disabled: actionBlocked,
-                  onSelect: openModels,
+                  onSelect: showModelPanel,
                 },
                 {
                   label: <span title={blockTitle}>{ui('user.services.donateThisKey')}</span>,
@@ -1793,6 +1823,10 @@ function EndpointKeyCard({
           <td colSpan={6}>
             <ExpandablePanel
               open={showModels}
+              headingRef={modelsHeading}
+              preserveFocusOnMount
+              initialFocus={routesOpen ? () => routeStart.current : undefined}
+              initialFocusBlock="start"
               onClose={() => {
                 if (!modelsLocked) closeModels();
               }}
@@ -1811,6 +1845,7 @@ function EndpointKeyCard({
                     entryKey={keyData}
                   />
                   <KeyBrowseSummary
+                    ref={bindRoutes}
                     accountId={accountId}
                     endpointId={endpoint.id}
                     keyData={keyData}
@@ -1949,12 +1984,15 @@ export function EndpointDetail({
   );
   const previousFocus = useRef<string | null>(null);
   useEffect(() => {
-    if (focusKeyId) previousFocus.current = focusKeyId;
-    else if (previousFocus.current && !filters.blocked && keys.data && !keys.isFetching) {
-      document.getElementById('key-models-' + previousFocus.current)?.focus();
+    if (focusKeyId) {
+      const routes = params.has(`routes_${focusKeyId}_page`);
+      previousFocus.current = (routes ? 'key-routes-' : 'key-models-') + focusKeyId;
+    } else if (previousFocus.current && !filters.blocked && keys.data && !keys.isFetching) {
+      if (document.activeElement === document.body)
+        document.getElementById(previousFocus.current)?.focus();
       previousFocus.current = null;
     }
-  }, [focusKeyId, filters.blocked, keys.data, keys.isFetching]);
+  }, [focusKeyId, params, filters.blocked, keys.data, keys.isFetching]);
   const [addingKey, setAddingKey] = useState(false);
   const [discoverKey, setDiscoverKey] = useState<string | null>(null);
   const [lastAddedKey, setLastAddedKey] = useState<string | null>(null);
@@ -2614,6 +2652,7 @@ function FocusedEndpointKey({
   params.delete('key_id');
   params.delete('edit_key');
   params.delete('routes_' + keyId + '_page');
+  params.delete('routes_' + keyId + '_page_size');
   const listPath = location.pathname + (params.size ? '?' + params.toString() : '');
   const current = useQuery({
     queryKey: coreKeys.focusedEndpointKey(accountId, endpoint.id, keyId),

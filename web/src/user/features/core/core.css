@@ -600,6 +600,11 @@
   border-bottom: 0;
 }
 
+.core-routing-list .personal-route__pair a {
+  display: block;
+  min-block-size: 24px;
+}
+
 .core-resource-summary {
   display: flex;
   flex-wrap: wrap;
@@ -879,6 +884,8 @@
   overflow-wrap: anywhere;
 }
 .services-key-table td[data-cell='meta'] > .nb-btn {
+  min-inline-size: 44px;
+  min-height: 44px;
   padding-inline: 0;
 }
 @container nb-key-area (width >= 48rem) {
@@ -910,9 +917,6 @@
   }
   .services-key-table td[data-cell='title'] {
     min-width: 0;
-  }
-  .services-key-table td[data-cell='meta'] .nb-btn {
-    min-height: 40px;
   }
   .services-key-table .services-key-discovery > .nb-btn {
     max-inline-size: 100%;
