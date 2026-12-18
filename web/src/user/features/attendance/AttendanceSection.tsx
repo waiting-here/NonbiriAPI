@@ -350,55 +350,51 @@ export function AttendanceSection({ account }: { account: string }) {
   }
   const showPager = !!query.data && (query.data.total > query.data.page_size || pager.page !== '1');
   return (
-    <section
-      id="attendance"
-      className="attendance-section"
-      aria-label={t('user.attendance.title')}
-    >
+    <section id="attendance" className="attendance-section" aria-label={t('user.attendance.title')}>
       <SectionHead title={t('user.attendance.title')} description={t('user.attendance.intro')} />
-      {query.isPending ? (
-        <LoadingState />
-      ) : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : null}
-      {assets.error && <ErrorState error={assets.error} onRetry={() => void assets.refetch()} />}
-      {paused && items.length > 0 ? <Note tone="warn">{t('user.attendance.paused')}</Note> : null}
-      {query.data && items.length === 0 ? (
-        <EmptyState
-          illustration={paused ? 'maintenance' : 'empty'}
-          title={t('user.attendance.empty')}
-          body={
-            paused
-              ? `${t('user.attendance.paused')} ${t('user.attendance.emptyBody')}`
-              : t('user.attendance.emptyBody')
-          }
-        />
-      ) : null}
-      {items.length > 0 ? (
-        <div
-          className="attendance-grid"
-          data-count={items.length === 1 ? 'single' : items.length === 2 ? 'pair' : 'multi'}
-        >
-          {items.map((period) => (
-            <AttendanceCard
-              key={account + ':' + period.id}
-              period={period}
-              account={account}
-              assets={assets.data ?? []}
-              single={items.length === 1}
-            />
-          ))}
-        </div>
-      ) : null}
-      {query.data && showPager ? (
-        <PagePagination
-          metadata={attendanceMetadata(query.data)}
-          requestedPage={pager.page}
-          onPageChange={pager.setPage}
-          onPageSizeChange={pager.setPageSize}
-          busy={query.isFetching}
-        />
-      ) : null}
+      <div {...pager.results(t('user.attendance.title'))} className="nb-stack">
+        {query.isPending ? (
+          <LoadingState />
+        ) : query.error ? (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : null}
+        {assets.error && <ErrorState error={assets.error} onRetry={() => void assets.refetch()} />}
+        {paused && items.length > 0 ? <Note tone="warn">{t('user.attendance.paused')}</Note> : null}
+        {query.data && items.length === 0 ? (
+          <EmptyState
+            illustration={paused ? 'maintenance' : 'empty'}
+            title={t('user.attendance.empty')}
+            body={
+              paused
+                ? `${t('user.attendance.paused')} ${t('user.attendance.emptyBody')}`
+                : t('user.attendance.emptyBody')
+            }
+          />
+        ) : null}
+        {items.length > 0 ? (
+          <div
+            className="attendance-grid"
+            data-count={items.length === 1 ? 'single' : items.length === 2 ? 'pair' : 'multi'}
+          >
+            {items.map((period) => (
+              <AttendanceCard
+                key={account + ':' + period.id}
+                period={period}
+                account={account}
+                assets={assets.data ?? []}
+                single={items.length === 1}
+              />
+            ))}
+          </div>
+        ) : null}
+        {query.data && showPager ? (
+          <PagePagination
+            metadata={attendanceMetadata(query.data)}
+            {...pager.controls}
+            busy={query.isFetching}
+          />
+        ) : null}
+      </div>
     </section>
   );
 }

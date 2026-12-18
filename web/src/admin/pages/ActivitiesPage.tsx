@@ -1083,102 +1083,102 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 </>
               }
             />
-            {sessionError ? (
-              <ErrorState error={sessionError} />
-            ) : pools.isPending ? (
-              <LoadingState />
-            ) : pools.error ? (
-              <ErrorState error={pools.error} onRetry={() => void pools.refetch()} />
-            ) : pools.data.data.length === 0 ? (
-              <EmptyState
-                title={t('admin.activities.pools.emptyTitle')}
-                body={t('admin.activities.pools.emptyBody')}
-              />
-            ) : (
-              <div aria-busy={pools.isFetching}>
-                {pools.isFetching ? <LoadingState /> : null}
-                <DataTable
-                  dense
-                  caption={t('admin.activities.pools.title')}
-                  rows={pools.data.data}
-                  rowKey={(pool) => pool.id}
-                  columns={[
-                    {
-                      key: 'pool',
-                      header: t('admin.activities.pools.typeState'),
-                      cell: 'title',
-                      render: (pool) => (
-                        <div className="nb-actions">
-                          <strong>{poolTypeLabels[pool.pool_type]}</strong>{' '}
-                          <StatusBadge tone={pool.state === 'open' ? 'ok' : 'neutral'}>
-                            {poolStateLabels[pool.state]}
-                          </StatusBadge>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'period',
-                      header: t('admin.activities.pools.period'),
-                      mobileLabel: t('admin.activities.pools.period'),
-                      cell: 'meta',
-                      render: (pool) => (
-                        <span title={pool.period_id ?? undefined}>
-                          {pool.period_date ??
-                            t(
-                              pool.pool_type === 'welfare'
-                                ? 'admin.activities.pools.singleton'
-                                : 'admin.activities.pools.unboundPeriod',
-                            )}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: 'balance',
-                      header: t('admin.activities.pools.balance'),
-                      mobileLabel: t('admin.activities.pools.balance'),
-                      cell: 'meta',
-                      align: 'num',
-                      render: (pool) => (
-                        <>
-                          <CreditNumber value={formatCredits(pool.balance)} />{' '}
-                          {t('admin.activities.units.credits')}
-                        </>
-                      ),
-                    },
-                    {
-                      key: 'action',
-                      header: t('admin.activities.pools.adjust'),
-                      cell: 'action',
-                      align: 'action',
-                      render: (pool) => {
-                        const current = fund.data?.[pool.pool_type];
-                        return !fund.error &&
-                          pool.state === 'open' &&
-                          current &&
-                          current.id === pool.id &&
-                          (pool.pool_type === 'welfare' ||
-                            (current.periodDate ?? null) === pool.period_date) ? (
-                          <ButtonLink size="sm" to={'/credit-fund#' + pool.pool_type}>
-                            {t('admin.activities.pools.select')}
-                          </ButtonLink>
-                        ) : (
-                          <span className="nb-muted">—</span>
-                        );
-                      },
-                    },
-                  ]}
+            <div {...poolPager.results(t('admin.activities.pools.title'))} className="nb-stack">
+              {sessionError ? (
+                <ErrorState error={sessionError} />
+              ) : pools.isPending ? (
+                <LoadingState />
+              ) : pools.error ? (
+                <ErrorState error={pools.error} onRetry={() => void pools.refetch()} />
+              ) : pools.data.data.length === 0 ? (
+                <EmptyState
+                  title={t('admin.activities.pools.emptyTitle')}
+                  body={t('admin.activities.pools.emptyBody')}
                 />
-              </div>
-            )}
-            {scopeReady && !sessionError && !pools.error && pools.data ? (
-              <PagePagination
-                metadata={pools.data.pagination}
-                requestedPage={poolPager.page}
-                busy={pools.isFetching}
-                onPageChange={poolPager.setPage}
-                onPageSizeChange={poolPager.setPageSize}
-              />
-            ) : null}
+              ) : (
+                <div aria-busy={pools.isFetching}>
+                  {pools.isFetching ? <LoadingState /> : null}
+                  <DataTable
+                    dense
+                    caption={t('admin.activities.pools.title')}
+                    rows={pools.data.data}
+                    rowKey={(pool) => pool.id}
+                    columns={[
+                      {
+                        key: 'pool',
+                        header: t('admin.activities.pools.typeState'),
+                        cell: 'title',
+                        render: (pool) => (
+                          <div className="nb-actions">
+                            <strong>{poolTypeLabels[pool.pool_type]}</strong>{' '}
+                            <StatusBadge tone={pool.state === 'open' ? 'ok' : 'neutral'}>
+                              {poolStateLabels[pool.state]}
+                            </StatusBadge>
+                          </div>
+                        ),
+                      },
+                      {
+                        key: 'period',
+                        header: t('admin.activities.pools.period'),
+                        mobileLabel: t('admin.activities.pools.period'),
+                        cell: 'meta',
+                        render: (pool) => (
+                          <span title={pool.period_id ?? undefined}>
+                            {pool.period_date ??
+                              t(
+                                pool.pool_type === 'welfare'
+                                  ? 'admin.activities.pools.singleton'
+                                  : 'admin.activities.pools.unboundPeriod',
+                              )}
+                          </span>
+                        ),
+                      },
+                      {
+                        key: 'balance',
+                        header: t('admin.activities.pools.balance'),
+                        mobileLabel: t('admin.activities.pools.balance'),
+                        cell: 'meta',
+                        align: 'num',
+                        render: (pool) => (
+                          <>
+                            <CreditNumber value={formatCredits(pool.balance)} />{' '}
+                            {t('admin.activities.units.credits')}
+                          </>
+                        ),
+                      },
+                      {
+                        key: 'action',
+                        header: t('admin.activities.pools.adjust'),
+                        cell: 'action',
+                        align: 'action',
+                        render: (pool) => {
+                          const current = fund.data?.[pool.pool_type];
+                          return !fund.error &&
+                            pool.state === 'open' &&
+                            current &&
+                            current.id === pool.id &&
+                            (pool.pool_type === 'welfare' ||
+                              (current.periodDate ?? null) === pool.period_date) ? (
+                            <ButtonLink size="sm" to={'/credit-fund#' + pool.pool_type}>
+                              {t('admin.activities.pools.select')}
+                            </ButtonLink>
+                          ) : (
+                            <span className="nb-muted">—</span>
+                          );
+                        },
+                      },
+                    ]}
+                  />
+                </div>
+              )}
+              {scopeReady && !sessionError && !pools.error && pools.data ? (
+                <PagePagination
+                  metadata={pools.data.pagination}
+                  {...poolPager.controls}
+                  busy={pools.isFetching}
+                />
+              ) : null}
+            </div>
           </PanelBody>
         </Panel>
       </section>
