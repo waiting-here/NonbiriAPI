@@ -197,6 +197,11 @@ access a qualifying donation without a model selector. Enhanced scope also
 permits currently tagged donations, and full scope permits the full resource
 range. Granting `charity.non_mainstream` alone does not change source scope.
 
+Apply a new threshold only to a live member of a pending or approved donation.
+A visible key may have expired since GET even when its revision is unchanged.
+On HTTP 409, read the current key state before deciding whether to edit again.
+Keep the original idempotency key when checking a prior save.
+
 GET and a successful PATCH return HTTP 200 with the same safe shape:
 
 ```json

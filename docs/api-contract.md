@@ -1118,7 +1118,9 @@ An explicit owner-list `view` selects numbered mode. Omission preserves legacy
 `all`. `current` means logically live pending/approved donations; `history` means
 unhidden terminal or logically expired donations; `hidden` means hidden history;
 `all` includes hidden rows. An owner key page defaults to `all`; `current` and
-`ended` partition keys by their current logical membership/expiry.
+`ended` partition keys by their current logical membership/expiry. Both filtered views
+can return `refresh_at` even when the page is empty. A key expiring on another
+page can move rows or add an item to the ended view.
 
 `PUT /api/donations/{id}/history` takes `{"hidden":true}` or false and returns
 `{donation_id,owner_hidden_at}`, with a nullable Unix-second timestamp. Only the
@@ -1342,6 +1344,12 @@ The same completion transaction saves a minimal claim-bound receipt before accep
 ### 4.2 Donation failure-streak reset
 
 Each key's `failure_disable_threshold` is a canonical decimal U128 string, default `"10"` on creation and migration. Owners, administrators and current stewards can independently `PATCH {prefix}/donations/{id}/keys/{keyId}/failure-policy`, using `/api`, `/admin/api` or `/api/steward` respectively. The strict body requires `{expected_revision,failure_disable_threshold}` with `Idempotency-Key`. The safe response includes `donation_id,donation_key_id,failure_disable_threshold,failure_streak,failure_disabled,revision` and nullable `smart_backoff` (§4.1.3). New donations need no smart-backoff configuration.
+
+A new policy save requires a pending or approved donation and a key that
+still belongs to it and has time remaining or no expiration. A visible key
+that has left the donation or reached its effective expiry returns HTTP 409
+even before cleanup advances the revision. Other live keys remain editable.
+A permitted retry of a recorded operation returns the original receipt.
 
 Saving retains the current count and generation and atomically recalculates error-disablement: `0` clears it; a positive threshold disables when the count reaches that threshold. Zero still records failures. Upstream HTTP 200 or a protocol-complete success clears the count, regardless of later errors. Without either, a non-200 response with a valid retry hint, an error recognized by its smart-backoff policy, or a recognized caller-parameter or input-length error leaves the count unchanged without clearing it; other upstream response/protocol/DNS/connect/timeout failures increase it; caller cancellation, downstream failure, Debug stop, platform rejection and internal failure leave it unchanged. A confirmed upstream failure still counts after a later cancellation. Recovery uses a persisted HTTP 200 acceptance checkpoint when available; an unknown outcome is neutral. Fees and quotas follow the billing rules above. Ordered in-flight results use the latest saved threshold; old-generation completions cannot change current state. Manual disablement, expiry, withdrawal, bans, quotas and ownership checks continue to apply. Pages warn when zero is entered or saved, without extra confirmation. Each real save has a no-secret review audit; replay repeats no write or alarm. Only a transition into error-disablement alerts; clearing and later disabling can alert again.
 

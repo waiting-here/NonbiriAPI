@@ -85,7 +85,12 @@ func updateFailurePolicyTx(ctx context.Context, tx *sql.Tx, actorID int64, role 
 		return FailurePolicy{}, ErrInvariant
 	}
 	disabled := wide != (db.U128{}) && count.Big().Cmp(wide.Big()) >= 0
-	result, err := tx.ExecContext(ctx, `UPDATE donation_keys SET failure_disable_threshold=?,failure_disabled=?,updated_at=? WHERE id=? AND donation_id=?`, threshold, boolInt(disabled), now, keyID, donationID)
+	// Expiration need not advance the revision until cleanup. Guard the
+	// policy write itself, after any replay of a previous successful save.
+	result, err := tx.ExecContext(ctx, `UPDATE donation_keys AS dk SET failure_disable_threshold=?,failure_disabled=?,updated_at=?
+WHERE dk.id=? AND dk.donation_id=? AND EXISTS(
+ SELECT 1 FROM donations d WHERE d.id=dk.donation_id AND d.revision=? AND `+liveDonationMemberSQL+`)`,
+		threshold, boolInt(disabled), now, keyID, donationID, expected, now)
 	if err != nil {
 		return FailurePolicy{}, err
 	}
