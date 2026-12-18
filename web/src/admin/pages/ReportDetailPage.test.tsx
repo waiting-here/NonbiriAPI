@@ -330,12 +330,83 @@ describe('ReportDetailPage numbered nested pagination', () => {
     );
     expect(screen.getAllByRole('combobox')).toHaveLength(3);
     expect(document.querySelectorAll('[aria-busy="false"]')).toHaveLength(3);
-    expect(screen.getByRole('button', { name: /open lineage/i })).toBeInTheDocument();
-
-    await view.user.click(screen.getByRole('button', { name: /open lineage/i }));
+    const opening = screen.getByRole('button', { name: /open lineage/i });
+    await view.user.click(opening);
+    expect(screen.getByRole('heading', { name: 'Donation lineage' })).toHaveFocus();
     expect(screen.getByTestId('location')).toHaveTextContent(
-      `materials_page=2&materials_page_size=50&targets_page=3&targets_page_size=10&lineage_target=${targetId}&lineage_page=1&lineage_page_size=100`,
+      `materials_page=2&materials_page_size=50&targets_page=3&targets_page_size=10&lineage_target=${targetId}&lineage_page=4&lineage_page_size=100`,
     );
+    await view.user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(opening).toHaveFocus();
+    expect(screen.getByTestId('location')).not.toHaveTextContent('lineage_');
+    await view.user.click(opening);
+    expect(screen.getByRole('heading', { name: 'Donation lineage' })).toHaveFocus();
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      // Closing removes the deep link. A new visit uses the saved list preference.
+      'lineage_page=1&lineage_page_size=20',
+    );
+  });
+
+  it('opens a different lineage at the first page and returns to its button', async () => {
+    const otherId = `rpt_${'B'.repeat(21)}g`;
+    const view = await renderWithProviders(
+      <Routes>
+        <Route
+          path="/reports/:caseId"
+          element={
+            <>
+              <ReportDetailPage />
+              <LocationProbe />
+            </>
+          }
+        />
+      </Routes>,
+      {
+        station: 'admin',
+        role: 'admin',
+        route: `/reports/${caseId}?lineage_target=${otherId}&lineage_page=4&lineage_page_size=100`,
+      },
+    );
+    const opening = screen.getByRole('button', { name: /open lineage/i });
+    await view.user.click(opening);
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      `lineage_target=${targetId}&lineage_page=1&lineage_page_size=100`,
+    );
+    await view.user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(opening).toHaveFocus();
+  });
+
+  it('keeps only the pending page status in each list during a page turn', async () => {
+    for (const [read, data] of [
+      [mocks.useReportDetailPage, detail],
+      [mocks.useReportTargetsPage, targets],
+      [mocks.useReportTargetDonationsPage, donations],
+    ] as const) {
+      read.mockReturnValue({
+        data,
+        isPending: false,
+        isFetching: true,
+        isPlaceholderData: true,
+        error: null,
+        refetch: vi.fn(),
+      });
+    }
+    await renderWithProviders(
+      <Routes>
+        <Route path="/reports/:caseId" element={<ReportDetailPage />} />
+      </Routes>,
+      {
+        station: 'admin',
+        role: 'admin',
+        route: `/reports/${caseId}?lineage_target=${targetId}&lineage_page=3`,
+      },
+    );
+    for (const name of ['Materials', 'Targets', 'Donation lineage']) {
+      const list = within(screen.getByRole('group', { name }));
+      expect(list.getByRole('status')).toBeVisible();
+      expect(list.queryByRole('combobox')).not.toBeInTheDocument();
+      expect(list.queryByRole('button')).not.toBeInTheDocument();
+    }
   });
 
   it('restores a lineage target from the URL even when the target page has no matching row', async () => {

@@ -1,8 +1,10 @@
 import { StatusBadge } from '@shared/components/ui/StatusBadge';
 import { reportStatusTone } from '../features/operations/reports';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
+import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
+import { revealPageResults } from '@shared/operations/usePageResults';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -106,15 +108,6 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
   const [confirmResume, setConfirmResume] = useState(false);
   const [reason, setReason] = useState('');
   const [decision, setDecision] = useState<Decision>(null);
-  const revealLineage = useCallback(
-    (node: HTMLHeadingElement | null) => {
-      if (node && urlLineageTargetId) {
-        node.focus({ preventScroll: true });
-        node.scrollIntoView?.({ block: 'nearest' });
-      }
-    },
-    [urlLineageTargetId],
-  );
   const [lineageTarget, setLineageTarget] = useState<ReportTarget | null>(null);
   const detail = useReportDetailPage(
     accountId,
@@ -137,6 +130,14 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
     lineage.page,
     lineage.pageSize,
     scopeReady,
+  );
+  const lineageHeadingId = lineage.controls.resultsId + '-heading';
+  const { listRef, detailRef, remember } = useDetailNavigation<HTMLDivElement, HTMLHeadingElement>(
+    urlLineageTargetId ?? '',
+    !detail.isPending &&
+      !targetList.isPending &&
+      !targetList.isFetching &&
+      !detail.isPlaceholderData,
   );
   const effectiveLineageTargetId = urlLineageTargetId;
   const displayedLineageTarget =
@@ -432,50 +433,58 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
           <Panel>
             <PanelHead title={t('admin.reports.detail.materialsTitle')} />
             <PanelBody>
-              <div className="nb-stack" aria-busy={detail.isFetching}>
-                {detail.data.materials.data.length === 0 ? (
-                  <EmptyState
-                    title={t('admin.reports.detail.materialsEmptyTitle')}
-                    body={t('admin.reports.detail.materialsEmptyBody')}
-                  />
+              <div
+                {...materials.results(t('admin.reports.detail.materialsTitle'))}
+                className="nb-stack"
+                aria-busy={detail.isFetching}
+              >
+                {detail.isPlaceholderData ? (
+                  <LoadingState />
                 ) : (
-                  <div className="nb-stack">
-                    {detail.data.materials.data.map((item) => (
-                      <article className="reports-material-item" key={item.id}>
-                        <p>{item.note_text || t('admin.reports.detail.noReporterNote')}</p>
-                        <dl className="nb-facts nb-facts--inline">
-                          <div>
-                            <dt>{t('admin.reports.detail.reporter')}</dt>
-                            <dd>
-                              {item.reporter ? (
-                                <Link to={`/users?user=${item.reporter.user_id}`}>
-                                  {item.reporter.user_id} / {item.reporter.discord_id}
-                                </Link>
-                              ) : (
-                                t('admin.reports.detail.anonymous')
-                              )}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>{t('admin.reports.detail.sourceIp')}</dt>
-                            <dd className="mono">{item.source_ip}</dd>
-                          </div>
-                          <div>
-                            <dt>{t('admin.reports.detail.submitted')}</dt>
-                            <dd>{formatDateTime(item.created_at)}</dd>
-                          </div>
-                        </dl>
-                      </article>
-                    ))}
-                  </div>
+                  <>
+                    {detail.data.materials.data.length === 0 ? (
+                      <EmptyState
+                        title={t('admin.reports.detail.materialsEmptyTitle')}
+                        body={t('admin.reports.detail.materialsEmptyBody')}
+                      />
+                    ) : (
+                      <div className="nb-stack">
+                        {detail.data.materials.data.map((item) => (
+                          <article className="reports-material-item" key={item.id}>
+                            <p>{item.note_text || t('admin.reports.detail.noReporterNote')}</p>
+                            <dl className="nb-facts nb-facts--inline">
+                              <div>
+                                <dt>{t('admin.reports.detail.reporter')}</dt>
+                                <dd>
+                                  {item.reporter ? (
+                                    <Link to={`/users?user=${item.reporter.user_id}`}>
+                                      {item.reporter.user_id} / {item.reporter.discord_id}
+                                    </Link>
+                                  ) : (
+                                    t('admin.reports.detail.anonymous')
+                                  )}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>{t('admin.reports.detail.sourceIp')}</dt>
+                                <dd className="mono">{item.source_ip}</dd>
+                              </div>
+                              <div>
+                                <dt>{t('admin.reports.detail.submitted')}</dt>
+                                <dd>{formatDateTime(item.created_at)}</dd>
+                              </div>
+                            </dl>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                    <PagePagination
+                      metadata={detail.data.materials_pagination}
+                      {...materials.controls}
+                      busy={detail.isFetching}
+                    />
+                  </>
                 )}
-                <PagePagination
-                  metadata={detail.data.materials_pagination}
-                  requestedPage={materials.page}
-                  busy={detail.isFetching}
-                  onPageChange={materials.setPage}
-                  onPageSizeChange={materials.setPageSize}
-                />
               </div>
             </PanelBody>
           </Panel>
@@ -484,143 +493,145 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
       <Panel>
         <PanelHead title={t('admin.reports.detail.targetsTitle')} />
         <PanelBody>
-          <div className="nb-stack nb-wide-table-region" aria-busy={targetList.isFetching}>
-            {targetList.isPending ? (
+          <div
+            {...targets.results(t('admin.reports.detail.targetsTitle'))}
+            ref={listRef}
+            className="nb-stack nb-wide-table-region"
+            aria-busy={targetList.isFetching}
+          >
+            {targetList.isPending || targetList.isPlaceholderData ? (
               <LoadingState />
             ) : targetList.error ? (
               <ErrorState error={targetList.error} onRetry={() => void targetList.refetch()} />
-            ) : targetList.data.data.length === 0 ? (
-              <>
-                <EmptyState
-                  title={t('admin.reports.detail.targetsEmptyTitle')}
-                  body={t('admin.reports.detail.targetsEmptyBody')}
-                />
-                <PagePagination
-                  metadata={targetList.data.pagination}
-                  requestedPage={targets.page}
-                  busy={targetList.isFetching}
-                  onPageChange={targets.setPage}
-                  onPageSizeChange={targets.setPageSize}
-                />
-              </>
             ) : (
               <>
-                <DataTable
-                  caption={t('admin.reports.detail.targetsTitle')}
-                  rows={targetList.data.data}
-                  rowKey={(target) => target.id}
-                  columns={[
-                    {
-                      key: 'sequence',
-                      header: t('admin.reports.detail.sequence'),
-                      cell: 'title',
-                      render: (target) => `#${target.target_seq}`,
-                    },
-                    {
-                      key: 'state',
-                      header: t('admin.reports.detail.state'),
-                      cell: 'status',
-                      render: (target) => targetStateLabels[target.state],
-                    },
-                    {
-                      key: 'owner',
-                      header: t('admin.reports.detail.owner'),
-                      mobileLabel: t('admin.reports.detail.owner'),
-                      cell: 'meta',
-                      render: (target) =>
-                        target.owner
-                          ? target.owner.display_name
-                          : t('admin.reports.detail.deidentified'),
-                    },
-                    {
-                      key: 'userId',
-                      header: t('common.userId'),
-                      mobileLabel: t('common.userId'),
-                      cell: 'meta',
-                      render: (target) =>
-                        target.owner?.user_id ? (
-                          <Link className="mono" to={`/users?user=${target.owner.user_id}`}>
-                            {target.owner.user_id}
-                          </Link>
-                        ) : (
-                          '—'
+                {targetList.data.data.length === 0 ? (
+                  <EmptyState
+                    title={t('admin.reports.detail.targetsEmptyTitle')}
+                    body={t('admin.reports.detail.targetsEmptyBody')}
+                  />
+                ) : (
+                  <DataTable
+                    caption={t('admin.reports.detail.targetsTitle')}
+                    rows={targetList.data.data}
+                    rowKey={(target) => target.id}
+                    columns={[
+                      {
+                        key: 'sequence',
+                        header: t('admin.reports.detail.sequence'),
+                        cell: 'title',
+                        render: (target) => `#${target.target_seq}`,
+                      },
+                      {
+                        key: 'state',
+                        header: t('admin.reports.detail.state'),
+                        cell: 'status',
+                        render: (target) => targetStateLabels[target.state],
+                      },
+                      {
+                        key: 'owner',
+                        header: t('admin.reports.detail.owner'),
+                        mobileLabel: t('admin.reports.detail.owner'),
+                        cell: 'meta',
+                        render: (target) =>
+                          target.owner
+                            ? target.owner.display_name
+                            : t('admin.reports.detail.deidentified'),
+                      },
+                      {
+                        key: 'userId',
+                        header: t('common.userId'),
+                        mobileLabel: t('common.userId'),
+                        cell: 'meta',
+                        render: (target) =>
+                          target.owner?.user_id ? (
+                            <Link className="mono" to={`/users?user=${target.owner.user_id}`}>
+                              {target.owner.user_id}
+                            </Link>
+                          ) : (
+                            '—'
+                          ),
+                      },
+                      {
+                        key: 'endpoint',
+                        header: t('admin.reports.detail.endpoint'),
+                        mobileLabel: t('admin.reports.detail.endpoint'),
+                        cell: 'meta',
+                        render: (target) => (
+                          <div className="nb-stack nb-stack--sm">
+                            <GatewayConnectorLabel value={target.endpoint.connector_type} />
+                            <span className="nb-small nb-muted reports-wrap">
+                              {target.endpoint.canonical_base_url}
+                            </span>
+                          </div>
                         ),
-                    },
-                    {
-                      key: 'endpoint',
-                      header: t('admin.reports.detail.endpoint'),
-                      mobileLabel: t('admin.reports.detail.endpoint'),
-                      cell: 'meta',
-                      render: (target) => (
-                        <div className="nb-stack nb-stack--sm">
-                          <GatewayConnectorLabel value={target.endpoint.connector_type} />
-                          <span className="nb-small nb-muted reports-wrap">
-                            {target.endpoint.canonical_base_url}
+                      },
+                      {
+                        key: 'keySnapshot',
+                        header: t('admin.reports.detail.keySnapshot'),
+                        mobileLabel: t('admin.reports.detail.keySnapshot'),
+                        cell: 'meta',
+                        render: (target) => (
+                          <span className="mono">
+                            {target.endpoint.display_head}…{target.endpoint.display_tail}
                           </span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'keySnapshot',
-                      header: t('admin.reports.detail.keySnapshot'),
-                      mobileLabel: t('admin.reports.detail.keySnapshot'),
-                      cell: 'meta',
-                      render: (target) => (
-                        <span className="mono">
-                          {target.endpoint.display_head}…{target.endpoint.display_tail}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: 'keyReference',
-                      header: t('admin.reports.detail.keyReference'),
-                      mobileLabel: t('admin.reports.detail.keyReference'),
-                      cell: 'meta',
-                      render: (target) => <span className="mono">{target.key_ref}</span>,
-                    },
-                    {
-                      key: 'donationMatches',
-                      header: t('admin.reports.detail.donationMatches'),
-                      mobileLabel: t('admin.reports.detail.donationMatches'),
-                      cell: 'meta',
-                      align: 'num',
-                      render: (target) => target.donation_match_count,
-                    },
-                    {
-                      key: 'lineageAction',
-                      header: t('admin.reports.detail.lineageAction'),
-                      cell: 'action',
-                      render: (target) => (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={targetList.isFetching}
-                          onClick={() => {
-                            setSearchParams((current) => {
-                              const next = new URLSearchParams(current);
-                              next.delete('lineage_target');
-                              next.set('lineage_target', target.id);
-                              next.delete('lineage_page');
-                              next.set('lineage_page', '1');
-                              next.delete('lineage_page_size');
-                              next.set('lineage_page_size', String(lineage.pageSize));
-                              return next;
-                            });
-                            setLineageTarget(target);
-                          }}
-                        >
-                          {t('admin.reports.detail.openLineage')}
-                        </Button>
-                      ),
-                    },
-                  ]}
-                />
+                        ),
+                      },
+                      {
+                        key: 'keyReference',
+                        header: t('admin.reports.detail.keyReference'),
+                        mobileLabel: t('admin.reports.detail.keyReference'),
+                        cell: 'meta',
+                        render: (target) => <span className="mono">{target.key_ref}</span>,
+                      },
+                      {
+                        key: 'donationMatches',
+                        header: t('admin.reports.detail.donationMatches'),
+                        mobileLabel: t('admin.reports.detail.donationMatches'),
+                        cell: 'meta',
+                        align: 'num',
+                        render: (target) => target.donation_match_count,
+                      },
+                      {
+                        key: 'lineageAction',
+                        header: t('admin.reports.detail.lineageAction'),
+                        cell: 'action',
+                        render: (target) => (
+                          <Button
+                            id={targets.controls.resultsId + '-' + target.id}
+                            variant="secondary"
+                            size="sm"
+                            disabled={targetList.isFetching}
+                            onClick={(event) => {
+                              remember(event.currentTarget);
+                              if (urlLineageTargetId === target.id) {
+                                revealPageResults(lineageHeadingId);
+                                return;
+                              }
+                              setSearchParams((current) => {
+                                const next = new URLSearchParams(current);
+                                next.delete('lineage_target');
+                                next.set('lineage_target', target.id);
+                                next.delete('lineage_page');
+                                next.set('lineage_page', '1');
+                                next.delete('lineage_page_size');
+                                next.set('lineage_page_size', String(lineage.pageSize));
+                                return next;
+                              });
+                              setLineageTarget(target);
+                            }}
+                          >
+                            {t('admin.reports.detail.openLineage')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                )}
                 <PagePagination
                   metadata={targetList.data.pagination}
-                  requestedPage={targets.page}
+                  {...targets.controls}
                   busy={targetList.isFetching}
-                  onPageChange={targets.setPage}
-                  onPageSizeChange={targets.setPageSize}
                 />
               </>
             )}
@@ -632,7 +643,7 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
           <PanelBody>
             <div className="nb-stack">
               <div className="reports-lineage-head">
-                <h2 tabIndex={-1} ref={revealLineage}>
+                <h2 tabIndex={-1} ref={detailRef} id={lineageHeadingId}>
                   {t('admin.reports.detail.lineageTitle')}
                 </h2>
                 <Button
@@ -656,93 +667,93 @@ function ReportDetail({ accountId, caseId }: { accountId: string; caseId: string
                   sequence: displayedLineageTarget?.target_seq ?? effectiveLineageTargetId,
                 })}
               </p>
-              <div className="nb-stack nb-wide-table-region" aria-busy={targetDonations.isFetching}>
-                {targetDonations.isPending ? (
+              <div
+                {...lineage.results(t('admin.reports.detail.lineageTitle'))}
+                className="nb-stack nb-wide-table-region"
+                aria-busy={targetDonations.isFetching}
+              >
+                {targetDonations.isPending || targetDonations.isPlaceholderData ? (
                   <LoadingState />
                 ) : targetDonations.error ? (
                   <ErrorState
                     error={targetDonations.error}
                     onRetry={() => void targetDonations.refetch()}
                   />
-                ) : targetDonations.data.data.length === 0 ? (
-                  <>
-                    <EmptyState
-                      title={t('admin.reports.detail.lineageEmptyTitle')}
-                      body={t('admin.reports.detail.lineageEmptyBody')}
-                    />
-                    <PagePagination
-                      metadata={targetDonations.data.pagination}
-                      requestedPage={lineage.page}
-                      busy={targetDonations.isFetching}
-                      onPageChange={lineage.setPage}
-                      onPageSizeChange={lineage.setPageSize}
-                    />
-                  </>
                 ) : (
                   <>
-                    <DataTable
-                      caption={t('admin.reports.detail.lineageTitle')}
-                      rows={targetDonations.data.data}
-                      rowKey={(match) => match.donation_key_id}
-                      columns={[
-                        {
-                          key: 'donation',
-                          header: t('admin.reports.detail.lineage.donation'),
-                          cell: 'title',
-                          render: (match) => (
-                            <Link className="mono" to={`/charity?donation_id=${match.donation_id}`}>
-                              {match.donation_id}
-                            </Link>
-                          ),
-                        },
-                        {
-                          key: 'key',
-                          header: t('admin.reports.detail.lineage.key'),
-                          mobileLabel: t('admin.reports.detail.lineage.key'),
-                          cell: 'meta',
-                          render: (match) => <span className="mono">{match.donation_key_id}</span>,
-                        },
-                        {
-                          key: 'donationStatus',
-                          header: t('admin.reports.detail.lineage.donationStatus'),
-                          cell: 'status',
-                          render: (match) => donationStatusLabels[match.donation_status],
-                        },
-                        {
-                          key: 'keyStatus',
-                          header: t('admin.reports.detail.lineage.keyStatus'),
-                          mobileLabel: t('admin.reports.detail.lineage.keyStatus'),
-                          cell: 'meta',
-                          render: (match) => donationKeyStateLabels[match.key_state],
-                        },
-                        {
-                          key: 'expires',
-                          header: t('admin.reports.detail.lineage.expires'),
-                          mobileLabel: t('admin.reports.detail.lineage.expires'),
-                          cell: 'meta',
-                          render: (match) =>
-                            match.expires_at === null
-                              ? t('admin.reports.detail.lineage.never')
-                              : formatDateTime(match.expires_at),
-                        },
-                        {
-                          key: 'ended',
-                          header: t('admin.reports.detail.lineage.ended'),
-                          mobileLabel: t('admin.reports.detail.lineage.ended'),
-                          cell: 'meta',
-                          render: (match) =>
-                            match.ended_at === null
-                              ? t('admin.reports.detail.lineage.notEnded')
-                              : `${formatDateTime(match.ended_at)}${match.ended_reason ? ` · ${donationEndedReasonLabels[match.ended_reason]}` : ''}`,
-                        },
-                      ]}
-                    />
+                    {targetDonations.data.data.length === 0 ? (
+                      <EmptyState
+                        title={t('admin.reports.detail.lineageEmptyTitle')}
+                        body={t('admin.reports.detail.lineageEmptyBody')}
+                      />
+                    ) : (
+                      <DataTable
+                        caption={t('admin.reports.detail.lineageTitle')}
+                        rows={targetDonations.data.data}
+                        rowKey={(match) => match.donation_key_id}
+                        columns={[
+                          {
+                            key: 'donation',
+                            header: t('admin.reports.detail.lineage.donation'),
+                            cell: 'title',
+                            render: (match) => (
+                              <Link
+                                className="mono"
+                                to={`/charity?donation_id=${match.donation_id}`}
+                              >
+                                {match.donation_id}
+                              </Link>
+                            ),
+                          },
+                          {
+                            key: 'key',
+                            header: t('admin.reports.detail.lineage.key'),
+                            mobileLabel: t('admin.reports.detail.lineage.key'),
+                            cell: 'meta',
+                            render: (match) => (
+                              <span className="mono">{match.donation_key_id}</span>
+                            ),
+                          },
+                          {
+                            key: 'donationStatus',
+                            header: t('admin.reports.detail.lineage.donationStatus'),
+                            cell: 'status',
+                            render: (match) => donationStatusLabels[match.donation_status],
+                          },
+                          {
+                            key: 'keyStatus',
+                            header: t('admin.reports.detail.lineage.keyStatus'),
+                            mobileLabel: t('admin.reports.detail.lineage.keyStatus'),
+                            cell: 'meta',
+                            render: (match) => donationKeyStateLabels[match.key_state],
+                          },
+                          {
+                            key: 'expires',
+                            header: t('admin.reports.detail.lineage.expires'),
+                            mobileLabel: t('admin.reports.detail.lineage.expires'),
+                            cell: 'meta',
+                            render: (match) =>
+                              match.expires_at === null
+                                ? t('admin.reports.detail.lineage.never')
+                                : formatDateTime(match.expires_at),
+                          },
+                          {
+                            key: 'ended',
+                            header: t('admin.reports.detail.lineage.ended'),
+                            mobileLabel: t('admin.reports.detail.lineage.ended'),
+                            cell: 'meta',
+                            render: (match) =>
+                              match.ended_at === null
+                                ? t('admin.reports.detail.lineage.notEnded')
+                                : `${formatDateTime(match.ended_at)}${match.ended_reason ? ` · ${donationEndedReasonLabels[match.ended_reason]}` : ''}`,
+                          },
+                        ]}
+                      />
+                    )}
                     <PagePagination
                       metadata={targetDonations.data.pagination}
-                      requestedPage={lineage.page}
+                      {...lineage.controls}
                       busy={targetDonations.isFetching}
-                      onPageChange={lineage.setPage}
-                      onPageSizeChange={lineage.setPageSize}
                     />
                   </>
                 )}
