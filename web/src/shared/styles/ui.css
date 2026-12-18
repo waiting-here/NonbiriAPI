@@ -1471,12 +1471,46 @@
   }
   .nb-table .is-num {
     text-align: left;
+    white-space: normal;
   }
   .nb-table tr:is([aria-selected='true'], [aria-current='true']) {
     background: var(--nb-color-accent-soft);
   }
   .nb-table__detail {
     display: block !important;
+  }
+}
+
+/* When even the status or a field label needs its own line, keep the reading order. */
+@container nb-card-table (width < 22rem) {
+  .nb-table tbody tr {
+    padding-inline: min(var(--nb-space-4), 4%);
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+  .nb-table td:is([data-cell='title'], [data-cell='status'], [data-cell='select']) {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: stretch;
+  }
+  .nb-table td[data-cell='meta'][data-label]:not([data-label=''])::before {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .nb-table td[data-cell='meta'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-1);
+  }
+  .nb-table td[data-cell='meta'] > * {
+    max-width: 100%;
+  }
+  .nb-table td .nb-btn {
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: min(var(--nb-space-3), 4%);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

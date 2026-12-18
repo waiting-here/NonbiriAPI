@@ -10,10 +10,13 @@
 .charity-management :is(.charity-model-editor, .donation-key-editor) {
   width: 100%;
 }
-.charity-management .charity-donations__panes > .nb-detail-target .nb-btn,
+.charity-donations .nb-btn,
+.economy-donation-card .nb-btn,
 .charity-management .donation-key-editor .nb-btn {
   max-inline-size: 100%;
+  min-inline-size: 0;
   white-space: normal;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .charity-management .donation-key-editor h5 {
@@ -126,6 +129,49 @@
 }
 .charity-donations__list {
   container: donations-list / inline-size;
+}
+
+/* The owner and station views nest the same controls inside different cards. */
+.charity-donations__panes > .nb-detail-target,
+.economy-donation-card {
+  container: donation-detail / inline-size;
+}
+.charity-donations__panes > .nb-detail-target .card,
+.economy-donation-card.card {
+  padding-inline: min(var(--nb-space-4), 4%);
+  overflow-wrap: anywhere;
+}
+.charity-donations__panes .nb-detail-target .nb-subcard:not(.nb-unframed) {
+  padding-inline: min(var(--nb-space-3), 3%);
+}
+.charity-donations__panes .nb-detail-target :is(.nb-fold__body, .nb-fold > summary) {
+  padding-inline: min(var(--nb-space-4), 4%);
+}
+.charity-donations .nb-badge,
+.economy-donation-card .nb-badge {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container donation-detail (width < 28rem) {
+  :is(.nb-detail-target, .economy-donation-card) :is(.nb-btn, .nb-input) {
+    padding-inline: min(var(--nb-space-3), 5%);
+  }
+  :is(.nb-detail-target, .economy-donation-card) .nb-note {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-2);
+    padding-inline: min(var(--nb-space-3), 4%);
+  }
+  :is(.nb-detail-target, .economy-donation-card) .nb-note > :last-child:not(:empty) {
+    grid-column: 1;
+  }
+  :is(.nb-detail-target, .economy-donation-card) .nb-note > :last-child:empty {
+    display: none;
+  }
+  :is(.nb-detail-target, .economy-donation-card) .nb-fold__meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 @container donations-list (width < 52rem) {
   .charity-donations__list .nb-table-wrap {

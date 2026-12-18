@@ -369,6 +369,34 @@ for (const [width, theme] of [
               ),
             });
         }
+        if (width === 390 && theme === 'light') {
+          await page.setViewportSize({ width: 320, height: 568 });
+          await page.evaluate(() => {
+            document.documentElement.style.fontSize = '32px';
+          });
+          await expect(control).toBeVisible();
+          const enlarged = await control.evaluate((section) => {
+            const warning = section.querySelector('.failure-policy-warning')!;
+            const targets = [
+              document.documentElement,
+              document.querySelector('main')!,
+              section,
+              warning,
+              ...document.querySelectorAll(
+                'main .nb-table-wrap, main .nb-page-header__actions > .nb-btn',
+              ),
+              ...section.querySelectorAll('button'),
+            ];
+            return {
+              overflowing: targets
+                .filter((el) => el.scrollWidth > el.clientWidth + 1)
+                .map((el) => el.className || el.tagName),
+              warningWidth: warning.clientWidth / parseFloat(getComputedStyle(warning).fontSize),
+            };
+          });
+          expect(enlarged.overflowing).toEqual([]);
+          expect(enlarged.warningWidth).toBeGreaterThan(5);
+        }
         if (testInterruptedRead) violations.assertSingleResourceError(503);
         else violations.assertNone();
       });
