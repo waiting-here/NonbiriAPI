@@ -1,6 +1,5 @@
 import { Link, useLocation } from 'react-router';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
-import { retainQueryScope } from '@shared/query/retain';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -261,7 +260,6 @@ export function ManagementHistory({ account }: { account: string }) {
   const query = useQuery({
     queryKey: [...root, 'list', scope, pager.page, pager.pageSize],
     enabled: !blocked,
-    placeholderData: retainQueryScope([...root, 'list', scope]),
     queryFn: ({ signal }) =>
       getHistory(
         filter,
@@ -274,9 +272,8 @@ export function ManagementHistory({ account }: { account: string }) {
     retry: false,
   });
   useEffect(() => {
-    if (query.data && !query.isPlaceholderData)
-      snapshot.current = { scope, id: query.data.snapshot_max_id };
-  }, [query.data, query.isPlaceholderData, scope]);
+    if (query.data) snapshot.current = { scope, id: query.data.snapshot_max_id };
+  }, [query.data, scope]);
   const update = (key: string, value: string) =>
     setParams((old) => {
       const next = new URLSearchParams(old);
@@ -335,10 +332,7 @@ export function ManagementHistory({ account }: { account: string }) {
     snapshot.current = null;
     await client.invalidateQueries({ queryKey: [...root, 'list'] });
   };
-  const operations =
-    query.data?.view === 'operations' && !query.isPlaceholderData && !query.error
-      ? query.data.operations
-      : [];
+  const operations = query.data?.view === 'operations' && !query.error ? query.data.operations : [];
   const current = operations.findIndex((row) => row.id === selected);
   const hasNeighbors = current >= 0 && operations.length > 1;
   const backToGroup =
@@ -497,92 +491,101 @@ export function ManagementHistory({ account }: { account: string }) {
                   {t('admin.managementHistory.selectedGroup')} {!selected && backToGroup}
                 </Note>
               ) : null}
-              <QueryFeedback query={query} />
-              {query.isPending ? (
-                <LoadingState />
-              ) : query.error ? (
-                <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-              ) : (
-                <>
-                  {query.data.total === '0' ? (
-                    <EmptyState
-                      title={t('admin.managementHistory.empty')}
-                      body={t('admin.managementHistory.emptyHelp')}
+              <div
+                {...pager.results(
+                  t(
+                    view === 'groups'
+                      ? 'admin.managementHistory.groups'
+                      : 'admin.managementHistory.individual',
+                  ),
+                )}
+                className="nb-stack"
+              >
+                <QueryFeedback query={query} />
+                {query.isPending ? (
+                  <LoadingState />
+                ) : query.error ? (
+                  <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+                ) : (
+                  <>
+                    {query.data.total === '0' ? (
+                      <EmptyState
+                        title={t('admin.managementHistory.empty')}
+                        body={t('admin.managementHistory.emptyHelp')}
+                      />
+                    ) : query.data.view === 'groups' ? (
+                      <DataTable
+                        caption={t('admin.managementHistory.groups')}
+                        rows={query.data.groups}
+                        rowKey={(row) => row.key}
+                        columns={columns}
+                      />
+                    ) : (
+                      <DataTable
+                        caption={t('admin.managementHistory.individual')}
+                        rows={query.data.operations}
+                        rowKey={(row) => row.id}
+                        selectedKey={selected}
+                        columns={[
+                          {
+                            key: 'action',
+                            header: t('admin.managementHistory.action'),
+                            cell: 'title',
+                            render: (row) => <ActionTitle {...row} />,
+                          },
+                          {
+                            key: 'time',
+                            header: t('admin.managementHistory.time'),
+                            mobileLabel: t('admin.managementHistory.time'),
+                            cell: 'meta',
+                            render: (row) => <AgentTime value={row.created_at} />,
+                          },
+                          {
+                            key: 'actor',
+                            header: t('admin.managementHistory.executor'),
+                            mobileLabel: t('admin.managementHistory.executor'),
+                            cell: 'meta',
+                            render: (row) => <Executor value={row} />,
+                          },
+                          {
+                            key: 'outcome',
+                            header: t('admin.managementHistory.fields.outcome'),
+                            cell: 'status',
+                            render: (row) => <OutcomeBadge outcome={row.outcome} />,
+                          },
+                          {
+                            key: 'counts',
+                            header: t('admin.managementHistory.targetResults'),
+                            mobileLabel: t('admin.managementHistory.targetResults'),
+                            cell: 'meta',
+                            render: (row) => <CountDetails value={row} />,
+                          },
+                          {
+                            key: 'detail',
+                            header: t('admin.managementHistory.details'),
+                            cell: 'action',
+                            render: (row) => (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                aria-label={`${t('admin.managementHistory.details')} · ${row.id}`}
+                                onClick={() => update('mh_detail', row.id)}
+                              >
+                                {t('admin.managementHistory.details')}
+                              </Button>
+                            ),
+                          },
+                        ]}
+                      />
+                    )}
+                    <PagePagination
+                      metadata={pageMetadata(query.data)}
+                      {...pager.controls}
+                      busy={query.isFetching}
                     />
-                  ) : query.data.view === 'groups' ? (
-                    <DataTable
-                      caption={t('admin.managementHistory.groups')}
-                      rows={query.data.groups}
-                      rowKey={(row) => row.key}
-                      columns={columns}
-                    />
-                  ) : (
-                    <DataTable
-                      caption={t('admin.managementHistory.individual')}
-                      rows={query.data.operations}
-                      rowKey={(row) => row.id}
-                      selectedKey={selected}
-                      columns={[
-                        {
-                          key: 'action',
-                          header: t('admin.managementHistory.action'),
-                          cell: 'title',
-                          render: (row) => <ActionTitle {...row} />,
-                        },
-                        {
-                          key: 'time',
-                          header: t('admin.managementHistory.time'),
-                          mobileLabel: t('admin.managementHistory.time'),
-                          cell: 'meta',
-                          render: (row) => <AgentTime value={row.created_at} />,
-                        },
-                        {
-                          key: 'actor',
-                          header: t('admin.managementHistory.executor'),
-                          mobileLabel: t('admin.managementHistory.executor'),
-                          cell: 'meta',
-                          render: (row) => <Executor value={row} />,
-                        },
-                        {
-                          key: 'outcome',
-                          header: t('admin.managementHistory.fields.outcome'),
-                          cell: 'status',
-                          render: (row) => <OutcomeBadge outcome={row.outcome} />,
-                        },
-                        {
-                          key: 'counts',
-                          header: t('admin.managementHistory.targetResults'),
-                          mobileLabel: t('admin.managementHistory.targetResults'),
-                          cell: 'meta',
-                          render: (row) => <CountDetails value={row} />,
-                        },
-                        {
-                          key: 'detail',
-                          header: t('admin.managementHistory.details'),
-                          cell: 'action',
-                          render: (row) => (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              aria-label={`${t('admin.managementHistory.details')} · ${row.id}`}
-                              onClick={() => update('mh_detail', row.id)}
-                            >
-                              {t('admin.managementHistory.details')}
-                            </Button>
-                          ),
-                        },
-                      ]}
-                    />
-                  )}
-                  <PagePagination
-                    metadata={pageMetadata(query.data)}
-                    requestedPage={pager.page}
-                    busy={query.isFetching}
-                    onPageChange={pager.setPage}
-                    onPageSizeChange={pager.setPageSize}
-                  />
-                </>
-              )}
+                  </>
+                )}
+              </div>
             </div>
           </PanelBody>
         </Panel>
@@ -677,7 +680,6 @@ function OperationDetail({
   });
   const items = useQuery({
     queryKey: [...historyRoot(account), 'items', id, pager.page, pager.pageSize],
-    placeholderData: retainQueryScope([...historyRoot(account), 'items', id]),
     queryFn: ({ signal }) => getOperationItems(id, pager.page, pager.pageSize, signal),
     retry: false,
   });
@@ -757,96 +759,97 @@ function OperationDetail({
           </details>
         </div>
       )}
-      <QueryFeedback query={items} />
-      {items.isPending ? (
-        <LoadingState />
-      ) : items.error ? (
-        <ErrorState error={items.error} onRetry={() => void items.refetch()} />
-      ) : (
-        <>
-          {items.data.items.length ? (
-            <FeatureCopy catalog={snapshotCopy}>
-              <DataTable
-                caption={t('admin.managementHistory.targets')}
-                rows={items.data.items}
-                rowKey={(item) => item.ordinal}
-                columns={[
-                  {
-                    key: 'target',
-                    header: t('admin.managementHistory.target'),
-                    cell: 'title',
-                    render: (item) => {
-                      const target = targetLink(item.target_kind, item.target_id);
-                      const fund = item.target_kind === 'credit_fund';
-                      const entry = fund && historyReceipt(item, detail.data?.created_at, account);
-                      const label = fund
-                        ? t('admin.creditFund.title')
-                        : item.target_name ||
-                          (target
-                            ? t(`admin.managementHistory.domains.${target.domain}`) +
-                              ' · ' +
-                              item.target_id
-                            : item.target_id || '—');
-                      const hint = fund
-                        ? item.target_id !== '1' && item.target_id
-                        : item.target_kind +
-                          (item.target_name && item.target_id ? ' · ' + item.target_id : '');
-                      return (
-                        <span>
-                          {target ? <Link to={target.to}>{label}</Link> : label}
-                          {hint && (
-                            <small className="nb-muted management-history__target-kind">
-                              {hint}
+      <div {...pager.results(t('admin.managementHistory.targets'))} className="nb-stack">
+        <QueryFeedback query={items} />
+        {items.isPending ? (
+          <LoadingState />
+        ) : items.error ? (
+          <ErrorState error={items.error} onRetry={() => void items.refetch()} />
+        ) : (
+          <>
+            {items.data.items.length ? (
+              <FeatureCopy catalog={snapshotCopy}>
+                <DataTable
+                  caption={t('admin.managementHistory.targets')}
+                  rows={items.data.items}
+                  rowKey={(item) => item.ordinal}
+                  columns={[
+                    {
+                      key: 'target',
+                      header: t('admin.managementHistory.target'),
+                      cell: 'title',
+                      render: (item) => {
+                        const target = targetLink(item.target_kind, item.target_id);
+                        const fund = item.target_kind === 'credit_fund';
+                        const entry =
+                          fund && historyReceipt(item, detail.data?.created_at, account);
+                        const label = fund
+                          ? t('admin.creditFund.title')
+                          : item.target_name ||
+                            (target
+                              ? t(`admin.managementHistory.domains.${target.domain}`) +
+                                ' · ' +
+                                item.target_id
+                              : item.target_id || '—');
+                        const hint = fund
+                          ? item.target_id !== '1' && item.target_id
+                          : item.target_kind +
+                            (item.target_name && item.target_id ? ' · ' + item.target_id : '');
+                        return (
+                          <span>
+                            {target ? <Link to={target.to}>{label}</Link> : label}
+                            {hint && (
+                              <small className="nb-muted management-history__target-kind">
+                                {hint}
+                              </small>
+                            )}
+                            {entry && (
+                              <Link className="management-history__entry" {...entry}>
+                                {t('admin.creditFund.entry')} →
+                              </Link>
+                            )}
+                          </span>
+                        );
+                      },
+                    },
+                    {
+                      key: 'outcome',
+                      header: t('admin.managementHistory.fields.outcome'),
+                      cell: 'status',
+                      render: (item) => (
+                        <span className="management-history__outcome">
+                          <OutcomeBadge outcome={item.outcome} />
+                          {item.code && (
+                            <small>
+                              <span className="nb-sr">
+                                {t('admin.managementHistory.resultCode')}{' '}
+                              </span>
+                              {item.code}
                             </small>
                           )}
-                          {entry && (
-                            <Link className="management-history__entry" {...entry}>
-                              {t('admin.creditFund.entry')} →
-                            </Link>
-                          )}
                         </span>
-                      );
+                      ),
                     },
-                  },
-                  {
-                    key: 'outcome',
-                    header: t('admin.managementHistory.fields.outcome'),
-                    cell: 'status',
-                    render: (item) => (
-                      <span className="management-history__outcome">
-                        <OutcomeBadge outcome={item.outcome} />
-                        {item.code && (
-                          <small>
-                            <span className="nb-sr">
-                              {t('admin.managementHistory.resultCode')}{' '}
-                            </span>
-                            {item.code}
-                          </small>
-                        )}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'changes',
-                    header: t('admin.managementHistory.changedFields'),
-                    cell: 'meta',
-                    render: (item) => <SnapshotChanges item={item} />,
-                  },
-                ]}
-              />
-            </FeatureCopy>
-          ) : (
-            <p className="nb-muted">{t('admin.managementHistory.noTargets')}</p>
-          )}
-          <PagePagination
-            metadata={pageMetadata(items.data)}
-            requestedPage={pager.page}
-            busy={items.isFetching}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-          />
-        </>
-      )}
+                    {
+                      key: 'changes',
+                      header: t('admin.managementHistory.changedFields'),
+                      cell: 'meta',
+                      render: (item) => <SnapshotChanges item={item} />,
+                    },
+                  ]}
+                />
+              </FeatureCopy>
+            ) : (
+              <p className="nb-muted">{t('admin.managementHistory.noTargets')}</p>
+            )}
+            <PagePagination
+              metadata={pageMetadata(items.data)}
+              {...pager.controls}
+              busy={items.isFetching}
+            />
+          </>
+        )}
+      </div>
     </>
   );
 }

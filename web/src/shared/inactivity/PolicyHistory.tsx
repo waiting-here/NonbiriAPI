@@ -67,42 +67,46 @@ export function PolicyHistory<T>({
             {zh ? '刷新记录' : 'Refresh records'}
           </button>
         </div>
-        {enabled && query.isFetching && <p role="status">{zh ? '正在读取…' : 'Loading…'}</p>}
-        {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
-        {query.isError && !metadata && pager.page !== '1' && (
-          <div className="nb-actions">
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              onClick={() => pager.setPage('1')}
-            >
-              {zh ? '返回第一页' : 'Return to first page'}
-            </button>
-          </div>
-        )}
-        {ready &&
-          (query.data.data.length ? (
-            children(query.data.data)
-          ) : (
-            <EmptyState
-              title={zh ? '暂无记录' : 'No records yet'}
-              body={
-                zh
-                  ? '新的自动执行结果会显示在这里。'
-                  : 'Scheduled execution records will appear here after the policy runs.'
-              }
+        <div
+          {...pager.results(`${title} · ${zh ? '本页记录' : 'Current page'}`)}
+          className="nb-stack"
+        >
+          {enabled && query.isFetching && <p role="status">{zh ? '正在读取…' : 'Loading…'}</p>}
+          {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
+          {query.isError && !metadata && pager.page !== '1' && (
+            <div className="nb-actions">
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary"
+                onClick={() => pager.setPage('1')}
+              >
+                {zh ? '返回第一页' : 'Return to first page'}
+              </button>
+            </div>
+          )}
+          {ready &&
+            (query.data.data.length ? (
+              children(query.data.data)
+            ) : (
+              <EmptyState
+                title={zh ? '暂无记录' : 'No records yet'}
+                body={
+                  zh
+                    ? '新的自动执行结果会显示在这里。'
+                    : 'Scheduled execution records will appear here after the policy runs.'
+                }
+              />
+            ))}
+          {metadata && (
+            <PagePagination
+              alwaysShowJump
+              metadata={metadata}
+              {...pager.controls}
+              requestedPage={ready ? pager.page : undefined}
+              busy={query.isFetching}
             />
-          ))}
-        {metadata && (
-          <PagePagination
-            alwaysShowJump
-            metadata={metadata}
-            requestedPage={ready ? pager.page : undefined}
-            busy={query.isFetching}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-          />
-        )}
+          )}
+        </div>
       </div>
     </details>
   );
