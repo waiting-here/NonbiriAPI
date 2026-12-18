@@ -313,9 +313,19 @@ for (const scenario of [
           await expect(page.getByText('auth', { exact: true })).toHaveCount(0);
         }
         if (name === 'picturebook') {
-          await expect(
-            page.getByText(zh ? '长度上限: 1,500 字' : 'Length limit: 1,500 characters'),
-          ).toBeVisible();
+          const prompt = page.getByRole('textbox', { name: zh ? /^提示词/ : /^Prompt/ });
+          const empty = zh
+            ? '0 / 1,500 UTF-16 单元 · 还可输入 1,500'
+            : '0 / 1,500 UTF-16 units · 1,500 remaining';
+          await expect(page.getByText(empty)).toBeVisible();
+          await expect(prompt).toHaveAccessibleDescription(new RegExp(empty));
+          await prompt.fill('🐟');
+          const used = zh
+            ? '2 / 1,500 UTF-16 单元 · 还可输入 1,498'
+            : '2 / 1,500 UTF-16 units · 1,498 remaining';
+          await expect(page.getByText(used)).toBeVisible();
+          await expect(prompt).toHaveAccessibleDescription(new RegExp(used));
+          await prompt.clear();
           await expect(
             page.locator('legend').filter({ hasText: zh ? /^尺寸$/ : /^Size$/ }),
           ).toHaveCount(0);
