@@ -17,11 +17,12 @@ export function resolveWhaleExpression(
   now: number,
   values: Record<string, number>,
   workingAway: boolean,
+  t: (zh: string, en: string) => string,
 ): { expression: WhaleExpression; statusLabel: string; speech: string } {
   const { whale, home } = snapshot;
 
   if (whale.location.kind === 'foraging') {
-    return { expression: 'calm', statusLabel: '出海找食', speech: '' };
+    return { expression: 'calm', statusLabel: t('出海找食', 'Foraging at sea'), speech: '' };
   }
 
   if (whale.location.kind === 'visiting') {
@@ -30,7 +31,9 @@ export function resolveWhaleExpression(
     const hostName = host ? displayNeighborName(host) : '邻家小筑';
     return {
       expression: 'cheerful',
-      statusLabel: workingAway ? '在外帮工' : '外出串门',
+      statusLabel: workingAway
+        ? t('在外帮工', 'Working away')
+        : t('外出串门', 'Visiting a neighbor'),
       speech: workingAway
         ? `我在【${hostName}】家帮工呢，收工就回小筑～`
         : `阿姆阿姆……【${hostName}】家的白米饭真香！`,
@@ -39,11 +42,11 @@ export function resolveWhaleExpression(
 
   if (whale.tempEmotion && whale.tempEmotion.expiresAt > now) {
     const labelMap: Record<WhaleExpression, string> = {
-      cheerful: '元气愉悦',
-      calm: '发呆放空中',
-      pout: '鼓腮抗议中',
-      panicked: '惊慌冒汗',
-      teary: '委屈巴巴',
+      cheerful: t('元气愉悦', 'Feeling great'),
+      calm: t('发呆放空中', 'Daydreaming'),
+      pout: t('鼓腮抗议中', 'Pouting'),
+      panicked: t('惊慌冒汗', 'Startled'),
+      teary: t('委屈巴巴', 'Feeling hurt'),
     };
     return {
       expression: whale.tempEmotion.expression,
@@ -65,9 +68,11 @@ export function resolveWhaleExpression(
       expression: 'calm',
       statusLabel:
         secondsLeft <= 0
-          ? '已睡饱，唤醒可获得午睡元气'
-          : `趴窝呼呼大睡 (${sleptMin} 分钟)` +
-            (secondsLeft <= 60 ? ` · 距元气还差 ${secondsLeft} 秒` : ''),
+          ? t('已睡饱，唤醒可获得午睡元气', 'Fully rested. Wake her for the nap bonus.')
+          : t(`趴窝呼呼大睡 (${sleptMin} 分钟)`, `Napping (${sleptMin} min)`) +
+            (secondsLeft <= 60
+              ? t(` · 距元气还差 ${secondsLeft} 秒`, ` · ${secondsLeft}s until the bonus`)
+              : ''),
       speech: inDreamWindow
         ? formatWhaleLine(DIALOGUES.sleepingDreams[dreamIdx], whale.name, whale.outfit)
         : '',
@@ -90,7 +95,7 @@ export function resolveWhaleExpression(
     const fullPool = DIALOGUES.idleFull;
     return {
       expression: 'cheerful',
-      statusLabel: `捧碗炫饭 · 叮当攒币中`,
+      statusLabel: t('捧碗炫饭 · 叮当攒币中', 'Eating and earning coins'),
       speech: !isSpeakingNow
         ? ''
         : whale.satiety >= 90
@@ -102,7 +107,7 @@ export function resolveWhaleExpression(
   if (whale.satiety < 30) {
     return {
       expression: 'teary',
-      statusLabel: '饭盆见底，想吃白米饭',
+      statusLabel: t('饭盆见底，想吃白米饭', 'Bowl empty. Time for some rice.'),
       speech: isSpeakingNow
         ? formatWhaleLine(
             DIALOGUES.idleStarving[slot % DIALOGUES.idleStarving.length],
@@ -116,7 +121,7 @@ export function resolveWhaleExpression(
   if (whale.satiety < 60) {
     return {
       expression: 'pout',
-      statusLabel: '饭盆见底 · 嘴硬催饭中',
+      statusLabel: t('饭盆见底 · 嘴硬催饭中', 'Bowl empty. Waiting for a refill.'),
       speech: isSpeakingNow
         ? formatWhaleLine(
             DIALOGUES.idleSlightlyHungry[slot % DIALOGUES.idleSlightlyHungry.length],
@@ -130,7 +135,7 @@ export function resolveWhaleExpression(
   if (whale.satiety < 78) {
     return {
       expression: 'calm',
-      statusLabel: '服务器繁忙 · 死鱼眼摸鱼中',
+      statusLabel: t('服务器繁忙 · 死鱼眼摸鱼中', 'Server busy. Taking a break.'),
       speech: isSpeakingNow
         ? formatWhaleLine(
             DIALOGUES.idleDeadpan[slot % DIALOGUES.idleDeadpan.length],
@@ -143,7 +148,7 @@ export function resolveWhaleExpression(
 
   return {
     expression: 'cheerful',
-    statusLabel: '摸鱼待机中',
+    statusLabel: t('摸鱼待机中', 'Lounging around'),
     speech: isSpeakingNow
       ? formatWhaleLine(happyPool[slot % happyPool.length], whale.name, outfitId)
       : '',

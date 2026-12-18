@@ -1451,6 +1451,17 @@
     gap: 0.18rem;
   }
 
+  .hud-icon-bar :is(.hud-icon-btn, .wh-menu-position) {
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .hud-icon-bar .nb-icon {
+    width: min(1em, 22px);
+    height: min(1em, 22px);
+  }
+
   .hud-icon-btn {
     width: 30px;
     height: 30px;
@@ -1480,9 +1491,11 @@
 
   /* Floating Popover Cards (Status / Sandbox / Custom BG / Help) */
   .hud-popover {
+    /* On short screens the scene scrolls to this panel. Allow a complete control to fit. */
+    --reading-room: min(11rem, 100svh - var(--nb-topbar-height, 4rem) - var(--nb-space-2) - 4px);
     position: absolute;
     width: min(20rem, 100cqi - 2 * var(--nb-space-3));
-    scroll-margin-block-start: calc(var(--nb-topbar-height, 4rem) + var(--nb-space-2));
+    scroll-margin-block-start: var(--nb-space-2);
     overflow-y: auto;
     overscroll-behavior: contain;
     user-select: text;
@@ -1503,7 +1516,7 @@
     top: calc(100% + 10px);
     left: 0;
     max-height: min(
-      calc(100svh - 100% - 6rem),
+      max(var(--reading-room), 100svh - 100% - 6rem),
       calc(
         max(var(--whale-stage-height, 75svh) - 100% - var(--nb-space-3), var(--whale-scene-space)) -
           10px - var(--dock-clearance)
@@ -1514,7 +1527,10 @@
   .hud-popover--right {
     --panel-bottom: calc(var(--dock-clearance) + var(--toolbar-height) + var(--nb-space-2));
     bottom: var(--panel-bottom);
-    max-height: calc(min(100% - var(--nb-space-2), 100svh - 5rem) - var(--panel-bottom));
+    max-height: min(
+      calc(100% - var(--nb-space-2) - var(--panel-bottom)),
+      max(var(--reading-room), 100svh - 5rem - var(--panel-bottom))
+    );
   }
 
   @keyframes popoverFadeIn {
@@ -1528,14 +1544,29 @@
     }
   }
 
+  .hud-popover :is(.nb-btn, .nb-badge) {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .hud-popover .nb-badge {
+    border-radius: var(--nb-radius-control);
+  }
+  .hud-popover input[type='range'] {
+    margin: 0;
+  }
+
   .hud-popover__head {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: 0.5rem;
   }
 
   .hud-popover__head > div {
+    flex: 1 1 9rem;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -1564,7 +1595,7 @@
   }
 
   .hud-inline-input {
-    flex: 1;
+    flex: 1 1 7em;
     min-width: 0;
     padding: 0.28rem 0.55rem;
     border-radius: 12px;
@@ -1583,6 +1614,8 @@
 
   .hud-meter-label {
     display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.35rem;
     justify-content: space-between;
     font-size: 0.75rem;
     color: var(--nb-color-text-muted);
@@ -2123,6 +2156,7 @@
 
   .ui-switch-row {
     display: flex;
+    min-height: 38px;
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
@@ -2134,12 +2168,16 @@
 
   .ui-switch-row > span {
     display: inline-flex;
+    min-width: 0;
+    overflow-wrap: anywhere;
     align-items: center;
     gap: 0.35rem;
   }
 
-  .ui-switch {
+  input.ui-switch {
     position: relative;
+    min-width: 0;
+    min-height: 0;
     appearance: none;
     flex: none;
     width: 41px;
@@ -2152,8 +2190,10 @@
     transition: background 150ms;
   }
 
-  .ui-switch::before {
+  input.ui-switch::before {
     content: '';
+    border: none;
+    transform: none;
     position: absolute;
     top: 2px;
     left: 2px;
@@ -2165,12 +2205,12 @@
     transition: transform 150ms;
   }
 
-  .ui-switch:checked {
+  input.ui-switch:checked {
     background: var(--sky-blue);
     border-color: var(--sky-blue);
   }
 
-  .ui-switch:checked::before {
+  input.ui-switch:checked::before {
     transform: translateX(18px);
   }
 
@@ -2665,30 +2705,24 @@
       transform-origin: bottom right;
     }
 
-    /* Horizontal scrollable quick-action chip strip instead of tall vertical column blocking the window */
+    /* The scene reserves a row for these actions. Keep every action visible at larger text sizes. */
     .stage-quick-pills {
       top: 56px;
       left: 10px;
       right: 10px;
       flex-direction: row;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 0.36rem;
-      overflow-x: auto;
-      scrollbar-width: none;
+      gap: min(0.36rem, 7px);
       padding: 2px 2px 4px;
-      pointer-events: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-
-    .stage-quick-pills::-webkit-scrollbar {
-      display: none;
     }
 
     .floating-action-pill {
-      flex: 0 0 auto;
-      white-space: nowrap;
-      padding: 0.28rem 0.62rem;
+      max-width: 100%;
+      min-height: 40px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      padding: 0.28rem min(0.62rem, 10px);
       font-size: 0.72rem;
     }
 
@@ -2968,16 +3002,43 @@
     }
 
     .floating-action-pill {
-      padding: 0.24rem 0.52rem;
+      padding: 0.24rem min(0.52rem, 9px);
       font-size: 0.69rem;
+    }
+  }
+
+  @container whale-stage (width < 14rem) {
+    .hud-identity__row {
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .hud-status-trigger {
+      gap: 6px;
+      padding-inline: 10px;
+      border-radius: var(--nb-radius-card);
+    }
+
+    .hud-status-trigger .hud-chevron {
+      width: 18px;
+      height: 18px;
+    }
+
+    .hud-popover {
+      padding: 12px;
+    }
+
+    .hud-popover .nb-btn {
+      padding-inline: 10px;
+      border-radius: var(--nb-radius-control);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .deck-panel,
     .dock-item,
-    .ui-switch,
-    .ui-switch::before {
+    input.ui-switch,
+    input.ui-switch::before {
       transition: none;
     }
 

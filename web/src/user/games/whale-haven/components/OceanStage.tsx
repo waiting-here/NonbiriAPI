@@ -59,8 +59,14 @@ import {
 const CABIN_FURNITURE = ['shell_cabinet', 'pearl_clock', 'sea_planter'] as const;
 
 // A short viewport can show the dock while the top of its open panel is behind the site bar.
-function revealPanel(panel: HTMLDivElement | null) {
+function revealPanel(panel: HTMLElement | null) {
   panel?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
+
+function focusControl(control: HTMLElement | null | undefined) {
+  if (!control) return;
+  control.focus({ preventScroll: true });
+  revealPanel(control);
 }
 
 // State deadlines come from the last server tick, not the device's date.
@@ -233,8 +239,7 @@ export function OceanStage({
     const returning = wasPure.current && !pureView;
     wasPure.current = pureView;
     if (pureView || (returning && settingsOpen)) {
-      viewToggle.current?.focus({ preventScroll: true });
-      viewToggle.current?.scrollIntoView?.({ block: 'nearest' });
+      focusControl(viewToggle.current);
       return;
     }
     if (!settingsOpen) return;
@@ -243,6 +248,7 @@ export function OceanStage({
     Array.from(buttons ?? [])
       .find((button) => button.getClientRects().length)
       ?.focus({ preventScroll: true });
+    revealPanel(tools.current);
   }, [settingsOpen, pureView]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pokeStreakRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
@@ -303,7 +309,7 @@ export function OceanStage({
 
   const nowMs = useHavenTime(snapshot.lastTickAt);
   const workingAway = !!social.away?.working;
-  const resolved = resolveWhaleExpression(snapshot, nowMs, values, workingAway);
+  const resolved = resolveWhaleExpression(snapshot, nowMs, values, workingAway, t);
   const stageTalk = resolveStageConversations(
     snapshot,
     resolved.speech,
@@ -435,10 +441,6 @@ export function OceanStage({
 
   const ourVisitingWhale = visitingGuests.find((guest) => guest.mine);
   const atSea = whale.location.kind === 'foraging';
-  const awayStatus = t(
-    resolved.statusLabel,
-    atSea ? 'Foraging at sea' : workingAway ? 'Working away' : 'Visiting a neighbor',
-  );
   const awayDetail =
     whale.location.kind === 'visiting' &&
     (workingAway
@@ -547,12 +549,21 @@ export function OceanStage({
         }}
         title={
           viewingNeighbor
-            ? `「${viewingNeighbor.whaleName}」的深海蓝鲸软垫小窝`
+            ? t(
+                `「${viewingNeighbor.whaleName}」的深海蓝鲸软垫小窝`,
+                `${viewingNeighbor.whaleName}’s bed`,
+              )
             : !canUseBed
-              ? awayStatus
+              ? resolved.statusLabel
               : isSleepingInBed
-                ? `「${whale.name}」正在软垫窝里呼呼大睡（点击轻拍唤醒她）`
-                : `深海蓝鲸软垫小窝（点击哄「${whale.name}」走过去趴着睡午觉！）`
+                ? t(
+                    `「${whale.name}」正在软垫窝里呼呼大睡（点击轻拍唤醒她）`,
+                    `Tap to wake ${whale.name}`,
+                  )
+                : t(
+                    `深海蓝鲸软垫小窝（点击哄「${whale.name}」走过去趴着睡午觉！）`,
+                    `Put ${whale.name} down for a nap`,
+                  )
         }
       >
         {isSleepingInBed && !pureView && Boolean(stageTalk.hostSpeech) && (
@@ -572,7 +583,7 @@ export function OceanStage({
 
         <img
           src={getSceneAssetUrl('props/whale-bed-base.webp')}
-          alt="深海蓝鲸软垫小床"
+          alt={t('深海蓝鲸软垫小床', 'Blue whale bed')}
           className="cabin-bed__base"
           style={isSleepingInBed && sleepCanvasReady ? { opacity: 0 } : undefined}
           draggable={false}
@@ -598,7 +609,7 @@ export function OceanStage({
 
         {!pureView && canUseBed && (
           <span className={`cabin-bed__pill ${isSleepingInBed ? 'is-active' : ''}`}>
-            {isSleepingInBed ? '🔔 点击唤醒' : '💤 哄她趴睡'}
+            {isSleepingInBed ? t('🔔 点击唤醒', '🔔 Wake up') : t('💤 哄她趴睡', '💤 Nap')}
           </span>
         )}
       </button>
@@ -607,7 +618,7 @@ export function OceanStage({
         <>
           <img
             src={getSceneAssetUrl(DECOR_CATALOG.jelly_lamp.artwork)}
-            alt="幽蓝数据水母夜灯"
+            alt={t('幽蓝数据水母夜灯', 'Blue jellyfish nightlight')}
             className="decor-jelly"
             draggable={false}
           />
@@ -625,7 +636,7 @@ export function OceanStage({
       {activeDecor.includes('coral_tea') && (
         <img
           src={getSceneAssetUrl(DECOR_CATALOG.coral_tea.artwork)}
-          alt="珊瑚恒温电饭煲茶几"
+          alt={t('珊瑚恒温电饭煲茶几', 'Coral rice cooker table')}
           className="decor-tea"
           draggable={false}
         />
@@ -713,7 +724,7 @@ export function OceanStage({
                 className="guest-tag"
                 style={{ background: '#e0f4f1', color: '#0e2b27', borderColor: '#7fcfc1' }}
               >
-                屋主鲸 · {viewingNeighbor.whaleName}
+                {t('屋主鲸 ·', 'Host ·')} {viewingNeighbor.whaleName}
               </span>
             </div>
           ) : (
@@ -796,17 +807,22 @@ export function OceanStage({
           </div>
 
           {/* Diegetic Neighbor Porcelain Whale Rice Basin */}
-          <div className="diegetic-prop diegetic-prop--right" aria-label="邻家青花鲸鱼饭碗">
+          <div
+            className="diegetic-prop diegetic-prop--right"
+            aria-label={t('邻家青花鲸鱼饭碗', 'Host’s bowl')}
+          >
             <div className="diegetic-prop__badge">
               <span>{viewingNeighbor.troughGrams > 0 ? '🍚' : '🥣'}</span>
               <strong>{formatBowlGrams(viewingNeighbor.troughGrams)}</strong>
               <span className="diegetic-prop__sub">
-                {viewingNeighbor.troughGrams > 0 ? '余粮充足' : '已吃空'}
+                {viewingNeighbor.troughGrams > 0
+                  ? t('余粮充足', 'Food left')
+                  : t('已吃空', 'Empty')}
               </span>
             </div>
             <img
               src={neighborBowlImgUrl}
-              alt="邻家白米饭碗"
+              alt={t('邻家白米饭碗', 'Host’s rice bowl')}
               className="diegetic-prop__img"
               draggable={false}
             />
@@ -829,11 +845,14 @@ export function OceanStage({
               home.unclaimedPearls > 0
                 ? t(
                     `从存钱罐收取 ${home.unclaimedPearls} 枚小鲸币`,
-                    `Collect ${home.unclaimedPearls} whale coins from the bank`,
+                    `Collect ${home.unclaimedPearls} whale ${home.unclaimedPearls === 1 ? 'coin' : 'coins'} from the bank`,
                   )
-                : `小鲸币积攒进度 ${Math.floor(home.pearlProgress)}%${
-                    workingGuests.length > 0 ? `（${workingGuests.length} 只打工客鲸加速中）` : ''
-                  }（存钱罐上限 ${maxPearls} 枚）`
+                : t(
+                    `小鲸币积攒进度 ${Math.floor(home.pearlProgress)}%${
+                      workingGuests.length > 0 ? `（${workingGuests.length} 只打工客鲸加速中）` : ''
+                    }（存钱罐上限 ${maxPearls} 枚）`,
+                    `Coin progress ${Math.floor(home.pearlProgress)}% · Capacity ${maxPearls}${workingGuests.length ? ` · Helpers ${workingGuests.length}` : ''}`,
+                  )
             }
           >
             <div className="diegetic-prop__badge">
@@ -843,13 +862,19 @@ export function OceanStage({
                 <small>/{maxPearls}</small>
               </strong>
               <span className="diegetic-prop__sub">
-                {home.unclaimedPearls > 0 ? '点击收币' : `${Math.floor(home.pearlProgress)}%`}
+                {home.unclaimedPearls > 0
+                  ? t('点击收币', 'Collect')
+                  : `${Math.floor(home.pearlProgress)}%`}
               </span>
             </div>
 
             <img
               src={piggyBankImgUrl}
-              alt={isGoldenClam ? '鎏金皇冠鲸鱼存钱罐' : '蓝鲸陶瓷存钱罐'}
+              alt={
+                isGoldenClam
+                  ? t('鎏金皇冠鲸鱼存钱罐', 'Crowned whale bank')
+                  : t('蓝鲸陶瓷存钱罐', 'Blue whale bank')
+              }
               className="diegetic-prop__img diegetic-prop__img--piggy"
               draggable={false}
             />
@@ -887,8 +912,14 @@ export function OceanStage({
                         tabIndex={0}
                         title={
                           activeGuests.length > 0
-                            ? '点击换一幕小鲸鱼们的对话 / 听她讲冷笑话与冷知识！'
-                            : '点击气泡听她讲冷笑话、深海冷知识或程序员梗！'
+                            ? t(
+                                '点击换一幕小鲸鱼们的对话 / 听她讲冷笑话与冷知识！',
+                                'Play another conversation or joke',
+                              )
+                            : t(
+                                '点击气泡听她讲冷笑话、深海冷知识或程序员梗！',
+                                'Hear a joke or an ocean fact',
+                              )
                         }
                         onClick={(e) => {
                           e.stopPropagation();
@@ -956,7 +987,7 @@ export function OceanStage({
                         <button
                           type="button"
                           className="whale-zone-head"
-                          title="摸摸头（触发挥手打招呼互动！）"
+                          title={t('摸摸头（触发挥手打招呼互动！）', 'Pat her head for a wave')}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleZoneClick('head');
@@ -965,7 +996,10 @@ export function OceanStage({
                         <button
                           type="button"
                           className="whale-zone-body"
-                          title="戳一戳（触发受惊鼓腮反应，连戳会生气哦！）"
+                          title={t(
+                            '戳一戳（触发受惊鼓腮反应，连戳会生气哦！）',
+                            'Poke her belly. Too many pokes may upset her.',
+                          )}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleZoneClick('body');
@@ -998,7 +1032,10 @@ export function OceanStage({
                         <button
                           type="button"
                           className="whale-zone-head"
-                          title="摸摸头（触发享受闭眼微笑与呆毛物理弹跳！）"
+                          title={t(
+                            '摸摸头（触发享受闭眼微笑与呆毛物理弹跳！）',
+                            'Pat her head for a smile',
+                          )}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleZoneClick('head');
@@ -1008,7 +1045,10 @@ export function OceanStage({
                         <button
                           type="button"
                           className="whale-zone-body"
-                          title="戳一戳（触发受惊物理震颤，连戳会鼓腮生气哦！）"
+                          title={t(
+                            '戳一戳（触发受惊物理震颤，连戳会鼓腮生气哦！）',
+                            'Poke her belly. Too many pokes may upset her.',
+                          )}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleZoneClick('body');
@@ -1023,11 +1063,13 @@ export function OceanStage({
                 const targetNb = snapshot.neighbors.find(
                   (n) => whale.location.kind === 'visiting' && n.id === whale.location.neighborId,
                 );
-                const targetName = targetNb ? displayNeighborName(targetNb) : '邻家海湾';
+                const targetName = targetNb
+                  ? displayNeighborName(targetNb, t('匿名饲养员', 'Anonymous keeper'))
+                  : t('邻家海湾', 'a neighbor');
                 return (
                   <div className="away-sign" onClick={(e) => e.stopPropagation()}>
                     <div className="nb-badge nb-badge--warm" style={{ marginBottom: '0.45rem' }}>
-                      {awayStatus}
+                      {resolved.statusLabel}
                     </div>
                     <div style={{ fontSize: '0.98rem', fontWeight: 700, marginBottom: '0.35rem' }}>
                       {atSea
@@ -1125,7 +1167,7 @@ export function OceanStage({
                     key={stageTalk.guestSpeeches[guest.neighborId]}
                   >
                     <span className="whale-speech__speaker">
-                      {guestNeighbor?.whaleName ?? '客鲸'}
+                      {guestNeighbor?.whaleName ?? t('客鲸', 'Guest whale')}
                     </span>
                     {stageTalk.guestSpeeches[guest.neighborId]}
                   </div>
@@ -1139,7 +1181,7 @@ export function OceanStage({
                 >
                   {renderMode === 'pet' ? (
                     <WhalePetActor
-                      alt={guestNeighbor?.whaleName ?? '客鲸'}
+                      alt={guestNeighbor?.whaleName ?? t('客鲸', 'Guest whale')}
                       outfit={guestNeighbor?.whaleOutfit ?? 'maid_classic'}
                       expression={guestExpr}
                       isWorkerUniform={isWorking}
@@ -1152,7 +1194,7 @@ export function OceanStage({
                     />
                   ) : (
                     <WhaleRigActor
-                      alt={guestNeighbor?.whaleName ?? '客鲸'}
+                      alt={guestNeighbor?.whaleName ?? t('客鲸', 'Guest whale')}
                       outfit={guestNeighbor?.whaleOutfit ?? 'maid_classic'}
                       expression={guestExpr}
                       renderMode={renderMode}
@@ -1187,7 +1229,10 @@ export function OceanStage({
               e.stopPropagation();
               onQuickRefill();
             }}
-            title={`青花金鲸恒温饭碗：${formatBowlGrams(home.troughGrams)} / ${values.trough_grams}g（点击一键添饭）`}
+            title={t(
+              `青花金鲸恒温饭碗：${formatBowlGrams(home.troughGrams)} / ${values.trough_grams}g（点击一键添饭）`,
+              `Refill the bowl (${formatBowlGrams(home.troughGrams)} / ${values.trough_grams}g)`,
+            )}
           >
             <div className="diegetic-prop__badge">
               <span>{home.troughGrams > 0 ? '🍚' : '🥣'}</span>
@@ -1199,7 +1244,11 @@ export function OceanStage({
 
             <img
               src={homeBowlImgUrl}
-              alt={home.troughGrams > 0 ? '热腾腾白米饭碗' : '空青花鲸鱼饭碗'}
+              alt={
+                home.troughGrams > 0
+                  ? t('热腾腾白米饭碗', 'Bowl of warm rice')
+                  : t('空青花鲸鱼饭碗', 'Empty whale bowl')
+              }
               className="diegetic-prop__img diegetic-prop__img--bowl"
               draggable={false}
             />
@@ -1223,9 +1272,9 @@ export function OceanStage({
             e.stopPropagation();
             onTogglePureView();
           }}
-          title="退出纯享观赏模式，恢复悬浮菜单"
+          title={t('退出纯享观赏模式，恢复悬浮菜单', 'Show the menus again')}
         >
-          <Camera size={15} /> 退出纯享画面
+          <Camera size={15} /> {t('退出纯享画面', 'Show menus')}
         </button>
       ) : (
         <div className="hud-strip">
@@ -1236,7 +1285,7 @@ export function OceanStage({
               if (event.key !== 'Escape' || !statusPopoverOpen || event.defaultPrevented) return;
               event.preventDefault();
               setStatusPopoverOpen(false);
-              statusTrigger.current?.focus({ preventScroll: true });
+              focusControl(statusTrigger.current);
             }}
           >
             <div
@@ -1257,7 +1306,10 @@ export function OceanStage({
                 e.preventDefault();
                 e.currentTarget.click();
               }}
-              title="点击展开鲸鱼娘详细状态、改名与试衣间快捷入口"
+              title={t(
+                '点击展开鲸鱼娘详细状态、改名与试衣间快捷入口',
+                'View status, change name or open the wardrobe',
+              )}
             >
               <span className="hud-avatar-dot">
                 <img src={getSceneAssetUrl(currentOutfitMeta.previewSprite)} alt="" />
@@ -1268,10 +1320,22 @@ export function OceanStage({
                   <span className="hud-lv-pill">Lv.{affectionInfo.level}</span>
                 </div>
                 <div className="hud-mini-bars">
-                  <span className="hud-mini-meter" title={`饱食度 ${Math.round(whale.satiety)}%`}>
+                  <span
+                    className="hud-mini-meter"
+                    title={t(
+                      `饱食度 ${Math.round(whale.satiety)}%`,
+                      `Fullness ${Math.round(whale.satiety)}%`,
+                    )}
+                  >
                     <i style={{ width: `${whale.satiety}%`, background: satietyColor }} />
                   </span>
-                  <span className="hud-mini-meter" title={`心情值 ${Math.round(whale.mood)}%`}>
+                  <span
+                    className="hud-mini-meter"
+                    title={t(
+                      `心情值 ${Math.round(whale.mood)}%`,
+                      `Mood ${Math.round(whale.mood)}%`,
+                    )}
+                  >
                     <i style={{ width: `${whale.mood}%`, background: '#5cc8ff' }} />
                   </span>
                 </div>
@@ -1283,7 +1347,9 @@ export function OceanStage({
             </div>
 
             {whale.satiety < 30 && home.troughGrams <= 0 && !viewingNeighbor && (
-              <span className="hud-alert-chip hud-alert-chip--danger">🥺 断粮饥饿</span>
+              <span className="hud-alert-chip hud-alert-chip--danger">
+                {t('🥺 断粮饥饿', '🥺 Hungry')}
+              </span>
             )}
 
             {/* Expandable Character Detail Card */}
@@ -1299,7 +1365,7 @@ export function OceanStage({
                       onRename={onRenameWhale}
                       onClose={(restoreFocus) => {
                         setNameDraft(null);
-                        if (restoreFocus) statusTrigger.current?.focus({ preventScroll: true });
+                        if (restoreFocus) focusControl(statusTrigger.current);
                       }}
                     />
                   ) : (
@@ -1308,11 +1374,14 @@ export function OceanStage({
                         <div style={{ fontWeight: 800, fontSize: '0.96rem' }}>
                           🐋 {whale.name}{' '}
                           <span className="nb-badge nb-badge--teal">
-                            Lv.{affectionInfo.level} {affectionInfo.title}
+                            <span>
+                              <span style={{ whiteSpace: 'nowrap' }}>Lv.{affectionInfo.level}</span>{' '}
+                              {affectionInfo.title}
+                            </span>
                           </span>
                         </div>
                         <div style={{ fontSize: '0.75rem', opacity: 0.85, marginTop: 2 }}>
-                          {whale.location.kind !== 'home' ? awayStatus : resolved.statusLabel}
+                          {resolved.statusLabel}
                         </div>
                         <div
                           style={{
@@ -1323,7 +1392,7 @@ export function OceanStage({
                           }}
                         >
                           {whale.energizedUntil && whale.energizedUntil > nowMs
-                            ? '午睡元气生效中'
+                            ? t('午睡元气生效中', 'Nap bonus active')
                             : ''}
                         </div>
                       </div>
@@ -1342,7 +1411,7 @@ export function OceanStage({
                 <div className="hud-popover__meters">
                   <div>
                     <div className="hud-meter-label">
-                      <span>🍚 饱食度</span>
+                      <span>{t('🍚 饱食度', '🍚 Fullness')}</span>
                       <strong>{Math.round(whale.satiety)}%</strong>
                     </div>
                     <div className="stat-meter__bar">
@@ -1354,7 +1423,7 @@ export function OceanStage({
                   </div>
                   <div>
                     <div className="hud-meter-label">
-                      <span>🎵 心情值</span>
+                      <span>{t('🎵 心情值', '🎵 Mood')}</span>
                       <strong>{Math.round(whale.mood)}%</strong>
                     </div>
                     <div className="stat-meter__bar">
@@ -1403,7 +1472,8 @@ export function OceanStage({
                       onOpenWardrobe();
                     }}
                   >
-                    <Shirt size={13} /> {currentOutfitMeta.emoji} {currentOutfitMeta.name}
+                    <Shirt size={13} /> {currentOutfitMeta.emoji}{' '}
+                    {t(currentOutfitMeta.name, `Wardrobe · ${currentOutfitMeta.name}`)}
                   </button>
                 </div>
               </div>
@@ -1418,9 +1488,11 @@ export function OceanStage({
               if (event.key !== 'Escape' || !settingsOpen || event.defaultPrevented) return;
               event.preventDefault();
               onCloseSettings();
-              stageRef.current
-                ?.querySelector<HTMLButtonElement>('[aria-controls="stage-settings"]')
-                ?.focus({ preventScroll: true });
+              focusControl(
+                stageRef.current?.querySelector<HTMLButtonElement>(
+                  '[aria-controls="stage-settings"]',
+                ),
+              );
             }}
           >
             <div
@@ -1519,10 +1591,13 @@ export function OceanStage({
                 }}
                 title={
                   !audioSettings.sfxEnabled && !audioSettings.ambientEnabled
-                    ? '音效已静音（点击开启软萌互动音效与深海海浪声）'
+                    ? t('音效已静音（点击开启软萌互动音效与深海海浪声）', 'Sound settings · Muted')
                     : audioSettings.ambientEnabled
-                      ? '声效与深海海浪白噪音已开启（点击调节音量）'
-                      : '软萌互动音效已开启（点击调节音量或开启深海海浪声）'
+                      ? t('声效与深海海浪白噪音已开启（点击调节音量）', 'Sound settings · Waves on')
+                      : t(
+                          '软萌互动音效已开启（点击调节音量或开启深海海浪声）',
+                          'Sound settings · Effects on',
+                        )
                 }
               >
                 {!audioSettings.sfxEnabled && !audioSettings.ambientEnabled ? (
@@ -1544,7 +1619,7 @@ export function OceanStage({
                   setStatusPopoverOpen(false);
                   setHelpOpen(false);
                 }}
-                title="切换深海小筑背景图或上传自定义壁纸"
+                title={t('切换深海小筑背景图或上传自定义壁纸', 'Choose a background')}
               >
                 <ImageIcon size={15} />
               </button>
@@ -1554,7 +1629,11 @@ export function OceanStage({
                 type="button"
                 className="hud-icon-btn"
                 onClick={onToggleTheme}
-                title={theme === 'light' ? '切换深色界面主题' : '切换浅色界面主题'}
+                title={
+                  theme === 'light'
+                    ? t('切换深色界面主题', 'Switch to dark mode')
+                    : t('切换浅色界面主题', 'Switch to light mode')
+                }
               >
                 {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
               </button>
@@ -1565,7 +1644,7 @@ export function OceanStage({
                 className="hud-icon-btn"
                 ref={viewToggle}
                 onClick={onTogglePureView}
-                title="隐藏所有菜单栏（纯享桌宠背景模式）"
+                title={t('隐藏所有菜单栏（纯享桌宠背景模式）', 'Hide menus for wallpaper view')}
               >
                 <Camera size={15} />
               </button>
@@ -1582,7 +1661,7 @@ export function OceanStage({
                   setBgPopoverOpen(false);
                   setStatusPopoverOpen(false);
                 }}
-                title="操作指南"
+                title={t('操作指南', 'How to play')}
               >
                 <HelpCircle size={15} />
               </button>
@@ -1591,17 +1670,8 @@ export function OceanStage({
             {/* Audio & Deep-Sea Ambient Settings Popover */}
             {settingsOpen && audioPopoverOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--right">
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <span style={{ fontWeight: 800, fontSize: '0.88rem' }}>🎵 小筑音效与海浪声</span>
-                  <span className="nb-badge nb-badge--teal">
-                    音量 {Math.round(audioSettings.volume * 100)}%
-                  </span>
+                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>
+                  {t('🎵 小筑音效与海浪声', '🎵 Sounds and waves')}
                 </div>
 
                 <div className="ui-switch-group">
@@ -1615,7 +1685,7 @@ export function OceanStage({
                       if (next.sfxEnabled) soundEngine.play('headpat');
                     }}
                   >
-                    交互音效
+                    {t('交互音效', 'Sound effects')}
                   </UiSwitch>
 
                   <UiSwitch
@@ -1627,18 +1697,18 @@ export function OceanStage({
                       setAudioSettings(next);
                     }}
                   >
-                    <Waves size={13} /> 深海潮汐白噪音
+                    <Waves size={13} /> {t('深海潮汐白噪音', 'Ocean waves')}
                   </UiSwitch>
                 </div>
 
                 <div style={{ display: 'grid', gap: '0.25rem' }}>
                   <div className="hud-meter-label">
-                    <span>🔉 主音量调节</span>
+                    <span>{t('🔉 主音量调节', '🔉 Volume')}</span>
                     <strong>{Math.round(audioSettings.volume * 100)}%</strong>
                   </div>
                   <input
                     type="range"
-                    aria-label="主音量"
+                    aria-label={t('主音量', 'Volume')}
                     min={0}
                     max={100}
                     step={5}
@@ -1660,21 +1730,21 @@ export function OceanStage({
                     className="nb-btn nb-btn--sm"
                     onClick={() => soundEngine.play('headpat')}
                   >
-                    🫧 试听摸头
+                    {t('🫧 试听摸头', '🫧 Preview pat')}
                   </button>
                   <button
                     type="button"
                     className="nb-btn nb-btn--sm"
                     onClick={() => soundEngine.play('poke')}
                   >
-                    🍮 试听戳肚
+                    {t('🍮 试听戳肚', '🍮 Preview poke')}
                   </button>
                   <button
                     type="button"
                     className="nb-btn nb-btn--sm"
                     onClick={() => soundEngine.play('coin_harvest', { coinCount: 4 })}
                   >
-                    🪙 试听收币
+                    {t('🪙 试听收币', '🪙 Preview coins')}
                   </button>
                 </div>
               </div>
@@ -1683,9 +1753,14 @@ export function OceanStage({
             {/* Custom Background Picker Popover */}
             {settingsOpen && bgPopoverOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--right">
-                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>🖼️ 深海小筑背景设置</div>
+                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>
+                  {t('🖼️ 深海小筑背景设置', '🖼️ Background')}
+                </div>
                 <div style={{ fontSize: '0.76rem', opacity: 0.82, lineHeight: 1.45 }}>
-                  默认自动适配桌面横版与手机竖版温馨木屋插画，也支持上传任意自定义壁纸。
+                  {t(
+                    '默认自动适配桌面横版与手机竖版温馨木屋插画，也支持上传任意自定义壁纸。',
+                    'The cabin fits both portrait and landscape screens. You can also choose your own picture.',
+                  )}
                 </div>
                 <input
                   ref={fileInputRef}
@@ -1703,7 +1778,7 @@ export function OceanStage({
                       setBgPopoverOpen(false);
                     }}
                   >
-                    🏡 深海温馨木屋（默认）
+                    {t('🏡 深海温馨木屋（默认）', '🏡 Cabin (default)')}
                   </button>
                   <button
                     type="button"
@@ -1713,14 +1788,14 @@ export function OceanStage({
                       setBgPopoverOpen(false);
                     }}
                   >
-                    🌊 极简蔚蓝浅湾
+                    {t('🌊 极简蔚蓝浅湾', '🌊 Blue bay')}
                   </button>
                   <button
                     type="button"
                     className="nb-btn nb-btn--sm"
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    <Upload size={13} /> 上传自定义图
+                    <Upload size={13} /> {t('上传自定义图', 'Choose an image')}
                   </button>
                   {hasCustomUploadBg && (
                     <button
@@ -1731,7 +1806,7 @@ export function OceanStage({
                         setBgPopoverOpen(false);
                       }}
                     >
-                      <Trash2 size={13} /> 清除上传
+                      <Trash2 size={13} /> {t('清除上传', 'Remove image')}
                     </button>
                   )}
                 </div>
@@ -1741,21 +1816,35 @@ export function OceanStage({
             {/* Quick Help Popover */}
             {settingsOpen && helpOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--right">
-                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>💡 深海小筑微交互指南</div>
+                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>
+                  {t('💡 深海小筑微交互指南', '💡 How to play')}
+                </div>
                 <div style={{ fontSize: '0.77rem', opacity: 0.88, lineHeight: 1.55 }}>
-                  • <strong>视线与漫步</strong>
-                  ：待机时瞳孔会平滑跟随鼠标，鲸鱼娘也会在木屋贝壳地毯上自由散步。
-                  <br />• <strong>摸头与戳肚子</strong>
-                  ：点击头顶顺毛挥手加心情；连戳肚子会触发受惊鼓腮抗议！
+                  • <strong>{t('视线与漫步', 'Looking around.')}</strong>
+                  {t(
+                    '：待机时瞳孔会平滑跟随鼠标，鲸鱼娘也会在木屋贝壳地毯上自由散步。',
+                    ' Your whale can watch your pointer and wander across the shell rug.',
+                  )}
+                  <br />• <strong>{t('摸头与戳肚子', 'Play together.')}</strong>
+                  {t(
+                    '：点击头顶顺毛挥手加心情；连戳肚子会触发受惊鼓腮抗议！',
+                    ' Pat her head to cheer her up. Poke her belly too often and she’ll puff up her cheeks.',
+                  )}
                   <br />
                   {t(
                     '摸戳、聊天、哄睡及免费待客共享每日前三次羁绊奖励。',
                     'Petting, chatting, bedtime and free guest interactions share three Bond XP awards per site day.',
                   )}
-                  <br />• <strong>场景家具</strong>
-                  ：点击左下【蓝鲸存钱罐】收小鲸币，点击右下【青花鲸鱼碗】添白米饭，点击后方【蓝鲸软窝】互动。
-                  <br />• <strong>双端自适应</strong>：桌面端宽屏横版小屋 +
-                  手机端竖版错层榻榻米自动无缝切换。
+                  <br />• <strong>{t('场景家具', 'Around the cabin.')}</strong>
+                  {t(
+                    '：点击左下【蓝鲸存钱罐】收小鲸币，点击右下【青花鲸鱼碗】添白米饭，点击后方【蓝鲸软窝】互动。',
+                    ' Tap the bank on the left to collect coins, the bowl on the right to add food, or the bed to tuck her in or wake her up.',
+                  )}
+                  <br />• <strong>{t('双端自适应', 'Screen size.')}</strong>
+                  {t(
+                    '：桌面端宽屏横版小屋 + 手机端竖版错层榻榻米自动无缝切换。',
+                    ' The cabin switches between a wide room and a tall room as the screen changes.',
+                  )}
                 </div>
               </div>
             )}
@@ -1965,20 +2054,29 @@ export function OceanStage({
                   }}
                   title={
                     activeGuests.length >= 2 && !whale.isSleeping
-                      ? '三鲸同堂热闹开聊！点击触发一幕三鲸群像对话（展示 12 秒）'
+                      ? t(
+                          '三鲸同堂热闹开聊！点击触发一幕三鲸群像对话（展示 12 秒）',
+                          'Play a 12-second chat with three whales',
+                        )
                       : activeGuests.length === 1 && !whale.isSleeping
-                        ? '点击触发屋主鲸与客鲸斗嘴/巡视对话（展示 12 秒）'
-                        : '听小鲸鱼讲深海冷知识、谐音冷笑话或程序员梗'
+                        ? t(
+                            '点击触发屋主鲸与客鲸斗嘴/巡视对话（展示 12 秒）',
+                            'Play a 12-second chat with your guest',
+                          )
+                        : t(
+                            '听小鲸鱼讲深海冷知识、谐音冷笑话或程序员梗',
+                            'Hear an ocean fact or a joke',
+                          )
                   }
                 >
                   <MessageCircle size={14} />{' '}
                   {activeGuests.length >= 2 && !whale.isSleeping
-                    ? '三鲸群聊'
+                    ? t('三鲸群聊', 'Trio chat')
                     : activeGuests.length === 1 && !whale.isSleeping
-                      ? '双鲸斗嘴'
+                      ? t('双鲸斗嘴', 'Duo chat')
                       : isPhoneStage
-                        ? '唠嗑'
-                        : '唠嗑/冷笑话'}
+                        ? t('唠嗑', 'Chat')
+                        : t('唠嗑/冷笑话', 'Chat & jokes')}
                 </button>
               )}
               {whale.location.kind === 'home' && (
@@ -1988,26 +2086,30 @@ export function OceanStage({
                   onClick={triggerSleepOrWake}
                   title={
                     whale.isSleeping
-                      ? '轻拍唤醒软垫窝里呼呼大睡的小鲸鱼'
-                      : '哄小鲸鱼走去蓝鲸软垫窝趴着睡午觉（省粮模式 + 恢复心情）'
+                      ? t('轻拍唤醒软垫窝里呼呼大睡的小鲸鱼', 'Pat your whale to wake her up')
+                      : t(
+                          '哄小鲸鱼走去蓝鲸软垫窝趴着睡午觉（省粮模式 + 恢复心情）',
+                          'Put your whale down for a nap to save food and improve her mood',
+                        )
                   }
                 >
                   {whale.isSleeping
                     ? isPhoneStage
-                      ? '🔔 唤醒'
-                      : '🔔 轻拍唤醒'
+                      ? t('🔔 唤醒', '🔔 Wake')
+                      : t('🔔 轻拍唤醒', '🔔 Wake up')
                     : isPhoneStage
-                      ? '💤 趴睡'
-                      : '💤 哄她趴睡'}
+                      ? t('💤 趴睡', '💤 Nap')
+                      : t('💤 哄她趴睡', '💤 Nap')}
                 </button>
               )}
               <button
                 type="button"
                 className="floating-action-pill"
                 onClick={onRandomVisitView}
-                title="查找其他开放的海湾"
+                title={t('查找其他开放的海湾', 'Find other open havens')}
               >
-                <Compass size={14} /> {isPhoneStage ? '逛海湾' : '查找海湾'}
+                <Compass size={14} />{' '}
+                {isPhoneStage ? t('逛海湾', 'Explore') : t('查找海湾', 'Find havens')}
               </button>
             </div>
           )}

@@ -1,3 +1,7 @@
+/* Only the page scrolls beneath the site bar. Keep the full height of nested panels. */
+html:has(.whale-haven .ocean-frame) {
+  scroll-padding-block-start: calc(var(--nb-topbar-height, 4rem) + 4px);
+}
 .whale-haven {
   position: relative;
   isolation: isolate;
@@ -95,7 +99,7 @@
   z-index: 40;
   --deck-top: calc(var(--nb-topbar-height, 4rem) + 6px);
   --deck-room: max(208px, calc(100dvh - var(--deck-top) - 90px - env(safe-area-inset-bottom, 0px)));
-  scroll-margin-block-start: var(--deck-top);
+  scroll-margin-block-start: 2px;
 }
 .whale-haven .deck-panel--drawer {
   top: auto;
@@ -391,6 +395,18 @@
 /* Keep all seven actions within the scene, even in a short desktop window.
    On a narrow stage, stack icons above labels before splitting into two rows. */
 @container whale-stage (width < 55rem) {
+  .whale-haven .hud-strip {
+    --dock-clearance: calc(max(80px, 2.5rem) + env(safe-area-inset-bottom, 0px));
+    --toolbar-height: 46px;
+  }
+  .whale-haven .hud-icon-bar {
+    padding: 2px 4px;
+    gap: 3px;
+  }
+  .whale-haven .hud-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
   .whale-haven .floating-dock {
     width: min(var(--dock-width), calc(100% - 12px));
     gap: 2px;
@@ -455,7 +471,7 @@
   }
   .whale-haven .hud-strip {
     margin-bottom: 52px;
-    --dock-clearance: calc(max(116px, 5rem) + env(safe-area-inset-bottom, 0px));
+    --dock-clearance: calc(max(116px, 3.625rem) + env(safe-area-inset-bottom, 0px));
   }
 }
 @container whale-stage (width >= 55rem) {

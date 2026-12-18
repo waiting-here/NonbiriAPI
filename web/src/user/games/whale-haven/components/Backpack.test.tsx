@@ -123,6 +123,7 @@ describe('sleep thresholds shown before waking a whale', () => {
       snap.lastTickAt,
       { sleep_qualify_seconds: threshold },
       false,
+      (zh) => zh,
     );
     expect(state.statusLabel.includes('已睡饱')).toBe(ready);
   });

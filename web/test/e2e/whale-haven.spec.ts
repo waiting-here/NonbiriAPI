@@ -174,6 +174,10 @@ test('the haven keeps the name, level, balances, speech and settings reachable',
     '1,234,567,890.123',
   ]);
   await expect(stage.locator('.whale-speech')).toContainText('听我讲个海湾冷笑话！');
+  const shortcuts = stage.locator('.stage-quick-pills');
+  await expect(shortcuts.getByRole('button', { name: /Chat/ })).toBeVisible();
+  await expect(shortcuts.getByRole('button', { name: /Nap/ })).toBeVisible();
+  await expect(shortcuts.getByRole('button', { name: /Explore|Find havens/ })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 
   for (const [width, height] of [
@@ -235,6 +239,8 @@ test('the haven keeps the name, level, balances, speech and settings reachable',
     await status.press('Enter');
     const card = stage.locator('.hud-popover--left');
     await expect(card).toContainText('蓝色小肥鱼');
+    await expect(card).toContainText('Fullness');
+    await expect(card).toContainText('Mood');
     const box = (await stage.boundingBox())!;
     const detail = (await card.boundingBox())!;
     expect(detail.x + detail.width).toBeLessThanOrEqual(box.x + box.width);
@@ -248,7 +254,12 @@ test('the haven keeps the name, level, balances, speech and settings reachable',
     await expect(tools).toBeInViewport({ ratio: 0.95 });
     const after = (await settings.boundingBox())!;
     expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
-    await tools.getByRole('button', { name: '操作指南' }).click();
+    await tools.getByRole('button', { name: /Sound settings/ }).click();
+    await expect(stage.getByRole('switch', { name: 'Ocean waves' })).toBeVisible();
+    await expect(stage.getByRole('slider', { name: 'Volume' })).toBeVisible();
+    await tools.getByRole('button', { name: 'Choose a background' }).click();
+    await expect(stage.getByRole('button', { name: /Cabin/ })).toBeVisible();
+    await tools.getByRole('button', { name: 'How to play' }).click();
     const guide = stage.locator('.hud-popover--right');
     await expect(guide).toBeInViewport({ ratio: 0.9 });
     await expect(guide).toContainText('Bond XP');
@@ -263,6 +274,69 @@ test('the haven keeps the name, level, balances, speech and settings reachable',
     await page.keyboard.press('Escape');
     await expect(tools).toBeHidden();
     await expect(settings).toBeFocused();
+  }
+  errors.assertNone();
+});
+
+test('large text keeps the shortcuts, name editor and sound controls usable below the site bar', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  Object.assign(profile.snapshot.whale, { name: '蓝色小肥鱼', hasCompletedNaming: true });
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/profile', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  await page.addStyleTag({ content: 'html {font-size:32px !important}' });
+  const stage = page.locator('.ocean-frame');
+  const status = stage.locator('.hud-status-trigger');
+  const panel = stage.locator('.hud-popover');
+  const tools = stage.getByRole('group', { name: 'Haven settings' });
+  const shortcuts = stage.locator('.stage-quick-pills');
+  await expect(status).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const size of [
+    { width: 320, height: 812 },
+    { width: 667, height: 320 },
+  ]) {
+    await page.setViewportSize(size);
+    const fits = (el: HTMLElement | SVGElement) => el.scrollWidth <= el.clientWidth + 1;
+    const belowBar = (el: HTMLElement | SVGElement) =>
+      el.getBoundingClientRect().top >=
+      (document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) - 1;
+    await expect.poll(() => shortcuts.evaluate(fits)).toBe(true);
+    await status.click();
+    await expect.poll(() => panel.evaluate(fits)).toBe(true);
+    await panel.getByRole('button', { name: 'Rename' }).click();
+    const name = panel.getByRole('textbox', { name: 'Whale nickname' });
+    await expect(name).toBeFocused();
+    await expect.poll(() => name.evaluate(belowBar)).toBe(true);
+    await expect.poll(() => panel.evaluate(fits)).toBe(true);
+    await panel.getByRole('button', { name: 'Cancel' }).click();
+    await expect(status).toBeFocused();
+    await status.press('Escape');
+    await stage.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect.poll(() => tools.evaluate(belowBar)).toBe(true);
+    await tools.getByRole('button', { name: /Sound settings/ }).click();
+    await expect.poll(() => panel.evaluate(belowBar)).toBe(true);
+    await expect.poll(() => panel.evaluate(fits)).toBe(true);
+    const sound = panel.getByRole('switch', { name: 'Sound effects' });
+    const soundBox = (await sound.boundingBox())!;
+    expect(soundBox.width).toBeGreaterThan(soundBox.height);
+    expect((await panel.boundingBox())!.height).toBeGreaterThan(100);
+    await sound.click();
+    await expect(sound).not.toBeChecked();
+    await sound.click();
+    await expect(sound).toBeChecked();
+    const volume = panel.getByRole('slider', { name: 'Volume' });
+    await volume.scrollIntoViewIfNeeded();
+    await expect(volume).toBeInViewport({ ratio: 0.95 });
+    await volume.press('Escape');
+    await expect(tools).toBeHidden();
   }
   errors.assertNone();
 });
