@@ -64,6 +64,10 @@
 .loan-facts > [data-effect='received'] dd {
   color: var(--nb-color-accent);
 }
+.penalty-open {
+  scroll-margin-block-end: var(--nb-space-4);
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
+}
 .loan-record + .loan-record {
   border-top: 2px solid var(--nb-color-border);
   margin-top: 1.5rem;
