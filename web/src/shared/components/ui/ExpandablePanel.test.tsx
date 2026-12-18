@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
@@ -47,4 +47,28 @@ it('keeps an inline draft open after outside clicks and Escape, then restores tr
   expect(trigger).toHaveFocus();
   await user.click(trigger);
   expect(screen.getByRole('textbox', { name: 'Price' })).toHaveValue('25');
+});
+
+it('focuses the requested input on open without moving focus on subsequent edits', async () => {
+  const form = (target: string) => (
+    <StrictMode>
+      <ExpandablePanel
+        open
+        title="Settings"
+        closeLabel="Close"
+        onClose={() => {}}
+        initialFocus={(panel) => panel.querySelector<HTMLInputElement>(`input[name="${target}"]`)}
+      >
+        <input aria-label="Name" name="name" />
+        <input aria-label="Value" name="value" />
+      </ExpandablePanel>
+    </StrictMode>
+  );
+  const { rerender } = render(form('value'));
+  const field = screen.getByRole('textbox', { name: 'Value' });
+  expect(field).toHaveFocus();
+  rerender(form('name'));
+  expect(field).toHaveFocus();
+  await userEvent.setup().keyboard('123');
+  expect(field).toHaveValue('123');
 });

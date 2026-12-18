@@ -1,5 +1,5 @@
 import { Button } from '@shared/components/ui/Button';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from 'react';
 import './expandable-panel.css';
 
 export function ExpandablePanel({
@@ -12,6 +12,7 @@ export function ExpandablePanel({
   unmountOnClose = false,
   dismissOnEscape = false,
   footer,
+  initialFocus,
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,14 +23,24 @@ export function ExpandablePanel({
   dismissOnEscape?: boolean;
   children: ReactNode;
   footer?: ReactNode;
+  initialFocus?: (panel: HTMLElement) => HTMLElement | null;
 }) {
   const ref = useRef<HTMLElement>(null);
   const titleID = useId();
+  const focusOnOpen = useEffectEvent((panel: HTMLElement) => {
+    const field = initialFocus?.(panel);
+    if (field && panel.contains(field)) {
+      field.scrollIntoView?.({ block: 'center' });
+      field.focus({ preventScroll: true });
+    } else {
+      panel.scrollIntoView?.({ block: 'start' });
+      panel.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+    }
+  });
   useEffect(() => {
     if (!open || !ref.current) return;
     const previous = document.activeElement;
-    ref.current.scrollIntoView?.({ block: 'start' });
-    ref.current.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+    focusOnOpen(ref.current);
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
@@ -53,12 +64,7 @@ export function ExpandablePanel({
         <h2 id={titleID} tabIndex={-1}>
           {title}
         </h2>
-        <Button
-          type="button"
-
-          disabled={busy}
-          onClick={onClose}
-        >
+        <Button type="button" disabled={busy} onClick={onClose}>
           {closeLabel}
         </Button>
       </div>

@@ -3,7 +3,7 @@ import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { LakeFields } from '../features/lakenotes/LakeFields';
 import './games.css';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -68,11 +68,7 @@ import {
 } from '../features/games/gameDraft';
 
 type Write = { pause: boolean; config: GamesConfig };
-function focusProblem(name?: string) {
-  const panel = document.querySelector<HTMLElement>(
-    '.admin-games-page .nb-expandable-panel:not([hidden])',
-  );
-  if (!panel) return;
+function problemField(panel: HTMLElement, name?: string) {
   const inputs = Array.from(
     panel.querySelectorAll<HTMLInputElement>('input:not([type="checkbox"])'),
   );
@@ -90,8 +86,7 @@ function focusProblem(name?: string) {
     fold.open = true;
     fold = fold.parentElement?.closest('details') ?? null;
   }
-  field?.scrollIntoView?.({ block: 'center' });
-  field?.focus({ preventScroll: true });
+  return field ?? null;
 }
 
 function GamesEditor({
@@ -219,24 +214,21 @@ function GamesEditor({
     if (problem || !changed || stale || locked) return;
     void write({ pause: false, config: canonical });
   };
-  // Opening a panel may be a deferred route change. Focus after the new
-  // panel has actually mounted and placed focus on its heading.
-  const pendingFocus = useRef<ConfigGame | null>(null);
-  useEffect(() => {
-    if (!active || pendingFocus.current !== active) return;
-    pendingFocus.current = null;
-    if (problem?.game === active) focusProblem(problem.field);
-  }, [active, problem?.game, problem?.field]);
   const open = (game: ConfigGame) => {
     if (active !== game) {
-      pendingFocus.current = game;
       setActive(game);
-    } else if (problem?.game === game) {
-      focusProblem(problem.field);
+      return;
+    }
+    const panel = document.querySelector<HTMLElement>(
+      '.admin-games-page .nb-expandable-panel:not([hidden])',
+    );
+    if (!panel) return;
+    const field = problem?.game === game ? problemField(panel, problem.field) : null;
+    if (field) {
+      field.scrollIntoView?.({ block: 'center' });
+      field.focus({ preventScroll: true });
     } else {
-      document
-        .querySelector('.admin-games-page .nb-expandable-panel')
-        ?.scrollIntoView?.({ block: 'start' });
+      panel.scrollIntoView?.({ block: 'start' });
     }
   };
   const close = () => {
@@ -425,6 +417,9 @@ function GamesEditor({
         <ExpandablePanel
           key={active ?? 'closed'}
           open={active !== null}
+          initialFocus={(panel) =>
+            problem && problem.game === active ? problemField(panel, problem.field) : null
+          }
           title={active ? label(active) : ''}
           closeLabel={t('common.close')}
           onClose={close}
