@@ -432,215 +432,226 @@ export function CharityCatalogPanel({
       />
       {queryValid && <QueryFeedback query={catalog} />}
       {retained ? <ErrorState error={catalog.error} onRetry={busy ? undefined : retry} /> : null}
-      {!queryValid ? null : catalog.isPending && !pageData ? (
-        <LoadingState />
-      ) : catalog.error && !retained ? (
-        <ErrorState error={catalog.error} onRetry={retry} />
-      ) : pageData ? (
-        <div className="economy-catalog-results" aria-busy={busy}>
-          {busy && (
-            <span className="sr-only" role="status">
-              {t('common.loading')}
-            </span>
-          )}
-          {priceCount === 0 ? (
-            <EmptyState
-              title={t('user.charity.catalog.emptyTitle')}
-              body={
-                filter.query
-                  ? t('user.charity.presentation.noSearchMatch', { query: filter.query })
-                  : hasCatalogFilters
-                    ? t('user.charity.presentation.filteredEmpty')
-                    : t('user.charity.catalog.emptyBody')
-              }
-              action={
-                filter.query ? (
-                  <button
-                    type="button"
-                    className="nb-btn nb-btn--secondary"
-                    onClick={() => submitQuery('')}
-                  >
-                    {t('user.charity.presentation.clearSearch')}
-                  </button>
-                ) : hasCatalogFilters ? (
-                  <button type="button" className="nb-btn nb-btn--secondary" onClick={clearFilters}>
-                    {t('user.charity.presentation.showAll')}
-                  </button>
-                ) : undefined
-              }
-            />
-          ) : (
-            <DataTable
-              caption={t('user.charity.catalog.modelsList')}
-              rows={pageData.models}
-              rowKey={(model) => model.id}
-              columns={[
-                {
-                  key: 'name',
-                  header: t('user.charity.modelName'),
-                  cell: 'title',
-                  render: (model) => (
-                    <>
-                      <button
-                        type="button"
-                        className="charity-model-name"
-                        aria-expanded={expanded.has(model.id)}
-                        aria-controls={`charity-model-${model.id}`}
-                        onClick={() => toggleDescription(model.id)}
-                      >
-                        <code>
-                          <ModelCallName value={model.fullName} />
-                        </code>
-                        <Icon name={expanded.has(model.id) ? 'chevron-down' : 'chevron-right'} />
-                      </button>
-                      <ModelTypesSummary value={model.modelTypes} />
-                      {model.publicDescription ? (
-                        <div className="charity-catalog-description">
-                          <TextSummary
-                            text={model.publicDescription}
-                            className="charity-catalog-summary nb-small nb-muted"
-                          >
-                            <button
-                              type="button"
-                              className="nb-btn nb-btn--link charity-catalog-more"
-                              aria-expanded={expanded.has(model.id)}
-                              aria-controls={`charity-model-${model.id}`}
-                              onClick={() => toggleDescription(model.id)}
+      <div
+        {...pager.results(t('user.charity.catalog.modelsList'))}
+        className="economy-catalog-results"
+        aria-busy={busy}
+      >
+        {!queryValid ? null : catalog.isPending && !pageData ? (
+          <LoadingState />
+        ) : catalog.error && !retained ? (
+          <ErrorState error={catalog.error} onRetry={retry} />
+        ) : pageData ? (
+          <>
+            {busy && (
+              <span className="sr-only" role="status">
+                {t('common.loading')}
+              </span>
+            )}
+            {priceCount === 0 ? (
+              <EmptyState
+                title={t('user.charity.catalog.emptyTitle')}
+                body={
+                  filter.query
+                    ? t('user.charity.presentation.noSearchMatch', { query: filter.query })
+                    : hasCatalogFilters
+                      ? t('user.charity.presentation.filteredEmpty')
+                      : t('user.charity.catalog.emptyBody')
+                }
+                action={
+                  filter.query ? (
+                    <button
+                      type="button"
+                      className="nb-btn nb-btn--secondary"
+                      onClick={() => submitQuery('')}
+                    >
+                      {t('user.charity.presentation.clearSearch')}
+                    </button>
+                  ) : hasCatalogFilters ? (
+                    <button
+                      type="button"
+                      className="nb-btn nb-btn--secondary"
+                      onClick={clearFilters}
+                    >
+                      {t('user.charity.presentation.showAll')}
+                    </button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <DataTable
+                caption={t('user.charity.catalog.modelsList')}
+                rows={pageData.models}
+                rowKey={(model) => model.id}
+                columns={[
+                  {
+                    key: 'name',
+                    header: t('user.charity.modelName'),
+                    cell: 'title',
+                    render: (model) => (
+                      <>
+                        <button
+                          type="button"
+                          className="charity-model-name"
+                          aria-expanded={expanded.has(model.id)}
+                          aria-controls={`charity-model-${model.id}`}
+                          onClick={() => toggleDescription(model.id)}
+                        >
+                          <code>
+                            <ModelCallName value={model.fullName} />
+                          </code>
+                          <Icon name={expanded.has(model.id) ? 'chevron-down' : 'chevron-right'} />
+                        </button>
+                        <ModelTypesSummary value={model.modelTypes} />
+                        {model.publicDescription ? (
+                          <div className="charity-catalog-description">
+                            <TextSummary
+                              text={model.publicDescription}
+                              className="charity-catalog-summary nb-small nb-muted"
                             >
-                              {t(
-                                expanded.has(model.id)
-                                  ? 'user.charity.catalog.collapseDescription'
-                                  : 'user.charity.catalog.expandDescription',
-                              )}
-                            </button>
-                          </TextSummary>
-                        </div>
-                      ) : null}
-                    </>
-                  ),
-                },
-                {
-                  key: 'status',
-                  header: t('user.charity.presentation.status'),
-                  cell: 'status',
-                  render: (model) => (
-                    <StatusBadge tone={AVAILABILITY_TONE[model.availability]}>
-                      {t(AVAILABILITY_COPY[model.availability])}
-                    </StatusBadge>
-                  ),
-                },
-                {
-                  key: 'price',
-                  header: t('user.charity.userPrice'),
-                  mobileLabel: t('user.charity.userPrice'),
-                  cell: 'meta',
-                  render: (model) => (
-                    <CharityPriceTable
-                      {...contextPriceProps(model.pricing, t)}
-                      {...priceTime(model, true)}
-                      compact
-                      mode={model.pricing.mode}
-                      rows={priceRows(model, t)}
-                      serverNow={pageData.serverNow}
-                      effectiveDiscount={model.effectiveDiscount}
-                      recurringDiscount={model.recurringDiscount}
-                      discount={discountProps(model)}
-                    />
-                  ),
-                },
-                {
-                  key: 'levels',
-                  header: t('user.charity.catalog.allowedLevels'),
-                  mobileLabel: t('user.charity.catalog.allowedLevels'),
-                  cell: 'meta',
-                  render: (model) =>
-                    model.allowedLevels.length
-                      ? formatLevelRanges(
-                          model.allowedLevels,
-                          i18n.language.startsWith('zh') ? '、' : ', ',
-                        )
-                      : t('user.charity.catalog.noAllowedLevels'),
-                },
-                {
-                  key: 'copy',
-                  header: t('common.workflow.actions'),
-                  cell: 'action',
-                  align: 'action',
-                  render: (model) => (
-                    <div className="nb-actions">
-                      <CopyValue
-                        showValue={false}
-                        variant="secondary"
-                        value={model.fullName}
-                        label={t('user.charity.modelName')}
+                              <button
+                                type="button"
+                                className="nb-btn nb-btn--link charity-catalog-more"
+                                aria-expanded={expanded.has(model.id)}
+                                aria-controls={`charity-model-${model.id}`}
+                                onClick={() => toggleDescription(model.id)}
+                              >
+                                {t(
+                                  expanded.has(model.id)
+                                    ? 'user.charity.catalog.collapseDescription'
+                                    : 'user.charity.catalog.expandDescription',
+                                )}
+                              </button>
+                            </TextSummary>
+                          </div>
+                        ) : null}
+                      </>
+                    ),
+                  },
+                  {
+                    key: 'status',
+                    header: t('user.charity.presentation.status'),
+                    cell: 'status',
+                    render: (model) => (
+                      <StatusBadge tone={AVAILABILITY_TONE[model.availability]}>
+                        {t(AVAILABILITY_COPY[model.availability])}
+                      </StatusBadge>
+                    ),
+                  },
+                  {
+                    key: 'price',
+                    header: t('user.charity.userPrice'),
+                    mobileLabel: t('user.charity.userPrice'),
+                    cell: 'meta',
+                    render: (model) => (
+                      <CharityPriceTable
+                        {...contextPriceProps(model.pricing, t)}
+                        {...priceTime(model, true)}
+                        compact
+                        mode={model.pricing.mode}
+                        rows={priceRows(model, t)}
+                        serverNow={pageData.serverNow}
+                        effectiveDiscount={model.effectiveDiscount}
+                        recurringDiscount={model.recurringDiscount}
+                        discount={discountProps(model)}
                       />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setPreflightModel(model)}
-                      >
-                        {t('user.core.preflight.openAction')}
-                      </Button>
-                    </div>
-                  ),
-                },
-              ]}
-              renderDetail={(model) =>
-                expanded.has(model.id) ? (
-                  <section
-                    id={`charity-model-${model.id}`}
-                    className="charity-model-detail"
-                    aria-label={model.fullName}
-                  >
-                    {model.publicDescription ? <p>{model.publicDescription}</p> : null}
-                    <CharityPriceTable
-                      {...contextPriceProps(model.pricing, t)}
-                      {...priceTime(model)}
-                      mode={model.pricing.mode}
-                      rows={priceRows(model, t)}
-                      serverNow={pageData.serverNow}
-                      effectiveDiscount={model.effectiveDiscount}
-                      recurringDiscount={model.recurringDiscount}
-                      discount={discountProps(model)}
-                    />
-                    <RecentCharitySuccess value={model.recentSuccess} />
-                    <p>
-                      {t('user.charity.catalog.yourAccess')}:{' '}
-                      {t(
-                        model.levelAllowed
-                          ? 'user.charity.catalog.allowedForMe'
-                          : 'user.charity.catalog.deniedForMe',
-                      )}
-                    </p>
-                    {!model.levelAllowed ? (
+                    ),
+                  },
+                  {
+                    key: 'levels',
+                    header: t('user.charity.catalog.allowedLevels'),
+                    mobileLabel: t('user.charity.catalog.allowedLevels'),
+                    cell: 'meta',
+                    render: (model) =>
+                      model.allowedLevels.length
+                        ? formatLevelRanges(
+                            model.allowedLevels,
+                            i18n.language.startsWith('zh') ? '、' : ', ',
+                          )
+                        : t('user.charity.catalog.noAllowedLevels'),
+                  },
+                  {
+                    key: 'copy',
+                    header: t('common.workflow.actions'),
+                    cell: 'action',
+                    align: 'action',
+                    render: (model) => (
+                      <div className="nb-actions">
+                        <CopyValue
+                          showValue={false}
+                          variant="secondary"
+                          value={model.fullName}
+                          label={t('user.charity.modelName')}
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setPreflightModel(model)}
+                        >
+                          {t('user.core.preflight.openAction')}
+                        </Button>
+                      </div>
+                    ),
+                  },
+                ]}
+                renderDetail={(model) =>
+                  expanded.has(model.id) ? (
+                    <section
+                      id={`charity-model-${model.id}`}
+                      className="charity-model-detail"
+                      aria-label={model.fullName}
+                    >
+                      {model.publicDescription ? <p>{model.publicDescription}</p> : null}
+                      <CharityPriceTable
+                        {...contextPriceProps(model.pricing, t)}
+                        {...priceTime(model)}
+                        mode={model.pricing.mode}
+                        rows={priceRows(model, t)}
+                        serverNow={pageData.serverNow}
+                        effectiveDiscount={model.effectiveDiscount}
+                        recurringDiscount={model.recurringDiscount}
+                        discount={discountProps(model)}
+                      />
+                      <RecentCharitySuccess value={model.recentSuccess} />
                       <p>
-                        {t('user.charity.catalog.resourceAvailability')}:{' '}
+                        {t('user.charity.catalog.yourAccess')}:{' '}
                         {t(
-                          model.currentlyAvailable
-                            ? 'user.charity.catalog.currentlyAvailable'
-                            : 'user.charity.catalog.currentlyUnavailable',
+                          model.levelAllowed
+                            ? 'user.charity.catalog.allowedForMe'
+                            : 'user.charity.catalog.deniedForMe',
                         )}
                       </p>
-                    ) : null}
-                  </section>
-                ) : null
-              }
-            />
-          )}
-          <div className="economy-catalog-pagination">
-            <PagePagination
-              metadata={pageData.pagination}
-              busy={busy}
-              onPageChange={changePage}
-              onPageSizeChange={changePageSize}
-              requestedPage={filter.page}
-            />
-          </div>
-        </div>
-      ) : (
-        <LoadingState />
-      )}
+                      {!model.levelAllowed ? (
+                        <p>
+                          {t('user.charity.catalog.resourceAvailability')}:{' '}
+                          {t(
+                            model.currentlyAvailable
+                              ? 'user.charity.catalog.currentlyAvailable'
+                              : 'user.charity.catalog.currentlyUnavailable',
+                          )}
+                        </p>
+                      ) : null}
+                    </section>
+                  ) : null
+                }
+              />
+            )}
+            <div className="economy-catalog-pagination">
+              <PagePagination
+                metadata={pageData.pagination}
+                busy={busy}
+                onPageChange={changePage}
+                onPageSizeChange={changePageSize}
+                resultsId={pager.controls.resultsId}
+                requestedPage={filter.page}
+              />
+            </div>
+          </>
+        ) : (
+          <LoadingState />
+        )}
+      </div>
       <ModelPreflightSheet
         open={Boolean(preflightModel)}
         onClose={() => setPreflightModel(null)}

@@ -151,6 +151,8 @@ function install(pending = false, role: 'admin' | 'steward' = 'admin', keyCount 
         ),
       );
     if (url.pathname === `${root}/donations`) return json(page([summary(current)], url));
+    if (url.pathname === `${root}/time-context`) return json({ mode: 'site', offset_minutes: 0 });
+    if (url.pathname === `${root}/donations/7/uses` && method === 'GET') return json(page([], url));
     if (url.pathname === `${root}/donations/7`) return json(current);
     if (
       url.pathname === `${root}/donations/7/keys` ||
@@ -679,10 +681,11 @@ describe('managed donation page integration', () => {
         },
       );
       await view.user.click(await screen.findByRole('button', { name: 'Manage donated key #31' }));
-      const selected = await screen.findByRole('heading', { name: 'Service key head31…tail' });
+      const heading = /^#31 ·\s*Service key head31…tail$/;
+      const selected = await screen.findByRole('heading', { name: heading });
       expect(selected.closest('section.is-selected')).toBeVisible();
       expect(
-        screen.queryByRole('heading', { name: 'Service key head11…tail' }),
+        screen.queryByRole('heading', { name: /Service key head11…tail$/ }),
       ).not.toBeInTheDocument();
       expect(
         requests.some(
@@ -701,7 +704,7 @@ describe('managed donation page integration', () => {
       expect(params.has('donation_id')).toBe(false);
       expect(params.has('donation_key')).toBe(false);
       await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
-      expect(await screen.findByRole('heading', { name: 'Service key head31…tail' })).toBeVisible();
+      expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
     },
   );
   it.each(['admin', 'steward'] as const)(
@@ -719,7 +722,7 @@ describe('managed donation page integration', () => {
       await view.user.click(await screen.findByRole('button', { name: 'Manage donated key #31' }));
       await waitFor(() => expect(lost).toHaveBeenCalled());
       expect(
-        screen.queryByRole('heading', { name: 'Service key head31…tail' }),
+        screen.queryByRole('heading', { name: /Service key head31…tail$/ }),
       ).not.toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: 'Manage donated key #31' }),

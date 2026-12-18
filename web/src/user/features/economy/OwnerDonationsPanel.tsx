@@ -286,41 +286,41 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
             }
           />
         ) : null}
-        {query.error ? (
-          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-        ) : null}
-        {queryValid && query.isPending ? <LoadingState /> : null}
-        {query.data && canShowLastRead(query.error) ? (
-          <>
-            {!query.data.data.length ? (
-              <EmptyState
-                title={t('user.charity.noDonations')}
-                body={t('user.charity.ownerPages.noMatches')}
-              />
-            ) : (
-              <div className="economy-donation-list nb-list" aria-busy={query.isFetching}>
-                {query.data.data.map((item) => (
-                  <DonationSummary
-                    key={item.id}
-                    item={item}
-                    disabled={query.isFetching || Boolean(query.error)}
-                    returnTo={`${location.pathname}${location.search}`}
-                  />
-                ))}
-              </div>
-            )}
-            {query.data.data.length > 0 || pager.page !== '1' ? (
-              <PagePagination
-                alwaysShowJump
-                metadata={query.data.pagination}
-                requestedPage={pager.page}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
-                busy={query.isFetching}
-              />
-            ) : null}
-          </>
-        ) : null}
+        <div {...pager.results(t(viewLabel[view]))} className="nb-stack">
+          {query.error ? (
+            <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+          ) : null}
+          {queryValid && query.isPending ? <LoadingState /> : null}
+          {query.data && canShowLastRead(query.error) ? (
+            <>
+              {!query.data.data.length ? (
+                <EmptyState
+                  title={t('user.charity.noDonations')}
+                  body={t('user.charity.ownerPages.noMatches')}
+                />
+              ) : (
+                <div className="economy-donation-list nb-list" aria-busy={query.isFetching}>
+                  {query.data.data.map((item) => (
+                    <DonationSummary
+                      key={item.id}
+                      item={item}
+                      disabled={query.isFetching || Boolean(query.error)}
+                      returnTo={`${location.pathname}${location.search}`}
+                    />
+                  ))}
+                </div>
+              )}
+              {query.data.data.length > 0 || pager.page !== '1' ? (
+                <PagePagination
+                  alwaysShowJump
+                  metadata={query.data.pagination}
+                  {...pager.controls}
+                  busy={query.isFetching}
+                />
+              ) : null}
+            </>
+          ) : null}
+        </div>
       </Tabs>
     </div>
   );

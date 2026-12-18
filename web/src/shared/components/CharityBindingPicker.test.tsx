@@ -560,13 +560,15 @@ describe('CharityBindingPicker numbered source flow', () => {
     await screen.findByText('https://safe.example/source-1');
     let pager = screen.getAllByRole('navigation', { name: 'Pagination' })[0];
     await view.user.click(within(pager).getByRole('button', { name: 'Next' }));
-    await screen.findByRole('button', { name: /source-21/ });
+    const sourceChoice = await screen.findByRole('button', { name: /source-21/ });
+    expect(sourceChoice.closest('[role="group"]')).toHaveFocus();
     await view.user.click(screen.getByRole('button', { name: /source-21/ }));
 
     await screen.findByText('safe key 1', { selector: 'strong' });
     pager = screen.getAllByRole('navigation', { name: 'Pagination' })[0];
     await view.user.click(within(pager).getByRole('button', { name: 'Next' }));
-    await screen.findByRole('button', { name: /safe key 22/ });
+    const keyChoice = await screen.findByRole('button', { name: /safe key 22/ });
+    expect(keyChoice.closest('[role="group"]')).toHaveFocus();
     await view.user.click(screen.getByText('safe key 22', { selector: 'strong' }));
 
     await waitFor(() => expect(modelCheckbox('model-1')).toBeVisible());
@@ -574,6 +576,8 @@ describe('CharityBindingPicker numbered source flow', () => {
     pager = screen.getAllByRole('navigation', { name: 'Pagination' })[0];
     await view.user.click(within(pager).getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(modelCheckbox('model-21')).toBeVisible());
+    expect(document.activeElement).toContainElement(modelCheckbox('model-21'));
+    expect(document.activeElement).toHaveAttribute('id', pager.getAttribute('aria-controls'));
     await view.user.click(modelCheckbox('model-21'));
     expect(screen.getByRole('heading', { name: 'Selected connections (2)' })).toBeVisible();
 

@@ -920,34 +920,34 @@ export function CharitySourceBrowser({
               }))}
             />
           ) : null}
-          {!sourceQueryValid ? null : sources.isPending ? (
-            <LoadingState />
-          ) : sources.error ? (
-            <ErrorState error={sources.error} onRetry={() => void sources.refetch()} />
-          ) : sourcePage?.data.length === 0 ? (
-            <EmptyState
-              title={t('common.operations.charity.sourceBrowser.noSources')}
-              body={t('common.operations.charity.sourceBrowser.noSourcesBody')}
-            />
-          ) : sourcePage ? (
-            <div className="charity-source-browser__source-list">
-              {sourcePage.data.map((source) => (
-                <SourceSummary
-                  key={source.source_key}
-                  source={source}
-                  selected={source.source_key === sourceKey}
-                  disabled={sourceBusy || sourceKeysBusy}
-                  onSelect={() => selectSource(source.source_key)}
-                />
-              ))}
-            </div>
-          ) : null}
+          <div {...sourcePager.results(t('common.operations.charity.sourceBrowser.sources'))}>
+            {!sourceQueryValid ? null : sources.isPending ? (
+              <LoadingState />
+            ) : sources.error ? (
+              <ErrorState error={sources.error} onRetry={() => void sources.refetch()} />
+            ) : sourcePage?.data.length === 0 ? (
+              <EmptyState
+                title={t('common.operations.charity.sourceBrowser.noSources')}
+                body={t('common.operations.charity.sourceBrowser.noSourcesBody')}
+              />
+            ) : sourcePage ? (
+              <div className="charity-source-browser__source-list">
+                {sourcePage.data.map((source) => (
+                  <SourceSummary
+                    key={source.source_key}
+                    source={source}
+                    selected={source.source_key === sourceKey}
+                    disabled={sourceBusy || sourceKeysBusy}
+                    onSelect={() => selectSource(source.source_key)}
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
           {!sources.isPending && !sources.error && sourcePage ? (
             <PagePagination
               metadata={sourcePage.pagination}
-              requestedPage={sourcePager.page}
-              onPageChange={sourcePager.setPage}
-              onPageSizeChange={sourcePager.setPageSize}
+              {...sourcePager.controls}
               busy={sourceBusy}
             />
           ) : null}
@@ -1049,35 +1049,39 @@ export function CharitySourceBrowser({
                   choices={keyPage.data.map((key) => keyResetChoice(key, t))}
                 />
               ) : null}
-              {!keyQueryValid ? null : sourceKeys.isPending ? (
-                <LoadingState />
-              ) : sourceKeys.error ? (
-                <ErrorState error={sourceKeys.error} onRetry={() => void sourceKeys.refetch()} />
-              ) : keyPage?.data.length === 0 ? (
-                <EmptyState
-                  title={t('common.operations.charity.sourceBrowser.noKeys')}
-                  body={t('common.operations.charity.sourceBrowser.noKeysBody')}
-                />
-              ) : keyPage ? (
-                <div className="charity-source-browser__key-list">
-                  {keyPage.data.map((keyValue) => (
-                    <KeySummary
-                      scoped={Boolean(charityModelID)}
-                      key={keyValue.key_id}
-                      keyValue={keyValue}
-                      disabled={sourceBusy || sourceKeysBusy || Boolean(sources.error)}
-                      onOpenDonation={onOpenDonation}
-                      detail={renderKeyDetail?.(keyValue)}
-                    />
-                  ))}
-                </div>
-              ) : null}
+              <div
+                {...sourceKeysPager.results(
+                  t('common.operations.charity.sourceBrowser.sourceKeys'),
+                )}
+              >
+                {!keyQueryValid ? null : sourceKeys.isPending ? (
+                  <LoadingState />
+                ) : sourceKeys.error ? (
+                  <ErrorState error={sourceKeys.error} onRetry={() => void sourceKeys.refetch()} />
+                ) : keyPage?.data.length === 0 ? (
+                  <EmptyState
+                    title={t('common.operations.charity.sourceBrowser.noKeys')}
+                    body={t('common.operations.charity.sourceBrowser.noKeysBody')}
+                  />
+                ) : keyPage ? (
+                  <div className="charity-source-browser__key-list">
+                    {keyPage.data.map((keyValue) => (
+                      <KeySummary
+                        scoped={Boolean(charityModelID)}
+                        key={keyValue.key_id}
+                        keyValue={keyValue}
+                        disabled={sourceBusy || sourceKeysBusy || Boolean(sources.error)}
+                        onOpenDonation={onOpenDonation}
+                        detail={renderKeyDetail?.(keyValue)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+              </div>
               {!sourceKeys.isPending && !sourceKeys.error && keyPage ? (
                 <PagePagination
                   metadata={keyPage.pagination}
-                  requestedPage={sourceKeysPager.page}
-                  onPageChange={sourceKeysPager.setPage}
-                  onPageSizeChange={sourceKeysPager.setPageSize}
+                  {...sourceKeysPager.controls}
                   busy={sourceKeysBusy}
                 />
               ) : null}

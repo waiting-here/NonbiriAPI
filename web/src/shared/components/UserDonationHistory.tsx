@@ -172,80 +172,80 @@ export function UserDonationHistory({
             onClearAll={reset}
             onSubmit={setQuery}
           />
-          {list.isPending ? (
-            <LoadingState />
-          ) : list.error ? (
-            <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-          ) : list.data ? (
-            <>
-              {list.data.data.length === 0 ? (
-                <EmptyState
-                  title={t('common.donationHistory.empty')}
-                  body={t('common.donationHistory.emptyBody')}
-                  action={
-                    <Button variant="ghost" onClick={reset}>
-                      {t('common.resetFilter')}
-                    </Button>
-                  }
+          <div {...pager.results(title)} className="nb-stack">
+            {list.isPending ? (
+              <LoadingState />
+            ) : list.error ? (
+              <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+            ) : list.data ? (
+              <>
+                {list.data.data.length === 0 ? (
+                  <EmptyState
+                    title={t('common.donationHistory.empty')}
+                    body={t('common.donationHistory.emptyBody')}
+                    action={
+                      <Button variant="ghost" onClick={reset}>
+                        {t('common.resetFilter')}
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <DataTable
+                    caption={title}
+                    rows={list.data.data}
+                    rowKey={(row) => row.id}
+                    selectedKey={selected}
+                    columns={[
+                      {
+                        key: 'description',
+                        header: t('common.donationHistory.donation'),
+                        cell: 'title',
+                        render: view,
+                      },
+                      {
+                        key: 'status',
+                        header: t('common.donationHistory.status'),
+                        cell: 'status',
+                        render: (row) => (
+                          <DonationStatusBadge
+                            decision={row.review_result?.decision}
+                            status={row.status}
+                            summary={row.use_summary}
+                          />
+                        ),
+                      },
+                      {
+                        key: 'created',
+                        header: t('common.donationHistory.created'),
+                        cell: 'meta',
+                        render: (row) => formatDateTime(row.created_at),
+                      },
+                      {
+                        key: 'actions',
+                        header: t('common.workflow.actions'),
+                        cell: 'action',
+                        align: 'action',
+                        render: (row) => (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setSelection({ userId, id: row.id })}
+                          >
+                            {t('management.users.view')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                )}
+                <PagePagination
+                  metadata={list.data.pagination}
+                  {...pager.controls}
+                  busy={list.isFetching}
                 />
-              ) : (
-                <DataTable
-                  caption={title}
-                  rows={list.data.data}
-                  rowKey={(row) => row.id}
-                  selectedKey={selected}
-                  columns={[
-                    {
-                      key: 'description',
-                      header: t('common.donationHistory.donation'),
-                      cell: 'title',
-                      render: view,
-                    },
-                    {
-                      key: 'status',
-                      header: t('common.donationHistory.status'),
-                      cell: 'status',
-                      render: (row) => (
-                        <DonationStatusBadge
-                          decision={row.review_result?.decision}
-                          status={row.status}
-                          summary={row.use_summary}
-                        />
-                      ),
-                    },
-                    {
-                      key: 'created',
-                      header: t('common.donationHistory.created'),
-                      cell: 'meta',
-                      render: (row) => formatDateTime(row.created_at),
-                    },
-                    {
-                      key: 'actions',
-                      header: t('common.workflow.actions'),
-                      cell: 'action',
-                      align: 'action',
-                      render: (row) => (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setSelection({ userId, id: row.id })}
-                        >
-                          {t('management.users.view')}
-                        </Button>
-                      ),
-                    },
-                  ]}
-                />
-              )}
-              <PagePagination
-                metadata={list.data.pagination}
-                requestedPage={pager.page}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
-                busy={list.isFetching}
-              />
-            </>
-          ) : null}
+              </>
+            ) : null}
+          </div>
           {selected ? (
             <Card>
               <div className="nb-actions">

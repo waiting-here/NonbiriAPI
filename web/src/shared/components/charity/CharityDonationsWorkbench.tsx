@@ -422,7 +422,10 @@ function DonationReview({
             </Field>
           </Fields>
           {decision === 'approve' ? (
-            <div className="nb-stack">
+            <div
+              {...reviewPager.results(t('common.operations.charity.donationKeys'))}
+              className="nb-stack"
+            >
               {reviewPage.data.map((entry) => {
                 const draft = keys[entry.id];
                 return (
@@ -502,9 +505,7 @@ function DonationReview({
               })}
               <PagePagination
                 metadata={reviewPage.pagination}
-                requestedPage={reviewPager.page}
-                onPageChange={reviewPager.setPage}
-                onPageSizeChange={reviewPager.setPageSize}
+                {...reviewPager.controls}
                 busy={review.isPending}
               />
             </div>
@@ -1583,17 +1584,17 @@ export function DonationsPanel({
                 {t('common.close')}
               </button>
             ) : null}
-            {!filtersValid ? null : list.isPending ? (
-              <LoadingState />
-            ) : list.error ? (
-              <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-            ) : list.data.data.length === 0 ? (
-              <EmptyState
-                title={t(charityCopyKey(role, 'noDonations'))}
-                body={t(charityCopyKey(role, 'noDonationsBody'))}
-              />
-            ) : (
-              <>
+            <div {...pager.results(t(charityCopyKey(role, 'donationsTitle')))}>
+              {!filtersValid ? null : list.isPending ? (
+                <LoadingState />
+              ) : list.error ? (
+                <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+              ) : list.data.data.length === 0 ? (
+                <EmptyState
+                  title={t(charityCopyKey(role, 'noDonations'))}
+                  body={t(charityCopyKey(role, 'noDonationsBody'))}
+                />
+              ) : (
                 <DataTable
                   caption={t(charityCopyKey(role, 'donationsTitle'))}
                   rows={list.data.data}
@@ -1717,14 +1718,12 @@ export function DonationsPanel({
                     },
                   ]}
                 />
-              </>
-            )}
+              )}
+            </div>
             {filtersValid && list.data && !list.error ? (
               <PagePagination
                 metadata={list.data.pagination}
-                requestedPage={pager.page}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
+                {...pager.controls}
                 busy={list.isFetching}
               />
             ) : null}

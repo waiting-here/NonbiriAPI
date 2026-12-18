@@ -160,72 +160,72 @@ function CustomPresetApply(props: {
         onChange={setSearch}
         trim
       />
-      {list.isPending ? (
-        <LoadingState />
-      ) : list.error ? (
-        <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-      ) : (
-        <>
-          {list.data.data.length ? (
-            <DataTable
-              caption={t('common.bindingPresets.availablePresets')}
-              rows={list.data.data}
-              rowKey={(row) => row.channel_id}
-              columns={[
-                {
-                  key: 'name',
-                  header: t('common.bindingPresets.channel'),
-                  mobileLabel: t('common.bindingPresets.channel'),
-                  cell: 'title',
-                  render: (row) => (
-                    <span className="nb-stack nb-stack--sm">
-                      <strong>{row.name}</strong>
-                      <small className="nb-workflow-id mono">{row.base_url}</small>
-                      {row.recommended ? (
-                        <StatusBadge tone="accent">
-                          {t('common.bindingPresets.recommended')}
-                        </StatusBadge>
-                      ) : null}
-                    </span>
-                  ),
-                },
-                {
-                  key: 'count',
-                  header: t('common.bindingPresets.mappings'),
-                  mobileLabel: t('common.bindingPresets.mappings'),
-                  cell: 'meta',
-                  align: 'num',
-                  render: (row) => formatCount(row.mapping_count).display,
-                },
-                {
-                  key: 'action',
-                  header: t('common.workflow.actions'),
-                  mobileLabel: t('common.workflow.actions'),
-                  cell: 'action',
-                  align: 'action',
-                  render: (row) => (
-                    <Button type="button" disabled={busy} onClick={() => setSelected(row)}>
-                      {t('common.bindingPresets.selectPreset')}
-                    </Button>
-                  ),
-                },
-              ]}
+      <div {...pager.results(t('common.bindingPresets.availablePresets'))} className="nb-stack">
+        {list.isPending ? (
+          <LoadingState />
+        ) : list.error ? (
+          <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+        ) : (
+          <>
+            {list.data.data.length ? (
+              <DataTable
+                caption={t('common.bindingPresets.availablePresets')}
+                rows={list.data.data}
+                rowKey={(row) => row.channel_id}
+                columns={[
+                  {
+                    key: 'name',
+                    header: t('common.bindingPresets.channel'),
+                    mobileLabel: t('common.bindingPresets.channel'),
+                    cell: 'title',
+                    render: (row) => (
+                      <span className="nb-stack nb-stack--sm">
+                        <strong>{row.name}</strong>
+                        <small className="nb-workflow-id mono">{row.base_url}</small>
+                        {row.recommended ? (
+                          <StatusBadge tone="accent">
+                            {t('common.bindingPresets.recommended')}
+                          </StatusBadge>
+                        ) : null}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'count',
+                    header: t('common.bindingPresets.mappings'),
+                    mobileLabel: t('common.bindingPresets.mappings'),
+                    cell: 'meta',
+                    align: 'num',
+                    render: (row) => formatCount(row.mapping_count).display,
+                  },
+                  {
+                    key: 'action',
+                    header: t('common.workflow.actions'),
+                    mobileLabel: t('common.workflow.actions'),
+                    cell: 'action',
+                    align: 'action',
+                    render: (row) => (
+                      <Button type="button" disabled={busy} onClick={() => setSelected(row)}>
+                        {t('common.bindingPresets.selectPreset')}
+                      </Button>
+                    ),
+                  },
+                ]}
+              />
+            ) : (
+              <EmptyState
+                title={t('common.bindingPresets.noCandidates')}
+                body={t('common.bindingPresets.noCandidatesHelp')}
+              />
+            )}
+            <PagePagination
+              metadata={list.data.pagination}
+              {...pager.controls}
+              busy={list.isFetching}
             />
-          ) : (
-            <EmptyState
-              title={t('common.bindingPresets.noCandidates')}
-              body={t('common.bindingPresets.noCandidatesHelp')}
-            />
-          )}
-          <PagePagination
-            metadata={list.data.pagination}
-            requestedPage={pager.page}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-            busy={list.isFetching}
-          />
-        </>
-      )}
+          </>
+        )}
+      </div>
     </section>
   );
 }

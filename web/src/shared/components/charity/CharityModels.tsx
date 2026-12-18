@@ -1029,267 +1029,265 @@ function BindingsPanel({
         {bindings.data?.coverage && !bindings.error ? (
           <ModelBindingCoverage coverage={bindings.data.coverage} />
         ) : null}
-        {bindings.isPending ? (
-          <LoadingState />
-        ) : bindings.error ? (
-          <ErrorState error={bindings.error} onRetry={() => void bindings.refetch()} />
-        ) : bindings.data.bindings.length === 0 ? (
-          <EmptyState
-            title={t(charityCopyKey(role, 'noBindings'))}
-            body={t('common.operations.charity.noBindingsBody')}
-          />
-        ) : (
-          <div className="nb-wide-table-region charity-bindings-table">
-            <DataTable<(typeof bindingPage.data)[number]>
-              caption={t('common.operations.charity.orderedBindings')}
-              columns={[
-                {
-                  key: 'order',
-                  header: t(charityCopyKey(role, 'order')),
-                  mobileLabel: t(charityCopyKey(role, 'order')),
-                  cell: 'meta',
-                  render: (entry) => {
-                    const pageIndex = bindingPage.data.indexOf(entry);
-                    const index = bindingPage.offset + pageIndex;
-                    return bindings.data.can_reorder === false ? entry.ord + 1 : index + 1;
+        <div {...pager.results(t('common.operations.charity.orderedBindings'))}>
+          {bindings.isPending ? (
+            <LoadingState />
+          ) : bindings.error ? (
+            <ErrorState error={bindings.error} onRetry={() => void bindings.refetch()} />
+          ) : bindings.data.bindings.length === 0 ? (
+            <EmptyState
+              title={t(charityCopyKey(role, 'noBindings'))}
+              body={t('common.operations.charity.noBindingsBody')}
+            />
+          ) : (
+            <div className="nb-wide-table-region charity-bindings-table">
+              <DataTable<(typeof bindingPage.data)[number]>
+                caption={t('common.operations.charity.orderedBindings')}
+                columns={[
+                  {
+                    key: 'order',
+                    header: t(charityCopyKey(role, 'order')),
+                    mobileLabel: t(charityCopyKey(role, 'order')),
+                    cell: 'meta',
+                    render: (entry) => {
+                      const pageIndex = bindingPage.data.indexOf(entry);
+                      const index = bindingPage.offset + pageIndex;
+                      return bindings.data.can_reorder === false ? entry.ord + 1 : index + 1;
+                    },
                   },
-                },
-                {
-                  key: 'upstreamModel',
-                  header: t(charityCopyKey(role, 'upstreamModel')),
-                  cell: 'title',
-                  render: (entry) => (
-                    <div className="charity-binding-main">
-                      {entry.targets.length ? (
-                        entry.targets.map((target) => (
-                          <div key={target.id} className="charity-binding-target">
-                            <div className="charity-binding-target__head">
-                              <strong>{target.upstream_model_id}</strong>
-                              {target.availability ? (
-                                <StatusBadge tone={bindingHealthTone(target.availability)}>
-                                  {t(
-                                    target.availability.state === 'available'
-                                      ? 'common.resourceHealth.bindingAvailable'
-                                      : serviceStateLabel(target.availability.state),
-                                  )}
-                                </StatusBadge>
-                              ) : null}
-                            </div>
-                            {target.binding_guide ? (
-                              <Fold plain lazy title={t('common.bindingGuide.preview')}>
-                                <BindingRouteGuide
-                                  guide={target.binding_guide}
-                                  selected={target.native_services}
-                                />
-                              </Fold>
-                            ) : null}
-                          </div>
-                        ))
-                      ) : (
-                        <strong>{entry.upstream_model_id}</strong>
-                      )}
-                      <p className="nb-sub charity-binding-source">
-                        <GatewayConnectorLabel value={entry.source.connector_type} /> ·{' '}
-                        {entry.source.canonical_base_url} · {entry.source.display_head}…
-                        {entry.source.display_tail}
-                      </p>
-                      {entry.source_types.length === 0 ? (
-                        <div>
-                          <StatusBadge tone="neutral">
-                            {t('common.operations.charity.sourceBrowser.sourceMissing')}
-                          </StatusBadge>
-                        </div>
-                      ) : null}
-                      <Fold plain lazy title={t('common.operations.management.details')}>
-                        {entry.targets.map((target) =>
-                          target.availability ? (
-                            <div key={target.id} className="nb-stack nb-stack--sm">
-                              <ServiceHealth statuses={target.availability.service_statuses} />
-                              {target.availability.state === 'unavailable' &&
-                              (!target.availability.service_statuses.length ||
-                                target.availability.service_statuses.some(
-                                  (service) => service.state === 'available',
-                                )) ? (
-                                <p className="nb-muted">
-                                  {t('common.resourceHealth.checkDonation')}
-                                </p>
-                              ) : null}
-                            </div>
-                          ) : null,
-                        )}
-                        <KeyLimitSummary
-                          concurrency={entry.source.max_concurrency}
-                          rpm={entry.source.max_rpm}
-                          queue={entry.source}
-                          readOnly
-                        />
-                      </Fold>
-                    </div>
-                  ),
-                },
-                ...(canManage && bindings.data.can_reorder !== false && orderedBindings.length > 1
-                  ? [
-                      {
-                        key: 'reorder',
-                        header: t('common.governance.position'),
-                        mobileLabel: t('common.governance.position'),
-                        cell: 'meta' as const,
-                        render: (entry: (typeof bindingPage.data)[number]) => {
-                          const pageIndex = bindingPage.data.indexOf(entry);
-                          const index = bindingPage.offset + pageIndex;
-                          return (
-                            <div className="charity-binding-reorder">
-                              <div className="charity-binding-reorder__steps">
-                                <button
-                                  className="nb-btn nb-btn--secondary nb-btn--sm"
-                                  type="button"
-                                  disabled={index === 0 || busy}
-                                  onClick={() => move(index, -1)}
-                                >
-                                  {t('common.operations.charity.moveUp')}
-                                </button>
-                                <button
-                                  className="nb-btn nb-btn--secondary nb-btn--sm"
-                                  type="button"
-                                  disabled={index === orderedBindings.length - 1 || busy}
-                                  onClick={() => move(index, 1)}
-                                >
-                                  {t('common.operations.charity.moveDown')}
-                                </button>
+                  {
+                    key: 'upstreamModel',
+                    header: t(charityCopyKey(role, 'upstreamModel')),
+                    cell: 'title',
+                    render: (entry) => (
+                      <div className="charity-binding-main">
+                        {entry.targets.length ? (
+                          entry.targets.map((target) => (
+                            <div key={target.id} className="charity-binding-target">
+                              <div className="charity-binding-target__head">
+                                <strong>{target.upstream_model_id}</strong>
+                                {target.availability ? (
+                                  <StatusBadge tone={bindingHealthTone(target.availability)}>
+                                    {t(
+                                      target.availability.state === 'available'
+                                        ? 'common.resourceHealth.bindingAvailable'
+                                        : serviceStateLabel(target.availability.state),
+                                    )}
+                                  </StatusBadge>
+                                ) : null}
                               </div>
-                              <form
-                                className="charity-binding-move-form"
-                                onSubmit={(event) => {
-                                  event.preventDefault();
-                                  const next = Number(
-                                    new FormData(event.currentTarget).get('position'),
+                              {target.binding_guide ? (
+                                <Fold plain lazy title={t('common.bindingGuide.preview')}>
+                                  <BindingRouteGuide
+                                    guide={target.binding_guide}
+                                    selected={target.native_services}
+                                  />
+                                </Fold>
+                              ) : null}
+                            </div>
+                          ))
+                        ) : (
+                          <strong>{entry.upstream_model_id}</strong>
+                        )}
+                        <p className="nb-sub charity-binding-source">
+                          <GatewayConnectorLabel value={entry.source.connector_type} /> ·{' '}
+                          {entry.source.canonical_base_url} · {entry.source.display_head}…
+                          {entry.source.display_tail}
+                        </p>
+                        {entry.source_types.length === 0 ? (
+                          <div>
+                            <StatusBadge tone="neutral">
+                              {t('common.operations.charity.sourceBrowser.sourceMissing')}
+                            </StatusBadge>
+                          </div>
+                        ) : null}
+                        <Fold plain lazy title={t('common.operations.management.details')}>
+                          {entry.targets.map((target) =>
+                            target.availability ? (
+                              <div key={target.id} className="nb-stack nb-stack--sm">
+                                <ServiceHealth statuses={target.availability.service_statuses} />
+                                {target.availability.state === 'unavailable' &&
+                                (!target.availability.service_statuses.length ||
+                                  target.availability.service_statuses.some(
+                                    (service) => service.state === 'available',
+                                  )) ? (
+                                  <p className="nb-muted">
+                                    {t('common.resourceHealth.checkDonation')}
+                                  </p>
+                                ) : null}
+                              </div>
+                            ) : null,
+                          )}
+                          <KeyLimitSummary
+                            concurrency={entry.source.max_concurrency}
+                            rpm={entry.source.max_rpm}
+                            queue={entry.source}
+                            readOnly
+                          />
+                        </Fold>
+                      </div>
+                    ),
+                  },
+                  ...(canManage && bindings.data.can_reorder !== false && orderedBindings.length > 1
+                    ? [
+                        {
+                          key: 'reorder',
+                          header: t('common.governance.position'),
+                          mobileLabel: t('common.governance.position'),
+                          cell: 'meta' as const,
+                          render: (entry: (typeof bindingPage.data)[number]) => {
+                            const pageIndex = bindingPage.data.indexOf(entry);
+                            const index = bindingPage.offset + pageIndex;
+                            return (
+                              <div className="charity-binding-reorder">
+                                <div className="charity-binding-reorder__steps">
+                                  <button
+                                    className="nb-btn nb-btn--secondary nb-btn--sm"
+                                    type="button"
+                                    disabled={index === 0 || busy}
+                                    onClick={() => move(index, -1)}
+                                  >
+                                    {t('common.operations.charity.moveUp')}
+                                  </button>
+                                  <button
+                                    className="nb-btn nb-btn--secondary nb-btn--sm"
+                                    type="button"
+                                    disabled={index === orderedBindings.length - 1 || busy}
+                                    onClick={() => move(index, 1)}
+                                  >
+                                    {t('common.operations.charity.moveDown')}
+                                  </button>
+                                </div>
+                                <form
+                                  className="charity-binding-move-form"
+                                  onSubmit={(event) => {
+                                    event.preventDefault();
+                                    const next = Number(
+                                      new FormData(event.currentTarget).get('position'),
+                                    );
+                                    move(index, next - index - 1);
+                                  }}
+                                >
+                                  <label className="charity-binding-move-label">
+                                    <span>{t('common.governance.position')}</span>
+                                    <input
+                                      name="position"
+                                      type="number"
+                                      min={1}
+                                      max={orderedBindings.length}
+                                      defaultValue={index + 1}
+                                      required
+                                      disabled={busy}
+                                    />
+                                  </label>
+                                  <Button type="submit" size="sm" disabled={busy}>
+                                    {t('common.governance.move')}
+                                  </Button>
+                                </form>
+                              </div>
+                            );
+                          },
+                        },
+                      ]
+                    : []),
+                  {
+                    key: 'actions',
+                    header: t(charityCopyKey(role, 'actions')),
+                    cell: 'action',
+                    render: (entry) => {
+                      const sourceKeys = entry.targets.length
+                        ? [
+                            ...new Map(
+                              entry.targets.map((target) => [target.donation_key_id, target]),
+                            ).values(),
+                          ]
+                        : [entry];
+                      return (
+                        <div className="charity-binding-actions">
+                          <div className="nb-actions">
+                            {canManage && (
+                              <button
+                                className="nb-btn nb-btn--secondary nb-btn--sm"
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setEditingBinding(entry.id);
+                                  setVisitedBindings((previous) =>
+                                    previous.includes(entry.id)
+                                      ? previous
+                                      : [...previous, entry.id],
                                   );
-                                  move(index, next - index - 1);
                                 }}
                               >
-                                <label className="charity-binding-move-label">
-                                  <span>{t('common.governance.position')}</span>
-                                  <input
-                                    name="position"
-                                    type="number"
-                                    min={1}
-                                    max={orderedBindings.length}
-                                    defaultValue={index + 1}
-                                    required
-                                    disabled={busy}
-                                  />
-                                </label>
-                                <Button type="submit" size="sm" disabled={busy}>
-                                  {t('common.governance.move')}
-                                </Button>
-                              </form>
-                            </div>
-                          );
-                        },
-                      },
-                    ]
-                  : []),
-                {
-                  key: 'actions',
-                  header: t(charityCopyKey(role, 'actions')),
-                  cell: 'action',
-                  render: (entry) => {
-                    const sourceKeys = entry.targets.length
-                      ? [
-                          ...new Map(
-                            entry.targets.map((target) => [target.donation_key_id, target]),
-                          ).values(),
-                        ]
-                      : [entry];
-                    return (
-                      <div className="charity-binding-actions">
-                        <div className="nb-actions">
-                          {canManage && (
-                            <button
-                              className="nb-btn nb-btn--secondary nb-btn--sm"
-                              type="button"
-                              disabled={busy}
-                              onClick={() => {
-                                setEditingBinding(entry.id);
-                                setVisitedBindings((previous) =>
-                                  previous.includes(entry.id) ? previous : [...previous, entry.id],
-                                );
-                              }}
-                            >
-                              {t('common.connections.editBindingSources')}
-                            </button>
-                          )}
-                          {canManage && (
-                            <button
-                              className="nb-btn nb-btn--danger nb-btn--sm"
-                              type="button"
-                              disabled={busy || orderChanged}
-                              onClick={() =>
-                                setRemoval({
-                                  id: entry.id,
-                                  revision: bindings.data.binding_revision,
-                                  label: entry.upstream_model_id + ' · #' + entry.id,
-                                })
-                              }
-                            >
-                              {t('common.operations.charity.remove')}
-                            </button>
-                          )}
+                                {t('common.connections.editBindingSources')}
+                              </button>
+                            )}
+                            {canManage && (
+                              <button
+                                className="nb-btn nb-btn--danger nb-btn--sm"
+                                type="button"
+                                disabled={busy || orderChanged}
+                                onClick={() =>
+                                  setRemoval({
+                                    id: entry.id,
+                                    revision: bindings.data.binding_revision,
+                                    label: entry.upstream_model_id + ' · #' + entry.id,
+                                  })
+                                }
+                              >
+                                {t('common.operations.charity.remove')}
+                              </button>
+                            )}
+                          </div>
+                          <div className="nb-actions">
+                            {sourceKeys.map((sourceKey) => (
+                              <button
+                                key={sourceKey.donation_key_id}
+                                className="nb-btn nb-btn--secondary nb-btn--sm"
+                                type="button"
+                                disabled={busy || orderChanged}
+                                onClick={() =>
+                                  setParams((current) => {
+                                    const next = new URLSearchParams(current);
+                                    next.set('charity_section', 'donations');
+                                    next.set('donation_id', sourceKey.donation_id);
+                                    next.set('donation_key', sourceKey.donation_key_id);
+                                    next.set('donation_from', 'models');
+                                    next.delete('donation_keys_page');
+                                    next.delete('donation_keys_page_size');
+                                    return next;
+                                  })
+                                }
+                              >
+                                {t('common.operations.charity.sourceBrowser.manageKey', {
+                                  id: sourceKey.donation_key_id,
+                                })}
+                              </button>
+                            ))}
+                            {showAdaptation ? (
+                              <button
+                                className="nb-btn nb-btn--secondary nb-btn--sm"
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setAdaptationBinding(entry.id)}
+                              >
+                                {adaptationCopy('title')}
+                              </button>
+                            ) : null}
+                          </div>
                         </div>
-                        <div className="nb-actions">
-                          {sourceKeys.map((sourceKey) => (
-                            <button
-                              key={sourceKey.donation_key_id}
-                              className="nb-btn nb-btn--secondary nb-btn--sm"
-                              type="button"
-                              disabled={busy || orderChanged}
-                              onClick={() =>
-                                setParams((current) => {
-                                  const next = new URLSearchParams(current);
-                                  next.set('charity_section', 'donations');
-                                  next.set('donation_id', sourceKey.donation_id);
-                                  next.set('donation_key', sourceKey.donation_key_id);
-                                  next.set('donation_from', 'models');
-                                  next.delete('donation_keys_page');
-                                  next.delete('donation_keys_page_size');
-                                  return next;
-                                })
-                              }
-                            >
-                              {t('common.operations.charity.sourceBrowser.manageKey', {
-                                id: sourceKey.donation_key_id,
-                              })}
-                            </button>
-                          ))}
-                          {showAdaptation ? (
-                            <button
-                              className="nb-btn nb-btn--secondary nb-btn--sm"
-                              type="button"
-                              disabled={busy}
-                              onClick={() => setAdaptationBinding(entry.id)}
-                            >
-                              {adaptationCopy('title')}
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
+                      );
+                    },
                   },
-                },
-              ]}
-              rows={bindingPage.data}
-              rowKey={(entry) => entry.id}
-            />
-          </div>
-        )}
+                ]}
+                rows={bindingPage.data}
+                rowKey={(entry) => entry.id}
+              />
+            </div>
+          )}
+        </div>
         {bindings.data && !bindings.error ? (
-          <PagePagination
-            metadata={bindingPage.pagination}
-            requestedPage={pager.page}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-            busy={busy}
-          />
+          <PagePagination metadata={bindingPage.pagination} {...pager.controls} busy={busy} />
         ) : null}
         {showAdaptation &&
         adaptationBinding &&
@@ -1726,17 +1724,17 @@ export function ModelsPanel({
               )}
             </Field>
           </TextFilterBar>
-          {!queryValid ? null : models.isPending ? (
-            <LoadingState />
-          ) : models.error ? (
-            <ErrorState error={models.error} onRetry={() => void models.refetch()} />
-          ) : models.data.data.length === 0 ? (
-            <EmptyState
-              title={t(charityCopyKey(role, 'noModels'))}
-              body={t(charityCopyKey(role, 'noModelsBody'))}
-            />
-          ) : (
-            <>
+          <div {...pager.results(t('common.workflow.models'))}>
+            {!queryValid ? null : models.isPending ? (
+              <LoadingState />
+            ) : models.error ? (
+              <ErrorState error={models.error} onRetry={() => void models.refetch()} />
+            ) : models.data.data.length === 0 ? (
+              <EmptyState
+                title={t(charityCopyKey(role, 'noModels'))}
+                body={t(charityCopyKey(role, 'noModelsBody'))}
+              />
+            ) : (
               <DataTable
                 caption={t('common.workflow.models')}
                 rowKey={(model) => model.id}
@@ -1821,14 +1819,12 @@ export function ModelsPanel({
                   },
                 ]}
               />
-            </>
-          )}
+            )}
+          </div>
           {models.data && !models.error ? (
             <PagePagination
               metadata={models.data.pagination}
-              requestedPage={pager.page}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
+              {...pager.controls}
               busy={models.isFetching}
             />
           ) : null}

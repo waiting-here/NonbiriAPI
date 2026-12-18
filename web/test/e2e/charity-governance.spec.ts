@@ -625,7 +625,8 @@ test('user catalog searches, filters levels, paginates, and expands plain descri
     .getByRole('navigation', { name: '分页', exact: true })
     .getByRole('button', { name: '下一页', exact: true })
     .click();
-  await expect(page.getByText('[公益]provider/page-two', { exact: true })).toBeVisible();
+  await expect(page.getByText('[公益]provider/page-two', { exact: true })).toBeInViewport();
+  await expect(page.locator('.economy-catalog-results')).toBeFocused();
   await page.setViewportSize({ width: 1_280, height: 900 });
   await page.getByRole('combobox', { name: '每页条数', exact: true }).selectOption('50');
   await expect(page.getByRole('combobox', { name: '每页条数', exact: true })).toHaveValue('50');

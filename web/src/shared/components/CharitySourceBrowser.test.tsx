@@ -609,7 +609,12 @@ describe('CharitySourceBrowser', () => {
     await chooseSource(view, view.container);
     const keys = keyPane(view.container);
     await view.user.click(within(keys).getByRole('button', { name: 'Next' }));
-    await within(keys).findByText(/Key · sk-31/);
+    const match = await within(keys).findByText(/Key · sk-31/);
+    expect(document.activeElement).toContainElement(match);
+    expect(document.activeElement).toHaveAttribute(
+      'id',
+      within(keys).getByRole('navigation').getAttribute('aria-controls'),
+    );
     const nestedRequest = requests.filter((request) => request.pathname.endsWith('/keys')).at(-1);
     expect(nestedRequest?.searchParams.get('page')).toBe('2');
     expect(currentSearch()).toContain(`source_key=${encodeURIComponent(sourceA)}`);

@@ -217,7 +217,8 @@ for (const [width, locale, theme] of [
     }
 
     await panel.getByRole('button', { name: common.next, exact: true }).click();
-    await expect(panel.getByText('needle submission', { exact: true })).toBeVisible();
+    await expect(panel.getByText('needle submission', { exact: true })).toBeInViewport();
+    await expect(panel.locator('[data-page-results]')).toBeFocused();
     const search = panel.getByRole('searchbox');
     await search.focus();
     await page.keyboard.insertText('🐋'.repeat(129));
@@ -239,7 +240,7 @@ for (const [width, locale, theme] of [
     );
     expect(requestedIds.sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
     await keys.getByRole('button', { name: common.next, exact: true }).click();
-    await expect(keys.getByText('head21…tail', { exact: true })).toBeVisible();
+    await expect(keys.getByText('head21…tail', { exact: true })).toBeInViewport();
     await expect.poll(() => serviceReads().length).toBe(5);
     await page.reload();
     await expect(keys.getByText('head21…tail', { exact: true })).toBeVisible();

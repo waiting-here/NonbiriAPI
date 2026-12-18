@@ -162,50 +162,52 @@ export function DonationManualCandidates({
         limit={512}
         trim
       />
-      {queryValid && query.isPending ? <LoadingState /> : null}
-      {query.error ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
-      {query.data?.candidates ? (
-        <>
-          {query.data.candidates.data.length === 0 ? (
-            <p>{t('common.manualCandidates.empty')}</p>
-          ) : (
-            <ul className="nb-list">
-              {query.data.candidates.data.map((candidate) => (
-                <li key={candidate.upstream_model_id} className="nb-row nb-stack nb-stack--xs">
-                  <strong className="nb-wrap-anywhere">{candidate.display_name}</strong>
-                  <p>
-                    {t(sourceCopy[candidate.source])} ·{' '}
-                    {t(
-                      candidate.verified
-                        ? 'common.manualCandidates.discovered'
-                        : 'common.manualCandidates.unverified',
-                    )}
-                  </p>
-                  {editable && candidate.manual_entry_id && revision ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() =>
-                        mutation.mutate({ remove: candidate.manual_entry_id!, revision })
-                      }
-                    >
-                      {t('common.manualCandidates.remove', { name: candidate.display_name })}
-                    </Button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-          <PagePagination
-            metadata={query.data.candidates.pagination}
-            requestedPage={pager.page}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-            busy={busy}
-          />
-        </>
-      ) : null}
+      <div {...pager.results(t('common.manualCandidates.title'))} className="nb-stack">
+        {queryValid && query.isPending ? <LoadingState /> : null}
+        {query.error ? (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : null}
+        {query.data?.candidates ? (
+          <>
+            {query.data.candidates.data.length === 0 ? (
+              <p>{t('common.manualCandidates.empty')}</p>
+            ) : (
+              <ul className="nb-list">
+                {query.data.candidates.data.map((candidate) => (
+                  <li key={candidate.upstream_model_id} className="nb-row nb-stack nb-stack--xs">
+                    <strong className="nb-wrap-anywhere">{candidate.display_name}</strong>
+                    <p>
+                      {t(sourceCopy[candidate.source])} ·{' '}
+                      {t(
+                        candidate.verified
+                          ? 'common.manualCandidates.discovered'
+                          : 'common.manualCandidates.unverified',
+                      )}
+                    </p>
+                    {editable && candidate.manual_entry_id && revision ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() =>
+                          mutation.mutate({ remove: candidate.manual_entry_id!, revision })
+                        }
+                      >
+                        {t('common.manualCandidates.remove', { name: candidate.display_name })}
+                      </Button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <PagePagination
+              metadata={query.data.candidates.pagination}
+              {...pager.controls}
+              busy={busy}
+            />
+          </>
+        ) : null}
+      </div>
       {editable ? (
         <fieldset className="nb-stack nb-unframed" disabled={busy || !revision}>
           <Field label={t('common.manualCandidates.names')} size="long">

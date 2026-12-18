@@ -218,105 +218,109 @@ export function ChannelBindingPresets({
                   )}
                 </Field>
               </TextFilterBar>
-              {!queryValid ? null : list.isPending ? (
-                <LoadingState />
-              ) : list.error ? (
-                <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-              ) : (
-                <>
-                  {list.data.data.length ? (
-                    <DataTable
-                      caption={t('common.bindingPresets.channels')}
-                      rows={list.data.data}
-                      rowKey={(row) => row.channel_id}
-                      columns={[
-                        {
-                          key: 'name',
-                          header: t('common.bindingPresets.channel'),
-                          mobileLabel: t('common.bindingPresets.channel'),
-                          cell: 'title',
-                          render: (row) => (
-                            <span className="nb-stack nb-stack--sm">
-                              <strong>{row.name}</strong>
-                              <small className="nb-workflow-id mono">{row.base_url}</small>
-                            </span>
-                          ),
-                        },
-                        {
-                          key: 'state',
-                          header: t('common.status'),
-                          mobileLabel: t('common.status'),
-                          cell: 'status',
-                          render: (row) => (
-                            <StatusBadge
-                              tone={
-                                row.state === 'retired' ? 'neutral' : row.enabled ? 'ok' : 'neutral'
-                              }
-                            >
-                              {t(
-                                row.state === 'retired'
-                                  ? 'common.bindingPresets.retired'
-                                  : row.enabled
-                                    ? 'common.enabled'
-                                    : 'common.disabled',
-                              )}
-                            </StatusBadge>
-                          ),
-                        },
-                        {
-                          key: 'count',
-                          header: t('common.bindingPresets.mappings'),
-                          mobileLabel: t('common.bindingPresets.mappings'),
-                          cell: 'meta',
-                          align: 'num',
-                          render: (row) => formatCount(row.mapping_count).display,
-                        },
-                        {
-                          key: 'action',
-                          header: t('common.workflow.actions'),
-                          mobileLabel: t('common.workflow.actions'),
-                          cell: 'action',
-                          align: 'action',
-                          render: (row) => (
-                            <Button
-                              type="button"
-                              disabled={list.isFetching}
-                              onClick={() => {
-                                setVisited((previous) =>
-                                  previous.some((entry) => entry.channel_id === row.channel_id)
-                                    ? previous.map((entry) =>
-                                        entry.channel_id === row.channel_id ? row : entry,
-                                      )
-                                    : [...previous, row],
-                                );
-                                setChannel(row);
-                              }}
-                            >
-                              {t(
-                                row.state === 'retired'
-                                  ? 'common.bindingPresets.view'
-                                  : 'common.bindingPresets.configure',
-                              )}
-                            </Button>
-                          ),
-                        },
-                      ]}
+              <div {...pager.results(t('common.bindingPresets.channels'))} className="nb-stack">
+                {!queryValid ? null : list.isPending ? (
+                  <LoadingState />
+                ) : list.error ? (
+                  <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+                ) : (
+                  <>
+                    {list.data.data.length ? (
+                      <DataTable
+                        caption={t('common.bindingPresets.channels')}
+                        rows={list.data.data}
+                        rowKey={(row) => row.channel_id}
+                        columns={[
+                          {
+                            key: 'name',
+                            header: t('common.bindingPresets.channel'),
+                            mobileLabel: t('common.bindingPresets.channel'),
+                            cell: 'title',
+                            render: (row) => (
+                              <span className="nb-stack nb-stack--sm">
+                                <strong>{row.name}</strong>
+                                <small className="nb-workflow-id mono">{row.base_url}</small>
+                              </span>
+                            ),
+                          },
+                          {
+                            key: 'state',
+                            header: t('common.status'),
+                            mobileLabel: t('common.status'),
+                            cell: 'status',
+                            render: (row) => (
+                              <StatusBadge
+                                tone={
+                                  row.state === 'retired'
+                                    ? 'neutral'
+                                    : row.enabled
+                                      ? 'ok'
+                                      : 'neutral'
+                                }
+                              >
+                                {t(
+                                  row.state === 'retired'
+                                    ? 'common.bindingPresets.retired'
+                                    : row.enabled
+                                      ? 'common.enabled'
+                                      : 'common.disabled',
+                                )}
+                              </StatusBadge>
+                            ),
+                          },
+                          {
+                            key: 'count',
+                            header: t('common.bindingPresets.mappings'),
+                            mobileLabel: t('common.bindingPresets.mappings'),
+                            cell: 'meta',
+                            align: 'num',
+                            render: (row) => formatCount(row.mapping_count).display,
+                          },
+                          {
+                            key: 'action',
+                            header: t('common.workflow.actions'),
+                            mobileLabel: t('common.workflow.actions'),
+                            cell: 'action',
+                            align: 'action',
+                            render: (row) => (
+                              <Button
+                                type="button"
+                                disabled={list.isFetching}
+                                onClick={() => {
+                                  setVisited((previous) =>
+                                    previous.some((entry) => entry.channel_id === row.channel_id)
+                                      ? previous.map((entry) =>
+                                          entry.channel_id === row.channel_id ? row : entry,
+                                        )
+                                      : [...previous, row],
+                                  );
+                                  setChannel(row);
+                                }}
+                              >
+                                {t(
+                                  row.state === 'retired'
+                                    ? 'common.bindingPresets.view'
+                                    : 'common.bindingPresets.configure',
+                                )}
+                              </Button>
+                            ),
+                          },
+                        ]}
+                      />
+                    ) : (
+                      <EmptyState
+                        title={t('common.bindingPresets.noChannels')}
+                        body={t('common.bindingPresets.noChannelsHelp')}
+                      />
+                    )}
+                    <PagePagination
+                      metadata={list.data.pagination}
+                      {...pager.controls}
+                      busy={list.isFetching}
                     />
-                  ) : (
-                    <EmptyState
-                      title={t('common.bindingPresets.noChannels')}
-                      body={t('common.bindingPresets.noChannelsHelp')}
-                    />
-                  )}
-                  <PagePagination
-                    metadata={list.data.pagination}
-                    requestedPage={pager.page}
-                    onPageChange={pager.setPage}
-                    onPageSizeChange={pager.setPageSize}
-                    busy={list.isFetching}
-                  />
-                </>
-              )}
+                  </>
+                )}
+              </div>
             </PanelBody>
           </Panel>
         ) : null}
@@ -688,50 +692,50 @@ function PresetTargetPicker({
         onChange={setDraft}
         trim
       />
-      {models.isPending ? (
-        <LoadingState />
-      ) : models.error ? (
-        <ErrorState error={models.error} onRetry={() => void models.refetch()} />
-      ) : (
-        <>
-          <DataTable
-            caption={t('common.bindingPresets.chooseTarget')}
-            rows={models.data.data}
-            rowKey={(row) => row.id}
-            columns={[
-              {
-                key: 'name',
-                header: t('common.workflow.model'),
-                mobileLabel: t('common.workflow.model'),
-                cell: 'title',
-                render: (row) => <span className="nb-workflow-id">{row.full_name}</span>,
-              },
-              {
-                key: 'action',
-                header: t('common.workflow.actions'),
-                mobileLabel: t('common.workflow.actions'),
-                cell: 'action',
-                render: (row) => (
-                  <Button
-                    type="button"
-                    disabled={locked || models.isFetching}
-                    onClick={() => onChoose(row)}
-                  >
-                    {t('common.workflow.chooseTarget')}
-                  </Button>
-                ),
-              },
-            ]}
-          />
-          <PagePagination
-            metadata={models.data.pagination}
-            requestedPage={pager.page}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-            busy={models.isFetching || locked}
-          />
-        </>
-      )}
+      <div {...pager.results(t('common.bindingPresets.chooseTarget'))} className="nb-stack">
+        {models.isPending ? (
+          <LoadingState />
+        ) : models.error ? (
+          <ErrorState error={models.error} onRetry={() => void models.refetch()} />
+        ) : (
+          <>
+            <DataTable
+              caption={t('common.bindingPresets.chooseTarget')}
+              rows={models.data.data}
+              rowKey={(row) => row.id}
+              columns={[
+                {
+                  key: 'name',
+                  header: t('common.workflow.model'),
+                  mobileLabel: t('common.workflow.model'),
+                  cell: 'title',
+                  render: (row) => <span className="nb-workflow-id">{row.full_name}</span>,
+                },
+                {
+                  key: 'action',
+                  header: t('common.workflow.actions'),
+                  mobileLabel: t('common.workflow.actions'),
+                  cell: 'action',
+                  render: (row) => (
+                    <Button
+                      type="button"
+                      disabled={locked || models.isFetching}
+                      onClick={() => onChoose(row)}
+                    >
+                      {t('common.workflow.chooseTarget')}
+                    </Button>
+                  ),
+                },
+              ]}
+            />
+            <PagePagination
+              metadata={models.data.pagination}
+              {...pager.controls}
+              busy={models.isFetching || locked}
+            />
+          </>
+        )}
+      </div>
       <Button type="button" disabled={locked} onClick={onCancel}>
         {t('common.cancel')}
       </Button>

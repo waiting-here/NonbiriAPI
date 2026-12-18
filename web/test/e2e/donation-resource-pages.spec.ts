@@ -283,13 +283,26 @@ test.describe('donation resource submission', () => {
       await sources.getByRole('button', { name: /^Source 1 / }).click();
       await firstServiceKeys.getByRole('checkbox', { name: /^Key 101 / }).check();
       await firstServiceKeys.getByRole('button', { name: common.next, exact: true }).click();
-      await firstServiceKeys.getByRole('checkbox', { name: /^Key 121 / }).check();
+      const lastKey = firstServiceKeys.getByRole('checkbox', { name: /^Key 121 / });
+      await expect(lastKey).toBeInViewport();
+      await expect(
+        firstServiceKeys.getByRole('group', {
+          name: copy.resourcePicker.keyTitle.replace('{{endpoint}}', 'Source 1'),
+          exact: true,
+        }),
+      ).toBeFocused();
+      await lastKey.check();
       await picker
         .getByRole('button', { name: copy.resourcePicker.backToEndpoints, exact: true })
         .click();
       await expect(firstServiceKeys).toBeHidden();
       await sources.getByRole('button', { name: common.next, exact: true }).click();
-      await sources.getByRole('button', { name: /^Source 21 / }).click();
+      const lastSource = sources.getByRole('button', { name: /^Source 21 / });
+      await expect(lastSource).toBeInViewport();
+      await expect(
+        sources.getByRole('group', { name: copy.resourcePicker.endpointTitle, exact: true }),
+      ).toBeFocused();
+      await lastSource.click();
       await picker.getByRole('checkbox', { name: /^Key 201 / }).check();
       const selected = picker.getByRole('region', {
         name: copy.resourcePicker.selectedTitle,
