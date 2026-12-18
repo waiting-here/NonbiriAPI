@@ -44,6 +44,9 @@ export type StartOptions = {
   expected_preferences: Preferences;
   setup?: unknown;
 };
+export function companionReadKey(game: CompanionGame, path: string, admin = false) {
+  return [admin ? 'admin' : 'user', 'games', game, 'companion', path] as const;
+}
 export function useCompanionRead<T>(
   game: CompanionGame,
   path: string,
@@ -51,7 +54,7 @@ export function useCompanionRead<T>(
 ) {
   const base = companionPath(game, options.admin);
   return useQuery({
-    queryKey: [options.admin ? 'admin' : 'user', 'games', game, 'companion', path],
+    queryKey: companionReadKey(game, path, options.admin),
     queryFn: async ({ signal }) =>
       (await gameRequest<T>(base + path, { signal, maxResponseBytes: 2 * 1024 * 1024 })).data,
     refetchInterval: (query) => (options.poll?.(query.state.data) ? 1300 : false),

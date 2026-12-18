@@ -584,6 +584,7 @@ for (const width of [390, 1440]) {
       ? { bidding: '竞标对决', likes: '回合制对战', gwent: 'AI 昆特牌' }
       : { bidding: 'Bidding Duel', likes: 'Turn-based battle', gwent: 'AI Gwent' };
     const enabled = new Map(Object.keys(games).map((game) => [game, true]));
+    const afterSave: string[] = [];
     await page.route('**/admin/api/games/*/companion**', async (route) => {
       const req = route.request(),
         parts = new URL(req.url()).pathname.split('/'),
@@ -592,7 +593,7 @@ for (const width of [390, 1440]) {
         expect(parts.slice(5).join('/')).toBe('companion/settings');
         expect(req.headers()['idempotency-key']).toBeTruthy();
         enabled.set(game, req.postDataJSON().enabled);
-      }
+      } else if (enabled.get(game) === false) afterSave.push(game);
       return route.fulfill({
         json: {
           enabled: enabled.get(game),
@@ -655,7 +656,9 @@ for (const width of [390, 1440]) {
         .click();
       await expect.poll(() => enabled.get(game)).toBe(false);
       await expect(toggle).not.toBeChecked();
+      await expect(page.getByText(zh ? '已保存。' : 'Saved.', { exact: true })).toBeVisible();
     }
+    expect(afterSave).toEqual([]);
     if (process.env.NONBIRI_VISUAL_DIR)
       await page.screenshot({
         path: process.env.NONBIRI_VISUAL_DIR + '/companion-admin-' + width + '.png',
