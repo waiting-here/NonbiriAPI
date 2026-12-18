@@ -101,7 +101,7 @@ test.describe('donation resource submission', () => {
     test(`retains every selected key and local expiry across pages at ${width} ${locale}`, async ({
       page,
     }) => {
-      const { charity: copy, workflows, services } = (locale === 'en' ? en : zh).user;
+      const { charity: copy, workflows, services: serviceCopy } = (locale === 'en' ? en : zh).user;
       const common = (locale === 'en' ? commonEn : commonZh).common;
       const controls = charityControlCopy(locale);
       const errors = collectConsoleViolations(page);
@@ -262,7 +262,7 @@ test.describe('donation resource submission', () => {
       });
       const firstServiceKeys = picker.locator('section').filter({
         has: page.getByRole('heading', {
-          name: services.keysForEndpoint.replace('{{endpoint}}', 'Source 1'),
+          name: serviceCopy.keysForEndpoint.replace('{{endpoint}}', 'Source 1'),
           exact: true,
         }),
       });
@@ -286,7 +286,7 @@ test.describe('donation resource submission', () => {
       await expect(lastKey).toBeInViewport();
       await expect(
         firstServiceKeys.getByRole('group', {
-          name: services.keysForEndpoint.replace('{{endpoint}}', 'Source 1'),
+          name: serviceCopy.keysForEndpoint.replace('{{endpoint}}', 'Source 1'),
           exact: true,
         }),
       ).toBeFocused();
