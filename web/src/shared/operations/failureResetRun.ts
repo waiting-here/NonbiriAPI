@@ -121,7 +121,7 @@ export class FailureResetRun {
         this.selectionDone &&
         this.confirmationRequired &&
         !this.stopped &&
-        this.entries.size > 0
+        this.entries.size > this.skipped
       ) {
         this.phase = 'confirming';
         return;

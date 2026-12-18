@@ -76,6 +76,7 @@ import { DonationPresetApply } from './DonationPresetApply';
 import { donationHandlingStateKey } from '../donationHandlingCopy';
 import { DonationKeyModels } from '../DonationKeyModels';
 import { FailureResetControl } from '../FailureResetControl';
+import { keyResetChoice } from '../failureResetChoice';
 import { KeyLimitSummary } from '../KeyRoutingLimits';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { useReviewTime } from './useReviewTime';
@@ -761,24 +762,14 @@ function DonationKeyPages({
           role={role}
           selection={{ view: 'donation_keys', donation_id: item.id }}
           disabled={
-            keys.isFetching || Boolean(keys.error) || staleRevision || maintenanceScopeRequired
+            donationEnded(item.status) ||
+            keys.isFetching ||
+            Boolean(keys.error) ||
+            staleRevision ||
+            maintenanceScopeRequired
           }
           onCapabilityLoss={onCapabilityLoss}
-          choices={keys.data.data.map((key) => ({
-            id: key.id,
-            failed:
-              key.streak.failure_disabled ||
-              Number(key.streak.count) > 0 ||
-              key.service_statuses?.some(
-                (row) => row.failure_disabled || Number(row.failure_streak) > 0,
-              ),
-            label: `${key.display_head}…${key.display_tail} · ${key.streak.count}`,
-            target: {
-              donation_id: item.id,
-              key_id: key.id,
-              expected_revision: key.donation_revision,
-            },
-          }))}
+          choices={keys.data.data.map((key) => keyResetChoice(key, t, item.status))}
         />
       ) : null}
       {focusKey && focusIndex === -1 ? (
@@ -1526,7 +1517,11 @@ export function DonationsPanel({
                   onCapabilityLoss={onCapabilityLoss}
                   choices={list.data.data.map((item) => ({
                     id: item.id,
-                    label: item.description || t('common.operations.charity.noDescription'),
+                    eligible: !donationEnded(item.status),
+                    label: t('common.failureReset.donation', {
+                      donation: item.id,
+                      description: item.description || t('common.operations.charity.noDescription'),
+                    }),
                     target: { view: 'donation_keys', donation_id: item.id },
                   }))}
                 />

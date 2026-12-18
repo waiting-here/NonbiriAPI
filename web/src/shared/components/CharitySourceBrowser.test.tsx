@@ -70,6 +70,20 @@ function keySummary({
     failure_disable_threshold: '10',
     smart_backoff: null,
     streak: { generation: '1', count: '0', failure_disabled: false },
+    service_statuses:
+      id === '31'
+        ? [
+            {
+              use_id: '33',
+              native_service: 'responses',
+              state: 'available',
+              failure_streak: '2',
+              failure_disabled: false,
+              retry_after_until: null,
+              smart_backoff: null,
+            },
+          ]
+        : [],
     ended_reason: null,
     safe_note: 'safe note',
     max_concurrency: 2,
@@ -561,6 +575,29 @@ describe('CharitySourceBrowser', () => {
       expect(requests).toHaveLength(requestCount);
       expect(currentSearch()).toContain('source_q=provider');
     }
+  });
+
+  it('finds a failing service with a healthy key counter without clearing the first page', async () => {
+    installFetch({ manyKeys: true });
+    const view = await renderWithProviders(
+      <BrowserHarness role="admin" accountId="admin:one" enabled onOpenDonation={vi.fn()} />,
+      { station: 'admin', role: 'admin', route: '/charity' },
+    );
+    await chooseSource(view, view.container);
+    const keys = within(keyPane(view.container));
+    await view.user.click(keys.getByText('Reset failure count'));
+    const first = keys.getByRole('checkbox', { name: /Donation 7 · key 11 / });
+    await view.user.click(first);
+    expect(first).toBeChecked();
+    await view.user.click(keys.getByRole('button', { name: 'Next' }));
+    const last = await keys.findByRole('checkbox', {
+      name: /Donation 7 · key 31 .*Consecutive key failures \(0\).*Services with failures \(1\)/,
+    });
+    expect(last).not.toBeChecked();
+    await view.user.click(keys.getByRole('button', { name: 'Select only failures on this page' }));
+    expect(last).toBeChecked();
+    expect(keys.getByText('1 selected on other pages.')).toBeVisible();
+    expect(keys.getByRole('button', { name: 'Reset selected (2)' })).toBeEnabled();
   });
 
   it('keeps source and nested key pagination independent and preserves the selected source', async () => {

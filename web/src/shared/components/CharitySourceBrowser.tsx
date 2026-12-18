@@ -38,6 +38,7 @@ import { KeyStateFilter } from './charity/KeyStateFilter';
 import { KEY_STATES, type KeyStateFilter as KeyState } from '@shared/operations/keyState';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { FailureResetControl } from './FailureResetControl';
+import { keyResetChoice } from './failureResetChoice';
 import { copyForRecurringLimits } from './recurringLimitsCopy';
 import { Card, EmptyState, ErrorState, LoadingState } from './States';
 import '@shared/operations/operations.css';
@@ -1045,15 +1046,7 @@ export function CharitySourceBrowser({
                   selection={{ view: 'source_keys', source_key: sourceKey, ...sourceKeysFilters }}
                   disabled={sourceKeysBusy || Boolean(sourceKeys.error)}
                   onCapabilityLoss={onCapabilityLoss}
-                  choices={keyPage.data.map((item) => ({
-                    id: item.key_id,
-                    label: `${item.donation_id} / ${item.key_id} · ${item.display_head}…${item.display_tail}`,
-                    target: {
-                      donation_id: item.donation_id,
-                      key_id: item.key_id,
-                      expected_revision: item.donation_revision,
-                    },
-                  }))}
+                  choices={keyPage.data.map((key) => keyResetChoice(key, t))}
                 />
               ) : null}
               {!keyQueryValid ? null : sourceKeys.isPending ? (
