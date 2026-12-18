@@ -387,11 +387,14 @@ test('optional setup connects selected models in one action and shows real relat
         url.searchParams.get('connection_id') === resources.get(page)!.connectionId &&
         url.searchParams.get('connection_view') === 'entries',
     );
-    await expect(
-      page
-        .getByRole('table', { name: en.user.core['endpoints.key'], exact: true })
-        .locator('tbody > tr.core-key-card'),
-    ).toHaveCount(1);
+    const rows = page
+      .getByRole('table', {
+        name: en.user.services.keysForEndpoint.replace('{{endpoint}}', prefix),
+        exact: true,
+      })
+      .locator('tbody > tr.core-key-card');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.getByText(resources.get(page)!.keyLabel!, { exact: true })).toBeVisible();
     await screenshot(page, 'resources-relationship-en-wide.png');
 
     const caller = await api(user, '/api/caller-key');
