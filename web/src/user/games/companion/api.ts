@@ -41,6 +41,7 @@ export type StartOptions = {
   program: string;
   difficulty: number;
   constraints: Record<string, unknown>;
+  expected_preferences: Preferences;
   setup?: unknown;
 };
 export function useCompanionRead<T>(
@@ -58,12 +59,24 @@ export function useCompanionRead<T>(
     retry: false,
   });
 }
-export function useCompanionWrite<T>(
+type PreferenceEdit =
+  | { expected_memory: Preferences['memory']; memory: Preferences['memory'] }
+  | { expected_contribute: boolean; contribute: boolean };
+
+export type PlayChange =
+  | { path: '/preferences'; method: 'PATCH'; body: PreferenceEdit }
+  | { path: '/matches'; body: StartOptions }
+  | { path: `/matches/${string}/actions`; body: { decision_id: string; action: unknown } }
+  | { path: `/matches/${string}/abandon`; body: Record<string, never> };
+
+type CompanionWrite = { path: string; body: unknown; method?: 'PUT' | 'POST' | 'PATCH' };
+
+export function useCompanionWrite<T, Change extends CompanionWrite = CompanionWrite>(
   game: CompanionGame,
-  reconcile: () => Promise<unknown>,
+  reconcile: (change: Change, error: unknown | null) => Promise<unknown>,
   admin = false,
 ) {
-  return useRetainedOperation<{ path: string; body: unknown; method?: 'PUT' | 'POST' }, T>(
+  return useRetainedOperation<Change, T>(
     async ({ path, body, method }, key, context) =>
       (
         await gameRequest<T>(companionPath(game, admin) + path, {

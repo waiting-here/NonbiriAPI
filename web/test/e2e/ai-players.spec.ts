@@ -53,7 +53,9 @@ for (const width of [390, 1440])
               },
             });
           if (p === path + '/preferences') {
-            Object.assign(prefs, req.postDataJSON());
+            expect(req.method()).toBe('PATCH');
+            expect(req.postDataJSON()).toEqual({ expected_memory: 'none', memory: 'opponent' });
+            prefs.memory = req.postDataJSON().memory;
             return route.fulfill({ json: prefs });
           }
           if (p === path + '/matches') {
@@ -63,6 +65,7 @@ for (const width of [390, 1440])
               program: 'official',
               difficulty: 1,
               constraints: {},
+              expected_preferences: { memory: 'opponent', contribute: false },
             });
             active = {
               id: 'match-1',

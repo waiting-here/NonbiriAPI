@@ -12,6 +12,8 @@ import {
   type CompanionGame,
   type CompanionPrograms,
 } from '@shared/companion';
+import { ApiError } from '@shared/query/http';
+import { isResponseUnknown } from '../common/request';
 import { GameBackLink } from '../common/GameBackLink';
 import { DuelDialog } from '../common/duel/Dialog';
 import type { DuelLobbyContext } from '../common/duel/types';
@@ -24,6 +26,7 @@ import {
   type Preferences,
   type Match,
   type MatchSummary,
+  type PlayChange,
   type StartOptions,
 } from './api';
 import { ProgramLibrary } from './ProgramLibrary';
@@ -212,10 +215,31 @@ export function CompanionPage({
   const [mode, setMode] = useState<Match['mode']>(game === 'likes' ? 'quick' : 'standard');
   const [faction, setFaction] = useState('');
   const [history, setHistory] = useState(false),
-    [abandon, setAbandon] = useState(false);
+    [abandon, setAbandon] = useState('');
   const [dismissed, setDismissed] = useState('');
-  const mutation = useCompanionWrite<Match>(game, home.refetch);
-  const pref = useCompanionWrite<Preferences>(game, home.refetch);
+  const mutation = useCompanionWrite<Match | Preferences, PlayChange>(
+    game,
+    async (change, error) => {
+      const { data } = await home.refetch({ throwOnError: true });
+      if (!data || !isResponseUnknown(error)) return;
+      if (change.path === '/preferences') {
+        const saved =
+          'memory' in change.body
+            ? data.preferences.memory === change.body.memory
+            : data.preferences.contribute === change.body.contribute;
+        if (saved) return { operationConfirmed: true };
+      } else if (change.path === '/matches') {
+        if (data.active) return { operationSuperseded: true };
+      } else if (
+        !data.active ||
+        !change.path.startsWith('/matches/' + encodeURIComponent(data.active.id) + '/') ||
+        ('decision_id' in change.body && change.body.decision_id !== data.active.decision_id)
+      ) {
+        return { operationSuperseded: true };
+      }
+    },
+  );
+  const choices = home.data?.preferences;
   const active = home.data?.active;
   const latest = home.data?.latest;
   const uploadsAvailable = companionUploadsAvailable(
@@ -226,21 +250,20 @@ export function CompanionPage({
     uploadsAvailable && programs.data?.programs.some((p) => p.name === program && p.version != null)
       ? program
       : 'official';
-  const changePref = (update: Partial<Preferences>) =>
-    pref.mutate({
-      method: 'PUT',
-      path: '/preferences',
-      body: { ...home.data?.preferences, ...update },
-    });
-  const busy = mutation.isPending || mutation.outcome === 'unknown';
-  const blocked =
-    busy ||
-    !programs.data?.enabled ||
-    !context.accepting ||
-    pref.isPending ||
-    pref.outcome === 'unknown';
+  const busy = mutation.isPending || mutation.isChecking || !!home.error;
+  const blocked = busy || !!programs.error || !programs.data?.enabled || !context.accepting;
+  const refresh = () => {
+    if (mutation.outcome === 'unknown') void mutation.check();
+    else void home.refetch();
+  };
+  const changePref = (body: Extract<PlayChange, { path: '/preferences' }>['body']) => {
+    if (busy) return;
+    mutation.mutate({ method: 'PATCH', path: '/preferences', body });
+  };
   const start = (setup?: unknown, constraints: Record<string, unknown> = {}) => {
+    if (blocked || !choices) return;
     const body: StartOptions = {
+      expected_preferences: choices,
       mode,
       program: target,
       difficulty: target === 'official' ? difficulty : 1,
@@ -249,13 +272,58 @@ export function CompanionPage({
     };
     mutation.mutate({ path: '/matches', body });
   };
+  const abandonMatch = (id: string) => {
+    if (!busy && id === active?.id) {
+      mutation.mutate({ path: `/matches/${encodeURIComponent(id)}/abandon`, body: {} });
+    }
+  };
   const act = (action: unknown) => {
-    if (active?.decision_id)
+    if (!busy && active?.decision_id)
       mutation.mutate({
-        path: '/matches/' + encodeURIComponent(active.id) + '/actions',
+        path: `/matches/${encodeURIComponent(active.id)}/actions`,
         body: { decision_id: active.decision_id, action },
       });
   };
+  const preferences = choices && (
+    <Fold
+      title={text('preferences')}
+      summary={text(choices.memory === 'opponent' ? 'separate' : choices.memory)}
+      meta={text(choices.contribute ? 'sharingOn' : 'sharingOff')}
+    >
+      <Fields columns={1}>
+        <Field label={text('memory')} help={text('memoryHelp')}>
+          {(field) => (
+            <select
+              {...field}
+              disabled={busy}
+              value={choices.memory}
+              onChange={(e) =>
+                changePref({
+                  expected_memory: choices.memory,
+                  memory: e.target.value as Preferences['memory'],
+                })
+              }
+            >
+              {(['none', 'opponent', 'shared'] as const).map((m) => (
+                <option key={m} value={m}>
+                  {text(m === 'opponent' ? 'separate' : m)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Toggle
+          label={text('contribute')}
+          description={text('contributeHelp')}
+          checked={choices.contribute}
+          disabled={busy}
+          onChange={(contribute) =>
+            changePref({ expected_contribute: choices.contribute, contribute })
+          }
+        />
+      </Fields>
+    </Fold>
+  );
   return (
     <div className="companion-page nb-stack">
       <header className="companion-heading">
@@ -274,23 +342,32 @@ export function CompanionPage({
           </button>
         </div>
       </header>
-      {home.error && <ErrorState error={home.error} onRetry={() => void home.refetch()} />}
+      {home.error && (
+        <>
+          {mutation.outcome === 'refresh-failed' && <p role="status">{text('savedReload')}</p>}
+          <ErrorState
+            error={home.error}
+            retryLabel={text('reloadMatch')}
+            onRetry={mutation.isChecking || mutation.isPending ? undefined : refresh}
+          />
+        </>
+      )}
       {programs.error && (
         <ErrorState error={programs.error} onRetry={() => void programs.refetch()} />
       )}
       {!home.data && !home.error && <LoadingState />}
-      {mutation.error && (
-        <ErrorState
-          error={mutation.error}
-          onRetry={mutation.variables ? () => mutation.mutate(mutation.variables!) : undefined}
-        />
-      )}
-      {pref.error && (
-        <ErrorState
-          error={pref.error}
-          onRetry={pref.variables ? () => pref.mutate(pref.variables!) : undefined}
-        />
-      )}
+      {mutation.error &&
+        !home.error &&
+        !mutation.isPending &&
+        !mutation.isChecking &&
+        (mutation.error instanceof ApiError && mutation.error.code === 'refresh_required' ? (
+          <p role="alert">{text('choicesChanged')}</p>
+        ) : isResponseUnknown(mutation.error) ? (
+          <p role="alert">{text('reviewMatch')}</p>
+        ) : (
+          <ErrorState error={mutation.error} />
+        ))}
+      {!active && preferences}
       <Suspense fallback={<LoadingState />}>
         {active ? (
           <>
@@ -313,7 +390,7 @@ export function CompanionPage({
               <button
                 className="nb-btn nb-btn--danger-outline"
                 disabled={busy}
-                onClick={() => setAbandon(true)}
+                onClick={() => setAbandon(active.id)}
               >
                 {text('abandon')}
               </button>
@@ -323,12 +400,7 @@ export function CompanionPage({
               context={context}
               busy={busy}
               onAction={act}
-              onAbandon={() =>
-                mutation.mutate({
-                  path: '/matches/' + encodeURIComponent(active.id) + '/abandon',
-                  body: {},
-                })
-              }
+              onAbandon={() => abandonMatch(active.id)}
             />
           </>
         ) : (
@@ -470,41 +542,7 @@ export function CompanionPage({
           </>
         )}
       </Suspense>
-      {home.data && (
-        <Fold
-          title={text('preferences')}
-          summary={text(
-            home.data.preferences.memory === 'opponent' ? 'separate' : home.data.preferences.memory,
-          )}
-          meta={home.data.preferences.contribute ? text('contribute') : undefined}
-        >
-          <Fields columns={1}>
-            <Field label={text('memory')} help={text('memoryHelp')}>
-              {(field) => (
-                <select
-                  {...field}
-                  disabled={pref.isPending || pref.outcome === 'unknown'}
-                  value={home.data!.preferences.memory}
-                  onChange={(e) => changePref({ memory: e.target.value as Preferences['memory'] })}
-                >
-                  {(['none', 'opponent', 'shared'] as const).map((m) => (
-                    <option key={m} value={m}>
-                      {text(m === 'opponent' ? 'separate' : m)}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-            <Toggle
-              label={text('contribute')}
-              description={text('contributeHelp')}
-              checked={home.data.preferences.contribute}
-              disabled={pref.isPending || pref.outcome === 'unknown'}
-              onChange={(contribute) => changePref({ contribute })}
-            />
-          </Fields>
-        </Fold>
-      )}
+      {active && preferences}
       {programs.data && uploadsAvailable && (
         <Fold title={text('library')} lazy>
           <ProgramLibrary game={game} programs={programs.data} refresh={programs.refetch} />
@@ -516,21 +554,17 @@ export function CompanionPage({
         </Suspense>
       )}
       <ConfirmDialog
-        open={!!active && abandon}
+        open={!!active && active.id === abandon}
         title={text('abandonTitle')}
         description={text('abandonHelp')}
         confirmLabel={text('abandon')}
         cancelLabel={text('continue')}
         danger
         busy={busy}
-        onCancel={() => setAbandon(false)}
+        onCancel={() => setAbandon('')}
         onConfirm={() => {
-          if (active)
-            mutation.mutate({
-              path: '/matches/' + encodeURIComponent(active.id) + '/abandon',
-              body: {},
-            });
-          setAbandon(false);
+          abandonMatch(abandon);
+          setAbandon('');
         }}
       />
     </div>
