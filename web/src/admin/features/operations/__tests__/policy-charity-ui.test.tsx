@@ -320,7 +320,7 @@ function donationUsesPage(donation: AdminDonation | StewardDonation, url: URL) {
 const operationKeyPattern = /^[A-Za-z0-9_-]{22,128}$/;
 
 describe('Generation 2 charity management policy', () => {
-  it('preserves the authoritative pending expiry and recovers an unknown result with the same atomic request', async () => {
+  it('checks a lost approval response with the original request and keeps the pending expiry', async () => {
     const expiresAt = 1_735_776_005;
     let current = pendingAdminDonation(expiresAt);
     current.keys[0] = {
@@ -330,7 +330,7 @@ describe('Generation 2 charity management policy', () => {
     };
     const originalKey = structuredClone(current.keys[0]);
     const reviewRequests: RequestInit[] = [];
-    let committedReviews = 0;
+    const checks: RequestInit[] = [];
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const url = new URL(String(input), 'https://example.test');
       const path = url.pathname;
@@ -360,17 +360,12 @@ describe('Generation 2 charity management policy', () => {
       }
       if (method === 'POST' && path === '/admin/api/donations/1/pending-review') {
         reviewRequests.push(init ?? {});
-        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        if (reviewRequests.length === 1) {
-          current = approve(current, body);
-          committedReviews++;
-          return errorResponse(500, 'internal');
-        }
-        expect(init?.body).toBe(reviewRequests[0].body);
-        expect(new Headers(init?.headers).get('Idempotency-Key')).toBe(
-          new Headers(reviewRequests[0].headers).get('Idempotency-Key'),
-        );
-        return jsonResponse(current);
+        current = approve(current, JSON.parse(String(init?.body)));
+        return errorResponse(500, 'internal');
+      }
+      if (method === 'POST' && path === '/admin/api/donations/1/pending-review/status') {
+        checks.push(init ?? {});
+        return jsonResponse({ status: 'applied' });
       }
       throw new Error(`Unexpected request: ${method} ${path}`);
     });
@@ -394,11 +389,16 @@ describe('Generation 2 charity management policy', () => {
       }),
     );
 
-    await waitFor(() => expect(reviewRequests).toHaveLength(2));
+    await waitFor(() => expect(checks).toHaveLength(1));
+    expect(checks[0].body).toBe(reviewRequests[0].body);
+    expect(new Headers(checks[0].headers).get('Idempotency-Key')).toBe(
+      new Headers(reviewRequests[0].headers).get('Idempotency-Key'),
+    );
     expect((await screen.findAllByText('Review saved.')).length).toBeGreaterThan(0);
     await view.user.click(screen.getByRole('button', { name: 'Return to list' }));
     expect(await screen.findByRole('cell', { name: 'All approved' })).toBeVisible();
-    expect(committedReviews).toBe(1);
+    expect(reviewRequests).toHaveLength(1);
+    expect(checks).toHaveLength(1);
     expect(JSON.parse(String(reviewRequests[0].body))).toEqual({
       expected_revision: '7',
       decision: 'approve',
