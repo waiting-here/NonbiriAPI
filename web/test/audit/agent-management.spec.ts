@@ -5,7 +5,7 @@ import common from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import admin from '../../src/admin/i18n/en.json' with { type: 'json' };
 import type { CodexStatus, CodexUsage } from '../../src/shared/agent/codexApi';
 import type { DriverBinding, DriverConfiguration } from '../../src/shared/agent/driversApi';
-import type { OperationFailure } from '../../src/shared/agent/DriverFailure';
+import type { OperationFailure } from '../../src/shared/agent/operationFailure';
 
 type Fixture = {
   admin_url: string;
@@ -600,12 +600,12 @@ test('connected Codex retains its catalogue, saves a model and recovers quota af
     );
 
     const modelsPath = '/admin/api/ai/drivers/' + profile.id + '/models';
-    const fetchModels = async () => {
+    const fetchModels = async (label = copy.discoverModels) => {
       const pending = page.waitForResponse(
         (response) =>
           new URL(response.url()).pathname === modelsPath && response.request().method() === 'POST',
       );
-      await form.getByRole('button', { name: copy.discoverModels, exact: true }).click();
+      await form.getByRole('button', { name: label, exact: true }).click();
       return pending;
     };
     const firstModels = await fetchModels();
@@ -651,6 +651,12 @@ test('connected Codex retains its catalogue, saves a model and recovers quota af
     await model.press('ArrowDown');
     await page.getByRole('option', { name: modelB, exact: true }).click();
     await expect(model).toHaveValue(modelB);
+    const retriedModels = await fetchModels(copy.drivers.retryCatalogue);
+    expect(retriedModels.status()).toBe(502);
+    await expect(model).toHaveValue(modelB);
+    const unchanged = (await readConfiguration()).profiles.find((entry) => entry.id === profile.id);
+    expect(unchanged?.settings.model).toBe(modelA);
+    expect(unchanged?.settings.revision).toBe(profile.settings.revision);
     await form.getByRole('button', { name: common.common.save, exact: true }).click();
     await expect
       .poll(
@@ -712,9 +718,9 @@ test('connected Codex retains its catalogue, saves a model and recovers quota af
     await expect(local.locator('.agent-token-grid strong')).toHaveText(localNumbers);
     await inspectLayouts(page, 'codex-quota-recovered', codex);
     expect(await control('stats')).toEqual({
-      models: initialCounts.models + 2,
+      models: initialCounts.models + 3,
       usage: beforeRecovery.usage + 1,
-      forbidden_models: initialCounts.forbidden_models + 1,
+      forbidden_models: initialCounts.forbidden_models + 2,
       forbidden_usage: initialCounts.forbidden_usage + 1,
       denied: initialCounts.denied,
     });

@@ -1,4 +1,4 @@
-import { decodeOperationFailure, type OperationFailure } from './DriverFailure';
+import { decodeOperationFailure, type OperationFailure } from './operationFailure';
 import { apiFetch } from '@shared/query/http';
 import { boolean, decimal, integer, record, string } from '@shared/operations/wire';
 

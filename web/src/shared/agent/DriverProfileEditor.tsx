@@ -478,7 +478,12 @@ export function DriverProfileEditor({
         {discover.error ? (
           <AgentError
             error={discover.error}
-            onRetry={blocked || invalid ? undefined : () => void loadModels()}
+            retryLabel={t('common.agent.drivers.retryCatalogue')}
+            onRetry={
+              blocked || discover.isPending || !base.id
+                ? undefined
+                : () => void discover.run(base.id).catch(() => undefined)
+            }
           />
         ) : null}
         <Fold title={t('common.agent.advanced')} summary={numbers.summary}>
@@ -600,6 +605,11 @@ export function DriverProfileEditor({
         {save.refreshError ? (
           <AgentError
             error={save.refreshError}
+            retryLabel={t(
+              save.isSuccess
+                ? 'common.agent.drivers.reloadList'
+                : 'common.agent.drivers.checkStatus',
+            )}
             onRetry={() => void (save.isSuccess ? save.refresh() : save.check())}
           />
         ) : null}
@@ -608,9 +618,11 @@ export function DriverProfileEditor({
         {unresolved ? (
           <Note tone="warn">
             <p>{t('common.agent.drivers.writeUncertain')}</p>
-            <Button type="button" onClick={() => void save.check()}>
-              {t('common.agent.drivers.checkStatus')}
-            </Button>
+            {!save.refreshError && (
+              <Button type="button" onClick={() => void save.check()}>
+                {t('common.agent.drivers.checkStatus')}
+              </Button>
+            )}
           </Note>
         ) : null}
         {current ? (

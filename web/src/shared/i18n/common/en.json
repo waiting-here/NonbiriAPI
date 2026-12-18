@@ -3056,6 +3056,8 @@
         "reserveHelp": "Local space reserved within the context budget. This does not set an upstream output limit.",
         "outputHelp": "Output cap sent to the API. Responses API accepts 0 to omit the cap.",
         "responsesExtraHelp": "JSON object; leave {} for provider defaults. Supported options include reasoning, text verbosity, parallel tool calls, service tier and prompt cache key. Availability depends on the model.",
+        "retryCatalogue": "Fetch models without saving",
+        "reloadList": "Reload source list",
         "sourceRemoved": "Deleted source “{{name}}”.",
         "deleteHelp": "Delete source “{{name}}”? Assign its tasks to another source first. This removes its saved API key.",
         "writeUncertain": "Your draft is kept. Check the saved configuration before continuing; the previous action will not be repeated.",

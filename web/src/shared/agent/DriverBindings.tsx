@@ -168,6 +168,9 @@ export function BindingEditor({
       {operation.refreshError ? (
         <AgentError
           error={operation.refreshError}
+          retryLabel={t(
+            unresolved ? 'common.agent.drivers.checkStatus' : 'common.agent.drivers.reloadList',
+          )}
           onRetry={() => void (unresolved ? operation.check() : operation.refresh())}
         />
       ) : null}

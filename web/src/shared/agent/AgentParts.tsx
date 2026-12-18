@@ -1,4 +1,5 @@
-import { DriverFailure, decodeOperationFailure } from './DriverFailure';
+import { DriverFailure } from './DriverFailure';
+import { decodeOperationFailure } from './operationFailure';
 import { stateLabels, textDiff } from './presentation';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,16 +26,25 @@ export function AgentState({ state }: { state: string }) {
     <StatusBadge tone={tone}>{t(stateLabels[state] ?? 'common.agent.states.unknown')}</StatusBadge>
   );
 }
-export function AgentError({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+export function AgentError({
+  error,
+  onRetry,
+  retryLabel,
+}: {
+  error: unknown;
+  onRetry?: () => void;
+  retryLabel?: string;
+}) {
   const { t } = useTranslation();
   const operation =
     error instanceof ApiError ? decodeOperationFailure(error.operationDiagnostic) : null;
-  if (operation) return <DriverFailure failure={operation} onRetry={onRetry} />;
+  if (operation)
+    return <DriverFailure failure={operation} onRetry={onRetry} retryLabel={retryLabel} />;
   return error instanceof ApiError &&
     ['steward_permission_denied', 'forbidden'].includes(error.code) ? (
     <Note tone="warn">{t('common.agent.permissionHelp')}</Note>
   ) : (
-    <ErrorState error={error} onRetry={onRetry} />
+    <ErrorState error={error} onRetry={onRetry} retryLabel={retryLabel} />
   );
 }
 export function AgentEmpty({ body }: { body: string }) {

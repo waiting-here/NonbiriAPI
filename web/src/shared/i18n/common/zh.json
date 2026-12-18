@@ -3056,6 +3056,8 @@
         "reserveHelp": "在本地上下文预算内为回复留出空间，不会设置上游输出上限。",
         "outputHelp": "发送给 API 的输出上限。Responses API 填 0 表示不发送此限制。",
         "responsesExtraHelp": "JSON 对象，保留 {} 即使用来源默认值。支持推理、文本详细程度、并行工具、服务等级和提示缓存键等选项，具体取决于模型。",
+        "retryCatalogue": "仅重新拉取模型",
+        "reloadList": "重新读取来源列表",
         "sourceRemoved": "已删除来源「{{name}}」。",
         "deleteHelp": "删除来源“{{name}}”？请先将其用途改到其它来源。保存的 API 密钥也会删除。",
         "writeUncertain": "草稿已保留。请先核对已保存配置再继续，不会重复上一次操作。",

@@ -61,7 +61,7 @@ const profile = (): DriverProfile => ({
   },
 });
 beforeEach(() => {
-  vi.clearAllMocks();
+  for (const mock of Object.values(mocks)) mock.mockReset();
   config = { profiles: [{ ...newProfile(), id: '0', name: 'Original' }, profile()], bindings: [] };
   mocks.drivers.mockImplementation(async () => config);
   mocks.status.mockResolvedValue(connected);
@@ -295,6 +295,26 @@ describe('Model source settings', () => {
     const table = screen.getByRole('table', { name: text.sources });
     const label = within(table).getByText('Source one', { exact: true });
     expect(label.closest('tr')).toHaveTextContent('#1');
+  });
+
+  it('retries the saved model catalogue without saving a later change to the source', async () => {
+    const { user } = await mount();
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    const form = within(screen.getByRole('form', { name: text.editSource }));
+    const a = common.common.agent;
+    mocks.models.mockRejectedValueOnce(new ApiError('service_unavailable', 'Read failed', 503));
+    await user.click(form.getByRole('button', { name: a.discoverModels }));
+    await form.findByRole('button', { name: text.retryCatalogue });
+    const input = form.getByLabelText(text.name);
+    await user.clear(input);
+    await user.type(input, 'Only a draft');
+    expect(form.getByRole('button', { name: a.saveAndDiscover })).toBeEnabled();
+    await user.click(form.getByRole('button', { name: text.retryCatalogue }));
+    await waitFor(() => expect(mocks.models).toHaveBeenCalledTimes(2));
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.models.mock.calls.map((call) => call[0])).toEqual(['1', '1']);
+    expect(input).toHaveValue('Only a draft');
+    expect(form.getByRole('button', { name: a.saveAndDiscover })).toBeEnabled();
   });
 
   it('retains the last model list when a timeout edit saves but the same source cannot refresh', async () => {
@@ -736,7 +756,7 @@ describe('Model source settings', () => {
     await user.click(within(editor).getAllByRole('button', { name })[1]);
     await waitFor(() => expect(mocks.remove).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mocks.drivers.mock.calls.length).toBeGreaterThan(1));
-    const retry = await screen.findByRole('button', { name: common.common.retry });
+    const retry = await screen.findByRole('button', { name: text.reloadList });
     expect(screen.queryByText(text.writeUncertain)).not.toBeInTheDocument();
     expect(mocks.drivers).toHaveBeenCalledTimes(2);
     expect(
@@ -770,7 +790,7 @@ describe('Model source settings', () => {
       );
       await user.click(form.getAllByRole('button', { name })[1]);
       await form.findByText(text.writeUncertain);
-      const retry = await form.findByRole('button', { name: common.common.retry });
+      const retry = await form.findByRole('button', { name: text.checkStatus });
       expect(
         screen.queryByText(text.sourceRemoved.replace('{{name}}', '#1 · Source one')),
       ).not.toBeInTheDocument();
@@ -908,7 +928,7 @@ describe('Model source settings', () => {
     const form = within(selection.closest('form')!);
     mocks.drivers.mockRejectedValueOnce(new ApiError('service_unavailable', 'Try later', 503));
     await user.click(form.getByRole('button', { name: common.common.save }));
-    const retry = await form.findByRole('button', { name: common.common.retry });
+    const retry = await form.findByRole('button', { name: text.reloadList });
     await user.click(retry);
     await waitFor(() => expect(retry).not.toBeInTheDocument());
     expect(form.queryByText(text.compareBinding)).not.toBeInTheDocument();

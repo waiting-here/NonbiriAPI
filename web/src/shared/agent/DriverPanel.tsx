@@ -120,7 +120,11 @@ export function DriverPanel({ account, active }: { account: string; active: bool
               <Note tone="ok">{t('common.agent.drivers.sourceRemoved', { name: removed })}</Note>
             ) : null}
             {config.error && (
-              <AgentError error={config.error} onRetry={() => void config.refetch()} />
+              <AgentError
+                error={config.error}
+                retryLabel={t('common.agent.drivers.reloadList')}
+                onRetry={() => void config.refetch()}
+              />
             )}
             {data && (
               <fieldset disabled={!!config.error} className="nb-stack">
