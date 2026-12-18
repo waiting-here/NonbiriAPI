@@ -475,6 +475,7 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 		return nil, fmt.Errorf("create charity routing service: %w", err)
 	}
 	activityRepository, err := activities.NewRepository(activities.RepositoryConfig{
+		Now:            options.ActivityNow,
 		Store:          store,
 		UserFinalAuth:  activityUserAuthorizer{runtime: authRuntime},
 		AdminFinalAuth: roleAuthorizer,

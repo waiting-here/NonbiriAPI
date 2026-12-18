@@ -132,7 +132,7 @@ func TestWelfareWidePositiveAssetsAreIneligibleAndClaimConflictsWithoutWrites(t 
 
 	before := captureWelfareMutationStorage(t, fixture, wallet.ID)
 	if _, _, err := fixture.repository.ClaimWelfare(context.Background(), userID,
-		fixture.control(http.MethodPost, routeWelfareClaims, nil)); !errors.Is(err, ErrConflict) {
+		fixture.control(http.MethodPost, routeWelfareClaims, nil), ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("wide positive claim error=%v", err)
 	}
 	after := captureWelfareMutationStorage(t, fixture, wallet.ID)
@@ -169,7 +169,7 @@ SELECT id,account_id FROM shared_pools WHERE pool_type='welfare' AND state='open
 	}
 
 	claimed, facts, err := fixture.repository.ClaimWelfare(context.Background(), userID,
-		fixture.control(http.MethodPost, routeWelfareClaims, nil))
+		fixture.control(http.MethodPost, routeWelfareClaims, nil), "")
 	if err != nil {
 		t.Fatal(err)
 	}

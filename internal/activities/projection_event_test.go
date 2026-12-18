@@ -320,7 +320,7 @@ func TestPostCommitPublishFailureDoesNotRollbackMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.ClaimWelfare(context.Background(), user, fixture.control("POST", routeWelfareClaims, nil))
+	result, err := service.ClaimWelfare(context.Background(), user, fixture.control("POST", routeWelfareClaims, nil), "")
 	if err != nil || result.Value.Awarded != "0.1" {
 		t.Fatalf("mutation result=%+v err=%v", result, err)
 	}

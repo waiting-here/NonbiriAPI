@@ -1474,9 +1474,11 @@ Indexing searches live endpoint keys first, then donation tombstones whose irrev
 | `GET /api/announcements/{id}` | Localized rendered detail using the fixed safe Markdown profile. |
 | `GET /api/announcements/selected?ids=id1,id2,id3` | Accepts one to three distinct announcement IDs. Returns `{data:[...]}` with the same localized published details as the single-ID route, omitting unavailable notices. Consumers match by ID and revision. |
 | `GET /api/activities` | Complete safe activity snapshot with site totals and the caller's state. |
-| `POST /api/activities/welfare/claims` | Idempotency key; one admitted daily welfare claim. |
+| `POST /api/activities/welfare/claims` | Daily welfare claim with an idempotency key and `{"expected_site_day":"YYYY-MM-DD"}`. Older clients can still send an empty body. |
+| `POST /api/activities/welfare/claims/status` | Check the original claim using its key and body. A recorded response includes `awarded` and `site_day`. |
 | `GET /api/activities/thursday` | Current Thursday view. |
 | `POST /api/activities/thursday/contributions` | Idempotency key plus `{period_id,expected_revision}`; one fixed contribution. |
+| `POST /api/activities/thursday/contributions/status` | Check the original entry using its key, `period_id` and `expected_revision`. A recorded response includes `count`. |
 | `GET /api/checkin` | General credits: `{enabled:false}` or `{enabled:true,asset_type:"general",checked_in_today,balance,award_min,award_max,balance_cap}`. |
 | `POST /api/checkin` | Bodyless, once per account/site day; `{award,balance,asset_type:"general"}`. |
 | `GET /api/checkin/game` | Game-credit check-in, same status fields with `asset_type:"game"`. |
@@ -1489,6 +1491,10 @@ Both check-ins share the site day and timezone, but have independent modes, awar
 Administrators can set the boolean `checkin_mutually_exclusive` through site-config; it defaults to false when absent. When true, a person may complete either general or game check-in per site day, even if both individual modes are enabled. Both status routes may add `mutually_exclusive:true`; enabled statuses add `blocked_by_other_checkin:true` when the other type has consumed the day's choice. Omitted flags mean false. `checked_in_today` continues to describe the requested type. A conflicting POST returns `409 already_checked_in`; the check and ledger mutation share one transaction. Same-Discord eligibility survives account deletion and re-registration until the original site-day boundary. Enabling the option counts earlier successful check-ins that day, including zero awards, and never removes existing rewards. Disabling it restores independent eligibility, without allowing a second claim of the same type. User pages show the choice rule and refresh both statuses after a claim or conflict.
 
 Welfare uses the signed game wallet plus unspent game credits held in fishing, RPS queues and RPS seats, and Bidding Duel / Turn-based Battle Minigame (Test) queues and seats. General credits and API reservations do not affect eligibility. The general-credit pool funds an equal game-credit award; `WelfareView` adds `asset_type:"game",pool_asset_type:"general"`. Claim responses retain the general `balance` and add `game_balance` plus those asset markers. An award of zero consumes no daily claim, and a historical general-credit claim still prevents another claim that day.
+
+Use `welfare.site_day` from the activity snapshot when claiming. A different site day at admission returns 409 without consuming either day. A replay with the same key and payload returns the original result even after midnight. An award of `"0"` leaves the day available.
+
+Both participant status routes are read-only. They match the signed-in user, original operation, idempotency key and canonical payload within the original 24-hour window. The recorded result is `{"status":"applied","awarded":"4","site_day":"2026-12-17"}` or `{"status":"applied","count":"1"}`. The count is the user's total immediately after that entry. Later entries and current balances belong to the live snapshot. A miss returns `{"status":"not_recorded"}`. The request could still be in flight or its receipt could have expired. A key bound to a different payload or operation returns 409 while valid. Looking up a result never reserves a key, extends retention, claims welfare or makes a contribution.
 
 The home page shows at most three visible announcement summaries, with pinned items first and then publish time descending. Hiding an item affects only the current browser home page; it does not remove the item from the full announcements page.
 
