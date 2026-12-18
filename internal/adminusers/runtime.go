@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -354,7 +353,7 @@ func (service *Service) ListUsers(ctx context.Context, adminID int64, query User
 
 func (service *Service) listUsers(ctx context.Context, adminID int64, role managementRole, query UserListQuery) (Page[AdminUser], error) {
 	limit := normalizePageLimit(query.Page, query.Cursor, query.Limit)
-	if limit == 0 || query.Level < 0 || query.Level > 6 {
+	if limit == 0 || query.Level < 0 || query.Level > 6 || query.UserID < 0 || (query.DiscordID != "" && !validDiscordID(query.DiscordID)) {
 		return Page[AdminUser]{}, ErrInvalidRequest
 	}
 	if query.Page != nil {
@@ -384,34 +383,12 @@ func (service *Service) listUsers(ctx context.Context, adminID int64, role manag
 	if err != nil {
 		return Page[AdminUser]{}, err
 	}
-	args := []any{query.Q, query.Q, query.Q, query.UserID, query.UserID, after}
-	filter := ""
-	if query.IsBanned != nil {
-		filter = " AND (CASE WHEN is_banned=1 AND (banned_until IS NULL OR banned_until>?) THEN 1 ELSE 0 END)=?"
-		want := 0
-		if *query.IsBanned {
-			want = 1
-		}
-		args = append(args, now, want)
+	filter, args := activeUserFilter(query, config, now)
+	if after > 0 {
+		filter += " AND id>?"
+		args = append(args, after)
 	}
-	if query.Level != 0 {
-		// Fixed-width big-endian unsigned blobs compare in numeric order.
-		filter += " AND COALESCE(level, MAX(auto_level"
-		for level := 2; level <= 4; level++ {
-			filter += ", CASE WHEN ? > 0 AND donation_credit_mag >= ? THEN ? ELSE 1 END"
-			var threshold db.U128
-			binary.BigEndian.PutUint64(threshold[8:], uint64(config.thresholds[level]))
-			args = append(args, config.thresholds[level], db.EncodeU128(threshold), level)
-		}
-		filter += ")) = ?"
-		args = append(args, query.Level)
-	}
-	selection, args, metadata, err := listPageQuery(ctx, tx, `
-SELECT id FROM users
-WHERE is_admin=0
- AND (?='' OR instr(username,?)>0 OR instr(COALESCE(discord_id,''),?)>0)
- AND (?=0 OR id=?)
- AND id>?`+filter, ` ORDER BY id ASC`, ` ORDER BY id ASC`, args, query.Page, limit)
+	selection, args, metadata, err := listPageQuery(ctx, tx, `SELECT id `+filter, ` ORDER BY id ASC`, ` ORDER BY id ASC`, args, query.Page, limit)
 	if err != nil {
 		return Page[AdminUser]{}, err
 	}

@@ -134,10 +134,27 @@ func (service *Service) getDeletedAccount(ctx context.Context, actorID, recordID
 }
 
 func activeManagedAccountFilter(query UserListQuery, config projectionConfig, now int64) (string, []any) {
-	statement := `SELECT printf('%019d:A:%019d',id,id) AS sort_key,'active' AS kind,id AS record_id FROM users
-WHERE is_admin=0 AND (?='' OR instr(username,?)>0 OR instr(COALESCE(discord_id,''),?)>0)
-AND (?='' OR discord_id=?) AND (?=0 OR id=?)`
-	args := []any{query.Q, query.Q, query.Q, query.DiscordID, query.DiscordID, query.UserID, query.UserID}
+	filter, args := activeUserFilter(query, config, now)
+	return `SELECT printf('%019d:A:%019d',id,id) AS sort_key,'active' AS kind,id AS record_id ` + filter, args
+}
+
+// The active-only cursor and the combined directory must use identical
+// level and ban rules. Add exact predicates only when that ID was supplied.
+func activeUserFilter(query UserListQuery, config projectionConfig, now int64) (string, []any) {
+	statement := `FROM users WHERE is_admin=0`
+	var args []any
+	if query.UserID != 0 {
+		statement += " AND id=?"
+		args = append(args, query.UserID)
+	}
+	if query.DiscordID != "" {
+		statement += " AND discord_id=?"
+		args = append(args, query.DiscordID)
+	}
+	if query.Q != "" {
+		statement += ` AND (instr(username,?)>0 OR instr(COALESCE(discord_id,''),?)>0)`
+		args = append(args, query.Q, query.Q)
+	}
 	if query.IsBanned != nil {
 		want := 0
 		if *query.IsBanned {
@@ -147,6 +164,7 @@ AND (?='' OR discord_id=?) AND (?=0 OR id=?)`
 		args = append(args, now, want)
 	}
 	if query.Level != 0 {
+		// Fixed-width big-endian unsigned blobs compare in numeric order.
 		statement += ` AND COALESCE(level,MAX(auto_level`
 		for level := 2; level <= 4; level++ {
 			statement += `,CASE WHEN ? > 0 AND donation_credit_mag >= ? THEN ? ELSE 1 END`
@@ -162,9 +180,20 @@ AND (?='' OR discord_id=?) AND (?=0 OR id=?)`
 
 func deletedManagedAccountFilter(query UserListQuery) (string, []any) {
 	statement := `SELECT printf('%019d:D:%019d',COALESCE(former_user_id,alert_id),alert_id) AS sort_key,'deleted' AS kind,alert_id AS record_id
-FROM admin_account_deletions WHERE (?='' OR instr(COALESCE(discord_id,''),?)>0)
-AND (?='' OR discord_id=?) AND (?=0 OR former_user_id=?)`
-	args := []any{query.Q, query.Q, query.DiscordID, query.DiscordID, query.UserID, query.UserID}
+FROM admin_account_deletions WHERE 1`
+	var args []any
+	if query.UserID != 0 {
+		statement += " AND former_user_id=?"
+		args = append(args, query.UserID)
+	}
+	if query.DiscordID != "" {
+		statement += " AND discord_id=?"
+		args = append(args, query.DiscordID)
+	}
+	if query.Q != "" {
+		statement += " AND instr(COALESCE(discord_id,''),?)>0"
+		args = append(args, query.Q)
+	}
 	if query.IsBanned != nil {
 		want := 0
 		if *query.IsBanned {
@@ -230,8 +259,11 @@ func (service *Service) listManagedAccounts(ctx context.Context, actorID int64, 
 		parts = append(parts, clause)
 		args = append(args, values...)
 	}
-	selection := `SELECT sort_key,kind,record_id FROM (` + strings.Join(parts, ` UNION ALL `) + `) WHERE (?='' OR sort_key>?)`
-	args = append(args, after, after)
+	selection := `SELECT sort_key,kind,record_id FROM (` + strings.Join(parts, ` UNION ALL `) + `)`
+	if after != "" {
+		selection += ` WHERE sort_key>?`
+		args = append(args, after)
+	}
 	statement, args, meta, err := listPageQuery(ctx, tx, selection, ` ORDER BY sort_key ASC`, ` ORDER BY sort_key ASC`, args, query.Page, limit)
 	if err != nil {
 		return empty, err
