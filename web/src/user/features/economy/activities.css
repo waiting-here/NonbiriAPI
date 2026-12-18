@@ -1,4 +1,5 @@
 .economy-permanent-section {
+  container: permanent-activities / inline-size;
   display: grid;
   gap: var(--nb-space-4);
   min-width: 0;
@@ -38,9 +39,18 @@
   grid-column: 1 / -1;
 }
 .economy-activities-page .economy-activity-card {
+  container: activity-card / inline-size;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--nb-space-3);
+}
+.economy-activity-card .card-title-row {
+  flex-wrap: wrap;
+}
+.economy-activity-card .card-title-row > * {
+  max-inline-size: 100%;
+  white-space: normal;
 }
 .economy-activities-page .economy-activity-card > :is(p, h3, .card-title-row) {
   margin-block: 0;
@@ -61,6 +71,9 @@
 .economy-activities-page .economy-stat-grid > section > span {
   text-wrap: balance;
 }
+.economy-activity-card .nb-amount {
+  white-space: normal;
+}
 .economy-activities-page .economy-stat-grid:has(> section:only-child) {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -71,7 +84,7 @@
   justify-content: space-between;
   gap: var(--nb-space-2) var(--nb-space-4);
 }
-@media (width < 40rem) {
+@container activity-card (width < 29rem) {
   .economy-activities-page .economy-stat-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--nb-space-2);
@@ -83,6 +96,14 @@
     justify-content: space-between;
     gap: var(--nb-space-2) var(--nb-space-4);
   }
+  .economy-activity-card .economy-countdown {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: min(var(--nb-space-4), 4cqi);
+  }
+  .economy-activity-card .economy-countdown strong {
+    white-space: normal;
+    font-size: clamp(1rem, 17cqi, var(--nb-font-size-xl));
+  }
 }
 .economy-activities-page .nb-fold > summary,
 .economy-activities-page button {
@@ -91,7 +112,7 @@
 .activity-slot > summary .nb-badge {
   margin-left: auto;
 }
-@media (width < 48rem) {
+@container permanent-activities (width < 46rem) {
   .economy-activities-page .economy-activities-grid {
     grid-template-columns: minmax(0, 1fr);
   }

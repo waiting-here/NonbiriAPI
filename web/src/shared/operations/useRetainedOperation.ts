@@ -29,6 +29,8 @@ export interface OperationContext {
 export type OperationOutcome =
   'idle' | 'pending' | 'confirmed' | 'unknown' | 'conflict' | 'failed' | 'refresh-failed';
 export interface RetainedOperationOptions {
+  /** An ordinary rejection can also mean that the displayed state is stale. */
+  reconcileRejected?: boolean;
   /** Always discard sensitive values. Effect cleanup can also run on a fresh mount. */
   clearSecrets?: (reason: 'authority-lost' | 'cancel' | 'cleanup') => void;
 }
@@ -328,7 +330,11 @@ export function useRetainedOperation<TVariables, TResult>(
         deniedFrame.current = input.frame;
         setAuthorityLossError(error);
       }
-      if (input.dispatched && current(input) && conflictOrUnknown(error))
+      if (
+        input.dispatched &&
+        current(input) &&
+        (conflictOrUnknown(error) || (options.reconcileRejected && !isFinalAuthorityLoss(error)))
+      )
         await refresh(input, error);
     },
     onSettled: (_result, _error, input) => {

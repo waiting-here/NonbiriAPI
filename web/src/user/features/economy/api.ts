@@ -4,6 +4,8 @@ import { ApiError, apiFetch, isApiError } from '@shared/query/http';
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
 import {
   normalizeActivitiesSnapshot,
+  normalizeWelfareReceipt,
+  normalizeContributionReceipt,
   normalizeDonation,
   normalizeThursdayContributionResult,
   normalizeWelfareClaimResult,
@@ -69,10 +71,6 @@ function createMutationIdentity(): string {
   const bytes = new Uint8Array(24);
   cryptoValue.getRandomValues(bytes);
   return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
-}
-
-function mutationHeaders(): HeadersInit {
-  return { 'Idempotency-Key': createMutationIdentity() };
 }
 
 export async function getDonationIntake(signal?: AbortSignal): Promise<DonationIntakeState> {
@@ -231,28 +229,78 @@ export async function getActivities(signal?: AbortSignal): Promise<ActivitiesSna
   return normalizeActivitiesSnapshot(await apiFetch<unknown>('/api/activities', { signal }));
 }
 
-export async function claimWelfare(): Promise<WelfareClaimResult> {
-  return normalizeWelfareClaimResult(
-    await apiFetch<unknown>('/api/activities/welfare/claims', {
-      method: 'POST',
-      headers: mutationHeaders(),
-    }),
+function postActivity(
+  path: string,
+  json: Record<string, string>,
+  key: string,
+  signal?: AbortSignal,
+) {
+  return apiFetch<unknown>('/api/activities/' + path, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    json,
+    signal,
+  });
+}
+
+export async function claimWelfare(
+  siteDay: string,
+  key = createMutationIdentity(),
+  signal?: AbortSignal,
+): Promise<WelfareClaimResult> {
+  const response = normalizeWelfareClaimResult(
+    await postActivity('welfare/claims', { expected_site_day: siteDay }, key, signal),
   );
+  if (response.siteDay !== siteDay)
+    throw new ApiError('invalid_response', 'Unexpected site day.', 200);
+  return response;
+}
+
+export async function checkWelfareClaim(siteDay: string, key: string, signal?: AbortSignal) {
+  const value = await postActivity(
+    'welfare/claims/status',
+    { expected_site_day: siteDay },
+    key,
+    signal,
+  );
+  return normalizeWelfareReceipt(value, siteDay);
+}
+
+function contributionBody(periodId: string, expectedRevision: string) {
+  if (!PERIOD_ID.test(periodId)) invalidRequest('Invalid Thursday period id.');
+  requireRevision(expectedRevision);
+  return { period_id: periodId, expected_revision: expectedRevision };
 }
 
 export async function contributeThursday(
   periodId: string,
   expectedRevision: string,
+  key = createMutationIdentity(),
+  signal?: AbortSignal,
 ): Promise<ThursdayContributionResult> {
-  if (!PERIOD_ID.test(periodId)) invalidRequest('Invalid Thursday period id.');
-  requireRevision(expectedRevision);
   return normalizeThursdayContributionResult(
-    await apiFetch<unknown>('/api/activities/thursday/contributions', {
-      method: 'POST',
-      headers: mutationHeaders(),
-      json: { period_id: periodId, expected_revision: expectedRevision },
-    }),
+    await postActivity(
+      'thursday/contributions',
+      contributionBody(periodId, expectedRevision),
+      key,
+      signal,
+    ),
   );
+}
+
+export async function checkThursdayContribution(
+  periodId: string,
+  expectedRevision: string,
+  key: string,
+  signal?: AbortSignal,
+) {
+  const value = await postActivity(
+    'thursday/contributions/status',
+    contributionBody(periodId, expectedRevision),
+    key,
+    signal,
+  );
+  return normalizeContributionReceipt(value);
 }
 
 export function isConflictError(error: unknown): boolean {

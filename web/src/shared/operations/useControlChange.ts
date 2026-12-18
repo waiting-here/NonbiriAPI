@@ -3,11 +3,8 @@ import { managementRoot, type ManagementRole } from './managedUsers';
 import { useRetainedOperation, type OperationContext } from './useRetainedOperation';
 import { responseOutcomeUnknown } from './api';
 
-interface Attempt<T> {
-  input: T;
-  started: number;
-  clock: number;
-}
+import { startAttempt, withinWindow, type Attempt } from './receiptAttempt';
+
 interface ControlChange<T, Result> {
   role: ManagementRole;
   write: (input: T, key: string, context: OperationContext) => Promise<Result>;
@@ -19,12 +16,6 @@ interface ControlChange<T, Result> {
   refresh: (source: 'write' | 'receipt') => Promise<void>;
   onConflict?: () => Promise<void>;
   onSaved?: () => void;
-}
-
-const lifetime = 24 * 60 * 60;
-function withinWindow(original: Attempt<unknown>) {
-  const seconds = Math.floor(Date.now() / 1000) - original.started;
-  return seconds >= 0 && seconds < lifetime && performance.now() - original.clock < lifetime * 1000;
 }
 
 /** Both retry and check read the original receipt. Only a new, positive
@@ -105,7 +96,7 @@ export function useControlChange<T, Result>({
     submit: (input: T) => {
       setReadFailed(false);
       setMissing(null);
-      operation.mutate({ input, started: Math.floor(Date.now() / 1000), clock: performance.now() });
+      operation.mutate(startAttempt(input));
     },
   };
 }

@@ -1,14 +1,15 @@
+import { responseOutcomeUnknown } from '@shared/operations/api';
+import { startAttempt, withinWindow, type Attempt } from '@shared/operations/receiptAttempt';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   captureStationSession,
   clearStationSession,
-  isStationSessionChanged,
   StationSessionChangedError,
   stationSessionMatches,
 } from '@shared/charityManagement';
-import { ApiError, isApiError, isUnauthorized } from '@shared/query/http';
+import { ApiError, isUnauthorized } from '@shared/query/http';
 import { creditHistoryKeys } from '../credits/queries';
 import {
   claimWelfare,
@@ -18,7 +19,8 @@ import {
   getActivities,
   getDonationIntake,
   getDonation,
-  isResponseUnknown,
+  checkWelfareClaim,
+  checkThursdayContribution,
   terminateDonation,
   withdrawDonation,
   type CreateDonationInput,
@@ -36,15 +38,20 @@ export const economyKeys = {
   activities: ['user', 'economy', 'activities'] as const,
 };
 
+function requireEconomyAccount(queryClient: QueryClient, accountID?: string) {
+  const station = captureStationSession(queryClient, 'steward');
+  if (accountID !== undefined && JSON.parse(station.subject)[1] !== accountID) {
+    throw new StationSessionChangedError();
+  }
+  return station;
+}
+
 export async function economySessionRequest<T>(
   queryClient: QueryClient,
   request: () => Promise<T>,
   accountID?: string,
 ): Promise<T> {
-  const station = captureStationSession(queryClient, 'steward');
-  if (accountID !== undefined && JSON.parse(station.subject)[1] !== accountID) {
-    throw new StationSessionChangedError();
-  }
+  const station = requireEconomyAccount(queryClient, accountID);
   try {
     const value = await request();
     if (!stationSessionMatches(queryClient, 'steward', station)) {
@@ -139,65 +146,6 @@ async function reconcileDonations(
         ),
     );
   });
-}
-
-function isStationBoundaryError(error: unknown): boolean {
-  return (
-    isStationSessionChanged(error) ||
-    isUnauthorized(error) ||
-    (isApiError(error) && error.code === 'forbidden')
-  );
-}
-
-interface AuthoritativeReconciliation {
-  reconcileGeneration: number;
-  reconcileError: unknown;
-  isReconciling: boolean;
-  runReconcile: (request: () => Promise<unknown>) => Promise<void>;
-  retryReconcile: () => Promise<void>;
-}
-
-function useAuthoritativeReconciliation(): AuthoritativeReconciliation {
-  const [reconcileGeneration, setReconcileGeneration] = useState(0);
-  const [reconcileError, setReconcileError] = useState<unknown>(null);
-  const [isReconciling, setIsReconciling] = useState(false);
-  const requestRef = useRef<(() => Promise<unknown>) | null>(null);
-  const inFlightRef = useRef<Promise<void> | null>(null);
-
-  const runReconcile = useCallback((request: () => Promise<unknown>) => {
-    requestRef.current = request;
-    if (inFlightRef.current) return inFlightRef.current;
-    setIsReconciling(true);
-    setReconcileError(null);
-    const operation = Promise.resolve()
-      .then(request)
-      .then(() => {
-        setReconcileGeneration((current) => current + 1);
-        setReconcileError(null);
-      })
-      .catch((error: unknown) => {
-        setReconcileError(error);
-      })
-      .finally(() => {
-        if (inFlightRef.current === operation) inFlightRef.current = null;
-        setIsReconciling(false);
-      });
-    inFlightRef.current = operation;
-    return operation;
-  }, []);
-
-  const retryReconcile = useCallback(() => {
-    const request = requestRef.current;
-    return request ? runReconcile(request) : Promise.resolve();
-  }, [runReconcile]);
-
-  return {
-    reconcileGeneration,
-    reconcileError,
-    isReconciling,
-    runReconcile,
-    retryReconcile,
-  };
 }
 
 type OwnerAction = { id: string; expectedRevision: string };
@@ -313,8 +261,12 @@ export function useActivities(enabled = true) {
 async function reconcileActivities(
   queryClient: QueryClient,
   signal?: AbortSignal,
+  account?: string,
 ): Promise<ActivitiesSnapshot> {
+  const station = requireEconomyAccount(queryClient, account);
   await queryClient.cancelQueries({ queryKey: economyKeys.activities, exact: true });
+  if (signal?.aborted || !stationSessionMatches(queryClient, 'steward', station))
+    throw new StationSessionChangedError();
   const beforeData = queryClient.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
   const beforeUpdatedAt =
     queryClient.getQueryState<ActivitiesSnapshot>(economyKeys.activities)?.dataUpdatedAt ?? 0;
@@ -329,43 +281,155 @@ async function reconcileActivities(
   return snapshot;
 }
 
-export function useClaimWelfare(account: string) {
-  const queryClient = useQueryClient();
-  const reconciliation = useAuthoritativeReconciliation();
-  const mutation = useMutation({
-    mutationFn: () => economySessionRequest(queryClient, claimWelfare, account),
+type EntryInput = { periodId: string; expectedRevision: string };
+
+function useActivityAction<Input, Result, Receipt extends object>(
+  account: string,
+  write: (input: Input, key: string, signal: AbortSignal) => Promise<Result>,
+  check: (input: Input, key: string, signal: AbortSignal) => Promise<Receipt | null>,
+  canRetry: (input: Input, snapshot: ActivitiesSnapshot) => boolean,
+) {
+  const client = useQueryClient();
+  const [recovered, setRecovered] = useState<Receipt | null>(null);
+  const [decision, setDecision] = useState<'retry' | 'changed' | 'expired' | null>(null);
+  // A receipt describes one user's attempt. The live snapshot may also
+  // contain later claims, other entries or a new period.
+  const latest = useMutation({
     retry: false,
-    onSettled: (_data, error) => {
-      if (isStationBoundaryError(error)) return;
-      if (!error || isResponseUnknown(error)) {
-        void queryClient.invalidateQueries({ queryKey: creditHistoryKeys.account(account) });
-      }
-      return reconciliation.runReconcile(() => reconcileActivities(queryClient));
-    },
+    mutationFn: (signal: AbortSignal | undefined) => reconcileActivities(client, signal, account),
   });
-  return { ...mutation, ...reconciliation };
+  const stillCurrent = (input: Input) => {
+    const current = client.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
+    return !!current && canRetry(input, current);
+  };
+  const operation = useRetainedOperation<Attempt<Input>, Result>(
+    ({ input }, key, context) => {
+      requireEconomyAccount(client, account);
+      setRecovered(null);
+      setDecision(null);
+      return write(input, key, context.signal);
+    },
+    async (attempt, error, context) => {
+      const { input } = attempt;
+      const readReceipt = async () => {
+        const key = context.operationKey;
+        if (!key) throw error;
+        const value = await economySessionRequest(
+          client,
+          () => check(input, key, context.signal),
+          account,
+        );
+        context.assertCurrent();
+        if (value) setRecovered(value);
+        return value;
+      };
+      const uncertain = error && responseOutcomeUnknown(error);
+      let proof: Receipt | null | undefined;
+      let checkError: unknown;
+      if (uncertain) {
+        setDecision(null);
+        try {
+          proof = await readReceipt();
+        } catch (failure) {
+          context.assertCurrent();
+          checkError = failure;
+        }
+      }
+      if (!error || uncertain) {
+        void client.invalidateQueries({ queryKey: creditHistoryKeys.account(account) });
+      }
+      const fresh = await latest.mutateAsync(context.signal).catch(() => undefined);
+      context.assertCurrent();
+      if (proof) return { operationConfirmed: true };
+      if (checkError) throw checkError;
+      if (!fresh || proof !== null) return;
+      if (!withinWindow(attempt)) {
+        setDecision('expired');
+        return { operationSuperseded: true };
+      }
+      if (!stillCurrent(input)) {
+        // The original write may have committed between the miss and this
+        // new revision. Confirm only our own receipt, never the live count.
+        if (await readReceipt()) return { operationConfirmed: true };
+        setDecision('changed');
+        return { operationSuperseded: true };
+      }
+      setDecision('retry');
+      return { retryAllowed: true };
+    },
+    economyKeys.activities,
+    { reconcileRejected: true },
+  );
+  const unknown = operation.outcome === 'unknown';
+  const active = operation.variables !== undefined;
+  const reconcileError = active ? (latest.error ?? operation.refreshError) : null;
+  const isReconciling = operation.isChecking || latest.isPending;
+  const busy = isReconciling || operation.isPending;
+  const retryable = unknown && decision === 'retry' && !reconcileError;
+  const retry = async () => {
+    const original = operation.variables;
+    if (!original || !retryable || busy) return;
+    if (!(await operation.checkForRetry())) return;
+    // A tab can receive an SSE snapshot or resume from suspension while
+    // checking. Revalidate the in-memory view immediately before dispatch.
+    if (!withinWindow(original) || !stillCurrent(original.input)) {
+      await operation.check();
+      return;
+    }
+    operation.mutate(original);
+  };
+  const retryReconcile = async () => {
+    if (busy) return;
+    if (unknown) return operation.check();
+    await latest.mutateAsync(undefined).catch(() => undefined);
+  };
+  return {
+    data: active ? (recovered ?? operation.data) : undefined,
+    error: operation.error,
+    isPending: operation.isPending,
+    isReconciling,
+    reconcileError,
+    retryReconcile,
+    retryable,
+    retry,
+    unknown,
+    decision: active ? decision : null,
+    input: operation.variables?.input,
+    mutateAsync: (input: Input) => operation.mutateAsync(startAttempt(input)),
+    snapshotFailed: active && Boolean(latest.error),
+  };
+}
+
+export function useClaimWelfare(account: string) {
+  return useActivityAction(
+    account,
+    (siteDay: string, key, signal) => claimWelfare(siteDay, key, signal),
+    checkWelfareClaim,
+    (siteDay, snapshot) =>
+      snapshot.master.available &&
+      snapshot.welfare.siteDay === siteDay &&
+      snapshot.welfare.state === 'available',
+  );
 }
 
 export function useContributeThursday(account: string) {
-  const queryClient = useQueryClient();
-  const reconciliation = useAuthoritativeReconciliation();
-  const mutation = useMutation({
-    mutationFn: ({ periodId, expectedRevision }: { periodId: string; expectedRevision: string }) =>
-      economySessionRequest(
-        queryClient,
-        () => contributeThursday(periodId, expectedRevision),
-        account,
-      ),
-    retry: false,
-    onSettled: (_data, error) => {
-      if (isStationBoundaryError(error)) return;
-      if (!error || isResponseUnknown(error)) {
-        void queryClient.invalidateQueries({ queryKey: creditHistoryKeys.account(account) });
-      }
-      return reconciliation.runReconcile(() => reconcileActivities(queryClient));
+  return useActivityAction(
+    account,
+    ({ periodId, expectedRevision }: EntryInput, key, signal) =>
+      contributeThursday(periodId, expectedRevision, key, signal),
+    ({ periodId, expectedRevision }, key, signal) =>
+      checkThursdayContribution(periodId, expectedRevision, key, signal),
+    ({ periodId, expectedRevision }, snapshot) => {
+      const { current, state } = snapshot.thursday;
+      return (
+        snapshot.master.available &&
+        state === 'open' &&
+        current?.periodId === periodId &&
+        current.revision === expectedRevision &&
+        BigInt(current.myCount) < BigInt(current.perUserLimit)
+      );
     },
-  });
-  return { ...mutation, ...reconciliation };
+  );
 }
 
 export type ActivityConnectionState = 'connecting' | 'connected' | 'disconnected';

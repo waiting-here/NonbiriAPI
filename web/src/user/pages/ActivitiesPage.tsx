@@ -32,7 +32,9 @@ function ActivitySlot({
 }) {
   const { t } = useTranslation();
   const [state, setState] = useState({ available, expanded: false });
-  if (state.available !== available) setState({ available, expanded: false });
+  // Keep an open card visible when the service closes during a request.
+  // Arriving at a closed station still starts with the details collapsed.
+  if (state.available !== available) setState({ available, expanded: state.available });
   return (
     <Fold
       title={title}

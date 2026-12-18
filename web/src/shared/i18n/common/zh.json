@@ -500,6 +500,7 @@
     "edit": "编辑",
     "signIn": "登录",
     "signOut": "退出登录",
+    "creditUnit": "积分",
     "creditsUnit": "积分",
     "authRequiredTitle": "需要登录",
     "authRequired": "当前会话未登录，请登录后继续。",

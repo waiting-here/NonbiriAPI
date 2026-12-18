@@ -101,7 +101,8 @@ function text(
   if (
     typeof value !== 'string' ||
     codePointEnd(value, maximum) < value.length ||
-    (value.length * 3 > maximumBytes && new TextEncoder().encode(value).byteLength > maximumBytes) ||
+    (value.length * 3 > maximumBytes &&
+      new TextEncoder().encode(value).byteLength > maximumBytes) ||
     hasForbiddenControl(value)
   )
     invalid(field);
@@ -1099,6 +1100,29 @@ export function normalizeActivitiesSnapshot(value: unknown): ActivitiesSnapshot 
   return { master, welfare, thursday, loan };
 }
 
+export function normalizeWelfareReceipt(
+  value: unknown,
+  siteDay: string,
+): Pick<WelfareClaimResult, 'siteDay' | 'awarded'> | null {
+  const row = record(value, 'welfare receipt', ['status'], ['site_day', 'awarded']);
+  if (row.status === 'not_recorded' && !('site_day' in row) && !('awarded' in row)) return null;
+  if (
+    row.status !== 'applied' ||
+    canonicalSiteDay(row.site_day, 'welfare result site day') !== siteDay
+  )
+    invalid('welfare receipt');
+  return { siteDay, awarded: creditAmount(row.awarded, 'welfare awarded amount', MAX_MONEY_MILLI) };
+}
+
+export function normalizeContributionReceipt(
+  value: unknown,
+): Pick<ThursdayContributionResult, 'count'> | null {
+  const row = record(value, 'Thursday receipt', ['status'], ['count']);
+  if (row.status === 'not_recorded' && !('count' in row)) return null;
+  if (row.status !== 'applied') invalid('Thursday receipt');
+  return { count: positiveDecimal(row.count, 'Thursday contribution count', 1_000n) };
+}
+
 export function normalizeWelfareClaimResult(value: unknown): WelfareClaimResult {
   const item = record(value, 'welfare claim result', [
     'asset_type',
@@ -1152,9 +1176,7 @@ export function isDimensionExhausted(
   return parse(used) + parse(inflight) >= parse(limit);
 }
 
-function normalizeBasePricing(
-  pricing: UnknownRecord,
-): import('./types').CharityBasePricing {
+function normalizeBasePricing(pricing: UnknownRecord): import('./types').CharityBasePricing {
   let normalizedPricing: import('./types').CharityBasePricing;
   if (pricing.mode === 'per_request' || pricing.mode === 'per_search_unit') {
     if (

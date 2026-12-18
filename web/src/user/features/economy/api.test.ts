@@ -7,6 +7,9 @@ import {
   terminateDonation,
   createDonation,
   contributeThursday,
+  checkThursdayContribution,
+  checkWelfareClaim,
+  claimWelfare,
   getDonation,
   isResponseUnknown,
 } from './api';
@@ -192,6 +195,76 @@ describe('economy mutation boundary', () => {
       }),
     ).rejects.toMatchObject({ code: 'invalid_request', status: 400 });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('pins a welfare request and its read-only check to one site day and key', async () => {
+    const siteDay = '2026-12-17';
+    const key = 'activity-same-claim-0123456';
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          asset_type: 'game',
+          pool_asset_type: 'general',
+          game_balance: '5',
+          awarded: '0',
+          balance: '100',
+          pool_balance: '0',
+          site_day: siteDay,
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ status: 'applied', awarded: '0', site_day: siteDay }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(claimWelfare(siteDay, key)).resolves.toMatchObject({ siteDay, awarded: '0' });
+    await expect(checkWelfareClaim(siteDay, key)).resolves.toEqual({ siteDay, awarded: '0' });
+    expect(fetchMock.mock.calls.map(([path]) => String(path))).toEqual([
+      '/api/activities/welfare/claims',
+      '/api/activities/welfare/claims/status',
+    ]);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get('Idempotency-Key')).toBe(key);
+      expect(JSON.parse(String(init?.body))).toEqual({ expected_site_day: siteDay });
+    }
+  });
+
+  it('reads the contribution receipt without rewriting the original contribution', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ status: 'not_recorded' }))
+      .mockResolvedValueOnce(jsonResponse({ status: 'applied', count: '1' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const read = () =>
+      checkThursdayContribution('thu_abcdefghijklmnopqrstuA', '7', 'activity-contribution-01234');
+    await expect(read()).resolves.toBeNull();
+    await expect(read()).resolves.toEqual({ count: '1' });
+    for (const [path, init] of fetchMock.mock.calls) {
+      expect(path).toBe('/api/activities/thursday/contributions/status');
+      expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('activity-contribution-01234');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        period_id: 'thu_abcdefghijklmnopqrstuA',
+        expected_revision: '7',
+      });
+    }
+  });
+
+  it.each([
+    { status: 'applied', site_day: '2026-12-18', awarded: '1' },
+    { status: 'applied', site_day: '2026-12-17' },
+    { status: 'not_recorded', awarded: '1' },
+    { status: 'applied', count: '0' },
+    { status: 'not_recorded', count: '1' },
+    { status: 'pending' },
+  ])('does not infer a retry decision from an inconsistent receipt %j', async (value) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(value)),
+    );
+    const key = 'activity-contribution-01234';
+    const check =
+      'count' in value
+        ? checkThursdayContribution('thu_abcdefghijklmnopqrstuA', '7', key)
+        : checkWelfareClaim('2026-12-17', key);
+    await expect(check).rejects.toMatchObject({ code: 'invalid_response' });
   });
 
   it('sends one fixed Thursday contribution without a client-side quantity', async () => {

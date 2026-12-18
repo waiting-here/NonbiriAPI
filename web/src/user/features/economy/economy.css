@@ -313,10 +313,6 @@
   white-space: nowrap;
 }
 
-.economy-stat-grid .economy-count-ratio {
-  white-space: nowrap;
-}
-
 .economy-limit-values {
   display: grid;
   gap: var(--nb-space-1);
