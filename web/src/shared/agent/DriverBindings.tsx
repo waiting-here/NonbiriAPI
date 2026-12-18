@@ -1,13 +1,13 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Field, Fields, FilterBar, FormActions, Fold, Note } from '@shared/components/ui';
+import { Button, Field, Fields, FormActions, Fold, Note } from '@shared/components/ui';
 import { EditVersions } from '@shared/components/EditVersions';
-import { LoadingState } from '@shared/components/States';
-import { PagePagination } from '@shared/operations/PagePagination';
+import { usePageBindings } from '@shared/operations/usePagePager';
 import type { PageSize } from '@shared/operations/pageNumbers';
 import { useOperation } from '@shared/operations/useOperation';
-import { agentRoot, getMemoryOwners, pageMetadata, type MemoryOwner } from './api';
+import { agentRoot } from './api';
+import { OperatorPicker } from './OperatorPicker';
+import { useRetainedEditors } from './useRetainedEditors';
 import { AgentError } from './AgentParts';
 import {
   effectiveBinding,
@@ -22,9 +22,6 @@ import {
 
 const bindingVersion = (value?: DriverBinding) => value && value.revision + '/' + value.driver_id;
 
-const stewardLabel = (id: string, name?: string) =>
-  name && name !== id ? '#' + id + ' · ' + name : '#' + id;
-
 export function BindingEditor({
   config,
   scope,
@@ -32,6 +29,7 @@ export function BindingEditor({
   label,
   account,
   onConfiguration,
+  onRetain,
 }: {
   config: DriverConfiguration;
   scope: DriverScope;
@@ -39,6 +37,7 @@ export function BindingEditor({
   label: string;
   account: string;
   onConfiguration: (value: DriverConfiguration) => void;
+  onRetain?: (id: string, keep: boolean) => void;
 }) {
   const { t } = useTranslation();
   const saved = config.bindings.find(
@@ -108,7 +107,9 @@ export function BindingEditor({
   const unresolved = operation.outcome === 'unknown' || operation.outcome === 'conflict';
   const busy = operation.isPending || operation.isChecking;
   const dirty = value !== (base?.driver_id ?? '');
-  const canSave = !busy && !missing && !current && !unresolved && dirty;
+  const keep = dirty || busy || unresolved || Boolean(current || operation.refreshError);
+  useEffect(() => onRetain?.(actor, keep), [actor, keep, onRetain]);
+  const canSave = !busy && !missing && !current && !unresolved && !operation.refreshError && dirty;
   return (
     <form
       className="nb-stack"
@@ -160,7 +161,7 @@ export function BindingEditor({
         <Button type="submit" variant="primary" size="sm" disabled={!canSave}>
           {t('common.save')}
         </Button>
-        {unresolved ? (
+        {unresolved && !operation.refreshError ? (
           <Button type="button" size="sm" disabled={busy} onClick={() => void operation.check()}>
             {t('common.agent.drivers.checkStatus')}
           </Button>
@@ -168,7 +169,10 @@ export function BindingEditor({
       </FormActions>
       {operation.error && !current ? <AgentError error={operation.error} /> : null}
       {operation.refreshError ? (
-        <AgentError error={operation.refreshError} onRetry={() => void operation.check()} />
+        <AgentError
+          error={operation.refreshError}
+          onRetry={() => void (unresolved ? operation.check() : operation.refresh())}
+        />
       ) : null}
       {current ? (
         <Note tone="warn">
@@ -228,25 +232,34 @@ export function DriverBindings({
   onConfiguration: (value: DriverConfiguration) => void;
 }) {
   const { t } = useTranslation();
-  const [query, setQuery] = useState('');
   const [page, setPage] = useState('1');
   const [size, setSize] = useState<PageSize>(10);
   const [expanded, setExpanded] = useState(false);
-  const [owner, setOwner] = useState<MemoryOwner | null>(null);
-  const [labels, setLabels] = useState<Record<string, string>>({});
-  const users = useQuery({
-    queryKey: [...agentRoot('admin', account), 'driver-stewards', query, page, size],
-    queryFn: ({ signal }) => getMemoryOwners(query, page, size, signal),
-    enabled: expanded,
-    retry: false,
+  const [owner, setOwner] = useState('');
+  const { editors, retainEditor } = useRetainedEditors(owner);
+  const editor = useRef<HTMLDivElement>(null);
+  const focusAfterShortcut = useRef('');
+  useLayoutEffect(() => {
+    if (!owner || focusAfterShortcut.current !== owner) return;
+    focusAfterShortcut.current = '';
+    const target = editor.current;
+    (target?.querySelector<HTMLSelectElement>('select:enabled') ?? target)?.focus();
+  }, [owner]);
+  const reset = () => setPage('1');
+  const pager = usePageBindings({
+    page,
+    pageSize: size,
+    setPage,
+    reset,
+    setPageSize: (next) => {
+      setSize(next);
+      reset();
+    },
   });
-  const select = (id: string) => {
-    const item = users.data?.items.find((user) => user.id === id);
-    if (item) {
-      setOwner(item);
-      setLabels((previous) => ({ ...previous, [id]: item.label }));
-    } else setOwner(id ? { id, label: labels[id] ?? '', role: '' } : null);
-  };
+  const existing = config.bindings
+    .filter((binding) => binding.scope === 'steward_chat' && binding.actor_id !== '0')
+    .map((binding) => binding.actor_id);
+  const otherDrafts = editors.filter((id) => id !== owner);
   return (
     <div className="nb-stack">
       <p className="nb-small nb-muted">{t('common.agent.drivers.bindingHelp')}</p>
@@ -266,108 +279,63 @@ export function DriverBindings({
         onOpenChange={setExpanded}
         lazy
       >
-        <div className="nb-stack">
-          <FilterBar
-            query={users}
-            activeCount={query ? 1 : 0}
-            onSubmit={() => setPage('1')}
-            onReset={() => {
-              setQuery('');
-              setPage('1');
-            }}
-            search={
-              <Field label={t('common.agent.drivers.stewardSearch')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    type="search"
-                    placeholder={t('common.agent.drivers.stewardSearch')}
-                    value={query}
-                    onChange={(event) => {
-                      setQuery(event.target.value);
-                      setPage('1');
-                    }}
-                  />
-                )}
-              </Field>
-            }
-          />
-          <Fields>
-            <Field label={t('common.agent.drivers.steward')}>
-              {(props) => (
-                <select
-                  {...props}
-                  value={owner?.id ?? ''}
-                  onChange={(event) => select(event.target.value)}
-                >
-                  <option value="">{t('common.agent.drivers.chooseSteward')}</option>
-                  {owner &&
-                  !users.data?.items.some(
-                    (user) => user.id === owner.id && ['level5', 'level6'].includes(user.role),
-                  ) ? (
-                    <option value={owner.id}>{stewardLabel(owner.id, owner.label)}</option>
-                  ) : null}
-                  {users.data?.items
-                    .filter((user) => ['level5', 'level6'].includes(user.role))
-                    .map((user) => (
-                      <option key={user.id} value={user.id}>
-                        {stewardLabel(user.id, user.label)}
-                      </option>
+        <OperatorPicker
+          pager={pager}
+          account={account}
+          active={expanded}
+          scope="stewards"
+          owner={owner}
+          onSelect={setOwner}
+        >
+          {(label, select) => (
+            <>
+              {[
+                { title: t('common.agent.drivers.resumeOverrides'), ids: otherDrafts },
+                {
+                  title: t('common.agent.drivers.existingOverrides'),
+                  ids: existing.filter((id) => !editors.includes(id)),
+                },
+              ].map(({ title, ids }) =>
+                ids.length ? (
+                  <div className="nb-actions" role="group" aria-label={title} key={title}>
+                    <span className="nb-small nb-muted">{title}</span>
+                    {ids.map((id) => (
+                      <Button
+                        type="button"
+                        size="sm"
+                        key={id}
+                        onClick={() => {
+                          focusAfterShortcut.current = id;
+                          select(id);
+                        }}
+                      >
+                        {label(id)}
+                      </Button>
                     ))}
-                </select>
+                  </div>
+                ) : null,
               )}
-            </Field>
-          </Fields>
-          {users.error ? (
-            <AgentError error={users.error} onRetry={() => void users.refetch()} />
-          ) : users.data ? (
-            <PagePagination
-              metadata={pageMetadata(users.data)}
-              requestedPage={page}
-              onPageChange={setPage}
-              onPageSizeChange={(value) => {
-                setSize(value);
-                setPage('1');
-              }}
-              busy={users.isFetching}
-            />
-          ) : (
-            <LoadingState />
+              {editors.map((id) => (
+                <div
+                  key={id}
+                  ref={id === owner ? editor : undefined}
+                  hidden={id !== owner}
+                  tabIndex={-1}
+                >
+                  <BindingEditor
+                    config={config}
+                    scope="steward_chat"
+                    actor={id}
+                    label={t('common.agent.drivers.forSteward', { name: label(id) })}
+                    account={account}
+                    onConfiguration={onConfiguration}
+                    onRetain={retainEditor}
+                  />
+                </div>
+              ))}
+            </>
           )}
-          {config.bindings.some((binding) => binding.actor_id !== '0') ? (
-            <div className="nb-actions" aria-label={t('common.agent.drivers.existingOverrides')}>
-              {config.bindings
-                .filter((binding) => binding.scope === 'steward_chat' && binding.actor_id !== '0')
-                .map((binding) => (
-                  <Button
-                    type="button"
-                    size="sm"
-                    key={binding.actor_id}
-                    onClick={() => select(binding.actor_id)}
-                  >
-                    {stewardLabel(
-                      binding.actor_id,
-                      users.data?.items.find((item) => item.id === binding.actor_id)?.label ??
-                        labels[binding.actor_id],
-                    )}
-                  </Button>
-                ))}
-            </div>
-          ) : null}
-          {owner ? (
-            <BindingEditor
-              key={owner.id}
-              config={config}
-              scope="steward_chat"
-              actor={owner.id}
-              label={t('common.agent.drivers.forSteward', {
-                name: stewardLabel(owner.id, owner.label),
-              })}
-              account={account}
-              onConfiguration={onConfiguration}
-            />
-          ) : null}
-        </div>
+        </OperatorPicker>
       </Fold>
     </div>
   );

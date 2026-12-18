@@ -93,10 +93,14 @@ describe('Agent HTTP projections', () => {
       page_size: 20,
       current_owner_id: '1',
     });
-    const owners = await getMemoryOwners('Former', '2', 20);
+    const owners = await getMemoryOwners('others', 'Former', '2', 20);
     expect(owners.items[0]?.id).toBe(personal.owner_id);
     expect(network.mock.calls[0]?.[0]).toBe(
-      '/admin/api/ai/personal-memories?q=Former&page=2&page_size=20',
+      '/admin/api/ai/personal-memories?scope=others&q=Former&page=2&page_size=20',
+    );
+    await getMemoryOwners('stewards', '', '1', 10);
+    expect(network.mock.calls[1]?.[0]).toBe(
+      '/admin/api/ai/personal-memories?scope=stewards&page=1&page_size=10',
     );
   });
   it.each([

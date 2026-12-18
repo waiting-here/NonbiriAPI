@@ -545,9 +545,16 @@ export const putMemory = (
   signal?: AbortSignal,
   owner = '',
 ) => write(memoryPath(role, kind, owner), 'PUT', input, memory, signal);
-export const getMemoryOwners = (query: string, p: string, n: PageSize, signal?: AbortSignal) =>
+export const getMemoryOwners = (
+  scope: 'stewards' | 'others',
+  query: string,
+  p: string,
+  n: PageSize,
+  signal?: AbortSignal,
+) =>
   read(
     queryPath(base('admin') + '/personal-memories', {
+      scope,
       q: query || undefined,
       page: p,
       page_size: n,

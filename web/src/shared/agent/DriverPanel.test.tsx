@@ -65,11 +65,8 @@ beforeEach(() => {
   mocks.status.mockResolvedValue(connected);
   mocks.models.mockResolvedValue(['new-model']);
   mocks.owners.mockResolvedValue({
-    items: [
-      { id: '7', role: 'level5', label: 'Synthetic steward' },
-      { id: '8', role: 'admin', label: 'Synthetic admin' },
-    ],
-    total: '2',
+    items: [{ id: '7', role: 'level5', label: 'Synthetic steward' }],
+    total: '1',
     page: 1,
     page_size: 10,
     current_owner_id: '8',
@@ -660,10 +657,124 @@ describe('Model source settings', () => {
     expect(editor.getAllByRole('button', { name })).toHaveLength(1);
   });
 
+  it('keeps separate source drafts for stewards who have the same name', async () => {
+    mocks.owners.mockResolvedValue({
+      items: [
+        { id: '7', role: 'level5', label: 'Same' },
+        { id: '9', role: 'level6', label: 'Same' },
+      ],
+      total: '2',
+      page: 1,
+      page_size: 10,
+      current_owner_id: '8',
+    });
+    const view = await mount();
+    await view.user.click(screen.getByText(text.individual));
+    const picker = await screen.findByRole('combobox', { name: text.steward });
+    const field = (id: string) =>
+      screen.getByLabelText(text.forSteward.replace('{{name}}', '#' + id + ' · Same'));
+    await view.user.selectOptions(picker, '7');
+    await view.user.selectOptions(field('7'), '1');
+    await view.user.selectOptions(picker, '9');
+    expect(field('9')).toHaveValue('');
+    await view.user.selectOptions(field('9'), '0');
+    await view.user.selectOptions(picker, '7');
+    expect(field('7')).toHaveValue('1');
+    await view.user.selectOptions(picker, '9');
+    expect(field('9')).toHaveValue('0');
+    expect(mocks.binding).not.toHaveBeenCalled();
+  });
+
+  it('keeps the selected steward on a page turn without offering old search matches', async () => {
+    const first = Array.from({ length: 10 }, (_, i) => ({
+      id: String(i + 10),
+      role: 'level5',
+      label: 'Name ' + i,
+    }));
+    const last = { id: '21', role: 'level6', label: 'Current operator' };
+    let resolve: () => void;
+    const wait = new Promise<void>((done) => {
+      resolve = done;
+    });
+    mocks.owners.mockImplementation(async (_scope, query, page, size) => {
+      if (query) await wait;
+      return {
+        items: query ? [] : page === '2' ? [last] : first,
+        total: query ? '0' : '11',
+        current_owner_id: '8',
+        page: Number(page),
+        page_size: size,
+      };
+    });
+    const { user } = await mount();
+    expect(mocks.owners).not.toHaveBeenCalled();
+    await user.click(screen.getByText(text.individual));
+    const picker = await screen.findByRole('combobox', { name: text.steward });
+    await screen.findByRole('option', { name: '#10 · Name 0' });
+    expect(mocks.owners).toHaveBeenCalledWith('stewards', '', '1', 10, expect.anything());
+    await user.selectOptions(picker, '10');
+    const list = screen.getByRole('group', { name: common.common.agent.operatorResults });
+    await user.click(within(list).getByRole('button', { name: common.common.next }));
+    await screen.findByRole('option', { name: '#21 · Current operator' });
+    expect(list).toHaveFocus();
+    expect(picker).toHaveDisplayValue('Selected · #10 · Name 0');
+    const search = screen.getByRole('searchbox', { name: text.stewardSearch });
+    await user.type(search, 'M');
+    expect(mocks.owners).toHaveBeenLastCalledWith('stewards', 'M', '1', 10, expect.anything());
+    expect(
+      within(picker).queryByRole('option', { name: /Current operator/ }),
+    ).not.toBeInTheDocument();
+    expect(picker).toHaveDisplayValue('Selected · #10 · Name 0');
+    await act(async () => resolve());
+    await screen.findByText(common.common.agent.noOperatorMatches);
+    await user.click(screen.getByRole('button', { name: common.common.resetFilter }));
+    await screen.findByRole('option', { name: '#11 · Name 1' });
+    expect(picker).toHaveDisplayValue('#10 · Name 0');
+    expect(mocks.binding).not.toHaveBeenCalled();
+  });
+
+  it('allows a previous override to be removed even without a current candidate', async () => {
+    mocks.owners.mockResolvedValue({
+      items: [],
+      total: '0',
+      page: 1,
+      page_size: 10,
+      current_owner_id: '8',
+    });
+    config.bindings = [{ scope: 'steward_chat', actor_id: '33', driver_id: '1', revision: '4' }];
+    const { user } = await mount();
+    await user.click(screen.getByText(text.individual));
+    await screen.findByText(text.noStewards);
+    await user.click(screen.getByRole('button', { name: '#33' }));
+    const selection = screen.getByLabelText(text.forSteward.replace('{{name}}', '#33'));
+    expect(selection).toHaveFocus();
+    await user.selectOptions(selection, '');
+    const form = within(selection.closest('form')!);
+    mocks.drivers.mockRejectedValueOnce(new ApiError('service_unavailable', 'Try later', 503));
+    await user.click(form.getByRole('button', { name: common.common.save }));
+    const retry = await form.findByRole('button', { name: common.common.retry });
+    await user.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(form.queryByText(text.compareBinding)).not.toBeInTheDocument();
+    expect(mocks.binding).toHaveBeenCalledTimes(1);
+    expect(mocks.binding).toHaveBeenCalledWith(
+      {
+        scope: 'steward_chat',
+        actor_id: '33',
+        driver_id: null,
+        expected_revision: '4',
+        expected_driver_id: '1',
+      },
+      expect.anything(),
+    );
+    expect(selection).toHaveValue('');
+    expect(screen.queryByRole('button', { name: '#33' })).not.toBeInTheDocument();
+  });
+
   it('selects a steward by name and restores inherited source with null', async () => {
     const view = await mount();
     await view.user.click(screen.getByText(text.individual));
-    const picker = await screen.findByLabelText(text.steward);
+    const picker = await screen.findByRole('combobox', { name: text.steward });
     expect(
       within(picker).queryByRole('option', { name: /Synthetic admin/ }),
     ).not.toBeInTheDocument();
