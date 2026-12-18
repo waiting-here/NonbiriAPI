@@ -1030,6 +1030,8 @@ test('neighbors, visitors and the bowl stay readable with large text and an opti
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('bay');
   }
+  await expect(page.locator('label[for="whale-neighbors"]')).toBeInViewport({ ratio: 0.95 });
+  await expect(page.locator('#whale-neighbor-hint')).toBeInViewport({ ratio: 0.95 });
   await field.fill('');
   await field.press('Escape');
   await expect(find).toBeFocused();

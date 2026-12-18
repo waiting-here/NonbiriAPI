@@ -262,7 +262,13 @@ export function OceanStage({
       if (!panel || !(target instanceof HTMLElement) || !panel.contains(target)) return;
       if (!target.getClientRects().length) return;
       revealPanel(panel);
-      revealPanel(target);
+      // A field's scroll margin can displace its label even when the whole
+      // group fits. On a short screen prioritize the focused control.
+      const group = target.closest<HTMLElement>('.wh-field, label');
+      const body = target.closest<HTMLElement>('.deck-body, .hud-popover');
+      revealPanel(
+        group && body?.contains(group) && group.offsetHeight <= body.clientHeight ? group : target,
+      );
     });
     const watchPanel = () => {
       const target = document.activeElement;
