@@ -1,3 +1,6 @@
+import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { keepsSettingsEditor, settingsSection } from './settingsNavigation';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -406,6 +409,10 @@ function DriverForm({
   return (
     <Panel>
       <PanelHead title={t('common.agent.driver')} description={t('common.agent.driverHelp')} />
+      <DraftLeaveGuard
+        dirty={dirty || save.isPending || review.blocked}
+        allowNavigation={keepsSettingsEditor}
+      />
       <PanelBody>
         <form
           className="nb-form"
@@ -661,9 +668,16 @@ function AgentConfigForm({
   };
   const busy = stale || save.isPending || reading;
   const canSave = dirty && !busy && unresolved.length === 0;
+  const anyChanges =
+    key !== undefined ||
+    pending.length > 0 ||
+    save.isPending ||
+    JSON.stringify(configurationFields(draft, draft)) !==
+      JSON.stringify(configurationFields(base, base));
   return (
     <Panel>
       <PanelHead title={t('common.agent.agentSettings')} />
+      <DraftLeaveGuard dirty={anyChanges} allowNavigation={keepsSettingsEditor} />
       <PanelBody>
         <form
           className="nb-form"
@@ -802,6 +816,11 @@ function AgentConfigForm({
                       onChange={setKey}
                       label={t('common.agent.searchKey')}
                     />
+                    {key !== undefined && (
+                      <p className="nb-sub" role="status">
+                        {t('common.agent.searchKeyDraft')}
+                      </p>
+                    )}
                   </Fields>
                 </Fold>
               </>
@@ -850,9 +869,17 @@ function AgentConfigForm({
 }
 export function AdminSettings({ account, active }: { account: string; active: boolean }) {
   const { t } = useTranslation();
-  const [section, setSection] = useState<'drivers' | 'accounts' | 'conversation' | 'tools'>(
-    'drivers',
-  );
+  const [params, setParams] = useSearchState();
+  const section = settingsSection(params);
+  const setSection = (next: ReturnType<typeof settingsSection>) =>
+    setParams(
+      (updated) => {
+        if (next === 'drivers') updated.delete('ai_settings');
+        else updated.set('ai_settings', next);
+        return updated;
+      },
+      { preventScrollReset: true },
+    );
   const [defaultDriverOpen, setDefaultDriverOpen] = useState(false);
   const driver = useQuery({
     queryKey: [...agentRoot('admin', account), 'driver'],

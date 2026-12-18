@@ -1,3 +1,5 @@
+import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { keepsSettingsEditor } from './settingsNavigation';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { CodexLogin } from './CodexLogin';
 import { CodexUsageCard } from './CodexUsage';
@@ -68,6 +70,10 @@ export function CodexConnection({ account, active }: { account: string; active: 
   const run = (intent: Intent) => void operation.run(intent).catch(() => undefined);
   return (
     <Panel aria-label={t('common.agent.codex.title')}>
+      <DraftLeaveGuard
+        dirty={operation.isPending || unresolved}
+        allowNavigation={keepsSettingsEditor}
+      />
       <PanelHead title={t('common.agent.codex.title')} description={t('common.agent.codex.help')} />
       <PanelBody>
         <div className="nb-stack">

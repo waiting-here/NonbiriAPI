@@ -1,4 +1,6 @@
-import { useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { ConfirmDialog } from '@shared/components/ConfirmDialog';
+import { focusPanelStart } from '@shared/components/overlayBehavior';
 import type { OperationContext } from '@shared/operations/useRetainedOperation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -8,7 +10,7 @@ import { LoadingState } from '@shared/components/States';
 import { agentRoot } from './api';
 import { AgentError } from './AgentParts';
 import { DriverBindings } from './DriverBindings';
-import { DriverProfileEditor } from './DriverProfileEditor';
+import { DriverProfileEditor, type SourcePhase } from './DriverProfileEditor';
 import {
   driverLabel,
   getDrivers,
@@ -58,15 +60,67 @@ export function DriverPanel({ account, active }: { account: string; active: bool
   );
   const [removed, setRemoved] = useState('');
   const data = !config.error || isTemporaryReadError(config.error) ? config.data : undefined;
-  if (selected && config.error && !data) setSelected(null);
-  const open = (profile: DriverProfile) => {
-    setRemoved('');
-    setSelected((old) =>
-      old?.profile.id === profile.id ? old : { instance: (old?.instance ?? 0) + 1, profile },
-    );
-  };
-  const deleted = (profile: DriverProfile) => {
+  const [phase, setPhase] = useState<SourcePhase>('ready');
+  const reportEditor = useCallback((state: SourcePhase, base: DriverProfile) => {
+    setPhase(state);
+    // A re-read can rename the source without a local save.
+    setSelected((old) => (old && old.profile !== base ? { ...old, profile: base } : old));
+  }, []);
+  const [destination, setDestination] = useState<{
+    id: string | null;
+    trigger?: HTMLButtonElement;
+  } | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const openedFrom = useRef<HTMLButtonElement>(null);
+  const focusTarget = useRef<HTMLElement>(null);
+  const moveFocus = useRef(false);
+  const attachEditor = useCallback((node: HTMLFormElement | null) => {
+    focusTarget.current = node ?? openedFrom.current;
+  }, []);
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    if (!focusPanelStart(focusTarget)) focusPanelStart(addButton);
+  }, [selected?.instance]);
+
+  if (selected && config.error && !data) {
     setSelected(null);
+    setDestination(null);
+    setPhase('ready');
+  }
+  const replace = (profile: DriverProfile | null, trigger?: HTMLButtonElement) => {
+    setRemoved('');
+    setPhase('ready');
+    moveFocus.current = !destination;
+    if (profile) openedFrom.current = trigger ?? addButton.current;
+    setSelected((old) => (profile ? { instance: (old?.instance ?? 0) + 1, profile } : null));
+    setDestination(null);
+  };
+  const working = !!selected && phase === 'working';
+  const open = (profile: DriverProfile | null, trigger?: HTMLButtonElement) => {
+    if (working) return;
+    if (selected && selected.profile.id === profile?.id) {
+      focusPanelStart(focusTarget);
+      return;
+    }
+    if (selected && phase !== 'ready') {
+      setDestination({ id: profile?.id ?? null, trigger });
+      return;
+    }
+    replace(profile, trigger);
+  };
+  // A background read may rename or remove the target while the dialog is open.
+  const next =
+    !destination || destination.id === null
+      ? null
+      : destination.id
+        ? data?.profiles.find((item) => item.id === destination.id)
+        : newProfile();
+  const sourceName = (profile: DriverProfile) =>
+    profile.id ? driverLabel(profile) : t('common.agent.drivers.addSource');
+  const deleted = (profile: DriverProfile) => {
+    openedFrom.current = addButton.current;
+    replace(null);
     setRemoved(driverLabel(profile));
     client.setQueryData<DriverConfiguration>(
       queryKey,
@@ -105,9 +159,10 @@ export function DriverPanel({ account, active }: { account: string; active: bool
           description={t('common.agent.drivers.sourcesHelp')}
           actions={
             <Button
+              ref={addButton}
               type="button"
-              disabled={!data || !!config.error}
-              onClick={() => open(newProfile())}
+              disabled={!data || !!config.error || working}
+              onClick={(event) => open(newProfile(), event.currentTarget)}
             >
               {t('common.agent.drivers.addSource')}
             </Button>
@@ -169,7 +224,13 @@ export function DriverPanel({ account, active }: { account: string; active: bool
                       header: t('common.agent.actions'),
                       cell: 'action',
                       render: (profile) => (
-                        <Button type="button" size="sm" onClick={() => open(profile)}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={working}
+                          aria-description={driverLabel(profile)}
+                          onClick={(event) => open(profile, event.currentTarget)}
+                        >
                           {t('common.edit')}
                         </Button>
                       ),
@@ -179,6 +240,8 @@ export function DriverPanel({ account, active }: { account: string; active: bool
                 {selected ? (
                   <DriverProfileEditor
                     key={selected.instance}
+                    editorRef={attachEditor}
+                    onPhase={reportEditor}
                     initial={selected.profile}
                     config={data}
                     stale={!!config.error}
@@ -187,7 +250,8 @@ export function DriverPanel({ account, active }: { account: string; active: bool
                     account={account}
                     reload={reload}
                     onSelect={open}
-                    onClose={() => setSelected(null)}
+                    onGone={() => replace(null)}
+                    onDismiss={() => open(null)}
                   />
                 ) : null}
               </fieldset>
@@ -195,6 +259,40 @@ export function DriverPanel({ account, active }: { account: string; active: bool
           </div>
         </PanelBody>
       </Panel>
+      {selected && destination && data ? (
+        <ConfirmDialog
+          open
+          danger
+          returnFocusRef={focusTarget}
+          title={t(
+            next === null ? 'common.agent.drivers.closeDraft' : 'common.agent.drivers.switchSource',
+          )}
+          description={
+            <div className="agent-source-choice">
+              <p>
+                {t('common.agent.drivers.dropSourceDraft', { name: sourceName(selected.profile) })}
+              </p>
+              {phase === 'uncertain' && <p>{t('common.agent.drivers.uncheckedSource')}</p>}
+              {next ? (
+                <p>{t('common.agent.drivers.nextSource', { name: sourceName(next) })}</p>
+              ) : next === undefined ? (
+                <p>{t('common.agent.drivers.targetGone')}</p>
+              ) : null}
+            </div>
+          }
+          cancelLabel={t('common.agent.drivers.continueEditing')}
+          confirmLabel={t(
+            next === null
+              ? 'common.agent.drivers.discardClose'
+              : 'common.agent.drivers.discardSwitch',
+          )}
+          confirmDisabled={working || next === undefined || (!!config.error && next !== null)}
+          onCancel={() => setDestination(null)}
+          onConfirm={() => {
+            if (next !== undefined) replace(next, destination.trigger);
+          }}
+        />
+      ) : null}
       {data ? (
         <Panel aria-label={t('common.agent.drivers.bindings')}>
           <PanelHead

@@ -101,6 +101,106 @@ async function mount(connectionOnly = false) {
   return view;
 }
 describe('Model source settings', () => {
+  it('keeps an edited source until a switch is explicit, even when both names match', async () => {
+    const { user, queryClient } = await mount();
+    config = {
+      ...config,
+      profiles: [
+        ...config.profiles,
+        {
+          ...profile(),
+          id: '2',
+          settings: { ...profile().settings, driver_id: '2', model: 'other-model' },
+        },
+      ],
+    };
+    act(() => {
+      queryClient.setQueryData(['admin', 'ai', 'synthetic', 'drivers'], config);
+    });
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: common.common.edit })).toHaveLength(2),
+    );
+    const [a, b] = screen.getAllByRole('button', { name: common.common.edit });
+    await user.click(a!);
+    const form = screen.getByRole('form', { name: text.editSource });
+    expect(form).toHaveFocus();
+    const name = within(form).getByLabelText(text.name);
+    await user.clear(name);
+    await user.type(name, 'Different draft');
+    const secret = within(form).getByLabelText(common.common.connections.secret);
+    await user.type(secret, 'local-only-secret');
+    await user.click(a!);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(form).toHaveFocus();
+    await user.click(b!);
+    const prompt = await screen.findByRole('alertdialog');
+    expect(prompt).toHaveTextContent('#1 · Source one');
+    expect(prompt).toHaveTextContent('#2 · Source one');
+    expect(prompt).not.toHaveTextContent('local-only-secret');
+    await user.click(within(prompt).getByRole('button', { name: text.continueEditing }));
+    await waitFor(() => expect(form).toHaveFocus());
+    expect(name).toHaveValue('Different draft');
+    expect(secret).toHaveValue('local-only-secret');
+    await user.click(b!);
+    await user.click(screen.getByRole('button', { name: text.discardSwitch }));
+    const replacement = screen.getByRole('form', { name: text.editSource });
+    expect(replacement).toHaveTextContent('#2 · Source one');
+    await waitFor(() => expect(replacement).toHaveFocus());
+    expect(within(replacement).getByLabelText(common.common.connections.secret)).toHaveValue('');
+    expect(within(replacement).getByLabelText(common.common.connections.model)).toHaveValue(
+      'other-model',
+    );
+    await user.click(within(replacement).getByRole('button', { name: common.common.close }));
+    expect(b).toHaveFocus();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('blocks source replacement through saving and lets the next clean source open directly', async () => {
+    const { user } = await mount();
+    const edit = screen.getByRole('button', { name: common.common.edit });
+    const add = screen.getByRole('button', { name: text.addSource });
+    await user.click(edit);
+    const editor = within(screen.getByRole('form', { name: text.editSource }));
+    let finish!: (value: DriverProfile) => void;
+    mocks.save.mockImplementationOnce(
+      () =>
+        new Promise<DriverProfile>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await user.type(editor.getByLabelText(text.name), ' saved');
+    await user.click(editor.getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    expect(add).toBeDisabled();
+    expect(edit).toBeDisabled();
+    await user.click(add);
+    const saved = { ...profile(), name: 'Source one saved' };
+    config = { ...config, profiles: [config.profiles[0]!, saved] };
+    await act(async () => finish(saved));
+    await waitFor(() => expect(add).toBeEnabled());
+    await user.click(add);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(text.name)).toHaveValue('Chat Completions API');
+  });
+
+  it('does not switch to a source that disappeared during confirmation', async () => {
+    const { user, queryClient } = await mount();
+    await user.click(screen.getByRole('button', { name: text.addSource }));
+    await user.type(screen.getByLabelText(text.name), ' new');
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    act(() =>
+      queryClient.setQueryData(['admin', 'ai', 'synthetic', 'drivers'], {
+        ...config,
+        profiles: [config.profiles[0]],
+      }),
+    );
+    expect(await screen.findByText(text.targetGone)).toBeVisible();
+    expect(screen.getByRole('button', { name: text.discardSwitch })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: text.continueEditing }));
+    expect(screen.getByLabelText(text.name)).toHaveValue('Chat Completions API new');
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it('keeps a complete source name and checks the bytes that will be sent', async () => {
     const { user } = await mount();
     await user.click(screen.getByRole('button', { name: common.common.edit }));
@@ -261,6 +361,10 @@ describe('Model source settings', () => {
     expect(name).toHaveValue('Local');
     expect(form.getByRole('button', { name: common.common.save })).toBeEnabled();
     expect(mocks.save).toHaveBeenCalledOnce();
+    await user.click(form.getByRole('button', { name: common.common.close }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Elsewhere');
+    await user.click(screen.getByRole('button', { name: text.continueEditing }));
+    expect(name).toHaveValue('Local');
   });
 
   it('requires an explicit zero to remove the Responses output limit', async () => {
@@ -582,6 +686,11 @@ describe('Model source settings', () => {
     expect(mocks.save).toHaveBeenCalledTimes(1);
     expect(within(editor).getByRole('button', { name: common.common.save })).toBeDisabled();
     expect(within(editor).getByLabelText(text.name)).toHaveValue('Candidate');
+    await view.user.click(within(editor).getByRole('button', { name: /Candidate.*3/ }));
+    expect(await screen.findByText(text.uncheckedSource)).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: text.continueEditing }));
+    expect(within(editor).getByLabelText(text.name)).toHaveValue('Candidate');
+    expect(mocks.save).toHaveBeenCalledTimes(1);
   });
   it('does not let the earlier binding read undo another saved selection', async () => {
     const { user, queryClient } = await mount();
@@ -1153,6 +1262,9 @@ it('keeps a pasted source key when local JSON validation fails and drops it when
   expect(secret).toHaveValue('local-only-secret');
   expect(mocks.save).not.toHaveBeenCalled();
   await user.click(within(editor).getByRole('button', { name: common.common.close }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).not.toHaveTextContent('local-only-secret');
+  await user.click(within(dialog).getByRole('button', { name: text.discardClose }));
   await user.click(screen.getByRole('button', { name: common.common.edit }));
   expect(screen.getByLabelText(common.common.connections.secret)).toHaveValue('');
 });

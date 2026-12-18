@@ -1,5 +1,7 @@
+import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { keepsSettingsEditor } from './settingsNavigation';
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { driverTextErrors } from './driverText';
 import { useDriverNumbers } from './useDriverNumbers';
 import { useDriverReview } from './useDriverReview';
@@ -30,7 +32,12 @@ type Intent =
   | { action: 'save'; id: string | null; input: ProfileUpdate; previousIDs: string[] }
   | { action: 'delete'; id: string; revision: string };
 
+export type SourcePhase = 'ready' | 'dirty' | 'working' | 'uncertain';
+
 export function DriverProfileEditor({
+  editorRef,
+  onPhase,
+  onGone,
   initial,
   config,
   account,
@@ -39,8 +46,11 @@ export function DriverProfileEditor({
   onProfile,
   onDeleted,
   onSelect,
-  onClose,
+  onDismiss,
 }: {
+  editorRef: (node: HTMLFormElement | null) => void;
+  onPhase: (phase: SourcePhase, base: DriverProfile) => void;
+  onGone: () => void;
   initial: DriverProfile;
   config: DriverConfiguration;
   account: string;
@@ -49,7 +59,7 @@ export function DriverProfileEditor({
   onProfile: (value: DriverProfile) => void;
   onDeleted: (value: DriverProfile) => void;
   onSelect: (value: DriverProfile) => void;
-  onClose: () => void;
+  onDismiss: () => void;
 }) {
   const { t } = useTranslation();
   const [base, setBase] = useState(initial);
@@ -192,7 +202,7 @@ export function DriverProfileEditor({
         intent.action === 'delete' &&
         !latest.profiles.some((profile) => profile.id === intent.id)
       ) {
-        context.commit(onClose);
+        context.commit(onGone);
         return { operationConfirmed: true };
       }
     },
@@ -219,6 +229,17 @@ export function DriverProfileEditor({
     invalid ||
     JSON.stringify({ ...draft, settings: numbers.values }) !== JSON.stringify(base) ||
     extra !== JSON.stringify(base.settings.extra_parameters ?? {}, null, 2);
+  const phase: SourcePhase =
+    save.isPending || save.isChecking || read.isPending
+      ? 'working'
+      : save.outcome === 'unknown'
+        ? 'uncertain'
+        : dirty || review.blocked || unresolved || current
+          ? 'dirty'
+          : 'ready';
+  useLayoutEffect(() => {
+    onPhase(phase, base);
+  }, [phase, base, onPhase]);
   const field = <K extends keyof DriverProfile['settings']>(
     name: K,
     value: DriverProfile['settings'][K],
@@ -284,13 +305,23 @@ export function DriverProfileEditor({
   };
   return (
     <form
-      className="nb-stack"
+      className="nb-stack agent-source-editor"
+      ref={editorRef}
+      data-page-results=""
+      tabIndex={-1}
       aria-label={t('common.agent.drivers.editSource')}
       onSubmit={(event) => {
         event.preventDefault();
         runSave();
       }}
     >
+      <DraftLeaveGuard
+        dirty={dirty || save.isPending || unresolved || review.blocked || !!current}
+        allowNavigation={keepsSettingsEditor}
+      />
+      <h3>
+        <bdi>{base.id ? driverLabel(base) : t('common.agent.drivers.addSource')}</bdi>
+      </h3>
       {missing && (
         <Note tone="warn">
           <p>{t('common.agent.drivers.absentSource')}</p>
@@ -298,7 +329,7 @@ export function DriverProfileEditor({
             <Button type="button" disabled={busy} onClick={reuseDraft}>
               {t('common.agent.drivers.reuseDraft')}
             </Button>
-            <Button type="button" disabled={busy} onClick={onClose}>
+            <Button type="button" disabled={busy} onClick={onDismiss}>
               {t('common.close')}
             </Button>
           </div>
@@ -306,11 +337,7 @@ export function DriverProfileEditor({
       )}
       <fieldset disabled={busy || missing} className="nb-stack">
         <Fields>
-          <Field
-            label={t('common.agent.drivers.name')}
-            error={text.nameError}
-            help={base.id ? '#' + base.id : undefined}
-          >
+          <Field label={t('common.agent.drivers.name')} error={text.nameError}>
             {(props) => (
               <input
                 {...props}
@@ -563,7 +590,7 @@ export function DriverProfileEditor({
           >
             {t('common.agent.restoreSaved')}
           </Button>
-          <Button type="button" onClick={onClose}>
+          <Button type="button" onClick={onDismiss}>
             {t('common.close')}
           </Button>
           {base.id ? (

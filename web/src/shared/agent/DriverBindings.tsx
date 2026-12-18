@@ -1,3 +1,5 @@
+import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { keepsSettingsEditor } from './settingsNavigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Field, Fields, FormActions, Fold, Note } from '@shared/components/ui';
@@ -124,6 +126,10 @@ export function BindingEditor({
           .catch(() => undefined);
       }}
     >
+      <DraftLeaveGuard
+        dirty={dirty || busy || unresolved || !!current}
+        allowNavigation={keepsSettingsEditor}
+      />
       <Fields>
         <Field
           label={label}
