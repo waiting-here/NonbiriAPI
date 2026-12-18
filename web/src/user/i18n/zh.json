@@ -2322,6 +2322,7 @@
       "donationNoticeTitle": "捐赠说明",
       "donationNoticeDefault": "感谢你和大家分享额度！请只捐赠自己有权共享的密钥。服务商可能向你的账号收费。每把密钥可以单独设置截止时间，也可以随时在这里停止共享。",
       "sharedKeyLimitsNotice": "自用和公益调用共用并发数、每分钟请求数（RPM）、超限处理方式和排队上限。你、管理员和获授权的协管都能修改这些设置。",
+      "serviceLimits": "自用和公益调用共用的当前限制",
       "editSharedKeyLimits": "修改密钥共享限制",
       "manageKeyInService": "去服务页管理密钥",
       "backToDonation": "返回捐赠详情",

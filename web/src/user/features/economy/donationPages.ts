@@ -12,6 +12,7 @@ import {
   boolean,
   decimal,
   decimalID,
+  integer,
   invalidResponse,
   oneOf,
   record,
@@ -27,6 +28,11 @@ import {
   type PageSize,
 } from '@shared/operations/pageNumbers';
 import { queryPath } from '@shared/operations/api';
+import {
+  keyQueueFields,
+  normalizeKeyQueue,
+  type KeyQueueConfig,
+} from '@shared/operations/keyQueue';
 import { normalizeRuleView, type RecurringLimitRuleView } from '@shared/operations/recurringLimits';
 import { normalizeDonationKey, normalizeDonationSafeSource } from './normalize';
 import type { DonationKey, DonationKeySource, DonationReviewResult, DonationStatus } from './types';
@@ -61,6 +67,7 @@ export interface OwnerDonationSummary {
 }
 
 export interface OwnerDonationKeySummary extends DonationKey {
+  serviceLimits?: KeyQueueConfig & { maxConcurrency: number; maxRPM: number };
   donationId: string;
   keyId: string;
   donationRevision: string;
@@ -283,6 +290,19 @@ function normalizeOwnerDonation(value: unknown, index: number): OwnerDonationSum
   };
 }
 
+function normalizeServiceLimits(value: unknown) {
+  const settings = record(
+    value,
+    ['max_concurrency', 'max_rpm', ...keyQueueFields],
+    'service limits',
+  );
+  return {
+    maxConcurrency: integer(settings.max_concurrency, 'maximum concurrency', 0, 2_147_483_647),
+    maxRPM: integer(settings.max_rpm, 'maximum RPM', 0, 2_147_483_647),
+    ...normalizeKeyQueue(settings),
+  };
+}
+
 function normalizeOwnerKey(
   value: unknown,
   index: number,
@@ -294,6 +314,7 @@ function normalizeOwnerKey(
     [
       ...OWNER_KEY_FIELDS,
       'endpoint_id',
+      'service_limits',
       'review',
       'rate_limited_until',
       'service_statuses',
@@ -352,6 +373,9 @@ function normalizeOwnerKey(
   }
   return {
     ...key,
+    ...(key.endpointId && key.endpointKeyId && root.service_limits != null
+      ? { serviceLimits: normalizeServiceLimits(root.service_limits) }
+      : {}),
     donationId: donationID,
     keyId: keyID,
     donationRevision,

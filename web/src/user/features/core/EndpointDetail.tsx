@@ -43,7 +43,11 @@ import { KeyLimitFields, KeyLimitSummary } from '@shared/components/KeyRoutingLi
 import { PageHeader, SectionHead } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { RequestAdaptationEditor } from '@shared/components/RequestAdaptationEditor';
-import { endpointReturnState, listReturnPath } from '@shared/operations/listReturn';
+import {
+  donationReturnPath,
+  endpointReturnState,
+  listReturnPath,
+} from '@shared/operations/listReturn';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { usePagePager, type PagePager } from '@shared/operations/usePagePager';
 import {
@@ -1393,8 +1397,9 @@ function EndpointKeyCard({
           coreKeys.catalogRoot(accountId, endpoint.id, keyData.id),
           ...(intent.kind === 'purge' ? [connectionKeys.root(accountId)] : []),
         ],
+        charity: intent.kind !== 'refresh',
         ...(intent.kind === 'delete' || intent.kind === 'purge'
-          ? { modelIds: 'all' as const, charity: true }
+          ? { modelIds: 'all' as const }
           : {}),
       });
       if (removed) context.commit(() => onDeleted?.());
@@ -1939,15 +1944,9 @@ export function EndpointDetail({
   const [discoverKey, setDiscoverKey] = useState<string | null>(null);
   const [lastAddedKey, setLastAddedKey] = useState<string | null>(null);
   const removal = useEndpointRemovalReview(endpoint.data);
-  const donorReturn = location.state?.donationReturnTo;
-  const donationReturnTo =
-    typeof donorReturn === 'string' && /^\/charity(?:\/donations\/[1-9]\d*)?$/.test(donorReturn)
-      ? donorReturn
-      : null;
+  const donationReturnTo = donationReturnPath(location.state);
   const returnTo =
-    donationReturnTo === '/charity'
-      ? listReturnPath(location.state, '/charity')
-      : (donationReturnTo ?? listReturnPath(location.state, '/endpoints', '/issues', '/models'));
+    donationReturnTo ?? listReturnPath(location.state, '/endpoints', '/issues', '/models');
   type Intent =
     | { kind: 'patch'; input: EndpointPatchInput }
     | { kind: 'delete'; expectedRevision: string; expectedScope: string };
@@ -2005,7 +2004,8 @@ export function EndpointDetail({
       void invalidateResourceDependents(queryClient, accountId, {
         endpointId,
         queryKeys: deleted ? [] : [coreKeys.endpoint(accountId, endpointId)],
-        ...(intent.kind === 'delete' ? { modelIds: 'all' as const, charity: true } : {}),
+        charity: true,
+        ...(intent.kind === 'delete' ? { modelIds: 'all' as const } : {}),
       });
       if (deleted) {
         context.commit(() => {
@@ -2192,9 +2192,9 @@ export function EndpointDetail({
             <Link to={returnTo} state={endpointReturnState(location.state, returnTo)}>
               {donationReturnTo
                 ? ui(
-                    donationReturnTo === '/charity'
-                      ? 'user.charity.backToDonations'
-                      : 'user.charity.backToDonation',
+                    donationReturnTo.startsWith('/charity/donations/')
+                      ? 'user.charity.backToDonation'
+                      : 'user.charity.backToDonations',
                   )
                 : returnTo.split('?')[0] === '/models'
                   ? text('user.services.backToModelSources')

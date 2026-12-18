@@ -13,6 +13,17 @@ export function listReturnPath(state: unknown, listPath: string, ...otherLists: 
     : listPath;
 }
 
+/** A service can return to a filtered donation detail which has its own list parent. */
+export function donationReturnPath(state: unknown): string | undefined {
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return;
+  const value = (state as Record<string, unknown>).donationReturnTo;
+  if (value === '/charity') return listReturnPath(state, '/charity');
+  if (typeof value !== 'string') return;
+  const path = value.split('?', 1)[0];
+  if (path && /^\/charity\/donations\/[1-9][0-9]*$/.test(path))
+    return listReturnPath({ returnTo: value }, path);
+}
+
 /** Legacy endpoint details and the service workspace both link to a model. */
 export function modelListReturnPath(state: unknown): string {
   const value =

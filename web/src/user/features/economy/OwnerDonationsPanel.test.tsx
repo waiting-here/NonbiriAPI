@@ -10,6 +10,7 @@ import {
 import { listReturnPath } from '@shared/operations/listReturn';
 import { OwnerDonationKeys, OwnerDonationsPanel } from './OwnerDonationsPanel';
 import { economyKeys } from './queries';
+import { invalidateConnectionResources, invalidateResourceDependents } from '../core/queries';
 
 const source = {
   kind: 'custom',
@@ -401,6 +402,71 @@ describe('owner donation pages', () => {
     expect(within(region).queryByText(/No resource details remain/)).toBeNull();
     expect(keyViews).toEqual(['ended', 'all', 'current']);
   });
+
+  it.each(['key', 'connection'])(
+    'rereads the saved limit on immediate return after a %s change',
+    async (change) => {
+      let rpm = 123;
+      const reads: number[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(async (input) => {
+          const url = new URL(String(input), 'https://fixture.example');
+          if (url.pathname === '/api/donations/1/uses') return json(page([], url.searchParams));
+          if (url.pathname !== '/api/donations/1/keys') throw new Error('unexpected request');
+          reads.push(rpm);
+          const row = key(1);
+          return json(
+            page(
+              [
+                {
+                  ...row,
+                  donation_id: '1',
+                  endpoint_id: '8',
+                  service_limits: {
+                    max_concurrency: 0,
+                    max_rpm: rpm,
+                    concurrency_overflow: 'reject',
+                    rpm_overflow: 'queue',
+                    concurrency_queue_limit: 0,
+                    rpm_queue_limit: 9,
+                  },
+                },
+              ],
+              url.searchParams,
+            ),
+          );
+        }),
+      );
+      const view = await renderWithProviders(<App />, {
+        station: 'user',
+        role: 'user',
+        route: '/charity/donations/1',
+      });
+      view.queryClient.setDefaultOptions({
+        queries: { staleTime: 30_000, gcTime: 300_000, retry: false },
+      });
+      login(view.queryClient, '7');
+      const region = await screen.findByRole('region', { name: 'View donated keys' });
+      await within(region).findByText(/head1…tail/);
+      expect(region).toHaveTextContent('Maximum RPM: 123');
+      expect(region).toHaveTextContent('Wait in queue · Queue limit: 9');
+      view.rerender(<p>Resource editor</p>);
+      rpm = 456;
+      if (change === 'key')
+        await invalidateResourceDependents(view.queryClient, '7', {
+          endpointId: '8',
+          charity: true,
+        });
+      else await invalidateConnectionResources(view.queryClient, '7');
+      expect(reads).toEqual([123]);
+      view.rerender(<App />);
+      const current = await screen.findByRole('region', { name: 'View donated keys' });
+      await waitFor(() => expect(current).toHaveTextContent('Maximum RPM: 456'));
+      expect(current).not.toHaveTextContent('Maximum RPM: 123');
+      expect(reads).toEqual([123, 456]);
+    },
+  );
 
   it('shows a single key through temporary errors without nested filters or a pager', async () => {
     let keyStatus = 200;

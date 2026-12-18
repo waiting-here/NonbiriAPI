@@ -36,7 +36,7 @@ function DonationDetailContent({ donationID }: { donationID: string }) {
   const listReturn = listReturnPath(location.state, '/charity');
   const returnTo = listReturn === '/charity' ? '/charity?tab=donations' : listReturn;
   const valid = validDonationID(donationID);
-  const donation = useDonation(valid ? donationID : undefined, valid);
+  const donation = useDonation(accountID, valid ? donationID : undefined);
   return (
     <div className="page page--detail economy-page economy-charity-page">
       <PageHeader

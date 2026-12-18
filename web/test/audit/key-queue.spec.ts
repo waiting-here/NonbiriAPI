@@ -126,7 +126,7 @@ test('donor edits shared queue limits, returns to the donation, and management r
   let changed = false;
   try {
     const donationID = state.management.automatic_donation_id;
-    const donationPath = `/charity/donations/${donationID}`;
+    const donationPath = `/charity/donations/${donationID}?donation_keys_view=all&donation_keys_page_size=10`;
     const donation = await read<Donation>(owner, state.user_url, `/api/donations/${donationID}`);
     expect(donation.status).toBe('approved');
     const donatedKey = donation.keys[0];
@@ -188,6 +188,16 @@ test('donor edits shared queue limits, returns to the donation, and management r
       await expect(
         page.getByRole('link', { name: charity.editSharedKeyLimits, exact: true }),
       ).toBeVisible();
+      const summary = page.getByRole('group', { name: charity.serviceLimits, exact: true });
+      await expect(summary).toContainText(`${ownerCopy.concurrency}: ${expected.max_concurrency}`);
+      await expect(summary).toContainText(`${ownerCopy.rpm}: ${expected.max_rpm}`);
+      const queueLimit =
+        expected.rpm_overflow === 'queue'
+          ? expected.rpm_queue_limit
+          : expected.concurrency_queue_limit;
+      await expect(summary).toContainText(
+        ownerCopy.queueSummary.replace('{{limit}}', String(queueLimit)),
+      );
     };
     const first: Limits = {
       max_concurrency: 2,

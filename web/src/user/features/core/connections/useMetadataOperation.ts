@@ -84,9 +84,6 @@ export function useMetadataOperation<T extends object>(
         });
       }
       void invalidateConnectionResources(client, accountId, { confirmedDetail });
-      void client.invalidateQueries({
-        queryKey: ['user', 'economy', 'endpoint-choices', accountId],
-      });
       if (confirmed && error) return { operationConfirmed: true };
     },
     coreKeys.all,

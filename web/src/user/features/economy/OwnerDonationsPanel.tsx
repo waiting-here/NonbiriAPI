@@ -166,7 +166,7 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
     }
     if (next.toString() !== params.toString()) setParams(next, { replace: true });
   }, [params, setParams, q, status, expanded, view]);
-  const family = [...economyKeys.donations, 'pages', accountID, view, status, q];
+  const family = [...economyKeys.owner(accountID), 'pages', view, status, q];
   const query = useQuery({
     queryKey: [...family, pager.page, pager.pageSize],
     queryFn: ({ signal }) =>
@@ -485,7 +485,7 @@ export function OwnerDonationKeys({
   });
   const effectivePage = singleKey ? '1' : pager.page;
   const effectivePageSize = singleKey ? 20 : pager.pageSize;
-  const family = [...economyKeys.donations, 'keys-page', accountID, donationID, view];
+  const family = [...economyKeys.owner(accountID), 'keys-page', donationID, view];
   const keyPage = [...family, effectivePage, effectivePageSize];
   const query = useQuery({
     queryKey: keyPage,

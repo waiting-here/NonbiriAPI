@@ -10,6 +10,7 @@ import { clearManagementSession } from '@shared/charityManagement';
 import { ApiError } from '@shared/query/http';
 import { useUserSession, userKeys } from '../../data';
 import { issuePageKeys } from '../operations/issuePage';
+import { donationResourceQueries, economyKeys } from '../economy/queryKeys';
 import {
   getBindings,
   getBindingCandidates,
@@ -495,16 +496,20 @@ export function applyManualUpdateToCache(
   return true;
 }
 
-// The issues banner, current list and closed list share one account prefix.
-// Cancel an initial read too. Otherwise the first result can arrive after the write.
-function issuesForUpdate(client: QueryClient, accountId: string) {
-  const queryKey = [...issuePageKeys.root, accountId];
-  void client.cancelQueries({
-    queryKey,
-    fetchStatus: 'fetching',
-    predicate: (query) => query.state.data === undefined,
+// Invalidation alone can reuse a first read. An inactive page's pending
+// refresh can also mark stale data fresh after the write.
+function invalidateResources(
+  client: QueryClient,
+  keys: readonly QueryKey[],
+  options: { defer?: boolean | undefined; confirmedDetail?: Query | undefined } = {},
+) {
+  const matches = (query: Query) =>
+    query !== options.confirmedDetail && keys.some((queryKey) => matchQuery({ queryKey }, query));
+  void client.cancelQueries({ fetchStatus: 'fetching', predicate: matches });
+  return client.invalidateQueries({
+    predicate: matches,
+    refetchType: options.defer ? 'none' : 'active',
   });
-  return queryKey;
 }
 
 export function invalidateConnectionResources(
@@ -513,14 +518,16 @@ export function invalidateConnectionResources(
   options: { defer?: boolean | undefined; confirmedDetail?: Query | undefined } = {},
 ) {
   if (!coreSessionMatchesAccount(client, accountId)) return;
-  const resources = coreKeys.account(accountId);
-  const issues = issuesForUpdate(client, accountId);
-  return client.invalidateQueries({
-    predicate: (query) =>
-      query !== options.confirmedDetail &&
-      (matchQuery({ queryKey: resources }, query) || matchQuery({ queryKey: issues }, query)),
-    refetchType: options.defer ? 'none' : 'active',
-  });
+  return invalidateResources(
+    client,
+    [
+      coreKeys.account(accountId),
+      [...issuePageKeys.root, accountId],
+      economyKeys.choices(accountId),
+      ...donationResourceQueries(accountId),
+    ],
+    options,
+  );
 }
 
 export interface ResourceDependentInvalidation {
@@ -542,7 +549,7 @@ export async function invalidateResourceDependents(
   if (!coreSessionMatchesAccount(queryClient, accountId)) return false;
 
   const queryKeys: QueryKey[] = [
-    issuesForUpdate(queryClient, accountId),
+    [...issuePageKeys.root, accountId],
     [...coreKeys.account(accountId), 'connections'],
     coreKeys.endpointsRoot(accountId),
     coreKeys.modelsRoot(accountId),
@@ -554,7 +561,7 @@ export async function invalidateResourceDependents(
     userKeys.keyModelsRoot,
     [...coreKeys.account(accountId), 'binding-candidates'],
     coreKeys.endpointRoutingAll(accountId),
-    ['user', 'economy', 'endpoint-choices', accountId],
+    economyKeys.choices(accountId),
     ...(options.queryKeys ?? []),
   ];
 
@@ -573,14 +580,12 @@ export async function invalidateResourceDependents(
   }
 
   if (options.charity) {
-    queryKeys.push(userKeys.charityModels, userKeys.donations);
+    queryKeys.push(...donationResourceQueries(accountId));
   }
 
   // A query can match several resource prefixes. Refetch it once so a second
   // invalidation cannot cancel and restart the same post-write request.
-  await queryClient.invalidateQueries({
-    predicate: (query) => queryKeys.some((queryKey) => matchQuery({ queryKey }, query)),
-  });
+  await invalidateResources(queryClient, queryKeys);
   return coreSessionMatchesAccount(queryClient, accountId);
 }
 

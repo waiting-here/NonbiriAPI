@@ -30,14 +30,9 @@ import {
 import { connectActivityAccountEvents } from './accountEvents';
 import type { ActivitiesSnapshot, Donation } from './types';
 
-export const economyKeys = {
-  all: ['user', 'economy'] as const,
-  donationIntake: ['user', 'economy', 'donation-intake'] as const,
-  donations: ['user', 'economy', 'donations'] as const,
-  donation: (id: string) => ['user', 'economy', 'donations', id] as const,
-  endpointChoicesRoot: ['user', 'economy', 'endpoint-choices'] as const,
-  activities: ['user', 'economy', 'activities'] as const,
-};
+import { economyKeys } from './queryKeys';
+
+export { economyKeys } from './queryKeys';
 
 function requireEconomyAccount(queryClient: QueryClient, accountID?: string) {
   const station = captureStationSession(queryClient, 'steward');
@@ -80,15 +75,18 @@ export function useDonationIntake(enabled = true) {
   });
 }
 
-export function useDonation(id: string | undefined, enabled = true) {
+export function useDonation(accountID: string | undefined, id: string | undefined) {
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: id ? economyKeys.donation(id) : ([...economyKeys.donations, 'none'] as const),
+    queryKey:
+      accountID && id
+        ? economyKeys.donation(accountID, id)
+        : ([...economyKeys.donations, 'none'] as const),
     queryFn: ({ signal }) => {
-      if (!id) throw new Error('A donation id is required.');
-      return economySessionRequest(queryClient, () => getDonation(id, signal));
+      if (!accountID || !id) throw new Error('A donation and its owner are required.');
+      return economySessionRequest(queryClient, () => getDonation(id, signal), accountID);
     },
-    enabled: enabled && Boolean(id),
+    enabled: Boolean(accountID && id),
   });
   useSnapshotRefresh(
     query,
@@ -101,12 +99,14 @@ async function reconcileDonations(
   queryClient: QueryClient,
   donationId?: string,
   includeIntake = false,
-): Promise<void> {
-  await economySessionRequest(queryClient, async () => {
+) {
+  return economySessionRequest(queryClient, async () => {
     const station = captureStationSession(queryClient, 'steward');
+    const accountID = JSON.parse(station.subject)[1] as string;
+    const detailKey = donationId ? economyKeys.donation(accountID, donationId) : undefined;
     const roots = [
-      economyKeys.donations,
-      economyKeys.endpointChoicesRoot,
+      economyKeys.owner(accountID),
+      economyKeys.choices(accountID),
       ...(includeIntake ? [economyKeys.donationIntake] : []),
     ];
     await Promise.all(roots.map((queryKey) => queryClient.cancelQueries({ queryKey })));
@@ -125,15 +125,13 @@ async function reconcileDonations(
     }
     if (
       donationId &&
-      !queryClient
-        .getQueryCache()
-        .find({ queryKey: economyKeys.donation(donationId), exact: true })
-        ?.isActive()
+      detailKey &&
+      !queryClient.getQueryCache().find({ queryKey: detailKey, exact: true })?.isActive()
     ) {
       const value = await getDonation(donationId);
       if (!stationSessionMatches(queryClient, 'steward', station))
         throw new StationSessionChangedError();
-      queryClient.setQueryData(economyKeys.donation(donationId), value);
+      queryClient.setQueryData(detailKey, value);
     }
     await Promise.all(
       roots
@@ -142,6 +140,7 @@ async function reconcileDonations(
           queryClient.refetchQueries({ queryKey, type: 'active' }, { throwOnError: true }),
         ),
     );
+    return detailKey ? queryClient.getQueryState<Donation>(detailKey) : undefined;
   });
 }
 
@@ -156,9 +155,8 @@ function useDonationOperation<T extends OwnerAction>(
   const operation = useRetainedOperation<T, Donation>(
     (variables, key, context) => execute(variables, key, context.signal),
     async (input, error, context) => {
-      await reconcileDonations(client, input.id);
+      const detail = await reconcileDonations(client, input.id);
       context.assertCurrent();
-      const detail = client.getQueryState<Donation>(economyKeys.donation(input.id));
       const current = detail?.data;
       if (
         !current ||
@@ -202,14 +200,14 @@ export function useCreateDonation() {
   const client = useQueryClient();
   return useRetainedOperation<CreateDonationInput, Donation>(
     (input, key, context) => createDonation(input, key, context.signal),
-    (_input, error) => {
+    async (_input, error) => {
       // A list refresh cannot establish whether this particular POST was saved.
       if (
         error &&
         !(error instanceof ApiError && (error.status === 409 || error.code === 'result_unknown'))
       )
         return;
-      return reconcileDonations(client, undefined, true);
+      await reconcileDonations(client, undefined, true);
     },
     economyKeys.all,
   );

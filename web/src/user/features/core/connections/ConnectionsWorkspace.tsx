@@ -1,4 +1,8 @@
-import { endpointReturnState, listReturnPath } from '@shared/operations/listReturn';
+import {
+  donationReturnPath,
+  endpointReturnState,
+  listReturnPath,
+} from '@shared/operations/listReturn';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { useId, useState } from 'react';
 import { Link, useLocation } from 'react-router';
@@ -203,17 +207,12 @@ function ConnectionDetail({ accountId, id }: { accountId: string; id: string }) 
   backParams.delete('connection_id');
   clearDetailScope(backParams);
   const location = useLocation();
-  const donationReturn = location.state?.donationReturnTo;
   const listBack = '/endpoints' + (backParams.size ? '?' + backParams.toString() : '');
   const back =
-    typeof donationReturn === 'string' &&
-    /^\/charity(?:\/donations\/[1-9]\d*)?$/.test(donationReturn)
-      ? donationReturn === '/charity'
-        ? listReturnPath(location.state, '/charity')
-        : donationReturn
-      : location.state?.returnTo
-        ? listReturnPath(location.state, '/endpoints', '/issues', '/models')
-        : listBack;
+    donationReturnPath(location.state) ??
+    (location.state?.returnTo
+      ? listReturnPath(location.state, '/endpoints', '/issues', '/models')
+      : listBack);
   const backLabel = back.startsWith('/charity/donations/')
     ? t('user.charity.backToDonation')
     : back.startsWith('/charity')

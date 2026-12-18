@@ -11,6 +11,7 @@ import {
   type AddDonationUsesInput,
 } from '@shared/operations/donationUses';
 import { useEndpointCreateOptions } from '../core/queries';
+import { economyKeys } from './queryKeys';
 import { readEndpointKey } from '../core/resourceOperation';
 import type { DonationKey } from './types';
 
@@ -54,8 +55,8 @@ function ResubmitKey({
     options.data?.native_service_options?.find(
       (row) => row.connector_type === donationKey.source.connectorType,
     )?.native_services ?? [];
-  const keyQuery = ['user', 'donation-use-grant', accountId, endpointId, keyId];
-  const usesQuery = ['user', 'donation-use-options', accountId, donationId, donationKey.id];
+  const keyQuery = [...economyKeys.grants(accountId), endpointId, keyId];
+  const usesQuery = [...economyKeys.useOptions(accountId), donationId, donationKey.id];
   const key = useQuery({
     queryKey: keyQuery,
     queryFn: ({ signal }) => readEndpointKey(endpointId, keyId, signal),
@@ -73,13 +74,10 @@ function ResubmitKey({
       client.invalidateQueries({ queryKey: keyQuery }, { throwOnError: true }),
       client.invalidateQueries({ queryKey: usesQuery }, { throwOnError: true }),
       client.invalidateQueries(
-        { queryKey: ['user', 'donation-uses', accountId, donationId] },
+        { queryKey: [...economyKeys.uses(accountId), donationId] },
         { throwOnError: true },
       ),
-      client.invalidateQueries(
-        { queryKey: ['user', 'economy', 'donations'] },
-        { throwOnError: true },
-      ),
+      client.invalidateQueries({ queryKey: economyKeys.owner(accountId) }, { throwOnError: true }),
     ]);
   const operation = useRetainedOperation<AddDonationUsesInput, unknown>(
     (input, operationKey, context) =>

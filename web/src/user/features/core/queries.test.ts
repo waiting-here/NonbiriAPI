@@ -5,6 +5,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { userKeys } from '../../data';
 import { issuePageKeys } from '../operations/issuePage';
+import { economyKeys } from '../economy/queryKeys';
+import { charityCatalogKeys, DEFAULT_CHARITY_CATALOG_FILTERS } from '../economy/catalog';
 import { canonicalCandidateFilters } from './normalizers';
 import {
   applyBindingsResponse,
@@ -278,14 +280,26 @@ describe('core query identity and cache projections', () => {
       userKeys.keyModels('11', '21'),
       userKeys.models,
       userKeys.bindings('31'),
-      userKeys.charityModels,
-      userKeys.donations,
+      economyKeys.donation('1', '61'),
+      [...economyKeys.owner('1'), 'pages', 'current', '', '', '1', 20],
+      [...economyKeys.owner('1'), 'keys-page', '61', 'current', '2', 20],
+      charityCatalogKeys.page('1', { ...DEFAULT_CHARITY_CATALOG_FILTERS, page: '1', pageSize: 20 }),
+      ['user', 'donation-use-grant', '1', '11', '21'],
+      ['user', 'donation-use-options', '1', '61', '71'],
+      ['user', 'donation-uses', '1', '61', '71', 'materials'],
       ['user', 'economy', 'endpoint-choices', '1', 'keys', '11'],
     ] as const;
     for (const key of affectedKeys) client.setQueryData(key, { marker: 'stale' });
     client.setQueryData(coreKeys.model('2', '31'), { marker: 'other-account' });
-    const other = issuePageKeys.page('2', 'current', '1', 20);
-    client.setQueryData(other, { marker: 'other account' });
+    const others = [
+      issuePageKeys.page('2', 'current', '1', 20),
+      economyKeys.donation('2', '61'),
+      [...economyKeys.owner('2'), 'pages', 'history', '', '', '2', 20],
+      charityCatalogKeys.page('2', { ...DEFAULT_CHARITY_CATALOG_FILTERS, page: '1', pageSize: 20 }),
+      ['user', 'donation-uses', '2', '61', '71', 'materials'],
+      economyKeys.activities,
+    ];
+    for (const key of others) client.setQueryData(key, { marker: 'unrelated page' });
 
     expect(
       await invalidateResourceDependents(client, '1', {
@@ -298,7 +312,8 @@ describe('core query identity and cache projections', () => {
     for (const key of affectedKeys) {
       expect(client.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true);
     }
-    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+    for (const key of others)
+      expect(client.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(false);
     expect(client.getQueryState(coreKeys.model('2', '31'))?.isInvalidated).toBe(false);
   });
 
@@ -388,39 +403,67 @@ describe('core query identity and cache projections', () => {
     }
   });
 
-  it('replaces an unfinished first issue read so an old warning cannot appear after a save', async () => {
+  it.each([
+    { name: 'issues', key: issuePageKeys.page('1', 'current', '1', 20) },
+    { name: 'donation detail', key: economyKeys.donation('1', '61') },
+    { name: 'service options', key: ['user', 'donation-use-options', '1', '61', '71'] },
+  ])(
+    'replaces an unfinished first $name read so an old result cannot appear after a save',
+    async ({ key }) => {
+      const client = new QueryClient();
+      client.setQueryData(coreKeys.session, { user: { id: '1' } });
+      const before = deferred<number>();
+      const after = deferred<number>();
+      const aborted = vi.fn();
+      let first = true;
+      const read = vi.fn(({ signal }: { signal: AbortSignal }) => {
+        signal.addEventListener('abort', aborted);
+        if (!first) return after.promise;
+        first = false;
+        return before.promise;
+      });
+      const unsubscribe = new QueryObserver(client, { queryKey: key, queryFn: read }).subscribe(
+        () => undefined,
+      );
+      try {
+        expect(read).toHaveBeenCalledTimes(1);
+        const refresh = invalidateResourceDependents(client, '1', { charity: true });
+        await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+        expect(aborted).toHaveBeenCalledTimes(1);
+        after.resolve(0);
+        await refresh;
+        before.resolve(1);
+        await before.promise;
+        expect(client.getQueryData(key)).toBe(0);
+      } finally {
+        before.resolve(1);
+        after.resolve(0);
+        unsubscribe();
+        client.clear();
+      }
+    },
+  );
+
+  it('does not let a late background read clear a donation refresh while away', async () => {
     const client = new QueryClient();
-    const key = issuePageKeys.page('1', 'current', '1', 20);
     client.setQueryData(coreKeys.session, { user: { id: '1' } });
-    const before = deferred<number>();
-    const after = deferred<number>();
-    const aborted = vi.fn();
-    let first = true;
-    const read = vi.fn(({ signal }: { signal: AbortSignal }) => {
-      signal.addEventListener('abort', aborted);
-      if (!first) return after.promise;
-      first = false;
-      return before.promise;
+    const key = economyKeys.donation('1', '61');
+    client.setQueryData(key, { value: 5 });
+    const slow = deferred<{ value: number }>();
+    const pending = client.prefetchQuery({ queryKey: key, queryFn: () => slow.promise });
+    expect(client.getQueryState(key)?.fetchStatus).toBe('fetching');
+    await invalidateResourceDependents(client, '1', { charity: true });
+    slow.resolve({ value: 6 });
+    await pending;
+    // The stale read cannot mark this unobserved page as fresh again.
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(client.getQueryData(key)).toEqual({ value: 5 });
+    const latest = vi.fn(async () => ({ value: 7 }));
+    expect(await client.fetchQuery({ queryKey: key, queryFn: latest, staleTime: 30000 })).toEqual({
+      value: 7,
     });
-    const unsubscribe = new QueryObserver(client, { queryKey: key, queryFn: read }).subscribe(
-      () => undefined,
-    );
-    try {
-      expect(read).toHaveBeenCalledTimes(1);
-      const refresh = invalidateResourceDependents(client, '1');
-      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-      expect(aborted).toHaveBeenCalledTimes(1);
-      after.resolve(0);
-      await refresh;
-      before.resolve(1);
-      await before.promise;
-      expect(client.getQueryData(key)).toBe(0);
-    } finally {
-      before.resolve(1);
-      after.resolve(0);
-      unsubscribe();
-      client.clear();
-    }
+    expect(latest).toHaveBeenCalledTimes(1);
+    client.clear();
   });
 
   it('does not replace the current source list with an older write response', () => {

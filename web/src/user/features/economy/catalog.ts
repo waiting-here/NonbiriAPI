@@ -25,6 +25,7 @@ import { MODEL_TYPES, type ModelType } from '@shared/modelTypes';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { normalizeCharityCapabilityModel } from './normalize';
+import { economyKeys } from './queryKeys';
 import type { CharityCapabilityModel, DonationIntakeState } from './types';
 
 export type CatalogAvailability =
@@ -70,13 +71,10 @@ export interface CharityCatalog {
 }
 
 export const charityCatalogKeys = {
-  all: ['user', 'economy', 'charity-catalog'] as const,
+  all: economyKeys.catalogRoot,
   page: (accountID: string, filter: CatalogFilter) =>
     [
-      'user',
-      'economy',
-      'charity-catalog',
-      accountID,
+      ...economyKeys.catalog(accountID),
       filter.query,
       filter.allowedForMe,
       filter.allowedLevel,

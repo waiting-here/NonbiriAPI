@@ -121,7 +121,15 @@ const DONATION: Donation = {
 const OWNER_ACCOUNT_ID = '7';
 
 function ownerDonationsPageKey(page: string, pageSize = 20) {
-  return [...economyKeys.donations, 'pages', OWNER_ACCOUNT_ID, '', '', page, pageSize] as const;
+  return [
+    ...economyKeys.owner(OWNER_ACCOUNT_ID),
+    'pages',
+    'current',
+    '',
+    '',
+    page,
+    pageSize,
+  ] as const;
 }
 
 function deferred<T>() {

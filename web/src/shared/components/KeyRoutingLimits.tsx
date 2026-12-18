@@ -148,7 +148,7 @@ export function KeyLimitSummary({
             <span>
               {t(dimensionCopy[dimension].limit)}: {display(value)}
             </span>
-            {value == null ? null : (
+            {value == null || value === 0 ? null : (
               <span>
                 {queue[`${dimension}_overflow`] === 'queue'
                   ? t('common.keyLimits.queueSummary', {

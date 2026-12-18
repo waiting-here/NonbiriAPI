@@ -2,6 +2,7 @@ import { keySharingEnded, keyEndReasonLabel } from '@shared/operations/donationL
 import { DonationDecisionDialog, DonationEditor, type DonationDecision } from './DonationEditor';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import type { OwnerDonationKeySummary, OwnerDonationPage } from './donationPages';
+import { KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
 import { DonationStatusBadge } from '@shared/components/UseSummary';
 import { DonationUsesPanel } from '@shared/components/DonationUsesPanel';
 import { ServiceHealth } from '@shared/components/ResourceHealth';
@@ -967,7 +968,7 @@ export function DonationKeyPanel({
   returnTo,
   ruleSummary,
 }: {
-  donationKey: DonationKey;
+  donationKey: DonationKey & Pick<OwnerDonationKeySummary, 'serviceLimits'>;
   accountID?: string;
   donationId?: string;
   donationStatus?: Donation['status'];
@@ -980,6 +981,15 @@ export function DonationKeyPanel({
 }) {
   const { t, i18n } = useTranslation();
   const controlCopy = charityControlCopy(i18n.language);
+  const location = useLocation();
+  const donationPath = donationId ? `/charity/donations/${donationId}` : '/charity';
+  const serviceReturn = {
+    returnTo,
+    donationReturnTo:
+      donationId && location.pathname === donationPath
+        ? donationPath + location.search
+        : donationPath,
+  };
   const quotas = ownerDonationQuotas(donationKey);
   const ended = keySharingEnded(donationKey.charityState, donationKey.endedReason, donationStatus);
   const reason = keyEndReasonLabel(donationKey.charityState, donationKey.endedReason);
@@ -992,9 +1002,9 @@ export function DonationKeyPanel({
   };
   const client = useQueryClient();
   const refreshPolicy = async () => {
-    if (!donationId) return;
-    await client.invalidateQueries({ queryKey: economyKeys.donations });
-    const detail = client.getQueryState<Donation>(economyKeys.donation(donationId));
+    if (!accountID || !donationId) return;
+    await client.invalidateQueries({ queryKey: economyKeys.owner(accountID) });
+    const detail = client.getQueryState<Donation>(economyKeys.donation(accountID, donationId));
     if (!detail?.data || detail.error || detail.isInvalidated || detail.fetchStatus !== 'idle')
       return;
     if (!keyPage)
@@ -1046,6 +1056,16 @@ export function DonationKeyPanel({
         </div>
       </div>
       <DonationQuotaNotice state={donationKey.charityState} rows={quotas} />
+      {donationKey.serviceLimits ? (
+        <div className="nb-stack" role="group" aria-label={t('user.charity.serviceLimits')}>
+          <strong>{t('user.charity.serviceLimits')}</strong>
+          <KeyLimitSummary
+            concurrency={donationKey.serviceLimits.maxConcurrency}
+            rpm={donationKey.serviceLimits.maxRPM}
+            queue={donationKey.serviceLimits}
+          />
+        </div>
+      ) : null}
       {accountID &&
       donationId &&
       donationRevision &&
@@ -1066,20 +1086,14 @@ export function DonationKeyPanel({
           <Link
             className="nb-btn nb-btn--secondary"
             to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}&edit_key=1`}
-            state={{
-              returnTo,
-              donationReturnTo: donationId ? `/charity/donations/${donationId}` : '/charity',
-            }}
+            state={serviceReturn}
           >
             {t('user.charity.editSharedKeyLimits')}
           </Link>
           <Link
             className="nb-btn nb-btn--ghost"
             to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}`}
-            state={{
-              returnTo,
-              donationReturnTo: donationId ? `/charity/donations/${donationId}` : '/charity',
-            }}
+            state={serviceReturn}
           >
             {t('user.charity.manageKeyInService')}
           </Link>

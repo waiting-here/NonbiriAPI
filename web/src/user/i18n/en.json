@@ -2322,6 +2322,7 @@
       "donationNoticeTitle": "Donation notice",
       "donationNoticeDefault": "Thank you for sharing your quota! Donate only keys you have permission to share. Your provider may charge your account. You can set an end date for each key or stop sharing here at any time.",
       "sharedKeyLimitsNotice": "Personal and charity calls share concurrency, requests per minute (RPM), overflow behavior and queue limits. You, administrators and authorized stewards can change these settings.",
+      "serviceLimits": "Current limits shared by personal and charity calls",
       "editSharedKeyLimits": "Edit shared key limits",
       "manageKeyInService": "Manage key in service",
       "backToDonation": "Back to donation details",
