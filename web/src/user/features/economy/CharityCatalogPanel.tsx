@@ -1,5 +1,6 @@
 import { TextSummary } from '@shared/components/TextSummary';
 import { usePriceRefresh } from '@shared/operations/usePriceRefresh';
+import { isTemporaryReadError } from '@shared/query/http';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { contextPriceProps, contextRows } from './contextPrices';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
@@ -338,13 +339,17 @@ export function CharityCatalogPanel({
 
   const pageData = queryValid ? catalog.data : undefined;
   const busy = catalog.isFetching;
-  usePriceRefresh(
-    pageData?.serverNow,
+  const readPriceTime = usePriceRefresh(
+    catalog,
     pageData?.models.map(({ effectiveDiscount }) => effectiveDiscount.next_change_at) ?? [],
-    catalog.dataUpdatedAt,
-    () => catalog.refetch({ throwOnError: true, cancelRefetch: false }),
-    enabled && queryValid && Boolean(accountID) && !catalog.isPlaceholderData,
   );
+  const retained = pageData && !catalog.isPlaceholderData && isTemporaryReadError(catalog.error);
+  const retry = () => void catalog.refetch({ cancelRefetch: false });
+  const priceTime = {
+    readPriceTime,
+    checking: busy,
+    onRefresh: catalog.error ? undefined : retry,
+  };
   const toggleDescription = (modelID: string) => {
     setExpanded((current) => {
       const next = new Set(current);
@@ -407,10 +412,11 @@ export function CharityCatalogPanel({
         onClear={clearFilters}
       />
       {queryValid && <QueryFeedback query={catalog} />}
+      {retained ? <ErrorState error={catalog.error} onRetry={busy ? undefined : retry} /> : null}
       {!queryValid ? null : catalog.isPending && !pageData ? (
         <LoadingState />
-      ) : catalog.error ? (
-        <ErrorState error={catalog.error} onRetry={() => void catalog.refetch()} />
+      ) : catalog.error && !retained ? (
+        <ErrorState error={catalog.error} onRetry={retry} />
       ) : pageData ? (
         <div className="economy-catalog-results" aria-busy={busy}>
           {busy && (
@@ -510,6 +516,7 @@ export function CharityCatalogPanel({
                   render: (model) => (
                     <CharityPriceTable
                       {...contextPriceProps(model.pricing, t)}
+                      {...priceTime}
                       compact
                       mode={model.pricing.mode}
                       rows={priceRows(model, t)}
@@ -568,6 +575,7 @@ export function CharityCatalogPanel({
                     {model.publicDescription ? <p>{model.publicDescription}</p> : null}
                     <CharityPriceTable
                       {...contextPriceProps(model.pricing, t)}
+                      {...priceTime}
                       mode={model.pricing.mode}
                       rows={priceRows(model, t)}
                       serverNow={pageData.serverNow}

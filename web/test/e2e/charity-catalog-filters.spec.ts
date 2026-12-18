@@ -342,6 +342,65 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   expect(layout.bodyWidth, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
 }
 
+test('opening a model late does not restart a price window or keep a stale discount while checking', async ({
+  context,
+  page,
+}) => {
+  const fixture = createCatalogFixture();
+  await installCatalogFixture(context, page, fixture, 'en', 'light', 1280, 'catalog-price-time');
+  const model = fixture.models[0]!;
+  model.effective_discount = { source: 'fixed', percent: 80, next_change_at: NOW + 12 };
+  model.discount = { enabled: true, percent: 80, start_at: NOW - 60, end_at: NOW + 12 };
+  await page.clock.install({ time: new Date('2040-04-02T00:00:00Z') });
+  let reads = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/charity/models?view=catalog&**', async (route) => {
+    if (++reads === 2) {
+      await pending;
+      await route.fulfill({ status: 503, json: { error: { code: 'temporarily_unavailable' } } });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto(`${USER_ORIGIN}/charity?allowed_for_me=all&currently_available=all`);
+  const expand = page.locator('.charity-model-name').first();
+  const prices = page.locator('.charity-prices-compact');
+  await expect(prices.first()).toContainText('2.4');
+  await page.clock.fastForward(8000);
+  await expand.click();
+  const detail = page.getByRole('region', { name: model.full_name, exact: true });
+  await expect(detail).toBeVisible();
+  try {
+    await expect(detail).toContainText(/Price changes in 0m [1-4]s/);
+    await page.clock.fastForward(5000);
+    await expect.poll(() => reads).toBe(2);
+    await expect(prices.first()).not.toContainText('2.4');
+    await expect(detail).not.toContainText('2.4');
+    await expect(detail).toContainText('Checking the latest price');
+    await expect(prices.nth(1)).toContainText('2.4');
+    await page.clock.fastForward(15000);
+    expect(reads).toBe(2);
+  } finally {
+    release();
+  }
+  const retry = page
+    .locator('.economy-catalog-card')
+    .getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(prices.first()).toContainText('The last price has expired.');
+  await expect(prices.nth(1)).toContainText('2.4');
+  model.effective_discount = { source: 'fixed', percent: 100, next_change_at: null };
+  model.pricing = { ...(model.pricing as JSONRecord), current_user_price_milli: '3000' };
+  await retry.click();
+  await expect(detail.getByLabel('Current price: 3', { exact: true })).toBeVisible();
+  await expect(prices.first()).not.toContainText('2.4');
+  await expect(prices.nth(1)).toContainText('2.4');
+  expect(reads).toBe(3);
+});
+
 test('one delayed catalog refresh covers a discount boundary', async ({ context, page }) => {
   const fixture = createCatalogFixture();
   await installCatalogFixture(

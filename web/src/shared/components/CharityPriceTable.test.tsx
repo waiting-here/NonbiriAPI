@@ -74,9 +74,13 @@ describe('server-projected charity prices', () => {
       role: 'user',
       locale: 'en',
     });
-    view.rerender(<CharityPriceTable {...props} serverNow={NOW + 30} />);
+    view.rerender(<CharityPriceTable {...props} serverNow={NOW + 29} />);
     expect(screen.getByLabelText('Current price: 4.936')).toBeVisible();
     expect(view.container.querySelectorAll('s')).toHaveLength(0);
+    view.rerender(<CharityPriceTable {...props} serverNow={NOW + 30} checking />);
+    expect(screen.getByText('Checking the latest price…')).toBeVisible();
+    expect(screen.queryByLabelText(/^Current price:/)).not.toBeInTheDocument();
+    expect(screen.queryByText('50% off')).not.toBeInTheDocument();
     view.rerender(
       <CharityPriceTable
         {...props}
@@ -89,6 +93,29 @@ describe('server-projected charity prices', () => {
       expect(screen.getByLabelText(`Current price: ${amount}`)).toBeVisible();
     expect(view.container.querySelectorAll('s')).toHaveLength(4);
     expect(screen.getByLabelText('Original price: 4.936')).toBeVisible();
+  });
+
+  it('keeps the live discount separate from the remaining time and allows a stale quote to be rechecked', async () => {
+    let retries = 0;
+    const props = {
+      ...base,
+      effectiveDiscount: { source: 'recurring' as const, percent: 50, next_change_at: NOW + 90 },
+      onRefresh: () => {
+        retries++;
+      },
+    };
+    const view = await renderWithProviders(
+      <CharityPriceTable {...props} readPriceTime={() => NOW + 12} />,
+      { station: 'user', role: 'user', locale: 'zh' },
+    );
+    expect(screen.getByText('距价格变化还有 1 分 18 秒')).toBeVisible();
+    expect(screen.getByRole('status')).not.toHaveTextContent('还有');
+    view.rerender(<CharityPriceTable {...props} readPriceTime={() => NOW + 90} />);
+    expect(screen.getByText('上次显示的价格已过期。')).toBeVisible();
+    expect(screen.queryByText(/距价格变化/)).toBeNull();
+    expect(retries).toBe(0);
+    await view.user.click(screen.getByRole('button', { name: '重试' }));
+    expect(retries).toBe(1);
   });
 
   it('shows long-context current prices and an undiscounted independent fine', async () => {
