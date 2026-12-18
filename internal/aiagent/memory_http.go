@@ -42,6 +42,11 @@ func (a *httpAPI) memoryOwners(w http.ResponseWriter, r *http.Request, actor Act
 		writeError(w, err)
 		return
 	}
-	value, err := a.s.MemoryOwners(r.Context(), actor, r.URL.Query().Get("q"), page, size)
+	query := r.URL.Query()
+	if len(query["scope"]) > 1 {
+		writeError(w, ErrInvalid)
+		return
+	}
+	value, err := a.s.MemoryOwners(r.Context(), actor, query.Get("q"), query.Get("scope"), page, size)
 	writeResult(w, value, err)
 }

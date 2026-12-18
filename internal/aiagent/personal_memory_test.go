@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"sync"
@@ -15,6 +16,77 @@ func seedMemoryOwners(t *testing.T, f fixture) {
 	if _, err := f.db.Exec(`CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT NOT NULL,is_admin INTEGER NOT NULL DEFAULT 0,level INTEGER,auto_level INTEGER NOT NULL DEFAULT 1);
  INSERT INTO users(id,username,is_admin,level) VALUES(1,'administrator',1,NULL),(2,'first steward',0,5),(3,'second steward',0,6),(4,'ordinary member',0,1)`); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMemoryOwnerPickerScopes(t *testing.T) {
+	f := newFixture(t)
+	seedMemoryOwners(t, f)
+	for _, former := range []Actor{
+		{ID: 2, Role: "level5", Label: "A former steward"},
+		{ID: 3, Role: "level6", Label: "A removed steward"},
+	} {
+		if _, err := f.s.PutPersonalMemory(context.Background(), former, 0, "old choice", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.db.Exec(`UPDATE users SET level=4 WHERE id=2;
+	DELETE FROM users WHERE id=3;
+	INSERT INTO users(id,username,is_admin,level,auto_level) VALUES
+	 (5,'Same',0,5,1),(6,'Same',0,NULL,6),(7,'Same',0,3,6)`); err != nil {
+		t.Fatal(err)
+	}
+	api := &httpAPI{s: f.s}
+	request := func(actor Actor, query string) *httptest.ResponseRecorder {
+		t.Helper()
+		response := httptest.NewRecorder()
+		api.memoryOwners(response, httptest.NewRequest("GET", "/admin/api/ai/personal-memories?"+query, nil), actor)
+		return response
+	}
+
+	for _, tc := range []struct {
+		query string
+		total int64
+		page  int
+		ids   []int64
+	}{
+		{"", 5, 1, []int64{2, 3, 5, 6, 1}},
+		{"page=2", 5, 2, []int64{}},
+		{"scope=others&page=5&page_size=3", 4, 2, []int64{6}},
+		{"scope=others", 4, 1, []int64{2, 3, 5, 6}},
+		{"scope=others&q=administrator", 0, 1, []int64{}},
+		{"scope=others&q=former", 1, 1, []int64{2}},
+		{"scope=stewards", 2, 1, []int64{5, 6}},
+		{"scope=stewards&page=1&page_size=1", 2, 1, []int64{5}},
+		{"scope=stewards&page=2&page_size=1&q=same", 2, 2, []int64{6}},
+		{"scope=stewards&page=2&page_size=1&q=6", 1, 1, []int64{6}},
+		{"scope=stewards&q=removed", 0, 1, []int64{}},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			response := request(f.actor, tc.query)
+			var result MemoryOwnerPage
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || response.Code != 200 || result.Items == nil {
+				t.Fatalf("read: %d %v", response.Code, err)
+			}
+			ids := make([]int64, len(result.Items))
+			for i, item := range result.Items {
+				ids[i] = item.ID
+				if item.ID == 5 && item.Role != "level5" || item.ID == 6 && item.Role != "level6" {
+					t.Errorf("wrong level: %+v", item)
+				}
+			}
+			if result.Total != tc.total || result.CurrentOwnerID != f.actor.ID || result.Page.Page != tc.page || !reflect.DeepEqual(ids, tc.ids) {
+				t.Errorf("got total %d, page %d, ids %v, current %d; want total %d, page %d, ids %v, current %d", result.Total, result.Page.Page, ids, result.CurrentOwnerID, tc.total, tc.page, tc.ids, f.actor.ID)
+			}
+		})
+	}
+	if response := request(Actor{ID: 5, Role: "level5"}, "scope=stewards"); response.Code != 403 {
+		t.Fatalf("steward: %d", response.Code)
+	}
+	for _, query := range []string{"scope=other", "scope=others&scope=stewards", "scope=stewards&q=" + strings.Repeat("a", 129)} {
+		if response := request(f.actor, query); response.Code != 400 {
+			t.Errorf("invalid filter: %d", response.Code)
+		}
 	}
 }
 
@@ -90,11 +162,11 @@ func TestPersonalMemorySurvivesAccountDeletionAndLossOfRole(t *testing.T) {
 	if err != nil || value.Revision != 2 {
 		t.Fatal(value, err)
 	}
-	page, err := f.s.MemoryOwners(ctx, f.actor, "former steward", 1, 1)
+	page, err := f.s.MemoryOwners(ctx, f.actor, "former steward", "", 1, 1)
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != 2 {
 		t.Fatal(page, err)
 	}
-	if _, err = f.s.MemoryOwners(ctx, actor, "", 1, 20); !errors.Is(err, ErrForbidden) {
+	if _, err = f.s.MemoryOwners(ctx, actor, "", "", 1, 20); !errors.Is(err, ErrForbidden) {
 		t.Fatal("owner list exposed to steward", err)
 	}
 	var history int
