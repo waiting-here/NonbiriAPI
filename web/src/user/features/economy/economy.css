@@ -162,7 +162,6 @@
 }
 
 .economy-disclosure,
-.economy-review-result,
 .economy-thursday-result {
   margin-block: var(--nb-space-5);
   border: 1px solid var(--nb-color-border);
@@ -233,9 +232,8 @@
   padding-block: var(--nb-space-2);
 }
 
-.economy-review-result > summary > .nb-fold__meta {
-  white-space: normal;
-  overflow-wrap: anywhere;
+.economy-review-result {
+  margin-block: var(--nb-space-5);
 }
 
 .economy-key-details[open] > summary {

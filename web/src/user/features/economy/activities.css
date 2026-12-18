@@ -42,19 +42,9 @@
 }
 @container permanent-activities (width < 21rem) {
   .activity-slot:not(.is-available) > summary {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
     gap: var(--nb-space-2);
     padding-inline: var(--nb-space-3);
     overflow-wrap: anywhere;
-  }
-  .activity-slot > summary::after {
-    grid-column: 2;
-    grid-row: 1 / 3;
-  }
-  .activity-slot > summary .nb-badge {
-    max-width: 100%;
-    white-space: normal;
   }
 }
 .economy-activities-page .loan-card {

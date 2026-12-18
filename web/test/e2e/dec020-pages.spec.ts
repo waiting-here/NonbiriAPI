@@ -721,6 +721,76 @@ test('user endpoint source wizard submits an immutable mainstream channel select
   await assertClean(page, guard);
 });
 
+test('long review notes preserve the title and keyboard control on a narrow donation page', async ({
+  context,
+  page,
+}) => {
+  const guard = await prepare(context, page, 'user', 'user');
+  const key = endpointKey('11', 'available');
+  const donation = {
+    ...userDonation('9', [key]),
+    review_result: {
+      decision: 'reject',
+      reason: 'Provide a model name for the replacement.',
+      reviewed_at: 1_800_000_001,
+    },
+  };
+  await mockJson(page, {
+    origin: USER_ORIGIN,
+    method: 'GET',
+    path: '/api/donations/9',
+    body: donation,
+  });
+  await mockJson(page, {
+    origin: USER_ORIGIN,
+    method: 'GET',
+    path: '/api/donations/9/keys?view=all&page=1&page_size=20',
+    body: numberedResponse(
+      [
+        {
+          ...key,
+          donation_id: donation.id,
+          key_id: key.id,
+          donation_revision: donation.revision,
+          rule_count: '0',
+          rules: [],
+        },
+      ],
+      '1',
+      20,
+    ),
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${USER_ORIGIN}/charity/donations/9`);
+  const summary = page.locator('.economy-review-result > summary');
+  await expect(summary).toContainText('Update rejected. The previous approval still applies');
+  await expect(page.getByText('Prior approval kept', { exact: true })).toBeVisible();
+  await expect(page.getByText('Update rejected', { exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const reason = page.getByText(donation.review_result.reason, { exact: true });
+  await expect(reason).toBeVisible();
+  await summary.focus();
+  await summary.press('Enter');
+  await expect(reason).toBeHidden();
+  await expect(summary).toBeFocused();
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    const title = summary.getByText('Review result', { exact: true });
+    expect(
+      await title.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return new Set(Array.from(range.getClientRects(), (box) => Math.round(box.top))).size;
+      }),
+    ).toBe(1);
+    expect(await summary.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await summary.press('Space');
+  await expect(reason).toBeVisible();
+  await expect(summary).toBeFocused();
+  await assertClean(page, guard);
+});
+
 test.describe('donation expiry in UTC', () => {
   test.use({ timezoneId: 'UTC' });
   test('user charity overview reads numbered state summaries and key pages, and submits per-key expiry', async ({

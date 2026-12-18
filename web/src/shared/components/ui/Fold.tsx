@@ -52,6 +52,12 @@ export function Fold({
       }
     }
   }
+  const heading = (
+    <span className="nb-fold__title">
+      <strong>{title}</strong>
+      {summary ? <span>{summary}</span> : null}
+    </span>
+  );
   return (
     <details
       className={`nb-fold${plain ? ' nb-fold--plain' : ''} ${className}`.trim()}
@@ -66,11 +72,14 @@ export function Fold({
           update(!open);
         }}
       >
-        <span className="nb-fold__title">
-          <strong>{title}</strong>
-          {summary ? <span>{summary}</span> : null}
-        </span>
-        {meta ? <span className="nb-fold__meta">{meta}</span> : null}
+        {meta || meta === 0 ? (
+          <span className="nb-fold__heading">
+            {heading}
+            <span className="nb-fold__meta">{meta}</span>
+          </span>
+        ) : (
+          heading
+        )}
       </summary>
 
       {!lazy || visited ? <div className="nb-fold__body">{children}</div> : null}

@@ -101,6 +101,7 @@
 }
 .nb-fold > summary::after {
   content: '';
+  flex: none;
   margin-left: auto;
   width: 0.55rem;
   height: 0.55rem;
@@ -119,6 +120,16 @@
   outline: none;
   box-shadow: var(--nb-focus-ring);
 }
+/* Keep the arrow outside the wrapping text. When the two labels cannot
+   share a line, each gets the full space beside it. */
+.nb-fold__heading {
+  display: flex;
+  flex: 1;
+  min-inline-size: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1) min(var(--nb-space-3), 4vw);
+}
 .nb-fold__title {
   display: grid;
   gap: 2px;
@@ -133,9 +144,15 @@
   color: var(--nb-color-text-muted);
 }
 .nb-fold__meta {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
-  white-space: nowrap;
+}
+.nb-fold__meta > .nb-badge {
+  max-inline-size: 100%;
+  white-space: normal;
 }
 .nb-fold__body {
   padding: 0 min(var(--nb-space-5), 6vw) var(--nb-space-5);
@@ -148,8 +165,9 @@
 }
 .nb-fold--plain > summary {
   padding: var(--nb-space-2) 0;
+  padding-inline-end: var(--nb-space-1);
 }
-.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) {
+.nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
   width: fit-content;
   max-width: 100%;
   gap: var(--nb-space-2);
@@ -157,13 +175,13 @@
   margin-inline-start: calc(-1 * var(--nb-space-2));
   border-radius: var(--nb-radius-sm);
 }
-.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) > .nb-fold__title {
+.nb-fold--plain > summary:not(:has(> .nb-fold__heading)) > .nb-fold__title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--nb-space-2);
 }
-.nb-fold--plain > summary:not(:has(> .nb-fold__meta))::after {
+.nb-fold--plain > summary:not(:has(> .nb-fold__heading))::after {
   margin-left: var(--nb-space-1);
 }
 .nb-fold--plain[open] > summary {
@@ -180,7 +198,7 @@
   flex: 0 1 100%;
   min-inline-size: 0;
 }
-.nb-fold--inline.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) {
+.nb-fold--inline.nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
   margin: 0;
   min-block-size: 2.5rem;
   min-inline-size: 0;

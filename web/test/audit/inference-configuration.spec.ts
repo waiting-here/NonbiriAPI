@@ -113,9 +113,9 @@ async function save(page: Page, control: Locator, path: string, method = 'PATCH'
 async function fold(scope: Page | Locator, title: string) {
   const exactTitle = new RegExp('^' + title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
   const summary = scope
-    .locator('summary > .nb-fold__title > strong')
+    .locator('summary .nb-fold__title > strong')
     .filter({ hasText: exactTitle })
-    .locator('../..');
+    .locator('xpath=ancestor::summary[1]');
   const panel = summary.locator('..');
   if ((await panel.getAttribute('open')) === null) await summary.click();
   return panel;

@@ -809,7 +809,7 @@ test('level-six stewardship shows the shared owner projection and caller identit
     page.getByRole('heading', { name: 'Service key sk-live…fixture', exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText('Synthetic other donor · 222222222222222222', { exact: true }),
+    page.getByText('Synthetic other donor · Discord 222222222222222222', { exact: true }),
   ).toBeVisible();
   expect(donationDetailReads).toContain('');
   expect(donationKeyReads).toContain('?page=1&page_size=20');

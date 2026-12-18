@@ -1042,9 +1042,6 @@
 .services-detail .nb-panel--danger {
   padding: var(--nb-space-4);
 }
-.services-detail .nb-fold__meta {
-  white-space: normal;
-}
 .services-detail .nb-panel--danger > p {
   margin-block: var(--nb-space-2);
 }
@@ -1166,15 +1163,9 @@
   }
   .services-detail > .nb-fold > summary {
     gap: var(--nb-space-2);
-    flex-wrap: nowrap;
-  }
-  .services-detail > .nb-fold .nb-fold__title {
-    flex: 1 1 0;
   }
   .services-detail > .nb-fold .nb-fold__meta {
     font-size: var(--nb-font-size-xs);
-    white-space: nowrap;
-    flex: 0 0 auto;
   }
   .services-detail.core-stack {
     gap: var(--nb-space-3);
@@ -1244,9 +1235,6 @@
   justify-content: end;
   border-top: 1px solid var(--nb-color-border);
   padding-top: var(--nb-space-4);
-}
-.service-create .nb-fold__meta {
-  white-space: normal;
 }
 .service-create-result > .service-key-models {
   padding-top: var(--nb-space-4);

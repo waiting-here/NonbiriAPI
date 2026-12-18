@@ -169,10 +169,6 @@
   :is(.nb-detail-target, .economy-donation-card) .nb-note > :last-child:empty {
     display: none;
   }
-  :is(.nb-detail-target, .economy-donation-card) .nb-fold__meta {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
 }
 @container donations-list (width < 52rem) {
   .charity-donations__list .nb-table-wrap {
