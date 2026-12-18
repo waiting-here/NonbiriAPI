@@ -850,10 +850,11 @@ for (const role of ['admin', 'steward', 'user'] as const)
         return route.fulfill({
           json: { data: rows, next_cursor: null, pagination: windowFor(3, 1, 20) },
         });
-      if (url.pathname === `${path}/${requestID(1)}`)
+      const requested = rows.find((item) => url.pathname === `${path}/${item.id}`);
+      if (requested)
         return route.fulfill({
           json: {
-            request: rows[0],
+            request: requested,
             attempts: { data: [attempt(role, 1)], next_cursor: null },
             attempt_pagination: windowFor(1, 1, 20),
           },
@@ -867,7 +868,7 @@ for (const role of ['admin', 'steward', 'user'] as const)
         document.documentElement.dataset.theme = value;
       }, theme);
       await expect(page.locator('.log-table tbody tr')).toHaveCount(3);
-      await expect(page.locator('.log-table tbody tr').first()).toContainText(/1 second\b/);
+      await expect(page.locator('.log-table tbody tr').first()).toContainText(/1 second(?!s)/);
       await expect(page.locator('.log-table tbody tr').nth(1)).toContainText('2 seconds');
       await expect(
         page.locator('.log-table .nb-badge').filter({ hasText: 'Provider error 503' }),
@@ -1012,6 +1013,27 @@ for (const role of ['admin', 'steward', 'user'] as const)
             .map((n) => n.className),
         );
       expect(overflowing).toEqual([]);
+      await page.setViewportSize({ width: 667, height: 320 });
+      const detailButtons = page.locator('.log-table tbody tr td.is-action button');
+      await detailButtons.first().click();
+      const compact = page.locator('.nb-sheet:has(.log-detail-content)');
+      const summary = compact.getByRole('button', { name: 'Copy request summary for this page' });
+      await summary.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+      expect(
+        await summary.evaluate((n) => {
+          const r = n.getBoundingClientRect();
+          return n.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }),
+      ).toBe(true);
+      await expect(compact.locator('.log-detail-content')).toBeVisible();
+      expect(await compact.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
+      await compact.getByRole('button', { name: 'Next record' }).click();
+      await expect(compact.locator('h2')).toContainText(requestID(2));
+      await expect(compact.locator('h2')).toBeFocused();
+      await expect(compact.locator('h2')).toBeInViewport();
+      await page.keyboard.press('Escape');
+      await expect(compact).toHaveCount(0);
+      await expect(detailButtons.nth(1)).toBeFocused();
       await page.evaluate(() => {
         document.documentElement.style.removeProperty('font-size');
       });
@@ -1019,7 +1041,7 @@ for (const role of ['admin', 'steward', 'user'] as const)
         await page.setViewportSize({ width, height: 900 });
         await page.locator('.log-table tbody button').first().click();
         const drawer = page.locator('.nb-sheet:has(.log-detail-content)');
-        await expect(drawer).toContainText(/1 second\b/);
+        await expect(drawer).toContainText(/1 second(?!s)/);
         await expect(
           drawer.locator('summary').filter({ hasText: 'Technical information' }),
         ).toBeVisible();

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ModalSurface } from '../OverlaySurface';
 import { Icon } from '../Icon';
 import { Button } from './Button';
@@ -32,6 +32,12 @@ export function Sheet({
   const descriptionID = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [visited, setVisited] = useState(open);
+  useLayoutEffect(() => {
+    if (!open || !keepMounted) return;
+    // A compact sheet scrolls as a whole. Its initial focus is the heading.
+    const sheet = titleRef.current?.closest('.nb-sheet');
+    if (sheet) sheet.scrollTop = 0;
+  }, [open, keepMounted]);
   if (open && !visited) setVisited(true);
   if (!open && (!keepMounted || !visited)) return null;
   return (

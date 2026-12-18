@@ -384,6 +384,46 @@ async function fixture(page: Page, empty: boolean, standalone = false) {
   return { creates, patches, orders, manual, adds, reads, keyReads, bindingReads };
 }
 
+test('the compact model editor reopens at its heading without dropping a draft', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const state = await fixture(page, true);
+  await page.goto(USER_ORIGIN + '/models');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  const create = page.getByRole('button', { name: 'Create model', exact: true }).first();
+  await create.click();
+  const sheet = page.getByRole('dialog', { name: 'Create model' });
+  await expect(sheet).toBeVisible();
+  const choose = sheet.getByRole('button', { name: /Choose service & key/ });
+  await expect(choose).toBeVisible();
+  expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  expect(await choose.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await sheet.locator('label').filter({ hasText: 'Custom name and sources' }).click();
+  const fields = sheet.locator('.model-editor input.core-mono');
+  await fields.first().fill('team');
+  await fields.nth(1).fill('draft');
+  await page.setViewportSize({ width: 667, height: 320 });
+  await sheet
+    .locator('.model-editor')
+    .getByRole('button', { name: 'Save', exact: true })
+    .scrollIntoViewIfNeeded();
+  await page.keyboard.press('Escape');
+  await expect(create).toBeFocused();
+  await create.click();
+  const heading = sheet.getByRole('heading', { name: 'Create model' });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(fields.first()).toHaveValue('team');
+  await expect(fields.nth(1)).toHaveValue('draft');
+  expect(state.creates).toHaveLength(0);
+});
+
 test('a call name wraps at its provider boundary without changing the copied value', async ({
   page,
 }) => {

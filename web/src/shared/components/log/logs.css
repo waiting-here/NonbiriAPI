@@ -205,6 +205,21 @@
   overflow-wrap: anywhere;
   font-size: var(--nb-font-size-xs);
 }
+.log-attempt {
+  container: log-attempt / inline-size;
+}
+.log-attempt-heading .nb-badge,
+.log-attempt .nb-actions > .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container log-attempt (width < 22rem) {
+  .log-attempt dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .log-attempt-facts {
   margin: var(--nb-space-3) 0 0;
 }
