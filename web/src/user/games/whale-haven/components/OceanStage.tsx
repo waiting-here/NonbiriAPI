@@ -99,7 +99,7 @@ interface OceanStageProps {
   onChatWithWhale?: () => void;
   onHarvestPearls: () => void;
   onQuickRefill: () => void;
-  onToggleSleep?: (forceSleep?: boolean) => void;
+  onToggleSleep: (forceSleep: boolean) => void;
   onOpenGuestCatch: (neighborId?: string) => void;
   onSendWhaleHere: (neighborId: string, presetId?: string) => void;
   onRecallWhale: () => void;
@@ -207,14 +207,23 @@ export function OceanStage({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const statusTrigger = useRef<HTMLDivElement>(null);
   const tools = useRef<HTMLDivElement>(null);
+  const viewToggle = useRef<HTMLButtonElement>(null);
+  const wasPure = useRef(pureView);
   useEffect(() => {
+    const returning = wasPure.current && !pureView;
+    wasPure.current = pureView;
+    if (pureView || (returning && settingsOpen)) {
+      viewToggle.current?.focus({ preventScroll: true });
+      viewToggle.current?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
     if (!settingsOpen) return;
     // Menu placement is hidden on phones.
     const buttons = tools.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
     Array.from(buttons ?? [])
       .find((button) => button.getClientRects().length)
       ?.focus({ preventScroll: true });
-  }, [settingsOpen]);
+  }, [settingsOpen, pureView]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pokeStreakRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
@@ -238,22 +247,15 @@ export function OceanStage({
     };
   }, []);
 
-  const isSleepingInBed =
-    !viewingNeighbor &&
-    whale.location.kind === 'home' &&
-    Boolean(whale.isSleeping) &&
-    sleepWalkPhase === 'none';
+  const canUseBed = !viewingNeighbor && whale.location.kind === 'home';
+  const isSleepingInBed = canUseBed && Boolean(whale.isSleeping) && sleepWalkPhase === 'none';
 
   const triggerSleepOrWake = () => {
-    if (viewingNeighbor || whale.location.kind !== 'home') {
-      onToggleSleep?.();
-      return;
-    }
-    if (sleepWalkPhase !== 'none') return;
+    if (!canUseBed || sleepWalkPhase !== 'none') return;
 
     if (whale.isSleeping) {
       // Wake up: swap bed back to empty, spawn whale beside bed and waddle back to center rug!
-      onToggleSleep?.(false);
+      onToggleSleep(false);
       setSleepWalkPhase('spawning_at_bed');
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -265,8 +267,8 @@ export function OceanStage({
         });
       });
     } else {
-      if (whale.satiety <= 15 && home.troughGrams <= 0) {
-        onToggleSleep?.(true);
+      if (whale.satiety <= values.wake_satiety + 1 && home.troughGrams <= 0) {
+        onToggleSleep(true);
         return;
       }
       // Walk from center rug over to the bed on tiny stubby feet, then hop into 24fps bed sleep!
@@ -274,7 +276,7 @@ export function OceanStage({
       if (sleepTimerRef.current) window.clearTimeout(sleepTimerRef.current);
       sleepTimerRef.current = window.setTimeout(() => {
         setSleepWalkPhase('none');
-        onToggleSleep?.(true);
+        onToggleSleep(true);
       }, 920);
     }
   };
@@ -447,7 +449,7 @@ export function OceanStage({
       } ${isDeckOpen && menuMode === 'drawer' ? 'is-drawer-open' : ''}`}
       onClick={() => {
         closeFloatingPopovers();
-        if (settingsOpen) onCloseSettings();
+        if (settingsOpen && !pureView) onCloseSettings();
       }}
     >
       {/* =======================================================
@@ -523,6 +525,7 @@ export function OceanStage({
          ======================================================= */}
       <button
         type="button"
+        disabled={!canUseBed}
         className={`cabin-bed-anchor ${isSleepingInBed ? 'is-sleeping' : ''}`}
         onClick={(e) => {
           e.stopPropagation();
@@ -531,9 +534,11 @@ export function OceanStage({
         title={
           viewingNeighbor
             ? `「${viewingNeighbor.whaleName}」的深海蓝鲸软垫小窝`
-            : isSleepingInBed
-              ? `「${whale.name}」正在软垫窝里呼呼大睡（点击轻拍唤醒她）`
-              : `深海蓝鲸软垫小窝（点击哄「${whale.name}」走过去趴着睡午觉！）`
+            : !canUseBed
+              ? awayStatus
+              : isSleepingInBed
+                ? `「${whale.name}」正在软垫窝里呼呼大睡（点击轻拍唤醒她）`
+                : `深海蓝鲸软垫小窝（点击哄「${whale.name}」走过去趴着睡午觉！）`
         }
       >
         {isSleepingInBed && !pureView && Boolean(stageTalk.hostSpeech) && (
@@ -577,7 +582,7 @@ export function OceanStage({
           draggable={false}
         />
 
-        {!pureView && !viewingNeighbor && (
+        {!pureView && canUseBed && (
           <span className={`cabin-bed__pill ${isSleepingInBed ? 'is-active' : ''}`}>
             {isSleepingInBed ? '🔔 点击唤醒' : '💤 哄她趴睡'}
           </span>
@@ -1198,6 +1203,7 @@ export function OceanStage({
       {pureView ? (
         <button
           type="button"
+          ref={viewToggle}
           className="pure-exit-pill"
           onClick={(e) => {
             e.stopPropagation();
@@ -1543,6 +1549,7 @@ export function OceanStage({
               <button
                 type="button"
                 className="hud-icon-btn"
+                ref={viewToggle}
                 onClick={onTogglePureView}
                 title="隐藏所有菜单栏（纯享桌宠背景模式）"
               >
@@ -2004,9 +2011,9 @@ export function OceanStage({
               }}
             />
           )}
-          {drawerSlot}
         </>
       )}
+      {drawerSlot}
     </section>
   );
 }

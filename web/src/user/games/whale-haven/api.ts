@@ -50,7 +50,7 @@ export type Action =
   | { type: 'use_feed'; feedId: FeedItemId; maxSpillGrams?: number }
   | { type: 'toggle_decor'; decorId: DecorItemId }
   | { type: 'select_outfit'; outfitId: WhaleOutfitId }
-  | { type: 'toggle_sleep'; forceSleep?: boolean }
+  | { type: 'toggle_sleep'; forceSleep: boolean }
   | { type: 'interact'; zone: 'head' | 'body'; streak: number }
   | { type: 'set_open'; open: boolean }
   | { type: 'send_visit'; target: string; allowHire: boolean; presetId?: string }

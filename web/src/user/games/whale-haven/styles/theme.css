@@ -438,8 +438,12 @@
       filter 0.35s ease;
   }
 
-  .cabin-bed-anchor:hover {
+  .cabin-bed-anchor:enabled:hover {
     transform: translateY(-3px) scale(1.018);
+  }
+
+  .cabin-bed-anchor:disabled {
+    cursor: default;
   }
 
   .ocean-frame.is-drawer-open .cabin-bed-anchor {
@@ -553,7 +557,7 @@
     transition: transform 0.22s ease;
   }
 
-  .cabin-bed-anchor:hover .cabin-bed__blanket {
+  .cabin-bed-anchor:enabled:hover .cabin-bed__blanket {
     transform: translateY(-2px);
   }
 
@@ -2482,7 +2486,7 @@
       transform: translateX(-50%);
     }
 
-    .cabin-bed-anchor:hover {
+    .cabin-bed-anchor:enabled:hover {
       transform: translateX(-50%) translateY(-2px) scale(1.02);
     }
 

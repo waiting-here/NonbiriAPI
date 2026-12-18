@@ -137,6 +137,7 @@ function WhaleGame() {
   });
   const viewing = visit.data?.house;
   function deck(id: DeckTabId) {
+    setPure(false);
     lastTab.current = id;
     setGuestFocus(undefined);
     setTab(id);
@@ -155,9 +156,9 @@ function WhaleGame() {
         document.querySelector('[role="alertdialog"]')
       )
         return;
-      if (settings) setSettings(false);
+      if (pure) setPure(false);
+      else if (settings) setSettings(false);
       else if (tab) closeDeck();
-      else if (pure) setPure(false);
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
@@ -630,7 +631,7 @@ function WhaleGame() {
                     tab === 'social' && guestFocus ? 'whale-guest-' + guestFocus : undefined
                   }
                   menuMode={effectiveMenu}
-                  hidden={settings}
+                  hidden={settings || pure}
                   onClose={closeDeck}
                   onToggleMenuMode={toggleMenu}
                 >

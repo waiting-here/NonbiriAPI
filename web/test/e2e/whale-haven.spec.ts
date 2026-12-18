@@ -614,6 +614,8 @@ for (const theme of ['light', 'dark']) {
       await page.goto(USER_ORIGIN + '/games/whale-haven');
       const bell = page.getByRole('button', { name: '摇铃喊她回家' });
       await expect(bell).toBeInViewport();
+      await expect(page.locator('.cabin-bed-anchor')).toBeDisabled();
+      await expect(page.locator('.cabin-bed__pill')).toHaveCount(0);
       await expect(page.getByRole('button', { name: '去邻居家看她' })).toHaveCount(0);
       await expect(page.locator('html')).toHaveAttribute('data-appearance', 'celestial');
       await page
@@ -633,6 +635,8 @@ for (const theme of ['light', 'dark']) {
       }
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(bell).toBeInViewport();
+      await expect(page.locator('.cabin-bed-anchor')).toBeDisabled();
+      await expect(page.locator('.cabin-bed__pill')).toHaveCount(0);
       expect((await frame.boundingBox())!.width).toBeLessThanOrEqual(390);
       if (evidence)
         await page.screenshot({ path: join(evidence, 'whale-390-' + theme + '-at-sea.png') });
@@ -651,6 +655,94 @@ for (const theme of ['light', 'dark']) {
     },
   );
 }
+
+test('a nap only acts on the bed at home and sends an explicit direction', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.social.open = true;
+  const commands: Action[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/neighbors/search'))
+      return route.fulfill({ json: { items: [neighbor] } });
+    if (url.pathname.endsWith('/neighbors/house'))
+      return route.fulfill({ json: { house: neighbor, guests: [] } });
+    if (route.request().method() === 'POST') {
+      const command = route.request().postDataJSON() as Action;
+      commands.push(command);
+      if (command.type === 'toggle_sleep') {
+        profile.snapshot.whale.isSleeping =
+          command.forceSleep ?? !profile.snapshot.whale.isSleeping;
+        profile.snapshot.revision++;
+      }
+    }
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const bed = page.locator('.cabin-bed-anchor');
+  await button('串门').click();
+  await button('看看小筑').click();
+  await expect(bed).toHaveAttribute('title', /雨滴/);
+  await expect(bed).toBeDisabled();
+  await expect(bed.locator('.cabin-bed__pill')).toHaveCount(0);
+  await button('回自家').click();
+  await expect(bed).toBeEnabled();
+  expect(commands).toHaveLength(0);
+  await bed.press('Enter');
+  await expect(bed).toHaveClass(/is-sleeping/);
+  await bed.press('Space');
+  await expect.poll(() => commands.length).toBe(2);
+  expect(commands).toMatchObject([
+    { type: 'toggle_sleep', forceSleep: true },
+    { type: 'toggle_sleep', forceSleep: false },
+  ]);
+  await expect(bed).not.toHaveClass(/is-sleeping/);
+});
+
+test('the wallpaper view returns to the open bag and reveals an empty bowl refill', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  const sent: string[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+    if (route.request().method() === 'POST') sent.push(route.request().postDataJSON().type);
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const stage = page.locator('.ocean-frame');
+  const button = (name: string) => stage.getByRole('button', { name, exact: true });
+  const picture = stage.getByRole('button', { name: /隐藏所有菜单/ });
+  const exit = button('退出纯享画面');
+  const quantity = stage.getByRole('spinbutton', { name: /购买份数/ });
+  await button('背包').click();
+  await quantity.fill('7');
+  await button('设置').click();
+  await picture.click();
+  await expect(exit).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(exit).toBeHidden();
+  await expect(picture).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(quantity).toHaveValue('7');
+  await button('收起菜单面板').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button('设置').click();
+  await picture.click();
+  await stage.locator('button.diegetic-prop--right').click();
+  await expect(exit).toBeHidden();
+  await expect(stage.getByRole('heading', { name: '背包与投喂' })).toBeFocused();
+  await expect(quantity).toBeVisible();
+  expect(sent).toHaveLength(0);
+});
 
 test('an observer sees guests, an empty room and a closed door on the same visit', async ({
   page,
