@@ -63,8 +63,8 @@ function alignPageStart(start: HTMLElement) {
 // Move focus only on the user's page turn. A shorter summary above the list
 // can shift it out of view when the new rows arrive. Correct that shift once,
 // only if the reader hasn't already moved focus or scrolled away.
-export function revealPageResults(id?: string) {
-  const start = id ? document.getElementById(id) : null;
+export function revealPageResults(id: string) {
+  const start = document.getElementById(id);
   if (!start) return;
   start.focus({ preventScroll: true });
   const positions = alignPageStart(start).map((element) => ({ element, top: element.scrollTop }));

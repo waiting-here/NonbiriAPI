@@ -12,7 +12,8 @@ import {
 
 interface PagePaginationProps {
   metadata: PageMetadata;
-  resultsId?: string;
+  /** The id of the result group for this pager, including while it loads. */
+  resultsId: string;
   /** When results unmount, move focus on the new panel's mount instead. */
   onTurn?: () => void;
   requestedPage?: string;

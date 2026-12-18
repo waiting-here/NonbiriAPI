@@ -1,5 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/react';
-import type { FormEvent } from 'react';
+import type { ComponentProps, FormEvent } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { PagePagination } from './PagePagination';
@@ -8,6 +8,16 @@ import { usePageResults, usePageTurnOnMount } from './usePageResults';
 import { CursorPagination } from './CursorPagination';
 import { SimplePager } from './SimplePager';
 import { normalizePageMetadata, PAGE_SIZES, type PageMetadata } from './pageNumbers';
+
+function StandalonePager(props: Omit<ComponentProps<typeof PagePagination>, 'resultsId'>) {
+  const results = usePageResults('Results');
+  return (
+    <>
+      <div {...results} />
+      <PagePagination {...props} resultsId={results.id} />
+    </>
+  );
+}
 
 function metadata(overrides: Partial<PageMetadata> = {}): PageMetadata {
   return {
@@ -22,7 +32,7 @@ function metadata(overrides: Partial<PageMetadata> = {}): PageMetadata {
 describe('PagePagination', () => {
   it('waits for remounted results unless focus has moved elsewhere', async () => {
     function Panel({ pending }: { pending: boolean }) {
-      const turn = usePageTurnOnMount();
+      const { reveal, request } = usePageTurnOnMount();
       const results = usePageResults('Actions');
       return (
         <>
@@ -30,11 +40,11 @@ describe('PagePagination', () => {
           {pending ? (
             <span>Loading</span>
           ) : (
-            <div {...results} ref={turn.reveal}>
+            <div {...results} ref={reveal}>
               <PagePagination
                 resultsId={results.id}
                 metadata={metadata()}
-                onTurn={turn.request}
+                onTurn={request}
                 onPageChange={vi.fn()}
                 onPageSizeChange={vi.fn()}
               />
@@ -264,7 +274,7 @@ describe('PagePagination', () => {
   it('hides an empty pager and shows only the total for a small single page', async () => {
     const props = { onPageChange: vi.fn(), onPageSizeChange: vi.fn() };
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata({ page: '1', total_items: '0', total_pages: '1' })}
         {...props}
       />,
@@ -272,7 +282,7 @@ describe('PagePagination', () => {
     );
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     view.rerender(
-      <PagePagination
+      <StandalonePager
         metadata={metadata({ page: '1', total_items: '1', total_pages: '1' })}
         {...props}
       />,
@@ -285,7 +295,7 @@ describe('PagePagination', () => {
   it('retains the complete page-size options on a single page above the minimum size', async () => {
     const onPageSizeChange = vi.fn();
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata({ page: '1', page_size: 100, total_items: '30', total_pages: '1' })}
         onPageChange={vi.fn()}
         onPageSizeChange={onPageSizeChange}
@@ -305,7 +315,7 @@ describe('PagePagination', () => {
     const onPageChange = vi.fn();
     const props = { onPageChange, onPageSizeChange: vi.fn() };
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata({ page: '2', total_items: '60', total_pages: '3' })}
         {...props}
       />,
@@ -320,7 +330,7 @@ describe('PagePagination', () => {
     await view.user.click(screen.getByRole('button', { name: '3' }));
     expect(onPageChange).toHaveBeenLastCalledWith('3');
     view.rerender(
-      <PagePagination
+      <StandalonePager
         metadata={metadata({ page: '6', total_items: '240', total_pages: '12' })}
         {...props}
       />,
@@ -345,16 +355,16 @@ describe('PagePagination', () => {
       onPageChange: vi.fn(),
       onPageSizeChange: vi.fn(),
     };
-    const view = await renderWithProviders(<PagePagination {...props} />, { station: 'admin' });
+    const view = await renderWithProviders(<StandalonePager {...props} />, { station: 'admin' });
     expect(screen.getByRole('status')).toHaveTextContent('Showing page 1.');
-    view.rerender(<PagePagination {...props} busy />);
+    view.rerender(<StandalonePager {...props} busy />);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('limits audit page sizes to 20, 50, and 100 without changing the shared defaults', async () => {
     const onPageSizeChange = vi.fn();
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata()}
         pageSizes={[20, 50, 100]}
         onPageChange={vi.fn()}
@@ -377,7 +387,7 @@ describe('PagePagination', () => {
   it('navigates, clamps an oversized jump, and keeps an invalid jump local', async () => {
     const onPageChange = vi.fn();
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata()}
         onPageChange={onPageChange}
         onPageSizeChange={vi.fn()}
@@ -411,7 +421,7 @@ describe('PagePagination', () => {
     const onPageChange = vi.fn();
     const onPageSizeChange = vi.fn();
     await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata()}
         onPageChange={onPageChange}
         onPageSizeChange={onPageSizeChange}
@@ -440,7 +450,7 @@ describe('PagePagination', () => {
   it('ignores a forged page-size value outside the shared allowlist', async () => {
     const onPageSizeChange = vi.fn();
     await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata()}
         onPageChange={vi.fn()}
         onPageSizeChange={onPageSizeChange}
@@ -461,7 +471,7 @@ describe('PagePagination', () => {
   ] as const)('keeps the whole pasted page number for a maximum of %s', async (maxPage, raw) => {
     const onPageChange = vi.fn();
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         maxPage={maxPage}
         metadata={metadata()}
         onPageChange={onPageChange}
@@ -486,7 +496,7 @@ describe('PagePagination', () => {
   it('preserves full integer page identifiers for existing domain protocols', async () => {
     const onPageChange = vi.fn();
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={{
           page: '1',
           page_size: 10,
@@ -516,7 +526,7 @@ describe('PagePagination', () => {
     const onPageChange = vi.fn();
     const view = await renderWithProviders(
       <form onSubmit={onSubmit}>
-        <PagePagination
+        <StandalonePager
           metadata={metadata()}
           onPageChange={onPageChange}
           onPageSizeChange={vi.fn()}
