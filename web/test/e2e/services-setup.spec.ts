@@ -278,12 +278,19 @@ for (const locale of ['en', 'zh'] as const) {
       .filter({ hasText: backup.note })
       .getByRole('button', { name: services.viewModels })
       .click();
-    await expect(
-      page
-        .getByRole('region', { name: `${services.viewModels} · ${backup.note}` })
-        .getByText(core['endpoints.discoveryUnknown']),
-    ).toBeVisible();
+    const backupPanel = page.getByRole('region', {
+      name: `${services.viewModels} · ${backup.note}`,
+    });
+    await expect(backupPanel.getByText(core['endpoints.discoveryUnknown'])).toBeVisible();
     await expect(page.getByText(services.retainedCatalog)).toHaveCount(0);
+    await expect(backupPanel.getByRole('button', { name: services.fetchModels })).toHaveCount(0);
+    await expect(backupPanel.getByText(services.pulledListEmpty)).toBeVisible();
+    expect(services.pulledListEmpty).toContain(services.manualModels);
+    await backupPanel.getByRole('tab', { name: services.manualModels }).click();
+    await expect(
+      backupPanel.getByLabel(core['endpoints.manualModel'], { exact: true }),
+    ).toBeVisible();
+    expect(starts).toBe(1);
   });
 }
 

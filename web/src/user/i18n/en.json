@@ -3825,7 +3825,7 @@
       "modelLists": "Model lists",
       "pulledModels": "Fetched models",
       "manualListEmpty": "No models to choose yet. Select “Manage manual models” to add one by name, then come back here.",
-      "pulledListEmpty": "No models fetched yet. Fetch the list or add a model by name.",
+      "pulledListEmpty": "This list is empty. Select “Manual models” to add a model by name.",
       "selectedModels": "Selected models ({{count}})",
       "searchBeforeSelect": "Select Search to update the list before choosing models.",
       "selectPage": "Select this page ({{count}})",

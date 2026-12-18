@@ -3825,7 +3825,7 @@
       "modelLists": "模型列表",
       "pulledModels": "获取的模型",
       "manualListEmpty": "还没有可选的模型。先点「管理手动模型」添加模型，再回来选择。",
-      "pulledListEmpty": "还没获取到模型。可以再试一次，也可以手动填写模型名。",
+      "pulledListEmpty": "此处暂无可选模型。点「手动添加」可直接填写模型名。",
       "selectedModels": "已选 {{count}} 个模型",
       "searchBeforeSelect": "点击「搜索」更新列表后再选模型。",
       "selectPage": "选择本页（{{count}} 项）",
