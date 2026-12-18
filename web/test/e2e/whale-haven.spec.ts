@@ -1215,6 +1215,59 @@ test('user station serves decodable whale artwork and admin build omits the pack
   expect(adminAssets).not.toContain('whale-haven');
 });
 
+test('changing lots cancels an earlier Whale Haven quote without exchanging', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.snapshot.wallet.pearls = 15;
+  const quoted: string[] = [];
+  const writes: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/profile')) return route.fulfill({ json: profile });
+    if (!path.endsWith('/exchange/quote')) {
+      writes.push(path);
+      return route.fulfill({ status: 405 });
+    }
+    const n = route.request().postDataJSON().quantity;
+    quoted.push(n);
+    if (n === '2') await gate;
+    return route.fulfill({ json: exchangeQuote(profile, n) });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  await page
+    .getByRole('navigation', { name: 'Haven navigation' })
+    .getByRole('button', { name: 'Coins' })
+    .click();
+  const lots = page.getByRole('textbox', { name: 'Lots to exchange' });
+  const preview = page.getByRole('button', { name: 'Review quote' });
+  const dialog = page.getByRole('alertdialog');
+  await expect(preview).toBeEnabled();
+  try {
+    await lots.fill('2');
+    await preview.click();
+    await expect.poll(() => quoted).toEqual(['0', '2']);
+    await lots.fill('3');
+    await expect(preview).toBeEnabled();
+    await preview.click();
+    await expect(dialog).toContainText('Spend 15 whale coins to exchange 3 lots.');
+  } finally {
+    release();
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(lots).toHaveValue('3');
+  expect(quoted).toEqual(['0', '2', '3']);
+  expect(writes).toEqual([]);
+});
+
 test('an English keeper can see the blocked exchange and keep the pending wage separate', async ({
   page,
 }) => {

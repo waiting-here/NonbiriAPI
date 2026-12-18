@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import { getQuote, type Profile, type Quote } from '../api';
@@ -164,6 +164,115 @@ describe('player exchange limits and consent', () => {
     await waitFor(() => expect(act.onRefresh).toHaveBeenCalledOnce());
     expect(act.onExchange).toHaveBeenCalledWith(priced, expect.any(Function));
     expect(vi.mocked(getQuote).mock.calls.map(([n]) => n)).toEqual(['0', '1', '0']);
+  });
+  it.each(['value', 'failure'] as const)(
+    'ignores an old quote %s after an edit and a new request for the same lots',
+    async (outcome) => {
+      const actOn = props();
+      let resolve!: (data: Quote) => void;
+      let reject!: (e: Error) => void;
+      const first = new Promise<Quote>((yes, no) => {
+        resolve = yes;
+        reject = no;
+      });
+      let attempts = 0;
+      vi.mocked(getQuote).mockImplementation(async (n) =>
+        n === '0' ? quote : ++attempts === 1 ? first : priced,
+      );
+      const { user } = await renderWithProviders(<ExchangePane profile={profile()} {...actOn} />, {
+        station: 'user',
+        locale: 'en',
+      });
+      const field = screen.getByRole('textbox', { name: 'Lots to exchange' });
+      const preview = () => screen.getByRole('button', { name: 'Review quote' });
+      await screen.findByText('Available now', { exact: false });
+      await user.click(preview());
+      const original = vi.mocked(getQuote).mock.calls.at(-1)?.[1];
+      await user.clear(field);
+      await user.type(field, '1');
+      expect(original?.aborted).toBe(true);
+      await user.click(preview());
+      const confirmation = await screen.findByRole('alertdialog');
+      await act(async () => {
+        if (outcome === 'value') resolve({ ...priced, net_general_milli: '1' });
+        else reject(new Error('first request'));
+        await first.catch(() => {});
+      });
+      expect(within(confirmation).getByText('Net credit').parentElement).toHaveTextContent('750');
+      expect(screen.queryByText('first request')).toBeNull();
+      expect(actOn.onRefresh).not.toHaveBeenCalled();
+      expect(vi.mocked(getQuote).mock.calls.map(([n]) => n)).toEqual(['0', '1', '1']);
+      await user.click(within(confirmation).getByRole('button', { name: 'Confirm exchange' }));
+      expect(actOn.onExchange).toHaveBeenCalledTimes(1);
+      expect(actOn.onExchange).toHaveBeenCalledWith(priced, expect.any(Function));
+    },
+  );
+  it('keeps a pasted quantity intact and refuses a quote for a different lot count', async () => {
+    const actOn = props();
+    vi.mocked(getQuote).mockImplementation(async (n) => (n === '0' ? quote : priced));
+    const { user } = await renderWithProviders(<ExchangePane profile={profile()} {...actOn} />, {
+      station: 'user',
+      locale: 'en',
+    });
+    await screen.findByText('Available now', { exact: false });
+    const field = screen.getByRole('textbox', { name: 'Lots to exchange' });
+    const review = screen.getByRole('button', { name: 'Review quote' });
+    await user.clear(field);
+    await user.paste('123456789123456789');
+    expect(field).toHaveValue('123456789123456789');
+    expect(field).toBeInvalid();
+    expect(review).toBeDisabled();
+    await user.clear(field);
+    await user.type(field, '2');
+    await user.click(review);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/lot count/i);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(field).toHaveValue('2');
+    expect(review).toBeEnabled();
+    expect(actOn.onExchange).not.toHaveBeenCalled();
+  });
+  it('cancels an unfinished quote when leaving Coins without refreshing the next pane', async () => {
+    const actOn = props();
+    let reject!: (error: Error) => void;
+    const pending = new Promise<Quote>((_, no) => {
+      reject = no;
+    });
+    vi.mocked(getQuote).mockImplementation(async (n) => (n === '0' ? quote : pending));
+    const { user, unmount } = await renderWithProviders(
+      <ExchangePane profile={profile()} {...actOn} />,
+      { station: 'user', locale: 'en' },
+    );
+    await screen.findByText('Available now', { exact: false });
+    await user.click(screen.getByRole('button', { name: 'Review quote' }));
+    const original = vi.mocked(getQuote).mock.calls.at(-1)?.[1];
+    unmount();
+    expect(original?.aborted).toBe(true);
+    await act(async () => {
+      reject(new Error('late failure'));
+      await pending.catch(() => {});
+    });
+    expect(actOn.onRefresh).not.toHaveBeenCalled();
+    expect(actOn.onExchange).not.toHaveBeenCalled();
+  });
+  it('explains why confirmation stopped when a background availability check failed', async () => {
+    const actOn = props();
+    vi.mocked(getQuote).mockImplementation(async (n) => (n === '0' ? quote : priced));
+    const { user, queryClient } = await renderWithProviders(
+      <ExchangePane profile={profile()} {...actOn} />,
+      { station: 'user', locale: 'en' },
+    );
+    await screen.findByText('Available now', { exact: false });
+    await user.click(screen.getByRole('button', { name: 'Review quote' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    vi.mocked(getQuote).mockRejectedValueOnce(new Error('Unavailable'));
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: ['user', 'games', 'whale-haven', 'exchange-limit'],
+      });
+    });
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Cancel and retry');
+    expect(dialog.getByRole('button', { name: 'Confirm exchange' })).toBeDisabled();
+    expect(actOn.onExchange).not.toHaveBeenCalled();
   });
   it('disables a pending confirmation when a new profile or rule invalidates the quote', async () => {
     const p = profile(),
