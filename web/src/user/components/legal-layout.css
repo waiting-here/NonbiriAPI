@@ -99,3 +99,29 @@
     min-height: 40px;
   }
 }
+
+/* Leave room for both the directory and its last link on short screens. */
+@media (width < 64rem) and (height < 32rem) {
+  .legal-toc--mobile {
+    padding-block: 4px;
+  }
+  .legal-toc--mobile .nb-fold > summary {
+    min-height: 44px;
+    padding-block: 5px;
+    margin-block-end: 0;
+    line-height: 1.35;
+  }
+  .legal-toc--mobile .nb-fold__body {
+    padding-block-end: 4px;
+  }
+  .legal-toc--mobile nav {
+    max-height: min(65dvh, 100dvh - 2rem - 26px);
+  }
+  .legal-toc--mobile a {
+    padding-block: min(var(--nb-space-2), 1.5dvh);
+    line-height: 1.45;
+  }
+  .legal-layout__body :is(h2, h3, a) {
+    scroll-margin-top: calc(1.5rem + 40px);
+  }
+}

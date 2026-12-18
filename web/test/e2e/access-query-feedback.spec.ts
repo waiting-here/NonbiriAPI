@@ -230,6 +230,20 @@ test('a delayed legal section opens at its link and the mobile directory stays w
     await expect(retention).toBeInViewport();
     await page.reload();
     await expect(retention).toBeInViewport();
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    await page.setViewportSize({ width: 568, height: 235 });
+    await directory.locator('summary').press('Enter');
+    const contactLink = directory.getByRole('link', { name: 'Contact' });
+    await contactLink.focus();
+    await expect(contactLink).toBeInViewport({ ratio: 0.99 });
+    await expect(directory.locator('summary')).toBeInViewport({ ratio: 0.99 });
+    await contactLink.press('Enter');
+    const contact = page.locator('#privacy-section-4');
+    await expect(contact).toBeFocused();
+    await expect(contact).toBeInViewport({ ratio: 0.99 });
+    expect(await contact.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(
+      await directory.evaluate((el) => el.getBoundingClientRect().bottom),
+    );
   } finally {
     delayed.release();
   }
