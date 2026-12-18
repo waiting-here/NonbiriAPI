@@ -919,6 +919,8 @@
         "selectedModels": "Selected models",
         "selectedCount": "Selected connections ({{count}})",
         "crossSelectionHelp": "You can choose a different source or key without losing the models already selected.",
+        "donationUnavailable": "You cannot view this donation right now",
+        "checkDonationList": "The link may be out of date or the donation may be outside your current access. Check the donations list.",
         "accessLost": "Charity management access is no longer available.",
         "bindingCandidates": "Connections available to add",
         "callLimit": "Call limit",
@@ -2767,6 +2769,8 @@
       "approveAllUses": "Approve pending content",
       "rejectAllUses": "Return pending content",
       "noPendingContent": "There is no pending content to review.",
+      "donationWithdrawn": "Donation withdrawn",
+      "donationTerminated": "Donation terminated",
       "donationStates": {
         "pending": "Pending, no approvals",
         "approved_pending": "Pending, with approvals",
@@ -2775,7 +2779,7 @@
         "rejected": "Rejected",
         "withdrawn": "Pending uses withdrawn",
         "mixed": "Review complete · Mixed results",
-        "deleted": "Deleted",
+        "deleted": "Donation ended",
         "expired": "Expired"
       },
       "useSuggestedCatalog": "Use the channel’s suggested model catalog",

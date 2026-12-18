@@ -141,7 +141,7 @@
         "pending": "待审核",
         "approved": "已通过",
         "rejected": "已驳回",
-        "deleted": "已删除",
+        "deleted": "捐赠已结束",
         "expired": "已过期"
       },
       "statusFilter": "捐赠状态",
@@ -2371,7 +2371,7 @@
         "pending": "待审核",
         "approved": "已通过",
         "rejected": "已驳回",
-        "deleted": "已删除",
+        "deleted": "捐赠已结束",
         "expired": "已过期"
       },
       "keyState": {

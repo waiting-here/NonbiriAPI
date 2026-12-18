@@ -303,7 +303,11 @@ function DonationReview({
           onCapabilityLoss={onCapabilityLoss}
         />
         <div className="nb-toolbar">
-          <DonationStatusBadge status={item.status} summary={item.use_summary} />
+          <DonationStatusBadge
+            status={item.status}
+            summary={item.use_summary}
+            endReasons={item.keys.map((key) => key.ended_reason)}
+          />
           {item.status !== 'pending' ? (
             <span>{t(approvalOriginCopy[item.first_approval_origin ?? 'unknown'])}</span>
           ) : null}

@@ -141,7 +141,7 @@
         "pending": "Pending",
         "approved": "Approved",
         "rejected": "Rejected",
-        "deleted": "Deleted",
+        "deleted": "Donation ended",
         "expired": "Expired"
       },
       "statusFilter": "Donation status",
@@ -2371,7 +2371,7 @@
         "pending": "Pending",
         "approved": "Approved",
         "rejected": "Rejected",
-        "deleted": "Deleted",
+        "deleted": "Donation ended",
         "expired": "Expired"
       },
       "keyState": {

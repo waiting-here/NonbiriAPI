@@ -1464,7 +1464,11 @@ export function DonationCard({
           <h3>{t('user.charity.donationNumber', { id: donation.id })}</h3>
           <p className="item-meta">{formatDateTime(donation.createdAt)}</p>
         </div>
-        <DonationStatusBadge status={shown.status} summary={shown.useSummary} />
+        <DonationStatusBadge
+          status={shown.status}
+          summary={shown.useSummary}
+          endReasons={shown.keys.map((key) => key.endedReason)}
+        />
       </div>
 
       {editing ? (

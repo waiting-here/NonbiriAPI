@@ -919,6 +919,8 @@
         "selectedModels": "已选模型",
         "selectedCount": "已选 {{count}} 个服务连接",
         "crossSelectionHelp": "可以返回选择其他来源或密钥，之前勾选的模型仍会保留。",
+        "donationUnavailable": "当前无法查看这笔捐赠",
+        "checkDonationList": "链接可能已失效，或这笔捐赠不在你能查看的范围内。请回到捐赠列表核对。",
         "accessLost": "公益管理权限已失效。",
         "bindingCandidates": "可添加的服务连接",
         "callLimit": "调用次数上限",
@@ -2767,6 +2769,8 @@
       "approveAllUses": "通过待审内容",
       "rejectAllUses": "退回待审内容",
       "noPendingContent": "当前没有待审内容。",
+      "donationWithdrawn": "已撤回捐赠",
+      "donationTerminated": "已终止捐赠",
       "donationStates": {
         "pending": "待审 · 暂无批准",
         "approved_pending": "待审 · 已有批准",
@@ -2775,7 +2779,7 @@
         "rejected": "已拒绝",
         "withdrawn": "已撤回待审用途",
         "mixed": "审核已完成 · 混合结果",
-        "deleted": "已删除",
+        "deleted": "捐赠已结束",
         "expired": "已到期"
       },
       "useSuggestedCatalog": "使用渠道建议的模型目录",
