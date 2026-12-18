@@ -1,12 +1,11 @@
 import { validManagementSearch } from '@shared/utils/textLimits';
-import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import {
   DONATION_DISPLAY_STATUSES,
   type DonationDisplayStatus,
   type UseSummary as DonationUseSummary,
 } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '@shared/components/UseSummary';
-import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
+import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { Link, Navigate, useLocation } from 'react-router';
@@ -21,7 +20,7 @@ import { isTemporaryReadError } from '@shared/query/http';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { copyForRecurringLimits } from '@shared/components/recurringLimitsCopy';
 import { DonationKeyPanel } from './CharityPanels';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { DonationThanks } from '@shared/components/DonationControlFacts';
 import { Field, TextFilterBar, Fold, StatusBadge, Tabs } from '@shared/components/ui';
 import { DonationConnectorLabel } from './DonationConnectorLabel';
@@ -497,15 +496,15 @@ export function OwnerDonationKeys({
     placeholderData: (previous, previousQuery) =>
       inFamily(previousQuery?.queryKey, family) ? previous : undefined,
   });
-  useRateLimitRefresh(
-    enabled
-      ? (query.data?.data.flatMap((key) => [
-          key.rateLimitedUntil,
-          smartBackoffDeadline(key.smartBackoff),
-          ...serviceHealthDeadlines(key.serviceStatuses),
-        ]) ?? [])
-      : [],
-    () => query.refetch({ throwOnError: true }),
+  useSnapshotRefresh(
+    query,
+    query.data?.data.flatMap((key) =>
+      keyHealthDeadlines({
+        rate_limited_until: key.rateLimitedUntil,
+        smart_backoff: key.smartBackoff,
+        service_statuses: key.serviceStatuses,
+      }),
+    ) ?? [],
   );
   const keysBody = (
     <>

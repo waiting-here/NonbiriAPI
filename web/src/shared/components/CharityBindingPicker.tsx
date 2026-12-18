@@ -6,7 +6,7 @@ import {
 import { BindingRouteGuide, BindingServiceEditor } from './charity/BindingRouteGuide';
 import { Fold } from './ui';
 import type { NativeService } from '@shared/nativeServices';
-import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
+import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { Button } from '@shared/components/ui/Button';
 import { Field } from './ui/Field';
 import { TextFilterBar } from './ui/TextFilterBar';
@@ -40,7 +40,7 @@ import {
 } from '@shared/operations/charity';
 import type { PageMetadata } from '@shared/operations/pageNumbers';
 import { EmptyState, ErrorState, LoadingState } from './States';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { DonationDiscoveryControl } from './DonationDiscoveryControl';
 import './CharityBindingPicker.css';
 
@@ -292,15 +292,7 @@ function CharityBindingPickerBody({
   const selectedKey =
     sourceKeys.data?.data.find((entry) => entry.key_id === selectedKeySnapshot?.key_id) ??
     selectedKeySnapshot;
-  useRateLimitRefresh(
-    readEnabled
-      ? (sourceKeys.data?.data
-          .filter((key) => key.charity_state === 'rate_limited')
-          .flatMap((key) => [key.rate_limited_until, smartBackoffDeadline(key.smart_backoff)]) ??
-          [])
-      : [],
-    () => sourceKeys.refetch({ throwOnError: true }),
-  );
+  useSnapshotRefresh(sourceKeys, sourceKeys.data?.data.flatMap(keyHealthDeadlines) ?? []);
   const candidates = useBindingPage(
     bindingScope,
     [

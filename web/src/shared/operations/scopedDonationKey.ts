@@ -1,3 +1,4 @@
+import { readSnapshot } from '@shared/query/readSnapshot';
 import { decoded, idempotentOptions } from './api';
 import { charityScopePath } from './charityScope';
 import { normalizeKeySummary } from './donationPages';
@@ -17,7 +18,7 @@ export function getScopedDonationKey(
   keyID: string,
   signal?: AbortSignal,
 ) {
-  return decoded(
+  return readSnapshot(
     path(modelID, donationID, keyID),
     (value) => {
       const result = normalizeKeySummary(value, 0);

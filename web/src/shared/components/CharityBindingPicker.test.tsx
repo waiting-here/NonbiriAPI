@@ -368,6 +368,60 @@ describe('CharityBindingPicker numbered source flow', () => {
     expect(screen.getByRole('heading', { name: 'Selected connections (1)' })).toBeVisible();
   });
 
+  it('shows and refreshes a service wait even while a different service keeps the key available', async () => {
+    let reads = 0;
+    const now = 1_800_000_000;
+    const common = { failure_streak: '0', failure_disabled: false, smart_backoff: null };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const { pathname } = new URL(String(input), 'https://example.test');
+        if (pathname === '/admin/api/donation-sources') return jsonResponse(sourcePage([source()]));
+        if (pathname !== `/admin/api/donation-sources/${SOURCE_KEY}/keys`)
+          throw new Error(pathname);
+        const waiting = ++reads === 1;
+        const response = jsonResponse(
+          sourcePage([
+            {
+              ...key(),
+              service_statuses: [
+                {
+                  ...common,
+                  use_id: '1',
+                  native_service: 'chat_completions',
+                  state: 'available',
+                  retry_after_until: null,
+                },
+                {
+                  ...common,
+                  use_id: '2',
+                  native_service: 'embeddings',
+                  state: waiting ? 'rate_limited' : 'available',
+                  retry_after_until: waiting ? now + 1 : null,
+                },
+              ],
+            },
+          ]),
+        );
+        response.headers.set('Date', new Date((waiting ? now : now + 1) * 1000).toUTCString());
+        return response;
+      }),
+    );
+    const view = await renderWithProviders(<PickerHarness />, { station: 'admin', role: 'admin' });
+    authorize(view.queryClient);
+    await view.user.click(await screen.findByRole('button', { name: /Custom endpoint/ }));
+    const choice = await screen.findByRole('button', { name: /safe key note/ });
+    expect(choice).toBeEnabled();
+    expect(choice).not.toHaveAccessibleName(/Healthy services/);
+    const status = screen.getByRole('region', { name: 'Service health' });
+    expect(status).toHaveTextContent('Healthy services (1 of 2)');
+    expect(status).toHaveTextContent(/Embedding/i);
+    expect(status).toHaveTextContent(/Waiting for rate limit recovery/i);
+    await waitFor(() => expect(status).not.toBeInTheDocument(), { timeout: 3000 });
+    expect(choice).toBeEnabled();
+    expect(reads).toBe(2);
+  });
+
   it('keeps every source choice disabled while the parent operation is locked', async () => {
     vi.stubGlobal(
       'fetch',

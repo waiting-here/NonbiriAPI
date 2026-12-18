@@ -1,3 +1,4 @@
+import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { defaultBindingServices } from '../nativeServices';
 import { codePointEnd } from '@shared/utils/textLimits';
 import { readKeyManagementReceipt } from './keyManagementReceipt';
@@ -1289,8 +1290,8 @@ export const getManagedDonation = (
   role: CharityRole,
   id: string,
   signal?: AbortSignal,
-): Promise<AdminDonation | StewardDonation> =>
-  decoded(
+): Promise<Snapshot<AdminDonation | StewardDonation>> =>
+  readSnapshot(
     `${base(role)}/donations/${encodeURIComponent(decimalID(id, `${role} donation id`))}`,
     (value) => {
       const item = normalizeManagementDonation(value);
@@ -1433,7 +1434,7 @@ export async function deleteManagedCharityModel(
   );
 }
 export const getManagedBindings = (role: CharityRole, id: string, signal?: AbortSignal) =>
-  decoded(
+  readSnapshot(
     `${base(role)}/charity-models/${encodeURIComponent(decimalID(id, `${role} charity model id`))}/bindings`,
     (value) => normalizeBindings(value, `${role} charity bindings`),
     { signal },

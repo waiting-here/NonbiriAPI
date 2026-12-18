@@ -1,0 +1,31 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { readSnapshot } from './readSnapshot';
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('keeps each page on the clock of its own response, regardless of request order', async () => {
+  const load = (id: number) => readSnapshot('/api/page/' + id, () => ({ id }), {});
+  const replies: ((response: Response) => void)[] = [];
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => replies.push(resolve)));
+  const a = load(1);
+  const b = load(2);
+  replies[1]!(Response.json({}, { headers: { Date: new Date(2_000_000).toUTCString() } }));
+  replies[0]!(Response.json({}, { headers: { Date: new Date(1_000_000).toUTCString() } }));
+  expect(await b).toEqual({ id: 2, serverNow: 2000 });
+  expect(await a).toEqual({ id: 1, serverNow: 1000 });
+});
+
+it.each(['', 'unreadable'])(
+  'preserves usable data without a valid HTTP clock (%s)',
+  async (date) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(Response.json({ title: 'ok' }, { headers: date ? { Date: date } : {} })),
+    );
+    const decode = vi.fn().mockReturnValue({ title: 'ok' });
+    expect(await readSnapshot('/api/page', decode, {})).toEqual({ title: 'ok' });
+    expect(decode).toHaveBeenCalledWith({ title: 'ok' });
+  },
+);

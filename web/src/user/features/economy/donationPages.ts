@@ -1,3 +1,4 @@
+import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import {
   DONATION_DISPLAY_STATUSES,
   normalizeUseSummary,
@@ -160,10 +161,7 @@ function wellFormedText(value: string): boolean {
 
 function requestSearch(value: unknown): string {
   if (typeof value !== 'string' || !wellFormedText(value)) invalidInput('donation search');
-  if (
-    codePointEnd(value, 128) < value.length ||
-    value.includes('\u0000')
-  ) {
+  if (codePointEnd(value, 128) < value.length || value.includes('\u0000')) {
     invalidInput('donation search');
   }
   return value;
@@ -436,16 +434,16 @@ export async function getOwnerDonationKeysPage(
   pageSize: PageSize,
   signal?: AbortSignal,
   view?: OwnerDonationKeyView,
-): Promise<OwnerDonationPage<OwnerDonationKeySummary>> {
+): Promise<Snapshot<OwnerDonationPage<OwnerDonationKeySummary>>> {
   const id = requestDonationID(donationID);
   const window = requestPage(page, pageSize);
-  const payload = await apiFetch<unknown>(
+  return readSnapshot(
     queryPath(`/api/donations/${encodeURIComponent(id)}/keys`, {
       view,
       page: window.page,
       page_size: window.pageSize,
     }),
+    (value) => normalizeOwnerDonationKeysPage(value, id, window.page, window.pageSize),
     { signal },
   );
-  return normalizeOwnerDonationKeysPage(payload, id, window.page, window.pageSize);
 }

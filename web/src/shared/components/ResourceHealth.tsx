@@ -24,13 +24,20 @@ function healthTone(state: string, manualRecovery = false) {
   return 'neutral' as const;
 }
 
-export function ServiceHealth({ statuses }: { statuses?: ServiceStatus[] }) {
+export function ServiceHealth({
+  statuses,
+  onlyIssues,
+}: {
+  statuses?: ServiceStatus[];
+  onlyIssues?: boolean;
+}) {
   const { t } = useTranslation();
   if (!statuses?.length) return null;
   const attention = statuses.filter(
     (status) =>
       status.state !== 'available' || status.failure_streak !== '0' || status.smart_backoff,
   );
+  if (onlyIssues && !attention.length) return null;
   return (
     <section className="resource-health" aria-label={t('common.resourceHealth.title')}>
       <p className="resource-health__summary">

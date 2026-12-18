@@ -1,8 +1,7 @@
-import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
 import { ServiceHealth } from './ResourceHealth';
-import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
+import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { Button } from '@shared/components/ui/Button';
 import { Field, RepeatedFilterError, TextFilterBar, StatusBadge } from './ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -34,7 +33,7 @@ import { KeyLimitSummary } from './KeyRoutingLimits';
 import { KeyRateLimitTime } from './KeyRateLimitTime';
 import { KeyStateFilter } from './charity/KeyStateFilter';
 import { KEY_STATES, type KeyStateFilter as KeyState } from '@shared/operations/keyState';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { FailureResetControl } from './FailureResetControl';
 import { copyForRecurringLimits } from './recurringLimitsCopy';
 import { Card, EmptyState, ErrorState, LoadingState } from './States';
@@ -647,14 +646,7 @@ export function CharitySourceBrowser({
         : undefined,
   });
   const keyPage = readKeys ? sourceKeys.data : undefined;
-  useRateLimitRefresh(
-    keyPage?.data.flatMap((key) => [
-      key.rate_limited_until,
-      smartBackoffDeadline(key.smart_backoff),
-      ...serviceHealthDeadlines(key.service_statuses),
-    ]) ?? [],
-    () => sourceKeys.refetch({ throwOnError: true }),
-  );
+  useSnapshotRefresh(sourceKeys, keyPage?.data.flatMap(keyHealthDeadlines) ?? []);
   const authorityError = [sources.error, sourceKeys.error].find(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
   );

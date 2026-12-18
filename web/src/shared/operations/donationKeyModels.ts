@@ -1,3 +1,4 @@
+import { readSnapshot } from '@shared/query/readSnapshot';
 import { decoded, idempotentOptions, queryPath } from './api';
 import { charityScopePath } from './charityScope';
 import { type CharityRole } from './charity';
@@ -232,7 +233,7 @@ export function getDonationKeyModelBindings(
   charityModelID?: string,
 ) {
   validateWindow(page, size);
-  return decoded(
+  return readSnapshot(
     charityScopePath(
       queryPath(`${path(role, donationId, keyId)}/${decimalID(modelId, 'model id')}/bindings`, {
         page,

@@ -19,7 +19,7 @@ import {
   serviceStateLabel,
   type BindingAvailability,
 } from '@shared/operations/resourceHealth';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { CopyValue } from '@shared/components/CopyValue';
 import { StewardPermissionNotice } from '../StewardPermissionNotice';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
@@ -910,13 +910,13 @@ function BindingsPanel({
   const targetConnectors = bindings.data?.bindings.flatMap((entry) =>
     entry.targets.map((target) => target.connector_type),
   );
-  useRateLimitRefresh(
+  useSnapshotRefresh(
+    bindings,
     bindings.data?.bindings.flatMap((binding) =>
       binding.targets.flatMap((target) =>
         serviceHealthDeadlines(target.availability?.service_statuses),
       ),
     ) ?? [],
-    () => bindings.refetch({ throwOnError: true }),
   );
 
   const capabilityLost = isUnauthorized(bindings.error) || isManagementForbidden(bindings.error);

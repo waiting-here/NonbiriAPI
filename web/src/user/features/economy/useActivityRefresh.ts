@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { elapsedClock } from '@shared/operations/elapsedClock';
+import { onDeadline } from '@shared/operations/elapsedClock';
 import type { ActivitiesSnapshot } from './types';
 
 export interface ActivityRefresh {
@@ -27,29 +27,10 @@ export function useActivityRefresh({
   useEffect(() => {
     if (target === undefined || now === undefined || target <= now) return;
     const duration = (target - now) * 1000;
-    const elapsed = elapsedClock(dataUpdatedAt);
-    let timer: number | undefined;
-    let requested = false;
-    const check = () => {
-      window.clearTimeout(timer);
-      const remaining = duration - elapsed();
-      if (requested || document.hidden) return;
-      if (remaining > 0) {
-        timer = window.setTimeout(check, Math.min(Math.ceil(remaining), 2_147_483_647));
-        return;
-      }
-      requested = true;
+    return onDeadline(duration, dataUpdatedAt, () => {
       setExpired(version);
       void refetch({ cancelRefetch: false });
-    };
-    check();
-    document.addEventListener('visibilitychange', check);
-    window.addEventListener('pageshow', check);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('pageshow', check);
-    };
+    });
   }, [dataUpdatedAt, now, refetch, target, version]);
 
   if (expired !== version) return;

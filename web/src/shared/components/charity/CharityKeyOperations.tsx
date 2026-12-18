@@ -1,6 +1,5 @@
 import { refreshKeyLimits, type LimitsRefresh } from '@shared/operations/refreshKeyLimits';
-import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
-import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
+import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { NullableValue } from './NullableValue';
 import { QuotaAmountField } from '../QuotaAmountField';
 import { ChoiceRow } from '../ui/ChoiceRow';
@@ -53,7 +52,7 @@ import {
   type ManagedKeyLimitsAuthority,
 } from '../ManagedKeyLimitsControl';
 import { KeyRateLimitTime } from '../KeyRateLimitTime';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { RecurringLimitsDisclosure } from '../RecurringLimitsDisclosure';
 import { TimeInput } from '../TimeInput';
 
@@ -673,16 +672,7 @@ export function ScopedKeyBrowser({
   });
   const refresh = () =>
     client.invalidateQueries({ queryKey: charityKeys.root('steward') }, { throwOnError: true });
-  useRateLimitRefresh(
-    detail.data
-      ? [
-          detail.data.rate_limited_until,
-          smartBackoffDeadline(detail.data.smart_backoff),
-          ...serviceHealthDeadlines(detail.data.service_statuses),
-        ]
-      : [],
-    () => detail.refetch({ throwOnError: true }),
-  );
+  useSnapshotRefresh(detail, detail.data ? keyHealthDeadlines(detail.data) : []);
   const lost = isUnauthorized(detail.error) || isManagementForbidden(detail.error);
   useEffect(() => {
     if (lost) onCapabilityLoss?.();
@@ -825,6 +815,7 @@ export function PickerKeyManager({
           const key = await getScopedDonationKey(modelID, donationID, keyID, signal);
           return {
             key,
+            serverNow: key.serverNow,
             donation: {
               id: key.donation_id,
               revision: key.donation_revision,
@@ -836,7 +827,7 @@ export function PickerKeyManager({
         const donation = await getManagedDonation(role, donationID, signal);
         const key = donation.keys.find((item) => item.id === keyID);
         if (!key) throw new ApiError('not_found', 'Donation key not found.', 404);
-        return { key, donation };
+        return { key, donation, serverNow: donation.serverNow };
       }),
     retry: false,
   });
@@ -846,16 +837,7 @@ export function PickerKeyManager({
   }, [lost, logReturnTo, detail.error, onCapabilityLoss]);
   const refresh = () =>
     client.invalidateQueries({ queryKey: charityKeys.root(role) }, { throwOnError: true });
-  useRateLimitRefresh(
-    detail.data
-      ? [
-          detail.data.key.rate_limited_until,
-          smartBackoffDeadline(detail.data.key.smart_backoff),
-          ...serviceHealthDeadlines(detail.data.key.service_statuses),
-        ]
-      : [],
-    () => detail.refetch({ throwOnError: true }),
-  );
+  useSnapshotRefresh(detail, detail.data ? keyHealthDeadlines(detail.data.key) : []);
   return (
     <div className="nb-stack">
       <SectionHead

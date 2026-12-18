@@ -18,7 +18,7 @@ import { useCharityModelScope } from './charityModelScopeContext';
 import { DonationManualCandidates } from './DonationManualCandidates';
 import { BindingHealth } from './ResourceHealth';
 import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 
 interface Props {
   role: CharityRole;
@@ -283,14 +283,14 @@ function BindingPages({
       ),
     retry: false,
   });
-  useRateLimitRefresh(
+  useSnapshotRefresh(
+    query,
     query.data?.data.flatMap(
       (binding) =>
         binding.targets?.flatMap((target) =>
           serviceHealthDeadlines(target.availability?.service_statuses),
         ) ?? [],
     ) ?? [],
-    () => query.refetch({ throwOnError: true }),
   );
   const lost = isForbidden(query.error) || isUnauthorized(query.error);
   useEffect(() => {

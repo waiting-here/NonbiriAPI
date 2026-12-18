@@ -1,6 +1,5 @@
 import { refreshKeyLimits } from '@shared/operations/refreshKeyLimits';
 import { TextSummary } from '../TextSummary';
-import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '../UseSummary';
 import { DonationSourceContext } from '../DonationSourceContext';
@@ -8,7 +7,7 @@ import { DonationUseReviewResults, DonationUsesPanel } from '../DonationUsesPane
 import { DonationKeyCatalogFold } from '../DonationKeyCatalogFold';
 import type { UseReviewResult } from '@shared/operations/donationUses';
 import type { ReviewedUseLabel } from '@shared/operations/donationUsesReview';
-import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
+import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { DonationDetailState } from './DonationDetailState';
@@ -77,7 +76,7 @@ import { donationHandlingStateKey } from '../donationHandlingCopy';
 import { DonationKeyModels } from '../DonationKeyModels';
 import { FailureResetControl } from '../FailureResetControl';
 import { KeyLimitSummary } from '../KeyRoutingLimits';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { MarkdownText } from '../MarkdownText';
 import { RecurringLimitsDisclosure } from '../RecurringLimitsDisclosure';
@@ -682,14 +681,7 @@ function DonationKeyPages({
       samePageFamily(query?.queryKey, queryKey) ? previous : undefined,
   });
   const capabilityLost = isManagementForbidden(keys.error) || isUnauthorized(keys.error);
-  useRateLimitRefresh(
-    keys.data?.data.flatMap((key) => [
-      key.rate_limited_until,
-      smartBackoffDeadline(key.smart_backoff),
-      ...serviceHealthDeadlines(key.service_statuses),
-    ]) ?? [],
-    () => keys.refetch({ throwOnError: true }),
-  );
+  useSnapshotRefresh(keys, keys.data?.data.flatMap(keyHealthDeadlines) ?? []);
   useEffect(() => {
     if (capabilityLost) onCapabilityLoss?.();
   }, [capabilityLost, onCapabilityLoss]);

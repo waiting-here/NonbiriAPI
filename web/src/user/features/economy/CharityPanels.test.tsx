@@ -1534,7 +1534,7 @@ describe('donation composer recovery', () => {
     expect(screen.getByText(/Expected recovery:/)).toBeInTheDocument();
     expect(screen.queryByText(charityCopy.keyState.physical_disabled)).not.toBeInTheDocument();
     expect(screen.queryByText(charityCopy.keyState.disabled)).not.toBeInTheDocument();
-    rendered.rerender(<DonationKeyPanel donationKey={{ ...key, rateLimitedUntil: 1 }} />);
+    rendered.rerender(<DonationKeyPanel donationKey={{ ...key, rateLimitedUntil: null }} />);
     expect(screen.queryByRole('region', { name: 'Recovery status' })).not.toBeInTheDocument();
     expect(screen.queryByText('Recovery status')).not.toBeInTheDocument();
   });

@@ -11,6 +11,7 @@ import { ConnectionUnavailable } from '../ConnectionUnavailable';
 import { DonationKeyNotes } from '../DonationControlFacts';
 import { KeyLimitSummary } from '../KeyRoutingLimits';
 import { KeyRateLimitTime } from '../KeyRateLimitTime';
+import { ServiceHealth } from '../ResourceHealth';
 
 export function BindingSourceChoice({
   source,
@@ -106,15 +107,14 @@ export function BindingKeyChoice({
               ? t('common.donationHandling.idle')
               : t('common.donationHandling.bound', { count: item.binding_count })}
           </span>
-          {item.rate_limited_until !== null || item.smart_backoff ? (
-            <KeyRateLimitTime until={item.rate_limited_until} smartBackoff={item.smart_backoff} />
-          ) : null}
           {item.ended_reason && (
             <span>{t(`common.donationHandling.reasons.${item.ended_reason}`)}</span>
           )}
         </span>
         <Icon name="chevron-right" />
       </button>
+      <KeyRateLimitTime until={item.rate_limited_until} smartBackoff={item.smart_backoff} />
+      <ServiceHealth statuses={item.service_statuses} onlyIssues />
       <Fold plain lazy className="binding-key-info" title={t('common.bindingGuide.keyDetails')}>
         <DonationKeyNotes donor={item.donation_note} approval={item.approval_note} />
         <span>
