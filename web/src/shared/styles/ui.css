@@ -1941,6 +1941,11 @@ button.nb-row:hover {
 [data-page-results] {
   scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
 }
+/* Keep a page turn from dropping the list below the viewport while loading. */
+[data-page-results]:focus:has(> .nb-state[role='status']:only-child):not(.nb-sheet__body *) {
+  min-block-size: calc(100dvh - var(--nb-admin-header-height, 3.85rem));
+  align-content: start;
+}
 .nb-sheet__body [data-page-results] {
   scroll-margin-block-start: var(--nb-space-3);
 }

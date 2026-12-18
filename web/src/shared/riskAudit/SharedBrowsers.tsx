@@ -176,10 +176,7 @@ export function SharedBrowsers({
       >
         {controls}
       </NarrowFilters>
-      <div
-        {...results}
-        className={query.isPlaceholderData ? 'nb-stack review-page-pending' : 'nb-stack'}
-      >
+      <div {...results} className="nb-stack">
         {invalidMinimum ? null : query.error ? (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         ) : query.data && !query.isPlaceholderData ? (

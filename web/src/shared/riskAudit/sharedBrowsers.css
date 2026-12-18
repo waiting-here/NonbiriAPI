@@ -15,12 +15,6 @@
   color: var(--nb-color-text-muted);
 }
 
-/* Keep a page turn from dropping the list below the viewport while loading. */
-.review-page-pending {
-  min-block-size: calc(100dvh - var(--nb-admin-header-height, 3.85rem));
-  align-content: start;
-}
-
 .review-association-scope {
   padding: var(--nb-space-2) var(--nb-space-3);
   border-inline-start: 0.1875rem solid var(--nb-color-accent);
