@@ -20,7 +20,8 @@ import {
   type ReviewWindow,
 } from './auditWindow';
 import { LiveResults } from './LiveResults';
-import { useReviewSearch, useReviewPageTurn } from './reviewNavigation';
+import { useReviewSearch } from './reviewNavigation';
+import { usePageResults, usePageTurnOnMount } from '@shared/operations/usePageResults';
 
 const running = (scan?: TaskScan) => scan?.state === 'running' || scan?.state === 'queued';
 const options = { retry: false, gcTime: 0, staleTime: 0, refetchOnWindowFocus: false } as const;
@@ -43,7 +44,8 @@ function SavedResults<T>(props: TaskProps<T>) {
   const formatDateTime = useDateTimeFormatter();
   const [params, setParams] = useSearchState();
   const search = useReviewSearch(kind);
-  const { request: requestTurn, reveal } = useReviewPageTurn();
+  const { request: requestTurn, reveal } = usePageTurnOnMount();
+  const results = usePageResults(t('common.auditScans.publishedResults'));
   const prefix = taskPrefix[kind];
   const rawPage = params.get(prefix + 'page');
   const page = isPageNumber(rawPage) ? rawPage : '1';
@@ -171,7 +173,6 @@ function SavedResults<T>(props: TaskProps<T>) {
     cancel.isPending ||
     cancel.outcome === 'unknown';
   const browse = (number: string, rows?: number) => {
-    requestTurn();
     setParams((previous) => {
       const p = new URLSearchParams(previous);
       p.set(prefix + 'scan', id);
@@ -288,7 +289,9 @@ function SavedResults<T>(props: TaskProps<T>) {
       {!id && kind === 'users' && !recent.isPending && <LiveResults {...props} />}
       {!!id &&
         (task.error ? (
-          <ErrorState error={task.error} onRetry={() => void task.refetch()} />
+          <div tabIndex={-1} className="review-page-start" ref={reveal}>
+            <ErrorState error={task.error} onRetry={() => void task.refetch()} />
+          </div>
         ) : task.isPending ? (
           <LoadingState />
         ) : null)}
@@ -389,12 +392,12 @@ function SavedResults<T>(props: TaskProps<T>) {
           <div
             ref={reveal}
             key={page + '/' + size}
-            tabIndex={-1}
-            role="group"
-            aria-label={t('common.auditScans.publishedResults')}
+            {...results}
             className="nb-stack review-page-start"
           >
             <PagePagination
+              resultsId={results.id}
+              onTurn={requestTurn}
               metadata={task.data}
               requestedPage={page}
               pageSizes={[20, 50, 100]}

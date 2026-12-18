@@ -13,6 +13,8 @@ import {
 interface PagePaginationProps {
   metadata: PageMetadata;
   resultsId?: string;
+  /** When results unmount, move focus on the new panel's mount instead. */
+  onTurn?: () => void;
   requestedPage?: string;
   onPageChange: (page: string) => void;
   onPageSizeChange: (size: PageSize) => void;
@@ -48,9 +50,12 @@ export function PagePagination(props: PagePaginationProps) {
     <PagePaginationControls
       key={metadata.page}
       {...props}
-      onTurn={() => {
-        afterTurn.current = revealPageResults(resultsId);
-      }}
+      onTurn={
+        props.onTurn ??
+        (() => {
+          afterTurn.current = revealPageResults(resultsId);
+        })
+      }
     />
   );
 }

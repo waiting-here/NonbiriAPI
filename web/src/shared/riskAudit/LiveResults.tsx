@@ -19,7 +19,8 @@ import {
 } from './livePage';
 import { riskCopy } from './copy';
 import type { TaskProps } from './TaskScans';
-import { Paging, useReviewPageTurn, useReviewSearch, type Position } from './reviewNavigation';
+import { usePageTurnOnMount } from '@shared/operations/usePageResults';
+import { Paging, useReviewSearch, type Position } from './reviewNavigation';
 
 export function LivePages({ children }: { children: ReactNode }) {
   const [current, set] = useState<Position>();
@@ -40,7 +41,7 @@ export function LiveResults<T>(props: TaskProps<T>) {
   const signal = usageSignal(params.get('audit_signal'));
   const identity = JSON.stringify([scopeKey, kind, filters, signal]);
   const { current, restart, generation } = useContext(Paging);
-  const turn = useReviewPageTurn();
+  const turn = usePageTurnOnMount();
   const pos = current?.identity === identity ? current : undefined;
   const search = useReviewSearch(kind);
   return (
@@ -95,7 +96,7 @@ function LivePage<T>({
   identity: string;
   generation: number;
   signal: UsageSignal;
-  turn: ReturnType<typeof useReviewPageTurn>;
+  turn: ReturnType<typeof usePageTurnOnMount>;
   restart: () => void;
 }) {
   const { t } = useTranslation();

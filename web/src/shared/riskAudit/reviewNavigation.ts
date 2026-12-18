@@ -1,4 +1,4 @@
-import { createContext, startTransition, useCallback, useContext, useRef } from 'react';
+import { createContext, startTransition, useContext } from 'react';
 import { useSearchState } from '@shared/operations/useSearchState';
 import type { TaskKind } from './api';
 import { clearSelection, setWindow, type ReviewSearch } from './auditWindow';
@@ -37,22 +37,4 @@ export function useReviewSearch(kind: TaskKind) {
       });
     });
   };
-}
-
-// Only a deliberate page turn should move focus. Polling, history navigation
-// and trips back from individual accounts also mount a new list.
-export function useReviewPageTurn() {
-  const origin = useRef<Element | null>(null);
-  const request = () => {
-    origin.current = document.activeElement;
-  };
-  const reveal = useCallback((node: HTMLElement | null) => {
-    if (!node || !origin.current) return;
-    const previous = origin.current;
-    origin.current = null;
-    if (document.activeElement !== document.body && document.activeElement !== previous) return;
-    node.focus({ preventScroll: true });
-    node.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-  }, []);
-  return { request, reveal };
 }

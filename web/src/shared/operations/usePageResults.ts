@@ -1,4 +1,23 @@
-import { useId } from 'react';
+import { useCallback, useId, useRef } from 'react';
+
+/** For views that replace the entire results panel while the next page loads.
+ * Connect request to onTurn and mount the destination with ref={reveal}.
+ * A warm-cache hit needs a new key even if there was no loading screen. */
+export function usePageTurnOnMount() {
+  const origin = useRef<Element | null>(null);
+  const request = () => {
+    origin.current = document.activeElement;
+  };
+  const reveal = useCallback((node: HTMLElement | null) => {
+    if (!node || !origin.current) return;
+    const previous = origin.current;
+    origin.current = null;
+    if (document.activeElement !== document.body && document.activeElement !== previous) return;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+  }, []);
+  return { request, reveal };
+}
 
 /** Spread on the start of this list. Keep it mounted when retaining the previous page. */
 export function usePageResults(label: string) {

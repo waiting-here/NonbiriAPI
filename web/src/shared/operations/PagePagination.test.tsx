@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { PagePagination } from './PagePagination';
 import { usePagePager } from './usePagePager';
-import { usePageResults } from './usePageResults';
+import { usePageResults, usePageTurnOnMount } from './usePageResults';
 import { CursorPagination } from './CursorPagination';
 import { SimplePager } from './SimplePager';
 import { normalizePageMetadata, PAGE_SIZES, type PageMetadata } from './pageNumbers';
@@ -20,6 +20,53 @@ function metadata(overrides: Partial<PageMetadata> = {}): PageMetadata {
 }
 
 describe('PagePagination', () => {
+  it('waits for remounted results unless focus has moved elsewhere', async () => {
+    function Panel({ pending }: { pending: boolean }) {
+      const turn = usePageTurnOnMount();
+      const results = usePageResults('Actions');
+      return (
+        <>
+          <input aria-label="Filter" />
+          {pending ? (
+            <span>Loading</span>
+          ) : (
+            <div {...results} ref={turn.reveal}>
+              <PagePagination
+                resultsId={results.id}
+                metadata={metadata()}
+                onTurn={turn.request}
+                onPageChange={vi.fn()}
+                onPageSizeChange={vi.fn()}
+              />
+            </div>
+          )}
+        </>
+      );
+    }
+    const view = await renderWithProviders(<Panel pending={false} />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    const next = () => screen.getByRole('button', { name: 'Next' });
+    const actions = () => screen.getByRole('group', { name: 'Actions' });
+    expect(actions()).not.toHaveFocus();
+    await view.user.click(next());
+    expect(next()).toHaveFocus();
+    view.rerender(<Panel pending />);
+    view.rerender(<Panel pending={false} />);
+    expect(actions()).toHaveFocus();
+    await view.user.click(next());
+    view.rerender(<Panel pending />);
+    const input = screen.getByRole('textbox', { name: 'Filter' });
+    await view.user.type(input, 'kept');
+    view.rerender(<Panel pending={false} />);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('kept');
+    view.rerender(<Panel pending />);
+    view.rerender(<Panel pending={false} />);
+    expect(input).toHaveFocus();
+  });
+
   it('keeps the same result group across local page turns, page sizes and resets', async () => {
     function Results() {
       const pager = usePagePager({
