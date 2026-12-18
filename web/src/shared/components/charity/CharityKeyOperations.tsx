@@ -1,3 +1,5 @@
+import { managedDonationQuotas } from '@shared/operations/donationQuota';
+import { DonationQuotaNotice, DonationQuotaValues } from '../DonationQuota';
 import { refreshKeyLimits, type LimitsRefresh } from '@shared/operations/refreshKeyLimits';
 import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { NullableValue } from './NullableValue';
@@ -303,6 +305,7 @@ function DonationKeySettings({
   const modelID = useCharityModelScope();
   const client = useQueryClient();
   const copy = charityControlCopy(useTranslation().i18n.language);
+  const quotas = managedDonationQuotas(item);
   const [draft, setDraft] = useState(() => keyManagementDraft(item));
   const [prior, setPrior] = useState({
     revision: donation.revision,
@@ -421,41 +424,9 @@ function DonationKeySettings({
           })}
         </span>
       </div>
+      <DonationQuotaNotice state={item.charity_state} rows={quotas} />
       <dl className="nb-kv">
-        <dt>{t('common.operations.charity.priceCredits')}</dt>
-        <dd>
-          {t('common.operations.charity.usageLimit', {
-            used: item.usage.price_used,
-            inflight: item.usage.price_inflight,
-            limit: item.limits.price ?? t('common.operations.charity.unlimited'),
-          })}
-        </dd>
-        <dt>{t('common.operations.charity.calls')}</dt>
-        <dd>
-          {t('common.operations.charity.usageLimit', {
-            used: item.usage.calls_used,
-            inflight: item.usage.calls_inflight,
-            limit: item.limits.calls ?? t('common.operations.charity.unlimited'),
-          })}
-        </dd>
-        <dt>{t('common.operations.charity.tokens')}</dt>
-        <dd>
-          {t('common.operations.charity.usageLimit', {
-            used: item.usage.tokens_used,
-            inflight: item.usage.tokens_inflight,
-            limit: item.limits.tokens ?? t('common.operations.charity.unlimited'),
-          })}
-        </dd>
-        <dt>{copy.inputTokens}</dt>
-        <dd>
-          {item.usage.input_tokens_used ?? '0'} + {item.usage.input_tokens_inflight ?? '0'} /{' '}
-          {item.limits.input_tokens ?? t('common.operations.charity.unlimited')}
-        </dd>
-        <dt>{copy.outputTokens}</dt>
-        <dd>
-          {item.usage.output_tokens_used ?? '0'} + {item.usage.output_tokens_inflight ?? '0'} /{' '}
-          {item.limits.output_tokens ?? t('common.operations.charity.unlimited')}
-        </dd>
+        <DonationQuotaValues rows={quotas} />
         <dt>{copy.breakdown}</dt>
         <dd>{item.breakdown_started_at ? formatDateTime(item.breakdown_started_at) : '—'}</dd>
         <dt>{copy.unattributed}</dt>

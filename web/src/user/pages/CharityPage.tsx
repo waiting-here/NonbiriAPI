@@ -73,7 +73,6 @@ function DonationDetailContent({ donationID }: { donationID: string }) {
                       accountID={accountID}
                       donationID={donationID}
                       status={data.status}
-                      summary={data.useSummary}
                       singleKey={data.keys.length === 1}
                     />
                   ) : (

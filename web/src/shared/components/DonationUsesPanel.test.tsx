@@ -115,6 +115,23 @@ describe('normal donation review details', () => {
     expect(screen.queryByRole('button', { name: 'Return pending content' })).toBeNull();
     await view.user.click(screen.getByText('Review material'));
     await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByText('No review material is available for this donation.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(mocks.review).not.toHaveBeenCalled();
+  });
+  it('keeps empty owner services distinct from an unread or failed review', async () => {
+    mocks.get.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(page([]));
+    const view = await renderWithProviders(
+      <DonationUsesPanel role="owner" accountId="1" donationId="3" donationKeyId="4" />,
+      { station: 'user', role: 'user' },
+    );
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByText('No services are listed for this key.')).toBeNull();
+    await view.user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('No services are listed for this key.')).toBeVisible();
+    expect(screen.queryByText('Review material')).toBeNull();
     expect(mocks.review).not.toHaveBeenCalled();
   });
   it('does not read closed materials and loads every page when they are opened', async () => {

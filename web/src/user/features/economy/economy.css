@@ -226,6 +226,10 @@
   padding: var(--nb-space-4) min(var(--nb-space-4), 3%);
 }
 
+.economy-donation-key > .inline-notice {
+  margin-block: var(--nb-space-3);
+}
+
 .economy-donation-card .economy-limit-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
 }

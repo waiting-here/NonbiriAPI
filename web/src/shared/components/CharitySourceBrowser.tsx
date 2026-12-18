@@ -1,3 +1,5 @@
+import { managedDonationQuotas } from '@shared/operations/donationQuota';
+import { DonationQuotaNotice, DonationQuotaValues } from './DonationQuota';
 import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
 import { ServiceHealth } from './ResourceHealth';
@@ -206,7 +208,7 @@ function keyReason(
     return t('common.operations.charity.sourceBrowser.physicalDisabledReason');
   if (key.streak.failure_disabled)
     return t('common.operations.charity.sourceBrowser.failureDisabledReason');
-  if (key.charity_state === 'available') return null;
+  if (key.charity_state === 'available' || key.charity_state === 'exhausted') return null;
   if (key.charity_state === 'rate_limited')
     return t('common.operations.charity.sourceBrowser.stateReason.rate_limited');
   if (key.charity_state === 'ended' && key.ended_reason !== null) {
@@ -215,32 +217,6 @@ function keyReason(
     });
   }
   return t(`common.operations.charity.sourceBrowser.stateReason.${key.charity_state}`);
-}
-
-function UsageLimit({
-  label,
-  used,
-  inflight,
-  limit,
-}: {
-  label: string;
-  used: string;
-  inflight: string;
-  limit: string | null;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div>
-      <dt>{label}</dt>
-      <dd>
-        {t('common.operations.charity.usageLimit', {
-          used,
-          inflight,
-          limit: limit ?? t('common.operations.charity.unlimited'),
-        })}
-      </dd>
-    </div>
-  );
 }
 
 function SourceSummary({
@@ -368,6 +344,7 @@ function KeySummary({
 }) {
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
+  const quotas = managedDonationQuotas(keyValue);
   const reason = keyReason(keyValue, t);
   return (
     <article className="charity-source-browser__key">
@@ -388,6 +365,7 @@ function KeySummary({
           {t(keyStateLabel[keyValue.charity_state])}
         </StatusBadge>
       </header>
+      <DonationQuotaNotice state={keyValue.charity_state} rows={quotas} />
       <ServiceHealth statuses={keyValue.service_statuses} />
       <DonationKeyNotes
         note={keyValue.safe_note}
@@ -449,24 +427,7 @@ function KeySummary({
       >
         <h5>{t('common.operations.charity.sourceBrowser.charityLimits')}</h5>
         <dl className="nb-kv">
-          <UsageLimit
-            label={t('common.operations.charity.priceLimitCredits')}
-            used={keyValue.usage.price_used}
-            inflight={keyValue.usage.price_inflight}
-            limit={keyValue.limits.price}
-          />
-          <UsageLimit
-            label={t('common.operations.charity.callLimit')}
-            used={keyValue.usage.calls_used}
-            inflight={keyValue.usage.calls_inflight}
-            limit={keyValue.limits.calls}
-          />
-          <UsageLimit
-            label={t('common.operations.charity.tokenLimit')}
-            used={keyValue.usage.tokens_used}
-            inflight={keyValue.usage.tokens_inflight}
-            limit={keyValue.limits.tokens}
-          />
+          <DonationQuotaValues rows={quotas} />
         </dl>
       </section>
       <RecurringSummary keyValue={keyValue} />

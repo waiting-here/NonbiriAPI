@@ -1187,19 +1187,6 @@ export function calculateWelfareAward(view: ActivitiesSnapshot['welfare']): stri
   return `${whole}${fraction ? `.${fraction}` : ''}`;
 }
 
-export function isDimensionExhausted(
-  limit: string | null,
-  used: string,
-  inflight: string,
-  amount = false,
-): boolean {
-  if (limit === null) return false;
-  const parse = amount
-    ? amountToMilli
-    : (value: unknown) => BigInt(decimal(value, 'usage dimension'));
-  return parse(used) + parse(inflight) >= parse(limit);
-}
-
 function normalizeBasePricing(pricing: UnknownRecord): import('./types').CharityBasePricing {
   let normalizedPricing: import('./types').CharityBasePricing;
   if (pricing.mode === 'per_request' || pricing.mode === 'per_search_unit') {

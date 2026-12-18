@@ -252,6 +252,44 @@ describe('CharitySourceBrowser', () => {
       expect(latest.searchParams.get('key_state')).toBe('all');
     });
   });
+  it('shows what holds the last input token and distinguishes spent output in the source view', async () => {
+    const { fetchMock } = installFetch();
+    const view = await renderWithProviders(
+      <BrowserHarness role="admin" accountId="admin:one" enabled onOpenDonation={vi.fn()} />,
+      { station: 'admin', role: 'admin', route: '/charity' },
+    );
+    await sourceButton(view.container, 0);
+    const one = keySummary();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        page([
+          {
+            ...one,
+            charity_state: 'exhausted',
+            limits: { ...one.limits, input_tokens: '9007199254740993', output_tokens: '9' },
+            usage: {
+              ...one.usage,
+              input_tokens_used: '9007199254740992',
+              input_tokens_inflight: '1',
+              output_tokens_used: '9',
+              output_tokens_inflight: '0',
+            },
+          },
+        ]),
+      ),
+    );
+    await chooseSource(view, view.container);
+    const pane = within(keyPane(view.container));
+    const notice = pane.getByText(/The full quota for output tokens has been used/);
+    expect(notice).toHaveTextContent('Pending requests hold the remaining quota for input tokens.');
+    expect(pane.getByText('Input tokens').nextElementSibling).toHaveTextContent(
+      '9007199254740992 used + 1 in flight / 9007199254740993',
+    );
+    expect(pane.getByText('Output tokens').nextElementSibling).toHaveTextContent(
+      '9 used + 0 in flight / 9',
+    );
+  });
+
   it('reads all source and key states by default and opens a real source-key page', async () => {
     const { requests } = installFetch();
     const onOpenDonation = vi.fn();

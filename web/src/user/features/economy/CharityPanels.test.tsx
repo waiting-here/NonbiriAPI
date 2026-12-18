@@ -1490,7 +1490,7 @@ describe('donation composer recovery', () => {
       station: 'user',
       role: 'user',
     });
-    expect(screen.getByText(charityCopy.keyState.physical_disabled)).toBeInTheDocument();
+    expect(screen.getByText(charityCopy.physicalDisabled)).toBeInTheDocument();
     expect(screen.getByText(charityCopy.keyState.failure_disabled)).toBeInTheDocument();
     expect(screen.getByText('Upstream wait')).toBeInTheDocument();
     rendered.rerender(
@@ -1515,9 +1515,40 @@ describe('donation composer recovery', () => {
         }}
       />,
     );
-    expect(screen.getByText(charityCopy.keyState.price_exhausted)).toBeInTheDocument();
-    expect(screen.getByText(charityCopy.keyState.calls_exhausted)).toBeInTheDocument();
-    expect(screen.getByText(charityCopy.keyState.tokens_exhausted)).toBeInTheDocument();
+    expect(screen.getByText('The limit is 0 for credits, calls, and total tokens.')).toBeVisible();
+    expect(screen.getByText(charityCopy.keyState.exhausted)).toBeVisible();
+    rendered.rerender(
+      <DonationKeyPanel
+        donationKey={{
+          ...key,
+          physicalEnabled: true,
+          charityState: 'exhausted',
+          limits: {
+            price: '0.3',
+            calls: '0',
+            tokens: null,
+            inputTokens: '9007199254740993',
+            outputTokens: '9',
+          },
+          usage: {
+            ...key.usage,
+            priceUsed: '0.1',
+            priceInflight: '0.2',
+            inputTokensUsed: '9007199254740992',
+            inputTokensInflight: '1',
+            outputTokensUsed: '9',
+          },
+          streak: { generation: '1', count: '2', failureDisabled: false },
+        }}
+      />,
+    );
+    const notice = screen.getByText(/The limit is 0 for calls\./);
+    expect(notice).toHaveTextContent('The full quota for output tokens has been used.');
+    expect(notice).toHaveTextContent(
+      'Pending requests hold the remaining quota for credits and input tokens.',
+    );
+    expect(screen.getByText('No pause due to failures')).toBeInTheDocument();
+    expect(screen.queryByText(charityCopy.keyState.available)).not.toBeInTheDocument();
     expect(screen.getByText('Upstream wait')).toBeInTheDocument();
     rendered.rerender(
       <DonationKeyPanel
@@ -1530,9 +1561,10 @@ describe('donation composer recovery', () => {
         }}
       />,
     );
-    expect(screen.getAllByText(charityCopy.keyState.rate_limited).length).toBeGreaterThan(0);
+    expect(screen.getByText(charityCopy.keyState.rate_limited)).toBeInTheDocument();
+    expect(screen.queryByText(/Pending requests hold/)).not.toBeInTheDocument();
     expect(screen.getByText(/Expected recovery:/)).toBeInTheDocument();
-    expect(screen.queryByText(charityCopy.keyState.physical_disabled)).not.toBeInTheDocument();
+    expect(screen.queryByText(charityCopy.physicalDisabled)).not.toBeInTheDocument();
     expect(screen.queryByText(charityCopy.keyState.disabled)).not.toBeInTheDocument();
     rendered.rerender(<DonationKeyPanel donationKey={{ ...key, rateLimitedUntil: null }} />);
     expect(screen.queryByRole('region', { name: 'Recovery status' })).not.toBeInTheDocument();

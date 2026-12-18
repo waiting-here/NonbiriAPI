@@ -53,7 +53,8 @@ import { charityControlCopy } from '@shared/components/charityControlCopy';
 import { DonationThanks } from '@shared/components/DonationControlFacts';
 import { CreditAmount, ExactCount } from './ExactValue';
 import { maskedKey } from './format';
-import { isDimensionExhausted } from './normalize';
+import { type DonationQuota } from '@shared/operations/donationQuota';
+import { DonationQuotaNotice } from '@shared/components/DonationQuota';
 import { KeyRateLimitTime } from '@shared/components/KeyRateLimitTime';
 import { DonationResourcePicker, resolvePreselectedDonationChoice } from './DonationResourcePicker';
 import { OwnerFailureReset } from './OwnerFailureReset';
@@ -79,31 +80,13 @@ import type {
 } from './types';
 
 const DRAFT_STORAGE_PREFIX = 'nonbiri:charity-donation-draft:v1';
-const keyStateLabels: Record<DonationKey['charityState'], string> = {
-  pending: 'user.charity.keyState.pending',
-  disabled: 'user.charity.keyState.disabled',
-  suspended: 'user.charity.keyState.suspended',
-  exhausted: 'user.charity.keyState.exhausted',
-  expired: 'user.charity.keyState.expired',
-  ended: 'user.charity.keyState.ended',
-  available: 'user.charity.keyState.available',
-  rate_limited: 'user.charity.keyState.rate_limited',
-};
 const capabilityTones: Record<CharityCapability['state'], StatusTone> = {
   feature_disabled: 'bad',
   no_models: 'neutral',
   no_candidates: 'warn',
   available: 'ok',
 };
-type DonationKeyDisplayState =
-  | DonationKey['charityState']
-  | 'physical_disabled'
-  | 'failure_disabled'
-  | 'charity_paused'
-  | 'price_exhausted'
-  | 'calls_exhausted'
-  | 'tokens_exhausted';
-const keyStateTones: Record<DonationKeyDisplayState, StatusTone> = {
+const keyStateTones: Record<DonationKey['charityState'], StatusTone> = {
   pending: 'warn',
   disabled: 'neutral',
   suspended: 'warn',
@@ -112,12 +95,6 @@ const keyStateTones: Record<DonationKeyDisplayState, StatusTone> = {
   ended: 'bad',
   available: 'ok',
   rate_limited: 'warn',
-  physical_disabled: 'bad',
-  failure_disabled: 'bad',
-  charity_paused: 'neutral',
-  price_exhausted: 'warn',
-  calls_exhausted: 'warn',
-  tokens_exhausted: 'warn',
 };
 
 export type DonationOverviewFilter = 'all' | 'available' | 'blocked' | 'ended';
@@ -927,56 +904,41 @@ export function DonationComposer({
   );
 }
 
-function keyStateKeys(key: DonationKey): DonationKeyDisplayState[] {
-  if (key.charityState === 'expired') return ['expired'];
-  if (key.charityState === 'ended') return ['ended'];
-  if (key.charityState === 'pending') return ['pending'];
-  const states: DonationKeyDisplayState[] = [];
-  if (!key.physicalEnabled) states.push('physical_disabled');
-  if (key.charityState === 'suspended') states.push('suspended');
-  if (key.streak.failureDisabled) states.push('failure_disabled');
-  if (key.charityState === 'disabled' && key.physicalEnabled && !key.streak.failureDisabled) {
-    states.push('charity_paused');
-  }
-  if (key.charityState === 'exhausted') {
-    if (
-      isDimensionExhausted(key.limits.price, key.usage.priceUsed, key.usage.priceInflight, true)
-    ) {
-      states.push('price_exhausted');
-    }
-    if (isDimensionExhausted(key.limits.calls, key.usage.callsUsed, key.usage.callsInflight)) {
-      states.push('calls_exhausted');
-    }
-    if (isDimensionExhausted(key.limits.tokens, key.usage.tokensUsed, key.usage.tokensInflight)) {
-      states.push('tokens_exhausted');
-    }
-    if (states.length === 0) states.push('exhausted');
-  }
-  if (key.charityState === 'available' && states.length === 0) states.push('available');
-  return states.length > 0 ? states : [key.charityState];
+function ownerDonationQuotas({ limits, usage }: DonationKey): DonationQuota[] {
+  return [
+    { metric: 'price', limit: limits.price, used: usage.priceUsed, inflight: usage.priceInflight },
+    { metric: 'calls', limit: limits.calls, used: usage.callsUsed, inflight: usage.callsInflight },
+    {
+      metric: 'tokens',
+      limit: limits.tokens,
+      used: usage.tokensUsed,
+      inflight: usage.tokensInflight,
+    },
+    {
+      metric: 'input_tokens',
+      limit: limits.inputTokens ?? null,
+      used: usage.inputTokensUsed ?? '0',
+      inflight: usage.inputTokensInflight ?? '0',
+    },
+    {
+      metric: 'output_tokens',
+      limit: limits.outputTokens ?? null,
+      used: usage.outputTokensUsed ?? '0',
+      inflight: usage.outputTokensInflight ?? '0',
+    },
+  ];
 }
 
-function keyBlockingReasons(key: DonationKey): string[] {
-  if (key.charityState === 'ended' || key.charityState === 'expired') return [];
-  return keyStateKeys(key).filter((state) => state !== 'available');
-}
-
-function LimitValue({
-  limit,
-  used,
-  inflight,
-  amount = false,
-  unit,
-}: {
-  limit: string | null;
-  used: string;
-  inflight: string;
-  amount?: boolean;
-  unit?: string;
-}) {
+function LimitValue({ metric, limit, used, inflight }: DonationQuota) {
   const { t } = useTranslation();
-  const value = (input: string) =>
-    amount ? <CreditAmount value={input} /> : <ExactCount value={input} unit={unit} />;
+  const value = (input: string) => {
+    if (metric === 'price') return <CreditAmount value={input} />;
+    const unit =
+      metric === 'calls'
+        ? undefined
+        : t(input === '1' ? 'user.charity.oneTokenUnit' : 'user.charity.tokensUnit');
+    return <ExactCount value={input} unit={unit} />;
+  };
   return (
     <div className="economy-limit-values">
       <span>
@@ -997,7 +959,6 @@ export function DonationKeyPanel({
   accountID,
   donationId,
   donationStatus,
-  donationSummary,
   donationRevision,
   keyPage,
   compact = false,
@@ -1009,7 +970,6 @@ export function DonationKeyPanel({
   accountID?: string;
   donationId?: string;
   donationStatus?: Donation['status'];
-  donationSummary?: Donation['useSummary'];
   donationRevision?: string;
   keyPage?: QueryKey;
   compact?: boolean;
@@ -1019,7 +979,14 @@ export function DonationKeyPanel({
 }) {
   const { t, i18n } = useTranslation();
   const controlCopy = charityControlCopy(i18n.language);
-  const states = keyStateKeys(donationKey);
+  const quotas = ownerDonationQuotas(donationKey);
+  const headings = {
+    price: t('user.charity.priceQuota'),
+    calls: t('user.charity.callQuota'),
+    tokens: t('user.charity.tokenQuota'),
+    input_tokens: controlCopy.inputTokens,
+    output_tokens: controlCopy.outputTokens,
+  };
   const client = useQueryClient();
   const refreshPolicy = async () => {
     if (!donationId) return;
@@ -1038,7 +1005,6 @@ export function DonationKeyPanel({
       ? current.donationRevision
       : undefined;
   };
-  const blockingReasons = keyBlockingReasons(donationKey);
   return (
     <article className="economy-donation-key">
       <div className="item-header">
@@ -1062,26 +1028,21 @@ export function DonationKeyPanel({
           </p>
         </div>
         <div className="economy-status-stack">
-          {donationStatus ? (
-            <DonationStatusBadge status={donationStatus} summary={donationSummary} />
-          ) : null}
-          <StatusBadge tone={donationKey.physicalEnabled ? 'ok' : 'bad'}>
+          <StatusBadge tone={donationKey.physicalEnabled ? 'neutral' : 'bad'}>
             {donationKey.physicalEnabled
               ? t('user.charity.physicalEnabled')
               : t('user.charity.physicalDisabled')}
           </StatusBadge>
           <StatusBadge tone={keyStateTones[donationKey.charityState]}>
-            {t(keyStateLabels[donationKey.charityState])}
+            {t(`user.charity.keyState.${donationKey.charityState}`)}
           </StatusBadge>
-          {states
-            .filter((state) => state !== donationKey.charityState)
-            .map((state) => (
-              <StatusBadge key={state} tone={keyStateTones[state]}>
-                {t(`user.charity.keyState.${state}`)}
-              </StatusBadge>
-            ))}
+          {donationKey.streak.failureDisabled &&
+          !['ended', 'expired', 'pending'].includes(donationKey.charityState) ? (
+            <StatusBadge tone="bad">{t('user.charity.keyState.failure_disabled')}</StatusBadge>
+          ) : null}
         </div>
       </div>
+      <DonationQuotaNotice state={donationKey.charityState} rows={quotas} />
       {accountID &&
       donationId &&
       donationRevision &&
@@ -1137,16 +1098,6 @@ export function DonationKeyPanel({
         />
       ) : null}
       <dl className="detail-grid economy-key-status-details">
-        {blockingReasons.length > 0 ? (
-          <div className="detail-row">
-            <dt>{t('user.charity.blockingReasons')}</dt>
-            <dd>
-              {blockingReasons.length === 0
-                ? t('user.charity.noBlockingReason')
-                : blockingReasons.map((state) => t(`user.charity.keyState.${state}`)).join(' · ')}
-            </dd>
-          </div>
-        ) : null}
         <div className="detail-row">
           <dt>{t('user.charity.effectiveExpiry')}</dt>
           <dd>
@@ -1163,50 +1114,12 @@ export function DonationKeyPanel({
         title={t('user.charity.quotaDetails')}
       >
         <div className="economy-limit-grid">
-          <section>
-            <h5>{t('user.charity.priceQuota')}</h5>
-            <LimitValue
-              limit={donationKey.limits.price}
-              used={donationKey.usage.priceUsed}
-              inflight={donationKey.usage.priceInflight}
-              amount
-            />
-          </section>
-          <section>
-            <h5>{t('user.charity.callQuota')}</h5>
-            <LimitValue
-              limit={donationKey.limits.calls}
-              used={donationKey.usage.callsUsed}
-              inflight={donationKey.usage.callsInflight}
-            />
-          </section>
-          <section>
-            <h5>{t('user.charity.tokenQuota')}</h5>
-            <LimitValue
-              limit={donationKey.limits.tokens}
-              used={donationKey.usage.tokensUsed}
-              inflight={donationKey.usage.tokensInflight}
-              unit={t('user.charity.tokensUnit')}
-            />
-          </section>
-          <section>
-            <h5>{controlCopy.inputTokens}</h5>
-            <LimitValue
-              limit={donationKey.limits.inputTokens ?? null}
-              used={donationKey.usage.inputTokensUsed ?? '0'}
-              inflight={donationKey.usage.inputTokensInflight ?? '0'}
-              unit={t('user.charity.tokensUnit')}
-            />
-          </section>
-          <section>
-            <h5>{controlCopy.outputTokens}</h5>
-            <LimitValue
-              limit={donationKey.limits.outputTokens ?? null}
-              used={donationKey.usage.outputTokensUsed ?? '0'}
-              inflight={donationKey.usage.outputTokensInflight ?? '0'}
-              unit={t('user.charity.tokensUnit')}
-            />
-          </section>
+          {quotas.map((row) => (
+            <section key={row.metric}>
+              <h5>{headings[row.metric]}</h5>
+              <LimitValue {...row} />
+            </section>
+          ))}
         </div>
         <dl className="detail-grid economy-key-metadata">
           {donationKey.inputTokenReserve != null && donationKey.outputTokenReserve != null ? (
@@ -1242,7 +1155,11 @@ export function DonationKeyPanel({
             <dd>
               <ExactCount
                 value={String(donationKey.tokenReserve)}
-                unit={t('user.charity.tokensPerRequest')}
+                unit={t(
+                  donationKey.tokenReserve === 1
+                    ? 'user.charity.tokenPerRequest'
+                    : 'user.charity.tokensPerRequest',
+                )}
               />
             </dd>
           </div>
@@ -1252,7 +1169,7 @@ export function DonationKeyPanel({
               <dd>
                 {donationKey.streak.failureDisabled
                   ? t('common.resourceHealth.states.failure_disabled')
-                  : t('common.resourceHealth.states.available')}
+                  : t('common.resourceHealth.failureNotPaused')}
               </dd>
             </div>
           ) : null}
@@ -1541,7 +1458,6 @@ export function DonationCard({
               donationId={donation.id}
               donationRevision={donation.revision}
               donationStatus={donation.status}
-              donationSummary={donation.useSummary}
               accountID={accountID}
               compact={visibleKeys.length > 1}
             />
@@ -1557,7 +1473,6 @@ export function DonationCard({
             donationId={donation.id}
             donationRevision={donation.revision}
             donationStatus={donation.status}
-            donationSummary={donation.useSummary}
             accountID={accountID}
           />
         </div>
@@ -1575,7 +1490,6 @@ export function DonationCard({
                   donationId={donation.id}
                   donationRevision={donation.revision}
                   donationStatus={donation.status}
-                  donationSummary={donation.useSummary}
                   accountID={accountID}
                 />
               ))}

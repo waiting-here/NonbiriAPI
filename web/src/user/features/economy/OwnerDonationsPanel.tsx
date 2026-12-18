@@ -2,7 +2,7 @@ import { validManagementSearch } from '@shared/utils/textLimits';
 import {
   DONATION_DISPLAY_STATUSES,
   type DonationDisplayStatus,
-  type UseSummary as DonationUseSummary,
+  donationDisplayStatus,
 } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '@shared/components/UseSummary';
 import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
@@ -344,7 +344,8 @@ function DonationSummary({
         <div className="nb-row__title">
           <h3>{t('user.charity.donationNumber', { id: item.id })}</h3>
           <DonationStatusBadge status={item.status} summary={item.useSummary} />
-          {singleKeyState ? (
+          {singleKeyState &&
+          singleKeyState !== donationDisplayStatus(item.status, item.useSummary) ? (
             <StatusBadge
               tone={
                 singleKeyState === 'available'
@@ -445,14 +446,12 @@ export function OwnerDonationKeys({
   accountID,
   donationID,
   status,
-  summary,
   singleKey = false,
   enabled = true,
 }: {
   accountID: string;
   donationID: string;
   status?: DonationStatus;
-  summary?: DonationUseSummary;
   singleKey?: boolean;
   enabled?: boolean;
 }) {
@@ -527,7 +526,6 @@ export function OwnerDonationKeys({
                 donationKey={key}
                 donationId={donationID}
                 donationStatus={status}
-                donationSummary={summary}
                 donationRevision={key.donationRevision}
                 keyPage={keyPage}
                 accountID={accountID}

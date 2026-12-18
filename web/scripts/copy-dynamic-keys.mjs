@@ -112,13 +112,13 @@ const dynamicCopyKeys = [
       'The directory format selector uses the explicit supported formats.',
     ),
   ),
-  ...['pending', 'disabled', 'suspended', 'exhausted', 'expired', 'ended'].map((state) =>
+  ...['pending', 'disabled', 'suspended', 'expired', 'ended'].map((state) =>
     entry(
       'common',
       `common.operations.charity.sourceBrowser.stateReason.${state}`,
       'src/shared/components/CharitySourceBrowser.tsx',
       't(`common.operations.charity.sourceBrowser.stateReason.${key.charity_state}`)',
-      'The normalized donation key state is closed; available returns no blocking reason.',
+      'Available has no restriction. Quota and rate limits have dedicated explanations.',
     ),
   ),
   // Common charity state/decision/validation domains are finite typed unions.
@@ -455,17 +455,12 @@ const dynamicCopyKeys = [
       'Donation status is normalized to the five-value pending/approved/rejected/deleted/expired union.',
     ),
   ),
-  // User charity key state labels are finite outputs of keyStateKeys.
+  // User charity key state labels mirror the server decision.
   ...[
     'user.charity.keyState.pending',
     'user.charity.keyState.disabled',
-    'user.charity.keyState.physical_disabled',
     'user.charity.keyState.suspended',
-    'user.charity.keyState.failure_disabled',
-    'user.charity.keyState.charity_paused',
-    'user.charity.keyState.price_exhausted',
-    'user.charity.keyState.calls_exhausted',
-    'user.charity.keyState.tokens_exhausted',
+    'user.charity.keyState.rate_limited',
     'user.charity.keyState.exhausted',
     'user.charity.keyState.expired',
     'user.charity.keyState.ended',
@@ -475,8 +470,8 @@ const dynamicCopyKeys = [
       'user',
       key,
       charityPanels,
-      't(`user.charity.keyState.${state}`)',
-      'keyStateKeys emits only this explicitly reviewed set of terminal, blocking, quota, and available states.',
+      't(`user.charity.keyState.${donationKey.charityState}`)',
+      'The donation key reader only accepts these eight states.',
     ),
   ),
   // User charity ended-reason labels use the finite normalized union.

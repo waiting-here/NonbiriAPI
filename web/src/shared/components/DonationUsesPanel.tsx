@@ -169,114 +169,122 @@ export function DonationUsesPanel({
       {!onReviewed ? (
         <DonationUseReviewResults results={receipt.results} labels={receipt.labels} />
       ) : null}
-      <Fold
-        title={t('common.connections.donationMaterials')}
-        open={materialsOpen}
-        onOpenChange={setMaterialsOpen}
-        lazy
-      >
-        {query.isPending ? (
-          <LoadingState />
-        ) : query.error ? (
-          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-        ) : (
-          groups.slice((page - 1) * pager.pageSize, page * pager.pageSize).map((group) => {
-            const first = group.rows[0]!;
-            const material = first.pending ?? first.approved ?? first.latest;
-            const materialKey = (value: UseVersion) =>
-              JSON.stringify([
-                value.credential_id,
-                value.credential_version,
-                value.grant_revision,
-                value.status,
-                value.review_note,
-                value.discovery_source_id,
-                value.discovery_source_revision,
-              ]);
-            const versions = (kind: 'approved' | 'pending' | 'latest') => {
-              const unique = new Map<string, { value: UseVersion; rerankURL?: string }>();
-              for (const row of group.rows) {
-                const value = row[kind];
-                if (!value) continue;
-                const key = materialKey(value);
-                const material = unique.get(key) ?? { value };
-                if (row.native_service === 'rerank') material.rerankURL = value.rerank_url;
-                unique.set(key, material);
-              }
-              return [...unique.values()];
-            };
-            return (
-              <div key={group.id} className="nb-stack nb-stack--sm">
-                <strong className="nb-mono">
-                  {material?.display_head}…{material?.display_tail}
-                </strong>
-                {role !== 'owner'
-                  ? group.rows
-                      .filter((row) => row.native_service === 'rerank')
-                      .map((row) => (
-                        <DonationRerankSettings
-                          key={row.id}
-                          role={role}
-                          donationId={donationId}
-                          use={row}
-                          refresh={refresh}
-                          disabled={locked}
-                        />
-                      ))
-                  : null}
-                {versions('approved').map(({ value, rerankURL }) => (
-                  <VersionMaterial
-                    key={'approved:' + materialKey(value)}
-                    label={t('common.connections.approvedVersion')}
-                    value={value}
-                    rerankURL={rerankURL}
-                    showDiscovery
-                  />
-                ))}
-                {versions('pending').map(({ value, rerankURL }) => (
-                  <VersionMaterial
-                    key={'pending:' + materialKey(value)}
-                    label={t('common.connections.pendingVersion')}
-                    value={value}
-                    rerankURL={rerankURL}
-                    showDiscovery
-                  />
-                ))}
-                {versions('latest')
-                  .filter(({ value }) => value.status !== 'pending' && value.status !== 'approved')
-                  .map(({ value, rerankURL }) => (
+      {role === 'owner' && donationKeyId && !groups.length ? null : (
+        <Fold
+          title={t('common.connections.donationMaterials')}
+          open={materialsOpen}
+          onOpenChange={setMaterialsOpen}
+          lazy
+        >
+          {query.isPending ? (
+            <LoadingState />
+          ) : query.error ? (
+            <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+          ) : groups.length === 0 ? (
+            <p>{t('common.connections.noDonationMaterials')}</p>
+          ) : (
+            groups.slice((page - 1) * pager.pageSize, page * pager.pageSize).map((group) => {
+              const first = group.rows[0]!;
+              const material = first.pending ?? first.approved ?? first.latest;
+              const materialKey = (value: UseVersion) =>
+                JSON.stringify([
+                  value.credential_id,
+                  value.credential_version,
+                  value.grant_revision,
+                  value.status,
+                  value.review_note,
+                  value.discovery_source_id,
+                  value.discovery_source_revision,
+                ]);
+              const versions = (kind: 'approved' | 'pending' | 'latest') => {
+                const unique = new Map<string, { value: UseVersion; rerankURL?: string }>();
+                for (const row of group.rows) {
+                  const value = row[kind];
+                  if (!value) continue;
+                  const key = materialKey(value);
+                  const material = unique.get(key) ?? { value };
+                  if (row.native_service === 'rerank') material.rerankURL = value.rerank_url;
+                  unique.set(key, material);
+                }
+                return [...unique.values()];
+              };
+              return (
+                <div key={group.id} className="nb-stack nb-stack--sm">
+                  <strong className="nb-mono">
+                    {material?.display_head}…{material?.display_tail}
+                  </strong>
+                  {role !== 'owner'
+                    ? group.rows
+                        .filter((row) => row.native_service === 'rerank')
+                        .map((row) => (
+                          <DonationRerankSettings
+                            key={row.id}
+                            role={role}
+                            donationId={donationId}
+                            use={row}
+                            refresh={refresh}
+                            disabled={locked}
+                          />
+                        ))
+                    : null}
+                  {versions('approved').map(({ value, rerankURL }) => (
                     <VersionMaterial
-                      key={'latest:' + materialKey(value)}
-                      label={t('common.operations.charity.review')}
+                      key={'approved:' + materialKey(value)}
+                      label={t('common.connections.approvedVersion')}
                       value={value}
                       rerankURL={rerankURL}
+                      showDiscovery
                     />
                   ))}
-                {role !== 'owner' && !donationKeyId ? (
-                  <DonationKeyCatalogFold
-                    role={role}
-                    accountId={accountId}
-                    donationId={donationId}
-                    keyId={group.id}
-                  />
-                ) : null}
-              </div>
-            );
-          })
-        )}
-        <PagePagination
-          metadata={{
-            page: String(page),
-            page_size: pager.pageSize,
-            total_items: String(groups.length),
-            total_pages: String(pageCount),
-          }}
-          requestedPage={pager.page}
-          busy={query.isFetching || locked}
-          onPageChange={pager.setPage}
-          onPageSizeChange={pager.setPageSize}
-        />
-      </Fold>
+                  {versions('pending').map(({ value, rerankURL }) => (
+                    <VersionMaterial
+                      key={'pending:' + materialKey(value)}
+                      label={t('common.connections.pendingVersion')}
+                      value={value}
+                      rerankURL={rerankURL}
+                      showDiscovery
+                    />
+                  ))}
+                  {versions('latest')
+                    .filter(
+                      ({ value }) => value.status !== 'pending' && value.status !== 'approved',
+                    )
+                    .map(({ value, rerankURL }) => (
+                      <VersionMaterial
+                        key={'latest:' + materialKey(value)}
+                        label={t('common.operations.charity.review')}
+                        value={value}
+                        rerankURL={rerankURL}
+                      />
+                    ))}
+                  {role !== 'owner' && !donationKeyId ? (
+                    <DonationKeyCatalogFold
+                      role={role}
+                      accountId={accountId}
+                      donationId={donationId}
+                      keyId={group.id}
+                    />
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+          {query.isSuccess && groups.length > 1 ? (
+            <PagePagination
+              metadata={{
+                page: String(page),
+                page_size: pager.pageSize,
+                total_items: String(groups.length),
+                total_pages: String(pageCount),
+              }}
+              requestedPage={pager.page}
+              busy={query.isFetching || locked}
+              onPageChange={pager.setPage}
+              onPageSizeChange={pager.setPageSize}
+            />
+          ) : null}
+        </Fold>
+      )}
     </div>
   );
 }
