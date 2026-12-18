@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { PagePagination } from './PagePagination';
+import { usePagePager } from './usePagePager';
 import { usePageResults } from './usePageResults';
 import { CursorPagination } from './CursorPagination';
 import { SimplePager } from './SimplePager';
@@ -19,6 +20,44 @@ function metadata(overrides: Partial<PageMetadata> = {}): PageMetadata {
 }
 
 describe('PagePagination', () => {
+  it('keeps the same result group across local page turns, page sizes and resets', async () => {
+    function Results() {
+      const pager = usePagePager({
+        station: 'user',
+        listType: 'pagination-results-test',
+        scopeKey: 'one',
+      });
+      return (
+        <>
+          <button type="button" onClick={pager.reset}>
+            Clear
+          </button>
+          <div {...pager.results('Services')}>
+            {pager.page} / {pager.pageSize}
+          </div>
+          <PagePagination
+            {...pager.controls}
+            metadata={metadata({ page: pager.page, page_size: pager.pageSize })}
+          />
+        </>
+      );
+    }
+    const view = await renderWithProviders(<Results />, { station: 'user' });
+    const group = screen.getByRole('group', { name: 'Services' });
+    expect(screen.getByRole('navigation')).toHaveAttribute('aria-controls', group.id);
+    await view.user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(group).toHaveFocus();
+    expect(group).toHaveTextContent('2 / 20');
+    const clear = screen.getByRole('button', { name: 'Clear' });
+    await view.user.click(clear);
+    expect(clear).toHaveFocus();
+    expect(group).toHaveTextContent('1 / 20');
+    await view.user.selectOptions(screen.getByRole('combobox'), '50');
+    expect(group).toHaveFocus();
+    expect(group).toHaveTextContent('1 / 50');
+    expect(screen.getByRole('navigation')).toHaveAttribute('aria-controls', group.id);
+  });
+
   it('moves focus only to the requested list and scrolls only if its start is offscreen', async () => {
     function List({ name }: { name: string }) {
       const results = usePageResults(name);

@@ -2,8 +2,12 @@ import { useId } from 'react';
 
 /** Spread on the start of this list. Keep it mounted when retaining the previous page. */
 export function usePageResults(label: string) {
+  return pageResults(useId(), label);
+}
+
+export function pageResults(id: string, label: string) {
   return {
-    id: useId(),
+    id,
     role: 'group',
     'aria-label': label,
     'data-page-results': '',
