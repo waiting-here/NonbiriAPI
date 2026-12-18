@@ -10,11 +10,8 @@ import { formatCount } from '@shared/utils/formatNumber';
 import { listShopCardStatistics, shopStatisticsExportURL } from './api';
 import { ButtonAnchor } from '../operations/ButtonLink';
 import { GachaStatisticsChart } from './GachaStatisticsChart';
-import {
-  StatisticsCount as Count,
-  StatisticsFilters,
-  useStatisticsSearch,
-} from './StatisticsControls';
+import { StatisticsCount as Count, StatisticsFilters } from './StatisticsControls';
+import { useStatisticsSearch } from './useStatisticsSearch';
 import type { CardSort, CardStatistics } from './types';
 import './gacha-statistics.css';
 

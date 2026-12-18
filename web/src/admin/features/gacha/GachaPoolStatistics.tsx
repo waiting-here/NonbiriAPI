@@ -11,11 +11,8 @@ import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { listPoolCardStatistics, listPoolStatistics, poolStatisticsExportURL } from './api';
 import { ButtonAnchor } from '../operations/ButtonLink';
 import { GachaStatisticsChart } from './GachaStatisticsChart';
-import {
-  StatisticsCount as Count,
-  StatisticsFilters,
-  useStatisticsSearch,
-} from './StatisticsControls';
+import { StatisticsCount as Count, StatisticsFilters } from './StatisticsControls';
+import { useStatisticsSearch } from './useStatisticsSearch';
 import type { CardSort, PoolSort, PoolStatistics } from './types';
 import './gacha-statistics.css';
 
