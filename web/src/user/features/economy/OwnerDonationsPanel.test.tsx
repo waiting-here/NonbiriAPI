@@ -9,6 +9,7 @@ import {
 } from '@shared/charityManagement';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { OwnerDonationKeys, OwnerDonationsPanel } from './OwnerDonationsPanel';
+import { normalizeDonationKey } from './normalize';
 import { economyKeys } from './queries';
 import { invalidateConnectionResources, invalidateResourceDependents } from '../core/queries';
 
@@ -124,7 +125,9 @@ function Detail() {
         accountID={session.data.user.id}
         donationID={id}
         status={id === '99' ? 'deleted' : 'pending'}
-        singleKey={id === '1'}
+        directory={Array.from({ length: id === '1' ? 1 : 21 }, (_, index) =>
+          normalizeDonationKey(key(index + 1)),
+        )}
       />
     </div>
   ) : (

@@ -49,7 +49,12 @@ import {
 import { charityControlCopy } from '@shared/components/charityControlCopy';
 import { DonationThanks } from '@shared/components/DonationControlFacts';
 import { CreditAmount, ExactCount } from './ExactValue';
-import { maskedKey } from './format';
+import { maskedKey } from '@shared/operations/maskedKey';
+import {
+  DonationKeyDetails,
+  type KeyLayout,
+  type KeyTarget,
+} from '@shared/components/DonationKeyList';
 import { type DonationQuota } from '@shared/operations/donationQuota';
 import { DonationQuotaNotice } from '@shared/components/DonationQuota';
 import { KeyRateLimitTime } from '@shared/components/KeyRateLimitTime';
@@ -848,7 +853,8 @@ export function DonationKeyPanel({
   donationRevision,
   keyPage,
   useBatch,
-  compact = false,
+  layout = 'standalone',
+  target,
   returnTo,
   ruleSummary,
 }: {
@@ -859,7 +865,8 @@ export function DonationKeyPanel({
   donationRevision?: string;
   keyPage?: QueryKey;
   useBatch?: readonly string[] | undefined;
-  compact?: boolean;
+  layout?: KeyLayout;
+  target?: KeyTarget | undefined;
   returnTo?: string;
   ruleSummary?: ReactNode;
 }) {
@@ -867,11 +874,13 @@ export function DonationKeyPanel({
   const controlCopy = charityControlCopy(i18n.language);
   const location = useLocation();
   const donationPath = donationId ? `/charity/donations/${donationId}` : '/charity';
+  const returnParams = new URLSearchParams(location.search);
+  if (layout !== 'standalone') returnParams.set('donation_key', donationKey.id);
   const serviceReturn = {
     returnTo,
     donationReturnTo:
-      donationId && location.pathname === donationPath
-        ? donationPath + location.search
+      donationId && location.pathname === donationPath && returnParams.size
+        ? donationPath + '?' + returnParams.toString()
         : donationPath,
   };
   const quotas = ownerDonationQuotas(donationKey);
@@ -903,10 +912,15 @@ export function DonationKeyPanel({
       : undefined;
   };
   return (
-    <article className="economy-donation-key">
+    <article className={target ? 'economy-donation-key is-selected' : 'economy-donation-key'}>
       <div className="item-header">
         <div>
-          <h4 className="mono">{maskedKey(donationKey.displayHead, donationKey.displayTail)}</h4>
+          <h4 className="mono donation-key-heading" tabIndex={-1} ref={target?.headingRef}>
+            {layout !== 'standalone' ? (
+              <span className="nb-muted">#{donationKey.id} · </span>
+            ) : null}
+            <bdi>{maskedKey(donationKey.displayHead, donationKey.displayTail)}</bdi>
+          </h4>
           <p className="item-meta">
             {donationKey.source.kind === 'mainstream'
               ? donationKey.source.name
@@ -931,50 +945,6 @@ export function DonationKeyPanel({
         </div>
       </div>
       <DonationQuotaNotice state={donationKey.charityState} rows={quotas} />
-      {donationKey.serviceLimits ? (
-        <div className="nb-stack" role="group" aria-label={t('user.charity.serviceLimits')}>
-          <strong>{t('user.charity.serviceLimits')}</strong>
-          <KeyLimitSummary
-            concurrency={donationKey.serviceLimits.maxConcurrency}
-            rpm={donationKey.serviceLimits.maxRPM}
-            queue={donationKey.serviceLimits}
-          />
-        </div>
-      ) : null}
-      {accountID &&
-      donationId &&
-      donationRevision &&
-      donationKey.endpointId !== undefined &&
-      (donationStatus === 'pending' || donationStatus === 'approved') &&
-      !ended ? (
-        <Fold plain lazy title={t('common.connections.addServices')}>
-          <OwnerUseAddition
-            useBatch={useBatch}
-            accountId={accountID}
-            donationId={donationId}
-            donationRevision={donationRevision}
-            donationKey={donationKey}
-          />
-        </Fold>
-      ) : null}
-      {accountID && donationKey.endpointId && donationKey.endpointKeyId ? (
-        <div className="nb-actions">
-          <Link
-            className="nb-btn nb-btn--secondary"
-            to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}&edit_key=1`}
-            state={serviceReturn}
-          >
-            {t('user.charity.editSharedKeyLimits')}
-          </Link>
-          <Link
-            className="nb-btn nb-btn--ghost"
-            to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}`}
-            state={serviceReturn}
-          >
-            {t('user.charity.manageKeyInService')}
-          </Link>
-        </div>
-      ) : null}
       <KeyRateLimitTime
         until={donationKey.rateLimitedUntil}
         smartBackoff={donationKey.smartBackoff}
@@ -998,94 +968,23 @@ export function DonationKeyPanel({
               : formatDateTime(donationKey.expiresAt)}
           </dd>
         </div>
+        {donationKey.streak.count !== '0' || donationKey.streak.failureDisabled ? (
+          <div className="detail-row">
+            <dt>{t('common.resourceHealth.keyFailures', { count: donationKey.streak.count })}</dt>
+            <dd>
+              {donationKey.streak.failureDisabled
+                ? t('common.resourceHealth.states.failure_disabled')
+                : t('common.resourceHealth.failureNotPaused')}
+            </dd>
+          </div>
+        ) : null}
+        {reason ? (
+          <div className="detail-row">
+            <dt>{t('user.charity.endedReason')}</dt>
+            <dd>{t(reason)}</dd>
+          </div>
+        ) : null}
       </dl>
-      <Fold
-        plain
-        className="economy-key-details"
-        defaultOpen={!compact}
-        title={t('user.charity.quotaDetails')}
-      >
-        <div className="economy-limit-grid">
-          {quotas.map((row) => (
-            <section key={row.metric}>
-              <h5>{headings[row.metric]}</h5>
-              <LimitValue {...row} />
-            </section>
-          ))}
-        </div>
-        <dl className="detail-grid economy-key-metadata">
-          {donationKey.inputTokenReserve != null && donationKey.outputTokenReserve != null ? (
-            <>
-              <div className="detail-row">
-                <dt>{controlCopy.inputReserve}</dt>
-                <dd>
-                  <ExactCount value={donationKey.inputTokenReserve} />
-                </dd>
-              </div>
-              <div className="detail-row">
-                <dt>{controlCopy.outputReserve}</dt>
-                <dd>
-                  <ExactCount value={donationKey.outputTokenReserve} />
-                </dd>
-              </div>
-            </>
-          ) : null}
-          {donationKey.breakdownStartedAt ? (
-            <div className="detail-row">
-              <dt>{controlCopy.breakdown}</dt>
-              <dd>{formatDateTime(donationKey.breakdownStartedAt)}</dd>
-            </div>
-          ) : null}
-          <div className="detail-row">
-            <dt>{controlCopy.unattributed}</dt>
-            <dd>
-              <ExactCount value={donationKey.usage.unattributedTotalTokens ?? '0'} />
-            </dd>
-          </div>
-          <div className="detail-row">
-            <dt>{t('user.charity.tokenReserve')}</dt>
-            <dd>
-              <ExactCount
-                value={String(donationKey.tokenReserve)}
-                unit={t(
-                  donationKey.tokenReserve === 1
-                    ? 'user.charity.tokenPerRequest'
-                    : 'user.charity.tokensPerRequest',
-                )}
-              />
-            </dd>
-          </div>
-          {donationKey.streak.count !== '0' || donationKey.streak.failureDisabled ? (
-            <div className="detail-row">
-              <dt>{t('common.resourceHealth.keyFailures', { count: donationKey.streak.count })}</dt>
-              <dd>
-                {donationKey.streak.failureDisabled
-                  ? t('common.resourceHealth.states.failure_disabled')
-                  : t('common.resourceHealth.failureNotPaused')}
-              </dd>
-            </div>
-          ) : null}
-          {reason ? (
-            <div className="detail-row">
-              <dt>{t('user.charity.endedReason')}</dt>
-              <dd>{t(reason)}</dd>
-            </div>
-          ) : null}
-        </dl>
-      </Fold>
-      {ruleSummary}
-      {accountID && donationId && donationRevision ? (
-        <FailurePolicyControl
-          key={`policy:${accountID}:${donationId}:${donationKey.id}`}
-          role="owner"
-          donationID={donationId}
-          keyID={donationKey.id}
-          revision={donationRevision}
-          threshold={donationKey.failureDisableThreshold}
-          ended={ended}
-          refresh={refreshPolicy}
-        />
-      ) : null}
       {accountID && donationId && donationRevision ? (
         <OwnerFailureReset
           key={`failure-reset:${accountID}:${donationId}:${donationKey.id}`}
@@ -1093,6 +992,7 @@ export function DonationKeyPanel({
           keyID={donationKey.id}
           revision={donationRevision}
           ended={ended}
+          compact={layout === 'compact'}
           disabled={
             (!donationKey.streak.failureDisabled &&
               Number(donationKey.streak.count) === 0 &&
@@ -1105,15 +1005,136 @@ export function DonationKeyPanel({
           }
         />
       ) : null}
-      {accountID && donationId ? (
-        <RecurringLimitsDisclosure
-          key={`recurring:${accountID}:${donationId}:${donationKey.id}`}
-          role="owner"
-          accountId={accountID}
-          donationId={donationId}
-          keyId={donationKey.id}
-        />
-      ) : null}
+      <DonationKeyDetails
+        layout={layout}
+        target={target}
+        finalThreshold={ended ? donationKey.failureDisableThreshold : null}
+      >
+        {donationKey.serviceLimits ? (
+          <div className="nb-stack" role="group" aria-label={t('user.charity.serviceLimits')}>
+            <strong>{t('user.charity.serviceLimits')}</strong>
+            <KeyLimitSummary
+              concurrency={donationKey.serviceLimits.maxConcurrency}
+              rpm={donationKey.serviceLimits.maxRPM}
+              queue={donationKey.serviceLimits}
+            />
+          </div>
+        ) : null}
+        {accountID &&
+        donationId &&
+        donationRevision &&
+        donationKey.endpointId !== undefined &&
+        (donationStatus === 'pending' || donationStatus === 'approved') &&
+        !ended ? (
+          <Fold plain lazy title={t('common.connections.addServices')}>
+            <OwnerUseAddition
+              useBatch={useBatch}
+              accountId={accountID}
+              donationId={donationId}
+              donationRevision={donationRevision}
+              donationKey={donationKey}
+            />
+          </Fold>
+        ) : null}
+        {accountID && donationKey.endpointId && donationKey.endpointKeyId ? (
+          <div className="nb-actions">
+            <Link
+              className="nb-btn nb-btn--secondary"
+              to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}&edit_key=1`}
+              state={serviceReturn}
+            >
+              {t('user.charity.editSharedKeyLimits')}
+            </Link>
+            <Link
+              className="nb-btn nb-btn--ghost"
+              to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}`}
+              state={serviceReturn}
+            >
+              {t('user.charity.manageKeyInService')}
+            </Link>
+          </div>
+        ) : null}
+        <Fold
+          plain
+          className="economy-key-details"
+          defaultOpen={layout !== 'compact'}
+          title={t('user.charity.quotaDetails')}
+        >
+          <div className="economy-limit-grid">
+            {quotas.map((row) => (
+              <section key={row.metric}>
+                <h5>{headings[row.metric]}</h5>
+                <LimitValue {...row} />
+              </section>
+            ))}
+          </div>
+          <dl className="detail-grid economy-key-metadata">
+            {donationKey.inputTokenReserve != null && donationKey.outputTokenReserve != null ? (
+              <>
+                <div className="detail-row">
+                  <dt>{controlCopy.inputReserve}</dt>
+                  <dd>
+                    <ExactCount value={donationKey.inputTokenReserve} />
+                  </dd>
+                </div>
+                <div className="detail-row">
+                  <dt>{controlCopy.outputReserve}</dt>
+                  <dd>
+                    <ExactCount value={donationKey.outputTokenReserve} />
+                  </dd>
+                </div>
+              </>
+            ) : null}
+            {donationKey.breakdownStartedAt ? (
+              <div className="detail-row">
+                <dt>{controlCopy.breakdown}</dt>
+                <dd>{formatDateTime(donationKey.breakdownStartedAt)}</dd>
+              </div>
+            ) : null}
+            <div className="detail-row">
+              <dt>{controlCopy.unattributed}</dt>
+              <dd>
+                <ExactCount value={donationKey.usage.unattributedTotalTokens ?? '0'} />
+              </dd>
+            </div>
+            <div className="detail-row">
+              <dt>{t('user.charity.tokenReserve')}</dt>
+              <dd>
+                <ExactCount
+                  value={String(donationKey.tokenReserve)}
+                  unit={t(
+                    donationKey.tokenReserve === 1
+                      ? 'user.charity.tokenPerRequest'
+                      : 'user.charity.tokensPerRequest',
+                  )}
+                />
+              </dd>
+            </div>
+          </dl>
+        </Fold>
+        {ruleSummary}
+        {accountID && donationId && donationRevision ? (
+          <FailurePolicyControl
+            key={`policy:${accountID}:${donationId}:${donationKey.id}`}
+            role="owner"
+            donationID={donationId}
+            keyID={donationKey.id}
+            revision={donationRevision}
+            threshold={donationKey.failureDisableThreshold}
+            ended={ended}
+            refresh={refreshPolicy}
+          />
+        ) : null}
+        {accountID && donationId ? (
+          <RecurringLimitsDisclosure
+            key={`recurring:${accountID}:${donationId}:${donationKey.id}`}
+            role="owner"
+            accountId={accountID}
+            donationId={donationId}
+            keyId={donationKey.id}
+          />
+        ) : null}
+      </DonationKeyDetails>
     </article>
   );
 }

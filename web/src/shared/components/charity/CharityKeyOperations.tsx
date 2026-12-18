@@ -20,7 +20,8 @@ import { ApiError, isManagementForbidden, isUnauthorized } from '@shared/query/h
 import { timeDraftSignature, type TimeStation } from '@shared/time';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { DonationKeyDetails, type KeyLayout, type KeyTarget } from '../DonationKeyList';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { logManagementReturnPath } from '../log/managementNavigation';
@@ -226,25 +227,89 @@ export function KeyQuotaFields({
   );
 }
 
+function ManagedKeyStatus({ item }: { item: ManagedDonationKey }) {
+  const { t } = useTranslation();
+  const endReason = keyEndReasonLabel(item.charity_state, item.ended_reason);
+  return (
+    <>
+      <div className="nb-toolbar">
+        <StatusBadge
+          tone={
+            item.streak.failure_disabled ||
+            item.charity_state === 'suspended' ||
+            item.charity_state === 'exhausted'
+              ? 'bad'
+              : item.charity_state === 'available'
+                ? 'ok'
+                : item.charity_state === 'pending' || item.charity_state === 'rate_limited'
+                  ? 'warn'
+                  : 'neutral'
+          }
+        >
+          {t(charityStateKey(item.charity_state))}
+        </StatusBadge>
+        <span>
+          {t('common.operations.charity.physicalState', {
+            state: t(item.physical_enabled ? 'common.enabled' : 'common.disabled'),
+          })}
+        </span>
+        {item.streak.count !== '0' || item.streak.failure_disabled ? (
+          <span>{t('common.resourceHealth.keyFailures', { count: item.streak.count })}</span>
+        ) : null}
+        <span>
+          {t(item.idle ? 'common.donationHandling.idle' : 'common.donationHandling.bound', {
+            count: item.binding_count,
+          })}
+        </span>
+      </div>
+      {endReason ? (
+        <p>
+          {t('common.operations.charity.endedReason')} · {t(endReason)}
+        </p>
+      ) : null}
+      <DonationQuotaNotice state={item.charity_state} rows={managedDonationQuotas(item)} />
+    </>
+  );
+}
+
 export function DonationKeyEditor(
   props: Parameters<typeof DonationKeySettings>[0] & {
     accountId: string;
     useBatch?: readonly string[] | undefined;
+    layout?: KeyLayout;
+    target?: KeyTarget | undefined;
+    binding?: ReactNode;
+    children?: ReactNode;
     refreshLimits: (reason: LimitsRefresh) => Promise<ManagedKeyLimitsAuthority | null>;
   },
 ) {
   const { t } = useTranslation();
-  const ended = managedKeyEnded(props.item, props.donation.status);
-  const editable = canMaintainDonationKey(props.donation, props.item);
+  const { role, item, layout = 'standalone', target } = props;
+  const modelID = useCharityModelScope();
+  const ended = managedKeyEnded(item, props.donation.status);
+  const editable = canMaintainDonationKey(props.donation, item);
   return (
     <section className="nb-subcard nb-unframed donation-key-editor">
-      <h4>
-        {t('common.donationReview.memberHeading', {
-          head: props.item.display_head,
-          tail: props.item.display_tail,
-        })}
+      <h4 className="donation-key-heading" tabIndex={-1} ref={target?.headingRef}>
+        {layout !== 'standalone' ? <span className="nb-muted">#{item.id} · </span> : null}
+        <bdi>
+          {t('common.donationReview.memberHeading', {
+            head: item.display_head,
+            tail: item.display_tail,
+          })}
+        </bdi>
       </h4>
-      <DonationSourceContext source={props.item.safe_source} />
+      {item.safe_note ? (
+        <p>
+          <bdi>{item.safe_note}</bdi>
+        </p>
+      ) : null}
+      <DonationSourceContext source={item.safe_source} />
+      <p className="nb-muted">
+        <GatewayConnectorLabel value={item.safe_source.connector_type} /> ·{' '}
+        {item.safe_source.base_url}
+      </p>
+      <ManagedKeyStatus item={item} />
       <ServiceHealth statuses={props.item.service_statuses} />
       {!ended ? (
         <DonationKeyUseControls
@@ -261,26 +326,54 @@ export function DonationKeyEditor(
           smartBackoff={props.item.smart_backoff}
         />
       ) : null}
-      {editable ? <ManagedKeyLimitsControl {...props} refresh={props.refreshLimits} /> : null}
-      {editable || ended ? (
-        <Fold
-          title={t('common.operations.charity.failureStrategy', {
-            defaultValue: 'Failure strategy',
-          })}
-        >
-          <FailurePolicyControl
-            key={props.accountId}
-            role={props.role}
-            donationID={props.donation.id}
-            keyID={props.item.id}
-            revision={props.donation.revision}
-            ended={ended}
-            threshold={props.item.failure_disable_threshold}
-            refresh={async () => (await props.refreshLimits('reconcile'))?.donationRevision}
-          />
-        </Fold>
+      {props.binding || !modelID ? (
+        <div className="nb-actions">
+          {props.binding}
+          {!modelID ? (
+            item.endpoint_key_id ? (
+              <Link
+                className="nb-btn nb-btn--secondary"
+                to={
+                  role === 'admin'
+                    ? `/logs?endpoint_key_id=${encodeURIComponent(item.endpoint_key_id)}`
+                    : `/steward?tab=logs&endpoint_key_id=${encodeURIComponent(item.endpoint_key_id)}`
+                }
+              >
+                {t('common.operations.logs.viewKeyLogs')}
+              </Link>
+            ) : (
+              <p className="nb-muted">{t('common.operations.logs.keyLogsUnavailable')}</p>
+            )
+          ) : null}
+        </div>
       ) : null}
-      <DonationKeySettings key={props.item.id} {...props} />
+      <DonationKeyDetails
+        layout={layout}
+        target={target}
+        finalThreshold={ended ? item.failure_disable_threshold : null}
+      >
+        {editable ? <ManagedKeyLimitsControl {...props} refresh={props.refreshLimits} /> : null}
+        {editable || ended ? (
+          <Fold
+            title={t('common.operations.charity.failureStrategy', {
+              defaultValue: 'Failure strategy',
+            })}
+          >
+            <FailurePolicyControl
+              key={props.accountId}
+              role={props.role}
+              donationID={props.donation.id}
+              keyID={props.item.id}
+              revision={props.donation.revision}
+              ended={ended}
+              threshold={props.item.failure_disable_threshold}
+              refresh={async () => (await props.refreshLimits('reconcile'))?.donationRevision}
+            />
+          </Fold>
+        ) : null}
+        <DonationKeySettings key={props.item.id} {...props} />
+        {props.children}
+      </DonationKeyDetails>
     </section>
   );
 }
@@ -350,7 +443,6 @@ function DonationKeySettings({
   );
   const validationError = keySettingsError(draft, item.authorized_expires_at);
   const terminal = managedKeyEnded(item, donation.status);
-  const endReason = keyEndReasonLabel(item.charity_state, item.ended_reason);
   const capabilityLost = [save.error, save.refreshError].some(
     (failure) =>
       isUnauthorized(failure) ||
@@ -370,60 +462,7 @@ function DonationKeySettings({
   }
   return (
     <div className="nb-stack">
-      {!modelID ? (
-        item.endpoint_key_id ? (
-          <div className="nb-actions">
-            <Link
-              className="nb-btn nb-btn--secondary"
-              to={
-                role === 'admin'
-                  ? `/logs?endpoint_key_id=${encodeURIComponent(item.endpoint_key_id)}`
-                  : `/steward?tab=logs&endpoint_key_id=${encodeURIComponent(item.endpoint_key_id)}`
-              }
-            >
-              {t('common.operations.logs.viewKeyLogs')}
-            </Link>
-          </div>
-        ) : (
-          <p className="nb-muted">{t('common.operations.logs.keyLogsUnavailable')}</p>
-        )
-      ) : null}
-      <p className="nb-muted">
-        <GatewayConnectorLabel value={item.safe_source.connector_type} /> ·{' '}
-        {item.safe_source.base_url}
-      </p>
       <h5>{copy.keyUsage}</h5>
-      <div className="nb-toolbar">
-        <StatusBadge
-          tone={
-            item.streak.failure_disabled ||
-            item.charity_state === 'suspended' ||
-            item.charity_state === 'exhausted'
-              ? 'bad'
-              : item.charity_state === 'available'
-                ? 'ok'
-                : item.charity_state === 'pending' || item.charity_state === 'rate_limited'
-                  ? 'warn'
-                  : 'neutral'
-          }
-        >
-          {t(charityStateKey(item.charity_state))}
-        </StatusBadge>
-        <span>
-          {t('common.operations.charity.physicalState', {
-            state: t(item.physical_enabled ? 'common.enabled' : 'common.disabled'),
-          })}
-        </span>
-        {item.streak.count !== '0' || item.streak.failure_disabled ? (
-          <span>{t('common.resourceHealth.keyFailures', { count: item.streak.count })}</span>
-        ) : null}
-        <span>
-          {t(item.idle ? 'common.donationHandling.idle' : 'common.donationHandling.bound', {
-            count: item.binding_count,
-          })}
-        </span>
-      </div>
-      <DonationQuotaNotice state={item.charity_state} rows={quotas} />
       <dl className="nb-kv">
         <DonationQuotaValues rows={quotas} />
         <dt>{copy.breakdown}</dt>
@@ -442,12 +481,6 @@ function DonationKeySettings({
             ? t('common.operations.charity.noExpiry')
             : formatDateTime(item.authorized_expires_at)}
         </dd>
-        {endReason ? (
-          <>
-            <dt>{t('common.operations.charity.endedReason')}</dt>
-            <dd>{t(endReason)}</dd>
-          </>
-        ) : null}
       </dl>
       {save.receipt && (
         <KeyManagementReceiptView

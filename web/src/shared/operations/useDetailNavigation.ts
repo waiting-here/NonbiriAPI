@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from 'react';
 export function useDetailNavigation<
   ListElement extends HTMLElement = HTMLDivElement,
   DetailElement extends HTMLElement = HTMLDivElement,
->(selection: string, ready = true) {
+>(selection: string, ready: boolean | 'nested' = true) {
   const listNode = useRef<ListElement | null>(null);
   const detailNode = useRef<DetailElement | null>(null);
   const previousSelection = useRef('');
@@ -48,6 +48,13 @@ export function useDetailNavigation<
     // Keep the navigation pending until the caller reports that the layout is
     // complete, so a later list response cannot move the focused target away.
     if (!ready || pendingNavigation.current !== selection) return;
+    // A deep link can have its own destination inside this detail. Consume the
+    // outer request even if a later page turn clears that inner selection.
+    if (selection && ready === 'nested') {
+      pendingNavigation.current = null;
+      pendingFocus.current = null;
+      return;
+    }
     const active = document.activeElement;
     const currentFocus =
       active instanceof HTMLElement && active !== document.body && active.isConnected

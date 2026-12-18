@@ -1276,19 +1276,30 @@ for (const station of ['admin', 'user'] as const) {
       await expect.poll(() => new URL(page.url()).searchParams.get('donation_key')).toBe('1020');
       const selectedKey = page.locator('section.nb-subcard.is-selected');
       await expect(
-        selectedKey.getByRole('heading', { name: 'Service key detail-head…21', exact: true }),
+        selectedKey.getByRole('heading', {
+          name: '#1020 · Service key detail-head…21',
+          exact: true,
+        }),
       ).toBeVisible();
       await expect(
         page.getByRole('heading', { name: 'Service key detail-head…1', exact: true }),
       ).toHaveCount(0);
-      await selectedKey.scrollIntoViewIfNeeded();
+      const keyHeading = selectedKey.getByRole('heading', {
+        name: '#1020 · Service key detail-head…21',
+        exact: true,
+      });
+      await expect(keyHeading).toBeInViewport();
+      await expect(keyHeading).toBeFocused();
       if (EVIDENCE_DIR) {
         await mkdir(EVIDENCE_DIR, { recursive: true });
         await page.screenshot({ path: resolve(EVIDENCE_DIR, station + '-bound-key.png') });
       }
       await page.reload();
       await expect(
-        selectedKey.getByRole('heading', { name: 'Service key detail-head…21', exact: true }),
+        selectedKey.getByRole('heading', {
+          name: '#1020 · Service key detail-head…21',
+          exact: true,
+        }),
       ).toBeVisible();
       await page
         .getByRole('button', { name: 'Return to model configuration', exact: true })
@@ -1304,7 +1315,10 @@ for (const station of ['admin', 'user'] as const) {
       expect(params.has('donation_id')).toBe(false);
       await page.goBack();
       await expect(
-        selectedKey.getByRole('heading', { name: 'Service key detail-head…21', exact: true }),
+        selectedKey.getByRole('heading', {
+          name: '#1020 · Service key detail-head…21',
+          exact: true,
+        }),
       ).toBeVisible();
       await assertStationClean(page, setup);
     },

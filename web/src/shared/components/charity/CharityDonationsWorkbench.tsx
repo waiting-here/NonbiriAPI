@@ -43,6 +43,9 @@ import {
 } from '@shared/operations/donationPages';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
+import { useDonationKeyPage, useDonationKeyTarget } from '@shared/operations/useDonationKeyPage';
+import { usePageResults } from '@shared/operations/usePageResults';
+import { DonationKeyFinder, keyLayout } from '../DonationKeyList';
 import { usePagePager } from '@shared/operations/usePagePager';
 import { singleFilter, useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -124,6 +127,7 @@ type DonationReviewInput = {
 };
 
 interface DonationDetailProps {
+  navigationReady: boolean;
   item: ManagedDonation;
   role: CharityRole;
   accountId: string;
@@ -150,6 +154,7 @@ function DonationDetail(props: DonationDetailProps) {
         <DonationReview key={props.item.id} {...props} onPendingChange={setReviewPending} />
       ) : null}
       <DonationKeyPages
+        navigationReady={props.navigationReady}
         disabled={props.busy || reviewPending}
         item={props.item}
         role={props.role}
@@ -628,6 +633,7 @@ function DonationReview({
 }
 
 function DonationKeyPages({
+  navigationReady,
   item,
   disabled = false,
   role,
@@ -636,6 +642,7 @@ function DonationKeyPages({
   onCapabilityLoss,
 }: {
   disabled?: boolean;
+  navigationReady: boolean;
   item: ManagedDonation;
   role: CharityRole;
   accountId: string;
@@ -653,22 +660,11 @@ function DonationKeyPages({
     scopeKey: `${accountId}:${item.id}`,
     pageParam: 'donation_keys_page',
     pageSizeParam: 'donation_keys_page_size',
+    clearOnWindowChange: 'donation_key',
   });
-  const focusKey = selectedID(params, 'donation_key');
-  const focusIndex = focusKey ? item.keys.findIndex((key) => key.id === focusKey) : -1;
-  const needsFocusPage = focusIndex >= 0 && !params.has('donation_keys_page');
-  const page = needsFocusPage ? String(Math.floor(focusIndex / pager.pageSize) + 1) : pager.page;
-  useEffect(() => {
-    if (needsFocusPage)
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          next.set('donation_keys_page', page);
-          return next;
-        },
-        { replace: true },
-      );
-  }, [needsFocusPage, page, setParams]);
+  const lookup = useDonationKeyPage(item.keys, pager);
+  const { page, focusKey } = lookup;
+  const results = usePageResults(t('common.operations.charity.donationKeys'));
   const queryKey = [
     ...charityKeys.root(role),
     'key-pages',
@@ -697,6 +693,10 @@ function DonationKeyPages({
   );
   const staleRevision = keys.data?.data.some((key) => key.donation_revision !== item.revision);
   const maintenanceScopeRequired = keys.data?.data.some((key) => key.maintenance_scope_required);
+  const { resultsRef, missing, targetFor } = useDonationKeyTarget(lookup, keys, {
+    ready: navigationReady,
+    enabled: !bindingKey && item.keys.length > 1,
+  });
   const bindingItem =
     keys.data?.data.find((key) => key.key_id === bindingKey) ??
     (bindingSnapshot?.key_id === bindingKey ? bindingSnapshot : null);
@@ -707,7 +707,11 @@ function DonationKeyPages({
       </p>
     );
   if (keys.error && !isTemporaryReadError(keys.error))
-    return <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />;
+    return (
+      <div {...results} ref={resultsRef}>
+        <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
+      </div>
+    );
   if (bindingItem && canMaintainDonationKey(item, bindingItem))
     return (
       <DonationBindingWorkflow
@@ -749,6 +753,19 @@ function DonationKeyPages({
       {maintenanceScopeRequired ? (
         <Note>{t('common.donationHistory.maintenanceScope')}</Note>
       ) : null}
+      <DonationKeyFinder
+        onChoose={lookup.choose}
+        entries={item.keys.map((key) => ({
+          id: key.id,
+          head: key.display_head,
+          tail: key.display_tail,
+          note: key.safe_note,
+          source:
+            key.safe_source.kind === 'mainstream'
+              ? `${key.safe_source.name} · ${key.safe_source.base_url}`
+              : key.safe_source.base_url,
+        }))}
+      />
       <DonationDiscoveryControl
         key={`discovery:${role}:${accountId}:${item.id}`}
         role={role}
@@ -778,136 +795,153 @@ function DonationKeyPages({
           choices={keys.data.data.map((key) => keyResetChoice(key, t, item.status))}
         />
       ) : null}
-      {focusKey && focusIndex === -1 ? (
-        <p className="inline-notice">{t('common.operations.charity.selectedKeyMissing')}</p>
-      ) : null}
-      {keys.isPending ? (
-        <LoadingState />
-      ) : keys.error ? (
-        <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
-      ) : null}
-      {staleRevision ? (
-        <div role="status">
-          <p>{t('common.operations.charity.changedWhileReading')}</p>
-          <button type="button" className="nb-btn nb-btn--secondary" onClick={() => void refresh()}>
-            {t('common.refresh')}
-          </button>
-        </div>
-      ) : null}
-      {keys.data ? (
-        <>
-          <fieldset
-            className="nb-stack nb-unframed"
-            disabled={keys.isFetching || Boolean(keys.error) || staleRevision}
-          >
-            {keys.data.data.map((key) => (
-              <section
-                className={key.id === focusKey ? 'nb-subcard is-selected' : 'nb-subcard'}
-                key={key.id}
-              >
-                {canMaintainDonationKey(item, key) ? (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={() => {
-                      setBindingSnapshot(key);
-                      setParams((current) => {
-                        const next = new URLSearchParams(current);
-                        next.set('binding_key', key.key_id);
-                        next.delete('binding_target');
-                        return next;
-                      });
-                    }}
-                  >
-                    {t(
-                      key.can_manage === undefined
-                        ? 'common.workflow.bindThisKey'
-                        : 'common.connections.modelsAndBindings',
-                    )}
-                  </Button>
-                ) : null}
-                <DonationKeyEditor
-                  useBatch={batches.get(key.id)}
+      <div {...results} ref={resultsRef}>
+        {missing ? (
+          <p className="inline-notice">{t('common.operations.charity.selectedKeyMissing')}</p>
+        ) : null}
+        {keys.isPending ? (
+          <LoadingState />
+        ) : keys.error ? (
+          <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
+        ) : null}
+        {staleRevision ? (
+          <div role="status">
+            <p>{t('common.operations.charity.changedWhileReading')}</p>
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              onClick={() => void refresh()}
+            >
+              {t('common.refresh')}
+            </button>
+          </div>
+        ) : null}
+        {keys.data ? (
+          <>
+            <fieldset
+              className="nb-stack nb-unframed"
+              disabled={keys.isFetching || Boolean(keys.error) || staleRevision}
+            >
+              {keys.data.data.map((key) => (
+                <section
+                  className={key.id === focusKey ? 'nb-subcard is-selected' : 'nb-subcard'}
                   key={key.id}
-                  accountId={accountId}
-                  item={key}
-                  // A summary can advance while the key page still holds its previous values.
-                  donation={{ id: item.id, status: item.status, revision: key.donation_revision }}
-                  role={role}
-                  refresh={refresh}
-                  refreshLimits={async (reason) => {
-                    const detailKey = [...charityKeys.donation(role, item.id), accountId];
-                    if (!(await refreshKeyLimits(client, role, reason, [detailKey, queryKey])))
-                      return null;
-                    const current = client
-                      .getQueryData<NonNullable<typeof keys.data>>(queryKey)
-                      ?.data.find((entry) => entry.id === key.id);
-                    if (!current) throw new ApiError('not_found', 'Donation key not found.', 404);
-                    const latest = client.getQueryData<ManagedDonation>(detailKey);
-                    if (current.donation_revision !== latest?.revision)
-                      throw new ApiError(
-                        'service_unavailable',
-                        'Donation details changed during the read.',
-                        503,
-                      );
-                    return { item: current, donationRevision: current.donation_revision };
-                  }}
-                  onCapabilityLoss={onCapabilityLoss}
-                />
-                <DonationKeyCatalogFold
-                  role={role}
-                  accountId={accountId}
-                  donationId={item.id}
-                  keyId={key.id}
-                  onCapabilityLoss={onCapabilityLoss}
-                />
-                {!key.maintenance_scope_required ? (
-                  <>
-                    <DonationKeyModels
+                >
+                  <DonationKeyEditor
+                    target={targetFor(key.id)}
+                    layout={keyLayout(item.keys.length, keys.data.data.length)}
+                    binding={
+                      canMaintainDonationKey(item, key) ? (
+                        <Button
+                          type="button"
+                          variant="primary"
+                          onClick={() => {
+                            setBindingSnapshot(key);
+                            setParams((current) => {
+                              const next = new URLSearchParams(current);
+                              next.set('donation_key', key.id);
+                              next.set('binding_key', key.key_id);
+                              next.delete('binding_target');
+                              return next;
+                            });
+                          }}
+                        >
+                          {t(
+                            key.can_manage === undefined
+                              ? 'common.workflow.bindThisKey'
+                              : 'common.connections.modelsAndBindings',
+                          )}
+                        </Button>
+                      ) : null
+                    }
+                    useBatch={batches.get(key.id)}
+                    key={key.id}
+                    accountId={accountId}
+                    item={key}
+                    // A summary can advance while the key page still holds its previous values.
+                    donation={{ id: item.id, status: item.status, revision: key.donation_revision }}
+                    role={role}
+                    refresh={refresh}
+                    refreshLimits={async (reason) => {
+                      const detailKey = [...charityKeys.donation(role, item.id), accountId];
+                      if (!(await refreshKeyLimits(client, role, reason, [detailKey, queryKey])))
+                        return null;
+                      const current = client
+                        .getQueryData<NonNullable<typeof keys.data>>(queryKey)
+                        ?.data.find((entry) => entry.id === key.id);
+                      if (!current) throw new ApiError('not_found', 'Donation key not found.', 404);
+                      const latest = client.getQueryData<ManagedDonation>(detailKey);
+                      if (current.donation_revision !== latest?.revision)
+                        throw new ApiError(
+                          'service_unavailable',
+                          'Donation details changed during the read.',
+                          503,
+                        );
+                      return { item: current, donationRevision: current.donation_revision };
+                    }}
+                    onCapabilityLoss={onCapabilityLoss}
+                  >
+                    <DonationKeyCatalogFold
                       role={role}
                       accountId={accountId}
                       donationId={item.id}
                       keyId={key.id}
-                      editable={!managedKeyEnded(key, item.status)}
                       onCapabilityLoss={onCapabilityLoss}
                     />
-                    <DonationDiscoveryControl
-                      key={`discovery:${role}:${accountId}:${key.id}`}
-                      role={role}
-                      target={{ donation_id: item.id, key_id: key.id }}
-                      disabled={managedKeyEnded(key, item.status)}
-                      onCapabilityLoss={onCapabilityLoss}
-                    />
-                    <RecurringLimitsDisclosure
-                      disabled={disabled || keys.isFetching || Boolean(keys.error) || staleRevision}
-                      accountId={accountId}
-                      role={role}
-                      donationId={item.id}
-                      keyId={key.id}
-                      label={t('common.operations.charity.keyHeading', {
-                        id: key.id,
-                        head: key.display_head,
-                        tail: key.display_tail,
-                      })}
-                      readOnly={managedKeyEnded(key, item.status)}
-                      onSaved={() => {
-                        void refresh();
-                      }}
-                      onCapabilityLoss={onCapabilityLoss}
-                    />
-                  </>
-                ) : null}
-              </section>
-            ))}
-          </fieldset>
-          <PagePagination
-            metadata={keys.data.pagination}
-            requestedPage={page}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-            busy={keys.isFetching}
-          />
-        </>
+                    {!key.maintenance_scope_required ? (
+                      <>
+                        <DonationKeyModels
+                          role={role}
+                          accountId={accountId}
+                          donationId={item.id}
+                          keyId={key.id}
+                          editable={!managedKeyEnded(key, item.status)}
+                          onCapabilityLoss={onCapabilityLoss}
+                        />
+                        <DonationDiscoveryControl
+                          key={`discovery:${role}:${accountId}:${key.id}`}
+                          role={role}
+                          target={{ donation_id: item.id, key_id: key.id }}
+                          disabled={managedKeyEnded(key, item.status)}
+                          onCapabilityLoss={onCapabilityLoss}
+                        />
+                        <RecurringLimitsDisclosure
+                          disabled={
+                            disabled || keys.isFetching || Boolean(keys.error) || staleRevision
+                          }
+                          accountId={accountId}
+                          role={role}
+                          donationId={item.id}
+                          keyId={key.id}
+                          label={t('common.operations.charity.keyHeading', {
+                            id: key.id,
+                            head: key.display_head,
+                            tail: key.display_tail,
+                          })}
+                          readOnly={managedKeyEnded(key, item.status)}
+                          onSaved={() => {
+                            void refresh();
+                          }}
+                          onCapabilityLoss={onCapabilityLoss}
+                        />
+                      </>
+                    ) : null}
+                  </DonationKeyEditor>
+                </section>
+              ))}
+            </fieldset>
+          </>
+        ) : null}
+      </div>
+      {keys.data ? (
+        <PagePagination
+          resultsId={results.id}
+          metadata={keys.data.pagination}
+          requestedPage={page}
+          onPageChange={pager.setPage}
+          onPageSizeChange={pager.setPageSize}
+          busy={keys.isFetching}
+        />
       ) : null}
     </Card>
   );
@@ -1157,7 +1191,17 @@ export function DonationsPanel({
   });
   const listReady = !filtersValid || (!list.isPending && !list.isFetching);
   const navigationReady = listReady && (!selected || (!detail.isPending && !detail.isFetching));
-  const { listRef, detailRef, remember } = useDetailNavigation(selected, navigationReady);
+  const requestedKey = selectedID(searchParams, 'donation_key');
+  const keyDestination =
+    !binding &&
+    !detail.error &&
+    detail.data &&
+    detail.data.keys.length > 1 &&
+    detail.data.keys.some((key) => key.id === requestedKey);
+  const { listRef, detailRef, remember } = useDetailNavigation(
+    selected,
+    navigationReady && keyDestination ? 'nested' : navigationReady,
+  );
   const capabilityLost =
     isManagementForbidden(list.error) || isUnauthorized(list.error) || isUnauthorized(detail.error);
   useSnapshotRefresh(list, binding ? [] : [list.data?.refreshAt]);
@@ -1713,6 +1757,7 @@ export function DonationsPanel({
                     />
                     <DonationDetail
                       key={current.id}
+                      navigationReady={navigationReady}
                       item={current}
                       accountId={accountId}
                       busy={detail.isFetching}

@@ -177,6 +177,43 @@
   padding: var(--nb-space-4) min(var(--nb-space-4), 3%);
 }
 
+.economy-donation-key > .item-header {
+  margin-block-end: var(--nb-space-3);
+}
+
+.economy-donation-key .donation-key-heading {
+  margin-block: 0 var(--nb-space-2);
+  font-size: var(--nb-font-size-md, 1rem);
+}
+
+.economy-donation-key .economy-key-status-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-2) var(--nb-space-4);
+  margin-block: var(--nb-space-3);
+}
+
+.economy-key-status-details .detail-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--nb-space-1) var(--nb-space-2);
+  border: 0;
+  padding: 0;
+}
+
+.economy-key-status-details dd {
+  margin: 0;
+}
+
+.economy-failure-reset .muted {
+  margin-block: var(--nb-space-1) var(--nb-space-2);
+}
+
+.economy-failure-reset + .donation-key-details {
+  margin-block-start: var(--nb-space-2);
+}
+
 .economy-donation-key > .inline-notice {
   margin-block: var(--nb-space-3);
 }

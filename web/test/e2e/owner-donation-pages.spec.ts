@@ -321,6 +321,88 @@ for (const [width, locale, theme] of [
   });
 }
 
+test('a donor finds duplicate masks across pages and goes straight to a key from a stale link', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const items = Array.from({ length: 23 }, (_, index) => ({
+    ...key(index + 1),
+    ...(index === 1 || index === 21 ? { display_head: 'shared' } : {}),
+    ...(index === 0 ? { charity_state: 'expired', expires_at: 2 } : {}),
+  }));
+  const keys = page.locator('.economy-owner-keys');
+  const reads: string[] = [];
+  await page.route('**/api/donations/21**', async (route) => {
+    const url = new URL(route.request().url());
+    expect(route.request().method()).toBe('GET');
+    if (url.pathname === '/api/donations/21') return route.fulfill({ json: detail(items) });
+    if (url.pathname === '/api/donations/21/uses')
+      return route.fulfill({ json: pageWindow([], url.searchParams) });
+    expect(url.pathname).toBe('/api/donations/21/keys');
+    const view = url.searchParams.get('view');
+    reads.push(url.search);
+    const visible = items.filter(
+      (row) => view === 'all' || (row.charity_state === 'expired') === (view === 'ended'),
+    );
+    await route.fulfill({ json: pageWindow(visible, url.searchParams) });
+  });
+  const url = USER_ORIGIN + '/charity/donations/21?donation_keys_view=current&donation_keys_page=1';
+  await page.goto(url + '&donation_key=22');
+  const focused = keys.locator('.economy-donation-key.is-selected');
+  await expect(focused.getByRole('heading', { name: /shared…tail/ })).toBeInViewport();
+  await expect(page).toHaveURL(/donation_keys_page=2/);
+  await expect(focused.locator('.donation-key-details')).toHaveAttribute('open', '');
+  const initialReads = reads.length;
+  const jump = keys.getByRole('searchbox', { name: 'Find a key' });
+  await jump.fill('no such source');
+  await expect(keys.getByText('No matching keys in this view.')).toBeVisible();
+  await jump.fill('shared…tail');
+  await expect(keys.getByRole('button', { name: /shared…tail/ })).toHaveCount(2);
+  await expect(keys.getByRole('button', { name: /^#1 · / })).toHaveCount(0);
+  expect(reads).toHaveLength(initialReads);
+  await keys.getByRole('button', { name: /^#2 · shared…tail/ }).click();
+  await expect(page).toHaveURL(/donation_key=2(?:&|$)/);
+  await expect(page).toHaveURL(/donation_keys_page=1/);
+  await expect(focused).toContainText('shared…tail');
+  await expect(focused.getByRole('heading', { name: /shared…tail/ })).toBeFocused();
+  await expect(jump).toHaveValue('');
+  const panel = focused.locator('.donation-key-details');
+  const threshold = panel.getByLabel(commonEn.common.failurePolicy.label);
+  await threshold.fill('17');
+  await panel.locator(':scope > summary').click();
+  await expect(threshold).toBeHidden();
+  await jump.fill('#2');
+  await jump.press('Enter');
+  await expect(threshold).toHaveValue('17');
+  await expect(focused.getByRole('heading', { name: /shared…tail/ })).toBeFocused();
+  await jump.fill('#3');
+  await jump.press('Enter');
+  await expect(focused.getByRole('heading', { name: /head3…tail/ })).toBeFocused();
+  await expect(focused.getByLabel(commonEn.common.failurePolicy.label)).toHaveValue('10');
+  await jump.fill('#2');
+  await jump.press('Enter');
+  await expect(threshold).toHaveValue('17');
+  await expect(focused.getByRole('heading')).toBeInViewport();
+  await keys.getByRole('button', { name: commonEn.common.next, exact: true }).click();
+  await expect(page).toHaveURL(/donation_keys_page=2/);
+  await expect(page).not.toHaveURL(/donation_key=/);
+  await expect(focused).toHaveCount(0);
+  await expect(keys.locator('.economy-donation-key h4').first()).toBeInViewport();
+  await expect(keys.locator('[data-page-results]')).toBeFocused();
+  await page.goto(url + '&donation_key=99');
+  await expect(keys.getByText(commonEn.common.operations.charity.selectedKeyMissing)).toBeVisible();
+  await expect(focused).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(1);
+});
+
 test('the empty ended view gains keys as they expire without losing the selected filter', async ({
   page,
 }) => {

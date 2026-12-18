@@ -1,5 +1,8 @@
 import { donationUseBatches } from '@shared/operations/useDonationUses';
-import { keySharingEnded } from '@shared/operations/donationLifecycle';
+import { donationEnded, keySharingEnded } from '@shared/operations/donationLifecycle';
+import { DonationKeyFinder, keyLayout } from '@shared/components/DonationKeyList';
+import { useDonationKeyPage, useDonationKeyTarget } from '@shared/operations/useDonationKeyPage';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { validManagementSearch } from '@shared/utils/textLimits';
 import {
   DONATION_DISPLAY_STATUSES,
@@ -22,7 +25,6 @@ import { isTemporaryReadError } from '@shared/query/http';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { copyForRecurringLimits } from '@shared/components/recurringLimitsCopy';
 import { DonationKeyPanel } from './CharityPanels';
-import { donationEnded } from '@shared/operations/donationLifecycle';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { DonationThanks } from '@shared/components/DonationControlFacts';
 import { Field, TextFilterBar, Fold, StatusBadge, Tabs } from '@shared/components/ui';
@@ -37,7 +39,7 @@ import {
 } from './donationPages';
 import { DonationHistoryBatch, DonationHistoryToggle } from './DonationHistoryControls';
 import { ExactCount } from './ExactValue';
-import type { DonationStatus } from './types';
+import type { DonationKey, DonationStatus } from './types';
 
 const VIEWS = ['current', 'history', 'hidden', 'all'] as const;
 const viewLabel = {
@@ -74,6 +76,17 @@ function inFamily(key: QueryKey | undefined, prefix: QueryKey): boolean {
 
 const canShowLastRead = (error: unknown) => !error || isTemporaryReadError(error);
 
+const accountParameters = [
+  'donation_q',
+  'donation_view',
+  'donation_key',
+  'donation_keys_view',
+  'donation_status',
+  'donation_expanded',
+  'donations_page',
+  'donation_keys_page',
+];
+
 export function OwnerDonationsPanel({
   accountID,
   enabled = true,
@@ -84,30 +97,12 @@ export function OwnerDonationsPanel({
   const [contextAccount, setContextAccount] = useState(accountID);
   const [params, setParams] = useSearchState();
   const changingAccount = contextAccount !== accountID;
-  const accountParameters = [
-    'donation_q',
-    'donation_view',
-    'donation_keys_view',
-    'donation_status',
-    'donation_expanded',
-    'donations_page',
-    'donation_keys_page',
-  ];
   const needsAccountCleanup = accountParameters.some((name) => params.has(name));
   if (changingAccount && !needsAccountCleanup) setContextAccount(accountID);
   useEffect(() => {
     if (!changingAccount) return;
     const next = new URLSearchParams(params);
-    for (const name of [
-      'donation_q',
-      'donation_view',
-      'donation_keys_view',
-      'donation_status',
-      'donation_expanded',
-      'donations_page',
-      'donation_keys_page',
-    ])
-      next.delete(name);
+    for (const name of accountParameters) next.delete(name);
     if (next.toString() !== params.toString()) setParams(next, { replace: true });
   }, [accountID, changingAccount, params, setParams]);
   if (changingAccount) return <LoadingState />;
@@ -192,6 +187,7 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
   if (expanded && enabled) {
     const returnParams = new URLSearchParams(params);
     returnParams.delete('donation_expanded');
+    returnParams.delete('donation_key');
     returnParams.delete('donation_keys_page');
     returnParams.delete('donation_keys_view');
     const returnSearch = returnParams.toString();
@@ -225,6 +221,8 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
               'donation_status',
               'donations_page',
               'donation_expanded',
+              'donation_key',
+              'donation_keys_page',
               'donation_keys_view',
             ])
               next.delete(key);
@@ -452,19 +450,20 @@ export function OwnerDonationKeys({
   accountID,
   donationID,
   status,
-  singleKey = false,
+  directory,
   enabled = true,
 }: {
   accountID: string;
   donationID: string;
   status?: DonationStatus;
-  singleKey?: boolean;
+  directory: DonationKey[];
   enabled?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const copy = copyForRecurringLimits(i18n.language);
   const location = useLocation();
   const [params, setParams] = useSearchState();
+  const singleKey = directory.length === 1;
   const rawView = single(params, 'donation_keys_view');
   const view: OwnerDonationKeyView = singleKey
     ? 'all'
@@ -484,8 +483,16 @@ export function OwnerDonationKeys({
     scopeKey: `${accountID}:${donationID}`,
     pageParam: 'donation_keys_page',
     pageSizeParam: 'donation_keys_page_size',
+    clearOnWindowChange: 'donation_key',
   });
-  const effectivePage = singleKey ? '1' : pager.page;
+  const visible = directory.filter(
+    (key) =>
+      view === 'all' ||
+      (view === 'ended') === keySharingEnded(key.charityState, key.endedReason, status),
+  );
+  const lookup = useDonationKeyPage(visible, pager);
+  const results = usePageResults(t('common.operations.charity.donationKeys'));
+  const effectivePage = singleKey ? '1' : lookup.page;
   const effectivePageSize = singleKey ? 20 : pager.pageSize;
   const family = [...economyKeys.owner(accountID), 'keys-page', donationID, view];
   const keyPage = [...family, effectivePage, effectivePageSize];
@@ -517,70 +524,94 @@ export function OwnerDonationKeys({
       .filter((key) => !keySharingEnded(key.charityState, key.endedReason, status))
       .map((key) => key.id),
   );
+  const { resultsRef, missing, targetFor } = useDonationKeyTarget(lookup, query);
   const keysBody = (
     <>
-      {query.error ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
-      {query.isPending ? <LoadingState /> : null}
-      {query.data && canShowLastRead(query.error) ? (
-        <>
-          {!query.data.data.length && !query.error && !query.isFetching ? (
-            <p>{t(emptyKeyViewLabel[view])}</p>
-          ) : null}
-          <fieldset
-            className="nb-unframed"
-            disabled={query.isFetching || Boolean(query.error)}
-            aria-busy={query.isFetching}
-          >
-            {query.data.data.map((key) => (
-              <DonationKeyPanel
-                key={key.id}
-                donationKey={key}
-                donationId={donationID}
-                donationStatus={status}
-                donationRevision={key.donationRevision}
-                keyPage={keyPage}
-                useBatch={batches.get(key.id)}
-                accountID={accountID}
-                returnTo={returnTo}
-                ruleSummary={
-                  key.ruleCount !== '0' ? (
-                    <div className="economy-owner-rule-preview">
-                      <strong>{copy.ruleCount(Number(key.ruleCount))}</strong>
-                      {key.rules.map((rule) => (
-                        <p key={rule.id}>
-                          {copy.modeValue[rule.mode]} · {copy.intervalValue[rule.interval]} ·{' '}
-                          {copy.metricValue[rule.metric]} · {copy.state[rule.state]}
-                          <br />
-                          {copy.limit}: {rule.limit} · {copy.used}: {rule.used} · {copy.reserved}:{' '}
-                          {rule.reserved} · {copy.remaining}: {rule.remaining}
-                        </p>
-                      ))}
-                      {BigInt(key.ruleCount) > BigInt(key.rules.length) ? (
-                        <p className="nb-muted">
-                          {t('user.charity.ownerPages.rulesPreview', {
-                            shown: key.rules.length,
-                            total: key.ruleCount,
-                          })}
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null
-                }
-                compact={!singleKey && query.data.data.length > 1}
-              />
-            ))}
-          </fieldset>
-          {!singleKey && (query.data.data.length > 0 || pager.page !== '1') ? (
-            <PagePagination
-              alwaysShowJump
-              metadata={query.data.pagination}
-              requestedPage={pager.page}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-              busy={query.isFetching}
-            />
-          ) : null}
-        </>
+      <DonationKeyFinder
+        key={view}
+        onChoose={lookup.choose}
+        entries={visible.map((key) => ({
+          id: key.id,
+          head: key.displayHead,
+          tail: key.displayTail,
+          source:
+            key.source.kind === 'mainstream'
+              ? `${key.source.name} · ${key.source.baseUrl}`
+              : key.source.baseUrl,
+        }))}
+      />
+      <div {...results} ref={resultsRef}>
+        {missing ? <p role="status">{t('common.operations.charity.selectedKeyMissing')}</p> : null}
+        {query.error ? (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : null}
+        {query.isPending ? <LoadingState /> : null}
+        {query.data && canShowLastRead(query.error) ? (
+          <>
+            {!query.data.data.length && !query.error && !query.isFetching ? (
+              <p>{t(emptyKeyViewLabel[view])}</p>
+            ) : null}
+            <fieldset
+              className="nb-stack nb-unframed"
+              disabled={query.isFetching || Boolean(query.error)}
+              aria-busy={query.isFetching}
+            >
+              {query.data.data.map((key) => (
+                <DonationKeyPanel
+                  key={key.id}
+                  donationKey={key}
+                  donationId={donationID}
+                  donationStatus={status}
+                  donationRevision={key.donationRevision}
+                  keyPage={keyPage}
+                  useBatch={batches.get(key.id)}
+                  accountID={accountID}
+                  returnTo={returnTo}
+                  ruleSummary={
+                    key.ruleCount !== '0' ? (
+                      <div className="economy-owner-rule-preview">
+                        <strong>{copy.ruleCount(Number(key.ruleCount))}</strong>
+                        {key.rules.map((rule) => (
+                          <p key={rule.id}>
+                            {copy.modeValue[rule.mode]} · {copy.intervalValue[rule.interval]} ·{' '}
+                            {copy.metricValue[rule.metric]} · {copy.state[rule.state]}
+                            <br />
+                            {copy.limit}: {rule.limit} · {copy.used}: {rule.used} · {copy.reserved}:{' '}
+                            {rule.reserved} · {copy.remaining}: {rule.remaining}
+                          </p>
+                        ))}
+                        {BigInt(key.ruleCount) > BigInt(key.rules.length) ? (
+                          <p className="nb-muted">
+                            {t('user.charity.ownerPages.rulesPreview', {
+                              shown: key.rules.length,
+                              total: key.ruleCount,
+                            })}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null
+                  }
+                  layout={keyLayout(directory.length, query.data.data.length)}
+                  target={targetFor(key.id)}
+                />
+              ))}
+            </fieldset>
+          </>
+        ) : null}
+      </div>
+      {!singleKey &&
+      query.data &&
+      canShowLastRead(query.error) &&
+      (query.data.data.length > 0 || effectivePage !== '1') ? (
+        <PagePagination
+          resultsId={results.id}
+          alwaysShowJump
+          metadata={query.data.pagination}
+          requestedPage={effectivePage}
+          onPageChange={pager.setPage}
+          onPageSizeChange={pager.setPageSize}
+          busy={query.isFetching}
+        />
       ) : null}
     </>
   );
@@ -604,6 +635,7 @@ export function OwnerDonationKeys({
             setParams((previous) => {
               const next = new URLSearchParams(previous);
               next.set('donation_keys_view', value);
+              next.delete('donation_key');
               next.delete('donation_keys_page');
               return next;
             })
