@@ -229,88 +229,88 @@ export function PriceTemplateManagement({
               )}
             </Field>
           </TextFilterBar>
-          {!queryValid ? null : list.isPending ? (
-            <LoadingState />
-          ) : list.error ? (
-            <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-          ) : (
-            <>
-              {list.data.data.length ? (
-                <DataTable
-                  caption={t('common.workflow.templates')}
-                  rows={list.data.data}
-                  rowKey={(row) => row.id}
-                  columns={[
-                    {
-                      key: 'name',
-                      header: t('common.workflow.templateName'),
-                      cell: 'title',
-                      render: (row) => (
-                        <>
-                          <strong className="nb-template-name" title={row.name}>
-                            {row.name}
-                          </strong>
-                          {row.description ? (
-                            <TextSummary text={row.description} className="nb-small nb-muted" />
-                          ) : null}
-                        </>
-                      ),
-                    },
-                    {
-                      key: 'state',
-                      header: t('common.workflow.templateState'),
-                      cell: 'status',
-                      render: (row) => (
-                        <StatusBadge tone={row.enabled ? 'ok' : 'neutral'}>
-                          {t(row.enabled ? 'common.enabled' : 'common.disabled')}
-                        </StatusBadge>
-                      ),
-                    },
-                    {
-                      key: 'price',
-                      header: t('common.operations.charity.pricing'),
-                      cell: 'meta',
-                      render: (row) => <PriceConfigBrief config={row} role={role} />,
-                    },
-                    {
-                      key: 'updated',
-                      header: t('common.templateManagement.updated'),
-                      cell: 'meta',
-                      render: (row) => formatTime(row.updated_at),
-                    },
-                    {
-                      key: 'actions',
-                      header: t('common.workflow.actions'),
-                      cell: 'action',
-                      align: 'action',
-                      render: (row) => (
-                        <Button
-                          id={`edit-price-template-${row.id}`}
-                          disabled={list.isFetching}
-                          onClick={() => select(row.id)}
-                        >
-                          {t('common.edit')}
-                        </Button>
-                      ),
-                    },
-                  ]}
+          <div {...pager.results(t('common.workflow.templates'))} className="nb-stack">
+            {!queryValid ? null : list.isPending ? (
+              <LoadingState />
+            ) : list.error ? (
+              <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+            ) : (
+              <>
+                {list.data.data.length ? (
+                  <DataTable
+                    caption={t('common.workflow.templates')}
+                    rows={list.data.data}
+                    rowKey={(row) => row.id}
+                    columns={[
+                      {
+                        key: 'name',
+                        header: t('common.workflow.templateName'),
+                        cell: 'title',
+                        render: (row) => (
+                          <>
+                            <strong className="nb-template-name" title={row.name}>
+                              {row.name}
+                            </strong>
+                            {row.description ? (
+                              <TextSummary text={row.description} className="nb-small nb-muted" />
+                            ) : null}
+                          </>
+                        ),
+                      },
+                      {
+                        key: 'state',
+                        header: t('common.workflow.templateState'),
+                        cell: 'status',
+                        render: (row) => (
+                          <StatusBadge tone={row.enabled ? 'ok' : 'neutral'}>
+                            {t(row.enabled ? 'common.enabled' : 'common.disabled')}
+                          </StatusBadge>
+                        ),
+                      },
+                      {
+                        key: 'price',
+                        header: t('common.operations.charity.pricing'),
+                        cell: 'meta',
+                        render: (row) => <PriceConfigBrief config={row} role={role} />,
+                      },
+                      {
+                        key: 'updated',
+                        header: t('common.templateManagement.updated'),
+                        cell: 'meta',
+                        render: (row) => formatTime(row.updated_at),
+                      },
+                      {
+                        key: 'actions',
+                        header: t('common.workflow.actions'),
+                        cell: 'action',
+                        align: 'action',
+                        render: (row) => (
+                          <Button
+                            id={`edit-price-template-${row.id}`}
+                            disabled={list.isFetching}
+                            onClick={() => select(row.id)}
+                          >
+                            {t('common.edit')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                ) : (
+                  <EmptyState
+                    title={t('common.workflow.noTemplates')}
+                    body={t('common.templateManagement.empty')}
+                  />
+                )}
+                <PagePagination
+                  alwaysShowJump
+                  metadata={list.data.pagination}
+                  {...pager.controls}
+                  busy={list.isFetching}
                 />
-              ) : (
-                <EmptyState
-                  title={t('common.workflow.noTemplates')}
-                  body={t('common.templateManagement.empty')}
-                />
-              )}
-              <PagePagination
-                alwaysShowJump
-                metadata={list.data.pagination}
-                requestedPage={pager.page}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
-                busy={list.isFetching}
-              />
-            </>
-          )}
+              </>
+            )}
+          </div>
         </PanelBody>
       </Panel>
     </div>
