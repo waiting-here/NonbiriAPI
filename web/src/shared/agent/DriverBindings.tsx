@@ -12,13 +12,13 @@ import { AgentError } from './AgentParts';
 import {
   effectiveBinding,
   driverLabel,
-  getDrivers,
   saveBinding,
   type BindingUpdate,
   type DriverBinding,
   type DriverConfiguration,
   type DriverScope,
 } from './driversApi';
+import type { ReloadDrivers } from './DriverPanel';
 
 const bindingVersion = (value?: DriverBinding) => value && value.revision + '/' + value.driver_id;
 
@@ -28,7 +28,7 @@ export function BindingEditor({
   actor = '0',
   label,
   account,
-  onConfiguration,
+  reload,
   onRetain,
 }: {
   config: DriverConfiguration;
@@ -36,7 +36,7 @@ export function BindingEditor({
   actor?: string;
   label: string;
   account: string;
-  onConfiguration: (value: DriverConfiguration) => void;
+  reload: ReloadDrivers;
   onRetain?: (id: string, keep: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -94,14 +94,11 @@ export function BindingEditor({
       return result;
     },
     reconcile: async (input, failure, context) => {
-      const latest = await getDrivers(context.signal);
+      const latest = await reload(context);
       const binding = latest.bindings.find(
         (item) => item.scope === input.scope && item.actor_id === input.actor_id,
       );
-      context.commit(() => {
-        onConfiguration(latest);
-        if (failure) setCurrent({ binding });
-      });
+      if (failure) context.commit(() => setCurrent({ binding }));
     },
   });
   const unresolved = operation.outcome === 'unknown' || operation.outcome === 'conflict';
@@ -225,11 +222,11 @@ export function BindingEditor({
 export function DriverBindings({
   config,
   account,
-  onConfiguration,
+  reload,
 }: {
   config: DriverConfiguration;
   account: string;
-  onConfiguration: (value: DriverConfiguration) => void;
+  reload: ReloadDrivers;
 }) {
   const { t } = useTranslation();
   const [page, setPage] = useState('1');
@@ -270,7 +267,7 @@ export function DriverBindings({
           scope={scope}
           label={t(`common.agent.drivers.scopes.${scope}`)}
           account={account}
-          onConfiguration={onConfiguration}
+          reload={reload}
         />
       ))}
       <Fold
@@ -328,7 +325,7 @@ export function DriverBindings({
                     actor={id}
                     label={t('common.agent.drivers.forSteward', { name: label(id) })}
                     account={account}
-                    onConfiguration={onConfiguration}
+                    reload={reload}
                     onRetain={retainEditor}
                   />
                 </div>

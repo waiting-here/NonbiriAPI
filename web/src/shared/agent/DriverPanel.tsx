@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { OperationContext } from '@shared/operations/useRetainedOperation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Button, DataTable, Panel, PanelBody, PanelHead } from '@shared/components/ui';
@@ -10,13 +11,37 @@ import { DriverBindings } from './DriverBindings';
 import { DriverProfileEditor } from './DriverProfileEditor';
 import { getDrivers, newProfile, type DriverConfiguration, type DriverProfile } from './driversApi';
 
+export type ReloadDrivers = (context: OperationContext) => Promise<DriverConfiguration>;
+
+// Profiles, bindings and background refetches all replace the same snapshot.
+// A later read starts after its own write, so an older response must not
+// restore the previous list. Keep each write's cancellation and error handling.
+function useDriverReader() {
+  const latest = useRef<Promise<DriverConfiguration> | null>(null);
+  return async (signal: AbortSignal) => {
+    let request = getDrivers(signal);
+    latest.current = request;
+    for (;;) {
+      try {
+        const snapshot = await request;
+        if (request === latest.current) return snapshot;
+      } catch (error) {
+        if (signal.aborted || request === latest.current || !isTemporaryReadError(error))
+          throw error;
+      }
+      request = latest.current;
+    }
+  };
+}
+
 export function DriverPanel({ account, active }: { account: string; active: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const queryKey = [...agentRoot('admin', account), 'drivers'];
+  const read = useDriverReader();
   const config = useQuery({
     queryKey,
-    queryFn: ({ signal }) => getDrivers(signal),
+    queryFn: ({ signal }) => read(signal),
     enabled: active,
     retry: false,
   });
@@ -31,7 +56,11 @@ export function DriverPanel({ account, active }: { account: string; active: bool
     setSelected((old) =>
       old?.profile.id === profile.id ? old : { instance: (old?.instance ?? 0) + 1, profile },
     );
-  const update = (value: DriverConfiguration) => client.setQueryData(queryKey, value);
+  const reload: ReloadDrivers = async (context) => {
+    const snapshot = await read(context.signal);
+    context.commit(() => client.setQueryData(queryKey, snapshot));
+    return snapshot;
+  };
   const remember = (profile: DriverProfile) => {
     setSelected((old) => (old ? { ...old, profile } : null));
     if (!profile.id) return;
@@ -126,7 +155,7 @@ export function DriverPanel({ account, active }: { account: string; active: bool
                     stale={!!config.error}
                     onProfile={remember}
                     account={account}
-                    onConfiguration={update}
+                    reload={reload}
                     onSelect={open}
                     onClose={() => setSelected(null)}
                   />
@@ -144,7 +173,7 @@ export function DriverPanel({ account, active }: { account: string; active: bool
           />
           <PanelBody>
             <fieldset disabled={!!config.error}>
-              <DriverBindings config={data} account={account} onConfiguration={update} />
+              <DriverBindings config={data} account={account} reload={reload} />
             </fieldset>
           </PanelBody>
         </Panel>

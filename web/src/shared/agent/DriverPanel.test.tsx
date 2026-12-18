@@ -561,6 +561,90 @@ describe('Model source settings', () => {
     expect(within(editor).getByRole('button', { name: common.common.save })).toBeDisabled();
     expect(within(editor).getByLabelText(text.name)).toHaveValue('Candidate');
   });
+  it('does not let the earlier binding read undo another saved selection', async () => {
+    const { user, queryClient } = await mount();
+    const input = (name: string) => screen.getByRole('combobox', { name });
+    const first = input(text.scopes.admin_chat);
+    const second = input(text.scopes.auto_review);
+    const submit = async (field: HTMLElement) => {
+      await user.selectOptions(field, '1');
+      await user.click(
+        within(field.closest('form')!).getByRole('button', { name: common.common.save }),
+      );
+    };
+    const key = ['admin', 'ai', 'synthetic', 'drivers'];
+    let finish!: () => void;
+    const older = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    mocks.drivers.mockImplementationOnce(async () => {
+      const copy = config;
+      await older;
+      return copy;
+    });
+    mocks.binding.mockImplementation(async (edit) => {
+      const row = {
+        scope: edit.scope,
+        actor_id: edit.actor_id,
+        driver_id: edit.driver_id,
+        revision: '1',
+      };
+      config = { ...config, bindings: [...config.bindings, row] };
+      return row;
+    });
+    await submit(first);
+    await waitFor(() => expect(mocks.drivers).toHaveBeenCalledTimes(2));
+    await submit(second);
+    await waitFor(() =>
+      expect(queryClient.getQueryData<DriverConfiguration>(key)?.bindings).toHaveLength(2),
+    );
+    await act(async () => finish());
+    await waitFor(() => expect(first).toBeEnabled());
+    expect(config.bindings).toHaveLength(2);
+    expect(second).toHaveValue('1');
+    expect(first).toHaveValue('1');
+    expect(queryClient.getQueryData<DriverConfiguration>(key)?.bindings).toEqual(config.bindings);
+    expect(mocks.binding).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['snapshot', 'timeout'])(
+    'keeps a saved assignment when a late background read returns a %s',
+    async (result) => {
+      const { user, queryClient } = await mount();
+      const key = ['admin', 'ai', 'synthetic', 'drivers'];
+      let release!: () => void;
+      const older = new Promise<void>((done) => {
+        release = done;
+      });
+      mocks.drivers.mockImplementationOnce(async () => {
+        const previous = config;
+        await older;
+        if (result === 'timeout') throw new ApiError('service_unavailable', 'Old refresh', 503);
+        return previous;
+      });
+      const background = queryClient.refetchQueries({ queryKey: key, exact: true });
+      await waitFor(() => expect(mocks.drivers).toHaveBeenCalledTimes(2));
+      const editor = screen.getByRole('combobox', { name: text.scopes.admin_chat });
+      await user.selectOptions(editor, '1');
+      await user.click(
+        within(editor.closest('form')!).getByRole('button', { name: common.common.save }),
+      );
+      await waitFor(() =>
+        expect(queryClient.getQueryData<DriverConfiguration>(key)?.bindings).toHaveLength(1),
+      );
+      await act(async () => {
+        release();
+        await background;
+      });
+      expect(editor).toHaveValue('1');
+      expect(editor).toBeEnabled();
+      expect(queryClient.getQueryData<DriverConfiguration>(key)).toEqual(config);
+      expect(queryClient.getQueryState(key)?.error).toBeNull();
+      expect(mocks.binding).toHaveBeenCalledTimes(1);
+      expect(mocks.drivers).toHaveBeenCalledTimes(3);
+    },
+  );
+
   it('rechecks the assigned source even when the binding revision was reused', async () => {
     const first = profile();
     const second = { ...first, id: '2', settings: { ...first.settings, driver_id: '2' } };

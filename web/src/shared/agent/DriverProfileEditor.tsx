@@ -17,7 +17,6 @@ import {
   deleteProfile,
   discoverProfileModels,
   newProfile,
-  getDrivers,
   profileUpdate,
   saveProfile,
   type DriverConfiguration,
@@ -25,6 +24,7 @@ import {
   type DriverProvider,
   type ProfileUpdate,
 } from './driversApi';
+import type { ReloadDrivers } from './DriverPanel';
 
 type Intent =
   | { action: 'save'; id: string | null; input: ProfileUpdate; previousIDs: string[] }
@@ -34,7 +34,7 @@ export function DriverProfileEditor({
   initial,
   config,
   account,
-  onConfiguration,
+  reload,
   stale,
   onProfile,
   onSelect,
@@ -43,7 +43,7 @@ export function DriverProfileEditor({
   initial: DriverProfile;
   config: DriverConfiguration;
   account: string;
-  onConfiguration: (value: DriverConfiguration) => void;
+  reload: ReloadDrivers;
   stale: boolean;
   onProfile: (value: DriverProfile) => void;
   onSelect: (value: DriverProfile) => void;
@@ -139,11 +139,8 @@ export function DriverProfileEditor({
     execute: async (intent, secret, _operationKey, context) => {
       if (intent.action === 'delete') {
         await deleteProfile(intent.id, intent.revision, context.signal);
-        const latest = await getDrivers(context.signal);
-        context.commit(() => {
-          onConfiguration(latest);
-          onClose();
-        });
+        await reload(context);
+        context.commit(onClose);
         return null;
       }
       const value = await saveProfile(
@@ -170,9 +167,8 @@ export function DriverProfileEditor({
       return value;
     },
     reconcile: async (intent, failure, context) => {
-      const latest = await getDrivers(context.signal);
+      const latest = await reload(context);
       context.commit(() => {
-        onConfiguration(latest);
         if (!failure) return;
         setDeleting(false);
         if (intent.action === 'delete' || intent.id)
@@ -199,9 +195,8 @@ export function DriverProfileEditor({
   const read = useOperation<string, never, void>({
     authorityRoot: root,
     execute: async (id, _secret, _operationKey, context) => {
-      const latest = await getDrivers(context.signal);
+      const latest = await reload(context);
       context.commit(() => {
-        onConfiguration(latest);
         const saved = latest.profiles.find((profile) => profile.id === id);
         if (saved) {
           update(saved);
