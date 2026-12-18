@@ -179,6 +179,25 @@ describe('administrator draw statistics', () => {
       '/admin/api/gacha/statistics/pools/permanent/export?format=csv',
     );
   });
+  it('goes back to the same pool button and reopens the current card page', async () => {
+    const view = await setup();
+    const panel = await screen.findByRole('region', { name: 'Selected pool statistics' });
+    await within(panel).findByRole('table', { name: 'Card counts' });
+    const list = screen.getByRole('table', { name: 'Pool statistics' });
+    const back = within(panel).getByRole('button', { name: 'Back to pools' });
+    await view.user.click(within(panel).getByRole('button', { name: 'Next' }));
+    await within(panel).findByText('card-21');
+    const read = view.requests.length;
+    await view.user.click(back);
+    const selected = within(list).getByRole('button', { name: 'View current pool' });
+    expect(selected).toHaveFocus();
+    await view.user.keyboard('{Enter}');
+    expect(panel).toHaveFocus();
+    await view.user.tab();
+    expect(back).toHaveFocus();
+    expect(within(panel).getByText('card-21')).toBeVisible();
+    expect(view.requests).toHaveLength(read);
+  });
   it('retains removed pool statistics and zero counts with unspecified rarity', async () => {
     const view = await setup();
     const list = await screen.findByRole('table', { name: 'Pool statistics' });
@@ -186,6 +205,9 @@ describe('administrator draw statistics', () => {
     await view.user.click(within(removed).getByRole('button', { name: 'View card counts' }));
     const panel = screen.getByRole('region', { name: 'Selected pool statistics' });
     await within(panel).findByRole('heading', { name: 'Removed season' });
+    expect(panel).toHaveFocus();
+    await view.user.click(within(panel).getByRole('button', { name: 'Back to pools' }));
+    expect(within(removed).getByRole('button', { name: 'View current pool' })).toHaveFocus();
     expect(within(panel).getByText('Pool configuration removed')).toBeVisible();
     expect(within(panel).getByText('This pool has no completed draw results yet.')).toBeVisible();
     expect(

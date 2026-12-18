@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, DataTable, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { useSearchState } from '@shared/operations/useSearchState';
+import { revealPageResults } from '@shared/operations/usePageResults';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { formatCount } from '@shared/utils/formatNumber';
@@ -21,6 +22,7 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
   const dateTime = useDateTimeFormatter();
   const [params, setParams] = useSearchState();
   const detailRef = useRef<HTMLDivElement>(null);
+  const selectedButton = useRef<HTMLButtonElement>(null);
   const poolSort: PoolSort = params.get('stats_pool_sort') === 'draws' ? 'draws' : 'recent';
   const rawCardSort = params.get('stats_card_sort');
   const cardSort: CardSort =
@@ -59,7 +61,7 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
     enabled: Boolean(accountKey) && poolsValid,
   });
   const selectedId =
-    params.get('stats_pool') ?? (poolsValid ? pools.data?.items[0]?.id : undefined);
+    params.get('stats_pool') || (poolsValid ? pools.data?.items[0]?.id : undefined);
   const cardPager = useUrlPagePager({
     station: 'admin',
     listType: 'gacha-pool-card-statistics',
@@ -231,15 +233,17 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
                         cell: 'action',
                         render: (row) => (
                           <Button
+                            ref={row.id === selectedId ? selectedButton : undefined}
                             aria-pressed={row.id === selectedId}
                             onClick={() => {
-                              requestAnimationFrame(() =>
-                                detailRef.current?.scrollIntoView?.({ block: 'start' }),
-                              );
+                              const target = detailRef.current;
+                              target?.focus({ preventScroll: true });
+                              target?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+                              if (params.get('stats_pool') === row.id) return;
                               setParams((previous) => {
                                 const next = new URLSearchParams(previous);
                                 next.set('stats_pool', row.id);
-                                next.delete('stats_cards_page');
+                                if (row.id !== selectedId) next.delete('stats_cards_page');
                                 return next;
                               });
                             }}
@@ -271,30 +275,51 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
         </PanelBody>
       </Panel>
       {selectedId ? (
-        <div ref={detailRef} className="gacha-stats-detail">
-          <Panel aria-label={t('admin.gachaStats.selectedPoolStatistics')}>
+        <div
+          ref={detailRef}
+          tabIndex={-1}
+          role="region"
+          aria-label={t('admin.gachaStats.selectedPoolStatistics')}
+          className="gacha-stats-detail"
+        >
+          <Panel>
             <PanelHead
               title={pool ? poolName(pool) : t('admin.gachaStats.cardsTitle')}
               description={pool ? period(pool) : undefined}
               actions={
-                pool ? (
-                  <div className="nb-actions">
-                    <ButtonAnchor
-                      variant="secondary"
-                      href={poolStatisticsExportURL(pool.id, 'csv')}
-                      download
-                    >
-                      {t('admin.gachaStats.downloadCSV')}
-                    </ButtonAnchor>
-                    <ButtonAnchor
-                      variant="secondary"
-                      href={poolStatisticsExportURL(pool.id, 'json')}
-                      download
-                    >
-                      {t('admin.gachaStats.downloadJSON')}
-                    </ButtonAnchor>
-                  </div>
-                ) : undefined
+                <div className="nb-actions gacha-stats-links">
+                  <Button
+                    onClick={() => {
+                      const trigger = selectedButton.current;
+                      if (!trigger) {
+                        revealPageResults(poolPager.controls.resultsId);
+                        return;
+                      }
+                      trigger.focus({ preventScroll: true });
+                      trigger.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+                    }}
+                  >
+                    {t('admin.gachaStats.backToPools')}
+                  </Button>
+                  {pool && (
+                    <>
+                      <ButtonAnchor
+                        variant="secondary"
+                        href={poolStatisticsExportURL(pool.id, 'csv')}
+                        download
+                      >
+                        {t('admin.gachaStats.downloadCSV')}
+                      </ButtonAnchor>
+                      <ButtonAnchor
+                        variant="secondary"
+                        href={poolStatisticsExportURL(pool.id, 'json')}
+                        download
+                      >
+                        {t('admin.gachaStats.downloadJSON')}
+                      </ButtonAnchor>
+                    </>
+                  )}
+                </div>
               }
             />
             <PanelBody>
