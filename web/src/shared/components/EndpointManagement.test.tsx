@@ -7,7 +7,12 @@ import copy from '../i18n/common/en.json';
 
 const baseURL = 'https://provider.example/v1?region=eu%2Fwest';
 function fixture(managed = false) {
-  const requests: { path: string; method: string; body?: unknown }[] = [];
+  const requests: {
+    path: string;
+    method: string;
+    params: Record<string, string>;
+    body?: unknown;
+  }[] = [];
   const page = (data: unknown[]) => ({
     data,
     next_cursor: null,
@@ -20,6 +25,7 @@ function fixture(managed = false) {
       const url = new URL(String(input), location.origin);
       requests.push({
         path: url.pathname,
+        params: Object.fromEntries(url.searchParams),
         method: init?.method ?? 'GET',
         body: init?.body ? JSON.parse(String(init.body)) : undefined,
       });
@@ -164,5 +170,108 @@ describe('shared endpoint management', () => {
         add: true,
       })),
     );
+  });
+});
+
+describe('the current endpoint filters', () => {
+  const search = () => screen.getByRole('button', { name: copy.common.search });
+  const byId = () => screen.getByRole('textbox', { name: copy.common.userId });
+  const byText = () =>
+    screen.getByRole('searchbox', { name: copy.management.endpoints.searchAria });
+  const byTag = () => screen.getAllByRole('combobox', { name: copy.management.endpoints.tags })[0];
+  const selectAll = () =>
+    screen.getByRole('checkbox', { name: copy.management.endpoints.selectAll });
+  const open = async (query = '') => {
+    const requests = fixture();
+    const view = await renderWithProviders(<Page level={6} />, {
+      station: 'user',
+      route: '/steward/endpoints' + query,
+    });
+    return { ...view, requests };
+  };
+
+  it('applies all typed filters when picking a tag and takes old controls off the screen', async () => {
+    const { user, requests } = await open('?q=old&user_id=42');
+    await screen.findByText(baseURL);
+    await user.click(selectAll());
+    await user.clear(byId());
+    await user.type(byId(), ' 43 ');
+    await user.clear(byText());
+    await user.type(byText(), 'provider');
+    expect(screen.getByText(copy.common.searchNotApplied)).toBeVisible();
+    expect(screen.queryByText(baseURL)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add tag' })).not.toBeInTheDocument();
+    await user.selectOptions(byTag(), 'user_gateway');
+    await screen.findByText(baseURL);
+    expect(requests.at(-1)?.params).toMatchObject({
+      q: 'provider',
+      user_id: '43',
+      tag: 'user_gateway',
+      page: '1',
+    });
+    expect(selectAll()).not.toBeChecked();
+    expect(byId()).toHaveValue('43');
+  });
+
+  it.each(['0', '01', '+1', '-2', '9223372036854775808', '12345678901234567890'])(
+    'keeps an invalid user ID %s until corrected',
+    async (raw) => {
+      const { requests, user } = await open(
+        '?user_id=' + encodeURIComponent(raw) + '&tag=mainstream',
+      );
+      expect(byId()).toHaveValue(raw);
+      expect(byId()).toHaveAccessibleDescription(copy.management.users.userIdInvalid);
+      expect(search()).toBeDisabled();
+      await user.selectOptions(byTag(), 'other_third_party');
+      expect(requests).toHaveLength(0);
+      await user.clear(byId());
+      await user.type(byId(), ' 9223372036854775807 {Enter}');
+      await screen.findByText(baseURL);
+      expect(requests.map((r) => r.params.user_id)).toEqual(['9223372036854775807']);
+      expect(requests[0].params.tag).toBe('other_third_party');
+    },
+  );
+
+  it.each(['?q=foo&q=bar&user_id=42', '?user_id=42&user_id=43&q=foo'])(
+    'never guesses a repeated endpoint filter %s',
+    async (link) => {
+      const { requests, user } = await open(link);
+      expect(search()).toBeDisabled();
+      expect(requests).toHaveLength(0);
+      await user.click(screen.getByRole('button', { name: copy.common.clearSingleFilter }));
+      await screen.findByText(baseURL);
+      expect(requests).toHaveLength(1);
+      const params = requests[0].params;
+      expect([params.user_id, params.q]).toEqual(
+        link.startsWith('?q') ? ['42', undefined] : [undefined, 'foo'],
+      );
+    },
+  );
+
+  it.each(['?tag=other&user_id=42', '?tag=untagged&tag=mainstream&user_id=42'])(
+    'requires an explicit choice for %s',
+    async (link) => {
+      const { requests, user } = await open(link);
+      expect(search()).toBeDisabled();
+      expect(requests).toHaveLength(0);
+      await user.selectOptions(byTag(), '');
+      await screen.findByText(baseURL);
+      expect(requests).toHaveLength(1);
+      expect(requests[0].params).toEqual({ user_id: '42', page: '1', page_size: '20' });
+    },
+  );
+
+  it('counts bytes of the whole search and checks the next tag against the corrected draft', async () => {
+    const long = '例'.repeat(170) + 'abc';
+    const { requests, user } = await open('?q=' + encodeURIComponent(long));
+    expect(byText()).toHaveValue(long);
+    expect(search()).toBeDisabled();
+    expect(requests).toHaveLength(0);
+    await user.selectOptions(byTag(), 'untagged');
+    expect(requests).toHaveLength(0);
+    await user.click(byText());
+    await user.keyboard('{End}{Backspace}{Enter}');
+    await screen.findByText(baseURL);
+    expect(requests[0].params).toMatchObject({ q: long.slice(0, -1), tag: 'untagged' });
   });
 });

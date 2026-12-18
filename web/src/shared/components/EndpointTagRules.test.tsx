@@ -320,3 +320,35 @@ it('requires a tag for add and never treats a missing selection as a clear actio
     expected_rule: null,
   });
 });
+
+it('checks the trimmed bytes of a rule search separately from an open draft', async () => {
+  const { user, start, reads } = await editSetup();
+  await start();
+  const long = '界'.repeat(170) + 'ab';
+  const input = screen.getByRole('searchbox', { name: 'Find a domain rule' });
+  const search = screen.getByRole('button', { name: 'Search' });
+  await user.click(input);
+  await user.paste(' ' + long + 'c ');
+  expect(input).toHaveValue(' ' + long + 'c ');
+  expect(search).toBeDisabled();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(reads).toHaveLength(1);
+  await user.keyboard('{End}{ArrowLeft}{Backspace}{Enter}');
+  await screen.findByText('No matching rules');
+  expect(reads.at(-1)?.searchParams.get('q')).toBe(long);
+  expect(extra()).toBeChecked();
+});
+
+it('lets a read-only steward correct a duplicate rule search before reading', async () => {
+  const { rules, reads } = fixture();
+  rules.set(first.pattern, first);
+  const { user } = await renderWithProviders(
+    <EndpointTagRules role="steward" account="8" canTag={false} />,
+    { station: 'user', route: '/steward/endpoints?rule_q=one&rule_q=two' },
+  );
+  expect(reads).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: 'Clear this filter' }));
+  await screen.findByText(first.pattern);
+  expect(reads).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Add rule' })).not.toBeInTheDocument();
+});

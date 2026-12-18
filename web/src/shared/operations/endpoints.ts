@@ -263,6 +263,8 @@ export async function getEndpointTagRulesPage(
   pageSize: PageSize,
   signal?: AbortSignal,
 ): Promise<NumberedPage<EndpointTagRule>> {
+  validateWindow(page, pageSize);
+  validateText(query, 512, true);
   return decoded(
     queryPath(endpointPath(role) + '/tag-rules', { q: query, page, page_size: pageSize }),
     (value) =>

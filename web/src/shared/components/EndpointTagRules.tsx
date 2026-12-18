@@ -20,6 +20,9 @@ import { changedRule, openRule, type RuleDraft } from './endpointRuleDraft';
 import type { ManagementRole } from '@shared/operations/managedUsers';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
+import { singleFilter, useSearchDraft } from '@shared/operations/useSearchDraft';
+import { RepeatedFilterError, TextFilterBar } from './ui/TextFilterBar';
+import { validManagementSearch } from '@shared/utils/textLimits';
 import { useSearchState } from '@shared/operations/useSearchState';
 import {
   isApiError,
@@ -29,7 +32,7 @@ import {
 } from '@shared/query/http';
 import { EmptyState, ErrorState, LoadingState } from './States';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
-import { Button, DataTable, Field, FilterBar, Note } from './ui';
+import { Button, DataTable, Note } from './ui';
 import { endpointTagBadgeClass, endpointTagKeys } from './endpointTagLabels';
 
 type RuleMutation =
@@ -48,13 +51,11 @@ function Rules({ role, account, canTag }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const query = params.get('rule_q') ?? '';
-  const [draft, setDraft] = useState(query);
-  const [previousQuery, setPreviousQuery] = useState(query);
-  if (previousQuery !== query) {
-    setPreviousQuery(query);
-    setDraft(query);
-  }
+  const rawQuery = singleFilter(params, 'rule_q');
+  const query = (rawQuery ?? '').trim();
+  const [draft, setDraft] = useSearchDraft(rawQuery, 'rule_q');
+  const valid = rawQuery !== null && validManagementSearch(query, { bytes: 512 });
+  const applied = valid && draft.trim() === query;
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'endpoint-tag-rules',
@@ -76,6 +77,7 @@ function Rules({ role, account, canTag }: Props) {
     ],
     queryFn: ({ signal }) =>
       getEndpointTagRulesPage(role, query, pager.page, pager.pageSize, signal),
+    enabled: valid,
     retry: false,
   });
   const [removing, setRemoving] = useState<EndpointTagRule | null>(null);
@@ -250,30 +252,32 @@ function Rules({ role, account, canTag }: Props) {
       />
       <p className="nb-muted">{t('management.endpoints.rules.description')}</p>
       <p className="nb-muted">{t('management.endpoints.rules.precedence')}</p>
-      <FilterBar
-        query={rules}
+      <TextFilterBar
+        query={applied ? rules : undefined}
         ariaLabel={t('management.endpoints.rules.search')}
+        label={t('management.endpoints.rules.search')}
         activeCount={Number(Boolean(query))}
-        onSubmit={() => changeQuery(draft.trim())}
+        placeholder="example.com"
+        trim
+        limit={{ bytes: 512 }}
+        value={draft}
+        onChange={setDraft}
+        appliedValue={query}
+        onSubmit={changeQuery}
+        searchError={
+          rawQuery === null && !draft.trim() ? (
+            <RepeatedFilterError
+              onClear={() => {
+                setDraft('');
+                changeQuery('');
+              }}
+            />
+          ) : undefined
+        }
         onReset={() => {
           setDraft('');
           changeQuery('');
         }}
-        search={
-          <>
-            <Field label={t('management.endpoints.rules.search')}>
-              {(field) => (
-                <input
-                  {...field}
-                  type="search"
-                  value={draft}
-                  placeholder="example.com"
-                  onChange={(event) => setDraft(event.target.value)}
-                />
-              )}
-            </Field>
-          </>
-        }
       />
 
       {canTag && !editor ? (
@@ -345,7 +349,7 @@ function Rules({ role, account, canTag }: Props) {
         </div>
       ) : null}
       <div {...pager.results(t('management.endpoints.rules.title'))} className="nb-stack">
-        {rules.isPending ? (
+        {!applied ? null : rules.isPending ? (
           <LoadingState />
         ) : isStewardPermissionDenied(rules.error) ? (
           <StewardPermissionNotice />
@@ -414,7 +418,7 @@ function Rules({ role, account, canTag }: Props) {
             ]}
           />
         )}
-        {rules.data && !rules.error ? (
+        {applied && rules.data && !rules.error ? (
           <PagePagination
             alwaysShowJump
             metadata={rules.data.pagination}

@@ -13,6 +13,10 @@ import {
   type EndpointOverview,
 } from '@shared/operations/endpoints';
 import type { ManagementRole } from '@shared/operations/managedUsers';
+import { singleFilter, useSearchDraft } from '@shared/operations/useSearchDraft';
+import { RepeatedFilterError, TextFilterBar } from './ui/TextFilterBar';
+import { validManagementSearch } from '@shared/utils/textLimits';
+import { validUserID } from '@shared/utils/identifiers';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
@@ -20,7 +24,7 @@ import { isStewardPermissionDenied, isUnauthorized } from '@shared/query/http';
 import { formatCount } from '@shared/utils/formatNumber';
 import { EmptyState, ErrorState, LoadingState, PageHeader, SectionHead } from './States';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
-import { Button, DataTable, Field, FilterBar, Fold, Note, Panel, PanelBody } from './ui';
+import { Button, DataTable, Field, Fold, Note, Panel, PanelBody } from './ui';
 import { EndpointTagRules } from './EndpointTagRules';
 import { endpointTagBadgeClass, endpointTagKeys } from './endpointTagLabels';
 import './EndpointManagement.css';
@@ -156,6 +160,11 @@ function EndpointUsersPanel({
   );
 }
 
+function validTagFilter(tag: string) {
+  return tag === '' || tag === 'untagged' || ENDPOINT_TAGS.some((item) => item === tag);
+}
+const searchBytes = { bytes: 512 };
+
 export function EndpointManagement({
   role,
   account,
@@ -173,39 +182,61 @@ export function EndpointManagement({
   const location = useLocation();
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const query = params.get('q') ?? '';
-  const tag = params.get('tag') ?? '';
-  const userId = params.get('user_id') ?? '';
-  const expanded = params.get('expanded_base_url');
-  const [draft, setDraft] = useState(query);
-  const [userDraft, setUserDraft] = useState(userId);
-  const [previousFilter, setPreviousFilter] = useState({ query, userId });
-  if (previousFilter.query !== query || previousFilter.userId !== userId) {
-    setPreviousFilter({ query, userId });
-    setDraft(query);
-    setUserDraft(userId);
-  }
-  const [queryError, setQueryError] = useState<string | null>(null);
+  const rawQuery = singleFilter(params, 'q');
+  const rawUser = singleFilter(params, 'user_id');
+  const query = rawQuery ?? '';
+  const userId = rawUser ?? '';
+  const tag = singleFilter(params, 'tag') ?? 'invalid';
+  const expanded = singleFilter(params, 'expanded_base_url');
+  const [draft, setDraft] = useSearchDraft(rawQuery);
+  const [userDraft, setUserDraft] = useSearchDraft(rawUser, 'user_id');
+  const [tagDraft, setTagDraft] = useSearchDraft(tag, 'tag');
+  const normalizedUser = userDraft.trim();
+  const filtersValid =
+    rawQuery !== null &&
+    rawUser !== null &&
+    validManagementSearch(query, searchBytes) &&
+    (!userId || validUserID(userId)) &&
+    validTagFilter(tag);
+  const changed = userId !== normalizedUser || tag !== tagDraft;
+  const showResults = filtersValid && !changed && draft === query && scopeReady && canRead;
+  const repeatedQuery = rawQuery === null && !draft;
+  const repeatedUser = rawUser === null && !normalizedUser;
+  const userInvalid = !!normalizedUser && !validUserID(normalizedUser);
+  const canApply =
+    !userInvalid && !repeatedUser && !repeatedQuery && validManagementSearch(draft, searchBytes);
+  const tagInvalid = !validTagFilter(tagDraft);
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'admin.endpoints',
     scopeKey: account,
     scopeReady,
-    resetKey: `${query}:${tag}:${userId}`,
+    resetKey: JSON.stringify([query, tag, userId]),
   });
   const result = useQuery({
     queryKey: endpointKeys.list(role, account, query, pager.page, pager.pageSize, tag, userId),
     queryFn: ({ signal }) =>
       getEndpointsPage(role, query, pager.page, pager.pageSize, signal, tag, userId),
     retry: false,
-    enabled: scopeReady && canRead,
+    enabled: scopeReady && canRead && filtersValid,
   });
-  const selectionScope = `${query}:${tag}:${userId}:${pager.page}:${pager.pageSize}`;
+  const selectionScope = JSON.stringify([
+    role,
+    account,
+    query,
+    tag,
+    userId,
+    pager.page,
+    pager.pageSize,
+  ]);
   const [selection, setSelection] = useState<{ scope: string; urls: string[] }>({
     scope: '',
     urls: [],
   });
-  const selectable = result.data?.data.filter((group) => group.tag_rules.length === 0) ?? [];
+  const selectable =
+    showResults && !result.error && canTag
+      ? (result.data?.data.filter((group) => group.tag_rules.length === 0) ?? [])
+      : [];
   const selected =
     selection.scope === selectionScope
       ? selection.urls.filter((url) => selectable.some((group) => group.base_url === url))
@@ -223,16 +254,30 @@ export function EndpointManagement({
   });
   useEndpointAccessError(role, result.error ?? tags.error);
   const select = (urls: string[]) => setSelection({ scope: selectionScope, urls });
-  const commitFilter = (nextQuery: string, nextUser: string, resetTags = false) => {
+  const commitFilter = (nextQuery: string, nextUser: string, nextTag: string) => {
+    setDraft(nextQuery);
+    setUserDraft(nextUser);
+    setTagDraft(nextTag);
     setParams((previous) => {
       const next = new URLSearchParams(previous);
-      if (resetTags) next.delete('tag');
+      if (nextTag) next.set('tag', nextTag);
+      else next.delete('tag');
       if (nextQuery) next.set('q', nextQuery);
       else next.delete('q');
       if (nextUser) next.set('user_id', nextUser);
       else next.delete('user_id');
       next.set('page', '1');
       next.set('page_size', String(pager.pageSize));
+      next.delete('expanded_base_url');
+      next.delete('endpoint_user_page');
+      return next;
+    });
+  };
+  const clearDuplicate = (name: 'user_id' | 'q') => {
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete(name);
+      next.set('page', '1');
       next.delete('expanded_base_url');
       next.delete('endpoint_user_page');
       return next;
@@ -282,88 +327,89 @@ export function EndpointManagement({
       </Fold>
       <Panel>
         <PanelBody>
-          <FilterBar
-            query={result}
+          <TextFilterBar
+            query={showResults ? result : undefined}
+            label={t('management.endpoints.searchAria')}
+            placeholder={t('management.endpoints.searchPlaceholder')}
+            value={draft}
+            appliedValue={query}
+            onChange={setDraft}
+            otherFiltersChanged={changed}
+            limit={searchBytes}
             activeCount={Number(Boolean(query)) + Number(Boolean(userId)) + Number(Boolean(tag))}
-            onSubmit={() => {
-              const bytes = new TextEncoder().encode(draft).byteLength;
-              if (bytes > 512) {
-                setQueryError(t('management.endpoints.queryTooLong', { bytes }));
-                return;
-              }
-              setQueryError(null);
-              commitFilter(draft, userDraft.trim());
-            }}
-            onReset={() => {
-              setDraft('');
-              setUserDraft('');
-              setQueryError(null);
-              commitFilter('', '', true);
-            }}
-            search={
-              <>
-                <Field label={t('management.endpoints.searchAria')} error={queryError ?? undefined}>
-                  {(field) => (
-                    <input
-                      {...field}
-                      type="search"
-                      value={draft}
-                      placeholder={t('management.endpoints.searchPlaceholder')}
-                      onChange={(event) => {
-                        setDraft(event.target.value);
-                        if (new TextEncoder().encode(event.target.value).byteLength <= 512)
-                          setQueryError(null);
-                      }}
-                    />
-                  )}
-                </Field>
-                <Field label={t('common.userId')} size="short">
-                  {(field) => (
-                    <input
-                      {...field}
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[1-9][0-9]*"
-                      value={userDraft}
-                      placeholder={t('management.endpoints.userPlaceholder')}
-                      onChange={(event) => setUserDraft(event.target.value)}
-                    />
-                  )}
-                </Field>
-                <Field label={t('management.endpoints.tags')} size="short">
-                  {(field) => (
-                    <select
-                      {...field}
-                      value={tag}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setParams((previous) => {
-                          const next = new URLSearchParams(previous);
-                          if (value) next.set('tag', value);
-                          else next.delete('tag');
-                          next.set('page', '1');
-                          next.delete('expanded_base_url');
-                          next.delete('endpoint_user_page');
-                          return next;
-                        });
-                      }}
-                    >
-                      <option value="">{t('management.endpoints.allTags')}</option>
-                      <option value="untagged">{t('management.endpoints.untagged')}</option>
-                      {ENDPOINT_TAGS.map((value) => (
-                        <option key={value} value={value}>
-                          {t(endpointTagKeys[value])}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-              </>
+            onSubmit={(value) => commitFilter(value, normalizedUser, tagDraft)}
+            submitDisabled={userInvalid || repeatedUser || tagInvalid}
+            searchError={
+              repeatedQuery ? (
+                <RepeatedFilterError onClear={() => clearDuplicate('q')} />
+              ) : undefined
             }
-          />
+            onReset={() => commitFilter('', '', '')}
+          >
+            <Field
+              label={t('common.userId')}
+              size="short"
+              error={
+                repeatedUser ? (
+                  <RepeatedFilterError onClear={() => clearDuplicate('user_id')} />
+                ) : userInvalid ? (
+                  t('management.users.userIdInvalid')
+                ) : undefined
+              }
+            >
+              {(field) => (
+                <input
+                  {...field}
+                  type="text"
+                  inputMode="numeric"
+                  aria-invalid={userInvalid || repeatedUser}
+                  value={userDraft}
+                  placeholder={t('management.endpoints.userPlaceholder')}
+                  onChange={(event) => setUserDraft(event.target.value)}
+                />
+              )}
+            </Field>
+            <Field
+              label={t('management.endpoints.tags')}
+              size="short"
+              error={tagInvalid ? t('common.invalidFilterChoice') : undefined}
+            >
+              {(field) => (
+                <select
+                  {...field}
+                  aria-invalid={tagInvalid}
+                  value={tagDraft}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    if (canApply && validTagFilter(next)) commitFilter(draft, normalizedUser, next);
+                    else setTagDraft(next);
+                  }}
+                >
+                  {tagInvalid ? (
+                    <option disabled value={tagDraft}>
+                      {t('common.chooseFilter')}
+                    </option>
+                  ) : null}
+                  <option value="">{t('management.endpoints.allTags')}</option>
+                  <option value="untagged">{t('management.endpoints.untagged')}</option>
+                  {ENDPOINT_TAGS.map((value) => (
+                    <option key={value} value={value}>
+                      {t(endpointTagKeys[value])}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          </TextFilterBar>
           <Note>{t('management.endpoints.noProbeNotice')}</Note>
-          {canTag ? (
-            <fieldset className="endpoint-batch-bar" disabled={tags.isPending || result.isFetching}>
+          {showResults && userId ? (
+            <p className="nb-muted">{t('management.endpoints.userFilterHint')}</p>
+          ) : null}
+          {!showResults ? null : canTag ? (
+            <fieldset
+              className="endpoint-batch-bar"
+              disabled={tags.isPending || result.isFetching || !!result.error}
+            >
               <span className="endpoint-batch-bar__count">
                 <strong>{t('management.endpoints.selected', { count: selected.length })}</strong>
                 {selected.length === 0 ? (
@@ -415,7 +461,7 @@ export function EndpointManagement({
           {tags.isSuccess ? <Note tone="ok">{t('management.endpoints.tagsSaved')}</Note> : null}
           {sessionError ? <ErrorState error={sessionError} /> : null}
           <div {...pager.results(t('management.endpoints.title'))} className="nb-stack">
-            {result.isPending ? (
+            {!showResults ? null : result.isPending ? (
               <LoadingState />
             ) : isStewardPermissionDenied(result.error) ? (
               <StewardPermissionNotice />
@@ -667,7 +713,7 @@ export function EndpointManagement({
                 />
               </div>
             )}
-            {!result.error && result.data ? (
+            {showResults && !result.error && result.data ? (
               <PagePagination
                 alwaysShowJump
                 metadata={result.data.pagination}
@@ -676,7 +722,6 @@ export function EndpointManagement({
               />
             ) : null}
           </div>
-          {userId ? <p className="nb-muted">{t('management.endpoints.userFilterHint')}</p> : null}
         </PanelBody>
       </Panel>
     </div>
