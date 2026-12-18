@@ -149,10 +149,11 @@ const managementSessionAuthorities = new WeakMap<
   Map<CharityManagementFrame, ManagementSessionAuthority>
 >();
 
-function stationQueryOwned(queryKey: readonly unknown[], frame: CharityManagementFrame): boolean {
-  const stationRoot = frame === 'admin' ? 'admin' : 'user';
-  if (queryKey[0] === stationRoot) return true;
-  return queryKey[0] === 'charity-management' && queryKey[1] === frame;
+// Each station has its own client. Only these public reads may cross a
+// change of identity. In particular the risk, pressure and level editors
+// use independent keys; a list of account prefixes would miss new features.
+function sharedAcrossSessions(root: unknown): boolean {
+  return root === 'public-config' || root === 'admin-public-branding' || root === 'feature-copy';
 }
 
 /**
@@ -167,8 +168,10 @@ function evictStationQueries(
   preserveSession = false,
 ): void {
   const predicate = (query: { queryKey: readonly unknown[] }): boolean => {
-    if (!stationQueryOwned(query.queryKey, frame)) return false;
-    if (preserveSession && query.queryKey.length === 2 && query.queryKey[1] === 'session')
+    const [root, key] = query.queryKey;
+    if (sharedAcrossSessions(root) || root === 'charity-capability') return false;
+    const station = frame === 'admin' ? 'admin' : 'user';
+    if (preserveSession && query.queryKey.length === 2 && root === station && key === 'session')
       return false;
     return true;
   };

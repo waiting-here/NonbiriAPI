@@ -57,6 +57,41 @@ describe('station session identity', () => {
     client.clear();
   });
 
+  it('keeps public branding but drops level drafts and outstanding reads when an admin signs out', async () => {
+    const client = new QueryClient();
+    const serial = beginManagementSessionRequest(client, 'admin');
+    expect(
+      noteManagementSessionSuccess(client, 'admin', { admin: { username: 'sample' } }, serial),
+    ).toBe(true);
+    const level = ['fatfish', 'level', '1'];
+    const pending = ['risk', 'admin', 'sample', 'tasks'];
+    const branding = ['admin-public-branding'];
+    client.setQueryData(level, { name: 'draft' });
+    client.setQueryData(branding, { title: 'Test' });
+    let finish!: () => void;
+    let cancelled = false;
+    const response = client
+      .fetchQuery({
+        queryKey: pending,
+        queryFn: ({ signal }) =>
+          new Promise<string>((resolve) => {
+            signal.addEventListener('abort', () => {
+              cancelled = true;
+            });
+            finish = () => resolve('old');
+          }),
+      })
+      .catch(() => undefined);
+    clearManagementSession(client, 'admin');
+    finish();
+    await response;
+    expect(client.getQueryData(level)).toBeUndefined();
+    expect(client.getQueryData(pending)).toBeUndefined();
+    expect(cancelled).toBe(true);
+    expect(client.getQueryData(branding)).toEqual({ title: 'Test' });
+    client.clear();
+  });
+
   it('orders session reads and prevents a late completion after logout', () => {
     const client = new QueryClient();
     login(client);
@@ -97,7 +132,15 @@ describe('station session identity', () => {
     const snapshot = captureStationSession(client, 'steward');
     client.setQueryData(['user', 'operations', 'user', '7', '8'], 'previous access');
     client.setQueryData(['user', 'operations', 'endpoints', '7'], 'previous endpoint access');
+    const audit = ['risk', 'steward', '7:5:0', 'config'];
+    client.setQueryData(audit, { data: 'saved' });
+    const pressure = ['steward', 'global-pressure', '7'];
+    client.setQueryData(pressure, { data: 'saved' });
+    update('0', 'enhanced');
+    expect(client.getQueryData(pressure)).toBeDefined();
     update('1', 'none');
+    expect(client.getQueryData(audit)).toBeUndefined();
+    expect(client.getQueryData(pressure)).toBeUndefined();
     expect(stationSessionMatches(client, 'steward', snapshot)).toBe(false);
     expect(client.getQueryData(['user', 'operations', 'user', '7', '8'])).toBeUndefined();
     expect(client.getQueryData(['user', 'operations', 'endpoints', '7'])).toBeUndefined();

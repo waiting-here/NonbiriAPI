@@ -127,6 +127,8 @@ export function StewardPage() {
       (query.queryKey[0] === 'user' &&
         (query.queryKey[1] === 'steward' ||
           query.queryKey[1] === 'steward-logs' ||
+          query.queryKey[1] === 'diagnostic-capacity' ||
+          (query.queryKey[1] === 'donation-uses' && query.queryKey[4] === 'steward') ||
           query.queryKey[1] === 'operations'));
     const cancelled = client.cancelQueries({ predicate });
     client.removeQueries({ predicate });

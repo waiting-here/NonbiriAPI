@@ -5,6 +5,7 @@ import {
   charityManagementKeys,
   noteManagementSessionSuccess,
 } from '@shared/charityManagement';
+import { charityKeys } from './charity';
 import { charityScopePath, excludedFields, halfPrice } from './charityScope';
 import { normalizeCharitySuccess } from './charitySuccess';
 
@@ -65,7 +66,7 @@ describe('charity control boundaries', () => {
         beginManagementSessionRequest(client, 'steward'),
       );
     expect(accept(6)).toBe(true);
-    const key = charityManagementKeys.donations('steward', 1, 'all');
+    const key = charityKeys.donations('steward', 'all', null);
     client.setQueryData(key, { privateDonation: true });
     expect(accept(5)).toBe(true);
     expect(client.getQueryData(key)).toBeUndefined();

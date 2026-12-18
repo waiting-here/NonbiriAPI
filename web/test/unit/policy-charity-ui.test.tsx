@@ -23,6 +23,11 @@ import { CharityManagement } from '../../src/shared/components/CharityManagement
 import { roleLogKeys } from '../../src/shared/components/log/data';
 import { charityKeys, type AdminDonation } from '../../src/shared/operations/charity';
 import { ApiError } from '../../src/shared/query/http';
+import {
+  charityCatalogKeys,
+  DEFAULT_CHARITY_CATALOG_FILTERS,
+} from '../../src/user/features/economy/catalog';
+import { economyKeys } from '../../src/user/features/economy/queryKeys';
 import { userKeys, useUserSession } from '../../src/user/data';
 import { coreKeys } from '../../src/user/features/core/queries';
 import { operationsKeys, useUserAuthority } from '../../src/user/features/operations/data';
@@ -629,8 +634,8 @@ function ManagementSessionGate({
   children: ReactNode;
 }) {
   const client = useQueryClient();
-  const ready = useQuery({
-    queryKey: ['management-session-test-seed', frame],
+  const capability = useQuery({
+    queryKey: charityManagementKeys.capability(frame),
     queryFn: () => true,
     enabled: false,
   });
@@ -641,9 +646,9 @@ function ManagementSessionGate({
         ? { admin: { username: 'fixture-admin' } }
         : { user: { id: '1', username: 'fixture-user', effective_level: 6 } };
     if (!noteManagementSessionSuccess(client, frame, value, generation)) return;
-    client.setQueryData(['management-session-test-seed', frame], true);
+    client.setQueryData([frame === 'admin' ? 'admin' : 'user', 'session'], value);
   }, [client, frame]);
-  return ready.data ? <>{children}</> : null;
+  return capability.data === false ? <>{children}</> : null;
 }
 
 describe('experimental policy and charity controls', () => {
@@ -3384,9 +3389,17 @@ describe('experimental policy and charity controls', () => {
     client.setQueryData(userKeys.models, [{ id: 'model-a' }]);
     client.setQueryData(userKeys.logsRoot, [{ id: 'log-a' }]);
     client.setQueryData(userKeys.callerKey, { id: 'caller-a' });
-    client.setQueryData(userKeys.charityModels, [{ id: 'charity-a' }]);
-    client.setQueryData(userKeys.donations, [{ id: 'donation-a' }]);
-    client.setQueryData(charityManagementKeys.models('steward'), [{ id: 'managed-a' }]);
+    const accountQueries = [
+      charityCatalogKeys.page('1', { ...DEFAULT_CHARITY_CATALOG_FILTERS, page: '1', pageSize: 20 }),
+      economyKeys.donation('1', '3'),
+      [...economyKeys.uses('1'), '3', 'owner', ['4']],
+      [...economyKeys.uses('1'), '3', 'steward', ['4']],
+      [...economyKeys.grants('1'), '7', '9'],
+      charityKeys.models('steward', '', '', null),
+      ['risk', 'steward', '1:6:0', 'config'],
+      ['steward', 'global-pressure', '1'],
+    ];
+    for (const key of accountQueries) client.setQueryData(key, { label: 'account-a' });
 
     const secondGeneration = beginManagementSessionRequest(client, 'steward');
     expect(
@@ -3406,9 +3419,7 @@ describe('experimental policy and charity controls', () => {
       userKeys.models,
       userKeys.logsRoot,
       userKeys.callerKey,
-      userKeys.charityModels,
-      userKeys.donations,
-      charityManagementKeys.models('steward'),
+      ...accountQueries,
     ]) {
       expect(client.getQueryData(key)).toBeUndefined();
     }
@@ -3580,7 +3591,7 @@ describe('experimental policy and charity controls', () => {
     await waitFor(() =>
       expect(screen.getByTestId('steward-capability-state')).toHaveTextContent('ready'),
     );
-    rendered.queryClient.setQueryData(charityManagementKeys.models('steward'), [managedModel]);
+    rendered.queryClient.setQueryData(charityKeys.models('steward', '', '', null), [managedModel]);
     healthy = false;
     await rendered.queryClient.refetchQueries({
       queryKey: userKeys.session,
@@ -3592,7 +3603,7 @@ describe('experimental policy and charity controls', () => {
     );
     expect(screen.getByTestId('steward-capability-state')).toHaveTextContent('closed');
     expect(
-      rendered.queryClient.getQueryData(charityManagementKeys.models('steward')),
+      rendered.queryClient.getQueryData(charityKeys.models('steward', '', '', null)),
     ).toBeUndefined();
   });
 
@@ -3623,7 +3634,7 @@ describe('experimental policy and charity controls', () => {
     await waitFor(() =>
       expect(screen.getByTestId('admin-capability-state')).toHaveTextContent('ready'),
     );
-    rendered.queryClient.setQueryData(charityManagementKeys.models('admin'), [managedModel]);
+    rendered.queryClient.setQueryData(charityKeys.models('admin', '', '', null), [managedModel]);
     healthy = false;
     await rendered.queryClient.refetchQueries({
       queryKey: ['admin', 'session'],
@@ -3635,7 +3646,7 @@ describe('experimental policy and charity controls', () => {
     );
     expect(screen.getByTestId('admin-capability-state')).toHaveTextContent('closed');
     expect(
-      rendered.queryClient.getQueryData(charityManagementKeys.models('admin')),
+      rendered.queryClient.getQueryData(charityKeys.models('admin', '', '', null)),
     ).toBeUndefined();
   });
 
@@ -3656,10 +3667,10 @@ describe('experimental policy and charity controls', () => {
       ),
     ).toBe(true);
     client.setQueryData(charityManagementKeys.capability('admin'), false);
-    client.setQueryData(charityManagementKeys.models('admin'), [managedModel]);
+    client.setQueryData(charityKeys.models('admin', '', '', null), [managedModel]);
     expect(failManagementSessionRequest(client, 'admin', staleGeneration)).toBe(false);
     expect(client.getQueryData(charityManagementKeys.capability('admin'))).toBe(false);
-    expect(client.getQueryData(charityManagementKeys.models('admin'))).toEqual([managedModel]);
+    expect(client.getQueryData(charityKeys.models('admin', '', '', null))).toEqual([managedModel]);
   });
 
   test('keeps explicit logout closed until a new authoritative steward session succeeds', async () => {
@@ -3680,11 +3691,11 @@ describe('experimental policy and charity controls', () => {
       ),
     ).toBe(true);
     client.setQueryData(charityManagementKeys.capability('steward'), false);
-    client.setQueryData(charityManagementKeys.models('steward'), [managedModel]);
+    client.setQueryData(charityKeys.models('steward', '', '', null), [managedModel]);
     const staleGeneration = beginManagementSessionRequest(client, 'steward');
     clearManagementSession(client, 'steward');
     expect(client.getQueryData(charityManagementKeys.capability('steward'))).toBe(true);
-    expect(client.getQueryData(charityManagementKeys.models('steward'))).toBeUndefined();
+    expect(client.getQueryData(charityKeys.models('steward', '', '', null))).toBeUndefined();
     expect(
       noteManagementSessionSuccess(
         client,

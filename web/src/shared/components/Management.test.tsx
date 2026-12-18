@@ -1173,8 +1173,15 @@ describe('shared account management', () => {
 
   it('discards the editing view when a mutation discovers demotion', async () => {
     let currentLevel = 6;
-    install((call) => {
-      if (call.path === '/api/session') return session(currentLevel);
+    let resume!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    install(async (call) => {
+      if (call.path === '/api/session') {
+        if (currentLevel === 5) await waiting;
+        return session(currentLevel);
+      }
       if (call.path.startsWith('/api/steward/users?')) return page([userFixture()]);
       if (call.path === '/api/steward/users/7' && call.method === 'GET') return userFixture();
       if (call.method === 'PATCH') {
@@ -1190,10 +1197,21 @@ describe('shared account management', () => {
     });
     view.queryClient.setQueryData(['user', 'session'], session());
     await view.user.click(await screen.findByRole('tab', { name: 'Limits and level' }));
+    const service = ['user', 'donation-uses', '9', '2', 'steward', ['3']];
+    const own = ['user', 'donation-uses', '9', '2', 'owner', ['3']];
+    const capacity = ['user', 'diagnostic-capacity', '9'];
+    for (const key of [own, service, capacity]) view.queryClient.setQueryData(key, 'cached');
     fireEvent.change(await screen.findByLabelText('Endpoint limit'), { target: { value: '99' } });
     await view.user.click(screen.getByRole('button', { name: 'Save settings' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull());
     expect(screen.queryByDisplayValue('99')).toBeNull();
+    try {
+      expect(view.queryClient.getQueryData(service)).toBeUndefined();
+      expect(view.queryClient.getQueryData(capacity)).toBeUndefined();
+      expect(view.queryClient.getQueryData(own)).toBe('cached');
+    } finally {
+      await act(async () => resume());
+    }
     await waitFor(() =>
       expect(view.queryClient.getQueryData(['user', 'session'])).toMatchObject({
         user: { id: '9', effective_level: 5 },
