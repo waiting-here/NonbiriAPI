@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
 import { renderWithProviders } from '../../../test/unit/support';
 import type { DonationUse } from '@shared/operations/donationUses';
+import { donationUseBatches } from '@shared/operations/useDonationUses';
 import { DonationKeyUseControls } from './DonationKeyUseControls';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), mutate: vi.fn() }));
@@ -65,6 +66,93 @@ async function setup(rows: DonationUse[]) {
   return view;
 }
 describe('key-wide sharing controls', () => {
+  it('keeps a working group usable while another group is offline and retries only the failed read', async () => {
+    const ids = ['4', '5', '6', '7', '8', '9', '10'];
+    const batches = donationUseBatches(ids);
+    let offline = true;
+    const paused = new Set<string>();
+    const reads: string[][] = [];
+    mocks.get.mockImplementation(
+      async (_role, _donation, _page, _size, _state, _signal, selected: string[]) => {
+        reads.push(selected);
+        if (selected.includes('4') && offline)
+          throw new ApiError('service_unavailable', 'Retry', 503);
+        const data = selected
+          .map((id) => ({
+            ...row('8' + id, !paused.has('8' + id)),
+            donation_key_id: id,
+          }))
+          .reverse();
+        return {
+          data,
+          pagination: {
+            page: '1',
+            page_size: 100,
+            total_items: String(data.length),
+            total_pages: '1',
+          },
+        };
+      },
+    );
+    mocks.mutate.mockReset().mockImplementation(async (_role, _donation, id, _action, input) => {
+      if (input.enabled) paused.delete(id);
+      else paused.add(id);
+      return {};
+    });
+    const view = await renderWithProviders(
+      <>
+        {ids.map((id) => (
+          <section aria-label={'Member ' + id} key={id}>
+            <DonationKeyUseControls
+              role="owner"
+              accountId="1"
+              donationId="3"
+              donationKeyId={id}
+              useBatch={batches.get(id)}
+            />
+          </section>
+        ))}
+      </>,
+      { station: 'user', role: 'user' },
+    );
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '1', username: 'owner', effective_level: 1 },
+    });
+    const member = (id: string) => within(screen.getByRole('region', { name: 'Member ' + id }));
+    const retry = await member('5').findByRole('button', { name: 'Retry' });
+    expect(member('4').queryByRole('button', { name: 'Pause sharing' })).toBeNull();
+    expect(reads).toEqual([
+      ['4', '5', '6', '7', '8'],
+      ['9', '10'],
+    ]);
+    await view.user.click(await member('9').findByRole('button', { name: 'Pause sharing' }));
+    await waitFor(() =>
+      expect(member('9').getByRole('button', { name: 'Resume sharing' })).toBeEnabled(),
+    );
+    expect(member('10').getByRole('button', { name: 'Pause sharing' })).toBeEnabled();
+    expect([...paused]).toEqual(['89']);
+    expect(reads).toEqual([
+      ['4', '5', '6', '7', '8'],
+      ['9', '10'],
+      ['9', '10'],
+    ]);
+    await view.user.click(member('9').getByRole('button', { name: 'Resume sharing' }));
+    await waitFor(() =>
+      expect(member('9').getByRole('button', { name: 'Pause sharing' })).toBeEnabled(),
+    );
+    expect([...paused]).toEqual([]);
+    expect(reads.at(-1)).toEqual(['9', '10']);
+    offline = false;
+    await view.user.click(retry);
+    await member('4').findByRole('button', { name: 'Pause sharing' });
+    expect(member('8').getByRole('button', { name: 'Pause sharing' })).toBeEnabled();
+    expect(reads.at(-1)).toEqual(['4', '5', '6', '7', '8']);
+    expect(reads).toHaveLength(5);
+    expect(mocks.mutate.mock.calls.map((call) => [call[2], call[4].enabled])).toEqual([
+      ['89', false],
+      ['89', true],
+    ]);
+  });
   it('pauses only active services and resumes a partially completed action without repeating confirmed writes', async () => {
     const rows = [
       row('6'),
@@ -120,14 +208,12 @@ it.each(['owner', 'admin', 'steward'] as const)(
       ...row('6'),
       capabilities: { ...row('6').capabilities, can_reset_failures: true },
     };
+    mocks.get.mockResolvedValue({
+      data: [approved, row('7')],
+      pagination: { page: '1', page_size: 100, total_items: '2', total_pages: '1' },
+    });
     const view = await renderWithProviders(
-      <DonationKeyUseControls
-        role={role}
-        accountId="1"
-        donationId="3"
-        donationKeyId="4"
-        uses={[approved, row('7')]}
-      />,
+      <DonationKeyUseControls role={role} accountId="1" donationId="3" donationKeyId="4" />,
       { station: role === 'admin' ? 'admin' : 'user', role: role === 'admin' ? 'admin' : 'user' },
     );
     view.queryClient.setQueryData(
@@ -136,7 +222,7 @@ it.each(['owner', 'admin', 'steward'] as const)(
         ? { admin: { username: 'fixture' } }
         : { user: { id: '1', username: 'fixture', effective_level: role === 'steward' ? 6 : 1 } },
     );
-    await view.user.click(screen.getByRole('button', { name: 'Release rate limit' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Release rate limit' }));
     await screen.findByText('Saved.');
     expect(mocks.mutate).toHaveBeenCalledOnce();
     expect(mocks.mutate.mock.calls[0]!.slice(0, 5)).toEqual([

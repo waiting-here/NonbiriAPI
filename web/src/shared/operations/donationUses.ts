@@ -333,14 +333,15 @@ export function getDonationUses(
   pageSize: PageSize,
   state: string,
   signal?: AbortSignal,
-  donationKeyId?: string,
+  donationKeyId?: string | readonly string[],
 ): Promise<UsePage> {
   return decoded(
     queryPath(path(role, donationId), {
       page,
       page_size: pageSize,
       state,
-      donation_key_id: donationKeyId,
+      donation_key_id: typeof donationKeyId === 'string' ? donationKeyId : undefined,
+      donation_key_ids: typeof donationKeyId === 'string' ? undefined : donationKeyId?.join(','),
     }),
     (value) => {
       const row = record(value, ['data', 'pagination', 'next_cursor'], 'donation use page');

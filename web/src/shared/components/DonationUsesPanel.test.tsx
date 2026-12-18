@@ -165,6 +165,49 @@ describe('normal donation review details', () => {
     expect(mocks.get).toHaveBeenCalledTimes(2);
     expect(mocks.review).not.toHaveBeenCalled();
   });
+  it.each(['changed count', 'duplicate', 'short page', 'different donation'])(
+    'keeps incomplete review material out of the list after a %s and can retry the read',
+    async (failure) => {
+      const rows = Array.from({ length: 101 }, (_, index) => ({
+        ...row(String(index + 100), '9'),
+        donation_key_id: String(4 + Math.floor(index / 15)),
+        native_service: NATIVE_SERVICES[index % 15],
+      }));
+      const last = rows[100]!;
+      mocks.get
+        .mockResolvedValueOnce({
+          data: rows.slice(0, 100),
+          pagination: { page: '1', page_size: 100, total_items: '101', total_pages: '2' },
+        })
+        .mockResolvedValueOnce({
+          data:
+            failure === 'short page'
+              ? []
+              : [
+                  failure === 'duplicate'
+                    ? rows[0]
+                    : failure === 'different donation'
+                      ? { ...last, donation_id: '99' }
+                      : last,
+                ],
+          pagination: {
+            page: '2',
+            page_size: 100,
+            total_items: failure === 'changed count' ? '102' : '101',
+            total_pages: '2',
+          },
+        })
+        .mockResolvedValue(page([row('6', '9')]));
+      const view = await setup();
+      await view.user.click(screen.getByText('Review material'));
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      expect(screen.queryByText('Pending version')).not.toBeInTheDocument();
+      await view.user.click(retry);
+      await screen.findByText('head-2…tail · Version 2');
+      expect(mocks.get).toHaveBeenCalledTimes(3);
+      expect(mocks.review).not.toHaveBeenCalled();
+    },
+  );
   it('retries an opened material read without submitting a review', async () => {
     mocks.get
       .mockRejectedValueOnce(new Error('Material read unavailable'))

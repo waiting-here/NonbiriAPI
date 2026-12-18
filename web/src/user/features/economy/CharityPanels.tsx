@@ -963,6 +963,7 @@ export function DonationKeyPanel({
   donationStatus,
   donationRevision,
   keyPage,
+  useBatch,
   compact = false,
   showDonationLink = true,
   returnTo,
@@ -974,6 +975,7 @@ export function DonationKeyPanel({
   donationStatus?: Donation['status'];
   donationRevision?: string;
   keyPage?: QueryKey;
+  useBatch?: readonly string[] | undefined;
   compact?: boolean;
   showDonationLink?: boolean;
   returnTo?: string;
@@ -1074,6 +1076,7 @@ export function DonationKeyPanel({
       !ended ? (
         <Fold plain lazy title={t('common.connections.addServices')}>
           <OwnerUseAddition
+            useBatch={useBatch}
             accountId={accountID}
             donationId={donationId}
             donationRevision={donationRevision}
@@ -1106,6 +1109,7 @@ export function DonationKeyPanel({
       <ServiceHealth statuses={donationKey.serviceStatuses} />
       {accountID && donationId && !ended ? (
         <DonationUsesPanel
+          useBatch={useBatch}
           role="owner"
           accountId={accountID}
           donationId={donationId}

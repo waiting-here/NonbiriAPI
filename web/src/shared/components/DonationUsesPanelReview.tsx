@@ -2,7 +2,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  collectPendingDonationUses,
+  collectDonationUses,
   reviewedUseLabels,
   type ReviewedUseLabel,
 } from '@shared/operations/donationUsesReview';
@@ -49,9 +49,10 @@ export function DonationUsesReviewAll({
     ReviewPlan
   >(
     async (value, _key, context) => {
-      const rows = await collectPendingDonationUses(
+      const rows = await collectDonationUses(
         (page) => getDonationUses(role, donationId, page, 100, 'pending', context.signal),
         context.signal,
+        { donationId, pendingOnly: true },
       );
       return {
         rows,

@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { isTemporaryReadError } from '@shared/query/http';
+import {
+  refreshKeyUses,
+  useDonationUses,
+  type KeyUseScope,
+} from '@shared/operations/useDonationUses';
 import { useTranslation } from 'react-i18next';
 import { operationKey, responseOutcomeUnknown } from '@shared/operations/api';
-import {
-  getDonationUses,
-  mutateDonationUse,
-  type DonationUse,
-  type UseRole,
-} from '@shared/operations/donationUses';
+import { mutateDonationUse, type DonationUse } from '@shared/operations/donationUses';
 import {
   useRetainedOperation,
   type OperationContext,
@@ -30,43 +31,33 @@ type Write = {
 type Action =
   'pause' | 'resume' | 'discoveryOn' | 'discoveryOff' | 'withdraw' | 'reset' | 'release_rate_limit';
 
-export function DonationKeyUseControls({
+export function DonationKeyUseControls(props: KeyUseScope) {
+  const query = useDonationUses(props);
+  return <DonationKeyActions {...props} query={query} />;
+}
+
+export function DonationKeyActions({
   role,
   accountId,
   donationId,
   donationKeyId,
-  uses,
-}: {
-  role: UseRole;
-  accountId: string;
-  donationId: string;
-  donationKeyId: string;
-  uses?: DonationUse[];
+  query,
+}: KeyUseScope & {
+  query: ReturnType<typeof useDonationUses>;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const root = role === 'admin' ? ['admin', 'operations'] : ['user'];
-  const queryKey = [...root, 'donation-uses', accountId, donationId, donationKeyId, 'controls'];
-  const query = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => getDonationUses(role, donationId, '1', 100, '', signal, donationKeyId),
-    retry: false,
-    enabled: uses === undefined,
-  });
   const receipts = useRef(new Set<string>());
   const [resets, setResets] = useState<ServiceFailureReset[]>([]);
   const [confirm, setConfirm] = useState<Write[] | null>(null);
   const refresh = async () => {
-    const keys =
-      role === 'owner'
-        ? [
-            ['user', 'economy', 'donations'],
-            [...root, 'donation-uses', accountId, donationId],
-          ]
-        : [[...root, 'donation-uses', accountId, donationId], charityKeys.root(role)];
-    await Promise.all(
-      keys.map((queryKey) => client.invalidateQueries({ queryKey }, { throwOnError: true })),
-    );
+    const queryKey =
+      role === 'owner' ? ['user', 'economy', 'donations', accountId] : charityKeys.root(role);
+    await Promise.all([
+      refreshKeyUses(client, { role, accountId, donationId, donationKeyId }),
+      client.invalidateQueries({ queryKey }, { throwOnError: true }),
+    ]);
   };
   const run = async (writes: Write[], context: OperationContext) => {
     for (const write of writes) {
@@ -97,7 +88,7 @@ export function DonationKeyUseControls({
     },
     root,
   );
-  const rows = uses ?? query.data?.data ?? [];
+  const rows = !query.error || isTemporaryReadError(query.error) ? (query.data ?? []) : [];
   const hasSource = (row: DonationUse) =>
     Boolean(row.pending?.discovery_source_id || row.approved?.discovery_source_id);
   const applicable = (action: Action) =>
@@ -111,6 +102,7 @@ export function DonationKeyUseControls({
       return hasSource(row) && row.discovery_enabled === (action === 'discoveryOff');
     });
   const locked =
+    !query.isSuccess ||
     query.isFetching ||
     operation.isPending ||
     operation.outcome === 'unknown' ||
@@ -175,11 +167,11 @@ export function DonationKeyUseControls({
   );
   return (
     <div className="donation-key-use-controls nb-stack nb-stack--sm">
-      {uses === undefined && query.isPending ? <LoadingState /> : null}
-      {uses === undefined && query.error ? (
+      {query.isPending ? <LoadingState /> : null}
+      {query.error && !operation.refreshError ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : null}
-      {!(uses === undefined && (query.isPending || query.error)) &&
+      {query.isSuccess &&
         (rows.length === 0 ? (
           <p>{t('common.governance.noUses')}</p>
         ) : !rows.some(
@@ -221,7 +213,7 @@ export function DonationKeyUseControls({
         description={t('common.connections.withdrawKeepsApproved')}
         confirmLabel={t('common.connections.withdrawPendingContent')}
         busy={operation.isPending}
-        confirmDisabled={operation.outcome === 'unknown'}
+        confirmDisabled={locked}
         onCancel={() => setConfirm(null)}
         onConfirm={() => confirm && operation.mutate(confirm)}
         danger

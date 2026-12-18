@@ -180,6 +180,43 @@ describe('owner donation pages', () => {
     expect(reads[0]!.searchParams.get('q')).toBe('needle');
   });
 
+  it('requests services for live keys only, keeping the original positions in the list', async () => {
+    const requests: string[] = [];
+    const mixed = [
+      key(1),
+      { ...key(2), charity_state: 'expired' },
+      key(3),
+      { ...key(4), ended_reason: 'member_removed', charity_state: 'ended' },
+      key(5),
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input), 'https://fixture.example');
+        if (url.pathname === '/api/donations/21/keys') return json(page(mixed, url.searchParams));
+        if (url.pathname === '/api/donations/21/uses') {
+          requests.push(
+            url.searchParams.get('donation_key_ids') ??
+              url.searchParams.get('donation_key_id') ??
+              '',
+          );
+          return json(page([], url.searchParams));
+        }
+        throw new Error('Unexpected request ' + url.pathname);
+      }),
+    );
+    const view = await renderWithProviders(<App />, {
+      station: 'user',
+      role: 'user',
+      route: '/charity/donations/21?donation_keys_view=all',
+    });
+    login(view.queryClient, '7');
+    await screen.findByText('head5…tail');
+    expect(screen.getByText('head2…tail')).toBeVisible();
+    expect(screen.getByText('head4…tail')).toBeVisible();
+    await waitFor(() => expect(requests).toEqual(['1,3,5']));
+  });
+
   it('keeps independent key pages and list context through filtering and detail return', async () => {
     const requests: string[] = [];
     vi.stubGlobal(
@@ -198,6 +235,7 @@ describe('owner donation pages', () => {
               url.searchParams,
             ),
           );
+        if (url.pathname === '/api/donations/21/uses') return json(page([], url.searchParams));
         if (url.pathname === '/api/donations/21/keys')
           return json(
             page(

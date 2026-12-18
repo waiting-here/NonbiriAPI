@@ -1,15 +1,12 @@
 import { useState } from 'react';
+import { refreshKeyUses, useDonationUses } from '@shared/operations/useDonationUses';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Note } from '@shared/components/ui';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { responseOutcomeUnknown } from '@shared/operations/api';
-import {
-  addDonationUses,
-  getDonationUses,
-  type AddDonationUsesInput,
-} from '@shared/operations/donationUses';
+import { addDonationUses, type AddDonationUsesInput } from '@shared/operations/donationUses';
 import { useEndpointCreateOptions } from '../core/queries';
 import { economyKeys } from './queryKeys';
 import { readEndpointKey } from '../core/resourceOperation';
@@ -20,6 +17,7 @@ export function OwnerUseAddition(props: {
   donationId: string;
   donationRevision: string;
   donationKey: DonationKey;
+  useBatch?: readonly string[] | undefined;
 }) {
   const { t } = useTranslation();
   return props.donationKey.endpointId && props.donationKey.endpointKeyId ? (
@@ -38,6 +36,7 @@ function ResubmitKey({
   donationId,
   donationRevision,
   donationKey,
+  useBatch,
   endpointId,
   keyId,
 }: {
@@ -45,6 +44,7 @@ function ResubmitKey({
   donationId: string;
   donationRevision: string;
   donationKey: DonationKey;
+  useBatch?: readonly string[] | undefined;
   endpointId: string;
   keyId: string;
 }) {
@@ -56,27 +56,28 @@ function ResubmitKey({
       (row) => row.connector_type === donationKey.source.connectorType,
     )?.native_services ?? [];
   const keyQuery = [...economyKeys.grants(accountId), endpointId, keyId];
-  const usesQuery = [...economyKeys.useOptions(accountId), donationId, donationKey.id];
   const key = useQuery({
     queryKey: keyQuery,
     queryFn: ({ signal }) => readEndpointKey(endpointId, keyId, signal),
     retry: false,
   });
-  const uses = useQuery({
-    queryKey: usesQuery,
-    queryFn: ({ signal }) =>
-      getDonationUses('owner', donationId, '1', 20, '', signal, donationKey.id),
-    retry: false,
+  const uses = useDonationUses({
+    role: 'owner',
+    accountId,
+    donationId,
+    donationKeyId: donationKey.id,
+    useBatch,
   });
   const [done, setDone] = useState(false);
   const refresh = () =>
     Promise.all([
       client.invalidateQueries({ queryKey: keyQuery }, { throwOnError: true }),
-      client.invalidateQueries({ queryKey: usesQuery }, { throwOnError: true }),
-      client.invalidateQueries(
-        { queryKey: [...economyKeys.uses(accountId), donationId] },
-        { throwOnError: true },
-      ),
+      refreshKeyUses(client, {
+        role: 'owner',
+        accountId,
+        donationId,
+        donationKeyId: donationKey.id,
+      }),
       client.invalidateQueries({ queryKey: economyKeys.owner(accountId) }, { throwOnError: true }),
     ]);
   const operation = useRetainedOperation<AddDonationUsesInput, unknown>(
@@ -105,7 +106,7 @@ function ResubmitKey({
           items: services.map((service) => ({
             native_service: service,
             expected_revision:
-              currentUses.data.find((row) => row.native_service === service)?.revision ?? null,
+              currentUses.find((row) => row.native_service === service)?.revision ?? null,
           })),
           discovery_source_id: null,
           discovery_source_revision: null,

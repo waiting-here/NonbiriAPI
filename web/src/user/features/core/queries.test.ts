@@ -285,8 +285,7 @@ describe('core query identity and cache projections', () => {
       [...economyKeys.owner('1'), 'keys-page', '61', 'current', '2', 20],
       charityCatalogKeys.page('1', { ...DEFAULT_CHARITY_CATALOG_FILTERS, page: '1', pageSize: 20 }),
       ['user', 'donation-use-grant', '1', '11', '21'],
-      ['user', 'donation-use-options', '1', '61', '71'],
-      ['user', 'donation-uses', '1', '61', '71', 'materials'],
+      ['user', 'donation-uses', '1', '61', 'owner', ['71', '72']],
       ['user', 'economy', 'endpoint-choices', '1', 'keys', '11'],
     ] as const;
     for (const key of affectedKeys) client.setQueryData(key, { marker: 'stale' });
@@ -296,7 +295,7 @@ describe('core query identity and cache projections', () => {
       economyKeys.donation('2', '61'),
       [...economyKeys.owner('2'), 'pages', 'history', '', '', '2', 20],
       charityCatalogKeys.page('2', { ...DEFAULT_CHARITY_CATALOG_FILTERS, page: '1', pageSize: 20 }),
-      ['user', 'donation-uses', '2', '61', '71', 'materials'],
+      ['user', 'donation-uses', '2', '61', 'owner', ['71', '72']],
       economyKeys.activities,
     ];
     for (const key of others) client.setQueryData(key, { marker: 'unrelated page' });
@@ -406,7 +405,7 @@ describe('core query identity and cache projections', () => {
   it.each([
     { name: 'issues', key: issuePageKeys.page('1', 'current', '1', 20) },
     { name: 'donation detail', key: economyKeys.donation('1', '61') },
-    { name: 'service options', key: ['user', 'donation-use-options', '1', '61', '71'] },
+    { name: 'service options', key: ['user', 'donation-uses', '1', '61', 'owner', ['71']] },
   ])(
     'replaces an unfinished first $name read so an old result cannot appear after a save',
     async ({ key }) => {

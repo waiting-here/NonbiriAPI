@@ -1,11 +1,10 @@
-import { invalidResponse } from '@shared/operations/wire';
-import { mapConcurrent } from '@shared/query/mapConcurrent';
+import { useDonationUses } from '@shared/operations/useDonationUses';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { DonationUsesReviewAll, DonationUseReviewResults } from './DonationUsesPanelReview';
 export { DonationUseReviewResults } from './DonationUsesPanelReview';
-import { DonationKeyUseControls } from './DonationKeyUseControls';
+import { DonationKeyActions } from './DonationKeyUseControls';
 import { DonationKeyCatalogFold } from './DonationKeyCatalogFold';
 import { donationKeyCatalogKeys } from '@shared/operations/donationKeyCatalog';
 import { Fold, Note } from './ui';
@@ -13,7 +12,6 @@ import { ErrorState, LoadingState } from './States';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import {
-  getDonationUses,
   type DonationUse,
   type UseReviewResult,
   type UseRole,
@@ -29,6 +27,7 @@ export function DonationUsesPanel({
   accountId,
   donationId,
   donationKeyId,
+  useBatch,
   donationRevision,
   reviewable = true,
   onReviewed,
@@ -38,6 +37,7 @@ export function DonationUsesPanel({
   accountId: string;
   donationId: string;
   donationKeyId?: string;
+  useBatch?: readonly string[] | undefined;
   reviewable?: boolean;
   onReviewed?: (results: UseReviewResult[], labels: ReviewedUseLabel[]) => void;
   onPendingChange?: (pending: boolean) => void;
@@ -54,36 +54,13 @@ export function DonationUsesPanel({
     results: UseReviewResult[];
     labels: ReviewedUseLabel[];
   }>({ results: [], labels: [] });
-  const query = useQuery({
-    queryKey: [
-      ...root,
-      'donation-uses',
-      accountId,
-      donationId,
-      donationKeyId ?? 'all',
-      'materials',
-    ],
+  const query = useDonationUses({
+    role,
+    accountId,
+    donationId,
+    donationKeyId,
+    useBatch,
     enabled: materialsOpen || (role === 'owner' && Boolean(donationKeyId)),
-    queryFn: async ({ signal }) => {
-      const load = (page: number) =>
-        getDonationUses(role, donationId, String(page), 100, '', signal, donationKeyId);
-      const first = await load(1);
-      const rows = [...first.data];
-      let page = 2;
-      let last = Number(first.pagination.total_pages);
-      while (page <= last) {
-        // A donation can contain 100 physical keys and 19 uses per key.
-        if (last > 19) invalidResponse('donation materials page count');
-        const pages = Array.from({ length: Math.min(4, last - page + 1) }, (_, i) => page + i);
-        const batch = await mapConcurrent(pages, signal, load);
-        for (const result of batch) {
-          rows.push(...result.data);
-          last = Number(result.pagination.total_pages);
-        }
-        page += batch.length;
-      }
-      return rows;
-    },
   });
   const groups = useMemo(() => {
     const grouped = new Map<string, DonationUse[]>();
@@ -108,7 +85,7 @@ export function DonationUsesPanel({
       role === 'owner'
         ? [
             [...root, 'donation-uses', accountId, donationId],
-            ['user', 'economy', 'donations'],
+            ['user', 'economy', 'donations', accountId],
           ]
         : [
             [...root, 'donation-uses', accountId, donationId],
@@ -144,19 +121,13 @@ export function DonationUsesPanel({
         />
       ) : null}
       {role === 'owner' && donationKeyId ? (
-        query.isPending ? (
-          <LoadingState />
-        ) : query.error ? (
-          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-        ) : (
-          <DonationKeyUseControls
-            role={role}
-            accountId={accountId}
-            donationId={donationId}
-            donationKeyId={donationKeyId}
-            uses={query.data}
-          />
-        )
+        <DonationKeyActions
+          role={role}
+          accountId={accountId}
+          donationId={donationId}
+          donationKeyId={donationKeyId}
+          query={query}
+        />
       ) : null}
       {role !== 'owner' && donationKeyId ? (
         <DonationKeyCatalogFold
@@ -169,7 +140,7 @@ export function DonationUsesPanel({
       {!onReviewed ? (
         <DonationUseReviewResults results={receipt.results} labels={receipt.labels} />
       ) : null}
-      {role === 'owner' && donationKeyId && !groups.length ? null : (
+      {role === 'owner' && donationKeyId && (!groups.length || query.isError) ? null : (
         <Fold
           title={t('common.connections.donationMaterials')}
           open={materialsOpen}
@@ -223,7 +194,7 @@ export function DonationUsesPanel({
                             donationId={donationId}
                             use={row}
                             refresh={refresh}
-                            disabled={locked}
+                            disabled={locked || query.isFetching}
                           />
                         ))
                     : null}

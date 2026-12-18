@@ -4,6 +4,7 @@ import { TextSummary } from '../TextSummary';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '../UseSummary';
 import { DonationSourceContext } from '../DonationSourceContext';
+import { donationUseBatches } from '@shared/operations/useDonationUses';
 import { DonationUseReviewResults, DonationUsesPanel } from '../DonationUsesPanel';
 import { DonationKeyCatalogFold } from '../DonationKeyCatalogFold';
 import type { UseReviewResult } from '@shared/operations/donationUses';
@@ -689,6 +690,11 @@ function DonationKeyPages({
   useEffect(() => {
     if (capabilityLost) onCapabilityLoss?.();
   }, [capabilityLost, onCapabilityLoss]);
+  const batches = donationUseBatches(
+    (keys.data?.data ?? [])
+      .filter((key) => !managedKeyEnded(key, item.status))
+      .map((key) => key.id),
+  );
   const staleRevision = keys.data?.data.some((key) => key.donation_revision !== item.revision);
   const maintenanceScopeRequired = keys.data?.data.some((key) => key.maintenance_scope_required);
   const bindingItem =
@@ -821,6 +827,7 @@ function DonationKeyPages({
                   </Button>
                 ) : null}
                 <DonationKeyEditor
+                  useBatch={batches.get(key.id)}
                   key={key.id}
                   accountId={accountId}
                   item={key}

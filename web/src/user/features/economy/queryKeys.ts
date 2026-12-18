@@ -17,7 +17,6 @@ export const economyKeys = {
   catalogRoot,
   catalog: (accountId: string) => [...catalogRoot, accountId] as const,
   grants: (accountId: string) => ['user', 'donation-use-grant', accountId] as const,
-  useOptions: (accountId: string) => ['user', 'donation-use-options', accountId] as const,
   uses: (accountId: string) => ['user', 'donation-uses', accountId] as const,
   activities: [...economy, 'activities'] as const,
 };
@@ -27,7 +26,6 @@ export function donationResourceQueries(accountId: string) {
     economyKeys.owner(accountId),
     economyKeys.catalog(accountId),
     economyKeys.grants(accountId),
-    economyKeys.useOptions(accountId),
     economyKeys.uses(accountId),
   ];
 }

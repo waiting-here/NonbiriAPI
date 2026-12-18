@@ -1,3 +1,5 @@
+import { donationUseBatches } from '@shared/operations/useDonationUses';
+import { keySharingEnded } from '@shared/operations/donationLifecycle';
 import { validManagementSearch } from '@shared/utils/textLimits';
 import {
   DONATION_DISPLAY_STATUSES,
@@ -510,6 +512,11 @@ export function OwnerDonationKeys({
     }),
   );
   useSnapshotRefresh(query, [query.data?.refreshAt, ...(deadlines ?? [])]);
+  const batches = donationUseBatches(
+    (query.data?.data ?? [])
+      .filter((key) => !keySharingEnded(key.charityState, key.endedReason, status))
+      .map((key) => key.id),
+  );
   const keysBody = (
     <>
       {query.error ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
@@ -532,6 +539,7 @@ export function OwnerDonationKeys({
                 donationStatus={status}
                 donationRevision={key.donationRevision}
                 keyPage={keyPage}
+                useBatch={batches.get(key.id)}
                 accountID={accountID}
                 showDonationLink={false}
                 returnTo={returnTo}

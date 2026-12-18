@@ -187,6 +187,24 @@ describe('versioned donation uses', () => {
       '/api/donations/3/uses?page=1&page_size=20&donation_key_id=4',
     );
   });
+  it.each(['owner', 'admin', 'steward'] as const)(
+    'reads only the visible member group for %s',
+    async (role) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        response({
+          data: [],
+          next_cursor: null,
+          pagination: { page: '1', page_size: 100, total_items: '0', total_pages: '1' },
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      await getDonationUses(role, '3', '1', 100, '', undefined, ['7', '14', '9']);
+      const prefix = { owner: '/api', admin: '/admin/api', steward: '/api/steward' }[role];
+      expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+        prefix + '/donations/3/uses?page=1&page_size=100&donation_key_ids=7%2C14%2C9',
+      );
+    },
+  );
   it('pins discovery refresh and polling to one approved use without changing charity model scope', async () => {
     const checking = {
       state: 'checking',

@@ -229,6 +229,7 @@ export function KeyQuotaFields({
 export function DonationKeyEditor(
   props: Parameters<typeof DonationKeySettings>[0] & {
     accountId: string;
+    useBatch?: readonly string[] | undefined;
     refreshLimits: (reason: LimitsRefresh) => Promise<ManagedKeyLimitsAuthority | null>;
   },
 ) {
@@ -247,6 +248,7 @@ export function DonationKeyEditor(
       <ServiceHealth statuses={props.item.service_statuses} />
       {!ended ? (
         <DonationKeyUseControls
+          useBatch={props.useBatch}
           role={props.role}
           accountId={props.accountId}
           donationId={props.donation.id}

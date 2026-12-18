@@ -170,7 +170,12 @@ for (const [width, locale, theme] of [
       expect(url.searchParams.has('cursor')).toBe(false);
       if (url.pathname === '/api/donations/21/uses') {
         expect(url.searchParams.get('page_size')).toBe('100');
-        expect(url.searchParams.get('donation_key_id')).toMatch(/^[1-9][0-9]*$/);
+        if (url.searchParams.has('donation_key_id')) {
+          expect(url.searchParams.has('donation_key_ids')).toBe(false);
+          expect(url.searchParams.get('donation_key_id')).toBe('21');
+        } else {
+          expect(url.searchParams.get('donation_key_ids')?.split(',')).toHaveLength(5);
+        }
         await route.fulfill({ json: pageWindow([], url.searchParams) });
         return;
       }
@@ -227,8 +232,15 @@ for (const [width, locale, theme] of [
     await expect(page).toHaveURL(/\/charity\/donations\/21/);
     const keys = page.locator('.economy-owner-keys');
     await expect(keys.getByText('head1…tail', { exact: true })).toBeVisible();
+    const serviceReads = () => reads.filter((path) => path.startsWith('/api/donations/21/uses?'));
+    await expect.poll(() => serviceReads().length).toBe(4);
+    const requestedIds = serviceReads().flatMap((path) =>
+      new URL(path, USER_ORIGIN).searchParams.get('donation_key_ids')!.split(',').map(Number),
+    );
+    expect(requestedIds.sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
     await keys.getByRole('button', { name: common.next, exact: true }).click();
     await expect(keys.getByText('head21…tail', { exact: true })).toBeVisible();
+    await expect.poll(() => serviceReads().length).toBe(5);
     await page.reload();
     await expect(keys.getByText('head21…tail', { exact: true })).toBeVisible();
     const layout = await page.evaluate(() => ({
