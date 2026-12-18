@@ -724,16 +724,32 @@ for (const locale of ['en', 'zh'] as const) {
           [320, 32],
           [390, 32],
           [480, 32],
+          [390, 16],
+          [768, 16],
+          [768, 32],
+          [1024, 32],
+          [1366, 32],
         ]) {
           await page.setViewportSize({ width, height: 800 });
           const overflow = await page.evaluate((px) => {
             document.documentElement.style.fontSize = px + 'px';
             const items = document.querySelectorAll(
-              '.core-key-card,.core-key-card td,.core-key-card button,.core-key-card .nb-badge,.nb-filter__more > summary,.core-row-actions > button',
+              '.services-key-table,.core-key-card,.core-key-card td,.core-key-card button,.core-key-card .nb-badge,.nb-filter__more > summary,.core-row-actions > button',
             );
-            return [document.documentElement, ...items]
+            const issues = [document.documentElement, ...items]
               .filter((node) => node.clientWidth > 1 && node.scrollWidth > node.clientWidth + 1)
               .map((node) => node.tagName + '.' + node.className);
+            for (const row of document.querySelectorAll('.core-key-card')) {
+              const state = row.querySelector('[data-cell="status"]')!.getBoundingClientRect();
+              const actions = row.querySelector('[data-cell="action"]')!.getBoundingClientRect();
+              if (state.top > actions.bottom) issues.push('key state below actions');
+              for (const button of row.querySelectorAll('[data-cell="action"] button')) {
+                const box = button.getBoundingClientRect();
+                if (box.width && (box.left < actions.left - 1 || box.right > actions.right + 1))
+                  issues.push('button outside actions');
+              }
+            }
+            return issues;
           }, font);
           expect(overflow, `endpoint keys at ${width}px and ${font}px text`).toEqual([]);
         }

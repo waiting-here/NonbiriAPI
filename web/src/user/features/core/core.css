@@ -855,7 +855,7 @@
   white-space: normal;
 }
 /* Six columns need space in the card itself, including at larger text sizes. */
-.core-card:has(> .services-key-table) {
+:is(.core-card, [data-page-results]):has(> .services-key-table) {
   container: nb-key-area / inline-size;
 }
 .services-key-table tr.core-key-card {
@@ -881,7 +881,7 @@
 .services-key-table td[data-cell='meta'] > .nb-btn {
   padding-inline: 0;
 }
-@media (width >= 48rem) {
+@container nb-key-area (width >= 48rem) {
   .services-key-table td.services-key-discovery > .nb-btn:last-child {
     margin-inline-start: var(--nb-space-2);
   }
@@ -899,9 +899,38 @@
   }
   .services-key-table tr.core-key-card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    border-bottom: 1px solid var(--nb-color-border);
+    padding: var(--nb-space-2) var(--nb-space-3);
+    gap: var(--nb-space-1);
+  }
+  .services-key-table td[data-cell='meta'] {
+    padding-block: 0;
+    align-items: center;
   }
   .services-key-table td[data-cell='title'] {
     min-width: 0;
+  }
+  .services-key-table td[data-cell='meta'] .nb-btn {
+    min-height: 40px;
+  }
+  .services-key-table .services-key-discovery > .nb-btn {
+    max-inline-size: 100%;
+    white-space: normal;
+    text-align: start;
+    justify-content: flex-start;
+  }
+  .services-key-table td[data-cell='meta'] .nb-key-limits__summary {
+    gap: var(--nb-space-1);
+  }
+  .services-key-table .core-key-card > td:nth-child(4) {
+    grid-column: 1;
+  }
+  .services-key-table .core-key-card > td:nth-child(5) {
+    grid-column: 2;
+  }
+  .services-key-table td[data-cell='action'] {
+    padding-top: 0;
   }
   .services-key-table .services-key-actions {
     justify-content: flex-start;
@@ -1098,27 +1127,6 @@
     gap: var(--nb-space-1) var(--nb-space-3);
     font-size: var(--nb-font-size-sm);
   }
-  .services-key-table td[data-cell='meta'] .nb-btn {
-    min-height: 40px;
-  }
-  .services-key-table td.services-key-discovery {
-    flex-wrap: wrap;
-  }
-  .services-key-table .services-key-discovery > .nb-btn {
-    max-inline-size: 100%;
-    white-space: normal;
-    text-align: start;
-    justify-content: flex-start;
-  }
-  .services-key-table td[data-cell='meta'] .nb-key-limits__summary {
-    gap: var(--nb-space-1);
-  }
-  .services-key-table td:nth-child(4) {
-    grid-column: 1;
-  }
-  .services-key-table td:nth-child(5) {
-    grid-column: 2;
-  }
   .services-detail .nb-facts > div:first-child {
     grid-column: 1 / -1;
   }
@@ -1142,25 +1150,6 @@
   .services-detail .connection-match-facts {
     grid-template-columns: minmax(0, 1fr);
   }
-  .services-key-table td[data-cell='meta'] {
-    padding-block: 0;
-    align-items: center;
-  }
-  .services-key-table td[data-cell='title'] {
-    min-width: 0;
-    grid-row: 1;
-  }
-  .services-key-table td:nth-child(3) {
-    grid-row: 2;
-  }
-  .services-key-table td:nth-child(4),
-  .services-key-table td:nth-child(5) {
-    grid-row: 3;
-  }
-  .services-key-table td[data-cell='action'] {
-    padding-top: 0;
-    grid-row: 4;
-  }
   .services-detail > .nb-fold > summary {
     gap: var(--nb-space-2);
   }
@@ -1170,19 +1159,14 @@
   .services-detail.core-stack {
     gap: var(--nb-space-3);
   }
-  .services-key-table tr.core-key-card {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    border-bottom: 1px solid var(--nb-color-border);
-    padding: var(--nb-space-3);
-    gap: var(--nb-space-1);
-    padding-block: var(--nb-space-2);
-  }
 }
 
 /* A compact key card can be much narrower than the viewport once nested
  * in the endpoint details. Use the actual space left for its contents. */
 @container nb-card-table (width < 24rem) {
+  .services-key-table :is(.nb-badge, .core-status) {
+    border-radius: 1em;
+  }
   .services-key-table .nb-table .core-key-card td[data-cell='meta'][data-label]::before {
     min-width: 0;
     overflow-wrap: anywhere;
