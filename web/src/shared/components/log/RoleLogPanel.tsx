@@ -1061,6 +1061,16 @@ function ScopedRoleLogPanel({
       : row.automatic_actions.length === 0
         ? t('common.operations.logs.facts.noActions')
         : row.automatic_actions.map((action) => actionLabels[action]).join(' · ');
+  function duration(row: RoleLogRow) {
+    if (row.completed_at === null) return '—';
+    const seconds = row.completed_at - row.started_at;
+    return t(
+      seconds === 1
+        ? 'common.operations.logs.presentation.seconds_one'
+        : 'common.operations.logs.presentation.seconds_other',
+      { seconds },
+    );
+  }
   const columns: LogColumn<RoleLogRow>[] = [
     {
       key: 'time',
@@ -1122,11 +1132,7 @@ function ScopedRoleLogPanel({
       cell: 'meta',
       render: (row) => (
         <>
-          {row.completed_at === null
-            ? '—'
-            : t('common.operations.logs.presentation.seconds', {
-                seconds: row.completed_at - row.started_at,
-              })}
+          {duration(row)}
           {'attempt_count' in row && (
             <span className="nb-sub">
               {t('common.operations.logs.attempts')} · {row.attempt_count}
@@ -1253,12 +1259,7 @@ function ScopedRoleLogPanel({
           },
           {
             label: t('common.operations.logs.presentation.duration'),
-            value:
-              detailRequest.completed_at === null
-                ? '—'
-                : t('common.operations.logs.presentation.seconds', {
-                    seconds: detailRequest.completed_at - detailRequest.started_at,
-                  }),
+            value: duration(detailRequest),
           },
           { label: t('logs.routeKind'), value: routeLabel(detailRequest.route_kind) },
           ...(detailRequest.route_kind.startsWith('charity_')

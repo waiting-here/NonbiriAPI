@@ -820,6 +820,7 @@ for (const role of ['admin', 'steward', 'user'] as const)
       role === 'admin' ? '/admin/api/logs' : role === 'steward' ? '/api/steward/logs' : '/api/logs';
     const rows = [1, 2, 3].map((index) => ({
       ...row(role, index, role === 'steward'),
+      completed_at: 1_800_000_000 + index,
       ...(role === 'user'
         ? {}
         : {
@@ -839,6 +840,7 @@ for (const role of ['admin', 'steward', 'user'] as const)
         uncached_input_tokens: '1204',
         output_tokens: '388',
         total_tokens: '1592',
+        charge: index === 2 ? '123456789012.987' : '0',
         usage_unknown: index === 3,
       },
     }));
@@ -865,6 +867,8 @@ for (const role of ['admin', 'steward', 'user'] as const)
         document.documentElement.dataset.theme = value;
       }, theme);
       await expect(page.locator('.log-table tbody tr')).toHaveCount(3);
+      await expect(page.locator('.log-table tbody tr').first()).toContainText(/1 second\b/);
+      await expect(page.locator('.log-table tbody tr').nth(1)).toContainText('2 seconds');
       await expect(
         page.locator('.log-table .nb-badge').filter({ hasText: 'Provider error 503' }),
       ).toHaveCount(1);
@@ -985,10 +989,37 @@ for (const role of ['admin', 'steward', 'user'] as const)
           });
         }
       }
+      await page.setViewportSize({ width: 320, height: 900 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      await expectPageToFit(page);
+      const lookup = page.locator('.log-lookup');
+      const field = lookup.getByRole('textbox', { name: 'Request ID' });
+      const open = lookup.getByRole('button', { name: 'Open request' });
+      const bounds = (await field.boundingBox())!;
+      expect(bounds.width).toBeGreaterThan(160);
+      expect((await open.boundingBox())!.y).toBeGreaterThanOrEqual(bounds.y + bounds.height - 1);
+      await field.click();
+      await expect(field).toBeFocused();
+      const overflowing = await page
+        .locator(
+          '.log-lookup, .log-table .nb-table-wrap, .log-table tbody :is(tr, td, .nb-badge, button)',
+        )
+        .evaluateAll((nodes) =>
+          nodes
+            .filter((n) => n.clientWidth && n.scrollWidth > n.clientWidth + 1)
+            .map((n) => n.className),
+        );
+      expect(overflowing).toEqual([]);
+      await page.evaluate(() => {
+        document.documentElement.style.removeProperty('font-size');
+      });
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await page.locator('.log-table tbody button').first().click();
         const drawer = page.locator('.nb-sheet:has(.log-detail-content)');
+        await expect(drawer).toContainText(/1 second\b/);
         await expect(
           drawer.locator('summary').filter({ hasText: 'Technical information' }),
         ).toBeVisible();

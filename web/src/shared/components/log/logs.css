@@ -202,6 +202,7 @@
 }
 .log-filters .time-context-notice {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--nb-font-size-xs);
 }
 .log-attempt-facts {
@@ -397,6 +398,17 @@
 .log-lookup .nb-field__error {
   grid-column: 1 / -1;
 }
+@container inspection-list (width < 16rem) {
+  .log-lookup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .log-lookup .nb-btn {
+    grid-area: auto;
+    padding-inline: var(--nb-space-2);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 .log-route {
   min-width: 0;
 }
@@ -486,6 +498,17 @@
     text-wrap: balance;
     padding-inline: var(--nb-space-2);
   }
+  .log-table
+    .nb-table
+    :is(time, .log-usage, .log-result .nb-badge, .nb-actions .nb-btn, .nb-amount) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .log-table .nb-table .nb-sub {
+    margin: 0;
+  }
+}
+@container nb-card-table (width >= 16rem) {
   .log-table .nb-table tbody tr {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -496,6 +519,7 @@
   .log-table .nb-table td[data-cell='status'] {
     max-width: 100%;
     grid-column: 2;
+    grid-row: 1;
   }
   .log-table .nb-table td[data-cell='meta'] {
     grid-column: auto;
@@ -512,9 +536,6 @@
   .log-panel--user .nb-table td[data-cell='action'] {
     grid-column: 2;
     padding-top: 0;
-  }
-  .log-table .nb-table .nb-sub {
-    margin: 0;
   }
 }
 
