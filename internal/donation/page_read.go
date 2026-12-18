@@ -288,7 +288,20 @@ func (s *Service) KeysOwnerPage(ctx context.Context, userID, donationID int64, p
 	}
 	out := Page[OwnerKeySummary]{Data: make([]OwnerKeySummary, 0, len(result.Data)), Pagination: result.Pagination, RefreshAt: result.RefreshAt}
 	for _, key := range result.Data {
-		out.Data = append(out.Data, OwnerKeySummary{DonationKey: key.DonationKey, RecurringReceipt: key.RecurringReceipt, RecurringSummary: key.RecurringSummary})
+		row := OwnerKeySummary{DonationKey: key.DonationKey, RecurringReceipt: key.RecurringReceipt, RecurringSummary: key.RecurringSummary}
+		// EndpointID is only present when the endpoint still belongs to the
+		// donor. A missing key must not look like a key with unlimited rates.
+		if key.EndpointID != nil && key.EndpointKeyID != nil &&
+			key.MaxConcurrency != nil && key.MaxRPM != nil &&
+			key.ConcurrencyOverflow != nil && key.RPMOverflow != nil &&
+			key.ConcurrencyQueueLimit != nil && key.RPMQueueLimit != nil {
+			row.ServiceLimits = &OwnerServiceLimits{
+				MaxConcurrency: *key.MaxConcurrency, MaxRPM: *key.MaxRPM,
+				ConcurrencyOverflow: *key.ConcurrencyOverflow, RPMOverflow: *key.RPMOverflow,
+				ConcurrencyQueueLimit: *key.ConcurrencyQueueLimit, RPMQueueLimit: *key.RPMQueueLimit,
+			}
+		}
+		out.Data = append(out.Data, row)
 	}
 	return out, nil
 }

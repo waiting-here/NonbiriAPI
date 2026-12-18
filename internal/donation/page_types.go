@@ -55,6 +55,17 @@ type OwnerKeySummary struct {
 	DonationKey
 	RecurringReceipt
 	RecurringSummary
+	ServiceLimits *OwnerServiceLimits `json:"service_limits,omitempty"`
+}
+
+// OwnerServiceLimits describes the current service key, not the donation budget.
+type OwnerServiceLimits struct {
+	MaxConcurrency        int64  `json:"max_concurrency"`
+	MaxRPM                int64  `json:"max_rpm"`
+	ConcurrencyOverflow   string `json:"concurrency_overflow"`
+	RPMOverflow           string `json:"rpm_overflow"`
+	ConcurrencyQueueLimit int64  `json:"concurrency_queue_limit"`
+	RPMQueueLimit         int64  `json:"rpm_queue_limit"`
 }
 
 // The shared source view never embeds AdminDonationKey or donor identities.
