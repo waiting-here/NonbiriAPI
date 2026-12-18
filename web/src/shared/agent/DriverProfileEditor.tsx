@@ -37,6 +37,7 @@ export function DriverProfileEditor({
   reload,
   stale,
   onProfile,
+  onDeleted,
   onSelect,
   onClose,
 }: {
@@ -46,6 +47,7 @@ export function DriverProfileEditor({
   reload: ReloadDrivers;
   stale: boolean;
   onProfile: (value: DriverProfile) => void;
+  onDeleted: (value: DriverProfile) => void;
   onSelect: (value: DriverProfile) => void;
   onClose: () => void;
 }) {
@@ -139,8 +141,6 @@ export function DriverProfileEditor({
     execute: async (intent, secret, _operationKey, context) => {
       if (intent.action === 'delete') {
         await deleteProfile(intent.id, intent.revision, context.signal);
-        await reload(context);
-        context.commit(onClose);
         return null;
       }
       const value = await saveProfile(
@@ -167,6 +167,11 @@ export function DriverProfileEditor({
       return value;
     },
     reconcile: async (intent, failure, context) => {
+      if (intent.action === 'delete' && !failure) {
+        // The DELETE response is conclusive even if refreshing the list fails.
+        context.commit(() => onDeleted(base));
+        return;
+      }
       const latest = await reload(context);
       context.commit(() => {
         if (!failure) return;

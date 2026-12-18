@@ -2,14 +2,20 @@ import { useRef, useState } from 'react';
 import type { OperationContext } from '@shared/operations/useRetainedOperation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Button, DataTable, Panel, PanelBody, PanelHead } from '@shared/components/ui';
+import { Button, DataTable, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { isTemporaryReadError } from '@shared/query/http';
 import { LoadingState } from '@shared/components/States';
 import { agentRoot } from './api';
 import { AgentError } from './AgentParts';
 import { DriverBindings } from './DriverBindings';
 import { DriverProfileEditor } from './DriverProfileEditor';
-import { getDrivers, newProfile, type DriverConfiguration, type DriverProfile } from './driversApi';
+import {
+  driverLabel,
+  getDrivers,
+  newProfile,
+  type DriverConfiguration,
+  type DriverProfile,
+} from './driversApi';
 
 export type ReloadDrivers = (context: OperationContext) => Promise<DriverConfiguration>;
 
@@ -50,12 +56,28 @@ export function DriverPanel({ account, active }: { account: string; active: bool
   const [selected, setSelected] = useState<{ instance: number; profile: DriverProfile } | null>(
     null,
   );
+  const [removed, setRemoved] = useState('');
   const data = !config.error || isTemporaryReadError(config.error) ? config.data : undefined;
   if (selected && config.error && !data) setSelected(null);
-  const open = (profile: DriverProfile) =>
+  const open = (profile: DriverProfile) => {
+    setRemoved('');
     setSelected((old) =>
       old?.profile.id === profile.id ? old : { instance: (old?.instance ?? 0) + 1, profile },
     );
+  };
+  const deleted = (profile: DriverProfile) => {
+    setSelected(null);
+    setRemoved(driverLabel(profile));
+    client.setQueryData<DriverConfiguration>(
+      queryKey,
+      (previous) =>
+        previous && {
+          ...previous,
+          profiles: previous.profiles.filter((item) => item.id !== profile.id),
+        },
+    );
+    void config.refetch();
+  };
   const reload: ReloadDrivers = async (context) => {
     const snapshot = await read(context.signal);
     context.commit(() => client.setQueryData(queryKey, snapshot));
@@ -94,6 +116,9 @@ export function DriverPanel({ account, active }: { account: string; active: bool
         <PanelBody>
           <div className="nb-stack">
             {config.isPending && <LoadingState />}
+            {removed && data ? (
+              <Note tone="ok">{t('common.agent.drivers.sourceRemoved', { name: removed })}</Note>
+            ) : null}
             {config.error && (
               <AgentError error={config.error} onRetry={() => void config.refetch()} />
             )}
@@ -154,6 +179,7 @@ export function DriverPanel({ account, active }: { account: string; active: bool
                     config={data}
                     stale={!!config.error}
                     onProfile={remember}
+                    onDeleted={deleted}
                     account={account}
                     reload={reload}
                     onSelect={open}

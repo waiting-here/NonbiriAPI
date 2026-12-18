@@ -11,6 +11,7 @@ import { newProfile, type DriverConfiguration, type DriverProfile } from './driv
 const mocks = vi.hoisted(() => ({
   drivers: vi.fn(),
   save: vi.fn(),
+  remove: vi.fn(),
   models: vi.fn(),
   binding: vi.fn(),
   status: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('./driversApi', async (original) => ({
   ...(await original<typeof import('./driversApi')>()),
   getDrivers: mocks.drivers,
   saveProfile: mocks.save,
+  deleteProfile: mocks.remove,
   discoverProfileModels: mocks.models,
   saveBinding: mocks.binding,
   getChatGPT: mocks.status,
@@ -714,6 +716,76 @@ describe('Model source settings', () => {
           expect.anything(),
         ),
       );
+    },
+  );
+
+  it('removes a confirmed deletion even when reading the list fails afterwards', async () => {
+    const { user, queryClient } = await mount();
+    const key = ['admin', 'ai', 'synthetic', 'drivers'];
+    const original = config.profiles[1];
+    mocks.remove.mockImplementationOnce(async () => {
+      config = { ...config, profiles: config.profiles.filter((row) => row.id !== original.id) };
+    });
+    await user.click(screen.getByRole('button', { name: common.common.edit }));
+    const editor = screen.getByRole('form', { name: text.editSource });
+    const name = common.common.connections.delete;
+    await user.click(within(editor).getByRole('button', { name }));
+    mocks.drivers.mockRejectedValue(
+      new ApiError('service_unavailable', 'Cannot read the latest list', 503),
+    );
+    await user.click(within(editor).getAllByRole('button', { name })[1]);
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.drivers.mock.calls.length).toBeGreaterThan(1));
+    const retry = await screen.findByRole('button', { name: common.common.retry });
+    expect(screen.queryByText(text.writeUncertain)).not.toBeInTheDocument();
+    expect(mocks.drivers).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByText(text.sourceRemoved.replace('{{name}}', '#1 · Source one')),
+    ).toBeVisible();
+    await waitFor(() => expect(editor).not.toBeInTheDocument());
+    expect(queryClient.getQueryData<DriverConfiguration>(key)?.profiles).toEqual(config.profiles);
+    mocks.drivers.mockResolvedValue(config);
+    await user.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(mocks.remove).toHaveBeenCalledTimes(1);
+    expect(mocks.drivers).toHaveBeenCalledTimes(3);
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    'checks an uncertain removal without repeating it (applied %s)',
+    async (applied) => {
+      const { user, queryClient } = await mount();
+      mocks.remove.mockImplementationOnce(async () => {
+        if (applied) config = { ...config, profiles: [config.profiles[0]] };
+        throw new ApiError('network_error', 'Lost response', 0);
+      });
+      await user.click(screen.getByRole('button', { name: common.common.edit }));
+      const editor = screen.getByRole('form', { name: text.editSource });
+      const form = within(editor);
+      const name = common.common.connections.delete;
+      await user.click(form.getByRole('button', { name }));
+      mocks.drivers.mockRejectedValueOnce(
+        new ApiError('service_unavailable', 'Cannot check yet', 503),
+      );
+      await user.click(form.getAllByRole('button', { name })[1]);
+      await form.findByText(text.writeUncertain);
+      const retry = await form.findByRole('button', { name: common.common.retry });
+      expect(
+        screen.queryByText(text.sourceRemoved.replace('{{name}}', '#1 · Source one')),
+      ).not.toBeInTheDocument();
+      expect(form.getByRole('button', { name })).toBeDisabled();
+      await user.click(retry);
+      if (applied) await waitFor(() => expect(editor).not.toBeInTheDocument());
+      else {
+        await form.findByText(text.currentRevision.replace('{{revision}}', '2'));
+        expect(form.getByRole('button', { name })).toBeDisabled();
+        expect(form.getByLabelText(text.name)).toHaveValue('Source one');
+      }
+      expect(mocks.remove).toHaveBeenCalledTimes(1);
+      expect(mocks.drivers).toHaveBeenCalledTimes(3);
+      expect(queryClient.getQueryData(['admin', 'ai', 'synthetic', 'drivers'])).toEqual(config);
+      expect(mocks.save).not.toHaveBeenCalled();
     },
   );
 
