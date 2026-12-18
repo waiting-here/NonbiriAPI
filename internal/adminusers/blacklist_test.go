@@ -3,6 +3,7 @@ package adminusers
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -188,5 +189,98 @@ func TestBlacklistRollbackFinalAuthorityAndFutureIdentity(t *testing.T) {
 		f.registrar.handler("GET", roleSteward.route(routeBlacklist)) == nil ||
 		f.registrar.handler("POST", roleSteward.route(routeBlacklistRemove)) != nil {
 		t.Fatal("steward blacklist route matrix is wrong")
+	}
+}
+
+func TestBlacklistRemovalUsesTheConfirmedEntry(t *testing.T) {
+	f := newAdminUsersFixture(t)
+	const discord = "123456789012344432"
+	const same = "Original note"
+	const other = "123456789012344433"
+	key := func(letter string) string { return strings.Repeat(letter, 21) + "A" }
+	add := func(id, reason, k string) {
+		t.Helper()
+		if w := blacklistRequest(f, true, id, reason, key(k)); w.Code != http.StatusNoContent {
+			t.Fatalf("add returned %d", w.Code)
+		}
+	}
+	entry := func(wantCount string) BlacklistEntry {
+		t.Helper()
+		w := managementRequest(f, f.adminID, "GET", routeBlacklist, routeBlacklist+"?discord_id="+discord+"&page=1&page_size=20", "", "")
+		var result Page[BlacklistEntry]
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Data) != 1 {
+			t.Fatalf("expected one entry, status %d", w.Code)
+		}
+		item := result.Data[0]
+		if item.DiscordID != discord || item.Reason != same || item.EventCount != wantCount || len(item.Version) != 64 || strings.Contains(w.Body.String(), "manual:") {
+			t.Fatalf("unexpected entry for %s events", wantCount)
+		}
+		return item
+	}
+	body := func(version string) string { return fmt.Sprintf(`{"expected_version":%q}`, version) }
+	remove := func(raw, k string, want int) {
+		t.Helper()
+		w := managementRequest(f, f.adminID, "POST", routeBlacklistRemove, routeBlacklist+"/"+discord+"/remove", raw, key(k))
+		if w.Code != want {
+			t.Fatalf("removal returned %d, expected %d", w.Code, want)
+		}
+	}
+	add(discord, same, "A")
+	original := entry("1")
+	for _, invalid := range []string{" ", `{}`, `{"expected_version":null}`, `{"expected_version":12}`, `{"expected_version":""}`, body(strings.Repeat("Z", 64)), body(strings.ToUpper(original.Version)), `{"extra":false,"expected_version":"` + original.Version + `"}`, `{"expected_version":"` + original.Version + `","expected_version":"` + original.Version + `"}`} {
+		remove(invalid, "B", 400)
+	}
+	// The old and new entries have the same creation second, first note and count.
+	remove("", "C", 204)
+	add(discord, same, "D")
+	replacement := entry("1")
+	if replacement.CreatedAt != original.CreatedAt || replacement.Version == original.Version {
+		t.Fatal("same-second replacement was not distinguished")
+	}
+	remove(body(original.Version), "E", 409)
+	add(discord, "later note", "F")
+	updated := entry("2")
+	remove(body(replacement.Version), "G", 409)
+	if entry("2").Version != updated.Version {
+		t.Fatal("rejected edit changed the entry")
+	}
+	add(other, same, "H")
+	remove(body(updated.Version), "I", 204)
+	remove(body(updated.Version), "J", 409)
+	add(discord, same, "K")
+	remove(body(updated.Version), "I", 204)
+	remove(body(replacement.Version), "I", 409)
+	remove("", "I", 409)
+	current := entry("1")
+	if current.Version == replacement.Version {
+		t.Fatal("replayed a stale removal against a new entry")
+	}
+	remove(body(current.Version), "L", 204)
+}
+
+func TestBlacklistRemovalChecksInsideTheIdentityTransaction(t *testing.T) {
+	f := newAdminUsersFixture(t)
+	const id = "123456789012344434"
+	if _, err := f.store.DB().Exec(`INSERT INTO discord_blacklist(discord_id,reason,created_at) VALUES(?,'legacy',?)`, id, adminUsersTestNow); err != nil {
+		t.Fatal(err)
+	}
+	page, err := f.service.ListBlacklist(context.Background(), f.adminID, id, pagination.Request{Page: 1, Size: 20})
+	if err != nil || len(page.Data) != 1 || page.Data[0].EventCount != "0" || page.Data[0].Version == "" {
+		t.Fatal("missing comparison on pre-event entry", err)
+	}
+	// Simulate a note arriving between the access check and obtaining the identity lock.
+	f.service.identityMu.Lock()
+	f.service.identityBarrier = func(ctx context.Context, discordID string) (func(), error) {
+		_, err := f.store.DB().ExecContext(ctx, `INSERT INTO discord_blacklist_events(discord_id,operation_key,actor_kind,reason_codes_json,safe_note,created_at) VALUES(?,'later','automatic','[]','an older timestamp',?)`, discordID, adminUsersTestNow-10)
+		return func() {}, err
+	}
+	f.service.identityMu.Unlock()
+	w := managementRequest(f, f.adminID, "POST", routeBlacklistRemove, routeBlacklist+"/"+id+"/remove", fmt.Sprintf(`{"expected_version":%q}`, page.Data[0].Version), strings.Repeat("L", 21)+"A")
+	if w.Code != 409 {
+		t.Fatalf("late addition: %d", w.Code)
+	}
+	page, err = f.service.ListBlacklist(context.Background(), f.adminID, id, pagination.Request{Page: 1, Size: 20})
+	if err != nil || len(page.Data) != 1 || page.Data[0].EventCount != "1" {
+		t.Fatal("missing late note", err)
 	}
 }

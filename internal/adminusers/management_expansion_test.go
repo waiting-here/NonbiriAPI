@@ -32,7 +32,7 @@ func TestForbiddenManagementWritesDoNotRetireTargetRequests(t *testing.T) {
 	if _, _, err := f.service.lockUserIdentity(ctx, actor, target, roleSteward, false); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("peer identity preflight: %v", err)
 	}
-	if _, err := f.service.setBlacklist(ctx, actor, roleSteward, ControlMutation{}, discordID, "forbidden", true); !errors.Is(err, ErrForbidden) {
+	if _, err := f.service.setBlacklist(ctx, actor, roleSteward, ControlMutation{}, blacklistChange{discordID: discordID, reason: "forbidden", add: true}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("peer blacklist preflight: %v", err)
 	}
 	if locks != 0 {
@@ -121,7 +121,7 @@ func TestBlacklistFirstEventStewardAccessAndPromotionRecheck(t *testing.T) {
 	}
 	visible, err := f.service.listBlacklistFiltered(context.Background(), steward, roleSteward,
 		BlacklistQuery{ActorKind: "admin", DiscordID: adminOriginID, Page: &pagination.Request{Page: 1, Size: 20}})
-	if err != nil || len(visible.Data) != 1 || visible.Data[0].FirstActorKind != "admin" {
+	if err != nil || len(visible.Data) != 1 || visible.Data[0].FirstActorKind != "admin" || visible.Data[0].Version != "" || visible.Data[0].EventCount != "" {
 		t.Fatalf("steward cannot see ordinary target with admin-origin event: %+v %v", visible, err)
 	}
 	adminEvents := managementRequest(f, steward, "GET", roleSteward.route(routeBlacklistEvents), "/api/steward/blacklist/"+adminOriginID+"/events?page=1&page_size=20", "", "")

@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"strconv"
-	"time"
 	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/antiabuse"
@@ -27,6 +26,8 @@ type BlacklistEntry struct {
 	UserID           *string `json:"user_id"`
 	FirstActorKind   string  `json:"first_actor_kind"`
 	FirstActorUserID *string `json:"first_actor_user_id"`
+	EventCount       string  `json:"event_count,omitempty"`
+	Version          string  `json:"version,omitempty"`
 }
 
 func validDiscordID(value string) bool {
@@ -38,61 +39,24 @@ func (s *Service) ListBlacklist(ctx context.Context, adminID int64, q string, pa
 	if !page.Valid() || q != "" && !validDiscordID(q) {
 		return empty, ErrInvalidRequest
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	tx, err := s.beginListRead(ctx, adminID)
-	if err != nil {
-		return empty, err
-	}
-	defer tx.Rollback()
-	selection := `SELECT b.discord_id,b.reason,b.created_at,u.id FROM discord_blacklist b LEFT JOIN users u ON u.discord_id=b.discord_id`
-	args := []any{}
-	if q != "" {
-		selection += " WHERE b.discord_id=?"
-		args = append(args, q)
-	}
-	statement, args, meta, err := listPageQuery(ctx, tx, selection, " ORDER BY b.created_at DESC,b.discord_id DESC", " ORDER BY created_at DESC,discord_id DESC", args, &page, page.Size)
-	if err != nil {
-		return empty, err
-	}
-	rows, err := tx.QueryContext(ctx, statement, args...)
-	if err != nil {
-		return empty, err
-	}
-	result := Page[BlacklistEntry]{Data: []BlacklistEntry{}, Pagination: meta}
-	for rows.Next() {
-		var entry BlacklistEntry
-		var id sql.NullInt64
-		if err = rows.Scan(&entry.DiscordID, &entry.Reason, &entry.CreatedAt, &id); err != nil {
-			rows.Close()
-			return empty, err
-		}
-		if id.Valid {
-			value := strconv.FormatInt(id.Int64, 10)
-			entry.UserID = &value
-		}
-		result.Data = append(result.Data, entry)
-	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return empty, err
-	}
-	if err = rows.Close(); err != nil {
-		return empty, err
-	}
-	if err = tx.Commit(); err != nil {
-		return empty, err
-	}
-	return result, nil
+	return s.listBlacklistFiltered(ctx, adminID, roleAdmin, BlacklistQuery{DiscordID: q, Page: &page})
 }
 
 // The list update and any existing account revocation share one transaction.
 // Removal only permits registration again; it never implicitly unbans an account.
 func (s *Service) SetBlacklist(ctx context.Context, adminID int64, control ControlMutation, discordID, reason string, add bool) (MutationResult[struct{}], error) {
-	return s.setBlacklist(ctx, adminID, roleAdmin, control, discordID, reason, add)
+	return s.setBlacklist(ctx, adminID, roleAdmin, control, blacklistChange{discordID: discordID, reason: reason, add: add})
 }
 
-func (s *Service) setBlacklist(ctx context.Context, adminID int64, role managementRole, control ControlMutation, discordID, reason string, add bool) (MutationResult[struct{}], error) {
+type blacklistChange struct {
+	discordID       string
+	reason          string
+	add             bool
+	expectedVersion string
+}
+
+func (s *Service) setBlacklist(ctx context.Context, adminID int64, role managementRole, control ControlMutation, change blacklistChange) (MutationResult[struct{}], error) {
+	discordID, reason, add := change.discordID, change.reason, change.add
 	ctx = authz.WithStewardPermission(ctx, "blacklist.add")
 	empty := MutationResult[struct{}]{}
 	if !validDiscordID(discordID) {
@@ -239,6 +203,11 @@ func (s *Service) setBlacklist(ctx context.Context, adminID int64, role manageme
 			ActorKind: kind, ActorUserID: &adminID, Note: reason, At: now,
 		})
 	} else {
+		if change.expectedVersion != "" {
+			if err := checkBlacklistRemoval(ctx, tx, discordID, change.expectedVersion); err != nil {
+				return empty, err
+			}
+		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM discord_blacklist WHERE discord_id=?`, discordID)
 	}
 	if err != nil {
