@@ -604,8 +604,14 @@ for (const scenario of [
     const screenPath = role === 'steward' ? '/steward' : '/logs';
     let total = 21;
     const requests: URL[] = [];
+    const metadataReads: string[] = [];
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
+      if (url.origin === origin && url.pathname === `${path}/${requestID(21)}/attempts/1/errors`) {
+        expect(role).not.toBe('user');
+        metadataReads.push(url.search);
+        return route.fulfill({ json: { data: [], next_after: null } });
+      }
       if (url.origin !== origin || ![path, `${path}/${requestID(21)}`].includes(url.pathname))
         return route.fallback();
       expect(route.request().method()).toBe('GET');
@@ -642,9 +648,10 @@ for (const scenario of [
         body = {
           request: row(role, 21),
           attempts: {
-            data: Array.from({ length: Math.min(meta.page_size, 23 - start) }, (_, index) =>
-              attempt(role, start + index + 1),
-            ),
+            data: Array.from({ length: Math.min(meta.page_size, 23 - start) }, (_, index) => ({
+              ...attempt(role, start + index + 1),
+              ...(meta.page_size === 10 && start === 0 && index === 0 ? { status_code: 503 } : {}),
+            })),
             next_cursor: null,
           },
           attempt_pagination: meta,
@@ -676,6 +683,15 @@ for (const scenario of [
     await dialog.getByLabel(labels.size).selectOption('10');
     await page.setViewportSize({ width: scenario.width, height: 900 });
     await expect(dialog.locator('.log-attempt')).toHaveCount(10);
+    const firstAttempt = dialog.locator('.log-attempts > .log-attempt h3').first();
+    const results = dialog
+      .locator('[data-page-results]')
+      .filter({ has: page.locator('.log-attempts') });
+    await expect(firstAttempt).toBeInViewport();
+    await expect(results).toBeFocused();
+    await dialog.locator('.log-attempt-summary button').first().click();
+    await expect(firstAttempt).toBeFocused();
+    if (role !== 'user') await expect.poll(() => metadataReads).toEqual(['?after=0']);
     for (let step = 0; step < 2; step++) {
       await dialog
         .getByRole('button', { name: locale === 'zh' ? '下一页' : 'Next', exact: true })
@@ -683,6 +699,9 @@ for (const scenario of [
       await expect(
         dialog.locator('.log-attempts + .page-pagination [aria-current="page"]'),
       ).toHaveText(String(step + 2));
+      await expect(firstAttempt).toBeInViewport();
+      await expect(results).toBeFocused();
+      await expect(dialog.locator('.log-focused-attempt-heading[role="status"]')).toHaveCount(0);
     }
     await expect(dialog.locator('.log-attempt')).toHaveCount(3);
     expect(new URL(page.url()).searchParams.get('page')).toBe('3');
@@ -736,6 +755,8 @@ for (const scenario of [
     }
     await page.getByRole('button', { name: labels.previous, exact: true }).click();
     await expect(page.getByRole('button', { name: labels.details, exact: true })).toHaveCount(10);
+    await expect(page.locator('.log-results-tools')).toBeFocused();
+    await expect(page.locator('.log-results-tools')).toBeInViewport();
     await page.goBack();
     await expect(page.getByRole('button', { name: labels.details, exact: true })).toHaveCount(1);
     total = 5;
@@ -747,6 +768,7 @@ for (const scenario of [
       locale === 'zh' ? '1' : 'page 1',
     );
     expect(requests.some((url) => url.searchParams.get('attempt_page') === '3')).toBe(true);
+    expect(metadataReads).toEqual(role === 'user' ? [] : ['?after=0']);
     guard.assertNone();
   });
 

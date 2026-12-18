@@ -64,6 +64,66 @@ describe('PagePagination', () => {
     expect(events).toHaveFocus();
     expect(events.scrollIntoView).toHaveBeenCalledOnce();
     expect(list.scrollIntoView).not.toHaveBeenCalled();
+
+    // The list can be within the window but above the visible part of a sheet.
+    const sheet = screen.getByRole('region', { name: 'Events' });
+    sheet.style.overflowY = 'auto';
+    vi.spyOn(sheet, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 170, 260, 290));
+    await view.user.click(second.getByRole('button', { name: 'Next' }));
+    expect(events.scrollIntoView).toHaveBeenCalledTimes(2);
+    box.mockReturnValue(new DOMRect(0, 210, 240, 260));
+    await view.user.click(second.getByRole('button', { name: 'Previous' }));
+    expect(events.scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(events).toHaveFocus();
+    expect(list.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('corrects a layout shift once without overriding later scrolls, focus or history', async () => {
+    function Delayed({ page }: { page: string }) {
+      const results = usePageResults('Attempts');
+      return (
+        <section style={{ overflowY: 'auto' }} aria-label="Dialog">
+          <input aria-label="New search" />
+          <div {...results}>Page {page}</div>
+          <PagePagination
+            resultsId={results.id}
+            metadata={metadata({ page })}
+            onPageChange={vi.fn()}
+            onPageSizeChange={vi.fn()}
+          />
+        </section>
+      );
+    }
+    const view = await renderWithProviders(<Delayed page="1" />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    const list = screen.getByRole('group', { name: 'Attempts' });
+    const sheet = screen.getByRole('region', { name: 'Dialog' });
+    vi.spyOn(sheet, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 110, 300, 410));
+    const bounds = vi.spyOn(list, 'getBoundingClientRect');
+    list.scrollIntoView = vi.fn();
+    const start = async () => {
+      bounds.mockReturnValue(new DOMRect(0, 156, 290, 660));
+      await view.user.click(screen.getByRole('button', { name: 'Next' }));
+      expect(list).toHaveFocus();
+      bounds.mockReturnValue(new DOMRect(0, 48, 290, 440));
+    };
+    await start();
+    view.rerender(<Delayed page="2" />);
+    expect(list.scrollIntoView).toHaveBeenCalledOnce();
+    view.rerender(<Delayed page="1" />);
+    expect(list.scrollIntoView).toHaveBeenCalledOnce();
+    await start();
+    sheet.scrollTop = 470;
+    view.rerender(<Delayed page="2" />);
+    expect(list.scrollIntoView).toHaveBeenCalledOnce();
+    await start();
+    const input = screen.getByRole('textbox', { name: 'New search' });
+    input.focus();
+    view.rerender(<Delayed page="3" />);
+    expect(input).toHaveFocus();
+    expect(list.scrollIntoView).toHaveBeenCalledOnce();
   });
 
   it('hides a single cursor/simple page and preserves their callbacks on later pages', async () => {

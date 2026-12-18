@@ -24,6 +24,7 @@ import { GlobalPressure } from '@shared/observability/GlobalPressure';
 import { AttemptErrors, RequestSource } from '@shared/observability/RequestDiagnostics';
 import { type PageSize } from '@shared/operations/pageNumbers';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { usePageResults, revealPageResults } from '@shared/operations/usePageResults';
 import { isCharityRoute } from '@shared/operations/requestKind';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
@@ -252,6 +253,7 @@ function AttemptTable({
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const location = useLocation();
+  const attemptResults = usePageResults(t('common.operations.logs.attempts'));
   const isDiscovery = detail.request.route_kind === 'model_discovery';
   const managedCharityRequest =
     detail.request.role !== 'user' && isCharityRoute(detail.request.route_kind)
@@ -289,7 +291,7 @@ function AttemptTable({
   const focused = attempts.data.find((attempt) => attempt.attempt_seq === focusAttemptSeq);
   const focusMissing = focusAttemptSeq !== undefined && !locatingFocus && focused === undefined;
   const table = (
-    <div className="nb-stack" aria-busy={busy}>
+    <div {...attemptResults} className="nb-stack" aria-busy={busy}>
       {managedCharityRequest &&
         attempts.data.some(
           (a) => a.role !== 'user' && a.health_impact?.streak_effect === 'pending',
@@ -529,6 +531,7 @@ function AttemptTable({
       {!locatingFocus && (
         <PagePagination
           metadata={detail.attempt_pagination}
+          resultsId={attemptResults.id}
           requestedPage={focusAttemptSeq === undefined ? page : undefined}
           busy={busy}
           onPageChange={onPageChange}
@@ -889,13 +892,6 @@ function ScopedRoleLogPanel({
     role === 'admin' && searchParams.has('return_to')
       ? listReturnPath({ returnTo: searchParams.get('return_to') }, '/alerts')
       : undefined;
-  const results = useRef<HTMLDivElement>(null);
-  const revealResults = () => {
-    const top = results.current;
-    if (!top || top.getBoundingClientRect().top >= 0) return;
-    top.scrollIntoView?.({ block: 'start' });
-    top.focus({ preventScroll: true });
-  };
   const [jump, setJump] = useState<{ request: string; seq: string }>();
   const clearDetailURL = () => {
     setSearchParams(
@@ -1378,6 +1374,7 @@ function ScopedRoleLogPanel({
       : role === 'user'
         ? t('user.logs.title')
         : t('common.operations.logs.stewardTitle');
+  const results = usePageResults(title);
   const empty =
     role === 'admin'
       ? t('admin.logs.noLogs')
@@ -1615,8 +1612,14 @@ function ScopedRoleLogPanel({
                             jump?.request === detailRequest.id ? jump.seq : focusAttemptSeq
                           }
                           locatingFocus={focusAttemptSeq !== undefined && detail.isPlaceholderData}
-                          onPageChange={attemptPager.setPage}
-                          onPageSizeChange={attemptPager.setPageSize}
+                          onPageChange={(page) => {
+                            setJump(undefined);
+                            attemptPager.setPage(page);
+                          }}
+                          onPageSizeChange={(size) => {
+                            setJump(undefined);
+                            attemptPager.setPageSize(size);
+                          }}
                         />
                       </>
                     )}
@@ -1654,7 +1657,7 @@ function ScopedRoleLogPanel({
           </p>
         ) : null}
         {!invalidFilter && (
-          <div className="log-results-tools" ref={results} tabIndex={-1}>
+          <div className="log-results-tools" {...results}>
             <LogSearchFeedback
               state={logs.searchStatus}
               hasEarlierResults={!listComplete && hasRows}
@@ -1709,15 +1712,17 @@ function ScopedRoleLogPanel({
             )}
             <PagePagination
               metadata={pageData.pagination}
+              resultsId={results.id}
               requestedPage={listComplete && !logs.isPlaceholderData ? pager.page : undefined}
               busy={listBusy}
               onPageChange={(page) => {
-                if (page !== pageData.pagination.page || logs.error) revealResults();
+                if (logs.error && page === pageData.pagination.page) revealPageResults(results.id);
                 if (logs.error && page === pager.page) logs.retry();
                 else pager.setPage(page);
               }}
               onPageSizeChange={(size) => {
-                revealResults();
+                if (logs.error && size === pageData.pagination.page_size)
+                  revealPageResults(results.id);
                 if (logs.error && size === pager.pageSize) logs.retry();
                 else pager.setPageSize(size);
               }}

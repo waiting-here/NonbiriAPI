@@ -11,15 +11,48 @@ export function usePageResults(label: string) {
   } as const;
 }
 
-// Act on the page turn itself. A response arriving later must not steal focus
-// from the next thing the reader did, or disturb a browser history restore.
+function alignPageStart(start: HTMLElement) {
+  const top = start.getBoundingClientRect().top;
+  const margin = Number.parseFloat(getComputedStyle(start).scrollMarginBlockStart) || 0;
+  // A sheet, picker or detail panel can clip the list even when its start is
+  // inside the browser viewport. Leave a visible list in place.
+  const containers: HTMLElement[] = [];
+  let first = 0;
+  let last = window.innerHeight;
+  for (
+    let parent = start.parentElement;
+    parent && parent !== document.body;
+    parent = parent.parentElement
+  ) {
+    const style = getComputedStyle(parent);
+    if (!style.overflowY || style.overflowY === 'visible') continue;
+    containers.push(parent);
+    const box = parent.getBoundingClientRect();
+    first = Math.max(first, box.top + parent.clientTop);
+    last = Math.min(last, box.bottom);
+  }
+  if (top < first + margin || top >= last) {
+    start.scrollIntoView?.({ block: 'start', inline: 'nearest', behavior: 'instant' });
+  }
+  return containers;
+}
+
+// Move focus only on the user's page turn. A shorter summary above the list
+// can shift it out of view when the new rows arrive. Correct that shift once,
+// only if the reader hasn't already moved focus or scrolled away.
 export function revealPageResults(id?: string) {
   const start = id ? document.getElementById(id) : null;
   if (!start) return;
-  const top = start.getBoundingClientRect().top;
-  const margin = Number.parseFloat(getComputedStyle(start).scrollMarginBlockStart) || 0;
   start.focus({ preventScroll: true });
-  if (top < margin || top >= window.innerHeight) {
-    start.scrollIntoView?.({ block: 'start', inline: 'nearest', behavior: 'instant' });
-  }
+  const positions = alignPageStart(start).map((element) => ({ element, top: element.scrollTop }));
+  const pageTop = window.scrollY;
+  return () => {
+    if (
+      document.activeElement !== start ||
+      window.scrollY !== pageTop ||
+      positions.some(({ element, top }) => element.scrollTop !== top)
+    )
+      return;
+    alignPageStart(start);
+  };
 }

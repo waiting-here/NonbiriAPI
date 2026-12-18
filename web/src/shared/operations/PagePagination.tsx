@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealPageResults } from './usePageResults';
 import {
@@ -37,10 +37,26 @@ function windowPages(current: bigint, last: bigint): (bigint | 'gap')[] {
 }
 
 export function PagePagination(props: PagePaginationProps) {
-  return <PagePaginationControls key={props.metadata.page} {...props} />;
+  const afterTurn = useRef<ReturnType<typeof revealPageResults>>(undefined);
+  const { busy, metadata, resultsId } = props;
+  useLayoutEffect(() => {
+    if (busy || !afterTurn.current) return;
+    afterTurn.current();
+    afterTurn.current = undefined;
+  }, [busy, metadata.page, metadata.page_size, resultsId]);
+  return (
+    <PagePaginationControls
+      key={metadata.page}
+      {...props}
+      onTurn={() => {
+        afterTurn.current = revealPageResults(resultsId);
+      }}
+    />
+  );
 }
 
 function PagePaginationControls({
+  onTurn,
   metadata,
   resultsId,
   onPageChange,
@@ -50,7 +66,7 @@ function PagePaginationControls({
   maxPage = MAX_PAGE,
   pageSizes = PAGE_SIZES,
   alwaysShowJump = false,
-}: PagePaginationProps) {
+}: PagePaginationProps & { onTurn: () => void }) {
   const { t } = useTranslation();
   const errorId = useId();
   const [jump, setJump] = useState(metadata.page);
@@ -60,7 +76,7 @@ function PagePaginationControls({
   const last = BigInt(metadata.total_pages) > maxPage ? maxPage : BigInt(metadata.total_pages);
   const turn = (page: string) => {
     if (busy) return;
-    if (page !== metadata.page) revealPageResults(resultsId);
+    if (page !== metadata.page) onTurn();
     onPageChange(page);
   };
   const go = () => {
@@ -166,7 +182,7 @@ function PagePaginationControls({
             onChange={(event) => {
               const size = Number(event.target.value);
               if (busy || !isPageSize(size) || !pageSizes.includes(size)) return;
-              if (size !== metadata.page_size) revealPageResults(resultsId);
+              if (size !== metadata.page_size) onTurn();
               onPageSizeChange(size);
             }}
           >

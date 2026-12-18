@@ -1922,6 +1922,9 @@ button.nb-row:hover {
 [data-page-results] {
   scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
 }
+.nb-sheet__body [data-page-results] {
+  scroll-margin-block-start: var(--nb-space-3);
+}
 .nb-pager,
 .pagination.nb-pager {
   display: flex;
