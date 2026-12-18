@@ -10,12 +10,14 @@ type Draft = { base: string; value: string };
 
 export function DonationEditor({
   donation,
+  retryValue,
   busy,
   feedback,
   onCancel,
   onSave,
 }: {
   donation: Donation;
+  retryValue?: string;
   busy: boolean;
   feedback: ReactNode;
   onCancel: () => void;
@@ -95,13 +97,22 @@ export function DonationEditor({
       ) : (
         feedback
       )}
+      {!busy && !closed && retryValue !== undefined && !review && (
+        <Note tone="warn">
+          {t(value === retryValue ? 'user.charity.retryEditHelp' : 'user.charity.newEditHelp')}
+        </Note>
+      )}
       <FormActions>
         <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
           {t(closed ? 'common.close' : 'common.cancel')}
         </Button>
         {!closed && (
           <Button type="submit" variant="primary" disabled={!canSave}>
-            {busy ? t('common.working') : t('common.save')}
+            {busy
+              ? t('common.working')
+              : value === retryValue
+                ? t('user.charity.retryEdit')
+                : t('common.save')}
           </Button>
         )}
       </FormActions>
@@ -115,6 +126,7 @@ export type DonationDecision = Pick<Donation, 'id' | 'description' | 'revision'>
 
 export function DonationDecisionDialog({
   decision,
+  retry,
   changed,
   disabled,
   busy,
@@ -122,6 +134,7 @@ export function DonationDecisionDialog({
   onConfirm,
 }: {
   decision: DonationDecision;
+  retry: boolean;
   changed: boolean;
   disabled: boolean;
   busy: boolean;
@@ -144,11 +157,21 @@ export function DonationDecisionDialog({
               operation === 'withdraw' ? 'user.charity.withdrawBody' : 'user.charity.terminateBody',
             )}
           </p>
-          {changed && !busy ? <Note tone="warn">{t('user.charity.decisionChanged')}</Note> : null}
+          {(changed || retry) && !busy ? (
+            <Note tone="warn">
+              {t(changed ? 'user.charity.decisionChanged' : 'user.charity.retryDecisionHelp')}
+            </Note>
+          ) : null}
         </>
       }
       confirmLabel={t(
-        operation === 'withdraw' ? 'user.charity.withdraw' : 'user.charity.terminate',
+        operation === 'withdraw'
+          ? retry
+            ? 'user.charity.retryWithdraw'
+            : 'user.charity.withdraw'
+          : retry
+            ? 'user.charity.retryTerminate'
+            : 'user.charity.terminate',
       )}
       danger
       busy={busy}

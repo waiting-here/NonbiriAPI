@@ -175,6 +175,8 @@ export async function editDonation(
   id: string,
   description: string,
   expectedRevision: string,
+  operationKey = createMutationIdentity(),
+  signal?: AbortSignal,
 ): Promise<Donation> {
   requireDecimalID(id, 'donation id');
   requireRevision(expectedRevision);
@@ -182,31 +184,44 @@ export async function editDonation(
   return normalizeDonation(
     await apiFetch<unknown>(`/api/donations/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      headers: mutationHeaders(),
+      headers: { 'Idempotency-Key': operationKey },
+      signal,
       json: { description, expected_revision: expectedRevision },
     }),
   );
 }
 
-export async function withdrawDonation(id: string, expectedRevision: string): Promise<Donation> {
+export async function withdrawDonation(
+  id: string,
+  expectedRevision: string,
+  operationKey = createMutationIdentity(),
+  signal?: AbortSignal,
+): Promise<Donation> {
   requireDecimalID(id, 'donation id');
   requireRevision(expectedRevision);
   return normalizeDonation(
     await apiFetch<unknown>(`/api/donations/${encodeURIComponent(id)}/withdraw`, {
       method: 'POST',
-      headers: mutationHeaders(),
+      headers: { 'Idempotency-Key': operationKey },
+      signal,
       json: { expected_revision: expectedRevision },
     }),
   );
 }
 
-export async function terminateDonation(id: string, expectedRevision: string): Promise<Donation> {
+export async function terminateDonation(
+  id: string,
+  expectedRevision: string,
+  operationKey = createMutationIdentity(),
+  signal?: AbortSignal,
+): Promise<Donation> {
   requireDecimalID(id, 'donation id');
   requireRevision(expectedRevision);
   return normalizeDonation(
     await apiFetch<unknown>(`/api/donations/${encodeURIComponent(id)}/terminate`, {
       method: 'POST',
-      headers: mutationHeaders(),
+      headers: { 'Idempotency-Key': operationKey },
+      signal,
       json: { expected_revision: expectedRevision, confirmation: 'terminate' },
     }),
   );

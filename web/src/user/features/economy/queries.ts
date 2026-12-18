@@ -1,12 +1,6 @@
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-  type MutateOptions,
-} from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   captureStationSession,
   clearStationSession,
@@ -206,72 +200,56 @@ function useAuthoritativeReconciliation(): AuthoritativeReconciliation {
   };
 }
 
-interface PreparedDonation<T> {
-  variables: T;
-  station?: ReturnType<typeof captureStationSession>;
-  error?: unknown;
-}
+type OwnerAction = { id: string; expectedRevision: string };
 
-function useDonationOperation<T>(
-  execute: (variables: T) => Promise<Donation>,
-  reconcile: (client: QueryClient, variables: T) => Promise<void>,
+function useDonationOperation<T extends OwnerAction>(
+  execute: (variables: T, key: string, signal: AbortSignal) => Promise<Donation>,
 ) {
   const client = useQueryClient();
-  const reconciliation = useAuthoritativeReconciliation();
-  const current = (input: PreparedDonation<T>) =>
-    input.station !== undefined && stationSessionMatches(client, 'steward', input.station);
-  const prepare = (variables: T): PreparedDonation<T> => {
+  const [reconcileGeneration, setGeneration] = useState(0);
+  const [reading, setReading] = useState(false);
+  const operation = useRetainedOperation<T, Donation>(
+    (variables, key, context) => execute(variables, key, context.signal),
+    async (input, error, context) => {
+      await reconcileDonations(client, input.id);
+      context.assertCurrent();
+      const detail = client.getQueryState<Donation>(economyKeys.donation(input.id));
+      const current = detail?.data;
+      if (
+        !current ||
+        current.id !== input.id ||
+        detail.error ||
+        detail.isInvalidated ||
+        detail.fetchStatus !== 'idle' ||
+        BigInt(current.revision) < BigInt(input.expectedRevision)
+      )
+        throw new ApiError('service_unavailable', 'Could not verify the current donation.', 503);
+      setGeneration((previous) => previous + 1);
+      // Every owner change advances the version. A matching value by itself
+      // cannot prove which page wrote it, or authorize replay on a new version.
+      if (error)
+        return current.revision === input.expectedRevision
+          ? { retryAllowed: true }
+          : { operationSuperseded: true };
+    },
+    economyKeys.donations,
+  );
+  const retryReconcile = async () => {
+    if (reading || operation.isChecking || operation.isPending) return;
+    if (!operation.isSuccess) return operation.check();
+    setReading(true);
     try {
-      return { variables, station: captureStationSession(client, 'steward') };
-    } catch (error) {
-      return { variables, error };
+      await operation.refresh();
+    } finally {
+      setReading(false);
     }
   };
-  const mutation = useMutation<Donation, Error, PreparedDonation<T>>({
-    retry: false,
-    mutationFn: async (input) => {
-      if (input.error) throw input.error;
-      if (!current(input)) throw new StationSessionChangedError();
-      return economySessionRequest(client, async () => {
-        const result = await execute(input.variables);
-        if (!current(input)) throw new StationSessionChangedError();
-        return result;
-      });
-    },
-    onSettled: (_data, error, input) => {
-      if (isStationBoundaryError(error) || !current(input)) return;
-      return reconciliation.runReconcile(() => {
-        if (!current(input)) throw new StationSessionChangedError();
-        return reconcile(client, input.variables);
-      });
-    },
-  });
-  const callbacks = (
-    options: MutateOptions<Donation, Error, T> | undefined,
-  ): MutateOptions<Donation, Error, PreparedDonation<T>> => ({
-    onSuccess: (result, input, context, mutationContext) => {
-      if (current(input)) options?.onSuccess?.(result, input.variables, context, mutationContext);
-    },
-    onError: (error, input, context, mutationContext) => {
-      if (current(input)) options?.onError?.(error, input.variables, context, mutationContext);
-    },
-    onSettled: (result, error, input, context, mutationContext) => {
-      if (current(input))
-        options?.onSettled?.(result, error, input.variables, context, mutationContext);
-    },
-  });
   return {
-    ...mutation,
-    ...reconciliation,
-    variables: mutation.variables?.variables,
-    mutate: (input: T, options?: MutateOptions<Donation, Error, T>) =>
-      mutation.mutate(prepare(input), callbacks(options)),
-    mutateAsync: async (variables: T, options?: MutateOptions<Donation, Error, T>) => {
-      const input = prepare(variables);
-      const result = await mutation.mutateAsync(input, callbacks(options));
-      if (!current(input)) throw new StationSessionChangedError();
-      return result;
-    },
+    ...operation,
+    reconcileGeneration,
+    reconcileError: operation.refreshError,
+    isReconciling: operation.isChecking || reading,
+    retryReconcile,
   };
 }
 
@@ -293,26 +271,20 @@ export function useCreateDonation() {
 }
 
 export function useEditDonation() {
-  return useDonationOperation(
-    (input: { id: string; description: string; expectedRevision: string }) =>
-      editDonation(input.id, input.description, input.expectedRevision),
-    (client, input) => reconcileDonations(client, input.id),
+  return useDonationOperation<OwnerAction & { description: string }>((input, key, signal) =>
+    editDonation(input.id, input.description, input.expectedRevision, key, signal),
   );
 }
 
 export function useWithdrawDonation() {
-  return useDonationOperation(
-    (input: { id: string; expectedRevision: string }) =>
-      withdrawDonation(input.id, input.expectedRevision),
-    (client, input) => reconcileDonations(client, input.id),
+  return useDonationOperation<OwnerAction>((input, key, signal) =>
+    withdrawDonation(input.id, input.expectedRevision, key, signal),
   );
 }
 
 export function useTerminateDonation() {
-  return useDonationOperation(
-    (input: { id: string; expectedRevision: string }) =>
-      terminateDonation(input.id, input.expectedRevision),
-    (client, input) => reconcileDonations(client, input.id),
+  return useDonationOperation<OwnerAction>((input, key, signal) =>
+    terminateDonation(input.id, input.expectedRevision, key, signal),
   );
 }
 

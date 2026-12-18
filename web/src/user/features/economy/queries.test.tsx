@@ -591,6 +591,61 @@ describe('activity query authority recovery', () => {
     inactivePage.destroy();
   });
 
+  it.each(['edit', 'withdraw', 'terminate'] as const)(
+    'rechecks an uncertain %s and keeps its operation id until another version supersedes it',
+    async (action) => {
+      const method = {
+        edit: mocks.editDonation,
+        withdraw: mocks.withdrawDonation,
+        terminate: mocks.terminateDonation,
+      }[action];
+      const input = {
+        id: DONATION.id,
+        description: 'Only this description',
+        expectedRevision: DONATION.revision,
+      };
+      const disconnected = new ApiError('network_error', 'unknown', 0);
+      method.mockRejectedValue(disconnected);
+      mocks.getDonation.mockResolvedValue(DONATION);
+      const view = renderHook(
+        () => {
+          const edit = useEditDonation();
+          const withdraw = useWithdrawDonation();
+          const terminate = useTerminateDonation();
+          return { edit, withdraw, terminate }[action];
+        },
+        { wrapper },
+      );
+      const send = () => view.result.current.mutateAsync(input);
+      await act(async () => {
+        await expect(send()).rejects.toBe(disconnected);
+      });
+      const keyIndex = action === 'edit' ? 3 : 2;
+      const key = method.mock.calls[0][keyIndex];
+      expect(key).toMatch(/^[a-zA-Z0-9_-]{22,128}$/);
+      expect(method).toHaveBeenCalledTimes(1);
+      expect(view.result.current.outcome).toBe('unknown');
+      mocks.getDonation.mockRejectedValueOnce(disconnected);
+      await act(async () => {
+        expect(await view.result.current.checkForRetry()).toBe(false);
+      });
+      expect(view.result.current.reconcileError).toBe(disconnected);
+      expect(method).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        expect(await view.result.current.checkForRetry()).toBe(true);
+        await expect(send()).rejects.toBe(disconnected);
+      });
+      expect(method.mock.calls[1][keyIndex]).toBe(key);
+      mocks.getDonation.mockResolvedValue({ ...DONATION, revision: '10' });
+      await act(async () => {
+        expect(await view.result.current.checkForRetry()).toBe(false);
+      });
+      expect(view.result.current.outcome).toBe('conflict');
+      expect(method).toHaveBeenCalledTimes(2);
+      view.unmount();
+    },
+  );
+
   it('advances edit, withdraw, and terminate only from their successful list/detail GETs', async () => {
     const rejected = new ApiError('network_error', 'response lost', 0);
     const donationPageRead = vi.fn().mockResolvedValue({ marker: 'refreshed donation page' });

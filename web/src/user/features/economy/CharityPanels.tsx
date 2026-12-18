@@ -1348,7 +1348,21 @@ export function DonationCard({
     (last.reconcileGeneration > result.baseline ||
       (!disabled && (result.revision !== donation.revision || result.readAt !== readAt))),
   );
-  const interrupted = result && (isConflictError(result.error) || isResponseUnknown(result.error));
+  const unresolved = (operation: Operation) => {
+    const op = operations[operation];
+    return (
+      op.outcome === 'unknown' &&
+      op.variables?.id === donation.id &&
+      op.variables.expectedRevision === donation.revision
+    );
+  };
+  const interrupted =
+    result &&
+    (isConflictError(result.error) ||
+      isResponseUnknown(result.error) ||
+      last?.outcome === 'unknown' ||
+      last?.outcome === 'conflict');
+  const needsRetry = result && current && unresolved(result.operation);
   const readFailed = Boolean(!current && last?.reconcileError);
   const pending = Object.values(operations).some((op) => op.isPending || op.isReconciling);
   const busy = pending || disabled || readFailed;
@@ -1371,6 +1385,10 @@ export function DonationCard({
     <>
       {readFailed && receipt ? (
         <Note tone="warn">{t('user.charity.readAgain')}</Note>
+      ) : needsRetry ? (
+        result.operation !== 'edit' ? (
+          <Note tone="warn">{t('user.charity.retryDecisionHelp')}</Note>
+        ) : null
       ) : (
         <MutationNotice
           error={interrupted && current ? null : result?.error}
@@ -1392,6 +1410,10 @@ export function DonationCard({
     };
     setResult(null);
     try {
+      if (unresolved(operation) && !(await operations[operation].checkForRetry())) {
+        setResult({ ...before, error: operations[operation].error });
+        return;
+      }
       const saved = await request();
       setResult({ ...before, receipt: saved });
       setEditing(false);
@@ -1448,6 +1470,7 @@ export function DonationCard({
       {editing ? (
         <DonationEditor
           donation={donation}
+          retryValue={unresolved('edit') ? edit.variables?.description : undefined}
           busy={busy}
           onCancel={() => {
             setEditing(false);
@@ -1573,7 +1596,7 @@ export function DonationCard({
             onClick={() => ask('withdraw')}
             disabled={busy}
           >
-            {t('user.charity.withdraw')}
+            {t(unresolved('withdraw') ? 'user.charity.retryWithdraw' : 'user.charity.withdraw')}
           </button>
         ) : null}
         {shown.status === 'approved' ? (
@@ -1583,13 +1606,14 @@ export function DonationCard({
             onClick={() => ask('terminate')}
             disabled={busy}
           >
-            {t('user.charity.terminate')}
+            {t(unresolved('terminate') ? 'user.charity.retryTerminate' : 'user.charity.terminate')}
           </button>
         ) : null}
       </div>
       {confirmation && (
         <DonationDecisionDialog
           decision={confirmation}
+          retry={unresolved(confirmation.operation)}
           changed={decisionChanged}
           busy={pending}
           disabled={busy}

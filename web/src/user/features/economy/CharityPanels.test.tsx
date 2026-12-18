@@ -262,6 +262,7 @@ function createMutation(error: ApiError) {
     isPending: false,
     outcome: 'idle' as string,
     variables: undefined as unknown,
+    checkForRetry: vi.fn(async () => true),
     refreshError: null as unknown,
     refresh: vi.fn(async () => undefined),
     reconcileGeneration: 0,
@@ -1650,18 +1651,26 @@ describe('donation composer recovery', () => {
       });
       await rendered.user.click(operationButtons[operationButtons.length - 1]);
       await waitFor(() => expect(rejected.mutateAsync).toHaveBeenCalledTimes(1));
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: operationLabel })).toBeDisabled(),
-      );
-      await rendered.user.click(screen.getByRole('button', { name: /retry/i }));
+      const retryLabel =
+        operation === 'withdraw' ? charityCopy.retryWithdraw : charityCopy.retryTerminate;
+      await waitFor(() => expect(screen.getByRole('button', { name: retryLabel })).toBeDisabled());
+      await rendered.user.click(screen.getByRole('button', { name: 'Retry' }));
       expect(rejected.retryReconcile).toHaveBeenCalledTimes(1);
       expect(rejected.mutateAsync).toHaveBeenCalledTimes(1);
 
       rejected.reconcileGeneration = 1;
       rejected.reconcileError = null;
       rendered.rerender(<DonationCard donation={donation} />);
-      expect(screen.getByRole('button', { name: operationLabel })).toBeEnabled();
-      expect(screen.getByText(charityCopy.mutationReconciled)).toBeInTheDocument();
+      const retryAction = screen.getByRole('button', { name: retryLabel });
+      expect(retryAction).toBeEnabled();
+      expect(screen.getByText(charityCopy.retryDecisionHelp)).toBeVisible();
+      rejected.checkForRetry.mockResolvedValueOnce(false);
+      await rendered.user.click(retryAction);
+      const dialog = screen.getByRole('alertdialog');
+      expect(dialog).toHaveTextContent(charityCopy.retryDecisionHelp);
+      await rendered.user.click(within(dialog).getByRole('button', { name: retryLabel }));
+      expect(rejected.checkForRetry).toHaveBeenCalledTimes(1);
+      expect(rejected.mutateAsync).toHaveBeenCalledTimes(1);
     },
   );
 });
