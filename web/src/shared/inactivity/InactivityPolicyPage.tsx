@@ -1,32 +1,26 @@
-import { FormActions } from '@shared/components/ui/Fields';
-import { Fields } from '@shared/components/ui/Fields';
+import { FormActions, Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
-import { useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import {
-  credits,
-  getPolicy,
-  policyOnly,
-  previewPolicy,
-  putPolicy,
-  type AssetRule,
-  type Configuration,
-  type Policy,
-  type Preview,
-} from './api';
+import { AsyncLeaveDialog } from '@shared/components/AsyncLeaveDialog';
+import { ConfirmDialog } from '@shared/components/ConfirmDialog';
+import { getPolicy, type AssetRule, type Configuration } from './api';
+import { usePageTurnOnMount, usePageResults } from '@shared/operations/usePageResults';
+import { PolicyPreview } from './PolicyPreview';
+import { PolicyReview } from './PolicyReview';
+import { validDayInput } from './policyDraft';
+import { accessLost, policyKey, usePolicyEditor } from './usePolicyEditor';
 import { PolicySummary } from './InactivityStatus';
 import { PolicyAuditHistory } from './PolicyAuditHistory';
 import { PolicyRunHistory } from './PolicyRunHistory';
 import './inactivity.css';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Affix, DataTable, Fold, Toggle } from '@shared/components/ui';
+import { Affix, Button, Fold, Toggle } from '@shared/components/ui';
 import { AmountInput } from './AmountInput';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useSiteTimeOffset } from '@shared/components/timeContextValue';
 import { fixedOffsetZone } from '@shared/time';
-import { PagePagination } from '@shared/operations/PagePagination';
-import type { PageSize } from '@shared/operations/pageNumbers';
 import '@shared/operations/operations.css';
 
 function AssetEditor({
@@ -50,7 +44,7 @@ function AssetEditor({
         label={zh ? '对此积分启用衰减' : 'Decay this currency'}
         checked={rule !== null}
         onChange={(enabled) =>
-          onChange(enabled ? { mode: 'percent', value: '100', floor: '0' } : null)
+          onChange(enabled ? { mode: 'percent', value: '1', floor: '0' } : null)
         }
       />
       {rule && (
@@ -100,145 +94,103 @@ function Days({
 }: {
   zh: boolean;
   name: string;
-  value: number | null;
-  onChange: (value: number | null) => void;
+  value: string;
+  onChange: (value: string) => void;
 }) {
   return (
-    <Field label={name} size="short">
+    <Field
+      label={name}
+      size="short"
+      error={
+        value && !validDayInput(value)
+          ? zh
+            ? '请输入 1～36,500 的整数。'
+            : 'Enter a whole number from 1 to 36,500.'
+          : undefined
+      }
+    >
       {(field) => (
         <Affix
           {...field}
           aria-label={name}
           unit={zh ? '天' : 'days'}
-          type="number"
-          min={1}
-          max={36500}
-          step={1}
+          type="text"
+          inputMode="numeric"
           required
-          value={value ?? ''}
-          onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
         />
       )}
     </Field>
   );
 }
+
 function Editor({
   configuration,
   refresh,
-  onSaved,
-  onDirty,
+  readFailed,
+  reading,
   zh,
   locale,
 }: {
   configuration: Configuration;
   refresh: () => Promise<Configuration>;
-  onSaved: (value: Configuration) => void;
-  onDirty: () => void;
+  readFailed: boolean;
+  reading: boolean;
   zh: boolean;
   locale?: string;
 }) {
+  const editor = usePolicyEditor(configuration, refresh, zh);
+  const { base, draft: policy, form, parsed, preview, error, changed, retry } = editor;
+  const pending = !!editor.pending;
+  const [discardRevision, setDiscardRevision] = useState<string>();
+  const [previewVisit, setPreviewVisit] = useState(0);
+  const [editCount, setEditCount] = useState(0);
+  const change = (next: typeof policy) => {
+    setEditCount((n) => n + 1);
+    editor.change(next);
+  };
+  const actionArea = usePageResults(zh ? '核对和保存政策' : 'Review and save policy');
+  const previewTurn = usePageTurnOnMount();
+  const reviewDraft = () => {
+    const target = document.getElementById(actionArea.id);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+  };
   const formatDateTime = useDateTimeFormatter();
   const siteOffset = useSiteTimeOffset();
-  const [policy, setPolicy] = useState<Policy>(() => policyOnly(configuration));
-  const [preview, setPreview] = useState<Preview>();
-  const [previewSize, setPreviewSize] = useState<PageSize>(20);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const form = useRef<HTMLFormElement>(null);
-  const [retry, setRetry] = useState<{ policy: Policy; key: string; revision: string }>();
   const date = (at: number | null) =>
     at === null || at === 0 ? '—' : formatDateTime(at, locale === 'zh' ? 'zh' : 'en');
-  const actionLabel = (value: string) =>
-    ({
-      decay: zh ? '积分衰减' : 'Decay',
-      protection: zh ? '保护封禁' : 'Protective ban',
-      none: zh ? '无处理' : 'None',
-      administrator: zh ? '管理员豁免' : 'Administrator exemption',
-      steward: zh ? '协管豁免' : 'Steward exemption',
-      disabled: zh ? '政策未启用' : 'Disabled',
-      banned: zh ? '已封禁' : 'Already banned',
-    })[value] ?? value;
-  const change = (next: Policy) => {
-    onDirty();
-    setPolicy(next);
-    setPreview(undefined);
-    setRetry(undefined);
-    setError('');
-  };
-  const perform = async (action: () => Promise<void>) => {
-    setPending(true);
-    setError('');
-    try {
-      await action();
-    } catch (failure) {
-      if (
-        failure &&
-        typeof failure === 'object' &&
-        'code' in failure &&
-        failure.code === 'conflict'
-      ) {
-        setRetry(undefined);
-        setError(
-          zh
-            ? '政策已被更新。请点击“重新读取”加载最新配置，再检查并保存。'
-            : 'The policy has changed. Reload the latest configuration, review it, and save again.',
-        );
-        return;
-      }
-      setError(
-        zh
-          ? '操作未完成，请检查配置或重新读取。保存结果不确定时，可重试同一请求。'
-          : 'The operation did not complete. Check the policy or reload. If a save result is uncertain, retry the same request.',
-      );
-    } finally {
-      setPending(false);
-    }
-  };
-  const save = async () => {
-    const request = retry ?? {
-      policy: structuredClone(policy),
-      key: crypto.randomUUID(),
-      revision: configuration.revision,
-    };
-    setRetry(request);
-    const updated = await putPolicy(request.revision, request.policy, request.key);
-    setRetry(undefined);
-    onSaved(updated);
-  };
-  const loadPreview = async (page = '1', size = previewSize) => {
-    const result = await previewPolicy(configuration.revision, policy, page, size);
-    setPreview(result);
-    setPreviewSize(size);
-  };
-  const validate = () => {
-    if (!form.current?.reportValidity()) return false;
-    if (policy.enabled && !policy.decay.enabled && !policy.protection.enabled) {
-      setError(
-        zh
-          ? '请至少启用积分衰减或保护性封禁中的一项，再启用政策。'
-          : 'Enable credit decay or protective bans before enabling the policy.',
-      );
-      return false;
-    }
-    const rules = Object.values(policy.decay.assets);
-    if (
-      rules.some(
-        (rule) => rule && (!/^[0-9]+$/.test(rule.value) || !/^[0-9]+$/.test(rule.floor)),
-      ) ||
-      (policy.decay.enabled &&
-        !rules.some((rule) => rule && /^[0-9]+$/.test(rule.value) && BigInt(rule.value) > 0n))
-    ) {
-      setError(
-        zh
-          ? '请在积分衰减中配置至少一种积分的有效扣减数量，并补全金额。'
-          : 'Complete the currency amounts and choose a positive decay amount for at least one currency.',
-      );
-      return false;
-    }
-    return true;
-  };
+  if (editor.denied) return <ErrorState error={editor.denied} />;
+  const blocked = changed || reading || pending;
+  const discard = () => setDiscardRevision(configuration.revision);
+  const preserved = parsed.keepDecay || parsed.keepProtection;
   return (
     <div className="inactivity-panel">
+      <AsyncLeaveDialog
+        dirty={editor.dirty}
+        onLeave={editor.leave}
+        allowNavigation={({ currentLocation, nextLocation }) =>
+          currentLocation.pathname === nextLocation.pathname
+        }
+      />
+      <ConfirmDialog
+        open={!!discardRevision && discardRevision === configuration.revision}
+        danger
+        title={zh ? '放弃草稿？' : 'Discard draft?'}
+        description={
+          zh
+            ? '将使用站点当前政策。你在此页未保存的修改会丢失。'
+            : 'This replaces your unsaved changes with the current site policy.'
+        }
+        confirmLabel={zh ? '放弃草稿' : 'Discard draft'}
+        onCancel={() => setDiscardRevision(undefined)}
+        onConfirm={() => {
+          setDiscardRevision(undefined);
+          editor.discard();
+          reviewDraft();
+        }}
+      />
       <PageHeader
         title={zh ? '低活跃政策' : 'Inactivity policy'}
         description={
@@ -257,15 +209,15 @@ function Editor({
       />
       <p className="inactivity-intro">
         {zh
-          ? '政策默认关闭。启用后系统定期执行；首次启用、重新启用或收紧规则至少给予 7 天宽限。'
+          ? '政策默认关闭。启用后系统定期执行。首次启用、重新启用或收紧规则至少给予 7 天宽限。'
           : 'Policies are disabled by default. Enabled policies run automatically. First enablement, re-enablement, and tighter rules grant at least seven days of grace.'}
       </p>
       <div className="inactivity-workspace">
         <form
           ref={form}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (validate()) void perform(save);
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!blocked && editor.save()) reviewDraft();
           }}
         >
           <fieldset disabled={pending} aria-label={zh ? '政策配置' : 'Policy configuration'}>
@@ -377,47 +329,137 @@ function Editor({
                   name={zh ? '封禁前未活跃天数' : 'Inactive days before ban'}
                   value={policy.protection.inactive_days}
                   onChange={(value) =>
-                    change({ ...policy, protection: { ...policy.protection, inactive_days: value } })
+                    change({
+                      ...policy,
+                      protection: { ...policy.protection, inactive_days: value },
+                    })
                   }
                 />
               )}
             </section>
-            <FormActions>
-              <button
-                className="nb-btn nb-btn--secondary"
-                type="button"
-                onClick={() =>
-                  validate() &&
-                  void perform(async () => {
-                    await loadPreview();
-                  })
-                }
-              >
-                {zh ? '预览匹配账号' : 'Preview accounts'}
-              </button>
-              <button className="nb-btn nb-btn--primary" type="submit">
-                {retry ? (zh ? '重试保存' : 'Retry save') : zh ? '保存政策' : 'Save policy'}
-              </button>
-              <button
-                className="nb-btn nb-btn--secondary"
-                type="button"
-                onClick={() =>
-                  void perform(async () => {
-                    const latest = await refresh();
-                    change(policyOnly(latest));
-                  })
-                }
-              >
-                {zh ? '重新读取' : 'Reload'}
-              </button>
-            </FormActions>
-            {error && <p role="alert">{error}</p>}
+            <div {...actionArea} className="nb-stack policy-actions">
+              {pending && (
+                <p role="status">
+                  {editor.pending === 'save'
+                    ? zh
+                      ? '正在核对并保存…'
+                      : 'Checking and saving…'
+                    : editor.pending === 'reload'
+                      ? zh
+                        ? '正在读取…'
+                        : 'Loading…'
+                      : zh
+                        ? '正在生成预览…'
+                        : 'Preparing preview…'}
+                </p>
+              )}
+              {error ? (
+                <p role="alert">{error}</p>
+              ) : readFailed && !pending ? (
+                <p role="alert">
+                  {zh
+                    ? '未能读取最新政策。草稿已保留，请重新读取。'
+                    : 'Could not read the current policy. Your draft is intact. Reload to check it.'}
+                </p>
+              ) : null}
+              {editor.message && <p role="status">{editor.message}</p>}
+              {editor.saved && <p role="status">{zh ? '政策已保存。' : 'Policy saved.'}</p>}
+              {preserved && (
+                <p role="status">
+                  {parsed.keepDecay
+                    ? zh
+                      ? '积分衰减已关闭，未填完的衰减参数不提交。停用时沿用上次保存的衰减设置。'
+                      : 'Credit decay is off. Incomplete values will be skipped. The last saved decay settings will be kept.'
+                    : null}{' '}
+                  {parsed.keepProtection
+                    ? zh
+                      ? '保护性封禁已关闭，沿用上次保存的天数。'
+                      : 'Protective bans are off. The last saved number of days will be kept.'
+                    : null}
+                </p>
+              )}
+              {changed && (
+                <PolicyReview
+                  key={configuration.revision + '-' + editCount}
+                  base={base}
+                  current={configuration}
+                  draft={policy}
+                  zh={zh}
+                  onApply={(draft) => {
+                    editor.replace(draft);
+                    reviewDraft();
+                  }}
+                  onDiscard={discard}
+                />
+              )}
+              {retry && !changed && !editor.sameRequest && (
+                <p>
+                  {zh
+                    ? '草稿与上次提交不同。先检查上次保存，再决定是否提交现在的草稿。'
+                    : 'The draft has changed. Check the last save before submitting your new edits.'}
+                </p>
+              )}
+              <FormActions>
+                <Button
+                  type="button"
+                  disabled={blocked || !!retry}
+                  onClick={() => {
+                    if (editor.loadPreview()) {
+                      previewTurn.request();
+                      setPreviewVisit((n) => n + 1);
+                    }
+                  }}
+                >
+                  {zh ? '预览匹配账号' : 'Preview accounts'}
+                </Button>
+                <Button
+                  variant="primary"
+                  type="submit"
+                  disabled={blocked || !!(retry && !editor.sameRequest && !editor.checked)}
+                >
+                  {retry && editor.sameRequest
+                    ? zh
+                      ? '重试原保存'
+                      : 'Retry save'
+                    : zh
+                      ? '保存政策'
+                      : 'Save policy'}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={reading || pending}
+                  onClick={() => {
+                    reviewDraft();
+                    void editor.reload();
+                  }}
+                >
+                  {retry && !changed
+                    ? zh
+                      ? '检查保存结果'
+                      : 'Check save'
+                    : zh
+                      ? '重新读取'
+                      : 'Reload'}
+                </Button>
+                {editor.dirty && !changed && !retry && (
+                  <Button variant="ghost" type="button" onClick={discard}>
+                    {zh ? '放弃草稿' : 'Discard draft'}
+                  </Button>
+                )}
+              </FormActions>
+            </div>
           </fieldset>
         </form>
         <div className="inactivity-sidebar">
           <Card>
             <h2>{zh ? '当前草稿摘要' : 'Draft summary'}</h2>
-            <PolicySummary policy={policy} zh={zh} siteOffset={siteOffset} />
+            {parsed.invalid ? (
+              <p>
+                {zh ? '请先补全天数和金额。' : 'Complete the days and amounts to see a summary.'}
+              </p>
+            ) : (
+              <PolicySummary policy={parsed.value} zh={zh} siteOffset={siteOffset} />
+            )}
             <p>
               {zh ? '当前衰减宽限截止' : 'Current decay grace ends'}:{' '}
               {date(configuration.decay_grace_until)} ·{' '}
@@ -444,107 +486,60 @@ function Editor({
         </div>
       </div>
       {preview && (
-        <Card className="nb-stack">
-          <h2>{zh ? '候选政策预览' : 'Candidate policy preview'}</h2>
-          <p>
-            {zh
-              ? '金额按当前余额估算，实际处理会重新检查活跃、权限和余额。此预览不会执行处罚。'
-              : 'Amounts use current balances; processing rechecks activity, roles, and balances. Preview applies no penalties.'}
-          </p>
-          <p>
-            {zh ? '预览衰减／封禁宽限截止' : 'Proposed decay / ban grace ends'}:{' '}
-            {date(preview.configuration.decay_grace_until)} /{' '}
-            {date(preview.configuration.protection_grace_until)}
-          </p>
-          <DataTable
-            caption={zh ? '候选政策预览' : 'Candidate policy preview'}
-            rows={preview.data}
-            rowKey={(item) => item.user_id}
-            columns={[
-              {
-                key: 'account',
-                header: zh ? '账号' : 'Account',
-                cell: 'title',
-                render: (item) => item.user_id,
-              },
-              {
-                key: 'action',
-                header: zh ? '动作／豁免' : 'Action / exemption',
-                cell: 'status',
-                render: (item) => actionLabel(item.exempt_reason || item.action),
-              },
-              {
-                key: 'date',
-                header: zh ? '预计日期' : 'Projected date',
-                cell: 'meta',
-                mobileLabel: zh ? '预计日期' : 'Projected date',
-                render: (item) => date(item.scheduled_at),
-              },
-              {
-                key: 'credits',
-                header: zh ? '通用／游戏积分' : 'General / game credits',
-                cell: 'meta',
-                mobileLabel: zh ? '通用／游戏积分' : 'General / game credits',
-                render: (item) => `${credits(item.general_milli)} / ${credits(item.game_milli)}`,
-              },
-            ]}
-          />
-          <PagePagination
-            metadata={preview.pagination}
-            busy={pending}
-            onPageChange={(page) => void perform(() => loadPreview(page))}
-            onPageSizeChange={(size) => void perform(() => loadPreview('1', size))}
-          />
-        </Card>
+        <PolicyPreview
+          key={previewVisit}
+          state={preview}
+          expired={preview.revision !== configuration.revision}
+          date={date}
+          zh={zh}
+          load={editor.loadPreview}
+          onBack={reviewDraft}
+          focus={previewTurn.reveal}
+          busy={pending}
+        />
       )}
       <PolicyRunHistory zh={zh} locale={locale} />
       <PolicyAuditHistory zh={zh} locale={locale} />
     </div>
   );
 }
+
 export function InactivityPolicyPage() {
   const { i18n } = useTranslation();
   const zh = Boolean(i18n.resolvedLanguage?.startsWith('zh'));
-  const client = useQueryClient();
-  const [saved, setSaved] = useState(false);
-  const [reloadID, setReloadID] = useState(0);
   const query = useQuery({
-    queryKey: ['admin', 'inactivity-policy'],
+    queryKey: policyKey,
     queryFn: ({ signal }) => getPolicy(signal),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
+  const unavailable = !query.data || accessLost(query.error);
   return (
     <div className="page nb-page-stack inactivity-panel inactivity-editor">
-      {query.isPending || query.isError ? (
-        <PageHeader
-          title={zh ? '低活跃政策' : 'Inactivity policy'}
-          description={
-            zh
-              ? '配置长期未活跃账号的积分衰减和保护性封禁。保存前可预览影响。'
-              : 'Configure credit decay and protective bans for inactive accounts. Preview the impact before saving.'
-          }
-        />
-      ) : null}
-      {saved && <p role="status">{zh ? '政策已保存。' : 'Policy saved.'}</p>}
-      {query.isPending ? (
-        <LoadingState />
-      ) : query.isError ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      {unavailable ? (
+        <>
+          <PageHeader
+            title={zh ? '低活跃政策' : 'Inactivity policy'}
+            description={
+              zh
+                ? '配置长期未活跃账号的积分衰减和保护性封禁。保存前可预览影响。'
+                : 'Configure credit decay and protective bans for inactive accounts. Preview the impact before saving.'
+            }
+          />
+          {query.isPending ? (
+            <LoadingState />
+          ) : (
+            <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+          )}
+        </>
       ) : (
         <Editor
-          key={`${query.data.revision}/${reloadID}`}
-          configuration={query.data}
+          configuration={query.data!}
+          reading={query.isFetching}
+          readFailed={query.isError}
           refresh={async () => {
             const result = await query.refetch({ throwOnError: true });
-            setSaved(false);
-            setReloadID((value) => value + 1);
             return result.data!;
-          }}
-          onDirty={() => setSaved(false)}
-          onSaved={(value) => {
-            client.setQueryData(['admin', 'inactivity-policy'], value);
-            setSaved(true);
           }}
           zh={zh}
           locale={i18n.resolvedLanguage}
