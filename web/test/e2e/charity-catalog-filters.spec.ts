@@ -402,6 +402,9 @@ test('opening a model late does not restart a price window or keep a stale disco
   const model = fixture.models[0]!;
   model.effective_discount = { source: 'fixed', percent: 80, next_change_at: NOW + 12 };
   model.discount = { enabled: true, percent: 80, start_at: NOW - 60, end_at: NOW + 12 };
+  const last = fixture.models[19]!;
+  last.effective_discount = model.effective_discount;
+  last.discount = model.discount;
   await page.clock.install({ time: new Date('2040-04-01T23:59:00Z') });
   await page.clock.pauseAt(new Date('2040-04-02T00:00:00Z'));
   let reads = 0;
@@ -440,7 +443,7 @@ test('opening a model late does not restart a price window or keep a stale disco
     await expect(prices.first()).not.toContainText('2.4');
     await expect(detail).not.toContainText('2.4');
     await expect(detail).toContainText('Checking the latest price');
-    await expect(detail.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Check price again' })).toHaveCount(0);
     await page.clock.runFor(25);
     await expect(page.locator('.economy-catalog-results')).toHaveAttribute('aria-busy', 'true');
     await expect(prices.nth(1)).toContainText('2.4');
@@ -456,9 +459,19 @@ test('opening a model late does not restart a price window or keep a stale disco
   await expect(retry).toBeVisible();
   await expect(prices.first()).toContainText('The last price has expired.');
   await expect(prices.nth(1)).toContainText('2.4');
+  await expect(detail.getByRole('button', { name: 'Check price again' })).toBeVisible();
+  await expect(prices.first().getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check price again' })).toHaveCount(2);
+  await page.setViewportSize({ width: 320, height: 740 });
+  const checkLast = prices.last().getByRole('button', { name: 'Check price again' });
+  await checkLast.scrollIntoViewIfNeeded();
+  await expect(retry).not.toBeInViewport();
   model.effective_discount = { source: 'fixed', percent: 100, next_change_at: null };
   model.pricing = { ...(model.pricing as JSONRecord), current_user_price_milli: '3000' };
-  await retry.click();
+  last.effective_discount = model.effective_discount;
+  last.pricing = model.pricing;
+  await checkLast.click();
+  await expect(prices.last().getByLabel('Current price: 3', { exact: true })).toBeInViewport();
   await expect(detail.getByLabel('Current price: 3', { exact: true })).toBeVisible();
   await expect(prices.first()).not.toContainText('2.4');
   await expect(prices.nth(1)).toContainText('2.4');
@@ -473,7 +486,7 @@ test('a repeated expired price does not loop and has a manual retry', async ({ c
   await page.goto(`${USER_ORIGIN}/charity?allowed_for_me=all&currently_available=all`);
   const first = page.locator('.charity-prices-compact').first();
   await expect.poll(() => fixture.requests.length).toBe(2);
-  const refresh = first.getByRole('button', { name: 'Retry', exact: true });
+  const refresh = first.getByRole('button', { name: 'Check price again', exact: true });
   await expect(refresh).toBeVisible();
   await expect(first).not.toContainText('2.4');
   model.effective_discount = { source: 'fixed', percent: 100, next_change_at: null };
@@ -699,6 +712,17 @@ for (const locale of ['zh', 'en'] as const) {
     await expect.poll(() => fixture.requests.at(-1)).toContain('model_type=responses_compact');
     expect(new URL(page.url()).searchParams.get('model_type')).toBe('responses_compact');
     await assertChoices();
+    await page
+      .getByRole('button', {
+        name: locale === 'en' ? 'Show all models' : '显示全部模型',
+        exact: true,
+      })
+      .click();
+    await expect(names).toHaveCount(20);
+    await expect(modelType).toHaveValue('all');
+    expect(new URL(page.url()).searchParams.get('model_type')).toBe('all');
+    await modelType.selectOption('responses_compact');
+    await expect(names).toHaveCount(0);
     await modelType.press('Home');
     await expect(modelType).toHaveValue('all');
     await expect(names).toHaveCount(20);

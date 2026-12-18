@@ -38,10 +38,27 @@ describe('server-projected charity prices', () => {
       expect(screen.getByLabelText(`Current price: ${Number(current) / 1000}`)).toBeVisible();
       expect(container.querySelectorAll('s')).toHaveLength(percent < 100 ? 1 : 0);
       expect(container.querySelectorAll('time')).toHaveLength(next === null ? 0 : 1);
+      expect(Boolean(screen.queryByRole('status'))).toBe(percent < 100 || next !== null);
+      expect(Boolean(screen.queryByText('Full price now'))).toBe(percent === 100 && next !== null);
       expect(Boolean(screen.queryByText(/Asia\/Tokyo/))).toBe(source !== 'none');
       expect(Boolean(screen.queryByText(/Recurring discounts are paused/))).toBe(fixed);
     },
   );
+
+  it('distinguishes an upcoming free window from today’s full price', async () => {
+    await renderWithProviders(
+      <CharityPriceTable
+        {...base}
+        rows={[{ ...base.rows[0]!, currentUserMilli: '100000' }]}
+        discount={{ enabled: true, percent: 0, startAt: NOW + 30 }}
+        effectiveDiscount={{ source: 'fixed', percent: 100, next_change_at: NOW + 30 }}
+      />,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Full price now');
+    expect(screen.getByText('Upcoming offer · Free')).toBeVisible();
+    expect(screen.getByLabelText('Current price: 100')).toBeVisible();
+  });
 
   it('shows free current prices without implying an expiry', async () => {
     await renderWithProviders(
@@ -114,7 +131,7 @@ describe('server-projected charity prices', () => {
     expect(screen.getByText('上次显示的价格已过期。')).toBeVisible();
     expect(screen.queryByText(/距价格变化/)).toBeNull();
     expect(retries).toBe(0);
-    await view.user.click(screen.getByRole('button', { name: '重试' }));
+    await view.user.click(screen.getByRole('button', { name: '重新核对价格' }));
     expect(retries).toBe(1);
   });
 

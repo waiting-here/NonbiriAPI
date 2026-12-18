@@ -136,8 +136,12 @@ export function CharityPriceTable({
           )}
         </p>
         {!checking && onRefresh ? (
-          <button type="button" className="nb-btn nb-btn--secondary" onClick={onRefresh}>
-            {t('common.retry')}
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary charity-check-price"
+            onClick={onRefresh}
+          >
+            {t('common.recurringDiscount.refreshPrice')}
           </button>
         ) : null}
       </div>
@@ -151,9 +155,7 @@ export function CharityPriceTable({
       : t('user.charity.discountPercent', {
           percent: (10000 - Math.round(effectiveDiscount.percent * 100)) / 100,
         })
-    : t('common.recurringDiscount.currentPercent', {
-        percent: effectiveDiscount.percent,
-      });
+    : t('common.recurringDiscount.fullPrice');
   const countdown = remaining === null ? null : formatCountdown(remaining, t);
   const showRewards = rows.length > 0 && rows.every((row) => row.rewardMilli !== undefined);
   const deadline =
@@ -219,7 +221,7 @@ export function CharityPriceTable({
 
   return (
     <div className="charity-price-wrap">
-      {effectiveDiscount.source !== 'none' ? (
+      {active || nextChange !== null ? (
         <p className="charity-discount">
           <strong role="status">{discountLabel}</strong>
           {effectiveDiscount.source === 'fixed' &&
@@ -227,7 +229,9 @@ export function CharityPriceTable({
           nextChange !== null ? (
             <span>
               {t('user.charity.discountUpcoming')} ·{' '}
-              {t('user.charity.discountPercent', { percent: 100 - (discount?.percent ?? 100) })}
+              {discount?.percent === 0
+                ? t('user.charity.discountFree')
+                : t('user.charity.discountPercent', { percent: 100 - (discount?.percent ?? 100) })}
             </span>
           ) : null}
           {deadline}

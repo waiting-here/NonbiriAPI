@@ -2387,7 +2387,8 @@
       "dayHour": "{{days}}d {{hours}}h",
       "hourMinute": "{{hours}}h {{minutes}}m",
       "minuteSecond": "{{minutes}}m {{seconds}}s",
-      "currentPercent": "Currently payable: {{percent}}%",
+      "fullPrice": "Full price now",
+      "refreshPrice": "Check price again",
       "zoneSummary": "Schedule time zone: {{zone}}",
       "defaultSummary": "Outside periods: {{percent}}%",
       "periodSummary": "{{days}} · {{start}}–{{end}} · {{percent}}%"

@@ -1,3 +1,11 @@
+.charity-check-price.nb-btn {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  justify-self: start;
+  padding-inline: min(var(--nb-space-3), 5%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .charity-prices-compact dl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.25rem), 1fr));

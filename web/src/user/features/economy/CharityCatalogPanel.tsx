@@ -358,7 +358,7 @@ export function CharityCatalogPanel({
   // The countdown can expire a frame before the query observer reports
   // fetching. Only an already stale server reply needs a manual retry then.
   const awaitingChange = catalog.isEnabled && !catalog.isPaused && !catalog.error;
-  const priceTime = (model: CatalogModel) => ({
+  const priceTime = (model: CatalogModel, compact = false) => ({
     readPriceTime,
     checking:
       busy ||
@@ -366,7 +366,7 @@ export function CharityCatalogPanel({
         pageData !== undefined &&
         model.effectiveDiscount.next_change_at !== null &&
         model.effectiveDiscount.next_change_at > pageData.serverNow),
-    onRefresh: catalog.error ? undefined : retry,
+    onRefresh: catalog.isEnabled && !(compact && expanded.has(model.id)) ? retry : undefined,
   });
   const toggleDescription = (modelID: string) => {
     setExpanded((current) => {
@@ -534,7 +534,7 @@ export function CharityCatalogPanel({
                   render: (model) => (
                     <CharityPriceTable
                       {...contextPriceProps(model.pricing, t)}
-                      {...priceTime(model)}
+                      {...priceTime(model, true)}
                       compact
                       mode={model.pricing.mode}
                       rows={priceRows(model, t)}
