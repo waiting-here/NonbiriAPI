@@ -195,8 +195,10 @@ describe('shared UI patterns', () => {
 
   it('moves menu focus, skips disabled actions, wraps and restores the trigger on Escape', async () => {
     const user = userEvent.setup();
+    const onOpen = vi.fn();
     render(
       <MoreMenu
+        onOpen={onOpen}
         label="More service actions"
         items={[
           { label: 'Edit', onSelect: vi.fn() },
@@ -221,7 +223,7 @@ describe('shared UI patterns', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(trigger).toHaveFocus());
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(trigger);
   });
 
   it('opens a menu by keyboard and closes after selection or an outside pointer', async () => {

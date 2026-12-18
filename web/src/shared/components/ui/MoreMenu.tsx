@@ -20,6 +20,7 @@ export function MoreMenu({
   trigger,
   triggerClassName,
   menuClassName,
+  onOpen,
 }: {
   label: string;
   items: readonly (MoreMenuItem | 'separator')[];
@@ -27,11 +28,14 @@ export function MoreMenu({
   triggerClassName?: string;
   /** A local surface (such as a game) can carry its colours into the portal. */
   menuClassName?: string;
+  /** Remember the stable trigger before a menu item opens a separate dialog. */
+  onOpen?: (trigger: HTMLButtonElement) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const [surface, setSurface] = useState<CSSProperties>();
   const openMenu = (next: boolean) => {
+    if (next && ref.current) onOpen?.(ref.current);
     if (next && menuClassName && ref.current) {
       const source = getComputedStyle(ref.current);
       const roles = [
