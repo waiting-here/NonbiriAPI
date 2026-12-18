@@ -236,6 +236,37 @@ it('keeps an MFA failure recoverable by the active-query refresh after verificat
   expect(await screen.findByRole('link', { name: 'User 7' })).toBeVisible();
 });
 
+it.each(['accounts', 'groups'] as const)(
+  'hides previous %s when the next page is still loading',
+  async (kind) => {
+    const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/abuse-audit?audit_tab=browsers',
+    });
+    await screen.findByRole('heading', { name: 'Browser group fe0eaf179ab0' });
+    const inner = kind === 'accounts';
+    if (inner) {
+      await view.user.click(screen.getByText('View linked accounts'));
+      await screen.findByRole('link', { name: 'User 7' });
+    }
+    const loader = inner ? fetchAccounts : fetchBrowsers;
+    loader.mockReturnValueOnce(new Promise(() => {}));
+    const controls = within(
+      screen.getByRole('group', { name: inner ? 'Account pages' : 'Browser group pages' }),
+    );
+    await view.user.click(controls.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(loader.mock.calls).toHaveLength(2));
+    const region = screen.getByRole('group', {
+      name: inner ? 'View linked accounts' : 'Accounts sharing a browser',
+    });
+    expect(region).toHaveFocus();
+    expect(within(region).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(region).getByRole('status')).toBeVisible();
+    expect(within(region).queryByRole('heading', { name: /Browser group / })).toBeNull();
+  },
+);
+
 it('refreshes the currently expanded account page together with its group summary', async () => {
   const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="operator" />, {
     station: 'admin',

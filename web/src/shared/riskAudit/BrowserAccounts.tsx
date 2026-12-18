@@ -62,10 +62,14 @@ export function BrowserAccounts({
         ?.scrollIntoView?.({ block: 'nearest' });
   }, [selectedHere, selectedID]);
   return (
-    <div {...results} className="nb-stack" ref={table}>
+    <div
+      {...results}
+      className={query.isPlaceholderData ? 'nb-stack review-page-pending' : 'nb-stack'}
+      ref={table}
+    >
       {query.error ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : !query.data ? (
+      ) : !query.data || query.isPlaceholderData ? (
         <LoadingState />
       ) : (
         <>

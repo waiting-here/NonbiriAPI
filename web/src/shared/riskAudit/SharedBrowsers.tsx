@@ -99,13 +99,19 @@ export function SharedBrowsers({
   });
   useEffect(() => {
     const groupID = location.state?.focusBrowser;
-    if (!query.data || typeof groupID !== 'string' || restored.current === groupID) return;
+    if (
+      !query.data ||
+      query.isPlaceholderData ||
+      typeof groupID !== 'string' ||
+      restored.current === groupID
+    )
+      return;
     const group = document.getElementById('browser-group-' + groupID);
     if (group) {
       restored.current = groupID;
       group.focus();
     }
-  }, [query.data, location.state]);
+  }, [query.data, query.isPlaceholderData, location.state]);
   const controls = (
     <BrowserFilters
       key={JSON.stringify([filters.q, filters.min_users])}
@@ -137,7 +143,7 @@ export function SharedBrowsers({
           </button>
         }
       />
-      {!invalidMinimum && <QueryFeedback query={query} />}
+      {!invalidMinimum && !query.isPlaceholderData && <QueryFeedback query={query} />}
       <Note>{t('common.audit.browsers.help')}</Note>
       {filters.user_id ? (
         <div className="review-section-line review-association-scope">
@@ -170,10 +176,13 @@ export function SharedBrowsers({
       >
         {controls}
       </NarrowFilters>
-      <div {...results} className="nb-stack">
+      <div
+        {...results}
+        className={query.isPlaceholderData ? 'nb-stack review-page-pending' : 'nb-stack'}
+      >
         {invalidMinimum ? null : query.error ? (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-        ) : query.data ? (
+        ) : query.data && !query.isPlaceholderData ? (
           <>
             {query.data.items.length === 0 ? (
               <EmptyState
