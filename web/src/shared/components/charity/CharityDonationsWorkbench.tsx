@@ -1,3 +1,4 @@
+import { donationEnded } from '@shared/operations/donationLifecycle';
 import { refreshKeyLimits } from '@shared/operations/refreshKeyLimits';
 import { TextSummary } from '../TextSummary';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
@@ -84,6 +85,7 @@ import { RecurringLimitsDisclosure } from '../RecurringLimitsDisclosure';
 import { DonationKeyEditor, KeyExpiryEditor, KeyQuotaFields } from './CharityKeyOperations';
 import {
   canMaintainDonationKey,
+  managedKeyEnded,
   keySettingsBody,
   keySettingsDraft,
   keySettingsError,
@@ -745,7 +747,11 @@ function DonationKeyPages({
         role={role}
         target={{ donation_id: item.id }}
         disabled={
-          keys.isFetching || Boolean(keys.error) || staleRevision || maintenanceScopeRequired
+          donationEnded(item.status) ||
+          keys.isFetching ||
+          Boolean(keys.error) ||
+          staleRevision ||
+          maintenanceScopeRequired
         }
         onCapabilityLoss={onCapabilityLoss}
       />
@@ -864,13 +870,14 @@ function DonationKeyPages({
                       accountId={accountId}
                       donationId={item.id}
                       keyId={key.id}
-                      editable={key.charity_state !== 'ended' && key.charity_state !== 'expired'}
+                      editable={!managedKeyEnded(key, item.status)}
                       onCapabilityLoss={onCapabilityLoss}
                     />
                     <DonationDiscoveryControl
                       key={`discovery:${role}:${accountId}:${key.id}`}
                       role={role}
                       target={{ donation_id: item.id, key_id: key.id }}
+                      disabled={managedKeyEnded(key, item.status)}
                       onCapabilityLoss={onCapabilityLoss}
                     />
                     <RecurringLimitsDisclosure
@@ -884,7 +891,7 @@ function DonationKeyPages({
                         head: key.display_head,
                         tail: key.display_tail,
                       })}
-                      readOnly={key.charity_state === 'ended' || key.charity_state === 'expired'}
+                      readOnly={managedKeyEnded(key, item.status)}
                       onSaved={() => {
                         void refresh();
                       }}

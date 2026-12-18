@@ -2400,14 +2400,6 @@
       "tokenReserve": "Tokens held per request",
       "tokensPerRequest": "tokens / request",
       "endedReason": "Ended because",
-      "notEnded": "Not ended",
-      "endedReasonValue": {
-        "member_removed": "Resource removed from the donation",
-        "withdrawn": "Pending donation withdrawn",
-        "terminated": "Approved donation terminated",
-        "expired": "Donation expired",
-        "account_deleted": "Account deleted"
-      },
       "donationOverviewTitle": "My donations",
       "donationOverviewCount": "Keys shown ({{visible}} of {{total}})",
       "donationOverviewFilter": "Key status",

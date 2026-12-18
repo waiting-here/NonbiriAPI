@@ -1,3 +1,4 @@
+import { keyEndReasonLabel } from '@shared/operations/donationLifecycle';
 import { managedDonationQuotas } from '@shared/operations/donationQuota';
 import { DonationQuotaNotice, DonationQuotaValues } from './DonationQuota';
 import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
@@ -82,14 +83,6 @@ const keyStateLabel: Record<ManagedDonationKeySummary['charity_state'], string> 
   exhausted: 'common.operations.charity.charityState.exhausted',
   expired: 'common.operations.charity.charityState.expired',
   ended: 'common.operations.charity.charityState.ended',
-};
-
-const endedReasonLabel: Record<NonNullable<ManagedDonationKeySummary['ended_reason']>, string> = {
-  withdrawn: 'common.operations.charity.endedReasonValue.withdrawn',
-  terminated: 'common.operations.charity.endedReasonValue.terminated',
-  expired: 'common.operations.charity.endedReasonValue.expired',
-  member_removed: 'common.operations.charity.endedReasonValue.memberRemoved',
-  account_deleted: 'common.operations.charity.endedReasonValue.accountDeleted',
 };
 
 function stationForRole(role: DonationPageRole): 'admin' | 'user' {
@@ -204,6 +197,10 @@ function keyReason(
   key: ManagedDonationKeySummary,
   t: (key: string, options?: Record<string, unknown>) => string,
 ): string | null {
+  const endReason = keyEndReasonLabel(key.charity_state, key.ended_reason);
+  if (endReason) {
+    return t('common.operations.charity.sourceBrowser.endedReason', { reason: t(endReason) });
+  }
   if (!key.physical_enabled)
     return t('common.operations.charity.sourceBrowser.physicalDisabledReason');
   if (key.streak.failure_disabled)
@@ -211,11 +208,6 @@ function keyReason(
   if (key.charity_state === 'available' || key.charity_state === 'exhausted') return null;
   if (key.charity_state === 'rate_limited')
     return t('common.operations.charity.sourceBrowser.stateReason.rate_limited');
-  if (key.charity_state === 'ended' && key.ended_reason !== null) {
-    return t('common.operations.charity.sourceBrowser.endedReason', {
-      reason: t(endedReasonLabel[key.ended_reason]),
-    });
-  }
   return t(`common.operations.charity.sourceBrowser.stateReason.${key.charity_state}`);
 }
 

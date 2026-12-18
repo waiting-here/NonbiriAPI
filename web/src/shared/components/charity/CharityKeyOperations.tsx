@@ -1,3 +1,4 @@
+import { keyEndReasonLabel } from '@shared/operations/donationLifecycle';
 import { managedDonationQuotas } from '@shared/operations/donationQuota';
 import { DonationQuotaNotice, DonationQuotaValues } from '../DonationQuota';
 import { refreshKeyLimits, type LimitsRefresh } from '@shared/operations/refreshKeyLimits';
@@ -12,7 +13,6 @@ import {
   charityKeys,
   getManagedDonation,
   type CharityRole,
-  type DonationEndedReason,
   type ManagedDonationKey,
 } from '@shared/operations/charity';
 import { getScopedDonationKey } from '@shared/operations/scopedDonationKey';
@@ -29,6 +29,7 @@ import { KeyManagementReceiptView } from './KeyManagementReceiptView';
 import { charityCopyKey, charityStateKey, tokenReserveInput } from './managementFields';
 import {
   canMaintainDonationKey,
+  managedKeyEnded,
   keyManagementDraft,
   keySettingsBody,
   keySettingsError,
@@ -57,14 +58,6 @@ import { KeyRateLimitTime } from '../KeyRateLimitTime';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { RecurringLimitsDisclosure } from '../RecurringLimitsDisclosure';
 import { TimeInput } from '../TimeInput';
-
-const endedReasonKey: Record<DonationEndedReason, string> = {
-  withdrawn: 'withdrawn',
-  terminated: 'terminated',
-  expired: 'expired',
-  member_removed: 'memberRemoved',
-  account_deleted: 'accountDeleted',
-};
 
 export function KeyExpiryEditor({
   station,
@@ -240,6 +233,8 @@ export function DonationKeyEditor(
   },
 ) {
   const { t } = useTranslation();
+  const ended = managedKeyEnded(props.item, props.donation.status);
+  const editable = canMaintainDonationKey(props.donation, props.item);
   return (
     <section className="nb-subcard nb-unframed donation-key-editor">
       <h4>
@@ -250,37 +245,38 @@ export function DonationKeyEditor(
       </h4>
       <DonationSourceContext source={props.item.safe_source} />
       <ServiceHealth statuses={props.item.service_statuses} />
-      <DonationKeyUseControls
-        role={props.role}
-        accountId={props.accountId}
-        donationId={props.donation.id}
-        donationKeyId={props.item.id}
-      />
+      {!ended ? (
+        <DonationKeyUseControls
+          role={props.role}
+          accountId={props.accountId}
+          donationId={props.donation.id}
+          donationKeyId={props.item.id}
+        />
+      ) : null}
       {props.item.rate_limited_until !== null || props.item.smart_backoff ? (
         <KeyRateLimitTime
           until={props.item.rate_limited_until}
           smartBackoff={props.item.smart_backoff}
         />
       ) : null}
-      {canMaintainDonationKey(props.donation, props.item) ? (
-        <>
-          <ManagedKeyLimitsControl {...props} refresh={props.refreshLimits} />
-          <Fold
-            title={t('common.operations.charity.failureStrategy', {
-              defaultValue: 'Failure strategy',
-            })}
-          >
-            <FailurePolicyControl
-              key={props.accountId}
-              role={props.role}
-              donationID={props.donation.id}
-              keyID={props.item.id}
-              revision={props.donation.revision}
-              threshold={props.item.failure_disable_threshold}
-              refresh={async () => (await props.refreshLimits('reconcile'))?.donationRevision}
-            />
-          </Fold>
-        </>
+      {editable ? <ManagedKeyLimitsControl {...props} refresh={props.refreshLimits} /> : null}
+      {editable || ended ? (
+        <Fold
+          title={t('common.operations.charity.failureStrategy', {
+            defaultValue: 'Failure strategy',
+          })}
+        >
+          <FailurePolicyControl
+            key={props.accountId}
+            role={props.role}
+            donationID={props.donation.id}
+            keyID={props.item.id}
+            revision={props.donation.revision}
+            ended={ended}
+            threshold={props.item.failure_disable_threshold}
+            refresh={async () => (await props.refreshLimits('reconcile'))?.donationRevision}
+          />
+        </Fold>
       ) : null}
       <DonationKeySettings key={props.item.id} {...props} />
     </section>
@@ -351,7 +347,8 @@ function DonationKeySettings({
     ]),
   );
   const validationError = keySettingsError(draft, item.authorized_expires_at);
-  const terminal = item.charity_state === 'ended' || item.charity_state === 'expired';
+  const terminal = managedKeyEnded(item, donation.status);
+  const endReason = keyEndReasonLabel(item.charity_state, item.ended_reason);
   const capabilityLost = [save.error, save.refreshError].some(
     (failure) =>
       isUnauthorized(failure) ||
@@ -443,12 +440,10 @@ function DonationKeySettings({
             ? t('common.operations.charity.noExpiry')
             : formatDateTime(item.authorized_expires_at)}
         </dd>
-        {item.ended_reason ? (
+        {endReason ? (
           <>
             <dt>{t('common.operations.charity.endedReason')}</dt>
-            <dd>
-              {t(`common.operations.charity.endedReasonValue.${endedReasonKey[item.ended_reason]}`)}
-            </dd>
+            <dd>{t(endReason)}</dd>
           </>
         ) : null}
       </dl>
@@ -467,7 +462,7 @@ function DonationKeySettings({
           onRetry={() => void (save.isSuccess ? save.refresh() : save.check())}
         />
       ) : null}
-      {canMaintainDonationKey(donation, item) && !terminal ? (
+      {canMaintainDonationKey(donation, item) ? (
         <>
           <p>{t('common.operations.charity.embeddingQuotaHelp')}</p>
           <Fold
@@ -716,6 +711,7 @@ export function ScopedKeyBrowser({
                     <DonationDiscoveryControl
                       role="steward"
                       target={{ donation_id: snapshot.donation_id, key_id: snapshot.key_id }}
+                      disabled={managedKeyEnded(snapshot)}
                       onCapabilityLoss={onCapabilityLoss}
                     />
                     <DonationKeyModels
@@ -723,9 +719,7 @@ export function ScopedKeyBrowser({
                       accountId={accountId}
                       donationId={snapshot.donation_id}
                       keyId={snapshot.key_id}
-                      editable={
-                        snapshot.charity_state !== 'ended' && snapshot.charity_state !== 'expired'
-                      }
+                      editable={!managedKeyEnded(snapshot)}
                       onCapabilityLoss={onCapabilityLoss}
                     />
                     <RecurringLimitsDisclosure
@@ -734,9 +728,7 @@ export function ScopedKeyBrowser({
                       accountId={accountId}
                       donationId={snapshot.donation_id}
                       keyId={snapshot.key_id}
-                      readOnly={
-                        snapshot.charity_state === 'ended' || snapshot.charity_state === 'expired'
-                      }
+                      readOnly={managedKeyEnded(snapshot)}
                       onSaved={() => void refresh()}
                       onCapabilityLoss={onCapabilityLoss}
                     />
@@ -840,7 +832,10 @@ export function PickerKeyManager({
             <DonationDiscoveryControl
               role={role}
               target={{ donation_id: donationID, key_id: keyID }}
-              disabled={!(snapshot.key.can_manage ?? snapshot.key.charity_state === 'available')}
+              disabled={
+                managedKeyEnded(snapshot.key, snapshot.donation.status) ||
+                !(snapshot.key.can_manage ?? snapshot.key.charity_state === 'available')
+              }
               onCapabilityLoss={onCapabilityLoss}
             />
             <DonationKeyModels
@@ -848,9 +843,7 @@ export function PickerKeyManager({
               accountId={accountId}
               donationId={donationID}
               keyId={keyID}
-              editable={
-                snapshot.key.charity_state !== 'ended' && snapshot.key.charity_state !== 'expired'
-              }
+              editable={!managedKeyEnded(snapshot.key, snapshot.donation.status)}
               onCapabilityLoss={onCapabilityLoss}
             />
             <RecurringLimitsDisclosure
@@ -859,9 +852,7 @@ export function PickerKeyManager({
               accountId={accountId}
               donationId={donationID}
               keyId={keyID}
-              readOnly={
-                snapshot.key.charity_state === 'ended' || snapshot.key.charity_state === 'expired'
-              }
+              readOnly={managedKeyEnded(snapshot.key, snapshot.donation.status)}
               onSaved={() => void refresh()}
               onCapabilityLoss={onCapabilityLoss}
             />

@@ -1,3 +1,8 @@
+import type {
+  CharityState as DonationKeyState,
+  DonationEndedReason as DonationKeyEndedReason,
+  DonationStatus,
+} from '@shared/operations/charity';
 import type { KeyQueueConfig } from '@shared/operations/keyQueue';
 import type { RecurringDiscount, EffectiveDiscount } from '@shared/operations/recurringDiscount';
 import type { SmartBackoff } from '@shared/operations/smartBackoff';
@@ -72,20 +77,7 @@ export interface CharityCapability {
 
 export type DonationIntakeState = 'open' | 'closed';
 
-export type DonationStatus = 'pending' | 'approved' | 'rejected' | 'deleted' | 'expired';
-
-export type DonationKeyState =
-  | 'pending'
-  | 'disabled'
-  | 'suspended'
-  | 'exhausted'
-  | 'expired'
-  | 'ended'
-  | 'available'
-  | 'rate_limited';
-
-export type DonationKeyEndedReason =
-  'member_removed' | 'withdrawn' | 'terminated' | 'expired' | 'account_deleted';
+export type { DonationKeyState, DonationKeyEndedReason, DonationStatus };
 
 export interface DonationLimits {
   inputTokens?: string | null;

@@ -12,11 +12,13 @@ export function OwnerFailureReset({
   keyID,
   revision,
   disabled,
+  ended,
 }: {
   donationID: string;
   keyID: string;
   revision: string;
   disabled: boolean;
+  ended?: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -30,6 +32,7 @@ export function OwnerFailureReset({
     economyKeys.donations,
   );
   const unknown = responseOutcomeUnknown(reset.error);
+  if (ended && !reset.isPending && !reset.error && !reset.isSuccess) return null;
   return (
     <div className="economy-failure-reset">
       <p className="muted">

@@ -307,6 +307,9 @@
       "help": "Default: 10. Set to 0 to keep this key listed after repeated errors.",
       "zeroWarning": "Never disable automatically for errors: this key may still be called after repeated failures. Manual disabling, expiry, bans and quota limits still apply.",
       "saved": "Current disable threshold: {{value}}",
+      "atEnd": "The disable threshold was {{value}} when sharing ended.",
+      "zeroAtEnd": "Automatic disabling after repeated errors was off.",
+      "lastInput": "Sharing ended. Your last entry was {{value}}.",
       "recalculate": "Saving keeps the failure count and recalculates automatic disabling.",
       "save": "Save failure policy",
       "done": "Failure policy saved and recalculated.",
@@ -871,7 +874,6 @@
             "pending": "This donation key is awaiting approval.",
             "disabled": "No enabled service is healthy. Check the status and setting for each service.",
             "suspended": "Charity sharing is temporarily suspended for this key.",
-            "expired": "The charity authorization has expired.",
             "ended": "Charity sharing has ended for this key."
           },
           "recurringMore": "Showing {{shown}} of {{total}} recurring rules.",

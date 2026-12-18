@@ -1,3 +1,4 @@
+import { keySharingEnded } from '@shared/operations/donationLifecycle';
 import type {
   AdminDonation,
   ManagedDonationKey,
@@ -150,15 +151,18 @@ export function keySettingsBody(value: KeySettingsDraft | KeyManagementDraft) {
   };
 }
 
+export function managedKeyEnded(
+  key: Pick<ManagedDonationKey, 'charity_state' | 'ended_reason'>,
+  status?: ManagedDonation['status'],
+) {
+  return keySharingEnded(key.charity_state, key.ended_reason, status);
+}
+
 export function canMaintainDonationKey(
   donation: Pick<ManagedDonation, 'status'>,
   key: Pick<ManagedDonationKey, 'can_manage' | 'charity_state' | 'ended_reason'>,
 ) {
   return (
-    (donation.status === 'pending' || donation.status === 'approved') &&
-    key.ended_reason === null &&
-    key.charity_state !== 'ended' &&
-    key.charity_state !== 'expired' &&
-    (key.can_manage ?? donation.status === 'approved')
+    !managedKeyEnded(key, donation.status) && (key.can_manage ?? donation.status === 'approved')
   );
 }

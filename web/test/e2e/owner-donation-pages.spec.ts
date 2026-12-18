@@ -365,14 +365,22 @@ test('the empty ended view gains keys as they expire without losing the selected
         return keys.getByText(pattern).count();
       })
       .toBe(1);
-  await waitForText(/No keys have ended|No resource details remain/);
-  await expect.soft(keys).toContainText('No keys have ended');
+  await waitForText(/No keys have ended/);
+  await expect(keys).not.toContainText('No resource details remain');
   for (const [index, time] of times.entries()) {
     now = time;
     await page.clock.fastForward(8000);
     await waitForText(new RegExp(`head${index + 1}…tail`));
     await expect(keys.getByRole('tab', { name: 'Ended', selected: true })).toBeVisible();
     await expect(keys).not.toContainText('No keys have ended');
+    await expect(keys.getByRole('button', { name: 'Save failure policy' })).toHaveCount(0);
+    await expect(keys.getByText('The disable threshold was 10 when sharing ended.')).toHaveCount(
+      index + 1,
+    );
+    if (index === 0) {
+      await expect(keys.getByText('Donation key expired', { exact: true })).toBeVisible();
+      await expect(keys).not.toContainText('Not ended');
+    }
   }
   await page.clock.fastForward(15000);
   expect(views).toEqual(['ended', 'ended', 'ended']);

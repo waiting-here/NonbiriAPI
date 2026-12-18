@@ -112,7 +112,7 @@ const dynamicCopyKeys = [
       'The directory format selector uses the explicit supported formats.',
     ),
   ),
-  ...['pending', 'disabled', 'suspended', 'expired', 'ended'].map((state) =>
+  ...['pending', 'disabled', 'suspended', 'ended'].map((state) =>
     entry(
       'common',
       `common.operations.charity.sourceBrowser.stateReason.${state}`,
@@ -182,22 +182,6 @@ const dynamicCopyKeys = [
       charityModels,
       't(`common.operations.charity.validation.${validationError}`)',
       'Model validation returns this finite configuration error code.',
-    ),
-  ),
-  // Common donation-key terminal reasons are mapped from a closed wire union.
-  ...[
-    'common.operations.charity.endedReasonValue.withdrawn',
-    'common.operations.charity.endedReasonValue.terminated',
-    'common.operations.charity.endedReasonValue.expired',
-    'common.operations.charity.endedReasonValue.memberRemoved',
-    'common.operations.charity.endedReasonValue.accountDeleted',
-  ].map((key) =>
-    entry(
-      'common',
-      key,
-      charityKeyOps,
-      '`common.operations.charity.endedReasonValue.${endedReasonKey[item.ended_reason]}`',
-      'The ended-reason lookup maps the five-value DonationEndedReason union to this exact leaf.',
     ),
   ),
   // Common charity pricing side labels are selected from a two-value tuple.
@@ -472,22 +456,6 @@ const dynamicCopyKeys = [
       charityPanels,
       't(`user.charity.keyState.${donationKey.charityState}`)',
       'The donation key reader only accepts these eight states.',
-    ),
-  ),
-  // User charity ended-reason labels use the finite normalized union.
-  ...[
-    'user.charity.endedReasonValue.member_removed',
-    'user.charity.endedReasonValue.withdrawn',
-    'user.charity.endedReasonValue.terminated',
-    'user.charity.endedReasonValue.expired',
-    'user.charity.endedReasonValue.account_deleted',
-  ].map((key) =>
-    entry(
-      'user',
-      key,
-      charityPanels,
-      't(`user.charity.endedReasonValue.${donationKey.endedReason}`)',
-      'Ended reason is normalized to the five-value member_removed/withdrawn/terminated/expired/account_deleted union.',
     ),
   ),
   // Legal pages resolve the authoritative locale through a finite locale union.

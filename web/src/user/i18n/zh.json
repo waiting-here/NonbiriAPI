@@ -2400,14 +2400,6 @@
       "tokenReserve": "每次请求预扣的 Token",
       "tokensPerRequest": "Token / 次",
       "endedReason": "结束原因",
-      "notEnded": "尚未结束",
-      "endedReasonValue": {
-        "member_removed": "资源已从捐赠中移除",
-        "withdrawn": "待审核捐赠已撤回",
-        "terminated": "已通过捐赠已终止",
-        "expired": "捐赠已过期",
-        "account_deleted": "账号已删除"
-      },
       "donationOverviewTitle": "我的捐赠",
       "donationOverviewCount": "当前显示 {{visible}} / {{total}} 把密钥",
       "donationOverviewFilter": "密钥状态",

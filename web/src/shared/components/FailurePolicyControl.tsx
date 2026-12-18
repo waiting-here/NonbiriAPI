@@ -77,6 +77,7 @@ interface PolicyProps {
   keyID: string;
   revision: string;
   threshold: string;
+  ended?: boolean;
   /** Reconcile visible views and return the fresh revision for this specific key. */
   refresh: () => Promise<string | undefined>;
 }
@@ -98,6 +99,7 @@ function PolicyEditor({
   keyID,
   revision,
   threshold,
+  ended = false,
   refresh,
   modelID,
 }: PolicyProps & { modelID?: string }) {
@@ -147,7 +149,7 @@ function PolicyEditor({
     changed && Boolean(save.refreshError) && save.variables?.expected_revision === current.revision;
   const locked = busy || unknown || refreshFailed || stale;
   const draft = edit?.value ?? saved;
-  const review = edit && edit.base !== saved && draft !== saved && !locked;
+  const review = !ended && edit && edit.base !== saved && draft !== saved && !locked;
   if (edit && draft === saved && !locked) setEdit(null);
   const submit = (input: FailurePolicyInput) =>
     save.mutate(input, {
@@ -176,19 +178,35 @@ function PolicyEditor({
   };
   return (
     <section className="failure-policy-control">
-      <p>{t('common.failurePolicy.saved', { value: saved })}</p>
-      {saved === '0' && draft !== '0' ? <FailurePolicyWarning /> : null}
-      <FailureThresholdInput
-        inputRef={field}
-        value={draft}
-        onChange={(value) => {
-          save.reset();
-          setEdit(value === saved ? null : { base: edit?.base ?? saved, value });
-        }}
-        disabled={locked}
-      />
-      <p className="muted">{t('common.smartBackoff.automaticHelp')}</p>
-      <p className="muted">{t('common.failurePolicy.recalculate')}</p>
+      {ended ? (
+        <>
+          <p>{t('common.failurePolicy.atEnd', { value: saved })}</p>
+          {saved === '0' ? (
+            <Note tone="warn">
+              <p className="failure-policy-warning">{t('common.failurePolicy.zeroAtEnd')}</p>
+            </Note>
+          ) : null}
+          {edit && draft && draft !== saved ? (
+            <p role="status">{t('common.failurePolicy.lastInput', { value: draft })}</p>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <p>{t('common.failurePolicy.saved', { value: saved })}</p>
+          {saved === '0' && draft !== '0' ? <FailurePolicyWarning /> : null}
+          <FailureThresholdInput
+            inputRef={field}
+            value={draft}
+            onChange={(value) => {
+              save.reset();
+              setEdit(value === saved ? null : { base: edit?.base ?? saved, value });
+            }}
+            disabled={locked}
+          />
+          <p className="muted">{t('common.smartBackoff.automaticHelp')}</p>
+          <p className="muted">{t('common.failurePolicy.recalculate')}</p>
+        </>
+      )}
       {review ? (
         <Note tone="warn">
           <div className="nb-stack">
@@ -224,7 +242,7 @@ function PolicyEditor({
             {t('common.failurePolicy.retry')}
           </Button>
         </>
-      ) : (
+      ) : !ended ? (
         <Button
           type="button"
           disabled={locked || Boolean(review) || !validFailureThreshold(draft) || draft === saved}
@@ -234,13 +252,14 @@ function PolicyEditor({
         >
           {t('common.failurePolicy.save')}
         </Button>
-      )}
+      ) : null}
       {stale ? (
         <OutcomeNote
           busy={busy}
           outcome={{ kind: 'conflict', inputPreserved: true, reload: () => void save.check() }}
         />
-      ) : changed &&
+      ) : !ended &&
+        changed &&
         !busy &&
         !review &&
         (edit || saved === save.variables?.failure_disable_threshold) ? (

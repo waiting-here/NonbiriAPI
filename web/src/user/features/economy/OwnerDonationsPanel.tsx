@@ -20,6 +20,7 @@ import { isTemporaryReadError } from '@shared/query/http';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { copyForRecurringLimits } from '@shared/components/recurringLimitsCopy';
 import { DonationKeyPanel } from './CharityPanels';
+import { donationEnded } from '@shared/operations/donationLifecycle';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { DonationThanks } from '@shared/components/DonationControlFacts';
 import { Field, TextFilterBar, Fold, StatusBadge, Tabs } from '@shared/components/ui';
@@ -54,8 +55,6 @@ const emptyKeyViewLabel = {
   all: 'user.charity.noRemainingKeys',
 } as const;
 const STATUSES = ['', ...DONATION_DISPLAY_STATUSES] as const;
-const terminal = (status?: DonationStatus) =>
-  status !== undefined && ['rejected', 'deleted', 'expired'].includes(status);
 const single = (params: URLSearchParams, name: string) =>
   params.getAll(name).length === 1 ? params.get(name)! : '';
 function donationID(value: string): string {
@@ -422,7 +421,7 @@ function DonationSummary({
         </Fold>
       </div>
       <div className="donation-summary-actions">
-        {terminal(item.status) ? (
+        {donationEnded(item.status) ? (
           <DonationHistoryToggle
             id={item.id}
             hidden={item.ownerHiddenAt !== null}
@@ -469,7 +468,7 @@ export function OwnerDonationKeys({
     ? 'all'
     : ['current', 'ended', 'all'].includes(rawView)
       ? (rawView as OwnerDonationKeyView)
-      : terminal(status)
+      : donationEnded(status)
         ? 'ended'
         : 'current';
   const returnTo =

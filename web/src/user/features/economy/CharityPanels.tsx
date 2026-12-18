@@ -1,3 +1,4 @@
+import { keySharingEnded, keyEndReasonLabel } from '@shared/operations/donationLifecycle';
 import { DonationDecisionDialog, DonationEditor, type DonationDecision } from './DonationEditor';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import type { OwnerDonationKeySummary, OwnerDonationPage } from './donationPages';
@@ -980,6 +981,8 @@ export function DonationKeyPanel({
   const { t, i18n } = useTranslation();
   const controlCopy = charityControlCopy(i18n.language);
   const quotas = ownerDonationQuotas(donationKey);
+  const ended = keySharingEnded(donationKey.charityState, donationKey.endedReason, donationStatus);
+  const reason = keyEndReasonLabel(donationKey.charityState, donationKey.endedReason);
   const headings = {
     price: t('user.charity.priceQuota'),
     calls: t('user.charity.callQuota'),
@@ -1048,9 +1051,7 @@ export function DonationKeyPanel({
       donationRevision &&
       donationKey.endpointId !== undefined &&
       (donationStatus === 'pending' || donationStatus === 'approved') &&
-      donationKey.endedReason === null &&
-      donationKey.charityState !== 'ended' &&
-      donationKey.charityState !== 'expired' ? (
+      !ended ? (
         <Fold plain lazy title={t('common.connections.addServices')}>
           <OwnerUseAddition
             accountId={accountID}
@@ -1089,7 +1090,7 @@ export function DonationKeyPanel({
         smartBackoff={donationKey.smartBackoff}
       />
       <ServiceHealth statuses={donationKey.serviceStatuses} />
-      {accountID && donationId && donationKey.endedReason === null ? (
+      {accountID && donationId && !ended ? (
         <DonationUsesPanel
           role="owner"
           accountId={accountID}
@@ -1173,14 +1174,12 @@ export function DonationKeyPanel({
               </dd>
             </div>
           ) : null}
-          <div className="detail-row">
-            <dt>{t('user.charity.endedReason')}</dt>
-            <dd>
-              {donationKey.endedReason
-                ? t(`user.charity.endedReasonValue.${donationKey.endedReason}`)
-                : t('user.charity.notEnded')}
-            </dd>
-          </div>
+          {reason ? (
+            <div className="detail-row">
+              <dt>{t('user.charity.endedReason')}</dt>
+              <dd>{t(reason)}</dd>
+            </div>
+          ) : null}
         </dl>
       </Fold>
       {ruleSummary}
@@ -1192,6 +1191,7 @@ export function DonationKeyPanel({
           keyID={donationKey.id}
           revision={donationRevision}
           threshold={donationKey.failureDisableThreshold}
+          ended={ended}
           refresh={refreshPolicy}
         />
       ) : null}
@@ -1201,13 +1201,15 @@ export function DonationKeyPanel({
           donationID={donationId}
           keyID={donationKey.id}
           revision={donationRevision}
+          ended={ended}
           disabled={
             (!donationKey.streak.failureDisabled &&
               Number(donationKey.streak.count) === 0 &&
               !donationKey.serviceStatuses?.some(
                 (service) => service.failure_disabled || Number(service.failure_streak) > 0,
               )) ||
-            ['pending', 'expired', 'ended'].includes(donationKey.charityState) ||
+            ended ||
+            donationKey.charityState === 'pending' ||
             (donationStatus !== undefined && donationStatus !== 'approved')
           }
         />

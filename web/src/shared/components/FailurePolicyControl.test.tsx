@@ -103,6 +103,20 @@ describe('key failure policy', () => {
     };
     return { ...view, put };
   };
+  it('keeps the recorded threshold and last input distinct when sharing ends', async () => {
+    const { put, rerender } = await setup(policy);
+    await put('23');
+    rerender(<FailurePolicyControl {...policy} ended threshold="0" revision="8" />);
+    expect(screen.getByText('The disable threshold was 0 when sharing ended.')).toBeVisible();
+    expect(screen.getByText('Automatic disabling after repeated errors was off.')).toBeVisible();
+    expect(screen.getByText('Sharing ended. Your last entry was 23.')).toBeVisible();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(<FailurePolicyControl {...policy} keyID="6" />);
+    expect(input()).toHaveValue('10');
+    expect(screen.queryByText(/last entry/)).toBeNull();
+  });
+
   it('follows a fresh read until edited and drops a matching draft before the next read', async () => {
     const { put, rerender } = await setup(policy);
     const update = (revision: string, threshold: string) =>
