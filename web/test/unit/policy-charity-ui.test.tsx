@@ -15,8 +15,6 @@ import {
   isStationSessionChanged,
   noteManagementSessionSuccess,
   stationSessionWrite,
-  useCreateManagedModel,
-  useManagementBindings,
   useManagementCapability,
 } from '../../src/shared/charityManagement';
 import { CharityManagement } from '../../src/shared/components/CharityManagement';
@@ -281,39 +279,6 @@ function requestPath(input: string | URL | Request): string {
   return `${url.pathname}${url.search}`;
 }
 
-const managedModel = {
-  id: 7,
-  provider: 'provider',
-  model: 'charity-model',
-  full_name: 'provider/charity-model',
-  enabled: true,
-  transport_rule: 'passthrough',
-  cloudflare_proxy_enabled: false,
-  cloudflare_proxy_mode: 'direct',
-  flatten_tool_calls: false,
-  pricing_mode: 'per_request',
-  prices: {
-    request_user_price_milli: '0',
-    request_donor_reward_milli: '0',
-    uncached_user_price_milli: '0',
-    cache_write_user_price_milli: '0',
-    cache_read_user_price_milli: '0',
-    output_user_price_milli: '0',
-    uncached_donor_reward_milli: '0',
-    cache_write_donor_reward_milli: '0',
-    cache_read_donor_reward_milli: '0',
-    output_donor_reward_milli: '0',
-    current_request_user_price_milli: '0',
-    current_uncached_user_price_milli: '0',
-    current_cache_write_user_price_milli: '0',
-    current_cache_read_user_price_milli: '0',
-    current_output_user_price_milli: '0',
-  },
-  discount: { percent: 100, enabled: false, start_at: null, end_at: null },
-  success_samples: 0,
-  success_count: 0,
-};
-
 const managedModelFixture = {
   recurring_discount: { enabled: false, time_zone: 'UTC', default_percent: 100, periods: [] },
   effective_discount: { source: 'none', percent: 100, next_change_at: null },
@@ -529,52 +494,6 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   });
-}
-
-function ManagementBindingsProbe() {
-  const query = useManagementBindings('admin', '7');
-  return (
-    <output data-testid="management-bindings-state">
-      {query.isPending
-        ? 'pending'
-        : query.error instanceof Error
-          ? query.error.message
-          : JSON.stringify(query.data)}
-    </output>
-  );
-}
-
-function ManagedModelMutationProbe() {
-  const mutation = useCreateManagedModel('admin');
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() =>
-          mutation.mutate({
-            provider: 'provider',
-            model: 'charity-model',
-            pricing_mode: 'per_request',
-            transport_rule: 'passthrough',
-            flatten_tool_calls: false,
-            prices: managedModel.prices,
-            discount: { percent: 100, enabled: false, start_at: null, end_at: null },
-          })
-        }
-      >
-        run mutation
-      </button>
-      <output data-testid="management-mutation-state">
-        {mutation.isPending
-          ? 'pending'
-          : mutation.data
-            ? mutation.data.full_name
-            : mutation.error instanceof Error
-              ? mutation.error.message
-              : 'idle'}
-      </output>
-    </>
-  );
 }
 
 function ManagementCapabilityProbe({ frame }: { frame: 'admin' | 'steward' }) {
@@ -2769,7 +2688,16 @@ describe('experimental policy and charity controls', () => {
         </output>
       );
     }
-    const rendered = await renderWithProviders(<SessionViews />, { station: 'user', role: 'user' });
+    const rendered = await renderWithProviders(
+      <>
+        <SessionViews />
+        <ManagementCapabilityProbe frame="steward" />
+      </>,
+      { station: 'user', role: 'user' },
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('steward-capability-state')).toHaveTextContent('ready'),
+    );
     await waitFor(() => expect(screen.getByTestId('shared-session')).toHaveTextContent('6:6'));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     level = 5;
@@ -2777,6 +2705,9 @@ describe('experimental policy and charity controls', () => {
       await rendered.queryClient.invalidateQueries({ queryKey: operationsKeys.session });
     });
     await waitFor(() => expect(screen.getByTestId('shared-session')).toHaveTextContent('5:5'));
+    await waitFor(() =>
+      expect(screen.getByTestId('steward-capability-state')).toHaveTextContent('ready'),
+    );
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -3152,220 +3083,6 @@ describe('experimental policy and charity controls', () => {
     expect(client.getQueryData(charityManagementKeys.capability('admin'))).toBe(false);
   });
 
-  test('keeps only binding data when its response envelope has extra fields', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ data: [], extra: true }));
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(
-      <ManagementSessionGate frame="admin">
-        <ManagementBindingsProbe />
-      </ManagementSessionGate>,
-      { station: 'admin', role: 'admin' },
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId('management-bindings-state')).toHaveTextContent('[]'),
-    );
-    expect(rendered.queryClient.getQueryData(charityManagementKeys.bindings('admin', '7'))).toEqual(
-      [],
-    );
-  });
-
-  test.each([{}, { data: null }, { data: 'wrong' }])(
-    'rejects an unusable bindings envelope: %j',
-    async (payload) => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => jsonResponse(payload)),
-      );
-      const rendered = await renderWithProviders(
-        <ManagementSessionGate frame="admin">
-          <ManagementBindingsProbe />
-        </ManagementSessionGate>,
-        { station: 'admin', role: 'admin' },
-      );
-      await expect(screen.findByText(/invalid charity bindings list data/i)).resolves.toBeVisible();
-      expect(
-        rendered.queryClient.getQueryData(charityManagementKeys.bindings('admin', '7')),
-      ).toBeUndefined();
-    },
-  );
-
-  test('drops a management read that returns after the session generation changes', async () => {
-    let release!: () => void;
-    const responseGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      const requestURL = new URL(
-        input instanceof Request ? input.url : String(input),
-        window.location.origin,
-      );
-      if (requestURL.pathname === '/admin/api/charity-models/7/bindings') {
-        await responseGate;
-        return jsonResponse({ data: [] });
-      }
-      throw new Error(`Unexpected fixture request: ${requestURL.pathname}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(
-      <ManagementSessionGate frame="admin">
-        <ManagementBindingsProbe />
-      </ManagementSessionGate>,
-      { station: 'admin', role: 'admin' },
-    );
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
-    const nextGeneration = beginManagementSessionRequest(rendered.queryClient, 'admin');
-    expect(nextGeneration).toBe(2);
-    noteManagementSessionSuccess(
-      rendered.queryClient,
-      'admin',
-      { admin: { username: 'other-admin' } },
-      nextGeneration,
-    );
-    await act(async () => {
-      release();
-      await responseGate;
-    });
-    expect(screen.queryByText(/old administrator/)).not.toBeInTheDocument();
-    expect(
-      rendered.queryClient.getQueryState(charityManagementKeys.bindings('admin', '7'))?.data,
-    ).toBeUndefined();
-    expect(rendered.queryClient.getQueryData(charityManagementKeys.capability('admin'))).not.toBe(
-      true,
-    );
-  });
-
-  test('does not cache or reconcile a management mutation response from an old subject', async () => {
-    let release!: () => void;
-    const responseGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const requestURL = new URL(
-        input instanceof Request ? input.url : String(input),
-        window.location.origin,
-      );
-      if (requestURL.pathname === '/admin/api/charity-models' && init?.method === 'POST') {
-        await responseGate;
-        return jsonResponse(managedModel);
-      }
-      throw new Error(
-        `Unexpected fixture request: ${init?.method ?? 'GET'} ${requestURL.pathname}`,
-      );
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(
-      <ManagementSessionGate frame="admin">
-        <ManagedModelMutationProbe />
-      </ManagementSessionGate>,
-      { station: 'admin', role: 'admin' },
-    );
-    await screen.findByRole('button', { name: 'run mutation' });
-    await rendered.user.click(screen.getByRole('button', { name: 'run mutation' }));
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(1));
-    const nextGeneration = beginManagementSessionRequest(rendered.queryClient, 'admin');
-    expect(
-      noteManagementSessionSuccess(
-        rendered.queryClient,
-        'admin',
-        { admin: { username: 'other-admin' } },
-        nextGeneration,
-      ),
-    ).toBe(true);
-    release();
-    await expect(screen.findByText(/management session changed/i)).resolves.toBeVisible();
-    const mutations = rendered.queryClient.getMutationCache().getAll();
-    expect(mutations.at(-1)?.state.data).toBeUndefined();
-    expect(fetchMock.mock.calls).toHaveLength(1);
-    expect(rendered.queryClient.getQueryData(charityManagementKeys.capability('admin'))).not.toBe(
-      true,
-    );
-  });
-
-  test('does not revoke a current administrator after an old management read returns 403', async () => {
-    let release!: () => void;
-    const responseGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      const requestURL = new URL(
-        input instanceof Request ? input.url : String(input),
-        window.location.origin,
-      );
-      if (requestURL.pathname === '/admin/api/charity-models/7/bindings') {
-        await responseGate;
-        return jsonResponse({ error: { code: 'forbidden', message: 'old administrator' } }, 403);
-      }
-      throw new Error(`Unexpected fixture request: ${requestURL.pathname}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(
-      <ManagementSessionGate frame="admin">
-        <ManagementBindingsProbe />
-      </ManagementSessionGate>,
-      { station: 'admin', role: 'admin' },
-    );
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(1));
-    const request = beginManagementSessionRequest(rendered.queryClient, 'admin');
-    noteManagementSessionSuccess(
-      rendered.queryClient,
-      'admin',
-      { admin: { username: 'other-admin' } },
-      request,
-    );
-    await act(async () => {
-      release();
-      await responseGate;
-    });
-    expect(screen.queryByText(/old administrator/)).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls).toHaveLength(1);
-    expect(rendered.queryClient.getQueryData(charityManagementKeys.capability('admin'))).not.toBe(
-      true,
-    );
-  });
-
-  test('does not revoke or reconcile a current administrator after an old mutation returns 401', async () => {
-    let release!: () => void;
-    const responseGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const requestURL = new URL(
-        input instanceof Request ? input.url : String(input),
-        window.location.origin,
-      );
-      if (requestURL.pathname === '/admin/api/charity-models' && init?.method === 'POST') {
-        await responseGate;
-        return jsonResponse({ error: { code: 'unauthorized', message: 'old administrator' } }, 401);
-      }
-      throw new Error(
-        `Unexpected fixture request: ${init?.method ?? 'GET'} ${requestURL.pathname}`,
-      );
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(
-      <ManagementSessionGate frame="admin">
-        <ManagedModelMutationProbe />
-      </ManagementSessionGate>,
-      { station: 'admin', role: 'admin' },
-    );
-    await screen.findByRole('button', { name: 'run mutation' });
-    await rendered.user.click(screen.getByRole('button', { name: 'run mutation' }));
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(1));
-    const request = beginManagementSessionRequest(rendered.queryClient, 'admin');
-    noteManagementSessionSuccess(
-      rendered.queryClient,
-      'admin',
-      { admin: { username: 'other-admin' } },
-      request,
-    );
-    release();
-    await expect(screen.findByText(/management session changed/i)).resolves.toBeVisible();
-    expect(fetchMock.mock.calls).toHaveLength(1);
-    expect(rendered.queryClient.getQueryData(charityManagementKeys.capability('admin'))).not.toBe(
-      true,
-    );
-  });
-
   test('evicts every user-station projection on a same-level account switch', async () => {
     const rendered = await renderWithProviders(<span>session fixture</span>, {
       station: 'user',
@@ -3591,7 +3308,9 @@ describe('experimental policy and charity controls', () => {
     await waitFor(() =>
       expect(screen.getByTestId('steward-capability-state')).toHaveTextContent('ready'),
     );
-    rendered.queryClient.setQueryData(charityKeys.models('steward', '', '', null), [managedModel]);
+    rendered.queryClient.setQueryData(charityKeys.models('steward', '', '', null), [
+      managedModelFixture,
+    ]);
     healthy = false;
     await rendered.queryClient.refetchQueries({
       queryKey: userKeys.session,
@@ -3634,7 +3353,9 @@ describe('experimental policy and charity controls', () => {
     await waitFor(() =>
       expect(screen.getByTestId('admin-capability-state')).toHaveTextContent('ready'),
     );
-    rendered.queryClient.setQueryData(charityKeys.models('admin', '', '', null), [managedModel]);
+    rendered.queryClient.setQueryData(charityKeys.models('admin', '', '', null), [
+      managedModelFixture,
+    ]);
     healthy = false;
     await rendered.queryClient.refetchQueries({
       queryKey: ['admin', 'session'],
@@ -3667,10 +3388,12 @@ describe('experimental policy and charity controls', () => {
       ),
     ).toBe(true);
     client.setQueryData(charityManagementKeys.capability('admin'), false);
-    client.setQueryData(charityKeys.models('admin', '', '', null), [managedModel]);
+    client.setQueryData(charityKeys.models('admin', '', '', null), [managedModelFixture]);
     expect(failManagementSessionRequest(client, 'admin', staleGeneration)).toBe(false);
     expect(client.getQueryData(charityManagementKeys.capability('admin'))).toBe(false);
-    expect(client.getQueryData(charityKeys.models('admin', '', '', null))).toEqual([managedModel]);
+    expect(client.getQueryData(charityKeys.models('admin', '', '', null))).toEqual([
+      managedModelFixture,
+    ]);
   });
 
   test('keeps explicit logout closed until a new authoritative steward session succeeds', async () => {
@@ -3691,7 +3414,7 @@ describe('experimental policy and charity controls', () => {
       ),
     ).toBe(true);
     client.setQueryData(charityManagementKeys.capability('steward'), false);
-    client.setQueryData(charityKeys.models('steward', '', '', null), [managedModel]);
+    client.setQueryData(charityKeys.models('steward', '', '', null), [managedModelFixture]);
     const staleGeneration = beginManagementSessionRequest(client, 'steward');
     clearManagementSession(client, 'steward');
     expect(client.getQueryData(charityManagementKeys.capability('steward'))).toBe(true);

@@ -66,6 +66,11 @@ describe('station session identity', () => {
     const level = ['fatfish', 'level', '1'];
     const pending = ['risk', 'admin', 'sample', 'tasks'];
     const branding = ['admin-public-branding'];
+    const separate = [
+      ['user', 'session'],
+      ['risk', 'steward', '7:5:0', 'tasks'],
+    ];
+    for (const key of separate) client.setQueryData(key, { active: true });
     client.setQueryData(level, { name: 'draft' });
     client.setQueryData(branding, { title: 'Test' });
     let finish!: () => void;
@@ -89,6 +94,7 @@ describe('station session identity', () => {
     expect(client.getQueryData(pending)).toBeUndefined();
     expect(cancelled).toBe(true);
     expect(client.getQueryData(branding)).toEqual({ title: 'Test' });
+    for (const key of separate) expect(client.getQueryData(key)).toEqual({ active: true });
     client.clear();
   });
 

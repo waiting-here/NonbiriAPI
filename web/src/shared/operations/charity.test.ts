@@ -440,6 +440,23 @@ describe('role-safe charity wire', () => {
 });
 
 describe('charity model wire', () => {
+  it.each([normalizeAdminCharityModel, normalizeStewardCharityModel])(
+    'keeps the saved tool and role policies in a managed model',
+    (read) => {
+      const role_policy = { default_action: 'passthrough', rules: { developer: 'system' } };
+      expect(read({ ...model, flatten_tool_calls: true, role_policy })).toMatchObject({
+        flatten_tool_calls: true,
+        role_policy,
+      });
+      for (const value of [undefined, 'true', 1]) {
+        expect(() => read({ ...model, flatten_tool_calls: value })).toThrow();
+      }
+      for (const id of ['', '0', '-1', '2.5', '01']) {
+        expect(() => read({ ...model, id })).toThrow();
+      }
+    },
+  );
+
   it('validates sorted level access and canonicalizes public description line endings', () => {
     expect(
       normalizeAdminCharityModel({
@@ -626,10 +643,23 @@ describe('charity model wire', () => {
     expect(result.bindings[0]?.targets[0]?.binding_guide).toBeUndefined();
   });
 
+  it.each([
+    {},
+    { data: [] },
+    { bindings: null, binding_revision: '0' },
+    { bindings: 'wrong', binding_revision: '0' },
+  ])('rejects an unusable binding snapshot %j', async (payload) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => Response.json(payload)),
+    );
+    await expect(getManagedBindings('admin', '1')).rejects.toThrow(/binding/i);
+  });
+
   it('accepts binding revision zero from the bindings API', async () => {
     const fetchMock = vi.fn<typeof fetch>(
       async () =>
-        new Response(JSON.stringify({ bindings: [], binding_revision: '0' }), {
+        new Response(JSON.stringify({ bindings: [], binding_revision: '0', extra: true }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),

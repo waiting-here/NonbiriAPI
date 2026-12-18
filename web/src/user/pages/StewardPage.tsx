@@ -121,7 +121,6 @@ export function StewardPage() {
   const [authorityRefreshing, setAuthorityRefreshing] = useState(false);
   const clearSensitiveQueries = useCallback(() => {
     const predicate = (query: { queryKey: readonly unknown[] }) =>
-      (query.queryKey[0] === 'charity-management' && query.queryKey[1] === 'steward') ||
       (query.queryKey[0] === 'risk' && query.queryKey[1] === 'steward') ||
       (query.queryKey[0] === 'steward' && query.queryKey[1] === 'global-pressure') ||
       (query.queryKey[0] === 'user' &&

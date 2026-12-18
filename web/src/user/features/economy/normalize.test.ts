@@ -315,6 +315,28 @@ describe('economy closed-wire normalizers', () => {
     expect(donation.keys[0].usage.callsUsed).toBe('9007199254740993');
   });
 
+  it('distinguishes the Unix epoch from absent and invalid donation times', () => {
+    const key = DONATION_FIXTURE.keys[0];
+    const at = (time: unknown) => ({ ...DONATION_FIXTURE.review_result, reviewed_at: time });
+    const wire = { ...DONATION_FIXTURE, created_at: 0, review_result: at(0) };
+    expect(normalizeDonation(wire)).toMatchObject({
+      createdAt: 0,
+      reviewResult: { reviewedAt: 0 },
+      keys: [{ expiresAt: null }],
+    });
+    expect(normalizeDonationKey({ ...key, expires_at: 0 }).expiresAt).toBe(0);
+    for (const value of [-1, 253402300800, 0.5, '2026-08-23T00:00:00Z']) {
+      expect(() => normalizeDonation({ ...wire, created_at: value })).toThrow(/created timestamp/i);
+      expect(() => normalizeDonation({ ...wire, review_result: at(value) })).toThrow(
+        /reviewed timestamp/i,
+      );
+      expect(() => normalizeDonationKey({ ...key, expires_at: value })).toThrow(/expiry/i);
+    }
+    expect(() => normalizeDonationKey({ ...key, limits: { ...key.limits, price: '01' } })).toThrow(
+      /price limit/i,
+    );
+  });
+
   it('schedules the earliest live change without rejecting old snapshots or invalid optional hints', () => {
     const { server_now: now, current } = ACTIVITY_FIXTURE.thursday;
     const scheduled = (at: unknown) =>
