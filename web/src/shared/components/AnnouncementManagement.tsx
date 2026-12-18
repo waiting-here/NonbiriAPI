@@ -420,138 +420,134 @@ export function AnnouncementManagement({
             </>
           }
         />
-        {sessionError ? (
-          <ErrorState error={sessionError} />
-        ) : list.isPending ? (
-          <LoadingState />
-        ) : list.error ? (
-          <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-        ) : pageData ? (
-          <>
-            {pageData.data.length === 0 ? (
-              <EmptyState
-                title={t('management.announcements.emptyTitle')}
-                body={t('management.announcements.emptyBody')}
-              />
-            ) : (
-              <div aria-busy={busy}>
-                <DataTable
-                  caption={t('management.announcements.title')}
-                  rows={pageData.data}
-                  rowKey={(item) => item.id}
-                  columns={[
-                    {
-                      key: 'state',
-                      header: t('management.announcements.table.state'),
-                      cell: 'status',
-                      render: (item) => (
-                        <StatusBadge
-                          active={item.state === 'published'}
-                          label={stateLabels[item.state]}
-                        />
-                      ),
-                    },
-                    {
-                      key: 'draftTitle',
-                      header: t('management.announcements.table.draftTitle'),
-                      cell: 'title',
-                      render: (item) => {
-                        const zhTitle = item.draft.zh?.title?.trim() || '';
-                        const enTitle = item.draft.en?.title?.trim() || '';
-                        const primary = preferZh ? zhTitle || enTitle : enTitle || zhTitle;
-                        const secondary = preferZh
-                          ? zhTitle && enTitle && zhTitle !== enTitle
-                            ? enTitle
-                            : ''
-                          : enTitle && zhTitle && enTitle !== zhTitle
-                            ? zhTitle
-                            : '';
-                        if (!primary) {
-                          return (
-                            <span className="nb-muted">
-                              {t('management.announcements.emptyDraft')}
-                            </span>
-                          );
-                        }
-                        return secondary ? (
-                          <div className="nb-stack nb-stack--xs">
-                            <strong>{primary}</strong>
-                            <span className="nb-small nb-muted">{secondary}</span>
-                          </div>
-                        ) : (
-                          <strong>{primary}</strong>
-                        );
-                      },
-                    },
-                    {
-                      key: 'severity',
-                      header: t('management.announcements.table.severity'),
-                      mobileLabel: t('management.announcements.table.severity'),
-                      cell: 'meta',
-                      render: (item) => (
-                        <>
-                          {severityLabels[item.severity]}
-                          {item.pinned ? ` · ${t('management.announcements.pinned')}` : ''}
-                        </>
-                      ),
-                    },
-                    {
-                      key: 'publication',
-                      header: t('management.announcements.table.publication'),
-                      mobileLabel: t('management.announcements.table.publication'),
-                      cell: 'meta',
-                      render: (item) =>
-                        item.published
-                          ? t('management.announcements.publicationValue', {
-                              revision: item.published.revision,
-                              date: formatDateTime(item.published.published_at),
-                            })
-                          : t('management.announcements.neverPublished'),
-                    },
-                    {
-                      key: 'updated',
-                      header: t('management.announcements.table.updated'),
-                      mobileLabel: t('management.announcements.table.updated'),
-                      cell: 'meta',
-                      render: (item) => formatDateTime(item.updated_at),
-                    },
-                    {
-                      key: 'open',
-                      header: t('management.announcements.table.open'),
-                      cell: 'action',
-                      align: 'action',
-                      render: (item) => (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          type="button"
-                          id={`edit-${item.id}`}
-                          onClick={(event) => {
-                            remember(event.currentTarget);
-                            navigate(detailPath(item.id), {
-                              state: { returnTo, announcementSource, listSearch },
-                            });
-                          }}
-                        >
-                          {t('management.announcements.edit')}
-                        </Button>
-                      ),
-                    },
-                  ]}
+        <div {...pager.results(t('management.announcements.title'))} className="nb-stack">
+          {sessionError ? (
+            <ErrorState error={sessionError} />
+          ) : list.isPending || list.isPlaceholderData ? (
+            <LoadingState />
+          ) : list.error ? (
+            <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+          ) : pageData ? (
+            <>
+              {pageData.data.length === 0 ? (
+                <EmptyState
+                  title={t('management.announcements.emptyTitle')}
+                  body={t('management.announcements.emptyBody')}
                 />
-              </div>
-            )}
-            <PagePagination
-              metadata={pageData.pagination}
-              requestedPage={pager.page}
-              busy={busy}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          </>
-        ) : (
-          <LoadingState />
-        )}
+              ) : (
+                <div aria-busy={busy}>
+                  <DataTable
+                    caption={t('management.announcements.title')}
+                    rows={pageData.data}
+                    rowKey={(item) => item.id}
+                    columns={[
+                      {
+                        key: 'state',
+                        header: t('management.announcements.table.state'),
+                        cell: 'status',
+                        render: (item) => (
+                          <StatusBadge
+                            active={item.state === 'published'}
+                            label={stateLabels[item.state]}
+                          />
+                        ),
+                      },
+                      {
+                        key: 'draftTitle',
+                        header: t('management.announcements.table.draftTitle'),
+                        cell: 'title',
+                        render: (item) => {
+                          const zhTitle = item.draft.zh?.title?.trim() || '';
+                          const enTitle = item.draft.en?.title?.trim() || '';
+                          const primary = preferZh ? zhTitle || enTitle : enTitle || zhTitle;
+                          const secondary = preferZh
+                            ? zhTitle && enTitle && zhTitle !== enTitle
+                              ? enTitle
+                              : ''
+                            : enTitle && zhTitle && enTitle !== zhTitle
+                              ? zhTitle
+                              : '';
+                          if (!primary) {
+                            return (
+                              <span className="nb-muted">
+                                {t('management.announcements.emptyDraft')}
+                              </span>
+                            );
+                          }
+                          return secondary ? (
+                            <div className="nb-stack nb-stack--xs">
+                              <strong>{primary}</strong>
+                              <span className="nb-small nb-muted">{secondary}</span>
+                            </div>
+                          ) : (
+                            <strong>{primary}</strong>
+                          );
+                        },
+                      },
+                      {
+                        key: 'severity',
+                        header: t('management.announcements.table.severity'),
+                        mobileLabel: t('management.announcements.table.severity'),
+                        cell: 'meta',
+                        render: (item) => (
+                          <>
+                            {severityLabels[item.severity]}
+                            {item.pinned ? ` · ${t('management.announcements.pinned')}` : ''}
+                          </>
+                        ),
+                      },
+                      {
+                        key: 'publication',
+                        header: t('management.announcements.table.publication'),
+                        mobileLabel: t('management.announcements.table.publication'),
+                        cell: 'meta',
+                        render: (item) =>
+                          item.published
+                            ? t('management.announcements.publicationValue', {
+                                revision: item.published.revision,
+                                date: formatDateTime(item.published.published_at),
+                              })
+                            : t('management.announcements.neverPublished'),
+                      },
+                      {
+                        key: 'updated',
+                        header: t('management.announcements.table.updated'),
+                        mobileLabel: t('management.announcements.table.updated'),
+                        cell: 'meta',
+                        render: (item) => formatDateTime(item.updated_at),
+                      },
+                      {
+                        key: 'open',
+                        header: t('management.announcements.table.open'),
+                        cell: 'action',
+                        align: 'action',
+                        render: (item) => (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            type="button"
+                            id={`edit-${item.id}`}
+                            onClick={(event) => {
+                              remember(event.currentTarget);
+                              navigate(detailPath(item.id), {
+                                state: { returnTo, announcementSource, listSearch },
+                              });
+                            }}
+                          >
+                            {t('management.announcements.edit')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                </div>
+              )}
+              <PagePagination metadata={pageData.pagination} {...pager.controls} busy={busy} />
+            </>
+          ) : (
+            <LoadingState />
+          )}
+        </div>
       </Card>
     </div>
   );
