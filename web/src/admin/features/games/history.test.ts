@@ -59,9 +59,27 @@ describe('game configuration percentages', () => {
     const likes = normalizeDuelConfig({ enabled: true, modes: { quick: m, standard: m } }, 'likes');
     const t = (_zh: string, en: string) => en;
     expect(validateDuelConfigurations({ master_enabled: true, likes }, t)).toBeNull();
-    expect(validateDuelConfigurations({ master_enabled: false, likes }, t)).toContain('master');
+    expect(validateDuelConfigurations({ master_enabled: false, likes }, t)?.message).toContain(
+      'master',
+    );
     likes.modes.quick.rake_bp.platform = 9850;
-    expect(validateDuelConfigurations({ master_enabled: true, likes }, t)).toContain('below 100%');
+    expect(validateDuelConfigurations({ master_enabled: true, likes }, t)?.message).toContain(
+      'below 100%',
+    );
+    expect(validateDuelConfigurations({ master_enabled: true, likes }, t)?.field).toBe(
+      'likes.quick.rake_bp.platform',
+    );
+    likes.modes.quick.rake_bp.platform = 0;
+    likes.modes.standard.ticket = '9'.repeat(10000);
+    expect(validateDuelConfigurations({ master_enabled: true, likes }, t)?.field).toBe(
+      'likes.standard.ticket',
+    );
+    likes.modes.standard.ticket = '  9000000000000.000   ';
+    expect(validateDuelConfigurations({ master_enabled: true, likes }, t)).toBeNull();
+    likes.modes.standard.ticket = '9000000000000.001';
+    expect(validateDuelConfigurations({ master_enabled: true, likes }, t)?.field).toBe(
+      'likes.standard.ticket',
+    );
     expect(() => normalizeDuelConfig({ ...likes, ignored: 1 }, 'likes')).toThrow();
   });
 });

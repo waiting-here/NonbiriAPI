@@ -153,13 +153,8 @@ async function fulfillJSON(route: Route, value: unknown) {
 }
 
 type MutableRPSMode = Omit<GamesConfig['rps']['modes']['quick'], 'queue_capacity'>;
-type GamesPatch = {
-  bluewhale: GamesConfig['bluewhale'];
-  blackjack: GamesConfig['blackjack'];
+type GamesPatch = Omit<GamesConfig, 'revision' | 'rps'> & {
   expected_revision: string;
-  master_enabled: boolean;
-  fishing: GamesConfig['fishing'];
-  linklink: GamesConfig['linklink'];
   rps: {
     enabled: boolean;
     modes: Record<'quick' | 'standard' | 'deathmatch', MutableRPSMode>;
@@ -170,11 +165,11 @@ function applyPatch(config: GamesConfig, rawPatch: Record<string, unknown>): Gam
   const patch = rawPatch as GamesPatch;
   return {
     blackjack: structuredClone(patch.blackjack),
-    bidding: structuredClone(config.bidding),
-    likes: structuredClone(config.likes),
-    gwent: structuredClone(config.gwent),
-    lakenotes: structuredClone(config.lakenotes),
-    steadycatch: structuredClone(config.steadycatch),
+    bidding: structuredClone(patch.bidding),
+    likes: structuredClone(patch.likes),
+    gwent: structuredClone(patch.gwent),
+    lakenotes: structuredClone(patch.lakenotes),
+    steadycatch: structuredClone(patch.steadycatch),
     bluewhale: structuredClone(patch.bluewhale),
     revision: String(BigInt(config.revision) + 1n),
     master_enabled: patch.master_enabled,
@@ -411,6 +406,53 @@ test('pausing games preserves unrelated edits and remembers the previous modules
   expect(config.current.rps).toEqual(INITIAL_CONFIG.rps);
   expect(config.current.linklink).toEqual(INITIAL_CONFIG.linklink);
   expect(config.current.fishing.bait_prices.worm).toEqual(INITIAL_CONFIG.fishing.bait_prices.worm);
+});
+
+test('reads the entire pasted stake, quick amount and ticket before saving', async ({
+  context,
+  page,
+}) => {
+  const config = {
+    current: structuredClone(INITIAL_CONFIG),
+    patches: [] as Record<string, unknown>[],
+  };
+  const guard = await prepare(context, page, config);
+  await page.goto(ADMIN_ORIGIN + '/games');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const save = button('Save all changes');
+  const input = (name: string) => page.locator('input[name="' + name + '"]');
+  await button('Blackjack Game settings').click();
+  const stake = input('blackjack.default_stake');
+  await stake.selectText();
+  await page.keyboard.insertText(' '.repeat(16) + '20000');
+  expect(await stake.inputValue()).toBe(' '.repeat(16) + '20000');
+  const quick = input('blackjack.quick_stakes.1');
+  await quick.selectText();
+  await page.keyboard.insertText(' '.repeat(16) + '3000x');
+  await expect(save).toBeDisabled();
+  await button('Find setting').click();
+  await expect(quick).toBeFocused();
+  await expect(quick).toHaveValue(' '.repeat(16) + '3000x');
+  await quick.fill(' '.repeat(16) + '3000.000');
+  await button('Done, keep draft').click();
+  await button('Bidding Duel Game settings').click();
+  const ticket = input('bidding.tier2.ticket');
+  await ticket.fill(' '.repeat(15) + '18.125');
+  await expect(ticket).toHaveValue(' '.repeat(15) + '18.125');
+  await button('View changes').click();
+  await expect(page.locator('#game-review')).toContainText('20,000');
+  await expect(page.locator('#game-review')).toContainText('18.125');
+  expect(config.patches).toHaveLength(0);
+  await save.click();
+  await expect.poll(() => config.patches.length).toBe(1);
+  expect(config.patches[0]).toMatchObject({
+    blackjack: { default_stake: '20000', quick_stakes: ['1000', '3000', '10000', '50000'] },
+    bidding: { modes: { tier2: { ticket: '18.125' } } },
+  });
+  await page.reload();
+  await button('Bidding Duel Game settings').click();
+  await expect(ticket).toHaveValue('18.125');
+  guard.assertNone();
 });
 
 test('admin validates quick amount count, duplicates and limits before saving the complete list', async ({
@@ -751,7 +793,7 @@ test('save all Blue Whale reward bands independently with the shared entry price
     escort_first_clear_reward: '44',
   };
   const entry = (key: string) => dialog.locator('input[name="bluewhale.' + key + '"]');
-  await expect(dialog.getByRole('spinbutton')).toHaveCount(24);
+  await expect(dialog.getByRole('textbox')).toHaveCount(24);
   await expect(dialog.getByText(/six badges.*10 donation credit.*total of 60/)).toBeVisible();
   await expect(entry('endless_first_clear_reward_a17')).toHaveAccessibleName(
     'Endless A17–A20 per level',
@@ -968,6 +1010,12 @@ for (const width of [344, 1440]) {
           await page.screenshot({ path: process.env.NONBIRI_VISUAL_DIR + '/haven-first-edit.png' });
         await page.setViewportSize({ width, height: 900 });
       }
+      await homes.selectText();
+      await page.keyboard.insertText(' '.repeat(22) + '128');
+      expect(await homes.inputValue()).toBe(' '.repeat(22) + '128');
+      await homes.fill(' '.repeat(22) + '12a');
+      await expect(save).toBeDisabled();
+      await homes.fill('16');
       await visit.fill('100.5');
       await expect(save).toBeDisabled();
       await visit.fill('100');

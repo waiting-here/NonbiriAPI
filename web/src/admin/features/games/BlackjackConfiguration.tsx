@@ -43,7 +43,6 @@ export function BlackjackConfiguration({
                   unit={t('积分', 'credits')}
                   type="text"
                   inputMode="decimal"
-                  maxLength={20}
                   name={'blackjack.' + field}
                   value={value[field]}
                   disabled={disabled}
@@ -79,7 +78,6 @@ export function BlackjackConfiguration({
                     unit={t('积分', 'credits')}
                     type="text"
                     inputMode="decimal"
-                    maxLength={20}
                     name={'blackjack.quick_stakes.' + index}
                     value={amount}
                     onChange={(e) =>

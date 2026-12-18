@@ -1,6 +1,6 @@
 import { FeeFields } from './FeeFields';
 import { levelBands } from './gameLabels';
-import { amountMilli } from './gameDraft';
+import { amountMilli } from './config';
 import { Amount } from '@shared/components/Amount';
 import { PercentInput } from './PercentInput';
 import { useTranslation } from 'react-i18next';
@@ -33,11 +33,8 @@ export function FishingFields({ draft, disabled, edit }: Props) {
                 <Affix
                   {...props}
                   unit={text('积分', 'credits')}
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min="0.001"
-                  max="9000000000000"
-                  step="0.001"
                   value={value.bait_prices[bait]}
                   name={`fishing.bait_prices.${bait}`}
                   onChange={(event) =>
@@ -203,11 +200,8 @@ export function LinklinkFields({ draft, disabled, edit }: Props) {
                 <Affix
                   {...props}
                   unit={text('积分', 'credits')}
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min="0"
-                  max="9000000000000"
-                  step="0.001"
                   value={value.price}
                   name={`linklink.${spec}.price`}
                   onChange={(event) => update({ price: event.target.value })}
@@ -253,11 +247,8 @@ export function RPSFields({ draft, disabled, edit }: Props) {
                 <Affix
                   {...props}
                   unit={text('积分', 'credits')}
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min="0"
-                  max="9000000000000"
-                  step="0.001"
                   value={value.base}
                   name={`rps.${mode}.base`}
                   onChange={(event) => update({ base: event.target.value })}
@@ -362,10 +353,8 @@ export function CatchFields({ draft, disabled, edit }: Props) {
             {(props) => (
               <Affix
                 {...props}
-                type="number"
+                type="text"
                 inputMode="decimal"
-                min="0"
-                step="0.001"
                 unit={key === 'price' ? t('积分', 'credits') : t('游戏积分', 'game credits')}
                 name={'steadycatch.' + key}
                 value={draft.steadycatch[key]}
@@ -401,10 +390,8 @@ export function BluewhaleFields({ draft, disabled, edit }: Props) {
   type Amount = Exclude<keyof GamesConfig['bluewhale'], 'enabled'>;
   const amount = (key: Amount) => ({
     name: 'bluewhale.' + key,
-    type: 'number',
+    type: 'text',
     inputMode: 'decimal' as const,
-    min: '0',
-    step: '0.001',
     value: draft.bluewhale[key],
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
       const value = event.target.value;

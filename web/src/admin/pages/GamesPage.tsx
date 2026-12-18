@@ -328,7 +328,7 @@ function GamesEditor({
             </Note>
           )}
           <Directory
-            draft={draft}
+            draft={canonical}
             active={active}
             counts={counts}
             dirty={dirty}

@@ -1508,8 +1508,8 @@
         "rps": "三人猜拳"
       },
       "validation": {
-        "amountMinimum": "{{field}}必须是至少 {{minimum}} 的积分金额。",
-        "amountNonNegative": "{{field}}必须是大于或等于 0 的积分金额。",
+        "amountMinimum": "{{field}}请填 {{minimum}}–9,000,000,000,000 积分，最多三位小数。",
+        "amountNonNegative": "{{field}}请填 0–9,000,000,000,000 积分，最多三位小数。",
         "integerRange": "{{field}}必须是 {{minimum}} 到 {{maximum}} 之间的整数。",
         "totalCuts": "{{mode}}的费用合计须小于 {{maximum}}%。",
         "masterRequired": "请开启游戏总开关，或同时关闭各游戏。",

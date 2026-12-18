@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 import { blueWhaleAmountKeys } from '@shared/games/bluewhale';
 import { directions, directionUnits, naturalToUnits } from '@shared/lakenotes/api';
 import type { GamesConfig } from '../operations/economy';
-import { validateDuelConfigurations } from './config';
+import { amountMilli, validateDuelConfigurations } from './config';
 import { fishingChanceValid } from './fishing';
 import { moduleNames, type ConfigGame } from './directoryIndex';
 
@@ -12,7 +12,6 @@ type GameName = 'fishing' | 'linklink' | 'rps';
 type RPSMode = 'quick' | 'standard' | 'deathmatch';
 type RPSSeconds = 'queue_seconds' | 'gesture_seconds' | 'dealer_seconds' | 'follower_seconds';
 
-const MAX_AMOUNT_MILLI = 9_000_000_000_000_000n;
 const RPS_MODES: readonly RPSMode[] = ['quick', 'standard', 'deathmatch'];
 export const GAME_LABEL_KEYS: Record<GameName, string> = {
   fishing: 'admin.games.sections.fishing',
@@ -66,17 +65,6 @@ export const RPS_PHASE_LABEL_KEYS: Record<string, string> = {
 
 export const enumLabel = (t: TFunction, labels: Readonly<Record<string, string>>, value: string) =>
   t(labels[value] ?? 'admin.games.enums.unknown', { value });
-
-export function amountMilli(value: string): bigint | null {
-  const match = /^(0|[1-9][0-9]*)(?:\.([0-9]{1,3}))?$/.exec(value.trim());
-  if (!match) return null;
-  try {
-    const result = BigInt(match[1]) * 1_000n + BigInt((match[2] ?? '').padEnd(3, '0') || '0');
-    return result <= MAX_AMOUNT_MILLI ? result : null;
-  } catch {
-    return null;
-  }
-}
 
 const validInteger = (value: number, minimum: number, maximum: number) =>
   Number.isSafeInteger(value) && value >= minimum && value <= maximum;
@@ -429,28 +417,8 @@ export function validateDraft(draft: GamesConfig, t: TFunction, text: Text): Gam
   }
   const basic = validateGamesDraft(draft, t);
   if (basic) return basic;
-  for (const game of ['bidding', 'likes', 'gwent'] as const) {
-    const message = validateDuelConfigurations(
-      { master_enabled: draft.master_enabled, [game]: draft[game] },
-      text,
-    );
-    if (message) {
-      const modes = Object.entries(draft[game].modes);
-      for (const [mode, current] of modes) {
-        if ((current.enabled && !draft[game].enabled) || !amountMilli(current.ticket))
-          return { game, message, field: game + '.' + mode + '.ticket' };
-        const rates = Object.entries(current.rake_bp);
-        const invalid = rates.find(([, rate]) => !validInteger(rate, 0, 9999));
-        if (invalid || rates.reduce((sum, [, rate]) => sum + rate, 0) >= 10000)
-          return {
-            game,
-            message,
-            field: game + '.' + mode + '.rake_bp.' + (invalid?.[0] ?? 'platform'),
-          };
-      }
-      return { game, message };
-    }
-  }
+  const duel = validateDuelConfigurations(draft, text);
+  if (duel) return duel;
   const blackjack = blackjackProblem(draft.blackjack, text);
   if (blackjack) return blackjack;
   return fishingChanceValid(draft.fishing.blue_fish_chance_bps) &&

@@ -1213,11 +1213,11 @@ describe('standalone Admin Games feature', () => {
     };
     await update('8', '3.125');
     const worm = screen.getByLabelText('Worm bait');
-    await waitFor(() => expect(worm).toHaveValue(3.125));
+    await waitFor(() => expect(worm).toHaveValue('3.125'));
     fireEvent.change(worm, { target: { value: '4' } });
     await user.click(screen.getByRole('button', { name: /Discard edits made to/ }));
     await user.click(await showFishing());
-    expect(screen.getByLabelText('Worm bait')).toHaveValue(3.125);
+    expect(screen.getByLabelText('Worm bait')).toHaveValue('3.125');
 
     await user.click(screen.getByRole('switch', { name: 'Enable Blackjack' }));
     fireEvent.change(screen.getByLabelText('Worm bait'), { target: { value: '5' } });
@@ -1384,7 +1384,7 @@ describe('standalone Admin Games feature', () => {
       screen.queryByRole('button', { name: 'Save game configuration' }),
     ).not.toBeInTheDocument();
     await rendered.user.click(screen.getByRole('button', { name: 'Fishing Game settings' }));
-    expect(screen.getByLabelText('Worm bait')).toHaveValue(3);
+    expect(screen.getByLabelText('Worm bait')).toHaveValue('3');
     expect(screen.queryByText('1024')).not.toBeInTheDocument();
   });
 
@@ -1477,6 +1477,7 @@ describe('standalone Admin Games feature', () => {
     expect(screen.getByLabelText('Games master switch')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'LinkLink Game settings' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Three-player RPS Game settings' })).toBeDisabled();
+    for (const input of within(fishing).getAllByRole('textbox')) expect(input).toBeDisabled();
     for (const input of within(fishing).getAllByRole('spinbutton')) expect(input).toBeDisabled();
     expect(within(fishing).getByRole('button', { name: 'Close' })).toBeDisabled();
     expect(within(fishing).getByRole('button', { name: /Discard edits made to/ })).toBeDisabled();
@@ -1501,7 +1502,7 @@ describe('standalone Admin Games feature', () => {
     expect(screen.getByRole('button', { name: 'Fishing Game settings' })).toBeEnabled();
     await rendered.user.click(screen.getByRole('button', { name: 'Fishing Game settings' }));
     expect(screen.getByLabelText('Worm bait')).toBeEnabled();
-    expect(screen.getByLabelText('Worm bait')).toHaveValue(3);
+    expect(screen.getByLabelText('Worm bait')).toHaveValue('3');
   });
 
   test('lists all occupied queues including both AI challenge modes', () => {

@@ -1508,8 +1508,8 @@
         "rps": "Three-player RPS"
       },
       "validation": {
-        "amountMinimum": "{{field}} must be a credit amount of at least {{minimum}}.",
-        "amountNonNegative": "{{field}} must be a credit amount of zero or more.",
+        "amountMinimum": "For {{field}}, enter {{minimum}}–9,000,000,000,000 credits with up to three decimal places.",
+        "amountNonNegative": "For {{field}}, enter 0–9,000,000,000,000 credits with up to three decimal places.",
         "integerRange": "{{field}} must be a whole number from {{minimum}} to {{maximum}}.",
         "totalCuts": "{{mode}} fees must total less than {{maximum}}%.",
         "masterRequired": "Enable the game master switch, or turn off each game in the same edit.",

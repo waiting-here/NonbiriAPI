@@ -217,7 +217,6 @@ export function WhaleFields({
             autoComplete="off"
             placeholder={range}
             value={input}
-            maxLength={24}
             disabled={disabled}
             onChange={(e) => edit(field.key, e.currentTarget.value)}
           />
