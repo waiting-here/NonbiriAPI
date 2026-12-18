@@ -43,6 +43,7 @@ import type { FaceCalibrationConfig } from '../rig/calibrator';
 import { WhaleRigActor, type RigImpulseEvent } from '../rig/WhaleRigActor';
 import type { NeighborHouse, Profile } from '../api';
 import { Amount } from '@shared/components/Amount';
+import { elapsedClock } from '@shared/operations/elapsedClock';
 import { UiSwitch } from './UiMotifs';
 import { WhaleNameEditor, type NameDraft, type RenameWhale } from './WhaleNameEditor';
 import { MenuPositionButton, type MenuPresentationMode } from './ControlDeck';
@@ -60,6 +61,25 @@ const CABIN_FURNITURE = ['shell_cabinet', 'pearl_clock', 'sea_planter'] as const
 // A short viewport can show the dock while the top of its open panel is behind the site bar.
 function revealPanel(panel: HTMLDivElement | null) {
   panel?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
+
+// State deadlines come from the last server tick, not the device's date.
+function useHavenTime(lastTickAt: number) {
+  const [tick, setTick] = useState({ sample: lastTickAt, time: lastTickAt });
+  useEffect(() => {
+    const elapsed = elapsedClock();
+    const update = () => {
+      const time = lastTickAt + elapsed();
+      if (!document.hidden) setTick({ sample: lastTickAt, time });
+    };
+    const timer = window.setInterval(update, 1000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [lastTickAt]);
+  return tick.sample === lastTickAt ? tick.time : lastTickAt;
 }
 
 interface OceanStageProps {
@@ -281,13 +301,7 @@ export function OceanStage({
     }
   };
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (!document.hidden) setNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const nowMs = useHavenTime(snapshot.lastTickAt);
   const workingAway = !!social.away?.working;
   const resolved = resolveWhaleExpression(snapshot, nowMs, values, workingAway);
   const stageTalk = resolveStageConversations(
@@ -299,7 +313,7 @@ export function OceanStage({
   );
   const triggerManualBanter = () => {
     soundEngine.play('chat_bubble');
-    setBanterState((prev) => ({ seed: prev.seed + 1, until: Date.now() + 12_000 }));
+    setBanterState((prev) => ({ seed: prev.seed + 1, until: nowMs + 12_000 }));
   };
   const affectionInfo = getAffectionLevel(whale.affection, values.affection_per_level);
 

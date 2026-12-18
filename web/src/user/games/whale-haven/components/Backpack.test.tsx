@@ -8,6 +8,7 @@ import { coreKeys } from '../../../features/core/queries';
 import { act as performWhaleAction, fetchProfile, type Profile } from '../api';
 import { bowlRefillStatusLabel, formatBowlGrams } from '../copy';
 import type { GameSnapshot } from '../game/types';
+import { resolveWhaleExpression } from '../game/scene';
 import { WhaleHavenPage } from '../WhaleHavenPage';
 import { Backpack } from './Backpack';
 
@@ -102,6 +103,30 @@ const sampleValues: Record<string, number> = {
   guest_wage_bp: 2000,
   daily_social_pearls: 5,
 };
+
+describe('sleep thresholds shown before waking a whale', () => {
+  it.each([
+    [1, 0, false],
+    [1, 1_000, true],
+    [89, 60_000, false],
+    [89, 88_999, false],
+    [89, 89_000, true],
+    [90, 90_000, true],
+    [1800, 1_799_999, false],
+    [1800, 1_800_000, true],
+  ] as const)('checks a %i s threshold after %i ms', (threshold, elapsed, ready) => {
+    const snap = makeSnapshot();
+    snap.whale.isSleeping = true;
+    snap.whale.sleepingSince = snap.lastTickAt - elapsed;
+    const state = resolveWhaleExpression(
+      snap,
+      snap.lastTickAt,
+      { sleep_qualify_seconds: threshold },
+      false,
+    );
+    expect(state.statusLabel.includes('已睡饱')).toBe(ready);
+  });
+});
 
 describe('Whale Haven bowl precision, status split, and meals paid with available credits', () => {
   it('registers needs_keeper_meal after hungry and formats sub-gram bowls and <=10g nearly-full labels', () => {

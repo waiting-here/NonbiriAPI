@@ -58,11 +58,16 @@ export function resolveWhaleExpression(
     const dreamShowMs = 10_000;
     const inDreamWindow = now % dreamCycleMs < dreamShowMs;
     const dreamIdx = Math.floor(now / dreamCycleMs) % DIALOGUES.sleepingDreams.length;
-    const sleptMin = whale.sleepingSince ? Math.floor((now - whale.sleepingSince) / 60_000) : 0;
-    const sleepReady = sleptMin >= Math.round(values.sleep_qualify_seconds / 60);
+    const sleptMs = Math.max(0, now - (whale.sleepingSince ?? now));
+    const sleptMin = Math.floor(sleptMs / 60_000);
+    const secondsLeft = Math.ceil(values.sleep_qualify_seconds - sleptMs / 1000);
     return {
       expression: 'calm',
-      statusLabel: sleepReady ? '已睡饱，唤醒可获得午睡元气' : `趴窝呼呼大睡 (${sleptMin} 分钟)`,
+      statusLabel:
+        secondsLeft <= 0
+          ? '已睡饱，唤醒可获得午睡元气'
+          : `趴窝呼呼大睡 (${sleptMin} 分钟)` +
+            (secondsLeft <= 60 ? ` · 距元气还差 ${secondsLeft} 秒` : ''),
       speech: inDreamWindow
         ? formatWhaleLine(DIALOGUES.sleepingDreams[dreamIdx], whale.name, whale.outfit)
         : '',

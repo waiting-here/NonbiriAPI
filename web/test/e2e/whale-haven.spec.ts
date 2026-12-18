@@ -656,6 +656,33 @@ for (const theme of ['light', 'dark']) {
   );
 }
 
+test('a fast device clock cannot turn a short nap into a reward', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  const { whale, lastTickAt } = profile.snapshot;
+  whale.hasCompletedNaming = true;
+  whale.isSleeping = true;
+  whale.sleepingSince = lastTickAt - 60_000;
+  profile.settings.values.sleep_qualify_seconds = 89;
+  await page.clock.setFixedTime(lastTickAt + 7_200_000);
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/profile', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const status = page.locator('.hud-status-trigger');
+  const card = page.locator('.hud-popover--left');
+  await status.click();
+  await expect(card).toContainText('趴窝呼呼大睡 (1 分钟)');
+  await expect(card).not.toContainText('已睡饱');
+  profile.snapshot.lastTickAt += 29_000;
+  await page.clock.setFixedTime(lastTickAt - 300_000);
+  await page.reload();
+  await status.click();
+  await expect(card).toContainText('已睡饱');
+});
+
 test('a nap only acts on the bed at home and sends an explicit direction', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));

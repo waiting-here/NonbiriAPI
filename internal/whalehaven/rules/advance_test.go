@@ -202,6 +202,27 @@ func TestProspectiveRatesAndDisabledClock(t *testing.T) {
 	}
 }
 
+func TestNapThresholdUsesElapsedMilliseconds(t *testing.T) {
+	p := basic()
+	p["sleep_qualify_seconds"] = 89
+	for _, duration := range []int64{60_000, 88_999, 89_000, 89_001} {
+		s := NewState(20_000, "today")
+		s.Whale.Satiety = 100
+		sleep := true
+		mustApply(t, s, p, Action{Type: "toggle_sleep", ForceSleep: &sleep})
+		s.Advance(s.LastTickAt+duration, p, true, nil)
+		sleep = false
+		mustApply(t, s, p, Action{Type: "toggle_sleep", ForceSleep: &sleep})
+		want := int64(0)
+		if duration >= 89_000 {
+			want = s.LastTickAt + 14_400_000
+		}
+		if s.Whale.IsSleeping || s.Whale.EnergizedUntil != want {
+			t.Fatalf("after %d ms, sleeping=%v energy until=%d, want awake and %d", duration, s.Whale.IsSleeping, s.Whale.EnergizedUntil, want)
+		}
+	}
+}
+
 func TestMoodAndEnergyBoundaries(t *testing.T) {
 	p := basic()
 	p["mood_high_bonus_bp"] = 400
