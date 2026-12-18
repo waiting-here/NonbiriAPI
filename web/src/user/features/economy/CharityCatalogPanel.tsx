@@ -5,7 +5,7 @@ import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { contextPriceProps, contextRows } from './contextPrices';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { formatLevelRanges } from '@shared/utils/levels';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -110,9 +110,12 @@ function CatalogFilters({
     label: string,
     value: T,
     change: (value: T) => void,
-    options: ReactNode,
+    options: readonly { value: T; label: string }[],
   ) {
     const issue = issues[key];
+    const selected = issue
+      ? t('common.chooseFilter')
+      : options.find((item) => item.value === value)?.label;
     return (
       <Field
         label={label}
@@ -124,18 +127,28 @@ function CatalogFilters({
         }
       >
         {(field) => (
-          <select
-            {...field}
-            value={issue ? '' : value}
-            onChange={(e) => change(e.target.value as T)}
-          >
-            {issue && (
-              <option value="" disabled>
-                {t('common.chooseFilter')}
-              </option>
-            )}
-            {options}
-          </select>
+          <span className="economy-catalog-select">
+            <select
+              {...field}
+              value={issue ? '' : value}
+              onChange={(e) => change(e.target.value as T)}
+            >
+              {issue && (
+                <option value="" disabled>
+                  {t('common.chooseFilter')}
+                </option>
+              )}
+              {options.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <span className="economy-catalog-choice" aria-hidden="true">
+              {selected}
+              <Icon name="chevron-down" />
+            </span>
+          </span>
         )}
       </Field>
     );
@@ -220,7 +233,6 @@ function CatalogFilters({
                 <input
                   {...props}
                   type="search"
-                  placeholder={t('user.charity.catalog.searchPlaceholder')}
                   value={queryDraft}
                   onChange={(event) => setQueryDraft(event.target.value)}
                 />
@@ -258,50 +270,48 @@ function CatalogFilters({
               t('user.charity.catalog.typeFilter'),
               filter.modelType === 'all' ? 'all' : modelTypeGroup(filter.modelType),
               onModelTypeChange,
-              <>
-                <option value="all">{t('user.charity.catalog.typeAll')}</option>
-                {MODEL_TYPE_CHOICES.map((modelType) => (
-                  <option key={modelType} value={modelType}>
-                    {t(MODEL_TYPE_GROUP_LABEL_KEYS[modelType])}
-                  </option>
-                ))}
-              </>,
+              [
+                { value: 'all', label: t('user.charity.catalog.typeAll') },
+                ...MODEL_TYPE_CHOICES.map((value) => ({
+                  value,
+                  label: t(MODEL_TYPE_GROUP_LABEL_KEYS[value]),
+                })),
+              ],
             )}
             {select(
               'allowedForMe',
               t('user.charity.catalog.accessFilter'),
               filter.allowedForMe,
               onAccessChange,
-              <>
-                <option value="all">{t('user.charity.catalog.accessAll')}</option>
-                <option value="true">{t('user.charity.catalog.accessAllowed')}</option>
-                <option value="false">{t('user.charity.catalog.accessDenied')}</option>
-              </>,
+              [
+                { value: 'all', label: t('user.charity.catalog.accessAll') },
+                { value: 'true', label: t('user.charity.catalog.accessAllowed') },
+                { value: 'false', label: t('user.charity.catalog.accessDenied') },
+              ],
             )}
             {select(
               'currentlyAvailable',
               t('user.charity.catalog.availabilityFilter'),
               filter.currentlyAvailable,
               onAvailabilityChange,
-              <>
-                <option value="all">{t('user.charity.catalog.availabilityAll')}</option>
-                <option value="true">{t('user.charity.catalog.availabilityAllowed')}</option>
-                <option value="false">{t('user.charity.catalog.availabilityDenied')}</option>
-              </>,
+              [
+                { value: 'all', label: t('user.charity.catalog.availabilityAll') },
+                { value: 'true', label: t('user.charity.catalog.availabilityAllowed') },
+                { value: 'false', label: t('user.charity.catalog.availabilityDenied') },
+              ],
             )}
             {select(
               'allowedLevel',
               t('user.charity.catalog.levelFilter'),
               filter.allowedLevel,
               onLevelChange,
-              <>
-                <option value="all">{t('user.charity.catalog.levelAll')}</option>
-                {[1, 2, 3, 4, 5, 6].map((level) => (
-                  <option key={level} value={level}>
-                    {t('user.charity.catalog.level', { level })}
-                  </option>
-                ))}
-              </>,
+              [
+                { value: 'all', label: t('user.charity.catalog.levelAll') },
+                ...(['1', '2', '3', '4', '5', '6'] as const).map((level) => ({
+                  value: level,
+                  label: t('user.charity.catalog.level', { level }),
+                })),
+              ],
             )}
           </>
         }
@@ -345,11 +355,19 @@ export function CharityCatalogPanel({
   );
   const retained = pageData && !catalog.isPlaceholderData && isTemporaryReadError(catalog.error);
   const retry = () => void catalog.refetch({ cancelRefetch: false });
-  const priceTime = {
+  // The countdown can expire a frame before the query observer reports
+  // fetching. Only an already stale server reply needs a manual retry then.
+  const awaitingChange = catalog.isEnabled && !catalog.isPaused && !catalog.error;
+  const priceTime = (model: CatalogModel) => ({
     readPriceTime,
-    checking: busy,
+    checking:
+      busy ||
+      (awaitingChange &&
+        pageData !== undefined &&
+        model.effectiveDiscount.next_change_at !== null &&
+        model.effectiveDiscount.next_change_at > pageData.serverNow),
     onRefresh: catalog.error ? undefined : retry,
-  };
+  });
   const toggleDescription = (modelID: string) => {
     setExpanded((current) => {
       const next = new Set(current);
@@ -516,7 +534,7 @@ export function CharityCatalogPanel({
                   render: (model) => (
                     <CharityPriceTable
                       {...contextPriceProps(model.pricing, t)}
-                      {...priceTime}
+                      {...priceTime(model)}
                       compact
                       mode={model.pricing.mode}
                       rows={priceRows(model, t)}
@@ -575,7 +593,7 @@ export function CharityCatalogPanel({
                     {model.publicDescription ? <p>{model.publicDescription}</p> : null}
                     <CharityPriceTable
                       {...contextPriceProps(model.pricing, t)}
-                      {...priceTime}
+                      {...priceTime(model)}
                       mode={model.pricing.mode}
                       rows={priceRows(model, t)}
                       serverNow={pageData.serverNow}

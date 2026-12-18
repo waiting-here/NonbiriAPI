@@ -45,6 +45,40 @@
   min-width: 0;
   width: 100%;
 }
+.economy-catalog-choice {
+  display: none;
+}
+/* Keep the native select, focus ring and picker. Only the visible text
+   needs to wrap when the field is too narrow for a single line. */
+@container nb-filter (width < 14rem) {
+  .economy-catalog-select {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .economy-catalog-select > select {
+    grid-area: 1 / 1;
+    height: 100%;
+  }
+  .economy-catalog-choice {
+    grid-area: 1 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nb-space-1);
+    pointer-events: none;
+    position: relative;
+    margin: 1px;
+    padding: 0.4rem min(0.5rem, 4%);
+    border-radius: calc(var(--nb-radius-control) - 1px);
+    background: var(--nb-color-surface-raised);
+    overflow-wrap: anywhere;
+  }
+  .economy-catalog-choice > svg {
+    flex-shrink: 0;
+    width: 0.8rem;
+    height: 0.8rem;
+  }
+}
 .economy-catalog-filters .nb-chip button {
   min-width: 2.5rem;
   min-height: 2.5rem;
@@ -135,17 +169,31 @@
   }
   .economy-catalog-card .nb-table__detail {
     display: block;
-    padding: var(--nb-space-3);
+    padding: var(--nb-space-3) min(var(--nb-space-3), 4%);
   }
   .economy-catalog-card .nb-table__detail > td {
     display: block;
     padding: 0;
   }
+  .economy-catalog-card .nb-table td[data-cell='action'] > .nb-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
   .economy-catalog-card .nb-table td[data-cell='action'] button {
     min-height: 2.5rem;
+    min-width: 0;
+    padding-inline: min(var(--nb-space-3), 5%);
+    white-space: normal;
+    overflow-wrap: anywhere;
     width: 100%;
   }
   .economy-catalog-card .nb-copy-value {
+    min-width: 0;
     display: block;
+  }
+}
+@container nb-card-table (width >= 17rem) {
+  .economy-catalog-card .nb-table td[data-cell='action'] > .nb-actions {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
 }

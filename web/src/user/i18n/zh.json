@@ -2263,7 +2263,6 @@
           "no_usable_key": "当前没有可用公益资源",
           "available": "当前可用"
         },
-        "searchPlaceholder": "模型名或公开说明",
         "expandDescription": "展开全文",
         "collapseDescription": "收起全文",
         "pricingHelp": "价格单位为积分。请看每个模型按次、每百万 Token 或每个搜索单位的价格。"

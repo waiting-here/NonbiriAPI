@@ -37,8 +37,9 @@ export function TextSummary({
       <span ref={summary} className={`nb-text-summary ${className}`} data-clamp={canMeasure}>
         {text}
       </span>
-      {clipped
-        ? (children ?? (
+      {clipped && (
+        <div className="nb-text-summary-action">
+          {children ?? (
             <Fold
               plain
               lazy
@@ -47,8 +48,9 @@ export function TextSummary({
             >
               <p className="nb-text-summary-full nb-small">{text}</p>
             </Fold>
-          ))
-        : null}
+          )}
+        </div>
+      )}
     </>
   );
 }

@@ -30,6 +30,12 @@
 .rank-heading__top h2 {
   margin: 0;
 }
+.rank-heading__top > .nb-btn {
+  max-width: 100%;
+  padding-inline: min(0.65rem, 5%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .rank-empty {
   display: grid;
   justify-items: center;
@@ -104,7 +110,15 @@
   flex-shrink: 0;
 }
 .rank-privacy {
+  min-width: 0;
   margin-top: 1rem;
+}
+.rank-privacy .nb-toggle {
+  flex-wrap: wrap;
+}
+.rank-privacy .nb-toggle__text {
+  flex: 1 1 10rem;
+  overflow-wrap: anywhere;
 }
 
 .rank-switcher {

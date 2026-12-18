@@ -2263,7 +2263,6 @@
           "no_usable_key": "No usable charity resource",
           "available": "Available now"
         },
-        "searchPlaceholder": "Model name or public description",
         "expandDescription": "Read full description",
         "collapseDescription": "Hide full description",
         "pricingHelp": "Prices are in credits per request, per million tokens or per search unit, depending on the model."

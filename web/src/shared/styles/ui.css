@@ -909,6 +909,7 @@
 
 .nb-filter {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
   min-width: 0;
   container: nb-filter / inline-size;
@@ -1185,15 +1186,24 @@
   }
   .nb-filter__search > .nb-filter__actions {
     flex: 1 1 auto;
+    min-width: 0;
     display: flex;
   }
   .nb-filter__search > .nb-filter__actions > :is(button, .nb-btn),
   .nb-filter__search > :is(button, .nb-btn),
   .nb-filter__search > .nb-actions > :is(button, .nb-btn) {
     flex: 1 1 auto;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .nb-filter__fields {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container nb-filter (width < 16rem) {
+  .nb-filter__search .nb-btn {
+    padding-inline: min(var(--nb-space-3), 5%);
   }
 }
 
@@ -1837,6 +1847,7 @@ button.nb-row:hover {
 }
 .nb-tabs [role='tab'] {
   all: unset;
+  box-sizing: border-box;
   position: relative;
   flex: 0 0 auto;
   padding: 0.65rem 0.95rem;
@@ -1866,7 +1877,6 @@ button.nb-row:hover {
   overflow-x: visible;
 }
 .nb-tabs--wrap [role='tab'] {
-  box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
   white-space: normal;

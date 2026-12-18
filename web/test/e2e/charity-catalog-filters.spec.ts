@@ -342,6 +342,57 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   expect(layout.bodyWidth, JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);
 }
 
+test('showing the full description action cannot repeatedly resize its own column', async ({
+  context,
+  page,
+}) => {
+  const fixture = createCatalogFixture();
+  const setup = await installCatalogFixture(
+    context,
+    page,
+    fixture,
+    'en',
+    'light',
+    1280,
+    'catalog-column-sizing',
+  );
+  await page.goto(`${USER_ORIGIN}/charity?allowed_for_me=all&currently_available=all`);
+  const names = page.locator('.charity-model-name');
+  await expect(names).toHaveCount(20);
+  // Near the two-column breakpoint the action used to widen its own
+  // column enough to make three summaries stop wrapping every other frame.
+  const frames = await names.first().evaluate(async (name) => {
+    await document.fonts.ready;
+    const samples = [];
+    for (let i = 0; i < 16; i++) {
+      await new Promise(requestAnimationFrame);
+      if (i < 6) continue;
+      samples.push(
+        JSON.stringify([
+          name.getBoundingClientRect().width,
+          document.documentElement.scrollHeight,
+          document.querySelectorAll('.charity-catalog-more').length,
+        ]),
+      );
+    }
+    return [...new Set(samples)];
+  });
+  expect(frames).toHaveLength(1);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await names.first().click();
+  await expect(names.first()).toHaveAttribute('aria-expanded', 'true');
+  await names.first().click();
+  await expect(names.first()).toHaveAttribute('aria-expanded', 'false');
+  for (const item of await page.locator('.charity-catalog-description').all()) {
+    const clipped = await item
+      .locator('.charity-catalog-summary')
+      .evaluate((el) => el.clientHeight < el.scrollHeight);
+    await expect(item.getByRole('button')).toHaveCount(clipped ? 1 : 0);
+  }
+  setup.consoleGuard.assertNone();
+});
+
 test('opening a model late does not restart a price window or keep a stale discount while checking', async ({
   context,
   page,
@@ -351,7 +402,8 @@ test('opening a model late does not restart a price window or keep a stale disco
   const model = fixture.models[0]!;
   model.effective_discount = { source: 'fixed', percent: 80, next_change_at: NOW + 12 };
   model.discount = { enabled: true, percent: 80, start_at: NOW - 60, end_at: NOW + 12 };
-  await page.clock.install({ time: new Date('2040-04-02T00:00:00Z') });
+  await page.clock.install({ time: new Date('2040-04-01T23:59:00Z') });
+  await page.clock.pauseAt(new Date('2040-04-02T00:00:00Z'));
   let reads = 0;
   let release!: () => void;
   const pending = new Promise<void>((resolve) => {
@@ -368,23 +420,35 @@ test('opening a model late does not restart a price window or keep a stale disco
   await page.goto(`${USER_ORIGIN}/charity?allowed_for_me=all&currently_available=all`);
   const expand = page.locator('.charity-model-name').first();
   const prices = page.locator('.charity-prices-compact');
+  // Advance startup notifications without counting real browser load as time
+  // the user spent looking at the price.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(25);
+      return prices.count();
+    })
+    .toBe(20);
   await expect(prices.first()).toContainText('2.4');
   await page.clock.fastForward(8000);
   await expand.click();
   const detail = page.getByRole('region', { name: model.full_name, exact: true });
   await expect(detail).toBeVisible();
   try {
-    await expect(detail).toContainText(/Price changes in 0m [1-4]s/);
+    await expect(detail).toContainText('Price changes in 0m 4s');
     await page.clock.fastForward(5000);
     await expect.poll(() => reads).toBe(2);
     await expect(prices.first()).not.toContainText('2.4');
     await expect(detail).not.toContainText('2.4');
     await expect(detail).toContainText('Checking the latest price');
+    await expect(detail.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await page.clock.runFor(25);
+    await expect(page.locator('.economy-catalog-results')).toHaveAttribute('aria-busy', 'true');
     await expect(prices.nth(1)).toContainText('2.4');
     await page.clock.fastForward(15000);
     expect(reads).toBe(2);
   } finally {
     release();
+    await page.clock.resume();
   }
   const retry = page
     .locator('.economy-catalog-card')
@@ -399,6 +463,25 @@ test('opening a model late does not restart a price window or keep a stale disco
   await expect(prices.first()).not.toContainText('2.4');
   await expect(prices.nth(1)).toContainText('2.4');
   expect(reads).toBe(3);
+});
+
+test('a repeated expired price does not loop and has a manual retry', async ({ context, page }) => {
+  const fixture = createCatalogFixture();
+  await installCatalogFixture(context, page, fixture, 'en', 'light', 1280, 'expired-catalog-price');
+  const model = fixture.models[0]!;
+  model.effective_discount = { source: 'fixed', percent: 80, next_change_at: NOW };
+  await page.goto(`${USER_ORIGIN}/charity?allowed_for_me=all&currently_available=all`);
+  const first = page.locator('.charity-prices-compact').first();
+  await expect.poll(() => fixture.requests.length).toBe(2);
+  const refresh = first.getByRole('button', { name: 'Retry', exact: true });
+  await expect(refresh).toBeVisible();
+  await expect(first).not.toContainText('2.4');
+  model.effective_discount = { source: 'fixed', percent: 100, next_change_at: null };
+  model.pricing = { ...(model.pricing as JSONRecord), current_user_price_milli: '3000' };
+  await refresh.click();
+  await expect(first.getByLabel('Current price: 3', { exact: true })).toBeVisible();
+  await expect(refresh).toHaveCount(0);
+  expect(fixture.requests).toHaveLength(3);
 });
 
 test('one delayed catalog refresh covers a discount boundary', async ({ context, page }) => {
@@ -539,6 +622,101 @@ for (const width of [390, 1440]) {
       setup.consoleGuard.assertNone();
     },
   );
+}
+
+for (const locale of ['zh', 'en'] as const) {
+  test(`catalog choices and prices stay legible with large text (${locale})`, async ({
+    context,
+    page,
+  }) => {
+    const fixture = createCatalogFixture();
+    const setup = await installCatalogFixture(
+      context,
+      page,
+      fixture,
+      locale,
+      locale === 'zh' ? 'dark' : 'light',
+      390,
+      `catalog-choice-${locale}`,
+    );
+    await page.goto(`${USER_ORIGIN}/charity?allowed_for_me=all&currently_available=all`);
+    const table = page.locator('.economy-catalog-results > .nb-table-wrap');
+    const controls = table.locator('tbody > tr').first().locator('td[data-cell="action"] button');
+    await expect(controls).toHaveCount(2);
+    // A button can fit inside the row while splitting a short word across two lines.
+    expect(
+      await controls.evaluateAll(async (buttons) => {
+        await document.fonts.ready;
+        return buttons.map((button) => {
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          return new Set(Array.from(range.getClientRects(), (rect) => Math.floor(rect.top))).size;
+        });
+      }),
+    ).toEqual([1, 1]);
+    const names = page.locator('.charity-model-name');
+    await names.first().click();
+    await expect(page.locator('.charity-price-wrap').first()).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 730 });
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = '32px';
+      await document.fonts.ready;
+    });
+    await openFilters(page);
+    const filters = page.locator('.economy-catalog-filters');
+    const choices = filters.getByRole('combobox');
+    const modelType = choices.first();
+    const assertChoices = async () => {
+      await assertNoHorizontalOverflow(page);
+      const mirrors = filters.locator('.economy-catalog-choice');
+      await expect(mirrors).toHaveCount(4);
+      for (let i = 0; i < 4; i++) {
+        const label = await choices
+          .nth(i)
+          .evaluate((el) => (el as HTMLSelectElement).selectedOptions[0].label);
+        await expect(mirrors.nth(i)).toBeVisible();
+        await expect(mirrors.nth(i)).toHaveText(label);
+      }
+      const clipped = await page
+        .locator(
+          '.economy-catalog-choice, .economy-catalog-results button, .charity-price-wrap, .charity-price-pair, .model-types-summary, .progression-ranking button, .nb-toggle__text, .nb-filter__row, .nb-tabs [role=tab]',
+        )
+        .evaluateAll((elements) =>
+          elements
+            .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+            .map((el) => el.className),
+        );
+      expect(clipped).toEqual([]);
+    };
+    await assertChoices();
+    await page
+      .locator('.economy-catalog-pagination')
+      .getByRole('button', { name: /Next|下一页/ })
+      .click();
+    await expect(names).toHaveCount(6);
+    await modelType.selectOption('responses_compact');
+    await expect(names).toHaveCount(0);
+    await expect.poll(() => fixture.requests.at(-1)).toContain('model_type=responses_compact');
+    expect(new URL(page.url()).searchParams.get('model_type')).toBe('responses_compact');
+    await assertChoices();
+    await modelType.press('Home');
+    await expect(modelType).toHaveValue('all');
+    await expect(names).toHaveCount(20);
+    await assertChoices();
+    await modelType.press('End');
+    await expect(modelType).not.toHaveValue('all');
+    await assertChoices();
+    await filters
+      .getByRole('button', {
+        name: locale === 'en' ? 'Clear all filters' : '清除全部筛选',
+        exact: true,
+      })
+      .click();
+    await expect(modelType).toHaveValue('all');
+    await expect(names).toHaveCount(20);
+    await assertChoices();
+    setup.consoleGuard.assertNone();
+  });
 }
 
 test('catalog keeps pasted search text intact and never submits a truncated prefix', async ({
