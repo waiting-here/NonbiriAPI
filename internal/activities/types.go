@@ -158,10 +158,11 @@ type WelfareView struct {
 }
 
 type ActivitiesSnapshot struct {
-	Master   MasterView   `json:"master"`
-	Welfare  WelfareView  `json:"welfare"`
-	Thursday ThursdayView `json:"thursday"`
-	Loan     LoanView     `json:"loan"`
+	RefreshAt int64        `json:"refresh_at,omitempty"`
+	Master    MasterView   `json:"master"`
+	Welfare   WelfareView  `json:"welfare"`
+	Thursday  ThursdayView `json:"thursday"`
+	Loan      LoanView     `json:"loan"`
 }
 
 type WelfareConfig struct {
