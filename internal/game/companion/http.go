@@ -286,6 +286,9 @@ func (s *Service) historyPage(ctx context.Context, tx *sql.Tx, game string, user
 	if err != nil {
 		return nil, err
 	}
+	// Expiration can remove a whole page between requests. This endpoint
+	// accepts every size from 1 to 100, including nonstandard page sizes.
+	page = min(page, 1+max(0, total-1)/size)
 	rows, err := tx.QueryContext(ctx, "SELECT "+summaryCols+" FROM companion_matches WHERE user_id=? AND game=? AND ended_at>0 AND ended_at>? ORDER BY ended_at DESC,id DESC LIMIT ? OFFSET ?", user, game, cutoff, size, (page-1)*size)
 	if err != nil {
 		return nil, err
@@ -299,5 +302,5 @@ func (s *Service) historyPage(ctx context.Context, tx *sql.Tx, game string, user
 		}
 		items = append(items, item)
 	}
-	return Obj{"total": total, "items": items}, rows.Err()
+	return Obj{"page": page, "total": total, "items": items}, rows.Err()
 }

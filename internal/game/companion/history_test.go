@@ -118,3 +118,39 @@ func TestRetentionYieldsBetweenCompanionPages(t *testing.T) {
 		t.Fatal(kept, linked, baseCalls, err)
 	}
 }
+
+func TestCompanionHistoryFollowsLastRetainedPage(t *testing.T) {
+	s := fixture(t)
+	now := time.Unix(1800000000, 0)
+	s.shared.Now = func() time.Time { return now }
+	db := s.shared.Database
+	if _, err := db.Exec(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<14)
+ INSERT INTO companion_matches(id,user_id,game,mode,program,program_id,version,difficulty,official,seat,rules_hash,memory,contribute,start_key,start_hash,created_at,ended_at,status,ai_state,position,record)
+ SELECT CAST(n AS TEXT),CASE WHEN n=14 THEN 2 ELSE 1 END,'gwent','standard','official',0,1,1,1,0,'test','none',1,CAST(n AS TEXT),'h',100,
+ ?+n,'completed','idle','{}','{}' FROM seq`, now.Unix()-retention); err != nil {
+		t.Fatal(err)
+	}
+	read := func(requested, size, actual, total, count int, first string) {
+		t.Helper()
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		v, err := s.historyPage(t.Context(), tx, "gwent", 1, requested, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := v.(Obj)
+		items := page["items"].([]summary)
+		if page["total"] != total || len(items) != count || (count > 0 && items[0].ID != first) || page["page"] != actual {
+			t.Errorf("requested %d at size %d: page %v, total %v, %d returned", requested, size, page["page"], page["total"], len(items))
+		}
+	}
+	read(2, 10, 2, 13, 3, "3")
+	now = now.Add(7 * time.Second)
+	read(2, 10, 1, 6, 6, "13")
+	read(1000000, 2, 3, 6, 2, "9")
+	now = now.Add(6 * time.Second)
+	read(2, 10, 1, 0, 0, "")
+}
