@@ -42,12 +42,13 @@ interface Props {
   role: ManagementRole;
   account: string;
   canTag: boolean;
+  manualPending?: boolean;
 }
 
 export function EndpointTagRules(props: Props) {
   return <Rules key={JSON.stringify([props.role, props.account, props.canTag])} {...props} />;
 }
-function Rules({ role, account, canTag }: Props) {
+function Rules({ role, account, canTag, manualPending }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
@@ -196,7 +197,7 @@ function Rules({ role, account, canTag }: Props) {
   return (
     <div className="nb-stack endpoint-rules">
       <AsyncLeaveDialog
-        dirty={dirty || busy || !!checkPattern}
+        dirty={!manualPending && (dirty || busy || !!checkPattern)}
         allowNavigation={({ currentLocation, nextLocation }) =>
           currentLocation.pathname === nextLocation.pathname
         }

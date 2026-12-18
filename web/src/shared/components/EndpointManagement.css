@@ -25,6 +25,22 @@
 .endpoint-management-url {
   overflow-wrap: anywhere;
 }
+.endpoint-tag-result {
+  display: grid;
+  gap: var(--nb-space-2);
+  margin-block-start: var(--nb-space-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.endpoint-tag-result > button {
+  justify-self: start;
+}
+.endpoint-tag-cell [data-page-results] {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + 6rem);
+}
+.endpoint-tag-result code {
+  white-space: normal;
+}
 .endpoint-tag-badges {
   display: flex;
   flex-wrap: wrap;

@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'react-router';
 import { TableCheckbox } from './ui/TableCheckbox';
 import { useEffect, useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { clearStationSession } from '@shared/charityManagement';
 import {
@@ -17,6 +17,8 @@ import { singleFilter, useSearchDraft } from '@shared/operations/useSearchDraft'
 import { RepeatedFilterError, TextFilterBar } from './ui/TextFilterBar';
 import { validManagementSearch } from '@shared/utils/textLimits';
 import { validUserID } from '@shared/utils/identifiers';
+import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { usePageTurnOnMount } from '@shared/operations/usePageResults';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
@@ -25,6 +27,8 @@ import { formatCount } from '@shared/utils/formatNumber';
 import { EmptyState, ErrorState, LoadingState, PageHeader, SectionHead } from './States';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
 import { Button, DataTable, Field, Fold, Note, Panel, PanelBody } from './ui';
+import { AsyncLeaveDialog } from './AsyncLeaveDialog';
+import { EndpointTagResult, type EndpointTagChange } from './EndpointTagResult';
 import { EndpointTagRules } from './EndpointTagRules';
 import { endpointTagBadgeClass, endpointTagKeys } from './endpointTagLabels';
 import './EndpointManagement.css';
@@ -234,27 +238,71 @@ export function EndpointManagement({
     urls: [],
   });
   const selectable =
-    showResults && !result.error && canTag
+    filtersValid && !result.error && canRead && canTag
       ? (result.data?.data.filter((group) => group.tag_rules.length === 0) ?? [])
       : [];
   const selected =
     selection.scope === selectionScope
       ? selection.urls.filter((url) => selectable.some((group) => group.base_url === url))
       : [];
-  const [editTag, setEditTag] = useState<string>(ENDPOINT_TAGS[0]);
-  const tags = useMutation({
-    mutationFn: (change: { add: boolean; urls: string[]; tag: string }) =>
-      setEndpointTags(role, change.urls, change.tag, change.add),
-    onSuccess: async () => {
-      setSelection({ scope: '', urls: [] });
-      await client.invalidateQueries({
-        queryKey: [role === 'admin' ? 'admin' : 'user', 'operations', 'endpoints', account],
-      });
+  // Leaving a page or losing a match retires the selection. Keep it on a failed read.
+  if (
+    selection.scope !== selectionScope ||
+    (selection.urls.length !== selected.length &&
+      (!canRead || !canTag || !filtersValid || result.isSuccess))
+  )
+    setSelection({ scope: selectionScope, urls: selected });
+
+  const [editTag, setEditTag] = useState<EndpointTagChange['tag']>(ENDPOINT_TAGS[0]);
+  const { request, reveal } = usePageTurnOnMount();
+  const root = [role === 'admin' ? 'admin' : 'user', 'operations', 'endpoints', account];
+  const tags = useRetainedOperation<EndpointTagChange, void>(
+    (change, key, context) =>
+      setEndpointTags(role, change.urls, change.tag, change.add, key, context.signal),
+    async (change, error, context) => {
+      if (!error && change.batch)
+        context.commit(() =>
+          setSelection((current) =>
+            current.scope === change.scope ? { scope: current.scope, urls: [] } : current,
+          ),
+        );
+      await client.invalidateQueries({ queryKey: root });
     },
-  });
-  useEndpointAccessError(role, result.error ?? tags.error);
+    root,
+    { reconcileRejected: true },
+  );
+  useEndpointAccessError(role, result.error);
+  const unknown = tags.outcome === 'unknown';
+  const busy = tags.isPending || unknown;
+  const send = (change: EndpointTagChange) => {
+    request();
+    tags.mutate(change);
+  };
+  const batch = (add: boolean) =>
+    send({ scope: selectionScope, batch: true, urls: selected, tag: editTag, add });
+  const change = tags.variables;
+  const inRow =
+    change &&
+    !change.batch &&
+    showResults &&
+    !result.error &&
+    result.data?.data.some((group) => group.base_url === change.urls[0])
+      ? change.urls[0]
+      : undefined;
+  const feedback =
+    change && canTag && !tags.isPending && (tags.error || tags.isSuccess) ? (
+      <div tabIndex={-1} data-page-results="" ref={reveal}>
+        <EndpointTagResult
+          change={change}
+          inRow={!!inRow}
+          error={tags.error}
+          retry={unknown && scopeReady ? () => send(change) : undefined}
+        />
+      </div>
+    ) : null;
   const select = (urls: string[]) => setSelection({ scope: selectionScope, urls });
   const commitFilter = (nextQuery: string, nextUser: string, nextTag: string) => {
+    if (!busy) tags.reset();
     setDraft(nextQuery);
     setUserDraft(nextUser);
     setTagDraft(nextTag);
@@ -318,12 +366,18 @@ export function EndpointManagement({
     >
       {header}
       {subnav}
+      <AsyncLeaveDialog
+        dirty={busy}
+        allowNavigation={({ currentLocation, nextLocation }) =>
+          currentLocation.pathname === nextLocation.pathname
+        }
+      />
       <Fold
         title={t('management.endpoints.rules.title')}
         summary={t('management.endpoints.rules.summary')}
         lazy
       >
-        <EndpointTagRules role={role} account={account} canTag={canTag} />
+        <EndpointTagRules role={role} account={account} canTag={canTag} manualPending={busy} />
       </Fold>
       <Panel>
         <PanelBody>
@@ -408,7 +462,7 @@ export function EndpointManagement({
           {!showResults ? null : canTag ? (
             <fieldset
               className="endpoint-batch-bar"
-              disabled={tags.isPending || result.isFetching || !!result.error}
+              disabled={busy || result.isFetching || !!result.error}
             >
               <span className="endpoint-batch-bar__count">
                 <strong>{t('management.endpoints.selected', { count: selected.length })}</strong>
@@ -424,7 +478,9 @@ export function EndpointManagement({
                     <select
                       {...field}
                       value={editTag}
-                      onChange={(event) => setEditTag(event.target.value)}
+                      onChange={(event) =>
+                        setEditTag(event.target.value as EndpointTagChange['tag'])
+                      }
                     >
                       {ENDPOINT_TAGS.map((value) => (
                         <option key={value} value={value}>
@@ -434,18 +490,10 @@ export function EndpointManagement({
                     </select>
                   )}
                 </Field>
-                <Button
-                  type="button"
-                  disabled={selected.length === 0}
-                  onClick={() => tags.mutate({ add: true, urls: selected, tag: editTag })}
-                >
+                <Button type="button" disabled={selected.length === 0} onClick={() => batch(true)}>
                   {t('management.endpoints.addTag')}
                 </Button>
-                <Button
-                  type="button"
-                  disabled={selected.length === 0}
-                  onClick={() => tags.mutate({ add: false, urls: selected, tag: editTag })}
-                >
+                <Button type="button" disabled={selected.length === 0} onClick={() => batch(false)}>
                   {t('management.endpoints.removeTag')}
                 </Button>
               </div>
@@ -453,12 +501,7 @@ export function EndpointManagement({
           ) : (
             <Note>{t('management.endpoints.readOnly')}</Note>
           )}
-          {isStewardPermissionDenied(tags.error) ? (
-            <StewardPermissionNotice />
-          ) : tags.error ? (
-            <ErrorState error={tags.error} />
-          ) : null}
-          {tags.isSuccess ? <Note tone="ok">{t('management.endpoints.tagsSaved')}</Note> : null}
+          {!inRow ? feedback : null}
           {sessionError ? <ErrorState error={sessionError} /> : null}
           <div {...pager.results(t('management.endpoints.title'))} className="nb-stack">
             {!showResults ? null : result.isPending ? (
@@ -466,7 +509,11 @@ export function EndpointManagement({
             ) : isStewardPermissionDenied(result.error) ? (
               <StewardPermissionNotice />
             ) : result.error ? (
-              <ErrorState error={result.error} onRetry={() => void result.refetch()} />
+              <ErrorState
+                error={result.error}
+                retryLabel={t('management.endpoints.reloadList')}
+                onRetry={() => void result.refetch()}
+              />
             ) : result.data.data.length === 0 ? (
               <EmptyState title={t('common.noResults')} body={t('common.noResultsBody')} />
             ) : (
@@ -492,9 +539,7 @@ export function EndpointManagement({
                                   selectable.length > 0 &&
                                   selectable.every((group) => selected.includes(group.base_url))
                                 }
-                                disabled={
-                                  tags.isPending || result.isFetching || selectable.length === 0
-                                }
+                                disabled={busy || result.isFetching || selectable.length === 0}
                                 onChange={(event) =>
                                   select(
                                     event.target.checked
@@ -511,9 +556,7 @@ export function EndpointManagement({
                                   url: group.base_url,
                                 })}
                                 checked={selected.includes(group.base_url)}
-                                disabled={
-                                  tags.isPending || result.isFetching || group.tag_rules.length > 0
-                                }
+                                disabled={busy || result.isFetching || group.tag_rules.length > 0}
                                 title={
                                   group.tag_rules.length
                                     ? t('management.endpoints.rules.managedBy', {
@@ -561,6 +604,7 @@ export function EndpointManagement({
                                 ))
                               : t('management.endpoints.untagged')}
                           </div>
+                          {inRow === group.base_url ? feedback : null}
                           {canTag && !group.tag_rules.length && (
                             <Fold plain title={t('management.endpoints.tags')}>
                               <div className="nb-actions">
@@ -569,9 +613,11 @@ export function EndpointManagement({
                                     size="sm"
                                     key={tag}
                                     aria-pressed={group.manual_tags.includes(tag)}
-                                    disabled={tags.isPending || result.isFetching}
+                                    disabled={busy || result.isFetching}
                                     onClick={() =>
-                                      tags.mutate({
+                                      send({
+                                        scope: selectionScope,
+                                        batch: false,
                                         urls: [group.base_url],
                                         tag,
                                         add: !group.manual_tags.includes(tag),

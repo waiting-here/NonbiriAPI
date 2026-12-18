@@ -1,5 +1,5 @@
 import { apiFetch } from '@shared/query/http';
-import { decoded, queryPath, idempotentOptions, operationKey } from './api';
+import { decoded, queryPath, idempotentOptions } from './api';
 import {
   normalizeNumberedPage as normalizePage,
   validateWindow,
@@ -246,10 +246,13 @@ export async function setEndpointTags(
   baseURLs: string[],
   tag: string,
   add: boolean,
+  key: string,
+  signal: AbortSignal,
 ): Promise<void> {
   await apiFetch(
     endpointPath(role) + '/tags',
-    idempotentOptions(operationKey(), {
+    idempotentOptions(key, {
+      signal,
       method: 'PATCH',
       json: { base_urls: baseURLs, tag, add },
     }),

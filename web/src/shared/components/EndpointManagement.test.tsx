@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { defaultStewardPermissions, hasStewardPermission } from '../operations/stewardPermissions';
@@ -6,12 +6,14 @@ import { EndpointManagement } from './EndpointManagement';
 import copy from '../i18n/common/en.json';
 
 const baseURL = 'https://provider.example/v1?region=eu%2Fwest';
-function fixture(managed = false) {
+type TagResponses = { patch?: number[]; failRead?: boolean; governed?: boolean };
+function fixture(managed = false, state: TagResponses = {}) {
   const requests: {
     path: string;
     method: string;
     params: Record<string, string>;
     body?: unknown;
+    key?: string | null;
   }[] = [];
   const page = (data: unknown[]) => ({
     data,
@@ -27,10 +29,18 @@ function fixture(managed = false) {
         path: url.pathname,
         params: Object.fromEntries(url.searchParams),
         method: init?.method ?? 'GET',
+        key: new Headers(init?.headers).get('Idempotency-Key'),
         body: init?.body ? JSON.parse(String(init.body)) : undefined,
       });
       expect(url.pathname).toMatch(/^\/api\/steward\/overview\/endpoints/);
-      if (init?.method === 'PATCH') return new Response(null, { status: 204 });
+      const status =
+        init?.method === 'PATCH' ? (state.patch?.shift() ?? 204) : state.failRead ? 503 : 200;
+      if (status === 204) return new Response(null, { status });
+      if (status !== 200)
+        return Response.json(
+          { error: { code: status === 409 ? 'conflict' : 'unavailable', message: 'Failed' } },
+          { status },
+        );
       if (url.pathname.endsWith('/users')) expect(url.searchParams.get('base_url')).toBe(baseURL);
       const data = url.pathname.endsWith('/users')
         ? [user]
@@ -39,9 +49,10 @@ function fixture(managed = false) {
               base_url: baseURL,
               tags: ['user_gateway'],
               manual_tags: ['user_gateway'],
-              tag_rules: managed
-                ? [{ pattern: '*.example', action: 'add', tags: ['user_gateway'] }]
-                : [],
+              tag_rules:
+                managed || state.governed
+                  ? [{ pattern: '*.example', action: 'add', tags: ['user_gateway'] }]
+                  : [],
               user_count: '1',
               endpoint_count: '1',
               key_count: '1',
@@ -144,6 +155,9 @@ describe('shared endpoint management', () => {
       route: '/steward/endpoints',
     });
     await screen.findByText(baseURL);
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '7', username: 'steward', effective_level: level },
+    });
     const editor = screen.getAllByRole('combobox', { name: 'Tags' })[1];
     for (const tag of ['user_gateway', 'steward_gateway', 'invalid_entry']) {
       await view.user.click(
@@ -273,5 +287,111 @@ describe('the current endpoint filters', () => {
     await user.keyboard('{End}{Backspace}{Enter}');
     await screen.findByText(baseURL);
     expect(requests[0].params).toMatchObject({ q: long.slice(0, -1), tag: 'untagged' });
+  });
+});
+
+describe('manual endpoint tag changes', () => {
+  const words = copy.management.endpoints;
+  const checked = () => screen.getByRole('checkbox', { name: 'Select ' + baseURL });
+  const add = () => screen.getByRole('button', { name: words.addTag });
+  const open = async (state: TagResponses = {}) => {
+    const requests = fixture(false, state);
+    const view = await renderWithProviders(<Page level={6} />, {
+      station: 'user',
+      route: '/steward/endpoints',
+    });
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '7', username: 'steward', effective_level: 6 },
+    });
+    await screen.findByText(baseURL);
+    const edits = () => requests.filter((entry) => entry.method === 'PATCH');
+    return { ...view, requests, edits };
+  };
+
+  it('keeps the batch selection after an independent row edit', async () => {
+    const { user, edits } = await open();
+    await user.click(checked());
+    const row = within(screen.getByRole('row', { name: /provider.example/ }));
+    await user.click(row.getByText(words.tags, { selector: 'summary strong' }));
+    await user.click(row.getByRole('button', { name: words.tag.user_gateway }));
+    await row.findByText(words.tagsSaved);
+    expect(edits().map((entry) => entry.body)).toEqual([
+      { base_urls: [baseURL], tag: 'user_gateway', add: false },
+    ]);
+    expect(checked()).toBeChecked();
+    expect(add()).toBeEnabled();
+    await user.click(add());
+    await waitFor(() => expect(checked()).not.toBeChecked());
+    expect(row.queryByText(words.tagsSaved)).toBeNull();
+    expect(edits()[1]?.key).not.toBe(edits()[0]?.key);
+  });
+
+  it('does not silently restore a selection after changing the applied filter twice', async () => {
+    const { user } = await open();
+    await user.click(checked());
+    const filter = screen.getAllByRole('combobox', { name: words.tags })[0];
+    await user.selectOptions(filter, 'user_gateway');
+    await screen.findByText(baseURL);
+    expect(checked()).not.toBeChecked();
+    await user.selectOptions(filter, '');
+    await screen.findByText(baseURL);
+    expect(checked()).not.toBeChecked();
+  });
+
+  it('retries the original batch even after the search or list changes', async () => {
+    const { user, edits } = await open({ patch: [503, 204] });
+    await user.click(checked());
+    await user.selectOptions(
+      screen.getAllByRole('combobox', { name: words.tags })[1],
+      'user_gateway',
+    );
+    await user.click(screen.getByRole('button', { name: words.removeTag }));
+    await screen.findByText(words.tagUnknown);
+    expect(checked()).toBeDisabled();
+    expect(add()).toBeDisabled();
+    expect(edits()).toHaveLength(1);
+    await user.type(screen.getByRole('textbox', { name: copy.common.userId }), '43');
+    expect(screen.getByText(baseURL)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: words.retryTag }));
+    await screen.findByText(words.tagsSaved);
+    expect(edits()[0].key).toBeTruthy();
+    expect(edits()[0].body).toEqual({ base_urls: [baseURL], tag: 'user_gateway', add: false });
+    expect(edits()).toEqual([edits()[0], edits()[0]]);
+    expect(screen.queryByText(words.tagUnknown)).toBeNull();
+  });
+
+  it('only retries the list after the tag change succeeded', async () => {
+    const state: TagResponses = {};
+    const { user, edits, requests } = await open(state);
+    await user.click(checked());
+    state.failRead = true;
+    await user.click(add());
+    await screen.findByText(words.tagsSaved);
+    const refresh = await screen.findByRole('button', { name: words.reloadList });
+    expect(screen.queryByRole('checkbox', { name: 'Select ' + baseURL })).toBeNull();
+    expect(add()).toBeDisabled();
+    state.failRead = false;
+    await user.click(refresh);
+    await waitFor(() => expect(checked()).toBeEnabled());
+    expect(checked()).not.toBeChecked();
+    expect(edits()).toHaveLength(1);
+    expect(requests.filter((entry) => entry.method === 'GET')).toHaveLength(3);
+  });
+
+  it('rechecks rule coverage and forgets ineligible addresses after a rejected edit', async () => {
+    const state: TagResponses = { patch: [409] };
+    const { user, edits, queryClient } = await open(state);
+    await user.click(checked());
+    state.governed = true;
+    await user.click(add());
+    await screen.findByText('Manual editing unavailable · Managed by *.example');
+    expect(checked()).toBeDisabled();
+    expect(checked()).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: words.retryTag })).toBeNull();
+    state.governed = false;
+    await queryClient.invalidateQueries({ queryKey: ['user', 'operations', 'endpoints'] });
+    await waitFor(() => expect(checked()).toBeEnabled());
+    expect(checked()).not.toBeChecked();
+    expect(edits()).toHaveLength(1);
   });
 });
