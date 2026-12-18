@@ -28,7 +28,9 @@ func (s *Service) beginUseTx(ctx context.Context, role reviewerRole, actorID, do
 	a := useAccess{role: role, actorID: actorID}
 	var tx *sql.Tx
 	var err error
-	if role == recurringOwner {
+	if role == recurringOwner && readOnly {
+		tx, _, err = s.beginBrowseActorTx(ctx, role, actorID)
+	} else if role == recurringOwner {
 		tx, err = s.beginOwnerTx(ctx, actorID)
 	} else {
 		tx, a.scope, err = s.beginScopedTx(ctx, role, actorID, readOnly)
@@ -425,28 +427,39 @@ func readOneUseTx(ctx context.Context, tx *sql.Tx, access useAccess, donationID,
 	return rows[0], nil
 }
 
-func requireUseAccessTx(ctx context.Context, tx *sql.Tx, access useAccess, donationID, useID, now int64, active bool) error {
-	query := `SELECT dk.id,d.status IN ('pending','approved') AND d.terminal_at IS NULL AND dk.ended_at IS NULL AND (dk.expires_at IS NULL OR dk.expires_at>?) AND EXISTS(SELECT 1 FROM donation_key_memberships m WHERE m.donation_id=d.id AND m.donation_key_id=dk.id AND m.endpoint_key_id=dk.endpoint_key_id) FROM donation_uses du JOIN donation_keys dk ON dk.id=du.donation_key_id JOIN donations d ON d.id=dk.donation_id WHERE d.id=? AND du.id=?`
+type useTarget struct {
+	revision          int64
+	pending, approved sql.NullInt64
+	active            bool
+}
+
+func readUseTargetTx(ctx context.Context, tx *sql.Tx, access useAccess, donationID, useID, now int64) (useTarget, error) {
+	var target useTarget
+	query := `SELECT dk.id,du.revision,du.current_pending_revision_id,du.current_approved_revision_id,` + liveDonationMemberSQL + ` FROM donation_uses du JOIN donation_keys dk ON dk.id=du.donation_key_id JOIN donations d ON d.id=dk.donation_id WHERE d.id=? AND du.id=?`
 	args := []any{now, donationID, useID}
 	predicate, values := access.predicate()
 	query += predicate
 	args = append(args, values...)
 	var keyID int64
-	var eligible bool
-	err := tx.QueryRowContext(ctx, query, args...).Scan(&keyID, &eligible)
+	err := tx.QueryRowContext(ctx, query, args...).Scan(&keyID, &target.revision, &target.pending, &target.approved, &target.active)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
+		return target, ErrNotFound
 	}
 	if err != nil {
-		return err
+		return target, err
 	}
 	if access.scope.RestrictedKeys() {
 		if err := access.scope.RequireKey(ctx, tx, donationID, keyID, now, false); err != nil {
-			return scopeError(err)
+			return target, scopeError(err)
 		}
 	}
-	if active && !eligible {
+	return target, nil
+}
+
+func requireUseAccessTx(ctx context.Context, tx *sql.Tx, access useAccess, donationID, useID, now int64, active bool) error {
+	target, err := readUseTargetTx(ctx, tx, access, donationID, useID, now)
+	if err == nil && active && !target.active {
 		return ErrConflict
 	}
-	return nil
+	return err
 }

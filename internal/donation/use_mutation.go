@@ -3,7 +3,6 @@ package donation
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"math"
 	"net/http"
 
@@ -12,26 +11,25 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 )
 
-func (s *Service) mutateUse(ctx context.Context, role reviewerRole, actorID, donationID, useID int64, input UsePatch, action string, mutation resources.ControlMutation) (resources.MutationResult[Use], error) {
-	var empty resources.MutationResult[Use]
+func useMutationTarget(role reviewerRole, action string, input UsePatch) (string, string, error) {
 	method, route := http.MethodPatch, routeOwnerUse
 	switch action {
 	case "rerank_path":
 		route = useRoute(role) + "/{useId}"
 		if role == recurringOwner || input.RerankPathOverride == nil || input.Enabled != nil || input.DiscoveryEnabled != nil {
-			return empty, ErrInvalidRequest
+			return "", "", ErrInvalidRequest
 		}
 		if path := *input.RerankPathOverride; path != nil && contract.ValidateRerankPath(*path) != nil {
-			return empty, ErrInvalidRequest
+			return "", "", ErrInvalidRequest
 		}
 	case "patch":
 		if role != recurringOwner || input.Enabled == nil && input.DiscoveryEnabled == nil {
-			return empty, ErrInvalidRequest
+			return "", "", ErrInvalidRequest
 		}
 	case "cancel":
 		method, route = http.MethodDelete, routeOwnerUse+"/pending"
 		if role != recurringOwner {
-			return empty, ErrForbidden
+			return "", "", ErrForbidden
 		}
 	case "release_rate_limit":
 		method, route = http.MethodPost, useRoute(role)+"/{useId}/rate-limit-release"
@@ -39,21 +37,44 @@ func (s *Service) mutateUse(ctx context.Context, role reviewerRole, actorID, don
 		method = http.MethodPost
 		route = useRoute(role) + "/{useId}/failure-streak-reset"
 	default:
-		return empty, ErrInvalidRequest
+		return "", "", ErrInvalidRequest
+	}
+	return method, route, nil
+}
+
+func (a useAccess) actorKind() string {
+	if a.role == recurringOwner {
+		return "user"
+	}
+	return a.scope.AuditRole(a.role == reviewerAdmin)
+}
+
+func (a useAccess) mutationTarget(ctx context.Context, tx *sql.Tx, donationID, useID, now int64) (useTarget, error) {
+	if a.role != recurringOwner {
+		allowed, err := keyManagementAllowedTx(ctx, tx, a.role, a.actorID)
+		if err != nil {
+			return useTarget{}, err
+		}
+		if !allowed {
+			return useTarget{}, ErrForbidden
+		}
+		if err := requireManagedDonationTx(ctx, tx, a.role, donationID, now); err != nil {
+			return useTarget{}, err
+		}
+	}
+	return readUseTargetTx(ctx, tx, a, donationID, useID, now)
+}
+
+func (s *Service) mutateUse(ctx context.Context, role reviewerRole, actorID, donationID, useID int64, input UsePatch, action string, mutation resources.ControlMutation) (resources.MutationResult[Use], error) {
+	var empty resources.MutationResult[Use]
+	method, route, err := useMutationTarget(role, action, input)
+	if err != nil {
+		return empty, err
 	}
 	if ctx == nil || input.ExpectedRevision <= 0 || input.ExpectedRevision == math.MaxInt64 || !validScopedMutation(ctx, mutation, method, route, donationID, useID) {
 		return empty, ErrInvalidRequest
 	}
-	var tx *sql.Tx
-	var access useAccess
-	var err error
-	if role == recurringOwner {
-		tx, access, err = s.beginUseTx(ctx, role, actorID, donationID, false)
-	} else {
-		access.role = role
-		tx, access.scope, err = s.beginScopedTx(ctx, role, actorID, false)
-		access.actorID = access.scope.ActorID
-	}
+	tx, access, err := s.beginUseTx(ctx, role, actorID, donationID, false)
 	if err != nil {
 		return empty, err
 	}
@@ -63,51 +84,21 @@ func (s *Service) mutateUse(ctx context.Context, role reviewerRole, actorID, don
 	if err != nil {
 		return empty, err
 	}
-	if action == "rerank_path" {
-		allowed, err := keyManagementAllowedTx(ctx, tx, role, access.actorID)
-		if err != nil {
-			return empty, err
-		}
-		if !allowed {
-			return empty, ErrForbidden
-		}
-	}
-	if role != recurringOwner {
-		if err := requireManagedDonationTx(ctx, tx, role, donationID, now); err != nil {
-			return empty, err
-		}
-	}
-	if err := requireUseAccessTx(ctx, tx, access, donationID, useID, now, false); err != nil {
+	target, err := access.mutationTarget(ctx, tx, donationID, useID, now)
+	if err != nil {
 		return empty, err
 	}
-	actorKind := string(role)
-	if role == recurringOwner {
-		actorKind = "user"
-	} else {
-		actorKind = access.scope.AuditRole(role == reviewerAdmin)
-	}
-	decision, err := beginMutation(ctx, tx, actorKind, access.actorID, idempotency.ScopeDonation, mutation, now)
+	decision, err := beginMutation(ctx, tx, access.actorKind(), access.actorID, idempotency.ScopeDonation, mutation, now)
 	if err != nil {
 		return empty, err
 	}
 	if decision.Kind == idempotency.Replay {
 		return replay[Use](decision)
 	}
-	if err := requireUseAccessTx(ctx, tx, access, donationID, useID, now, true); err != nil {
-		return empty, err
-	}
-	var revision int64
-	var pending, approved sql.NullInt64
-	err = tx.QueryRowContext(ctx, `SELECT revision,current_pending_revision_id,current_approved_revision_id FROM donation_uses WHERE id=?`, useID).Scan(&revision, &pending, &approved)
-	if errors.Is(err, sql.ErrNoRows) {
-		return empty, ErrNotFound
-	}
-	if err != nil {
-		return empty, err
-	}
-	if revision != input.ExpectedRevision {
+	if !target.active || target.revision != input.ExpectedRevision {
 		return empty, ErrConflict
 	}
+	revision, pending, approved := target.revision, target.pending, target.approved
 	var result sql.Result
 	var resetReceipt *ServiceFailureReset
 	switch action {

@@ -261,10 +261,21 @@ func TestPendingReviewHTTPCompleteSetRollbackAndReplay(t *testing.T) {
 		t.Fatal("stale member", w.Code, w.Body.String())
 	}
 	input.Uses[len(input.Uses)-1] = snap.Pending[len(snap.Pending)-1].PendingReviewUse
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/admin/api/donations/" + d.ID + "/pending-review"
+	expectServiceStatus(t, mux, path, string(body), strings.Repeat("r", 22), "not_recorded")
+	if pendingCount(t, e, d.ID) != len(snap.Pending) {
+		t.Fatal("checking pending review applied it")
+	}
 	first := call(input, "r")
 	if first.Code != http.StatusOK {
 		t.Fatal(first.Code, first.Body.String())
 	}
+	expectServiceStatus(t, mux, path, string(body), strings.Repeat("r", 22), "applied")
+	expectServiceStatus(t, mux, path, string(body), strings.Repeat("x", 22), "superseded")
 	replay := call(input, "r")
 	if replay.Code != http.StatusOK || !bytes.Equal(first.Body.Bytes(), replay.Body.Bytes()) {
 		t.Fatal("receipt changed", replay.Code, replay.Body.String())

@@ -175,7 +175,10 @@ func TestLargeBatchCleanupResumesAndProtectsCutoff(t *testing.T) {
 }
 func TestBoundaryNeverInfersSuccessAndExcludesReads(t *testing.T) {
 	s := fixture(t)
-	for _, path := range []string{"/admin/api/ai/driver/models", "/admin/api/rewards/preview", "/admin/api/fatfish/levels/validate", "/admin/api/games/duel/export", "/admin/api/donation-keys/failure-streak-reset/selection", "/api/steward/donation-keys/models/refresh/selection"} {
+	for _, path := range []string{"/admin/api/ai/driver/models", "/admin/api/rewards/preview", "/admin/api/fatfish/levels/validate", "/admin/api/games/duel/export", "/admin/api/donation-keys/failure-streak-reset/selection", "/api/steward/donation-keys/models/refresh/selection",
+		"/admin/api/donations/{id}/pending-review/status", "/api/steward/donations/{id}/uses/{useId}/status",
+		"/admin/api/donations/{id}/uses/{useId}/failure-streak-reset/status", "/api/steward/donations/{id}/uses/{useId}/rate-limit-release/status",
+	} {
 		if _, yes := DescribeRoute("POST", path); yes {
 			t.Fatal(path)
 		}

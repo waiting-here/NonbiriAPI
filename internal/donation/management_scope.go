@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/charityscope"
@@ -74,7 +75,7 @@ func scopeHandler(next AuthorizedUserHandler) AuthorizedUserHandler {
 }
 
 func scopedDonationRoute(route string) bool {
-	switch route {
+	switch strings.TrimSuffix(route, "/status") {
 	case routeStewardSources, routeStewardSourceKeys, routeStewardKeys, routeStewardKey, routeStewardKeyCatalog,
 		routeStewardRecurring, routeStewardModelLimits, routeStewardFailurePolicy, routeStewardFailureReset,
 		routeStewardFailureReset + "/selection", routeStewardDiscoverySelection:

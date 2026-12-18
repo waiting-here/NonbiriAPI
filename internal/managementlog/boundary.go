@@ -32,6 +32,8 @@ func DescribeRoute(method, pattern string) (Metadata, bool) {
 	if method == http.MethodPost {
 		switch path {
 		case "users/{id}/resources/status", "users/{id}/steward-permissions/status",
+			"donations/{id}/pending-review/status", "donations/{id}/uses/{useId}/status",
+			"donations/{id}/uses/{useId}/failure-streak-reset/status", "donations/{id}/uses/{useId}/rate-limit-release/status",
 			"activities/config/status", "activities/thursday/next/status", "activities/thursday/{periodId}/resume/status":
 			// Reading an existing receipt never performs the original mutation.
 			return Metadata{}, false

@@ -215,8 +215,16 @@ func TestServiceRateLimitReleaseTraineeAuditAndRevocation(t *testing.T) {
 	if !strings.Contains(details, "donation_service_health") || !strings.Contains(details, "retry_after_until") {
 		t.Fatal("release audit lacks changed wait", details)
 	}
+	mux := http.NewServeMux()
+	if err := RegisterStewardRoutes(recurringHTTPRegistrar{mux: mux, actor: actor}, e.service); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/api/steward/donations/%d/uses/%d/rate-limit-release", id, useID)
+	body := fmt.Sprintf(`{"expected_revision":"%d"}`, revision)
+	expectServiceStatus(t, mux, path, body, mutation.IdempotencyKey, "applied")
 	policy.Permissions["donations.manage_keys"] = false
 	writePolicy()
+	serviceActionHTTP(t, mux, http.MethodPost, path+"/status", body, mutation.IdempotencyKey, http.StatusForbidden)
 	if _, err := e.service.mutateUse(ctx, reviewerSteward, actor, id, useID, UsePatch{ExpectedRevision: revision}, "release_rate_limit", mutation); !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Fatal("revoked replay", err)
 	}

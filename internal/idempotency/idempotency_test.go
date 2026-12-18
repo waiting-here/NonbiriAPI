@@ -127,6 +127,36 @@ func TestControlResponseOnlyReturnsAnExactUnexpiredSuccess(t *testing.T) {
 	check(input, "", nil)
 }
 
+func TestDonationResponseStaysInItsOriginalScope(t *testing.T) {
+	store := openStore(t)
+	actor, digest := actorAndDigest(t, "/api/donations/{id}/uses", struct{}{})
+	input := idempotency.BeginInput{Scope: idempotency.ScopeDonation, ActorHash: actor, Key: testKey, RequestHash: digest, DecisionNow: 100}
+	ctx := t.Context()
+	tx := beginTx(t, store)
+	defer tx.Rollback()
+	decision, err := idempotency.Begin(ctx, tx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const body = `{"revision":"7"}`
+	if err = idempotency.Complete(ctx, tx, decision, 200, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok, err := idempotency.DonationResponse(ctx, tx, input); err != nil || !ok || string(value) != body {
+		t.Fatalf("donation result %q, %v, %v", value, ok, err)
+	}
+	if _, ok, err := idempotency.ControlResponse(ctx, tx, input); err == nil || ok {
+		t.Fatal("control reader accepted a donation")
+	}
+	input.Scope = idempotency.ScopeControlMutation
+	if _, ok, err := idempotency.DonationResponse(ctx, tx, input); err == nil || ok {
+		t.Fatal("donation reader accepted a control request")
+	}
+	if _, ok, err := idempotency.ControlResponse(ctx, tx, input); err != nil || ok {
+		t.Fatal("unexpected control receipt", err)
+	}
+}
+
 func TestControlMutationReplayConflictAndExpiryBoundary(t *testing.T) {
 	store := openStore(t)
 	actor, digest := actorAndDigest(t, "/api/endpoints/{id}/keys/{keyId}", struct {

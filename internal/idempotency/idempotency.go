@@ -213,7 +213,7 @@ const controlResponseQuery = "SELECT request_hash,state,http_status,response_bod
 // an in-flight request from an expired one and is not proof of failure.
 // Callers must authorize the actor and the target in this read transaction.
 func ControlApplied(ctx context.Context, tx *sql.Tx, input BeginInput) (bool, error) {
-	return readControlReceipt(ctx, tx, input, nil)
+	return readReceipt(ctx, tx, input, ScopeControlMutation, nil)
 }
 
 // ControlResponse also reads the original result when the caller needs to
@@ -221,16 +221,31 @@ func ControlApplied(ctx context.Context, tx *sql.Tx, input BeginInput) (bool, er
 // requirements as ControlApplied apply. Project only the fields needed by the
 // caller, since a receipt may include balances that have since changed.
 func ControlResponse(ctx context.Context, tx *sql.Tx, input BeginInput) ([]byte, bool, error) {
+	return recordedResponse(ctx, tx, input, ScopeControlMutation)
+}
+
+// DonationApplied checks only the outcome in the donation scope.
+func DonationApplied(ctx context.Context, tx *sql.Tx, input BeginInput) (bool, error) {
+	return readReceipt(ctx, tx, input, ScopeDonation, nil)
+}
+
+// DonationResponse has the same actor, target and output restrictions as
+// ControlResponse, and accepts only requests in the donation scope.
+func DonationResponse(ctx context.Context, tx *sql.Tx, input BeginInput) ([]byte, bool, error) {
+	return recordedResponse(ctx, tx, input, ScopeDonation)
+}
+
+func recordedResponse(ctx context.Context, tx *sql.Tx, input BeginInput, scope Scope) ([]byte, bool, error) {
 	var body []byte
-	applied, err := readControlReceipt(ctx, tx, input, &body)
+	applied, err := readReceipt(ctx, tx, input, scope, &body)
 	if err != nil || !applied {
 		return nil, false, err
 	}
 	return body, true, nil
 }
 
-func readControlReceipt(ctx context.Context, tx *sql.Tx, input BeginInput, body *[]byte) (bool, error) {
-	if tx == nil || input.Scope != ScopeControlMutation || input.DecisionNow < 0 || input.DecisionNow > maxUnixSecond {
+func readReceipt(ctx context.Context, tx *sql.Tx, input BeginInput, scope Scope, body *[]byte) (bool, error) {
+	if tx == nil || input.Scope != scope || input.DecisionNow < 0 || input.DecisionNow > maxUnixSecond {
 		return false, errors.New("invalid control receipt lookup")
 	}
 	keyHash, err := KeyHash(input.Key)

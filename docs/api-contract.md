@@ -1055,7 +1055,25 @@ The ordinary approval page uses `POST {prefix}/donations/{id}/pending-review` fo
 
 Success returns HTTP 200 with the current role's donation projection, not an item-result array. All use decisions, donation state, audit and replay receipt commit together or all roll back. Rejecting a replacement retains the previous approved version; forced revocation remains a separate authorized operation. Ordinary approval does not create a charity binding; subsequent configuration selects the models and services.
 
-After an uncertain response, replay the original path, body and idempotency key. After a definite revision conflict, reread the entire pending set before forming a new decision. A failed refresh after success retries only the read. Existing `/review`, `/uses/review` and CallerKey creation/approval routes keep their own input and atomicity contracts; sequential item batches do not provide the whole-submission guarantee.
+After a definite revision conflict, reread the entire pending set before forming a new decision. Existing `/review`, `/uses/review` and CallerKey operations keep their own contracts. A series of item batches can leave a partially reviewed submission.
+
+**Checking a service change after an uncertain response**
+
+Use a cookie session and send `POST` to the original path with `/status` appended. Supply the original JSON body, `Idempotency-Key` and any applicable steward scope. The paths below are relative to `{prefix}/donations/{id}`.
+
+| Original operation | Session |
+| --- | --- |
+| `POST /uses`, `PATCH /uses/{useId}`, `DELETE /uses/{useId}/pending` | Owner |
+| `PATCH /uses/{useId}` for a rerank path, `POST /pending-review` | Administrator or steward |
+| `POST /uses/{useId}/failure-streak-reset`, `POST /uses/{useId}/rate-limit-release` | Owner, administrator or steward |
+
+The server checks current permissions, the target, actor, original method and canonical input. This read has a five-second budget. It never performs the change, records a new management action, reserves a key or extends the original 24-hour receipt. A successful check returns HTTP 200 with `Cache-Control: no-store` and one of the following outcomes.
+
+- `{"status":"applied"}` confirms that exact operation. For a failure reset the response also includes its original `failure_reset`. Read current state separately. If the refresh fails, retry only the refresh.
+- `{"status":"not_recorded"}` means no matching success is visible and the submitted versions still match. The original operation might still be running. Only retry explicitly, within the original receipt window, using the same write method, path, scope, key and content. Each write still checks all business rules.
+- `{"status":"superseded"}` means no matching success is visible and the submitted versions or target state have changed. Review the latest state before making another decision.
+
+A conflicting key or a pending receipt returns HTTP 409. A failed check or expired receipt cannot establish whether a prior change was applied. For a multi-service action keep confirmed results, check the interrupted service separately and wait for confirmation before starting remaining services.
 
 Creation and pending edits require a non-whitespace donor description, with the existing 1,024-code-point / 4,096-byte limit and LF normalization. Historical blank descriptions remain readable, reviewable and usable; review notes may still be empty. Creation also requires the explicit boolean `discord_public_thanks`, with no default. It records permission for an administrator or full steward to thank the donor manually in Discord. The value cannot change after submission. Old null values mean unconfirmed, cannot be backfilled, and are not consent. A pending edit cannot change this choice; omission preserves it. No automated Discord message is sent.
 
