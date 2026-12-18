@@ -12,6 +12,22 @@ import (
 	"time"
 )
 
+// IsReceiptLookup identifies web operations that require the original caller's
+// idempotency key. Pass a registered route without its admin or steward prefix.
+func IsReceiptLookup(method, path string) bool {
+	if method != http.MethodPost {
+		return false
+	}
+	switch path {
+	case "users/{id}/resources/status", "users/{id}/steward-permissions/status",
+		"donations/{id}/pending-review/status", "donations/{id}/uses/{useId}/status",
+		"donations/{id}/uses/{useId}/failure-streak-reset/status", "donations/{id}/uses/{useId}/rate-limit-release/status",
+		"activities/config/status", "activities/thursday/next/status", "activities/thursday/{periodId}/resume/status":
+		return true
+	}
+	return false
+}
+
 // DescribeRoute classifies registered route templates, never an untrusted URL.
 // Read-only POST operations are explicitly excluded.
 func DescribeRoute(method, pattern string) (Metadata, bool) {
@@ -29,15 +45,8 @@ func DescribeRoute(method, pattern string) (Metadata, bool) {
 		// Releasing a private read result does not change managed resources.
 		return Metadata{}, false
 	}
-	if method == http.MethodPost {
-		switch path {
-		case "users/{id}/resources/status", "users/{id}/steward-permissions/status",
-			"donations/{id}/pending-review/status", "donations/{id}/uses/{useId}/status",
-			"donations/{id}/uses/{useId}/failure-streak-reset/status", "donations/{id}/uses/{useId}/rate-limit-release/status",
-			"activities/config/status", "activities/thursday/next/status", "activities/thursday/{periodId}/resume/status":
-			// Reading an existing receipt never performs the original mutation.
-			return Metadata{}, false
-		}
+	if IsReceiptLookup(method, path) {
+		return Metadata{}, false
 	}
 	if strings.HasPrefix(path, "auth/") || path == "logout" || path == "login" || strings.HasPrefix(path, "management-operations/cleanup/prepare") {
 		return Metadata{}, false

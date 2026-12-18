@@ -56,6 +56,11 @@ func managementEffect(method, pattern string) ManagementEffect {
 	if method == http.MethodGet || method == http.MethodHead {
 		return ManagementRead
 	}
+	// Each assistant call gets a new host-generated key. A web receipt
+	// lookup with that key could never confirm the user's original request.
+	if managementlog.IsReceiptLookup(method, p) {
+		return ""
+	}
 	// A model can never approve its own plan, alter the conversation that is
 	// authorizing it, or submit a recursive assistant request.
 	if p == "ai/chat" || strings.HasPrefix(p, "ai/chat/") {
