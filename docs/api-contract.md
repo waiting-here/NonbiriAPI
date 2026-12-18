@@ -684,6 +684,7 @@ After verified Discord OAuth refuses sign-in for an active ban or blacklist, `GE
 | `GET /api/endpoints/{id}` | One owner endpoint by default. With `view=deletion`, returns only `endpoint_id`, `revision`, `key_count`, `manual_count`, `model_count`, `donation_count` (decimal strings) and `scope` (an opaque 64-character lowercase hexadecimal string). Counts cover endpoint key entries, manual models, distinct personal models and distinct donations using the endpoint. |
 | `PATCH /api/endpoints/{id}` | `{note?,enabled?,rerank_path?,expected_revision}`; origin and Connector are immutable. |
 | `DELETE /api/endpoints/{id}` | `{expected_revision,expected_scope?}` returns 204. The dashboard submits the `scope` shown in the deletion review. Changes to the endpoint, its key entries, manual models, personal model targets or donation memberships require a new review (409). Existing callers can omit `expected_scope` to check only the endpoint revision. Service keys and other endpoints remain. Report locks return `resource_locked`. |
+| `GET /api/endpoints/{id}/bindings` | Accepts only `page,page_size`. Lists the owner's binding targets on this endpoint in model and binding order, including unavailable targets. The key list's filters and current page have no effect. A model can have several targets. |
 | `GET /api/endpoints/{id}/keys` | `cursor,limit` or numbered `page,page_size`; numbered mode optionally accepts `q,enabled,donated,suspension_state,credential_available` and returns safe `EndpointKey` with `pagination`. |
 | `POST /api/endpoints/{id}/keys` | `{secret,note,enabled,force_store_false,ownership_confirmed:true,max_concurrency?,max_rpm?,concurrency_overflow?,rpm_overflow?,concurrency_queue_limit?,rpm_queue_limit?}`; returns 201 safe metadata. |
 | `PATCH /api/endpoints/{id}/keys/{keyId}` | `{note?,enabled?,force_store_false?,max_concurrency?,max_rpm?,concurrency_overflow?,rpm_overflow?,concurrency_queue_limit?,rpm_queue_limit?,expected_revision}`. |
@@ -829,7 +830,7 @@ New personal models default to `route_strategy:cache_balanced` when omitted. Exp
 
 Numbered endpoint responses include `browse.mainstream_categories`, a unique array containing `subscription` and/or `api_platform`. It matches the endpoint's connector type and canonical base URL against current active, enabled mainstream channels. An unmatched endpoint has an empty array. Channel edits, disablement and retirement are reflected on the next read; the endpoint's creation `origin` remains unchanged.
 
-Provider/model parts are bounded opaque strings and form the external `provider/model` name. `[公益]` is reserved. Binding DTOs contain only owner-safe endpoint/key display data, Connector type, upstream model ID, and order.
+Provider/model parts are bounded opaque strings and form the external `provider/model` name. `[公益]` is reserved. Binding DTOs contain only owner-safe endpoint/key display data, Connector type, upstream model ID, and order. Owner binding targets and endpoint or key binding rows can include `connection_name` and `credential_note`. The credential note labels the shared key. Keep it distinct from the note on a particular endpoint's key entry.
 
 Deleting a binding compacts the remaining order positions. An order update uses the exact current binding-ID permutation, so each surviving binding keeps its identity while positions change.
 
@@ -1141,6 +1142,13 @@ unhidden terminal or logically expired donations; `hidden` means hidden history;
 `ended` partition keys by their current logical membership/expiry. Both filtered views
 can return `refresh_at` even when the page is empty. A key expiring on another
 page can move rows or add an item to the ended view.
+
+For a key still available to its owner, the owner's key page can include
+`service_limits` with `max_concurrency`, `max_rpm`, `concurrency_overflow`,
+`rpm_overflow`, `concurrency_queue_limit` and `rpm_queue_limit`. These are the
+underlying service key's current settings across private and donated use.
+If the field is absent, the limits are unknown. Keep the donation's own
+usage caps separate.
 
 `PUT /api/donations/{id}/history` takes `{"hidden":true}` or false and returns
 `{donation_id,owner_hidden_at}`, with a nullable Unix-second timestamp. Only the
@@ -3114,6 +3122,16 @@ Management log and raw-diagnostic browser-session reads require a current admini
 | `GET {prefix}/abuse-audit/access-events`, `GET {prefix}/abuse-audit/access-summary` | Authenticated auxiliary events and separate anonymous counts. |
 
 `{prefix}` is `/admin/api` or `/api/steward`. Reads use bounded filters and pages, not an unrestricted header or body search. Access-event filters include `user_id,key_generation,path_kind,status_class,from,to,lookback_hours`, with `page_size` up to 100 and a separate opaque cursor. A maximum 30-day range and coverage/drop counters keep incomplete observations explicit. A zero ratio denominator is no sample, never an infinite risk score. `coverage.last_gap_at` is null when no capture gap has been recorded. Audit users, user details, shared IPs and access reads accept `lookback_hours` (integer 1–720), anchored to server time and mutually exclusive with `from`/`to`. With no time filter the default is 24 hours, except shared IPs use the configured window.
+
+For a live list of matches, use `GET {prefix}/abuse-audit/users?view=matches`
+with the desired signal. The service reads a bounded set of candidates to
+find up to `limit` matches. `scanned` counts candidates. `has_more` indicates
+that more candidates may remain, even after an empty batch. Keep the returned
+`from`, `to`, and `watermark` on subsequent reads, including a zero watermark.
+Pass `next` as `after`. With `signal=client`, also pass `next_at` as `after_at`
+so a continuation can resume within the same second. Compare the returned
+`revision` across reads. If it changes, restart the list with the current
+thresholds or client rules. This view does not create a saved scan.
 
 Administrator and steward diagnostic reads with `logs.unredacted` preserve the saved bytes. Without that grant, for level 5, valid IPv4 addresses in error payloads are replaced with `[redacted]` and error-body responses include `ipv4_redacted:true`; other roles omit this flag. Valid UTF-8 bodies use text. Other bodies retain base64 encoding after the same replacement in the decoded bytes. Level-5 bodies also apply the non-mainstream DNS-identifier projection above, in either encoding; all other bytes are preserved. Copies and downloads use this role-authorized payload. Byte counts and truncation metadata describe the original stored capture. While an attempt is active, its exact claim supplies endpoint metadata for this projection. If neither a saved attempt nor its claim can identify the endpoint, level 5 receives the `[redacted]` placeholder for that body in the existing encoding. Authorized source-IP observations retain the saved address. Long previews mount when expanded and show the complete authorized text. Exact role/account changes clear prior diagnostic state and reject late responses; refreshing the same identity and role preserves current views.
 

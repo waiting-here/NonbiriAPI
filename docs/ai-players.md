@@ -53,11 +53,38 @@ For `bidding`, `likes` and `gwent`, the player base is `/api/games/{game}/compan
 
 | Method and suffix | Purpose |
 | --- | --- |
-| GET (base), PUT /preferences | Resume the current game and manage memory and global consent. |
+| GET (base) | Read `preferences` and the active game or latest retained game. |
+| PATCH /preferences | Change one choice and return both current choices. |
+| PUT /preferences | Replace both choices, including the sharing flag. |
 | POST /matches, GET /matches/{id} | Start a free match or read its current seat view. |
 | POST /matches/{id}/actions, POST /matches/{id}/abandon | Submit the current window's action or end the game. |
 | GET /history, GET /matches/{id}/replay | Read the player's retained games and replay a step. |
 | GET /programs | Read the built-in version and the game's upload availability. |
+
+To change one setting, read `preferences` first. Send exactly one pair to
+`PATCH /preferences`, for example
+`{"expected_memory":"none","memory":"opponent"}` or
+`{"expected_contribute":true,"contribute":false}`. The memory options are
+`none`, `opponent` and `shared`. The server accepts the change if that setting
+still has the expected value or already has the requested value. The other
+setting keeps its current value. Use the full `PUT` only when intentionally
+replacing both values, since it skips the comparison.
+
+Send an `Idempotency-Key` on `POST /matches`. Include the player's choices
+in the start payload. For example, a Bidding match can start with
+
+```json
+{"mode":"standard","program":"official","difficulty":1,"expected_preferences":{"memory":"opponent","contribute":false}}
+```
+
+Older clients that omit `expected_preferences` use the saved choices. On HTTP 409
+`refresh_required`, read the current choices and ask the player to review
+them. After a lost start response, retry the same body with the original
+`Idempotency-Key` to recover a match that already started.
+
+For `GET /history`, send `page` and `page_size` (1–100 items, default 20).
+Use the returned `page` with `total` and `items`. If older games expired, the
+server moves a missing page back to the last available page.
 
 The administrator base is `/admin/api/games/{game}/companion`. GET reports `upload_global_enabled`, `upload_game_enabled` and effective `upload_available`, all `false` in this release, alongside the game's companion settings. POST `/settings` takes `{enabled}` and an `Idempotency-Key` to turn companion play on or off.
 
