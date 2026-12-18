@@ -2075,9 +2075,9 @@ Persistent wildcard rules use `{prefix}/overview/endpoints/tag-rules`:
 
 | Method | Input and result |
 | --- | --- |
-| `GET` | Optional `q`, `page`, `page_size`; numbered `{data,next_cursor:null,pagination}` with `{pattern,action,tags}` rows. Requires `endpoints.read` for stewards. |
-| `PUT` | `{pattern,action:"add"\|"remove",tags:string[]}`; upserts one pattern. Add requires at least one known tag; remove requires an empty array. |
-| `DELETE` | `{pattern}`; deletes the rule if present. |
+| `GET` | Optional `page`, `page_size` and either substring `q` or exact `pattern` (zero or one row). Returns `{data,next_cursor:null,pagination}` with `{pattern,action,tags}` rows. Requires `endpoints.read` for stewards. |
+| `PUT` | `{pattern,action:"add"\|"remove",tags:string[],expected_rule?}` upserts one pattern. Add requires at least one known tag; remove requires an empty array. |
+| `DELETE` | `{pattern,expected_rule?}` deletes the rule if present. |
 
 Writes require the existing idempotency key and `endpoints.tags` grant and return
 204. Use `*.example.com` to match `example.com` and any depth of subdomains;
@@ -2089,6 +2089,17 @@ remove clears earlier effective tags, and a more specific add can add again.
 Original manual tags remain stored. Deleting a rule recomputes effective tags
 from the remaining rules and manual originals. Changes affect current scope but
 do not rewrite approval history, bindings or donation source metadata.
+
+The management pages always send `expected_rule`. Refresh older tabs to use
+this check. Existing clients may omit it to keep unconditional writes. To create
+a rule only if absent, send `"expected_rule":null` with PUT. To edit or delete a
+rule, supply the complete `{pattern,action,tags}` row read for the same normalized
+pattern. DELETE does not accept null. Tag order and duplicates do not matter.
+A missing or different rule, or a duplicate creation, returns 409 `conflict`
+without applying the proposed change. Read the exact pattern and review it before
+submitting a new request. Use the original key and expectation for a lost reply.
+A replay confirms the earlier write, even if the rule has since changed. The
+check compares content, so replacing a rule with identical values is equivalent.
 
 A custom donation whose entire submitted resource set has mainstream-qualified
 endpoints can use the existing automatic-approval path when newly submitted or
