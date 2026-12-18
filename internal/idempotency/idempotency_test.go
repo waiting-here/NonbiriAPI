@@ -91,6 +91,42 @@ func TestControlAppliedRequiresCompletedSuccess(t *testing.T) {
 	}
 }
 
+func TestControlResponseOnlyReturnsAnExactUnexpiredSuccess(t *testing.T) {
+	store := openStore(t)
+	actor, digest := actorAndDigest(t, "/api/activities/welfare/claims", struct{}{})
+	input := idempotency.BeginInput{Scope: idempotency.ScopeControlMutation, ActorHash: actor, Key: testKey, RequestHash: digest, DecisionNow: 100}
+	tx := beginTx(t, store)
+	defer tx.Rollback()
+	check := func(in idempotency.BeginInput, want string, wantErr error) {
+		t.Helper()
+		body, found, err := idempotency.ControlResponse(t.Context(), tx, in)
+		if string(body) != want || found != (want != "") || !errors.Is(err, wantErr) {
+			t.Fatalf("response=%q found=%t error=%v", body, found, err)
+		}
+	}
+	check(input, "", nil)
+	decision, err := idempotency.Begin(t.Context(), tx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(input, "", idempotency.ErrInProgress)
+	const result = `{"awarded":"0"}`
+	if err := idempotency.Complete(t.Context(), tx, decision, 200, []byte(result)); err != nil {
+		t.Fatal(err)
+	}
+	check(input, result, nil)
+	other := input
+	other.RequestHash[0] ^= 1
+	check(other, "", idempotency.ErrConflict)
+	other = input
+	other.ActorHash[0] ^= 1
+	check(other, "", nil)
+	input.DecisionNow += idempotency.ReplayWindowSeconds - 1
+	check(input, result, nil)
+	input.DecisionNow++
+	check(input, "", nil)
+}
+
 func TestControlMutationReplayConflictAndExpiryBoundary(t *testing.T) {
 	store := openStore(t)
 	actor, digest := actorAndDigest(t, "/api/endpoints/{id}/keys/{keyId}", struct {

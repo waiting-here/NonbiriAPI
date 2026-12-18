@@ -201,16 +201,35 @@ type BeginInput struct {
 	ReplaySeconds int64
 }
 
-const controlReceiptQuery = `
-SELECT request_hash,state,http_status
+const liveControlRecord = `
 FROM idempotency_records
 WHERE scope=? AND actor_scope_hash=? AND key_hash=? AND expires_at>?`
+
+const controlReceiptQuery = "SELECT request_hash,state,http_status" + liveControlRecord
+const controlResponseQuery = "SELECT request_hash,state,http_status,response_body" + liveControlRecord
 
 // ControlApplied checks an exact, unexpired successful control mutation. It
 // never claims a key or changes an existing record. A miss cannot distinguish
 // an in-flight request from an expired one and is not proof of failure.
 // Callers must authorize the actor and the target in this read transaction.
 func ControlApplied(ctx context.Context, tx *sql.Tx, input BeginInput) (bool, error) {
+	return readControlReceipt(ctx, tx, input, nil)
+}
+
+// ControlResponse also reads the original result when the caller needs to
+// distinguish outcomes of a successful operation. The same authorization
+// requirements as ControlApplied apply. Project only the fields needed by the
+// caller, since a receipt may include balances that have since changed.
+func ControlResponse(ctx context.Context, tx *sql.Tx, input BeginInput) ([]byte, bool, error) {
+	var body []byte
+	applied, err := readControlReceipt(ctx, tx, input, &body)
+	if err != nil || !applied {
+		return nil, false, err
+	}
+	return body, true, nil
+}
+
+func readControlReceipt(ctx context.Context, tx *sql.Tx, input BeginInput, body *[]byte) (bool, error) {
 	if tx == nil || input.Scope != ScopeControlMutation || input.DecisionNow < 0 || input.DecisionNow > maxUnixSecond {
 		return false, errors.New("invalid control receipt lookup")
 	}
@@ -221,8 +240,14 @@ func ControlApplied(ctx context.Context, tx *sql.Tx, input BeginInput) (bool, er
 	var storedHash []byte
 	var state string
 	var status int
-	err = tx.QueryRowContext(ctx, controlReceiptQuery,
-		string(input.Scope), input.ActorHash[:], keyHash[:], input.DecisionNow).Scan(&storedHash, &state, &status)
+	query := controlReceiptQuery
+	columns := []any{&storedHash, &state, &status}
+	if body != nil {
+		query = controlResponseQuery
+		columns = append(columns, body)
+	}
+	err = tx.QueryRowContext(ctx, query,
+		string(input.Scope), input.ActorHash[:], keyHash[:], input.DecisionNow).Scan(columns...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -235,7 +260,7 @@ func ControlApplied(ctx context.Context, tx *sql.Tx, input BeginInput) (bool, er
 	if state == "accepted" {
 		return false, ErrInProgress
 	}
-	if state != "completed" || status < 200 || status >= 300 {
+	if state != "completed" || status < 200 || status >= 300 || (body != nil && len(*body) > MaxResponseBytes) {
 		return false, ErrState
 	}
 	return true, nil
