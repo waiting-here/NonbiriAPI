@@ -2113,8 +2113,13 @@ describe('experimental policy and charity controls', () => {
         return jsonResponse(donation);
       }
       if (path === '/admin/api/donations/9/uses') {
+        const keyId = url.searchParams.get('donation_key_id');
         const page = managementNumberedPage(
-          uses().filter((row) => url.searchParams.get('state') !== 'pending' || row.pending),
+          uses().filter(
+            (row) =>
+              (url.searchParams.get('state') !== 'pending' || row.pending) &&
+              (!keyId || row.donation_key_id === keyId),
+          ),
         );
         return jsonResponse({
           ...page,
@@ -2175,7 +2180,21 @@ describe('experimental policy and charity controls', () => {
       rejected: '1',
     });
     const keyCard = manage.closest('section')!;
-    const note = within(keyCard).getByLabelText('Review note');
+    expect(within(keyCard).queryByLabelText('Review note')).toBeNull();
+    await view.user.click(within(keyCard).getByText('Quotas, settings and details'));
+    const note = await within(keyCard).findByLabelText('Review note');
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) => {
+          const url = new URL(String(input), 'https://app.example');
+          return (
+            url.pathname === '/admin/api/donations/9/uses' &&
+            url.searchParams.get('donation_key_id') === '6'
+          );
+        }),
+      ).toBe(true),
+    );
+    expect(within(keyCard).queryByRole('alert')).toBeNull();
     await view.user.clear(note);
     await view.user.type(note, 'Reviewed use');
     await view.user.click(within(keyCard).getByRole('button', { name: 'Save key limits' }));
