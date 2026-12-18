@@ -1215,6 +1215,94 @@ test('user station serves decodable whale artwork and admin build omits the pack
   expect(adminAssets).not.toContain('whale-haven');
 });
 
+test('all Haven actions and full lot amounts fit the panel with enlarged text', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.snapshot.wallet.pearls = 15;
+  const quantities: string[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/profile')) return route.fulfill({ json: profile });
+    expect(path).toMatch(/\/exchange\/quote$/);
+    const n = route.request().postDataJSON().quantity;
+    quantities.push(n);
+    return route.fulfill({ json: exchangeQuote(profile, n) });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const dock = page.getByRole('navigation', { name: 'Haven navigation' });
+  await expect(dock.getByRole('button')).toHaveCount(7);
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '32px';
+    await document.fonts.ready;
+  });
+  const panel = page.locator('#game-control-deck');
+  for (const [width, height] of [
+    [320, 812],
+    [1133, 650],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(() =>
+        dock.evaluate((node) => {
+          const bounds = node.getBoundingClientRect();
+          const stage = node.closest('.ocean-frame')!.getBoundingClientRect();
+          return (
+            bounds.left >= stage.left &&
+            bounds.right <= stage.right &&
+            node.scrollWidth <= node.clientWidth + 1 &&
+            [...node.querySelectorAll('button')].every((button) => {
+              const rect = button.getBoundingClientRect();
+              const label = button.querySelector('.dock-item__label')!.getBoundingClientRect();
+              return (
+                rect.width >= 36 &&
+                rect.height >= 40 &&
+                label.left >= rect.left - 1 &&
+                label.right <= rect.right + 1 &&
+                rect.left >= bounds.left - 1 &&
+                rect.right <= bounds.right + 1
+              );
+            })
+          );
+        }),
+      )
+      .toBe(true);
+    for (const name of ['Whale', 'Visits', 'Bag', 'Activity', 'Coins']) {
+      await dock.getByRole('button', { name, exact: true }).click();
+      await expect(panel.getByRole('button', { name: 'Close panel' })).toBeInViewport();
+      await expect
+        .poll(() =>
+          panel.evaluate((node) => {
+            const deck = node.querySelector('.deck-body')!;
+            const menu = document.querySelector('.floating-dock')!;
+            return (
+              deck.clientHeight > 120 &&
+              deck.scrollWidth <= deck.clientWidth + 1 &&
+              node.getBoundingClientRect().bottom <= menu.getBoundingClientRect().top
+            );
+          }),
+        )
+        .toBe(true);
+    }
+    await panel.getByRole('button', { name: 'Review quote' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('4,300 general credits');
+    expect(
+      await dialog
+        .locator('.nb-dialog__scroll')
+        .evaluate((n) => n.scrollWidth <= n.clientWidth + 1),
+    ).toBe(true);
+    await page.keyboard.press('Escape');
+    await panel.getByRole('button', { name: 'Close panel' }).click();
+    await expect(panel).toHaveCount(0);
+  }
+  expect(quantities.filter((n) => n !== '0')).toEqual(['1', '1']);
+});
+
 test('changing lots cancels an earlier Whale Haven quote without exchanging', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));

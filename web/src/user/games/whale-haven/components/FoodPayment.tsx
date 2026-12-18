@@ -24,7 +24,7 @@ export function FoodPayment({
   const shortfall = total - game - general;
   const credits = t('积分', 'credits');
   return (
-    <div className="nb-stack nb-stack--sm">
+    <div className="nb-stack nb-stack--sm wh-food-payment">
       <strong>
         {t('合计', 'Total')} <Amount value={total} unit={credits} />
       </strong>

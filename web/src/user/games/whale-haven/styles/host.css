@@ -93,6 +93,16 @@
 }
 .whale-haven .deck-panel {
   z-index: 40;
+  --deck-top: calc(var(--nb-topbar-height, 4rem) + 6px);
+  --deck-room: max(208px, calc(100dvh - var(--deck-top) - 90px - env(safe-area-inset-bottom, 0px)));
+  scroll-margin-block-start: var(--deck-top);
+}
+.whale-haven .deck-panel--drawer {
+  top: auto;
+  height: min(calc(100% - 143px), var(--deck-room));
+}
+.whale-haven .deck-panel--sheet {
+  max-height: min(74%, var(--deck-room), calc(100% - 96px));
 }
 .whale-haven :where(button, input, select) {
   max-width: 100%;
@@ -114,10 +124,12 @@
   align-items: flex-end;
 }
 .wh-buttons input {
-  max-width: 8rem;
+  max-width: min(100%, 8rem);
 }
 .wh-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 100%;
   gap: var(--nb-space-1);
   min-width: 0;
 }
@@ -173,6 +185,24 @@
   flex-wrap: wrap;
   gap: var(--nb-space-1) var(--nb-space-3);
   padding-block: 0.2rem;
+}
+.wh-quote :is(dt, dd),
+.wh-quote + p,
+.whale-haven .deck-body--exchange .voyage-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wh-food-payment .nb-amount,
+.nb-amount.wh-confirm-amount,
+.wh-quote .nb-amount,
+.wh-quote + p .nb-amount,
+.whale-haven .deck-body--exchange .nb-amount {
+  display: inline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.whale-haven .deck-body--exchange .voyage-card {
+  grid-template-columns: minmax(0, 1fr);
 }
 .wh-quote dd {
   margin: 0 0 0 auto;
@@ -358,13 +388,86 @@
     grid-row: 2 / -1;
   }
 }
-@container whale-stage (width < 24rem) {
+/* Keep all seven actions within the scene, even in a short desktop window.
+   On a narrow stage, stack icons above labels before splitting into two rows. */
+@container whale-stage (width < 55rem) {
   .whale-haven .floating-dock {
-    width: calc(100% - 0.6rem);
-    gap: 0.1rem;
-    padding-inline: 0.25rem;
+    width: min(var(--dock-width), calc(100% - 12px));
+    gap: 2px;
+    padding: 3px 4px;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   }
   .whale-haven .dock-item {
-    padding-inline: 0.06rem;
+    min-height: 44px;
+    min-width: 0;
+    flex-direction: column;
+    padding: 2px;
+    gap: 3px;
+  }
+  .whale-haven .dock-item + .dock-item::before {
+    display: none;
+  }
+  .whale-haven .dock-item__icon > svg {
+    width: 18px;
+    height: 18px;
+  }
+  .whale-haven .dock-item__label {
+    font-size: 0.66rem;
+    white-space: nowrap;
+  }
+  .whale-haven .diegetic-prop {
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@container whale-stage (width < 21rem) {
+  .whale-haven .dock-item__label {
+    font-size: 0.61rem;
+  }
+}
+@container whale-stage (width < 17.5rem) {
+  .whale-haven .floating-dock {
+    width: calc(100% - 8px);
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 2px 0;
+    padding-inline: 2px;
+    border-radius: 22px;
+  }
+  .whale-haven .dock-item {
+    grid-column: span 3;
+    padding-inline: 0;
+  }
+  .whale-haven .dock-item:nth-child(n + 5) {
+    grid-column: span 4;
+  }
+  .whale-haven .deck-panel--sheet,
+  .whale-haven .diegetic-prop {
+    bottom: calc(116px + env(safe-area-inset-bottom, 0px));
+  }
+  .whale-haven .deck-panel--sheet {
+    max-height: min(
+      74%,
+      max(208px, calc(var(--deck-room) - 38px)),
+      calc(100% - 128px - env(safe-area-inset-bottom, 0px))
+    );
+  }
+  .whale-haven .whale-actor:not(.is-at-bed) {
+    bottom: calc(var(--whale-base) + 52px);
+  }
+  .whale-haven .hud-strip {
+    margin-bottom: 52px;
+    --dock-clearance: calc(max(116px, 5rem) + env(safe-area-inset-bottom, 0px));
+  }
+}
+@container whale-stage (width >= 55rem) {
+  .whale-haven .floating-dock {
+    width: min(max(var(--dock-width), 52rem), calc(100% - 42px));
+    padding-block: min(0.45rem, 7px);
+  }
+  .whale-haven .dock-item {
+    padding-block: min(0.42rem, 6px);
+  }
+  .whale-haven .dock-item__icon > svg {
+    width: 20px;
+    height: 20px;
   }
 }

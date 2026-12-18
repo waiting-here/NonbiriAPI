@@ -152,7 +152,7 @@ export function MenuPositionButton({
       aria-controls="game-control-deck"
     >
       {bottom ? <PanelBottom size={18} /> : <PanelRight size={18} />}
-      {bottom ? t('移到底部', 'Dock below') : t('移到右侧', 'Dock right')}
+      <span>{bottom ? t('移到底部', 'Dock below') : t('移到右侧', 'Dock right')}</span>
     </button>
   );
 }
@@ -176,6 +176,7 @@ export function ControlDeck({
   children,
 }: ControlDeckProps) {
   const t = useWhaleText();
+  const panel = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -190,6 +191,7 @@ export function ControlDeck({
       guest.scrollIntoView({ block: 'nearest' });
     } else {
       heading.current?.focus({ preventScroll: true });
+      panel.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
   }, [activeTab, hidden, focusTarget]);
 
@@ -199,6 +201,7 @@ export function ControlDeck({
   return (
     <aside
       id="game-control-deck"
+      ref={panel}
       className={`deck-panel deck-panel--${menuMode} is-open`}
       hidden={hidden}
       aria-labelledby="deck-title"

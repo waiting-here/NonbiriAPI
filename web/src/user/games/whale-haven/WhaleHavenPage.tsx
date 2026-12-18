@@ -688,6 +688,7 @@ function WhaleGame() {
                                 `Spend ${q.source_pearls} whale coins for ${q.quantity} ${q.quantity === '1' ? 'lot' : 'lots'}. You would receive `,
                               )}
                               <Amount
+                                className="wh-confirm-amount"
                                 value={q.net_general_milli}
                                 unit={t('通用积分', 'general credits')}
                               />

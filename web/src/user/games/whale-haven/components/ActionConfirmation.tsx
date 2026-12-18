@@ -108,6 +108,7 @@ export function ActionConfirmation({
                 <>
                   {t('原合计 ', 'Previous total ')}
                   <Amount
+                    className="wh-confirm-amount"
                     value={BigInt(oldPrice) * BigInt(command.quantity ?? 1)}
                     unit={t('积分', 'credits')}
                   />
