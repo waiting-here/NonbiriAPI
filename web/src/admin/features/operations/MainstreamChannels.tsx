@@ -25,13 +25,8 @@ import {
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import './mainstream-channels.css';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import {
-  Card,
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  PageHeader,
-} from '@shared/components/States';
+import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
+import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { conflictOrUnknown } from '@shared/operations/api';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
@@ -629,7 +624,6 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
       ) : null}
       <Card>
         <FilterBar
-          query={channels}
           activeCount={Number(state !== 'active')}
           search={
             <>
@@ -663,34 +657,35 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
             </>
           }
         />
-        {session.error || authorityLoss ? (
-          <ErrorState
-            error={session.error ?? authorityLoss}
-            onRetry={() => {
-              void session.refetch().then((result) => {
-                if (result.data && !result.error) {
-                  setAuthorityLoss(null);
-                  void channels.refetch();
-                }
-              });
-            }}
-          />
-        ) : session.isPending || (channels.isPending && !pageData) ? (
-          <LoadingState />
-        ) : channels.error && !pageData ? (
-          <ErrorState error={channels.error} onRetry={() => void channels.refetch()} />
-        ) : pageData ? (
-          <div className="channel-list nb-wide-table-region" aria-busy={busy}>
-            {channels.error ? (
-              <ErrorState error={channels.error} onRetry={() => void channels.refetch()} />
-            ) : null}
-            {pageData.data.length === 0 ? (
-              <EmptyState
-                title={t('admin.mainstreamChannels.empty.title')}
-                body={t('admin.mainstreamChannels.empty.body')}
-              />
-            ) : (
-              <>
+        <div {...pager.results(t('admin.mainstreamChannels.title'))} className="nb-stack">
+          {session.error || authorityLoss ? (
+            <ErrorState
+              error={session.error ?? authorityLoss}
+              onRetry={() => {
+                void session.refetch().then((result) => {
+                  if (result.data && !result.error) {
+                    setAuthorityLoss(null);
+                    void channels.refetch();
+                  }
+                });
+              }}
+            />
+          ) : session.isPending || (channels.isPending && !pageData) ? (
+            <LoadingState />
+          ) : channels.error && !pageData ? (
+            <ErrorState error={channels.error} onRetry={() => void channels.refetch()} />
+          ) : pageData ? (
+            <div className="channel-list nb-wide-table-region" aria-busy={busy}>
+              <QueryFeedback query={channels} />
+              {channels.error ? (
+                <ErrorState error={channels.error} onRetry={() => void channels.refetch()} />
+              ) : null}
+              {pageData.data.length === 0 ? (
+                <EmptyState
+                  title={t('admin.mainstreamChannels.empty.title')}
+                  body={t('admin.mainstreamChannels.empty.body')}
+                />
+              ) : (
                 <DataTable
                   caption={t('admin.mainstreamChannels.title')}
                   rows={pageData.data}
@@ -809,28 +804,13 @@ export function MainstreamChannelsPanel({ showHeader = false }: { showHeader?: b
                     },
                   ]}
                 />
-                <PagePagination
-                  metadata={pageData.pagination}
-                  requestedPage={pager.page}
-                  busy={busy}
-                  onPageChange={pager.setPage}
-                  onPageSizeChange={pager.setPageSize}
-                />
-              </>
-            )}
-            {pageData.data.length === 0 ? (
-              <PagePagination
-                metadata={pageData.pagination}
-                requestedPage={pager.page}
-                busy={busy}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
-              />
-            ) : null}
-          </div>
-        ) : (
-          <LoadingState />
-        )}
+              )}
+              <PagePagination metadata={pageData.pagination} {...pager.controls} busy={busy} />
+            </div>
+          ) : (
+            <LoadingState />
+          )}
+        </div>
       </Card>
 
       <ExpandablePanel

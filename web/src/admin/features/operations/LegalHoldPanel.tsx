@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
+import { usePageResults, revealPageResults } from '@shared/operations/usePageResults';
 import { useSearchState } from '@shared/operations/useSearchState';
 import {
   captureStationSession,
@@ -217,6 +219,11 @@ function LegalHoldSessionPanel({
       selectedParamReady &&
       !session.isPending &&
       !session.isFetching,
+  );
+  const detailRegion = usePageResults(t('admin.legalHolds.detail.title'));
+  const { listRef, detailRef, remember } = useDetailNavigation(
+    selected,
+    !session.isFetching && !list.isFetching && !list.isPending,
   );
   const reconcile = async () => {
     if (!session.data || !client.getQueryData(['admin', 'session'])) return;
@@ -625,191 +632,196 @@ function LegalHoldSessionPanel({
             </>
           }
         />
-        {sessionError ? (
-          <ErrorState error={sessionError} onRetry={() => void session.refetch()} />
-        ) : !session.data || session.isPending ? (
-          <LoadingState />
-        ) : list.error ? (
-          <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-        ) : !pageData ? (
-          <LoadingState />
-        ) : (
-          <div aria-busy={busy}>
-            {busy ? <LoadingState /> : null}
-            {pageData.data.length === 0 ? (
-              <EmptyState
-                title={t('admin.legalHolds.empty.title')}
-                body={t('admin.legalHolds.empty.body')}
-              />
-            ) : (
-              <DataTable
-                caption={t('admin.legalHolds.table.object')}
-                rows={pageData.data}
-                rowKey={(hold) => hold.id}
-                columns={[
-                  {
-                    key: 'object',
-                    header: t('admin.legalHolds.table.object'),
-                    cell: 'title',
-                    render: (hold) => t(KIND_LABEL_KEYS[hold.object_kind]),
-                  },
-                  {
-                    key: 'ref',
-                    header: t('admin.legalHolds.create.objectReference'),
-                    mobileLabel: t('admin.legalHolds.create.objectReference'),
-                    cell: 'meta',
-                    render: (hold) => <span className="mono legal-hold-wrap">{hold.object_ref}</span>,
-                  },
-                  {
-                    key: 'state',
-                    header: t('admin.legalHolds.table.state'),
-                    cell: 'status',
-                    render: (hold) => (
-                      <StatusBadge tone={hold.state === 'active' ? 'warn' : 'neutral'}>
-                        {t(STATE_LABEL_KEYS[hold.state])}
-                      </StatusBadge>
-                    ),
-                  },
-                  {
-                    key: 'window',
-                    header: t('admin.legalHolds.table.window'),
-                    mobileLabel: t('admin.legalHolds.table.window'),
-                    cell: 'meta',
-                    render: (hold) =>
-                      `${formatDateTime(hold.created_at)} — ${formatDateTime(hold.expires_at)}`,
-                  },
-                  {
-                    key: 'detail',
-                    header: t('admin.legalHolds.table.detail'),
-                    cell: 'action',
-                    render: (hold) => (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => setSelected(hold.id)}
-                      >
-                        {t('admin.legalHolds.actions.metadata')}
-                      </Button>
-                    ),
-                  },
-                ]}
-              />
-            )}
-            <PagePagination
-              metadata={pageData.pagination}
-              requestedPage={pager.page}
-              busy={busy}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          </div>
-        )}
+        <div {...pager.results(t('admin.legalHolds.title'))} className="nb-stack" ref={listRef}>
+          {sessionError ? (
+            <ErrorState error={sessionError} onRetry={() => void session.refetch()} />
+          ) : !session.data || session.isPending ? (
+            <LoadingState />
+          ) : list.error ? (
+            <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+          ) : !pageData ? (
+            <LoadingState />
+          ) : (
+            <div aria-busy={busy}>
+              {busy ? <LoadingState /> : null}
+              {pageData.data.length === 0 ? (
+                <EmptyState
+                  title={t('admin.legalHolds.empty.title')}
+                  body={t('admin.legalHolds.empty.body')}
+                />
+              ) : (
+                <DataTable
+                  caption={t('admin.legalHolds.table.object')}
+                  rows={pageData.data}
+                  rowKey={(hold) => hold.id}
+                  columns={[
+                    {
+                      key: 'object',
+                      header: t('admin.legalHolds.table.object'),
+                      cell: 'title',
+                      render: (hold) => t(KIND_LABEL_KEYS[hold.object_kind]),
+                    },
+                    {
+                      key: 'ref',
+                      header: t('admin.legalHolds.create.objectReference'),
+                      mobileLabel: t('admin.legalHolds.create.objectReference'),
+                      cell: 'meta',
+                      render: (hold) => (
+                        <span className="mono legal-hold-wrap">{hold.object_ref}</span>
+                      ),
+                    },
+                    {
+                      key: 'state',
+                      header: t('admin.legalHolds.table.state'),
+                      cell: 'status',
+                      render: (hold) => (
+                        <StatusBadge tone={hold.state === 'active' ? 'warn' : 'neutral'}>
+                          {t(STATE_LABEL_KEYS[hold.state])}
+                        </StatusBadge>
+                      ),
+                    },
+                    {
+                      key: 'window',
+                      header: t('admin.legalHolds.table.window'),
+                      mobileLabel: t('admin.legalHolds.table.window'),
+                      cell: 'meta',
+                      render: (hold) =>
+                        `${formatDateTime(hold.created_at)} — ${formatDateTime(hold.expires_at)}`,
+                    },
+                    {
+                      key: 'detail',
+                      header: t('admin.legalHolds.table.detail'),
+                      cell: 'action',
+                      render: (hold) => (
+                        <Button
+                          id={pager.controls.resultsId + '-' + hold.id}
+                          variant="secondary"
+                          size="sm"
+                          disabled={busy}
+                          onClick={(event) => {
+                            remember(event.currentTarget);
+                            if (selected === hold.id) revealPageResults(detailRegion.id);
+                            else setSelected(hold.id);
+                          }}
+                        >
+                          {t('admin.legalHolds.actions.metadata')}
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+              )}
+              <PagePagination metadata={pageData.pagination} {...pager.controls} busy={busy} />
+            </div>
+          )}
+        </div>
       </Card>
       {selected ? (
         <Card>
-          {detail.isPending ? (
-            <LoadingState />
-          ) : detail.error ? (
-            <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
-          ) : (
-            <div className="nb-stack nb-stack--sm">
-              <div className="legal-hold-head">
-                <h3>{t('admin.legalHolds.detail.title')}</h3>
-                <Button variant="ghost" size="sm" onClick={closeDetail}>
-                  {t('admin.legalHolds.actions.close')}
-                </Button>
-              </div>
-              <dl className="nb-facts nb-facts--inline">
-                <div>
-                  <dt>{t('admin.legalHolds.detail.idRevision')}</dt>
-                  <dd>
-                    {detail.data.id} / {detail.data.revision}
-                  </dd>
+          <div {...detailRegion} ref={detailRef}>
+            {detail.isPending ? (
+              <LoadingState />
+            ) : detail.error ? (
+              <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
+            ) : (
+              <div className="nb-stack nb-stack--sm">
+                <div className="legal-hold-head">
+                  <h3>{t('admin.legalHolds.detail.title')}</h3>
+                  <Button variant="ghost" size="sm" onClick={closeDetail}>
+                    {t('admin.legalHolds.actions.close')}
+                  </Button>
                 </div>
-                <div>
-                  <dt>{t('admin.legalHolds.detail.object')}</dt>
-                  <dd>
-                    {t(KIND_LABEL_KEYS[detail.data.object_kind])} · {detail.data.object_ref}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{t('admin.legalHolds.detail.state')}</dt>
-                  <dd>{t(STATE_LABEL_KEYS[detail.data.state])}</dd>
-                </div>
-                <div>
-                  <dt>{t('admin.legalHolds.detail.basis')}</dt>
-                  <dd>{detail.data.basis}</dd>
-                </div>
-                <div>
-                  <dt>{t('admin.legalHolds.detail.expires')}</dt>
-                  <dd>{formatDateTime(detail.data.expires_at)}</dd>
-                </div>
-                {detail.data.end_reason ? (
+                <dl className="nb-facts nb-facts--inline">
                   <div>
-                    <dt>{t('admin.legalHolds.detail.endReason')}</dt>
+                    <dt>{t('admin.legalHolds.detail.idRevision')}</dt>
                     <dd>
-                      {detail.data.state === 'expired'
-                        ? t('admin.legalHolds.endReason.expired')
-                        : t('admin.legalHolds.endReason.released', {
-                            reason: detail.data.end_reason,
-                          })}
+                      {detail.data.id} / {detail.data.revision}
                     </dd>
                   </div>
+                  <div>
+                    <dt>{t('admin.legalHolds.detail.object')}</dt>
+                    <dd>
+                      {t(KIND_LABEL_KEYS[detail.data.object_kind])} · {detail.data.object_ref}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t('admin.legalHolds.detail.state')}</dt>
+                    <dd>{t(STATE_LABEL_KEYS[detail.data.state])}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('admin.legalHolds.detail.basis')}</dt>
+                    <dd>{detail.data.basis}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('admin.legalHolds.detail.expires')}</dt>
+                    <dd>{formatDateTime(detail.data.expires_at)}</dd>
+                  </div>
+                  {detail.data.end_reason ? (
+                    <div>
+                      <dt>{t('admin.legalHolds.detail.endReason')}</dt>
+                      <dd>
+                        {detail.data.state === 'expired'
+                          ? t('admin.legalHolds.endReason.expired')
+                          : t('admin.legalHolds.endReason.released', {
+                              reason: detail.data.end_reason,
+                            })}
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+                {detail.data.state === 'active' ? (
+                  <>
+                    <Fields>
+                      <Field size="long" label={t('admin.legalHolds.release.reason')}>
+                        {(props) => (
+                          <input
+                            {...props}
+                            maxLength={1024}
+                            value={releaseDraft.reason}
+                            onChange={(event) =>
+                              setReleaseDraft({ ...releaseDraft, reason: event.target.value })
+                            }
+                          />
+                        )}
+                      </Field>
+                      <Field label={t('admin.legalHolds.release.password')}>
+                        {(props) => (
+                          <input
+                            {...props}
+                            type="password"
+                            autoComplete="current-password"
+                            value={releaseDraft.password}
+                            onChange={(event) => {
+                              setReleaseDraft({ ...releaseDraft, password: event.target.value });
+                              setElevationError(null);
+                            }}
+                          />
+                        )}
+                      </Field>
+                    </Fields>
+                    <FormActions>
+                      <Button
+                        variant="danger"
+                        disabled={
+                          !releaseDraft.reason.trim() ||
+                          !releaseDraft.password ||
+                          release.isPending ||
+                          create.isPending ||
+                          elevating ||
+                          busy ||
+                          detail.isFetching ||
+                          Boolean(list.error)
+                        }
+                        onClick={() => setConfirmation('release')}
+                      >
+                        {t('admin.legalHolds.actions.release')}
+                      </Button>
+                    </FormActions>
+                  </>
                 ) : null}
-              </dl>
-              {detail.data.state === 'active' ? (
-                <>
-                  <Fields>
-                    <Field size="long" label={t('admin.legalHolds.release.reason')}>
-                      {(props) => (
-                        <input
-                          {...props}
-                          maxLength={1024}
-                          value={releaseDraft.reason}
-                          onChange={(event) =>
-                            setReleaseDraft({ ...releaseDraft, reason: event.target.value })
-                          }
-                        />
-                      )}
-                    </Field>
-                    <Field label={t('admin.legalHolds.release.password')}>
-                      {(props) => (
-                        <input
-                          {...props}
-                          type="password"
-                          autoComplete="current-password"
-                          value={releaseDraft.password}
-                          onChange={(event) => {
-                            setReleaseDraft({ ...releaseDraft, password: event.target.value });
-                            setElevationError(null);
-                          }}
-                        />
-                      )}
-                    </Field>
-                  </Fields>
-                  <FormActions>
-                    <Button
-                      variant="danger"
-                      disabled={
-                        !releaseDraft.reason.trim() ||
-                        !releaseDraft.password ||
-                        release.isPending ||
-                        create.isPending ||
-                        elevating ||
-                        busy ||
-                        detail.isFetching ||
-                        Boolean(list.error)
-                      }
-                      onClick={() => setConfirmation('release')}
-                    >
-                      {t('admin.legalHolds.actions.release')}
-                    </Button>
-                  </FormActions>
-                </>
-              ) : null}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </Card>
       ) : null}
       <Card className="legal-hold-card--danger">
