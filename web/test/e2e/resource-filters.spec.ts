@@ -104,7 +104,7 @@ for (const locale of ['en', 'zh'] as const) {
         body = {
           evidence: {
             state: 'unknown',
-            revision: '0',
+            revision: '1',
             result: null,
             safe_class: 'none',
             observed_at: null,

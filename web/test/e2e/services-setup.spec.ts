@@ -777,6 +777,20 @@ for (const locale of ['en', 'zh'] as const) {
     });
     const closeModels = modelPanel.getByRole('button', { name: core['common.close'], exact: true });
     await manual.fill('draft-model');
+    await modelPanel.getByRole('tab', { name: serviceUI.pulledModels }).click();
+    await expect(manual).toBeHidden();
+    await page
+      .getByRole('button', { name: `${serviceUI.more} · ${key.note}`, exact: true })
+      .click();
+    await page.getByRole('menuitem', { name: core['endpoints.manualTitle'], exact: true }).click();
+    await expect(modelPanel.getByRole('tab', { name: serviceUI.manualModels })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(
+      modelPanel.getByRole('heading', { name: core['endpoints.manualTitle'] }),
+    ).toBeInViewport();
+    await expect(manual).toHaveValue('draft-model');
     await closeModels.click();
     await expect(modelPanel).toBeHidden();
     await openPrimaryModels.click();

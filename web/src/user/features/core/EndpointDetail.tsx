@@ -1215,6 +1215,7 @@ function EndpointKeyCard({
   readFailed,
   onChooseConnection,
   initialModelsOpen = false,
+  initialManual = false,
   summaryOnly = false,
   focusOnEdit = false,
   initialEditing = false,
@@ -1227,6 +1228,7 @@ function EndpointKeyCard({
   onAutoRefreshStarted?: () => void;
   onDeleted?: () => void;
   initialModelsOpen?: boolean;
+  initialManual?: boolean;
   summaryOnly?: boolean;
   focusOnEdit?: boolean;
   initialEditing?: boolean;
@@ -1258,23 +1260,41 @@ function EndpointKeyCard({
   const [modelsOpen, setModelsOpen] = useState(initialModelsOpen);
   const [modelsVisited, setModelsVisited] = useState(initialModelsOpen);
   const [catalogReveal, setCatalogReveal] = useState(0);
+  const [manualRequest, setManualRequest] = useState(initialManual ? 1 : 0);
   const routesOpen = new URLSearchParams(location.search).has(`routes_${keyData.id}_page`);
   const showModels = modelsOpen || routesOpen;
-  const focusKey = (edit = false, routes = false) => {
+  const focusKey = (target: 'models' | 'manual' | 'edit' | 'routes') => {
     const next = new URLSearchParams(location.search);
     next.set('focus_key_id', keyData.id);
-    if (edit) next.set('edit_key', '1');
-    if (routes) next.set('routes_' + keyData.id + '_page', '1');
+    next.delete('edit_key');
+    next.delete('manual_key');
+    if (target === 'edit') next.set('edit_key', '1');
+    if (target === 'manual') next.set('manual_key', '1');
+    if (target === 'routes') next.set('routes_' + keyData.id + '_page', '1');
     navigate(location.pathname + '?' + next.toString(), { state: location.state });
   };
   const modelsHeading = useRef<HTMLHeadingElement>(null);
   const openModels = () => {
     if (summaryOnly) {
-      focusKey();
+      focusKey('models');
       return;
     }
     setModelsVisited(true);
     setModelsOpen(true);
+  };
+  const leaveManual = () => {
+    const params = new URLSearchParams(location.search);
+    if (!params.has('manual_key')) return;
+    params.delete('manual_key');
+    navigate({ search: params.toString() }, { replace: true, state: location.state });
+  };
+  const openManualModels = () => {
+    if (summaryOnly) {
+      focusKey('manual');
+      return;
+    }
+    setManualRequest((current) => current + 1);
+    openModels();
   };
   const showModelPanel = () => {
     if (!summaryOnly && showModels) {
@@ -1294,7 +1314,7 @@ function EndpointKeyCard({
   );
   const openRoutes = () => {
     if (summaryOnly) {
-      focusKey(false, true);
+      focusKey('routes');
       return;
     }
     // The panel handles its own first focus. If already open, jump to
@@ -1564,7 +1584,7 @@ function EndpointKeyCard({
       return;
     }
     if (summaryOnly || focusOnEdit) {
-      focusKey(true);
+      focusKey('edit');
       return;
     }
     closeModels();
@@ -1697,7 +1717,7 @@ function EndpointKeyCard({
                   disabled: actionBlocked,
                   onSelect: () => {
                     if (summaryOnly || focusOnEdit) {
-                      focusKey(true);
+                      focusKey('edit');
                       return;
                     }
                     setEditing(true);
@@ -1706,7 +1726,7 @@ function EndpointKeyCard({
                 {
                   label: <span title={blockTitle}>{t('endpoints.manualTitle')}</span>,
                   disabled: actionBlocked,
-                  onSelect: showModelPanel,
+                  onSelect: openManualModels,
                 },
                 {
                   label: <span title={blockTitle}>{ui('user.services.donateThisKey')}</span>,
@@ -1843,6 +1863,8 @@ function EndpointKeyCard({
                     accountId={accountId}
                     entry={endpoint}
                     entryKey={keyData}
+                    manualRequest={manualRequest}
+                    onLeaveManual={leaveManual}
                   />
                   <KeyBrowseSummary
                     ref={bindRoutes}
@@ -2648,9 +2670,11 @@ function FocusedEndpointKey({
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const editKey = params.get('edit_key') === '1';
+  const manualKey = params.get('manual_key') === '1' && !params.has(`routes_${keyId}_page`);
   params.delete('focus_key_id');
   params.delete('key_id');
   params.delete('edit_key');
+  params.delete('manual_key');
   params.delete('routes_' + keyId + '_page');
   params.delete('routes_' + keyId + '_page_size');
   const listPath = location.pathname + (params.size ? '?' + params.toString() : '');
@@ -2725,6 +2749,7 @@ function FocusedEndpointKey({
               onAutoRefreshStarted={onAutoRefreshStarted}
               onDeleted={() => navigate(listPath, { replace: true, state: location.state })}
               initialModelsOpen={!editKey}
+              initialManual={manualKey && !editKey}
               initialEditing={editKey}
               onModelsLockChange={onModelsLockChange}
             />

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChoiceRow, Field, Note, Sheet, Tabs } from '@shared/components/ui';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -23,7 +23,11 @@ export function ServiceModelSetup({
   autoRefresh = false,
   onAutoRefreshStarted,
   onLockChange,
+  manualRequest = 0,
+  onLeaveManual,
 }: {
+  manualRequest?: number;
+  onLeaveManual?: () => void;
   onLockChange?: (locked: boolean) => void;
   accountId: string;
   entry: Endpoint;
@@ -39,8 +43,9 @@ export function ServiceModelSetup({
     return () => onLockChange?.(false);
   }, [batchLocked, onLockChange]);
   const [view, setView] = useState<'automatic' | 'manual'>(
-    autoRefresh && !entryKey.discovery_source_id ? 'manual' : 'automatic',
+    manualRequest || (autoRefresh && !entryKey.discovery_source_id) ? 'manual' : 'automatic',
   );
+  const manualEditor = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<DiscoveryModel[]>([]);
   const [manageManual, setManageManual] = useState(true);
   const [listSettingsOpen, setListSettingsOpen] = useState(false);
@@ -192,6 +197,34 @@ export function ServiceModelSetup({
     setSelecting(false);
     setSelectionError(undefined);
   };
+  const [lastManualRequest, setLastManualRequest] = useState(manualRequest);
+  if (manualRequest !== lastManualRequest) {
+    setLastManualRequest(manualRequest);
+    setSelecting(false);
+    setSelectionError(undefined);
+    setView('manual');
+    setManageManual(true);
+  }
+  useLayoutEffect(() => {
+    if (!manualRequest) return;
+    selectionRequest.current?.abort();
+    // The menu returns focus to its trigger while closing. Wait until the
+    // editor is visible, but don't follow a delayed key over another control.
+    const frame = requestAnimationFrame(() => {
+      const editor = manualEditor.current;
+      if (!editor || editor.hidden) return;
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== document.body &&
+        !editor.closest('.services-key-table')?.contains(active)
+      )
+        return;
+      editor.focus({ preventScroll: true });
+      editor.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [manualRequest]);
   return (
     <div className="nb-stack service-key-models">
       <div className="nb-stack nb-stack--sm">
@@ -276,6 +309,7 @@ export function ServiceModelSetup({
           changeScope();
           setView(next);
           setManageManual(true);
+          if (next === 'automatic') onLeaveManual?.();
         }}
       >
         {view === 'manual' ? (
@@ -310,7 +344,14 @@ export function ServiceModelSetup({
           }}
         />
         {manualVisited ? (
-          <div hidden={!editingManual}>
+          <div
+            ref={manualEditor}
+            hidden={!editingManual}
+            tabIndex={-1}
+            data-page-results=""
+            role="group"
+            aria-label={t('user.services.manualModels')}
+          >
             <PairManualCatalog
               key={scopeKey}
               accountId={accountId}

@@ -152,7 +152,7 @@ async function installEndpointRoutes(
       json: {
         evidence: {
           state: 'unknown',
-          revision: '0',
+          revision: '1',
           result: null,
           safe_class: 'none',
           observed_at: null,
@@ -389,4 +389,18 @@ test('opening linked models from a list returns to that key and discards only it
   await expect(heading).toBeFocused();
   await page.goBack();
   await expect(usage).toBeFocused();
+
+  await page.getByRole('button', { name: 'More actions · resource return key' }).click();
+  await page.getByRole('menuitem', { name: 'Manually added models' }).click();
+  const manual = page.getByRole('tab', { name: 'Manual models' });
+  await expect(manual).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('No manual entries for this key.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Manually added models' })).toBeInViewport();
+  await usage.click();
+  await expect(sources).toBeFocused();
+  await page.reload();
+  await expect(sources).toBeFocused();
+  await expect(first).toBeInViewport();
+  await page.getByRole('link', { name: 'Back to all keys' }).click();
+  await expect(page).toHaveURL(outer);
 });
