@@ -3772,6 +3772,7 @@
       "history": "陪玩记录",
       "emptyHistory": "还没有结束的陪玩局。完成一局后可在这里复盘。",
       "replay": "复盘",
+      "replayUnavailable": "这局暂时无法复盘。返回记录可查看最新列表。",
       "backHistory": "返回记录",
       "replayStep": "第 {{step}} / {{total}} 步",
       "previous": "上一步",

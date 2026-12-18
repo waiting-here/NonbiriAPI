@@ -58,6 +58,7 @@ const keys = {
   history: 'common.companion.history',
   emptyHistory: 'common.companion.emptyHistory',
   replay: 'common.companion.replay',
+  replayUnavailable: 'common.companion.replayUnavailable',
   backHistory: 'common.companion.backHistory',
   replayStep: 'common.companion.replayStep',
   previous: 'common.companion.previous',

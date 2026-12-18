@@ -1,9 +1,10 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useCompanionCopy, type CompanionCopyKey } from '@shared/companionCopy';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Field, Fields, Fold, Toggle } from '@shared/components/ui';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { PagePagination } from '@shared/operations/PagePagination';
 import type { PageSize } from '@shared/operations/pageNumbers';
 import { formatDateTime } from '@shared/utils/datetime';
@@ -100,39 +101,59 @@ function History({
   const text = useCompanionCopy();
   const [page, setPage] = useState('1'),
     [size, setSize] = useState<PageSize>(10);
-  const [id, setID] = useState(''),
-    [step, setStep] = useState(0);
-  const list = useCompanionRead<{ items: MatchSummary[]; total: number }>(
+  const results = usePageResults(text('history'));
+  const [record, setRecord] = useState('');
+  const [{ step, total }, setPosition] = useState({ step: 0, total: 0 });
+  const back = useRef<HTMLButtonElement>(null);
+  const listStart = useRef<HTMLDivElement>(null);
+  const previous = useRef<{ button: HTMLButtonElement | null; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!previous.current) return;
+    const { button, top } = previous.current;
+    const target = record ? back.current : button?.isConnected ? button : listStart.current;
+    if (!target) return;
+    const dialog = target.closest('dialog');
+    target.focus({ preventScroll: true });
+    if (dialog) dialog.scrollTop = record || !button?.isConnected ? 0 : top;
+    if (!record) previous.current = null;
+  }, [record]);
+  const list = useCompanionRead<{ page: number; items: MatchSummary[]; total: number }>(
     game,
     '/history?page=' + page + '&page_size=' + size,
   );
   const replay = useCompanionRead<{ step: number; steps: number; match: Match }>(
     game,
-    '/matches/' + encodeURIComponent(id) + '/replay?step=' + step,
-    { enabled: !!id },
+    '/matches/' + encodeURIComponent(record) + '/replay?step=' + step,
+    { enabled: !!record },
   );
+  const steps = replay.data?.steps ?? total;
+  const seek = (next: number) => setPosition({ step: next, total: steps });
+  const expired = replay.error instanceof ApiError && replay.error.status === 404;
+  const leave = () => {
+    if (expired) {
+      previous.current = { button: null, top: 0 };
+      void list.refetch();
+    }
+    setRecord('');
+  };
   return (
     <DuelDialog title={text('history')} onClose={close}>
-      {id ? (
+      {record && (
         <div className="nb-stack">
-          <button className="nb-btn nb-btn--secondary" type="button" onClick={() => setID('')}>
+          <button ref={back} className="nb-btn nb-btn--secondary" type="button" onClick={leave}>
             {text('backHistory')}
           </button>
-          {replay.error ? (
-            <ErrorState error={replay.error} onRetry={() => void replay.refetch()} />
-          ) : !replay.data ? (
-            <LoadingState />
-          ) : (
+          {steps > 0 && !expired && (
             <>
-              <Field label={text('replayStep', { step: step + 1, total: replay.data.steps })}>
+              <Field label={text('replayStep', { step: step + 1, total: steps })}>
                 {(field) => (
                   <input
                     {...field}
                     type="range"
                     min={0}
-                    max={Math.max(0, replay.data.steps - 1)}
+                    max={Math.max(0, steps - 1)}
                     value={step}
-                    onChange={(e) => setStep(Number(e.target.value))}
+                    onChange={(e) => seek(Number(e.target.value))}
                   />
                 )}
               </Field>
@@ -140,63 +161,82 @@ function History({
                 <button
                   className="nb-btn nb-btn--secondary"
                   disabled={!step}
-                  onClick={() => setStep(step - 1)}
+                  onClick={() => seek(step - 1)}
                 >
                   {text('previous')}
                 </button>
                 <button
                   className="nb-btn nb-btn--secondary"
-                  disabled={step >= replay.data.steps - 1}
-                  onClick={() => setStep(step + 1)}
+                  disabled={step >= steps - 1}
+                  onClick={() => seek(step + 1)}
                 >
                   {text('next')}
                 </button>
               </div>
-              <Board match={replay.data.match} context={context} />
             </>
           )}
-        </div>
-      ) : list.error ? (
-        <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-      ) : !list.data ? (
-        <LoadingState />
-      ) : (
-        <div className="nb-stack">
-          {list.data.items.length === 0 && <p>{text('emptyHistory')}</p>}
-          {list.data.items.map((m) => (
-            <div className="companion-history-row" key={m.id}>
-              <div>
-                <strong>{text(outcome(m))}</strong>
-                <br />
-                {m.program === 'official' ? text('official') : m.program} · v{m.version} ·{' '}
-                {formatDateTime(m.created_at * 1000)}
-              </div>
-              <button
-                className="nb-btn nb-btn--secondary"
-                onClick={() => {
-                  setStep(0);
-                  setID(m.id);
-                }}
-              >
-                {text('replay')}
-              </button>
-            </div>
-          ))}
-          <PagePagination
-            metadata={{
-              page,
-              page_size: size,
-              total_items: String(list.data.total),
-              total_pages: String(Math.max(1, Math.ceil(list.data.total / size))),
-            }}
-            onPageChange={setPage}
-            onPageSizeChange={(value) => {
-              setPage('1');
-              setSize(value);
-            }}
-          />
+          {expired ? (
+            <p role="status">{text('replayUnavailable')}</p>
+          ) : replay.error ? (
+            <ErrorState error={replay.error} onRetry={() => void replay.refetch()} />
+          ) : !replay.data ? (
+            <LoadingState />
+          ) : (
+            <Suspense fallback={<LoadingState />}>
+              <Board match={replay.data.match} context={context} />
+            </Suspense>
+          )}
         </div>
       )}
+      <div {...results} ref={listStart} hidden={!!record}>
+        {list.error ? (
+          <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+        ) : !list.data ? (
+          <LoadingState />
+        ) : (
+          <div className="nb-stack">
+            {list.data.items.length === 0 && <p>{text('emptyHistory')}</p>}
+            {list.data.items.map((m) => (
+              <div className="companion-history-row" key={m.id}>
+                <div id={results.id + '-' + m.id}>
+                  <strong>{text(outcome(m))}</strong>
+                  <br />
+                  {m.program === 'official' ? text('official') : m.program} · v{m.version} ·{' '}
+                  {formatDateTime(m.created_at * 1000)}
+                </div>
+                <button
+                  className="nb-btn nb-btn--secondary"
+                  aria-describedby={results.id + '-' + m.id}
+                  onClick={(event) => {
+                    const button = event.currentTarget;
+                    previous.current = { button, top: button.closest('dialog')?.scrollTop ?? 0 };
+                    setPosition({ step: 0, total: 0 });
+                    setRecord(m.id);
+                  }}
+                >
+                  {text('replay')}
+                </button>
+              </div>
+            ))}
+            <PagePagination
+              resultsId={results.id}
+              requestedPage={page}
+              maxPage={1000000n}
+              metadata={{
+                page: String(list.data.page),
+                page_size: size,
+                total_items: String(list.data.total),
+                total_pages: String(Math.max(1, Math.ceil(list.data.total / size))),
+              }}
+              onPageChange={setPage}
+              onPageSizeChange={(value) => {
+                setPage('1');
+                setSize(value);
+              }}
+            />
+          </div>
+        )}
+      </div>
     </DuelDialog>
   );
 }

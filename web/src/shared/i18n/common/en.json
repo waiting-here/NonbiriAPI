@@ -3772,6 +3772,7 @@
       "history": "Companion history",
       "emptyHistory": "No finished matches yet. Finish a match to replay it here.",
       "replay": "Replay",
+      "replayUnavailable": "This replay is no longer available. Go back to see the current history.",
       "backHistory": "Back to history",
       "replayStep": "Step {{step}} of {{total}}",
       "previous": "Previous step",
