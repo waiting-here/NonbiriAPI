@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ConfirmDialog } from '@shared/components/ConfirmDialog';
+import { EditVersions } from '@shared/components/EditVersions';
+import { Button, Field, FormActions, Note } from '@shared/components/ui';
+import { validDonationDescription } from './api';
+import type { Donation } from './types';
+
+type Draft = { base: string; value: string };
+
+export function DonationEditor({
+  donation,
+  busy,
+  feedback,
+  onCancel,
+  onSave,
+}: {
+  donation: Donation;
+  busy: boolean;
+  feedback: ReactNode;
+  onCancel: () => void;
+  onSave: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const saved = donation.description;
+  const value = draft?.value ?? saved;
+  const closed = donation.status !== 'pending';
+  const review = draft && draft.base !== saved && value !== saved && !closed;
+  const invalid = !validDonationDescription(value);
+  const canSave = !busy && !closed && !invalid && !review && value !== saved;
+  if (draft && value === saved && !busy) setDraft(null);
+
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+  const choose = (keep: boolean) => {
+    setDraft(keep ? { base: saved, value } : null);
+    input.current?.focus();
+  };
+
+  return (
+    <form
+      className="economy-description-editor"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (canSave) onSave(value);
+      }}
+    >
+      <Field
+        label={t('user.charity.donationDescription')}
+        size="long"
+        error={invalid && !closed ? t('user.charity.descriptionInvalid') : undefined}
+      >
+        {(field) => (
+          <textarea
+            {...field}
+            ref={input}
+            value={value}
+            required
+            readOnly={closed || busy}
+            aria-invalid={invalid && !closed}
+            onChange={(event) => {
+              const text = event.target.value;
+              setDraft(text === saved ? null : { base: draft?.base ?? saved, value: text });
+            }}
+          />
+        )}
+      </Field>
+      {closed ? (
+        <Note tone="warn">{t('user.charity.descriptionClosed')}</Note>
+      ) : (
+        <p className="muted">{t('user.charity.pendingDescriptionOnly')}</p>
+      )}
+      {review && !busy ? (
+        <Note tone="warn">
+          <div className="nb-stack">
+            <p>{t('user.charity.descriptionConflict')}</p>
+            <EditVersions
+              values={[draft.base, saved, value || t('common.keyLimits.blank')]}
+              expandLabel={t('user.charity.showDescriptions')}
+            />
+            <div className="nb-actions">
+              <Button type="button" size="sm" onClick={() => choose(false)}>
+                {t('common.keyLimits.useSaved')}
+              </Button>
+              <Button type="button" size="sm" onClick={() => choose(true)}>
+                {t('common.keyLimits.keepMine')}
+              </Button>
+            </div>
+          </div>
+        </Note>
+      ) : (
+        feedback
+      )}
+      <FormActions>
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
+          {t(closed ? 'common.close' : 'common.cancel')}
+        </Button>
+        {!closed && (
+          <Button type="submit" variant="primary" disabled={!canSave}>
+            {busy ? t('common.working') : t('common.save')}
+          </Button>
+        )}
+      </FormActions>
+    </form>
+  );
+}
+
+export type DonationDecision = Pick<Donation, 'id' | 'description' | 'revision'> & {
+  operation: 'withdraw' | 'terminate';
+};
+
+export function DonationDecisionDialog({
+  decision,
+  changed,
+  disabled,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  decision: DonationDecision;
+  changed: boolean;
+  disabled: boolean;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { t } = useTranslation();
+  const { operation, id, description } = decision;
+  return (
+    <ConfirmDialog
+      open
+      title={t(
+        operation === 'withdraw' ? 'user.charity.withdrawTitle' : 'user.charity.terminateTitle',
+      )}
+      description={
+        <>
+          <strong>{t('user.charity.donationNumber', { id })}</strong>
+          <p>
+            {t(
+              operation === 'withdraw' ? 'user.charity.withdrawBody' : 'user.charity.terminateBody',
+            )}
+          </p>
+          {changed && !busy ? <Note tone="warn">{t('user.charity.decisionChanged')}</Note> : null}
+        </>
+      }
+      confirmLabel={t(
+        operation === 'withdraw' ? 'user.charity.withdraw' : 'user.charity.terminate',
+      )}
+      danger
+      busy={busy}
+      confirmDisabled={disabled || changed}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      <strong>{t('user.charity.savedDescription')}</strong>
+      <p className="economy-saved-description">{description}</p>
+    </ConfirmDialog>
+  );
+}

@@ -326,6 +326,197 @@ describe('donation intake authority', () => {
   );
 });
 
+describe('donation description and decision', () => {
+  const donation: Donation = {
+    id: '41',
+    status: 'pending',
+    revision: '9',
+    description: 'Original note',
+    reviewResult: null,
+    keys: [],
+    createdAt: 1788100000,
+    updatedAt: 1788100010,
+  };
+  const options = { station: 'user', role: 'user' } as const;
+  const button = (name: string) => screen.getByRole('button', { name });
+  const field = () => screen.getByRole('textbox', { name: /donation description/i });
+  const open = async (edit = successfulMutation()) => {
+    vi.mocked(economyQueries.useEditDonation).mockReturnValue(edit as never);
+    const view = await renderWithProviders(<DonationCard donation={donation} />, options);
+    await view.user.click(button('Edit'));
+    return view;
+  };
+  beforeEach(() => {
+    vi.mocked(economyQueries.useEditDonation).mockReturnValue(successfulMutation() as never);
+    vi.mocked(economyQueries.useWithdrawDonation).mockReturnValue(successfulMutation() as never);
+    vi.mocked(economyQueries.useTerminateDonation).mockReturnValue(successfulMutation() as never);
+  });
+  it('compares both edits after a refresh and requires another decision if the saved note changes again', async () => {
+    const edit = successfulMutation();
+    const view = await open(edit);
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(button('Save')).toBeDisabled();
+    const shared = '两页同一项 🐋 ' + 'first paragraph '.repeat(6);
+    const mine = shared + 'second copy';
+    await view.user.clear(field());
+    await view.user.paste(mine);
+    const latest = { ...donation, revision: '10', description: shared + 'first copy' };
+    view.rerender(<DonationCard donation={latest} />);
+    expect(field()).toHaveValue(mine);
+    expect(button('Save')).toBeDisabled();
+    const comparison = () =>
+      [...view.container.querySelectorAll('.nb-key-limits__versions dd')].map(
+        (dd) => dd.textContent,
+      );
+    expect(comparison()).toEqual([
+      donation.description,
+      expect.stringContaining('first copy'),
+      expect.stringContaining('second copy'),
+    ]);
+    await view.user.click(button('Show full descriptions'));
+    expect(comparison()).toEqual([donation.description, latest.description, mine]);
+    await view.user.click(button('Keep my edits'));
+    expect(field()).toHaveFocus();
+    expect(button('Save')).toBeEnabled();
+    expect(edit.mutateAsync).not.toHaveBeenCalled();
+    view.rerender(
+      <DonationCard donation={{ ...latest, revision: '11', description: 'A later edit' }} />,
+    );
+    expect(button('Save')).toBeDisabled();
+    await view.user.click(button('Keep my edits'));
+    await view.user.click(button('Save'));
+    expect(edit.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(edit.mutateAsync).toHaveBeenCalledWith({
+      id: donation.id,
+      expectedRevision: '11',
+      description: mine,
+    });
+  });
+  it('follows clean and matching reads, preserves unrelated edits, and allows adopting the saved note', async () => {
+    const edit = successfulMutation();
+    const view = await open(edit);
+    const update = (description: string, revision: string) =>
+      view.rerender(<DonationCard donation={{ ...donation, description, revision }} />);
+    update('Latest', '10');
+    expect(field()).toHaveValue('Latest');
+    await view.user.type(field(), ' note');
+    update('Latest', '11');
+    expect(field()).toHaveValue('Latest note');
+    expect(button('Save')).toBeEnabled();
+    update('Latest note', '12');
+    expect(button('Save')).toBeDisabled();
+    update('Next value', '13');
+    expect(field()).toHaveValue('Next value');
+    await view.user.type(field(), ' changed');
+    update('Saved instead', '14');
+    await view.user.click(button('Use saved value'));
+    expect(field()).toHaveValue('Saved instead');
+    expect(field()).toHaveFocus();
+    expect(button('Save')).toBeDisabled();
+    expect(edit.mutateAsync).not.toHaveBeenCalled();
+  });
+  it('keeps a local draft available to copy when a reviewer closes the edit window', async () => {
+    const edit = successfulMutation();
+    const view = await open(edit);
+    expect(field()).toHaveFocus();
+    await view.user.type(field(), ' for next time');
+    view.rerender(<DonationCard donation={{ ...donation, revision: '10', status: 'approved' }} />);
+    expect(field()).toHaveAttribute('readonly');
+    expect(field()).toHaveValue('Original note for next time');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.getByText(charityCopy.descriptionClosed)).toBeVisible();
+    await view.user.click(button('Close'));
+    expect(screen.getByText(donation.description)).toBeVisible();
+    expect(button('Terminate')).toBeEnabled();
+    expect(edit.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('unlocks an interrupted save after the detail itself reloads, including a same-value read', async () => {
+    const conflict = createMutation(new ApiError('conflict', 'changed', 409));
+    conflict.reconcileError = new ApiError('service_unavailable', 'read unavailable', 503);
+    vi.mocked(economyQueries.useEditDonation).mockReturnValue(conflict as never);
+    const view = await renderWithProviders(
+      <DonationCard donation={donation} readAt={1} />,
+      options,
+    );
+    await view.user.click(button('Edit'));
+    await view.user.type(field(), ' in progress');
+    await view.user.click(button('Save'));
+    view.rerender(<DonationCard donation={donation} readAt={1} disabled />);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(field()).toHaveValue('Original note in progress');
+    view.rerender(<DonationCard donation={donation} readAt={2} />);
+    expect(button('Save')).toBeEnabled();
+    expect(conflict.retryReconcile).not.toHaveBeenCalled();
+    expect(conflict.mutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a confirmed edit with a failed read next to the description and only retries the read', async () => {
+    const edit = successfulMutation(new ApiError('service_unavailable', 'not available', 503));
+    const view = await open(edit);
+    await view.user.type(field(), ' shared');
+    await view.user.click(button('Save'));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(button('Edit')).toBeDisabled();
+    expect(button('Withdraw')).toBeDisabled();
+    await view.user.click(retry);
+    expect(edit.retryReconcile).toHaveBeenCalledTimes(1);
+    expect(edit.mutateAsync).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <DonationCard
+        donation={{ ...donation, revision: '10', description: 'Original note shared' }}
+      />,
+    );
+    expect(button('Edit')).toBeEnabled();
+    expect(screen.getByText('Original note shared')).toBeVisible();
+    expect(screen.getByText(charityCopy.descriptionSaved)).toBeVisible();
+  });
+  it.each([
+    ['withdraw', 'pending'],
+    ['terminate', 'approved'],
+  ] as const)(
+    'pins the original saved donation during %s confirmation',
+    async (operation, status) => {
+      const mutation = successfulMutation();
+      vi.mocked(
+        operation === 'withdraw'
+          ? economyQueries.useWithdrawDonation
+          : economyQueries.useTerminateDonation,
+      ).mockReturnValue(mutation as never);
+      const current = { ...donation, status };
+      const view = await renderWithProviders(<DonationCard donation={current} />, options);
+      if (status === 'pending') {
+        await view.user.click(button('Edit'));
+        await view.user.type(field(), ' unsaved');
+      }
+      const label = charityCopy[operation];
+      await view.user.click(button(label));
+      const dialog = screen.getByRole('alertdialog');
+      expect(dialog).toHaveTextContent('Donation #41');
+      expect(dialog).toHaveTextContent('Original note');
+      expect(dialog).not.toHaveTextContent('unsaved');
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      view.rerender(
+        <DonationCard donation={{ ...current, revision: '10', description: 'Another note' }} />,
+      );
+      expect(dialog).toHaveTextContent('Original note');
+      const confirm = within(dialog).getByRole('button', { name: label });
+      expect(confirm).toBeDisabled();
+      await view.user.click(confirm);
+      expect(mutation.mutateAsync).not.toHaveBeenCalled();
+      await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      if (status === 'pending') expect(field()).toHaveValue('Original note unsaved');
+      await view.user.click(button(label));
+      expect(screen.getByRole('alertdialog')).toHaveTextContent('Another note');
+      await view.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: label }),
+      );
+      expect(mutation.mutateAsync).toHaveBeenCalledTimes(1);
+      expect(mutation.mutateAsync).toHaveBeenCalledWith({ id: '41', expectedRevision: '10' });
+    },
+  );
+});
+
 describe('public charity pricing', () => {
   it('keeps active filters reachable when a refresh leaves only one model', async () => {
     const extra = {

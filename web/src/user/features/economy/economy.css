@@ -58,6 +58,15 @@
   gap: var(--nb-space-4);
 }
 
+.economy-description-editor {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.economy-saved-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .economy-donation-form > :where(.economy-disclosure, .nb-form-actions),
 .economy-description-editor > .nb-form-actions {
   margin-block: 0;

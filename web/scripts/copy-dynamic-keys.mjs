@@ -47,15 +47,6 @@ function anchorFor(key, defaultAnchor) {
   if (key.includes('.capabilityBody.'))
     return 't(`user.charity.capabilityBody.${capability.state}`)';
   if (key.includes('.intakeBody.')) return 't(`user.charity.intakeBody.${state}`)';
-  if (key.endsWith('.withdraw') || key.endsWith('.terminate')) {
-    return "t(`user.charity.${confirmation === 'withdraw' ? 'withdraw' : 'terminate'}`)";
-  }
-  if (key.endsWith('.withdrawTitle') || key.endsWith('.terminateTitle')) {
-    return "user.charity.${confirmation === 'withdraw' ? 'withdrawTitle' : 'terminateTitle'}";
-  }
-  if (key.endsWith('.withdrawBody') || key.endsWith('.terminateBody')) {
-    return "user.charity.${confirmation === 'withdraw' ? 'withdrawBody' : 'terminateBody'}";
-  }
   if (key.includes('.welfare.body.')) return 't(`user.activities.welfare.body.${welfare.state}`)';
   if (key.includes('.thursday.body.'))
     return 't(`user.activities.thursday.body.${thursday.state}`)';
@@ -502,26 +493,6 @@ const dynamicCopyKeys = [
       charityPanels,
       't(`user.charity.endedReasonValue.${donationKey.endedReason}`)',
       'Ended reason is normalized to the five-value member_removed/withdrawn/terminated/expired/account_deleted union.',
-    ),
-  ),
-  // User charity confirmation copy is selected from a closed action pair.
-  ...[
-    'user.charity.withdraw',
-    'user.charity.terminate',
-    'user.charity.withdrawTitle',
-    'user.charity.withdrawBody',
-    'user.charity.terminateTitle',
-    'user.charity.terminateBody',
-  ].map((key) =>
-    entry(
-      'user',
-      key,
-      charityPanels,
-      anchorFor(
-        key,
-        "user.charity.${confirmation === 'withdraw' ? 'withdrawTitle' : 'terminateTitle'}",
-      ),
-      'Confirmation is constrained to withdraw or terminate and selects this exact title/body/action leaf.',
     ),
   ),
   // Legal pages resolve the authoritative locale through a finite locale union.

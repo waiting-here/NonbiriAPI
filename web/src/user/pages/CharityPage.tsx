@@ -62,6 +62,7 @@ function DonationDetailContent({ donationID }: { donationID: string }) {
               <DonationCard
                 key={`${accountID}:${donationID}`}
                 donation={data}
+                readAt={donation.dataUpdatedAt}
                 accountID={accountID}
                 showDetailLink={false}
                 disabled={donation.isFetching || Boolean(donation.error)}

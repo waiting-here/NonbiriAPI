@@ -35,16 +35,18 @@ function requireRevision(value: string): void {
   requireDecimalID(value, 'revision');
 }
 
-function requireDonationDescription(value: string): void {
-  if (typeof value !== 'string' || exceedsCodePointLimit(value, 1024)) {
-    invalidRequest('Invalid donation description.');
-  }
+export function validDonationDescription(value: string): boolean {
+  if (typeof value !== 'string' || !value.trim() || exceedsCodePointLimit(value, 1024))
+    return false;
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) {
-      invalidRequest('Invalid donation description.');
-    }
+    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) return false;
   }
+  return true;
+}
+
+function requireDonationDescription(value: string): void {
+  if (!validDonationDescription(value)) invalidRequest('Invalid donation description.');
 }
 
 function requireDonationExpiry(value: number | null): void {

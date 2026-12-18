@@ -1,4 +1,4 @@
-import { exceedsCodePointLimit } from '@shared/utils/textLimits';
+import { DonationDecisionDialog, DonationEditor, type DonationDecision } from './DonationEditor';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import type { OwnerDonationKeySummary, OwnerDonationPage } from './donationPages';
 import { DonationStatusBadge } from '@shared/components/UseSummary';
@@ -35,7 +35,6 @@ import {
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import { DonationConnectorLabel } from './DonationConnectorLabel';
-import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { CopyValue } from '@shared/components/CopyValue';
 import { MarkdownText } from '@shared/components/MarkdownText';
 import { CharityPriceTable, type CharityPriceRow } from '@shared/components/CharityPriceTable';
@@ -44,7 +43,12 @@ import { formatDateTime } from '@shared/utils/datetime';
 import { TimeInput } from '@shared/components/TimeInput';
 import { RecurringLimitsDisclosure } from '@shared/components/RecurringLimitsDisclosure';
 import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
-import { isConflictError, isResponseUnknown, type CreateDonationInput } from './api';
+import {
+  isConflictError,
+  isResponseUnknown,
+  validDonationDescription,
+  type CreateDonationInput,
+} from './api';
 import { charityControlCopy } from '@shared/components/charityControlCopy';
 import { DonationThanks } from '@shared/components/DonationControlFacts';
 import { CreditAmount, ExactCount } from './ExactValue';
@@ -135,15 +139,6 @@ function classifyDonationSelection(choices: readonly EndpointKeyChoice[]): Donat
     return { kind: 'cross_channel' };
   }
   return { kind: 'mainstream', channelId: first.channelId, channelName: first.name };
-}
-
-function validDonationDescription(value: string): boolean {
-  if (!value.trim() || exceedsCodePointLimit(value, 1024)) return false;
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) return false;
-  }
-  return true;
 }
 
 function MutationNotice({ error, successKey }: { error: unknown; successKey?: string }) {
@@ -1315,6 +1310,7 @@ export function DonationKeyPanel({
 
 export function DonationCard({
   donation,
+  readAt,
   accountID,
   showDetailLink = true,
   visibleKeys,
@@ -1322,6 +1318,7 @@ export function DonationCard({
   disabled = false,
 }: {
   donation: Donation;
+  readAt?: number;
   accountID?: string;
   showDetailLink?: boolean;
   visibleKeys?: readonly DonationKey[];
@@ -1333,68 +1330,100 @@ export function DonationCard({
   const withdraw = useWithdrawDonation();
   const terminate = useTerminateDonation();
   const [editing, setEditing] = useState(false);
-  const [description, setDescription] = useState(donation.description);
-  const [confirmation, setConfirmation] = useState<'withdraw' | 'terminate' | null>(null);
-  const [localError, setLocalError] = useState<unknown>(null);
-  const [validation, setValidation] = useState('');
-  const [successKey, setSuccessKey] = useState<string>();
-  const [blockedAuthority, setBlockedAuthority] = useState<{
-    operation: 'edit' | 'withdraw' | 'terminate';
-    baselineGeneration: number;
+  const [confirmation, setConfirmation] = useState<DonationDecision | null>(null);
+  const operations = { edit, withdraw, terminate };
+  type Operation = keyof typeof operations;
+  const [result, setResult] = useState<{
+    operation: Operation;
+    baseline: number;
+    revision: string;
+    readAt?: number;
+    receipt?: Donation;
+    error?: unknown;
   } | null>(null);
-  const blockedMutation =
-    blockedAuthority?.operation === 'edit'
-      ? edit
-      : blockedAuthority?.operation === 'withdraw'
-        ? withdraw
-        : blockedAuthority?.operation === 'terminate'
-          ? terminate
-          : null;
-  const authorityAdvanced = Boolean(
-    blockedAuthority &&
-    blockedMutation &&
-    blockedMutation.reconcileGeneration > blockedAuthority.baselineGeneration,
+  const last = result && operations[result.operation];
+  const current = Boolean(
+    result &&
+    last &&
+    (last.reconcileGeneration > result.baseline ||
+      (!disabled && (result.revision !== donation.revision || result.readAt !== readAt))),
   );
-  const waitingForAuthority = blockedAuthority !== null && !authorityAdvanced;
-  const pending =
-    edit.isPending ||
-    withdraw.isPending ||
-    terminate.isPending ||
-    edit.isReconciling ||
-    withdraw.isReconciling ||
-    terminate.isReconciling ||
-    waitingForAuthority;
-  const busy = pending || disabled;
-  const visibleError = authorityAdvanced ? null : localError;
-  const visibleSuccessKey = authorityAdvanced ? 'user.charity.mutationReconciled' : successKey;
-  const showEditor = editing && donation.status === 'pending';
-
-  const save = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const interrupted = result && (isConflictError(result.error) || isResponseUnknown(result.error));
+  const readFailed = Boolean(!current && last?.reconcileError);
+  const pending = Object.values(operations).some((op) => op.isPending || op.isReconciling);
+  const busy = pending || disabled || readFailed;
+  const receipt = result?.receipt;
+  // Only the returned description and status can be shown while the detail is stale.
+  const shown =
+    receipt?.id === donation.id && BigInt(receipt.revision) > BigInt(donation.revision)
+      ? receipt
+      : donation;
+  const successKey = receipt
+    ? result.operation === 'edit'
+      ? shown.description !== receipt.description && receipt.id === donation.id
+        ? 'user.charity.descriptionChanged'
+        : 'user.charity.descriptionSaved'
+      : result.operation === 'withdraw'
+        ? 'user.charity.withdrawn'
+        : 'user.charity.terminated'
+    : undefined;
+  const feedback = (
+    <>
+      {readFailed && receipt ? (
+        <Note tone="warn">{t('user.charity.readAgain')}</Note>
+      ) : (
+        <MutationNotice
+          error={interrupted && current ? null : result?.error}
+          successKey={interrupted && current ? 'user.charity.mutationReconciled' : successKey}
+        />
+      )}
+      {readFailed && last && !disabled ? (
+        <ErrorState error={last.reconcileError} onRetry={() => void last.retryReconcile()} />
+      ) : null}
+    </>
+  );
+  const perform = async (operation: Operation, request: () => Promise<Donation>) => {
     if (busy) return;
-    setLocalError(null);
-    setValidation('');
-    setSuccessKey(undefined);
-    setBlockedAuthority(null);
-    if (!validDonationDescription(description)) {
-      setValidation(t('user.charity.descriptionInvalid'));
-      return;
-    }
-    const baselineGeneration = edit.reconcileGeneration;
+    const before = {
+      operation,
+      baseline: operations[operation].reconcileGeneration,
+      revision: donation.revision,
+      readAt,
+    };
+    setResult(null);
     try {
-      await edit.mutateAsync({
-        id: donation.id,
-        description,
-        expectedRevision: donation.revision,
-      });
+      const saved = await request();
+      setResult({ ...before, receipt: saved });
       setEditing(false);
-      setSuccessKey('user.charity.descriptionSaved');
     } catch (error) {
-      setLocalError(error);
-      if (isConflictError(error) || isResponseUnknown(error)) {
-        setBlockedAuthority({ operation: 'edit', baselineGeneration });
-      }
+      setResult({ ...before, error });
+    } finally {
+      setConfirmation(null);
     }
+  };
+  const save = (description: string) => {
+    if (!editing || donation.status !== 'pending') return;
+    void perform('edit', () =>
+      edit.mutateAsync({ id: donation.id, description, expectedRevision: donation.revision }),
+    );
+  };
+  const ask = (operation: DonationDecision['operation']) => {
+    const { id, revision, description } = donation;
+    setConfirmation({ operation, id, revision, description });
+  };
+  const decisionChanged = Boolean(
+    confirmation &&
+    (confirmation.id !== donation.id ||
+      confirmation.revision !== donation.revision ||
+      confirmation.description !== donation.description ||
+      donation.status !== (confirmation.operation === 'withdraw' ? 'pending' : 'approved')),
+  );
+  const confirm = () => {
+    if (!confirmation || decisionChanged) return;
+    const { id, revision, operation } = confirmation;
+    void perform(operation, () =>
+      operations[operation].mutateAsync({ id, expectedRevision: revision }),
+    );
   };
 
   const review = donation.reviewResult;
@@ -1406,33 +1435,6 @@ export function DonationCard({
       )
     : null;
 
-  const confirm = async () => {
-    if (!confirmation || busy) return;
-    setLocalError(null);
-    setValidation('');
-    setSuccessKey(undefined);
-    setBlockedAuthority(null);
-    const operation = confirmation;
-    const operationMutation = operation === 'withdraw' ? withdraw : terminate;
-    const baselineGeneration = operationMutation.reconcileGeneration;
-    try {
-      if (operation === 'withdraw') {
-        await withdraw.mutateAsync({ id: donation.id, expectedRevision: donation.revision });
-        setSuccessKey('user.charity.withdrawn');
-      } else {
-        await terminate.mutateAsync({ id: donation.id, expectedRevision: donation.revision });
-        setSuccessKey('user.charity.terminated');
-      }
-      setConfirmation(null);
-    } catch (error) {
-      setLocalError(error);
-      if (isConflictError(error) || isResponseUnknown(error)) {
-        setBlockedAuthority({ operation, baselineGeneration });
-      }
-      setConfirmation(null);
-    }
-  };
-
   return (
     <Card className="economy-donation-card">
       <div className="item-header">
@@ -1440,58 +1442,40 @@ export function DonationCard({
           <h3>{t('user.charity.donationNumber', { id: donation.id })}</h3>
           <p className="item-meta">{formatDateTime(donation.createdAt)}</p>
         </div>
-        <DonationStatusBadge status={donation.status} summary={donation.useSummary} />
+        <DonationStatusBadge status={shown.status} summary={shown.useSummary} />
       </div>
 
-      {showEditor ? (
-        <>
-          <DonationThanks value={donation.discordPublicThanks} />
-          <form onSubmit={save} className="economy-description-editor" noValidate>
-            <Field
-              label={t('user.charity.donationDescription')}
-              size="long"
-              error={
-                validation === t('user.charity.descriptionInvalid') &&
-                !validDonationDescription(description)
-                  ? validation
-                  : undefined
-              }
-            >
-              {(field) => (
-                <textarea
-                  {...field}
-                  value={description}
-                  required
-                  aria-invalid={
-                    validation === t('user.charity.descriptionInvalid') &&
-                    !validDonationDescription(description)
-                  }
-                  onChange={(event) => setDescription(event.target.value)}
-                />
-              )}
-            </Field>
-            <p className="muted">{t('user.charity.pendingDescriptionOnly')}</p>
-            <FormActions>
-              <button
-                type="button"
-                className="nb-btn nb-btn--ghost"
-                onClick={() => setEditing(false)}
-                disabled={busy}
-              >
-                {t('common.cancel')}
-              </button>
-              <button type="submit" className="nb-btn nb-btn--primary" disabled={busy}>
-                {busy ? t('common.working') : t('common.save')}
-              </button>
-            </FormActions>
-          </form>
-        </>
+      {editing ? (
+        <DonationEditor
+          donation={donation}
+          busy={busy}
+          onCancel={() => {
+            setEditing(false);
+            if (result?.operation === 'edit') setResult(null);
+          }}
+          onSave={save}
+          feedback={result?.operation === 'edit' ? feedback : null}
+        />
       ) : (
         <>
-          <MarkdownText>{donation.description}</MarkdownText>
-          <DonationThanks value={donation.discordPublicThanks} />
+          <MarkdownText>{shown.description}</MarkdownText>
+          {result?.operation === 'edit' ? feedback : null}
+          {shown.status === 'pending' && (
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={busy}
+              onClick={() => {
+                setEditing(true);
+                setResult(null);
+              }}
+            >
+              {t('common.edit')}
+            </button>
+          )}
         </>
       )}
+      <DonationThanks value={shown.discordPublicThanks} />
 
       <dl className="detail-grid">
         <div className="detail-row">
@@ -1575,76 +1559,44 @@ export function DonationCard({
         </Fold>
       )}
 
-      <MutationNotice error={visibleError} successKey={visibleSuccessKey} />
-      {waitingForAuthority && blockedMutation?.reconcileError ? (
-        <ErrorState
-          error={blockedMutation.reconcileError}
-          onRetry={() => void blockedMutation.retryReconcile()}
-        />
-      ) : null}
-      {validation && validDonationDescription(description) ? (
-        <p className="field-error" role="alert">
-          {validation}
-        </p>
-      ) : null}
+      {result && result.operation !== 'edit' ? feedback : null}
       <div className="form-actions economy-donation-actions">
         {showDetailLink ? (
           <Link className="nb-btn nb-btn--ghost" to={`/charity/donations/${donation.id}`}>
             {t('user.charity.openDonationDetail')}
           </Link>
         ) : null}
-        {donation.status === 'pending' ? (
-          <>
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              onClick={() => {
-                setDescription(donation.description);
-                setEditing(true);
-                setLocalError(null);
-                setValidation('');
-                setBlockedAuthority(null);
-              }}
-              disabled={busy}
-            >
-              {t('common.edit')}
-            </button>
-            <button
-              type="button"
-              className="nb-btn nb-btn--danger"
-              onClick={() => setConfirmation('withdraw')}
-              disabled={busy}
-            >
-              {t('user.charity.withdraw')}
-            </button>
-          </>
-        ) : null}
-        {donation.status === 'approved' ? (
+        {shown.status === 'pending' ? (
           <button
             type="button"
             className="nb-btn nb-btn--danger"
-            onClick={() => setConfirmation('terminate')}
+            onClick={() => ask('withdraw')}
+            disabled={busy}
+          >
+            {t('user.charity.withdraw')}
+          </button>
+        ) : null}
+        {shown.status === 'approved' ? (
+          <button
+            type="button"
+            className="nb-btn nb-btn--danger"
+            onClick={() => ask('terminate')}
             disabled={busy}
           >
             {t('user.charity.terminate')}
           </button>
         ) : null}
       </div>
-      <ConfirmDialog
-        open={confirmation !== null}
-        title={t(
-          `user.charity.${confirmation === 'withdraw' ? 'withdrawTitle' : 'terminateTitle'}`,
-        )}
-        description={t(
-          `user.charity.${confirmation === 'withdraw' ? 'withdrawBody' : 'terminateBody'}`,
-        )}
-        confirmLabel={t(`user.charity.${confirmation === 'withdraw' ? 'withdraw' : 'terminate'}`)}
-        danger
-        busy={pending}
-        confirmDisabled={disabled}
-        onCancel={() => setConfirmation(null)}
-        onConfirm={() => void confirm()}
-      />
+      {confirmation && (
+        <DonationDecisionDialog
+          decision={confirmation}
+          changed={decisionChanged}
+          busy={pending}
+          disabled={busy}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={confirm}
+        />
+      )}
     </Card>
   );
 }
@@ -1724,7 +1676,7 @@ export function DonationKeyOverview({
               donation={donation}
               visibleKeys={keys}
               accountID={accountID}
-              key={donation.id}
+              key={`${accountID}:${donation.id}`}
             />
           ))}
         </div>
