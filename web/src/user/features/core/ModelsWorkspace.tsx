@@ -4,6 +4,7 @@ import { CloudflareProxySummary } from '@shared/components/CloudflareProxyField'
 import { RequestAdaptationEditor } from '@shared/components/RequestAdaptationEditor';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { CopyValue } from '@shared/components/CopyValue';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { PageHeader } from '@shared/components/States';
 import { TransportRuleSummary } from '@shared/components/TransportRuleField';
@@ -258,7 +259,7 @@ function ModelDetail({
     <div className="page page--detail core-page core-stack models-workspace">
       <PageHeader
         className="model-detail-heading"
-        title={model.data.full_name}
+        title={<ModelCallName value={model.data.full_name} />}
         back={back}
         actions={
           <div className="nb-actions model-detail-actions">
@@ -569,7 +570,7 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
             disabled={models.isFetching || Boolean(models.error)}
             onClick={() => setSelectedModelID(model.id)}
           >
-            {model.full_name}
+            <ModelCallName value={model.full_name} />
           </button>
           <CopyValue value={model.full_name} label={model.full_name} showValue={false} />
           <ModelTypesSummary value={model.model_types} />

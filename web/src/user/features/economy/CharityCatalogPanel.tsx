@@ -3,6 +3,7 @@ import { usePriceRefresh } from '@shared/operations/usePriceRefresh';
 import { isTemporaryReadError } from '@shared/query/http';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { contextPriceProps, contextRows } from './contextPrices';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { formatLevelRanges } from '@shared/utils/levels';
 import { useState } from 'react';
@@ -487,7 +488,9 @@ export function CharityCatalogPanel({
                         aria-controls={`charity-model-${model.id}`}
                         onClick={() => toggleDescription(model.id)}
                       >
-                        <code>{model.fullName}</code>
+                        <code>
+                          <ModelCallName value={model.fullName} />
+                        </code>
                         <Icon name={expanded.has(model.id) ? 'chevron-down' : 'chevron-right'} />
                       </button>
                       <ModelTypesSummary value={model.modelTypes} />

@@ -384,6 +384,57 @@ async function fixture(page: Page, empty: boolean, standalone = false) {
   return { creates, patches, orders, manual, adds, reads, keyReads, bindingReads };
 }
 
+test('a call name wraps at its provider boundary without changing the copied value', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  await fixture(page, true);
+  await page.goto(USER_ORIGIN + '/models?model_id=101');
+  const title = page.getByRole('heading', { name: original.full_name, exact: true });
+  await expect(title).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '32px';
+    await document.fonts.ready;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          document.body.dataset.copied = text;
+        },
+      },
+    });
+  });
+  const lines = await title.evaluate((el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const rows = new Map<number, string>();
+    const range = document.createRange();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? '';
+      for (let index = 0; index < text.length; index++) {
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        const y = Math.round(range.getBoundingClientRect().top);
+        rows.set(y, (rows.get(y) ?? '') + text[index]);
+      }
+    }
+    return [...rows.values()];
+  });
+  expect(lines).toEqual(['team/', 'assistant']);
+  const actions = page.locator('.model-detail-actions');
+  const clipped = await actions
+    .locator('button')
+    .evaluateAll((els) =>
+      els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
+    );
+  expect(clipped).toEqual([]);
+  await actions.locator('.nb-copy-value button').click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', original.full_name);
+  await expect(title).toHaveText(original.full_name);
+});
+
 test('manages an embedded endpoint while a key is focused on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));

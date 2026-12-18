@@ -33,6 +33,7 @@ import { SectionHead } from '../States';
 import { PriceConfigFields } from './PriceConfigFields';
 import { PriceErrorLink } from './PriceInputField';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { ModelTypesField, ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { TransportRuleField } from '@shared/components/TransportRuleField';
@@ -1751,7 +1752,7 @@ export function ModelsPanel({
                           className="charity-model-call-name nb-workflow-id"
                           title={model.full_name}
                         >
-                          {model.full_name}
+                          <ModelCallName value={model.full_name} />
                         </span>
                         <ModelTypesSummary value={model.model_types} />
                       </>
