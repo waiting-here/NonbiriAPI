@@ -17,7 +17,7 @@ import {
   SaveBar,
   Toggle,
 } from '@shared/components/ui';
-import { useOptionalToast } from '@shared/components/Toast';
+import { useSaveNotice } from '../features/games/useSaveNotice';
 import { useRetainedOperation } from '../features/operations/useRetainedOperation';
 import { useGameAdminText } from '../features/games/copy';
 import {
@@ -104,7 +104,7 @@ export function WhaleEditor({
   master?: boolean;
 }) {
   const t = useGameAdminText();
-  const toast = useOptionalToast();
+  const notice = useSaveNotice();
   const client = useQueryClient();
   const [draft, setDraft] = useState<Draft | null>(null);
   const base = draft?.base ?? authority;
@@ -160,15 +160,13 @@ export function WhaleEditor({
         );
         setDraft(null);
         setReview(false);
-        toast?.push({
-          message: t('已保存鲸鱼湾小筑设置。', 'Whale Haven settings saved.'),
-          tone: 'success',
-        });
+        notice.show(t('已保存鲸鱼湾小筑设置。', 'Whale Haven settings saved.'));
       })
       .catch(() => undefined);
   };
   const start = (): Draft => ({ base: authority, switches: {}, inputs: {} });
   const editSwitch = (key: SwitchKey, checked: boolean) => {
+    notice.dismiss();
     save.reset();
     setDraft((prev) => {
       const current = prev ?? start();
@@ -176,6 +174,7 @@ export function WhaleEditor({
     });
   };
   const editInput = (key: string, value: string) => {
+    notice.dismiss();
     save.reset();
     setDraft((prev) => {
       const current = prev ?? start();

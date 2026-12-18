@@ -350,6 +350,7 @@ test('admin games route performs authoritative PATCH with keyboard input at 390p
   );
   await page.getByRole('button', { name: 'Fishing Game settings', exact: true }).click();
   await expect(save).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Game settings saved' })).toHaveCount(0);
   await page.setViewportSize({ width: 780, height: 844 });
   await page.evaluate(() => {
     document.documentElement.style.zoom = '200%';
@@ -1112,6 +1113,15 @@ for (const width of [344, 1440]) {
         values: { platform_cut_bp: 1, forage_host_limit: 128, forage_visit_percent: 0 },
       });
       await expect(visit).toHaveValue('0');
+      await expect(save).toHaveCount(0);
+      const notice = page.getByRole('status').filter({
+        hasText: zh ? '已保存鲸鱼湾小筑设置' : 'Whale Haven settings saved',
+      });
+      await expect(notice).toBeVisible();
+      await homes.fill('129');
+      await expect(save).toBeDisabled();
+      await expect(notice).toHaveCount(0);
+      await homes.fill('128');
       await expect(save).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,

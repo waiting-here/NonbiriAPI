@@ -8,7 +8,7 @@ import { useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { useOptionalToast } from '@shared/components/Toast';
+import { useSaveNotice } from '../features/games/useSaveNotice';
 import { formatCount } from '@shared/utils/formatNumber';
 import {
   adminEconomyKeys,
@@ -101,7 +101,7 @@ function GamesEditor({
   const { t } = useTranslation();
   const text = useGameAdminText();
   const client = useQueryClient();
-  const toast = useOptionalToast();
+  const notice = useSaveNotice();
   const session = useAdminSession(false);
   const storageKey = previousModulesKey + ':' + (session.data?.admin.username ?? 'current');
   const [previous, setPrevious] = useState(() => readPause(authority, storageKey));
@@ -115,7 +115,10 @@ function GamesEditor({
   const active = moduleNames.find((name) => name === params.get('game')) ?? null;
   // A direct link, Back and the directory should all undo to the draft on entry.
   const [opening, setOpening] = useState({ game: active, draft, numbers });
-  if (opening.game !== active) setOpening({ game: active, draft, numbers });
+  if (opening.game !== active) {
+    if (active) notice.dismiss();
+    setOpening({ game: active, draft, numbers });
+  }
   const setActive = (game: ConfigGame | null) => {
     if (active === game) return;
     const next = new URLSearchParams(params);
@@ -147,6 +150,7 @@ function GamesEditor({
   }
   const edit = (updater: (current: GamesConfig) => GamesConfig) => {
     if (locked) return;
+    notice.dismiss();
     save.reset();
     setDraft(updater);
   };
@@ -204,7 +208,7 @@ function GamesEditor({
       setReview(false);
       setActive(null);
       setRemembered({});
-      toast?.push({ message: t('admin.games.saved'), tone: 'success' });
+      notice.show(t('admin.games.saved'));
       void client.invalidateQueries({ queryKey: adminEconomyKeys.counts });
     } catch {
       /* Keep the editable draft and show the error beside the next action. */
@@ -308,9 +312,10 @@ function GamesEditor({
               checked={draft.master_enabled}
               disabled={locked}
               onChange={(master_enabled) => {
-                if (!master_enabled && authority.master_enabled && activeNames.length)
+                if (!master_enabled && authority.master_enabled && activeNames.length) {
+                  notice.dismiss();
                   setConfirmPause(true);
-                else
+                } else
                   edit((current) =>
                     master_enabled ? { ...current, master_enabled } : pauseModules(current),
                   );
