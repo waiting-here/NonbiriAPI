@@ -140,25 +140,32 @@ export function EndpointBindingPages({
     page: pager.page,
     pageSize: pager.pageSize,
   });
-  if (query.error)
-    return <CoreErrorPanel compact error={query.error} onRetry={() => void query.refetch()} />;
-  if (!query.data) return <CoreLoading compact />;
-  if (!query.data.data.length)
-    return <p className="core-muted">{t('user.services.noEndpointModels')}</p>;
   return (
-    <div className="nb-stack nb-stack--sm" aria-busy={query.isFetching}>
-      <QueryFeedback query={query} />
-      <p className="nb-small nb-muted">
-        {t('user.services.endpointModelSources', { total: query.data.pagination.total_items })}
-      </p>
-      <BindingPreviewList items={query.data.data} showKey />
-      <PagePagination
-        metadata={query.data.pagination}
-        requestedPage={pager.page}
-        busy={query.isFetching}
-        onPageChange={pager.setPage}
-        onPageSizeChange={pager.setPageSize}
-      />
+    <div
+      {...pager.results(t('user.core.endpoints.routing'))}
+      className="nb-stack nb-stack--sm"
+      aria-busy={query.isFetching}
+    >
+      {query.error ? (
+        <CoreErrorPanel compact error={query.error} onRetry={() => void query.refetch()} />
+      ) : !query.data ? (
+        <CoreLoading compact />
+      ) : !query.data.data.length ? (
+        <p className="core-muted">{t('user.services.noEndpointModels')}</p>
+      ) : (
+        <>
+          <QueryFeedback query={query} />
+          <p className="nb-small nb-muted">
+            {t('user.services.endpointModelSources', { total: query.data.pagination.total_items })}
+          </p>
+          <BindingPreviewList items={query.data.data} showKey />
+          <PagePagination
+            metadata={query.data.pagination}
+            {...pager.controls}
+            busy={query.isFetching}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -172,6 +179,7 @@ function KeyBindingPages({
   endpointId: string;
   keyId: string;
 }) {
+  const { t } = useCoreCopy();
   const pager = useUrlPagePager({
     station: 'user',
     listType: 'key-bindings',
@@ -184,20 +192,23 @@ function KeyBindingPages({
     page: pager.page,
     pageSize: pager.pageSize,
   });
-  if (query.error)
-    return <CoreErrorPanel compact error={query.error} onRetry={() => void query.refetch()} />;
-  if (!query.data) return <CoreLoading compact />;
   return (
-    <div aria-busy={query.isFetching}>
-      <QueryFeedback query={query} />
-      <BindingPreviewList items={query.data.data} />
-      <PagePagination
-        metadata={query.data.pagination}
-        requestedPage={pager.page}
-        busy={query.isFetching}
-        onPageChange={pager.setPage}
-        onPageSizeChange={pager.setPageSize}
-      />
+    <div {...pager.results(t('endpoints.routing'))} aria-busy={query.isFetching}>
+      {query.error ? (
+        <CoreErrorPanel compact error={query.error} onRetry={() => void query.refetch()} />
+      ) : !query.data ? (
+        <CoreLoading compact />
+      ) : (
+        <>
+          <QueryFeedback query={query} />
+          <BindingPreviewList items={query.data.data} />
+          <PagePagination
+            metadata={query.data.pagination}
+            {...pager.controls}
+            busy={query.isFetching}
+          />
+        </>
+      )}
     </div>
   );
 }

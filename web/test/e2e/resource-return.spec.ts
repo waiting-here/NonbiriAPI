@@ -205,9 +205,7 @@ test('entry detail keeps connection list return state through nested paging, ref
     page.getByRole('heading', { name: 'Return connection 11', exact: true }),
   ).toBeVisible();
   const endpointPicker = page.getByRole('group', { name: 'Endpoints', exact: true });
-  const endpointPagination = endpointPicker.locator(
-    'xpath=following-sibling::nav[contains(@class,"page-pagination")]',
-  );
+  const endpointPagination = endpointPicker.getByRole('navigation');
   const entry = (id: string) => endpointPicker.locator(`[data-entry-id="${id}"]`);
   const chosen = endpointPicker.locator('[aria-pressed="true"]');
   await entry('2').click();
@@ -221,7 +219,8 @@ test('entry detail keeps connection list return state through nested paging, ref
   await expect
     .poll(() => new URL(page.url()).searchParams.get('service-endpoint-switch_page'))
     .toBe('2');
-  await expect(entry('11')).toHaveCount(1);
+  await expect(entry('11')).toBeInViewport();
+  await expect(endpointPicker).toBeFocused();
   const secondEndpointPageURL = page.url();
   await page.goBack();
   await expect(page).toHaveURL(firstEndpointPageURL);
@@ -280,7 +279,8 @@ test('entry detail keeps connection list return state through nested paging, ref
   await expect(linkedModel(10)).toBeVisible();
   await nestedPagination.getByRole('button', { name: 'Next', exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page')).toBe('2');
-  await expect(linkedModel(11)).toBeVisible();
+  await expect(linkedModel(11)).toBeInViewport();
+  await expect(routingCard.locator('[data-page-results]')).toBeFocused();
   expect(new URL(page.url()).searchParams.get('endpoint_id')).toBe('11');
   expect(new URL(page.url()).searchParams.get('service-endpoint-switch_page')).toBe('2');
   expect(new URL(page.url()).searchParams.get('connections_q')).toBe('Return');

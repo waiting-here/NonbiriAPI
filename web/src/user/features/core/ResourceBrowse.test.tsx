@@ -127,6 +127,10 @@ describe('resource connection browsing', () => {
     expect(screen.getAllByRole('link')).toHaveLength(20);
     await rendered.user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText('Page 2 of 2')).toBeVisible();
+    expect(document.activeElement).toContainElement(
+      screen.getByRole('link', { name: 'owner/model-21' }),
+    );
+    expect(document.activeElement).toHaveAttribute('data-page-results');
     expect(screen.getByRole('link', { name: 'owner/model-21' })).toHaveAttribute(
       'href',
       '/models?model_id=21',

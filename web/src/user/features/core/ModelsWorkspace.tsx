@@ -829,56 +829,56 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
       {filters.active || (models.data && models.data.pagination.total_items !== '0') ? (
         <ResourceFilterBar control={filters} />
       ) : null}
-      {filters.blocked ? null : models.isPending && !models.data ? (
-        <CoreLoading />
-      ) : models.error && !models.data ? (
-        <CoreErrorPanel error={models.error} onRetry={() => void models.refetch()} />
-      ) : models.data ? (
-        <section className="core-card">
-          {models.error ? (
-            <CoreErrorPanel compact error={models.error} onRetry={() => void models.refetch()} />
-          ) : null}
-          {models.data.data.length === 0 && filters.active ? (
-            <FilteredResourceEmpty control={filters} />
-          ) : models.data.data.length === 0 ? (
-            <CoreEmpty
-              title={t('models.emptyTitle')}
-              body={textModel('emptyBody')}
-              action={
-                <Link className="nb-btn nb-btn--secondary" to="/endpoints?quickstart=1">
-                  {textModel('addService')}
-                </Link>
-              }
-            />
-          ) : (
-            <DataTable
-              caption={t('models.title')}
-              columns={columns}
-              rows={models.data.data}
-              rowKey={(model) => model.id}
-              onRowClick={(model, event) => {
-                if (
-                  !models.isFetching &&
-                  !models.error &&
-                  !(event.target as HTMLElement).closest('button,a,input,select,textarea,summary')
-                )
-                  setSelectedModelID(model.id);
-              }}
-            />
-          )}
-          {models.data.data.length ? (
-            <PagePagination
-              metadata={models.data.pagination}
-              requestedPage={pager.page}
-              busy={models.isFetching}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          ) : null}
-        </section>
-      ) : (
-        <CoreLoading />
-      )}
+      <div {...pager.results(t('models.title'))}>
+        {filters.blocked ? null : models.isPending && !models.data ? (
+          <CoreLoading />
+        ) : models.error && !models.data ? (
+          <CoreErrorPanel error={models.error} onRetry={() => void models.refetch()} />
+        ) : models.data ? (
+          <section className="core-card">
+            {models.error ? (
+              <CoreErrorPanel compact error={models.error} onRetry={() => void models.refetch()} />
+            ) : null}
+            {models.data.data.length === 0 && filters.active ? (
+              <FilteredResourceEmpty control={filters} />
+            ) : models.data.data.length === 0 ? (
+              <CoreEmpty
+                title={t('models.emptyTitle')}
+                body={textModel('emptyBody')}
+                action={
+                  <Link className="nb-btn nb-btn--secondary" to="/endpoints?quickstart=1">
+                    {textModel('addService')}
+                  </Link>
+                }
+              />
+            ) : (
+              <DataTable
+                caption={t('models.title')}
+                columns={columns}
+                rows={models.data.data}
+                rowKey={(model) => model.id}
+                onRowClick={(model, event) => {
+                  if (
+                    !models.isFetching &&
+                    !models.error &&
+                    !(event.target as HTMLElement).closest('button,a,input,select,textarea,summary')
+                  )
+                    setSelectedModelID(model.id);
+                }}
+              />
+            )}
+            {models.data.data.length ? (
+              <PagePagination
+                metadata={models.data.pagination}
+                {...pager.controls}
+                busy={models.isFetching}
+              />
+            ) : null}
+          </section>
+        ) : (
+          <CoreLoading />
+        )}
+      </div>
     </div>
   );
 }

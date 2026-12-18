@@ -42,6 +42,7 @@ import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { KeyLimitFields, KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
 import { PageHeader, SectionHead } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { revealPageResults } from '@shared/operations/usePageResults';
 import { RequestAdaptationEditor } from '@shared/components/RequestAdaptationEditor';
 import {
   donationReturnPath,
@@ -774,33 +775,42 @@ function ManualEntryRow({
                 />
               )}
             </Field>
-            {visibleImpacts.map((impact) => (
-              <Field
-                key={impact.bindingId}
-                error={catalogTextError(text, replacements[impact.bindingId] ?? '')}
-                label={t('endpoints.replacement', {
-                  id: impact.bindingId,
-                  model: impact.modelName,
-                })}
-              >
-                {(props) => (
-                  <input
-                    {...props}
-                    className="core-mono"
-                    disabled={locked}
-                    value={replacements[impact.bindingId] ?? ''}
-                    onChange={(event) =>
-                      change({
-                        ...draft,
-                        previousImpacts: impacts,
-                        replacements: { ...replacements, [impact.bindingId]: event.target.value },
-                      })
-                    }
-                  />
-                )}
-              </Field>
-            ))}
           </Fields>
+          {visibleImpacts.length > 0 && (
+            <div {...impactPager.results(t('endpoints.manualImpact', { count: impacts.length }))}>
+              <Fields>
+                {visibleImpacts.map((impact) => (
+                  <Field
+                    key={impact.bindingId}
+                    error={catalogTextError(text, replacements[impact.bindingId] ?? '')}
+                    label={t('endpoints.replacement', {
+                      id: impact.bindingId,
+                      model: impact.modelName,
+                    })}
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        className="core-mono"
+                        disabled={locked}
+                        value={replacements[impact.bindingId] ?? ''}
+                        onChange={(event) =>
+                          change({
+                            ...draft,
+                            previousImpacts: impacts,
+                            replacements: {
+                              ...replacements,
+                              [impact.bindingId]: event.target.value,
+                            },
+                          })
+                        }
+                      />
+                    )}
+                  </Field>
+                ))}
+              </Fields>
+            </div>
+          )}
           {impactsKnown && impacts.length > 0 ? (
             <PagePagination
               metadata={{
@@ -809,17 +819,18 @@ function ManualEntryRow({
                 total_items: String(impacts.length),
                 total_pages: String(impactPages),
               }}
-              requestedPage={impactPager.page}
+              {...impactPager.controls}
               busy={busy}
-              onPageChange={impactPager.setPage}
-              onPageSizeChange={impactPager.setPageSize}
             />
           ) : null}
           {!locked && !replacementsReady && incompletePage !== impactPage && (
             <button
               type="button"
               className="nb-btn nb-btn--link"
-              onClick={() => impactPager.setPage(String(incompletePage))}
+              onClick={() => {
+                revealPageResults(impactPager.controls.resultsId);
+                impactPager.setPage(String(incompletePage));
+              }}
             >
               {text('user.services.manualCheckPage', { page: incompletePage })}
             </button>
@@ -1149,44 +1160,48 @@ export function PairManualCatalog({
           </button>
         </FormActions>
       </form>
-      {catalog.isPending && !catalog.data ? (
-        <CoreLoading compact />
-      ) : !catalog.data ? (
-        <CoreErrorPanel
-          compact
-          error={catalog.error ?? new Error('The manually added model list is unavailable.')}
-          onRetry={() => void catalog.refetch()}
-        />
-      ) : (
-        <>
-          {catalog.error ? (
-            <CoreErrorPanel compact error={catalog.error} onRetry={() => void catalog.refetch()} />
-          ) : null}
-          {catalog.data.manual_entries.length === 0 ? (
-            <p className="core-muted">{t('endpoints.manualEmpty')}</p>
-          ) : (
-            <ul className="core-manual-list">
-              {catalog.data.manual_entries.map((entry) => (
-                <ManualEntryRow
-                  key={entry.id}
-                  accountId={accountId}
-                  endpointId={endpointId}
-                  keyId={keyId}
-                  entry={entry}
-                  onChanged={refresh}
-                />
-              ))}
-            </ul>
-          )}
-          <PagePagination
-            metadata={catalog.data.pagination}
-            requestedPage={pager.page}
-            busy={busy || catalog.isFetching}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
+      <div {...pager.results(t('endpoints.manualTitle'))} className="nb-stack">
+        {catalog.isPending && !catalog.data ? (
+          <CoreLoading compact />
+        ) : !catalog.data ? (
+          <CoreErrorPanel
+            compact
+            error={catalog.error ?? new Error('The manually added model list is unavailable.')}
+            onRetry={() => void catalog.refetch()}
           />
-        </>
-      )}
+        ) : (
+          <>
+            {catalog.error ? (
+              <CoreErrorPanel
+                compact
+                error={catalog.error}
+                onRetry={() => void catalog.refetch()}
+              />
+            ) : null}
+            {catalog.data.manual_entries.length === 0 ? (
+              <p className="core-muted">{t('endpoints.manualEmpty')}</p>
+            ) : (
+              <ul className="core-manual-list">
+                {catalog.data.manual_entries.map((entry) => (
+                  <ManualEntryRow
+                    key={entry.id}
+                    accountId={accountId}
+                    endpointId={endpointId}
+                    keyId={keyId}
+                    entry={entry}
+                    onChanged={refresh}
+                  />
+                ))}
+              </ul>
+            )}
+            <PagePagination
+              metadata={catalog.data.pagination}
+              {...pager.controls}
+              busy={busy || catalog.isFetching}
+            />
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -1909,7 +1924,7 @@ export function EndpointDetail({
     pageParam: 'keys_page',
     pageSizeParam: 'keys_page_size',
   });
-  const { page, pageSize, setPage, setPageSize } = keyPager;
+  const { page, pageSize } = keyPager;
   const endpoint = useEndpoint(accountId, endpointId, Boolean(accountId && endpointId));
   const keys = useNumberedEndpointKeys(
     accountId,
@@ -2367,87 +2382,87 @@ export function EndpointDetail({
           {BigInt(endpoint.data.key_count) > 10n || filters.active ? (
             <ResourceFilterBar control={filters} />
           ) : null}
-          {!filters.blocked && keys.error && keys.data ? (
-            <CoreErrorPanel compact error={keys.error} onRetry={() => void keys.refetch()} />
-          ) : null}
-          {filters.blocked ? null : keys.isPending && !keys.data ? (
-            <CoreLoading />
-          ) : !keys.data ? (
-            <CoreErrorPanel
-              error={keys.error ?? new Error('The key details are unavailable.')}
-              onRetry={() => void keys.refetch()}
-            />
-          ) : keys.data.data.length === 0 && filters.active ? (
-            <FilteredResourceEmpty control={filters} />
-          ) : keys.data.data.length === 0 ? (
-            <CoreEmpty title={t('endpoints.noKeysTitle')} body={t('endpoints.noKeysBody')} />
-          ) : (
-            <DataTable<EndpointKey>
-              wrapClassName="services-key-table"
-              caption={t('endpoints.key')}
-              columns={[
-                { key: 'key', header: t('endpoints.key'), cell: 'title', render: () => null },
-                {
-                  key: 'state',
-                  header: t('endpoints.keyState'),
-                  cell: 'status',
-                  render: () => null,
-                },
-                {
-                  key: 'discovery',
-                  header: t('endpoints.discovery'),
-                  cell: 'meta',
-                  render: () => null,
-                },
-                {
-                  key: 'limits',
-                  header: ui('user.services.keyLimits'),
-                  cell: 'meta',
-                  render: () => null,
-                },
-                {
-                  key: 'inUse',
-                  header: ui('user.services.inUse'),
-                  cell: 'meta',
-                  render: () => null,
-                },
-                {
-                  key: 'actions',
-                  header: <span className="nb-sr">{ui('user.services.more')}</span>,
-                  cell: 'action',
-                  render: () => null,
-                },
-              ]}
-              rows={keys.data.data}
-              rowKey={(keyData) => keyData.id}
-              renderRow={(keyData) => (
-                <EndpointKeyCard
-                  summaryOnly={keys.data!.pagination.total_items !== '1'}
-                  initialModelsOpen={keys.data!.pagination.total_items === '1'}
-                  // A revised note might no longer match the current filter.
-                  focusOnEdit={filters.active}
-                  onModelsLockChange={setModelsLocked}
-                  accountId={accountId}
-                  endpoint={endpoint.data}
-                  keyData={keyData}
-                  readFailed={Boolean(keys.error)}
-                  onRefresh={async () => {
-                    const result = await keys.refetch();
-                    if (!result.error)
-                      return result.data?.data.find((row) => row.id === keyData.id);
-                  }}
-                  onChooseConnection={chooseConnection}
-                />
-              )}
-            />
-          )}
+          <div {...keyPager.results(t('endpoints.key'))}>
+            {!filters.blocked && keys.error && keys.data ? (
+              <CoreErrorPanel compact error={keys.error} onRetry={() => void keys.refetch()} />
+            ) : null}
+            {filters.blocked ? null : keys.isPending && !keys.data ? (
+              <CoreLoading />
+            ) : !keys.data ? (
+              <CoreErrorPanel
+                error={keys.error ?? new Error('The key details are unavailable.')}
+                onRetry={() => void keys.refetch()}
+              />
+            ) : keys.data.data.length === 0 && filters.active ? (
+              <FilteredResourceEmpty control={filters} />
+            ) : keys.data.data.length === 0 ? (
+              <CoreEmpty title={t('endpoints.noKeysTitle')} body={t('endpoints.noKeysBody')} />
+            ) : (
+              <DataTable<EndpointKey>
+                wrapClassName="services-key-table"
+                caption={t('endpoints.key')}
+                columns={[
+                  { key: 'key', header: t('endpoints.key'), cell: 'title', render: () => null },
+                  {
+                    key: 'state',
+                    header: t('endpoints.keyState'),
+                    cell: 'status',
+                    render: () => null,
+                  },
+                  {
+                    key: 'discovery',
+                    header: t('endpoints.discovery'),
+                    cell: 'meta',
+                    render: () => null,
+                  },
+                  {
+                    key: 'limits',
+                    header: ui('user.services.keyLimits'),
+                    cell: 'meta',
+                    render: () => null,
+                  },
+                  {
+                    key: 'inUse',
+                    header: ui('user.services.inUse'),
+                    cell: 'meta',
+                    render: () => null,
+                  },
+                  {
+                    key: 'actions',
+                    header: <span className="nb-sr">{ui('user.services.more')}</span>,
+                    cell: 'action',
+                    render: () => null,
+                  },
+                ]}
+                rows={keys.data.data}
+                rowKey={(keyData) => keyData.id}
+                renderRow={(keyData) => (
+                  <EndpointKeyCard
+                    summaryOnly={keys.data!.pagination.total_items !== '1'}
+                    initialModelsOpen={keys.data!.pagination.total_items === '1'}
+                    // A revised note might no longer match the current filter.
+                    focusOnEdit={filters.active}
+                    onModelsLockChange={setModelsLocked}
+                    accountId={accountId}
+                    endpoint={endpoint.data}
+                    keyData={keyData}
+                    readFailed={Boolean(keys.error)}
+                    onRefresh={async () => {
+                      const result = await keys.refetch();
+                      if (!result.error)
+                        return result.data?.data.find((row) => row.id === keyData.id);
+                    }}
+                    onChooseConnection={chooseConnection}
+                  />
+                )}
+              />
+            )}
+          </div>
           {!filters.blocked && keys.data ? (
             <PagePagination
               metadata={keys.data.pagination}
-              requestedPage={keyPager.page}
+              {...keyPager.controls}
               busy={modelsLocked || keys.isPlaceholderData || addingKey || busy}
-              onPageChange={setPage}
-              onPageSizeChange={setPageSize}
             />
           ) : null}
         </section>

@@ -188,38 +188,45 @@ export function ConnectionResourceList<T>({
             }}
           />
         ) : null}
-        {showResults && query.error ? (
-          <CoreErrorPanel error={query.error} onRetry={() => void query.refetch()} />
-        ) : null}
-        {!showResults ? null : query.isPending || (query.isPlaceholderData && picker) ? (
-          <CoreLoading />
-        ) : query.data && (!query.error || isOutcomeUnknown(query.error)) ? (
-          <>
-            {query.data.data.length ? (
-              <DataTable caption={title} columns={columns} rows={query.data.data} rowKey={rowKey} />
-            ) : (
-              <CoreEmpty
-                title={
-                  isEmptyUnfiltered && emptyTitle ? emptyTitle : t('common.connections.emptyTitle')
-                }
-                body={
-                  q || filterKey
-                    ? t('common.connections.noMatches')
-                    : (emptyDescription ?? t('common.connections.emptyBody'))
-                }
-                action={emptyAction}
-                illustration={q || filterKey ? 'search' : 'empty'}
+        <div {...pager.results(title)} className="nb-stack">
+          {showResults && query.error ? (
+            <CoreErrorPanel error={query.error} onRetry={() => void query.refetch()} />
+          ) : null}
+          {!showResults ? null : query.isPending || (query.isPlaceholderData && picker) ? (
+            <CoreLoading />
+          ) : query.data && (!query.error || isOutcomeUnknown(query.error)) ? (
+            <>
+              {query.data.data.length ? (
+                <DataTable
+                  caption={title}
+                  columns={columns}
+                  rows={query.data.data}
+                  rowKey={rowKey}
+                />
+              ) : (
+                <CoreEmpty
+                  title={
+                    isEmptyUnfiltered && emptyTitle
+                      ? emptyTitle
+                      : t('common.connections.emptyTitle')
+                  }
+                  body={
+                    q || filterKey
+                      ? t('common.connections.noMatches')
+                      : (emptyDescription ?? t('common.connections.emptyBody'))
+                  }
+                  action={emptyAction}
+                  illustration={q || filterKey ? 'search' : 'empty'}
+                />
+              )}
+              <PagePagination
+                metadata={query.data.pagination}
+                {...pager.controls}
+                busy={query.isPlaceholderData || pending}
               />
-            )}
-            <PagePagination
-              metadata={query.data.pagination}
-              requestedPage={pager.page}
-              busy={query.isPlaceholderData || pending}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          </>
-        ) : null}
+            </>
+          ) : null}
+        </div>
       </PanelBody>
     </>
   );

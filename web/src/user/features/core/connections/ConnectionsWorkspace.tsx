@@ -380,78 +380,74 @@ function ConnectionEndpoints({
   return (
     <div className="nb-stack">
       <QueryFeedback query={query} />
-      {query.isPending ? (
-        <CoreLoading />
-      ) : query.error ? (
-        <CoreErrorPanel error={query.error} onRetry={() => void query.refetch()} />
-      ) : query.data ? (
-        <>
-          {query.data.pagination.total_items !== '1' && (query.data.data.length > 0 || selected) ? (
-            <>
-              <div
-                className="services-entry-list"
-                role="group"
-                aria-label={t('common.connections.entries')}
-              >
-                {/* An entry opened from a link stays listed even when it is on another page. */}
-                {[
-                  ...(selected && !query.data.data.some((row) => row.id === selected.id)
-                    ? [selected]
-                    : []),
-                  ...query.data.data,
-                ].map((row) => (
-                  <button
-                    key={row.id}
-                    type="button"
-                    className="services-entry"
-                    data-entry-id={row.id}
-                    aria-pressed={row.id === selected?.id}
-                    disabled={modelsLocked}
-                    onClick={() =>
-                      setParams((previous) => {
-                        const next = new URLSearchParams(previous);
-                        next.set('endpoint_id', row.id);
-                        next.delete('key_id');
-                        next.delete('focus_key_id');
-                        for (const field of [...next.keys()])
-                          if (/^(keys_|manual_|routes_)/.test(field)) next.delete(field);
-                        return next;
-                      })
-                    }
-                  >
-                    <strong>{row.note || row.base_url}</strong>
-                    <span className="mono">{row.base_url}</span>
-                  </button>
-                ))}
-              </div>
-              <PagePagination
-                metadata={query.data.pagination}
-                requestedPage={pager.page}
-                busy={modelsLocked || query.isFetching}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
-              />
-            </>
-          ) : null}
-          {endpointId ? (
-            <EndpointDetail
-              key={endpointId}
-              accountId={accountId}
-              endpointId={endpointId}
-              embedded
-              onModelsLockChange={setModelsLocked}
+      <div {...pager.results(t('common.connections.entries'))} className="nb-stack">
+        {query.isPending ? (
+          <CoreLoading />
+        ) : query.error ? (
+          <CoreErrorPanel error={query.error} onRetry={() => void query.refetch()} />
+        ) : query.data &&
+          query.data.pagination.total_items !== '1' &&
+          (query.data.data.length > 0 || selected) ? (
+          <>
+            <div className="services-entry-list">
+              {/* An entry opened from a link stays listed even when it is on another page. */}
+              {[
+                ...(selected && !query.data.data.some((row) => row.id === selected.id)
+                  ? [selected]
+                  : []),
+                ...query.data.data,
+              ].map((row) => (
+                <button
+                  key={row.id}
+                  type="button"
+                  className="services-entry"
+                  data-entry-id={row.id}
+                  aria-pressed={row.id === selected?.id}
+                  disabled={modelsLocked}
+                  onClick={() =>
+                    setParams((previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.set('endpoint_id', row.id);
+                      next.delete('key_id');
+                      next.delete('focus_key_id');
+                      for (const field of [...next.keys()])
+                        if (/^(keys_|manual_|routes_)/.test(field)) next.delete(field);
+                      return next;
+                    })
+                  }
+                >
+                  <strong>{row.note || row.base_url}</strong>
+                  <span className="mono">{row.base_url}</span>
+                </button>
+              ))}
+            </div>
+            <PagePagination
+              metadata={query.data.pagination}
+              {...pager.controls}
+              busy={modelsLocked || query.isFetching}
             />
-          ) : requestedEntry.isFetching ? (
-            <CoreLoading />
-          ) : requestedEntry.error ? (
-            <CoreErrorPanel
-              error={requestedEntry.error}
-              onRetry={() => void requestedEntry.refetch()}
-            />
-          ) : (
-            <Note>{t('user.services.noEndpoints')}</Note>
-          )}
-        </>
+          </>
+        ) : null}
+      </div>
+      {query.data && !query.error ? (
+        endpointId ? (
+          <EndpointDetail
+            key={endpointId}
+            accountId={accountId}
+            endpointId={endpointId}
+            embedded
+            onModelsLockChange={setModelsLocked}
+          />
+        ) : requestedEntry.isFetching ? (
+          <CoreLoading />
+        ) : requestedEntry.error ? (
+          <CoreErrorPanel
+            error={requestedEntry.error}
+            onRetry={() => void requestedEntry.refetch()}
+          />
+        ) : (
+          <Note>{t('user.services.noEndpoints')}</Note>
+        )
       ) : null}
     </div>
   );

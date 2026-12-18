@@ -154,7 +154,10 @@ it('loads candidates only after choosing a key and retains cross-key, endpoint, 
   await view.user.click(await screen.findByRole('checkbox', { name: /shared-model/ }));
   const models = screen.getByRole('region', { name: 'Models' });
   await view.user.click(within(models).getByRole('button', { name: 'Next' }));
-  await view.user.click(await screen.findByRole('checkbox', { name: /later-model/ }));
+  const later = await screen.findByRole('checkbox', { name: /later-model/ });
+  expect(within(models).getByRole('group', { name: 'Models' })).toHaveFocus();
+  expect(document.activeElement).toContainElement(later);
+  await view.user.click(later);
   await view.user.click(screen.getByRole('button', { name: 'Key 112 · sk-…112' }));
   await view.user.click(await screen.findByRole('checkbox', { name: /shared-model/ }));
   await view.user.selectOptions(screen.getByRole('combobox', { name: 'Filter by service' }), '52');

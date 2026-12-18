@@ -636,98 +636,98 @@ function BindingOrder({ accountId, model }: { accountId: string; model: Model })
         <h2>{t('models.bindingsTitle')}</h2>
       </div>
       <QueryFeedback query={bindings} />
-      {bindings.isPending && !bindings.data ? (
-        <CoreLoading />
-      ) : !bindings.data ? (
-        <CoreErrorPanel
-          error={bindings.error ?? new Error('The model connections are unavailable.')}
-          onRetry={() => void bindings.refetch()}
-        />
-      ) : (
-        <>
-          {visibleOrder.length === 0 ? (
-            <p className="core-muted">{t('models.noBindings')}</p>
-          ) : (
-            <ul className="core-binding-list">
-              {visibleOrder.map((bindingId, index) => {
-                const absoluteIndex = visibleStart + index;
-                const binding = byId.get(bindingId);
-                if (!binding) return null;
-                return (
-                  <li
-                    key={binding.id}
-                    className={`core-binding-row${dragged === binding.id ? ' is-dragging' : ''}`}
-                    draggable={!busy && !staleOrder && !reconciliationRequired && !replayAttempt}
-                    onDragStart={() => setDragged(binding.id)}
-                    onDragEnd={() => setDragged(null)}
-                    onDragOver={(event) => event.preventDefault()}
-                    onDrop={(event) => drop(event, binding.id)}
-                  >
-                    <span className="model-source-number">{absoluteIndex + 1}</span>
-                    <BindingPath binding={binding} />
-                    {model.browse?.preview.find((entry) => entry.id === binding.id)?.state ? (
-                      <span className="nb-badge">
-                        {t(
-                          `browse.state.${model.browse.preview.find((entry) => entry.id === binding.id)!.state}`,
-                        )}
-                      </span>
-                    ) : null}
-                    <div className="nb-actions">
-                      {([-1, 1] as const).map((step) => (
-                        <button
-                          key={step}
-                          type="button"
-                          className="nb-btn nb-btn--ghost nb-btn--sm"
-                          disabled={
-                            busy ||
-                            reconciliationRequired ||
-                            staleOrder ||
-                            Boolean(replayAttempt) ||
-                            absoluteIndex + step < 0 ||
-                            absoluteIndex + step >= order.length
-                          }
-                          onClick={() =>
-                            editOrder((current) =>
-                              moveBinding(current, absoluteIndex, absoluteIndex + step),
-                            )
-                          }
-                        >
-                          {t(step === -1 ? 'models.moveUp' : 'models.moveDown')}
-                        </button>
-                      ))}
-                    </div>
-                    <MoreMenu
-                      label={textModel('moreSource', { name: binding.upstream_model_id })}
-                      items={[
-                        {
-                          label: t('models.removeBinding'),
-                          danger: true,
-                          disabled: busy || reconciliationRequired || Boolean(replayAttempt),
-                          onSelect: () => {
-                            if (bindings.data)
-                              setRemoving({
-                                binding,
-                                revision: bindings.data.binding_revision,
-                                open: true,
-                              });
-                          },
-                        },
-                      ]}
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          <PagePagination
-            metadata={pagination}
-            requestedPage={pager.page}
-            busy={bindings.isFetching || busy || reconciliationRequired || Boolean(replayAttempt)}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
+      <div {...pager.results(t('models.bindingsTitle'))} className="nb-stack">
+        {bindings.isPending && !bindings.data ? (
+          <CoreLoading />
+        ) : !bindings.data ? (
+          <CoreErrorPanel
+            error={bindings.error ?? new Error('The model connections are unavailable.')}
+            onRetry={() => void bindings.refetch()}
           />
-        </>
-      )}
+        ) : (
+          <>
+            {visibleOrder.length === 0 ? (
+              <p className="core-muted">{t('models.noBindings')}</p>
+            ) : (
+              <ul className="core-binding-list">
+                {visibleOrder.map((bindingId, index) => {
+                  const absoluteIndex = visibleStart + index;
+                  const binding = byId.get(bindingId);
+                  if (!binding) return null;
+                  return (
+                    <li
+                      key={binding.id}
+                      className={`core-binding-row${dragged === binding.id ? ' is-dragging' : ''}`}
+                      draggable={!busy && !staleOrder && !reconciliationRequired && !replayAttempt}
+                      onDragStart={() => setDragged(binding.id)}
+                      onDragEnd={() => setDragged(null)}
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={(event) => drop(event, binding.id)}
+                    >
+                      <span className="model-source-number">{absoluteIndex + 1}</span>
+                      <BindingPath binding={binding} />
+                      {model.browse?.preview.find((entry) => entry.id === binding.id)?.state ? (
+                        <span className="nb-badge">
+                          {t(
+                            `browse.state.${model.browse.preview.find((entry) => entry.id === binding.id)!.state}`,
+                          )}
+                        </span>
+                      ) : null}
+                      <div className="nb-actions">
+                        {([-1, 1] as const).map((step) => (
+                          <button
+                            key={step}
+                            type="button"
+                            className="nb-btn nb-btn--ghost nb-btn--sm"
+                            disabled={
+                              busy ||
+                              reconciliationRequired ||
+                              staleOrder ||
+                              Boolean(replayAttempt) ||
+                              absoluteIndex + step < 0 ||
+                              absoluteIndex + step >= order.length
+                            }
+                            onClick={() =>
+                              editOrder((current) =>
+                                moveBinding(current, absoluteIndex, absoluteIndex + step),
+                              )
+                            }
+                          >
+                            {t(step === -1 ? 'models.moveUp' : 'models.moveDown')}
+                          </button>
+                        ))}
+                      </div>
+                      <MoreMenu
+                        label={textModel('moreSource', { name: binding.upstream_model_id })}
+                        items={[
+                          {
+                            label: t('models.removeBinding'),
+                            danger: true,
+                            disabled: busy || reconciliationRequired || Boolean(replayAttempt),
+                            onSelect: () => {
+                              if (bindings.data)
+                                setRemoving({
+                                  binding,
+                                  revision: bindings.data.binding_revision,
+                                  open: true,
+                                });
+                            },
+                          },
+                        ]}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <PagePagination
+              metadata={pagination}
+              {...pager.controls}
+              busy={bindings.isFetching || busy || reconciliationRequired || Boolean(replayAttempt)}
+            />
+          </>
+        )}
+      </div>
       {replayAttempt
         ? !removing?.open && <PendingCheck operation={operation} />
         : asNotice(

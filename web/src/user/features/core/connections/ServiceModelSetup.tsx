@@ -310,89 +310,89 @@ export function ServiceModelSetup({
             {selectionError ? (
               <CoreErrorPanel compact error={selectionError} onRetry={() => void selectMatches()} />
             ) : null}
-            {catalog.isPending ? (
-              <CoreLoading compact />
-            ) : catalog.error ? (
-              <CoreErrorPanel
-                compact
-                error={catalog.error}
-                onRetry={() => void catalog.refetch()}
-              />
-            ) : (
-              <div className="nb-stack">
-                {models?.length ? (
-                  <>
-                    <div className="nb-actions">
-                      <button
-                        type="button"
-                        className="nb-btn nb-btn--secondary"
-                        disabled={selectionDisabled}
-                        onClick={() => selectRows(models)}
-                      >
-                        {t('user.services.selectPage', { count: models.length })}
-                      </button>
-                      {catalog.data &&
-                      Number(catalog.data.pagination.total_items) > models.length ? (
-                        catalog.data.selection_revision ? (
-                          <button
-                            type="button"
-                            className="nb-btn nb-btn--secondary"
-                            disabled={selectionDisabled}
-                            onClick={() => void selectMatches()}
-                          >
-                            {t('user.services.selectMatches', {
-                              count: catalog.data.pagination.total_items,
-                            })}
-                          </button>
-                        ) : (
-                          <span className="nb-small">{t('user.services.narrowMatches')}</span>
-                        )
-                      ) : null}
-                    </div>
-                    <div className="service-model-grid">
-                      {models.map((row) => (
-                        <ChoiceRow
-                          key={row.id}
-                          label={<span className="core-mono">{row.upstream_model_id}</span>}
-                          checked={selected.some(
-                            (item) => item.upstream_model_id === row.upstream_model_id,
-                          )}
+            <div {...pager.results(t('user.services.modelsForKey', { key: keyLabel }))}>
+              {catalog.isPending ? (
+                <CoreLoading compact />
+              ) : catalog.error ? (
+                <CoreErrorPanel
+                  compact
+                  error={catalog.error}
+                  onRetry={() => void catalog.refetch()}
+                />
+              ) : (
+                <div className="nb-stack">
+                  {models?.length ? (
+                    <>
+                      <div className="nb-actions">
+                        <button
+                          type="button"
+                          className="nb-btn nb-btn--secondary"
                           disabled={selectionDisabled}
-                          onChange={(checked) =>
-                            checked
-                              ? selectRows([row])
-                              : setSelected((current) =>
-                                  current.filter(
-                                    (item) => item.upstream_model_id !== row.upstream_model_id,
-                                  ),
-                                )
-                          }
-                        />
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <Note>
-                    {t(
-                      search
-                        ? 'user.services.noMatchingModels'
-                        : view === 'manual'
-                          ? 'user.services.manualListEmpty'
-                          : 'user.services.pulledListEmpty',
-                    )}
-                  </Note>
-                )}
-                {catalog.data ? (
-                  <PagePagination
-                    metadata={catalog.data.pagination}
-                    requestedPage={pager.page}
-                    busy={catalog.isFetching || unapplied}
-                    onPageChange={pager.setPage}
-                    onPageSizeChange={pager.setPageSize}
-                  />
-                ) : null}
-              </div>
-            )}
+                          onClick={() => selectRows(models)}
+                        >
+                          {t('user.services.selectPage', { count: models.length })}
+                        </button>
+                        {catalog.data &&
+                        Number(catalog.data.pagination.total_items) > models.length ? (
+                          catalog.data.selection_revision ? (
+                            <button
+                              type="button"
+                              className="nb-btn nb-btn--secondary"
+                              disabled={selectionDisabled}
+                              onClick={() => void selectMatches()}
+                            >
+                              {t('user.services.selectMatches', {
+                                count: catalog.data.pagination.total_items,
+                              })}
+                            </button>
+                          ) : (
+                            <span className="nb-small">{t('user.services.narrowMatches')}</span>
+                          )
+                        ) : null}
+                      </div>
+                      <div className="service-model-grid">
+                        {models.map((row) => (
+                          <ChoiceRow
+                            key={row.id}
+                            label={<span className="core-mono">{row.upstream_model_id}</span>}
+                            checked={selected.some(
+                              (item) => item.upstream_model_id === row.upstream_model_id,
+                            )}
+                            disabled={selectionDisabled}
+                            onChange={(checked) =>
+                              checked
+                                ? selectRows([row])
+                                : setSelected((current) =>
+                                    current.filter(
+                                      (item) => item.upstream_model_id !== row.upstream_model_id,
+                                    ),
+                                  )
+                            }
+                          />
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <Note>
+                      {t(
+                        search
+                          ? 'user.services.noMatchingModels'
+                          : view === 'manual'
+                            ? 'user.services.manualListEmpty'
+                            : 'user.services.pulledListEmpty',
+                      )}
+                    </Note>
+                  )}
+                  {catalog.data ? (
+                    <PagePagination
+                      metadata={catalog.data.pagination}
+                      {...pager.controls}
+                      busy={catalog.isFetching || unapplied}
+                    />
+                  ) : null}
+                </div>
+              )}
+            </div>
           </>
         )}
         {selected.length ? (

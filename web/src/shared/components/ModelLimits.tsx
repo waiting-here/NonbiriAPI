@@ -11,6 +11,7 @@ import {
   type ModelBudgets,
 } from '@shared/operations/modelLimits';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { usePageResults } from '@shared/operations/usePageResults';
 import type { PageSize } from '@shared/operations/pageNumbers';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { recurringLimitsKeys } from '@shared/operations/recurringLimits';
@@ -76,6 +77,7 @@ export function ModelLimits(props: RecurringLimitsProps) {
 
 function ModelLimitList(props: RecurringLimitsProps) {
   const { t } = useTranslation();
+  const results = usePageResults(t('common.modelLimits.title'));
   const charityModelID = useCharityModelScope();
   const [page, setPage] = useState('1');
   const [pageSize, setPageSize] = useState<PageSize>(10);
@@ -143,93 +145,96 @@ function ModelLimitList(props: RecurringLimitsProps) {
             }}
             submitLabel={t('common.modelLimits.searchAction')}
           />
-          {list.isPending ? (
-            <LoadingState />
-          ) : list.error ? (
-            <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-          ) : list.data.data.length === 0 ? (
-            <EmptyState
-              title={t('common.modelLimits.empty')}
-              body={t('common.modelLimits.emptyHelp')}
-            />
-          ) : (
-            <>
-              <DataTable
-                caption={t('common.modelLimits.title')}
-                rows={list.data.data}
-                rowKey={(item) => item.upstream_model_id}
-                selectedKey={selected}
-                columns={[
-                  {
-                    key: 'model',
-                    header: t('common.modelLimits.model'),
-                    cell: 'title',
-                    render: (item) => (
-                      <span className="model-limits__model">{item.upstream_model_id}</span>
-                    ),
-                  },
-                  {
-                    key: 'remaining',
-                    header: t('common.modelLimits.remaining'),
-                    cell: 'meta',
-                    render: (item) => {
-                      const limited = metrics.filter((metric) => item.limits[metric] != null);
-                      return limited.length ? (
-                        <div className="nb-stack nb-stack--sm">
-                          {limited.map((metric) => (
-                            <span key={metric}>
-                              {metric === 'credits' ? null : <>{t(labelKeys[metric])} · </>}
-                              <Amount value={item.remaining[metric]} metric={metric} />
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        t('common.modelLimits.unlimited')
-                      );
+          <div {...results} className="nb-stack">
+            {list.isPending ? (
+              <LoadingState />
+            ) : list.error ? (
+              <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+            ) : list.data.data.length === 0 ? (
+              <EmptyState
+                title={t('common.modelLimits.empty')}
+                body={t('common.modelLimits.emptyHelp')}
+              />
+            ) : (
+              <>
+                <DataTable
+                  caption={t('common.modelLimits.title')}
+                  rows={list.data.data}
+                  rowKey={(item) => item.upstream_model_id}
+                  selectedKey={selected}
+                  columns={[
+                    {
+                      key: 'model',
+                      header: t('common.modelLimits.model'),
+                      cell: 'title',
+                      render: (item) => (
+                        <span className="model-limits__model">{item.upstream_model_id}</span>
+                      ),
                     },
-                  },
-                  {
-                    key: 'action',
-                    header: t('common.modelLimits.actions'),
-                    cell: 'action',
-                    render: (item) => (
-                      <Button
-                        size="sm"
-                        onClick={(event) => {
-                          returnButton.current = event.currentTarget;
-                          setSelected(item.upstream_model_id);
-                          setOpened((current) =>
-                            current.some(
-                              (entry) => entry.upstream_model_id === item.upstream_model_id,
-                            )
-                              ? current
-                              : [...current, item],
-                          );
-                        }}
-                      >
-                        {t(
-                          props.role === 'owner' || props.readOnly
-                            ? 'common.modelLimits.view'
-                            : 'common.modelLimits.edit',
-                        )}
-                      </Button>
-                    ),
-                  },
-                ]}
-              />
-              <PagePagination
-                metadata={list.data.pagination}
-                requestedPage={page}
-                onPageChange={setPage}
-                onPageSizeChange={(size) => {
-                  setPageSize(size);
-                  setPage('1');
-                }}
-                busy={list.isFetching}
-                alwaysShowJump
-              />
-            </>
-          )}
+                    {
+                      key: 'remaining',
+                      header: t('common.modelLimits.remaining'),
+                      cell: 'meta',
+                      render: (item) => {
+                        const limited = metrics.filter((metric) => item.limits[metric] != null);
+                        return limited.length ? (
+                          <div className="nb-stack nb-stack--sm">
+                            {limited.map((metric) => (
+                              <span key={metric}>
+                                {metric === 'credits' ? null : <>{t(labelKeys[metric])} · </>}
+                                <Amount value={item.remaining[metric]} metric={metric} />
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          t('common.modelLimits.unlimited')
+                        );
+                      },
+                    },
+                    {
+                      key: 'action',
+                      header: t('common.modelLimits.actions'),
+                      cell: 'action',
+                      render: (item) => (
+                        <Button
+                          size="sm"
+                          onClick={(event) => {
+                            returnButton.current = event.currentTarget;
+                            setSelected(item.upstream_model_id);
+                            setOpened((current) =>
+                              current.some(
+                                (entry) => entry.upstream_model_id === item.upstream_model_id,
+                              )
+                                ? current
+                                : [...current, item],
+                            );
+                          }}
+                        >
+                          {t(
+                            props.role === 'owner' || props.readOnly
+                              ? 'common.modelLimits.view'
+                              : 'common.modelLimits.edit',
+                          )}
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+                <PagePagination
+                  resultsId={results.id}
+                  metadata={list.data.pagination}
+                  requestedPage={page}
+                  onPageChange={setPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setPage('1');
+                  }}
+                  busy={list.isFetching}
+                  alwaysShowJump
+                />
+              </>
+            )}
+          </div>
         </div>
       </div>
       {opened.map((item) => (

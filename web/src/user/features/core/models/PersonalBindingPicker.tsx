@@ -354,30 +354,32 @@ export function PersonalBindingPicker({
           </Field>
         }
         secondary={
-          <Field label={copy.filterService}>
-            {(props) => (
-              <select
-                {...props}
-                value={service?.id ?? ''}
-                disabled={locked || !servicesFilter.ready || services.isFetching}
-                onChange={(event) => {
-                  const next =
-                    services.data?.data.find((row) => row.id === event.target.value) ?? null;
-                  chooseService(next);
-                }}
-              >
-                <option value="">{copy.allServices}</option>
-                {service && !services.data?.data.some((row) => row.id === service.id) ? (
-                  <option value={service.id}>{service.display_name}</option>
-                ) : null}
-                {services.data?.data.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.display_name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
+          <div {...servicePager.results(copy.filterService)}>
+            <Field label={copy.filterService}>
+              {(props) => (
+                <select
+                  {...props}
+                  value={service?.id ?? ''}
+                  disabled={locked || !servicesFilter.ready || services.isFetching}
+                  onChange={(event) => {
+                    const next =
+                      services.data?.data.find((row) => row.id === event.target.value) ?? null;
+                    chooseService(next);
+                  }}
+                >
+                  <option value="">{copy.allServices}</option>
+                  {service && !services.data?.data.some((row) => row.id === service.id) ? (
+                    <option value={service.id}>{service.display_name}</option>
+                  ) : null}
+                  {services.data?.data.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.display_name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          </div>
         }
       />
       {servicesFilter.ready ? renderError(services) : null}
@@ -389,10 +391,8 @@ export function PersonalBindingPicker({
       {servicesFilter.ready && services.data && services.data.pagination.total_pages !== '1' ? (
         <PagePagination
           metadata={services.data.pagination}
-          requestedPage={servicePager.page}
+          {...servicePager.controls}
           busy={services.isFetching || locked}
-          onPageChange={servicePager.setPage}
-          onPageSizeChange={servicePager.setPageSize}
         />
       ) : null}
       <div className="personal-binding-picker__path nb-actions" aria-label={copy.addSources}>
@@ -446,47 +446,49 @@ export function PersonalBindingPicker({
                   />
                 )}
               </Field>
-              {endpointsFilter.error ? null : !endpointsFilter.ready || endpoints.isPending ? (
-                <CoreLoading compact />
-              ) : endpoints.error ? (
-                renderError(endpoints)
-              ) : (
-                <>
-                  {!endpoints.data?.data.length ? (
-                    <Note>{copy.emptyEndpoints}</Note>
-                  ) : (
-                    <ul className="personal-binding-picker__list">
-                      {endpoints.data.data.map((row) => (
-                        <li key={row.id}>
-                          <button
-                            type="button"
-                            className="personal-binding-picker__choice"
-                            aria-pressed={endpoint?.id === row.id}
-                            disabled={locked || !row.enabled}
-                            onClick={() => chooseEndpoint(row)}
-                          >
-                            <strong>
-                              {row.connection_name ? `${row.connection_name} · ` : ''}
-                              {row.note || row.base_url}
-                            </strong>{' '}
-                            <span className="nb-small nb-muted">{row.base_url}</span>
-                            <ConnectorLabel value={row.configuration_type ?? row.connector_type} />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {endpoints.data ? (
-                    <PagePagination
-                      metadata={endpoints.data.pagination}
-                      requestedPage={endpointPager.page}
-                      busy={endpoints.isFetching || locked}
-                      onPageChange={endpointPager.setPage}
-                      onPageSizeChange={endpointPager.setPageSize}
-                    />
-                  ) : null}
-                </>
-              )}
+              <div {...endpointPager.results(copy.endpoints)} className="nb-stack">
+                {endpointsFilter.error ? null : !endpointsFilter.ready || endpoints.isPending ? (
+                  <CoreLoading compact />
+                ) : endpoints.error ? (
+                  renderError(endpoints)
+                ) : (
+                  <>
+                    {!endpoints.data?.data.length ? (
+                      <Note>{copy.emptyEndpoints}</Note>
+                    ) : (
+                      <ul className="personal-binding-picker__list">
+                        {endpoints.data.data.map((row) => (
+                          <li key={row.id}>
+                            <button
+                              type="button"
+                              className="personal-binding-picker__choice"
+                              aria-pressed={endpoint?.id === row.id}
+                              disabled={locked || !row.enabled}
+                              onClick={() => chooseEndpoint(row)}
+                            >
+                              <strong>
+                                {row.connection_name ? `${row.connection_name} · ` : ''}
+                                {row.note || row.base_url}
+                              </strong>{' '}
+                              <span className="nb-small nb-muted">{row.base_url}</span>
+                              <ConnectorLabel
+                                value={row.configuration_type ?? row.connector_type}
+                              />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {endpoints.data ? (
+                      <PagePagination
+                        metadata={endpoints.data.pagination}
+                        {...endpointPager.controls}
+                        busy={endpoints.isFetching || locked}
+                      />
+                    ) : null}
+                  </>
+                )}
+              </div>
             </>
           ) : (
             <>
@@ -512,51 +514,51 @@ export function PersonalBindingPicker({
                   />
                 )}
               </Field>
-              {keysFilter.error ? null : !keysFilter.ready || keys.isPending ? (
-                <CoreLoading compact />
-              ) : keys.error ? (
-                renderError(keys)
-              ) : (
-                <>
-                  {!keys.data?.data.length ? (
-                    <Note>{copy.emptyKeys}</Note>
-                  ) : (
-                    <ul className="personal-binding-picker__list">
-                      {keys.data.data.map((row) => (
-                        <li key={row.id}>
-                          <button
-                            type="button"
-                            className="personal-binding-picker__choice"
-                            aria-pressed={entryKey?.id === row.id}
-                            disabled={
-                              locked ||
-                              keys.isPlaceholderData ||
-                              !row.enabled ||
-                              row.suspension_state !== 'none' ||
-                              row.credential_available === false
-                            }
-                            onClick={() => chooseKey(row)}
-                          >
-                            <strong>{keyLabel(row)}</strong>
-                            {!row.enabled || row.credential_available === false ? (
-                              <span className="nb-small">{copy.unavailable}</span>
-                            ) : null}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {keys.data ? (
-                    <PagePagination
-                      metadata={keys.data.pagination}
-                      requestedPage={keyPager.page}
-                      busy={keys.isFetching || locked}
-                      onPageChange={keyPager.setPage}
-                      onPageSizeChange={keyPager.setPageSize}
-                    />
-                  ) : null}
-                </>
-              )}
+              <div {...keyPager.results(copy.keys)} className="nb-stack">
+                {keysFilter.error ? null : !keysFilter.ready || keys.isPending ? (
+                  <CoreLoading compact />
+                ) : keys.error ? (
+                  renderError(keys)
+                ) : (
+                  <>
+                    {!keys.data?.data.length ? (
+                      <Note>{copy.emptyKeys}</Note>
+                    ) : (
+                      <ul className="personal-binding-picker__list">
+                        {keys.data.data.map((row) => (
+                          <li key={row.id}>
+                            <button
+                              type="button"
+                              className="personal-binding-picker__choice"
+                              aria-pressed={entryKey?.id === row.id}
+                              disabled={
+                                locked ||
+                                keys.isPlaceholderData ||
+                                !row.enabled ||
+                                row.suspension_state !== 'none' ||
+                                row.credential_available === false
+                              }
+                              onClick={() => chooseKey(row)}
+                            >
+                              <strong>{keyLabel(row)}</strong>
+                              {!row.enabled || row.credential_available === false ? (
+                                <span className="nb-small">{copy.unavailable}</span>
+                              ) : null}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {keys.data ? (
+                      <PagePagination
+                        metadata={keys.data.pagination}
+                        {...keyPager.controls}
+                        busy={keys.isFetching || locked}
+                      />
+                    ) : null}
+                  </>
+                )}
+              </div>
             </>
           )}
         </section>
@@ -619,54 +621,54 @@ export function PersonalBindingPicker({
                   { value: 'manual', label: copy.manual },
                 ]}
               />
-              {modelsFilter.error ? null : !modelsFilter.ready || candidates.isPending ? (
-                <CoreLoading compact />
-              ) : candidates.error ? (
-                renderError(candidates)
-              ) : !candidates.data?.data.length ? (
-                <Note>{copy.emptyModels}</Note>
-              ) : (
-                <ul className="personal-binding-picker__list">
-                  {candidates.data.data.map((row) => {
-                    const identity = candidateIdentity(row);
-                    const alreadyBound = bound.has(identity);
-                    return (
-                      <li key={identity} className="personal-binding-picker__model">
-                        <ChoiceRow
-                          label={row.upstream_model_id}
-                          description={
-                            alreadyBound
-                              ? copy.bound
-                              : row.source_types
-                                  .map((type) =>
-                                    type === 'automatic' ? copy.automatic : copy.manual,
-                                  )
-                                  .join(' + ')
-                          }
-                          checked={selected.has(identity)}
-                          disabled={
-                            locked ||
-                            candidates.isFetching ||
-                            alreadyBound ||
-                            !row.capabilities.can_bind
-                          }
-                          onChange={() => onToggle(describeCandidate(row, endpoint, entryKey))}
-                        />
-                        {!row.capabilities.can_bind && row.capabilities.unavailable_reason ? (
-                          <ConnectionUnavailable reason={row.capabilities.unavailable_reason} />
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+              <div {...modelPager.results(copy.models)}>
+                {modelsFilter.error ? null : !modelsFilter.ready || candidates.isPending ? (
+                  <CoreLoading compact />
+                ) : candidates.error ? (
+                  renderError(candidates)
+                ) : !candidates.data?.data.length ? (
+                  <Note>{copy.emptyModels}</Note>
+                ) : (
+                  <ul className="personal-binding-picker__list">
+                    {candidates.data.data.map((row) => {
+                      const identity = candidateIdentity(row);
+                      const alreadyBound = bound.has(identity);
+                      return (
+                        <li key={identity} className="personal-binding-picker__model">
+                          <ChoiceRow
+                            label={row.upstream_model_id}
+                            description={
+                              alreadyBound
+                                ? copy.bound
+                                : row.source_types
+                                    .map((type) =>
+                                      type === 'automatic' ? copy.automatic : copy.manual,
+                                    )
+                                    .join(' + ')
+                            }
+                            checked={selected.has(identity)}
+                            disabled={
+                              locked ||
+                              candidates.isFetching ||
+                              alreadyBound ||
+                              !row.capabilities.can_bind
+                            }
+                            onChange={() => onToggle(describeCandidate(row, endpoint, entryKey))}
+                          />
+                          {!row.capabilities.can_bind && row.capabilities.unavailable_reason ? (
+                            <ConnectionUnavailable reason={row.capabilities.unavailable_reason} />
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
               {modelsFilter.ready && candidates.data ? (
                 <PagePagination
                   metadata={candidates.data.pagination}
-                  requestedPage={modelPager.page}
+                  {...modelPager.controls}
                   busy={candidates.isFetching || locked}
-                  onPageChange={modelPager.setPage}
-                  onPageSizeChange={modelPager.setPageSize}
                 />
               ) : null}
               <Fold title={copy.addManual} lazy>

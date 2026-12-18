@@ -46,73 +46,73 @@ export function CredentialVersions({
       <PanelBody>
         <Note>{t('common.connections.versionSwitchEffect')}</Note>
         <QueryFeedback query={query} />
-        {query.isPending ? (
-          <CoreLoading />
-        ) : query.error ? (
-          <CoreErrorPanel error={query.error} onRetry={() => void query.refetch()} />
-        ) : query.data ? (
-          <>
-            {query.data.data.length ? (
-              <DataTable
-                caption={t('common.connections.versionHistory')}
-                rowKey={(row) => row.credential_version}
-                rows={query.data.data}
-                columns={[
-                  {
-                    key: 'version',
-                    header: t('common.connections.version'),
-                    cell: 'title',
-                    render: (row) =>
-                      t('common.connections.versionNumber', { version: row.credential_version }),
-                  },
-                  {
-                    key: 'display',
-                    header: t('common.connections.credential'),
-                    cell: 'meta',
-                    render: (row) => (
-                      <span className="nb-mono">
-                        {row.display_head}••••{row.display_tail}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'created',
-                    header: t('common.connections.created'),
-                    cell: 'meta',
-                    render: (row) => <CoreTime value={row.created_at} />,
-                  },
-                  {
-                    key: 'actions',
-                    header: t('common.connections.actions'),
-                    cell: 'action',
-                    render: (row) => (
-                      <VersionControl
-                        accountId={accountId}
-                        version={row}
-                        window={{
-                          page: query.data!.pagination.page,
-                          pageSize: query.data!.pagination.page_size,
-                        }}
-                      />
-                    ),
-                  },
-                ]}
+        <div {...pager.results(t('common.connections.versionHistory'))} className="nb-stack">
+          {query.isPending ? (
+            <CoreLoading />
+          ) : query.error ? (
+            <CoreErrorPanel error={query.error} onRetry={() => void query.refetch()} />
+          ) : query.data ? (
+            <>
+              {query.data.data.length ? (
+                <DataTable
+                  caption={t('common.connections.versionHistory')}
+                  rowKey={(row) => row.credential_version}
+                  rows={query.data.data}
+                  columns={[
+                    {
+                      key: 'version',
+                      header: t('common.connections.version'),
+                      cell: 'title',
+                      render: (row) =>
+                        t('common.connections.versionNumber', { version: row.credential_version }),
+                    },
+                    {
+                      key: 'display',
+                      header: t('common.connections.credential'),
+                      cell: 'meta',
+                      render: (row) => (
+                        <span className="nb-mono">
+                          {row.display_head}••••{row.display_tail}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'created',
+                      header: t('common.connections.created'),
+                      cell: 'meta',
+                      render: (row) => <CoreTime value={row.created_at} />,
+                    },
+                    {
+                      key: 'actions',
+                      header: t('common.connections.actions'),
+                      cell: 'action',
+                      render: (row) => (
+                        <VersionControl
+                          accountId={accountId}
+                          version={row}
+                          window={{
+                            page: query.data!.pagination.page,
+                            pageSize: query.data!.pagination.page_size,
+                          }}
+                        />
+                      ),
+                    },
+                  ]}
+                />
+              ) : (
+                <CoreEmpty
+                  title={t('common.connections.emptyTitle')}
+                  body={t('common.connections.emptyBody')}
+                />
+              )}
+              <PagePagination
+                metadata={query.data.pagination}
+                {...pager.controls}
+                busy={query.isFetching}
               />
-            ) : (
-              <CoreEmpty
-                title={t('common.connections.emptyTitle')}
-                body={t('common.connections.emptyBody')}
-              />
-            )}
-            <PagePagination
-              metadata={query.data.pagination}
-              requestedPage={pager.page}
-              busy={query.isFetching}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          </>
-        ) : null}
+            </>
+          ) : null}
+        </div>
       </PanelBody>
     </Panel>
   );

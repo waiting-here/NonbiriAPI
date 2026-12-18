@@ -168,9 +168,7 @@ for (const locale of ['en', 'zh'] as const) {
       name: locale === 'en' ? 'Endpoints' : '端点',
       exact: true,
     });
-    const endpointPagination = endpointPicker.locator(
-      'xpath=following-sibling::nav[contains(@class,"page-pagination")]',
-    );
+    const endpointPagination = endpointPicker.getByRole('navigation');
     const chosenEntry = endpointPicker.locator('[aria-pressed="true"]');
     await endpointPagination
       .getByRole('combobox', {
@@ -187,6 +185,8 @@ for (const locale of ['en', 'zh'] as const) {
     await expect
       .poll(() => new URL(page.url()).searchParams.get('service-endpoint-switch_page'))
       .toBe('2');
+    await expect(endpointPicker.locator('[data-entry-id="11"]')).toBeInViewport();
+    await expect(endpointPicker).toBeFocused();
     await endpointPicker.locator('[data-entry-id="19"]').click();
     await expect(
       page.getByRole('heading', { name: 'Needle resource 19', exact: true }),
@@ -314,30 +314,67 @@ for (const locale of ['en', 'zh'] as const) {
   });
 }
 
+const unbound = {
+  model_types: ['chat_completions', 'embeddings'],
+  id: '7',
+  provider: 'Vendor',
+  model: 'Logical',
+  full_name: 'Vendor/Logical',
+  route_strategy: 'ordered',
+  silent_retry: false,
+  transport_rule: 'passthrough',
+  cloudflare_proxy_enabled: false,
+  cloudflare_proxy_mode: 'direct',
+  flatten_tool_calls: false,
+  revision: '1',
+  binding_revision: '1',
+  binding_count: '0',
+  created_at: 1_700_000_000,
+  updated_at: 1_700_000_001,
+};
+
+test('an explicit return to model page one starts at the first model on a phone', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const models = Array.from({ length: 21 }, (_, index) => ({
+    ...unbound,
+    id: String(index + 1),
+    model: 'Logical' + (index + 1),
+    full_name: 'Vendor/Logical' + (index + 1),
+  }));
+  await page.route(`${USER_ORIGIN}/api/models?**`, (route) =>
+    route.fulfill({ json: numberedPage(models, new URL(route.request().url()).searchParams) }),
+  );
+  for (const resource of ['connections', 'endpoints']) {
+    await page.route(`${USER_ORIGIN}/api/${resource}?**`, (route) =>
+      route.fulfill({ json: numberedPage([], new URL(route.request().url()).searchParams) }),
+    );
+  }
+  await page.goto(`${USER_ORIGIN}/models?page=1&page_size=20`);
+  const first = page.locator('button[title="Vendor/Logical1"]');
+  const last = page.locator('button[title="Vendor/Logical21"]');
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await next.scrollIntoViewIfNeeded();
+  await expect(first).not.toBeInViewport();
+  await next.click();
+  await expect(last).toBeInViewport();
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(first).toBeInViewport();
+  await expect(page.locator('[data-page-results]').filter({ has: first })).toBeFocused();
+  guard.assertNone();
+});
+
 test('personal models send all filters before pagination and preserve them through details', async ({
   page,
 }) => {
   const guard = collectConsoleViolations(page);
   await mockPublicConfig(page, 'user');
   await mockRoleSession(page, 'user', 'user');
-  const model = {
-    model_types: ['chat_completions', 'embeddings'],
-    id: '7',
-    provider: 'Vendor',
-    model: 'Logical',
-    full_name: 'Vendor/Logical',
-    route_strategy: 'ordered',
-    silent_retry: false,
-    transport_rule: 'passthrough',
-    cloudflare_proxy_enabled: false,
-    cloudflare_proxy_mode: 'direct',
-    flatten_tool_calls: false,
-    revision: '1',
-    binding_revision: '1',
-    binding_count: '0',
-    created_at: 1_700_000_000,
-    updated_at: 1_700_000_001,
-  };
+  const model = unbound;
   const requests: URLSearchParams[] = [];
   await page.route(`${USER_ORIGIN}/api/endpoints?**`, (route) =>
     route.fulfill({ json: numberedPage([], new URL(route.request().url()).searchParams) }),
