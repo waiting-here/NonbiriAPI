@@ -63,3 +63,32 @@ it('keeps an unacknowledged error and avoids committing action-only consumers fo
   expect(screen.getByRole('alert')).toHaveTextContent('Write failed');
   expect(commits.mock.calls.length).toBe(baseline);
 });
+
+it('shows new feedback before older messages without acknowledging persistent errors', () => {
+  vi.useFakeTimers();
+  function Controls() {
+    const toast = useOptionalToast()!;
+    return (
+      <>
+        <button onClick={() => toast.push({ tone: 'error', message: 'Failed' })}>Fail</button>
+        <button onClick={() => toast.push({ tone: 'success', message: 'Saved' })}>Save</button>
+        <button onClick={() => toast.push({ message: 'Another message' })}>Next</button>
+      </>
+    );
+  }
+  const view = render(
+    <ToastProvider>
+      <Controls />
+    </ToastProvider>,
+  );
+  for (let i = 0; i < 4; i++) fireEvent.click(screen.getByText('Fail'));
+  fireEvent.click(screen.getByText('Save'));
+  expect(screen.getAllByRole('alert')).toHaveLength(4);
+  expect(view.container.querySelector('.nb-toast')).toHaveTextContent('Saved');
+  fireEvent.click(screen.getByText('Next'));
+  expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+  expect(view.container.querySelector('.nb-toast')).toHaveTextContent('Another message');
+  act(() => vi.advanceTimersByTime(5_000));
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('alert')).toHaveLength(4);
+});

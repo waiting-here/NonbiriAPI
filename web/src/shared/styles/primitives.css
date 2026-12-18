@@ -439,6 +439,14 @@
 .nb-toast--success {
   border-color: var(--nb-color-success);
 }
+
+@media (max-width: 40rem) {
+  .nb-toast {
+    align-items: center;
+    gap: var(--nb-space-2);
+    padding: var(--nb-space-1) var(--nb-space-2);
+  }
+}
 .nb-toast--warning {
   border-color: var(--nb-color-warning);
 }
