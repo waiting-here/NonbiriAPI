@@ -29,3 +29,13 @@ it.each(['', 'unreadable'])(
     expect(decode).toHaveBeenCalledWith({ title: 'ok' });
   },
 );
+
+it.each([null, false, -1, '123', 2.5, 253_402_300_800, 2_000_000_000])(
+  'ignores an unusable refresh hint without losing the rows (%s)',
+  async (refresh_at) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ refresh_at, data: [4] })));
+    const page = await readSnapshot('/api/page', () => ({ data: [4] }), {});
+    expect(page.data).toEqual([4]);
+    expect(page.refreshAt).toBe(refresh_at === 2_000_000_000 ? refresh_at : undefined);
+  },
+);

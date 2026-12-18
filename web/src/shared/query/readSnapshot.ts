@@ -1,8 +1,9 @@
 import { apiFetch } from './http';
+import { MAX_UNIX_SECOND } from '@shared/operations/wire';
 
 /** Keep the HTTP clock with this read, including when a different page is in
  * the query cache. No response data or clock is shared between requests. */
-export type Snapshot<T> = T & { serverNow?: number };
+export type Snapshot<T> = T & { serverNow?: number; refreshAt?: number };
 
 export async function readSnapshot<T extends object>(
   path: string,
@@ -18,5 +19,15 @@ export async function readSnapshot<T extends object>(
     },
   });
   const data = decode(value);
-  return serverNow === undefined ? data : { ...data, serverNow };
+  const next =
+    value && typeof value === 'object' && 'refresh_at' in value ? value.refresh_at : undefined;
+  const refreshAt =
+    typeof next === 'number' && Number.isSafeInteger(next) && next > 0 && next <= MAX_UNIX_SECOND
+      ? next
+      : undefined;
+  return {
+    ...data,
+    ...(serverNow === undefined ? {} : { serverNow }),
+    ...(refreshAt === undefined ? {} : { refreshAt }),
+  };
 }

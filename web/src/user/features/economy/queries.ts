@@ -2,6 +2,8 @@ import { responseOutcomeUnknown } from '@shared/operations/api';
 import { startAttempt, withinWindow, type Attempt } from '@shared/operations/receiptAttempt';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { keyExpiryDeadline } from '@shared/operations/resourceHealth';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   captureStationSession,
@@ -80,7 +82,7 @@ export function useDonationIntake(enabled = true) {
 
 export function useDonation(id: string | undefined, enabled = true) {
   const queryClient = useQueryClient();
-  return useQuery({
+  const query = useQuery({
     queryKey: id ? economyKeys.donation(id) : ([...economyKeys.donations, 'none'] as const),
     queryFn: ({ signal }) => {
       if (!id) throw new Error('A donation id is required.');
@@ -88,6 +90,11 @@ export function useDonation(id: string | undefined, enabled = true) {
     },
     enabled: enabled && Boolean(id),
   });
+  useSnapshotRefresh(
+    query,
+    query.data?.keys.map((key) => keyExpiryDeadline(key.charityState, key.expiresAt)) ?? [],
+  );
+  return query;
 }
 
 async function reconcileDonations(

@@ -44,12 +44,19 @@ export function serviceHealthDeadlines(statuses: ServiceStatus[] = []): (number 
   ]);
 }
 
+export function keyExpiryDeadline(state: string, expires: number | null): number | null {
+  return state === 'ended' || state === 'expired' ? null : expires;
+}
+
 export function keyHealthDeadlines(key: {
+  charity_state: string;
+  expires_at: number | null;
   rate_limited_until: number | null;
   smart_backoff: SmartBackoff | null;
   service_statuses?: ServiceStatus[];
 }): (number | null)[] {
   return [
+    keyExpiryDeadline(key.charity_state, key.expires_at),
     key.rate_limited_until,
     smartBackoffDeadline(key.smart_backoff),
     ...serviceHealthDeadlines(key.service_statuses),

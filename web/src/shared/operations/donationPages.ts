@@ -799,11 +799,11 @@ export function getManagedDonationsPage(
   page: string,
   pageSize: PageSize,
   signal?: AbortSignal,
-): Promise<DonationPageResult<AdminDonationPageItem | StewardDonationPageItem>> {
+): Promise<Snapshot<DonationPageResult<AdminDonationPageItem | StewardDonationPageItem>>> {
   const root = basePath(role);
   const normalizedFilters = donationFilters(filters);
   pageArguments(page, pageSize);
-  return decoded(
+  return readSnapshot(
     queryPath(`${root}/donations`, {
       sort: normalizedFilters.sort || undefined,
       status: normalizedFilters.status || undefined,

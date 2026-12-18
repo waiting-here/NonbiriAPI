@@ -1,6 +1,7 @@
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { oneOf, record } from '@shared/operations/wire';
 import { ApiError, apiFetch, isApiError } from '@shared/query/http';
+import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
 import {
   normalizeActivitiesSnapshot,
@@ -82,10 +83,12 @@ export async function getDonationIntake(signal?: AbortSignal): Promise<DonationI
   return oneOf(value.donation_intake, ['open', 'closed'] as const, 'donation intake');
 }
 
-export async function getDonation(id: string, signal?: AbortSignal): Promise<Donation> {
+export async function getDonation(id: string, signal?: AbortSignal): Promise<Snapshot<Donation>> {
   requireDecimalID(id, 'donation id');
-  const donation = normalizeDonation(
-    await apiFetch<unknown>(`/api/donations/${encodeURIComponent(id)}`, { signal }),
+  const donation = await readSnapshot(
+    `/api/donations/${encodeURIComponent(id)}`,
+    normalizeDonation,
+    { signal },
   );
   if (donation.id !== id) throw new ApiError('invalid_response', 'Invalid donation identity.', 200);
   return donation;

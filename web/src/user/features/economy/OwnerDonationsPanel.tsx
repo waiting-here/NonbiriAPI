@@ -182,6 +182,7 @@ function OwnerDonationsAccount({ accountID, enabled }: { accountID: string; enab
     placeholderData: (previous, previousQuery) =>
       inFamily(previousQuery?.queryKey, family) ? previous : undefined,
   });
+  useSnapshotRefresh(query, [query.data?.refreshAt]);
   if (expanded && enabled) {
     const returnParams = new URLSearchParams(params);
     returnParams.delete('donation_expanded');
@@ -500,6 +501,8 @@ export function OwnerDonationKeys({
     query,
     query.data?.data.flatMap((key) =>
       keyHealthDeadlines({
+        charity_state: key.charityState,
+        expires_at: key.expiresAt,
         rate_limited_until: key.rateLimitedUntil,
         smart_backoff: key.smartBackoff,
         service_statuses: key.serviceStatuses,

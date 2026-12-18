@@ -7,7 +7,7 @@ import { DonationUseReviewResults, DonationUsesPanel } from '../DonationUsesPane
 import { DonationKeyCatalogFold } from '../DonationKeyCatalogFold';
 import type { UseReviewResult } from '@shared/operations/donationUses';
 import type { ReviewedUseLabel } from '@shared/operations/donationUsesReview';
-import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
+import { keyExpiryDeadline, keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { DonationDetailState } from './DonationDetailState';
@@ -77,6 +77,7 @@ import { DonationKeyModels } from '../DonationKeyModels';
 import { FailureResetControl } from '../FailureResetControl';
 import { KeyLimitSummary } from '../KeyRoutingLimits';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
+import { useReviewTime } from './useReviewTime';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { MarkdownText } from '../MarkdownText';
 import { RecurringLimitsDisclosure } from '../RecurringLimitsDisclosure';
@@ -1154,18 +1155,18 @@ export function DonationsPanel({
   const { listRef, detailRef, remember } = useDetailNavigation(selected, navigationReady);
   const capabilityLost =
     isManagementForbidden(list.error) || isUnauthorized(list.error) || isUnauthorized(detail.error);
-  const [now, setNow] = useState(() => Date.now() / 1000);
+  useSnapshotRefresh(list, binding ? [] : [list.data?.refreshAt]);
+  useSnapshotRefresh(
+    detail,
+    detail.data?.keys.map((key) => keyExpiryDeadline(key.charity_state, key.expires_at)) ?? [],
+  );
   const hasWaitingRows =
     filtersValid &&
-    !selected &&
+    !binding &&
     list.data?.data.some(
       (row) => row.review_submitted_at !== undefined || row.status === 'pending',
     );
-  useEffect(() => {
-    if (!hasWaitingRows) return;
-    const timer = window.setInterval(() => setNow(Date.now() / 1000), 60_000);
-    return () => window.clearInterval(timer);
-  }, [hasWaitingRows]);
+  const now = useReviewTime(list.data?.serverNow, list.dataUpdatedAt, !!hasWaitingRows);
   const reviewedTargetUnavailable =
     useReceipt?.donationId === selected &&
     (isManagementForbidden(detail.error) ||

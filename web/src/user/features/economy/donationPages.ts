@@ -5,7 +5,7 @@ import {
   type DonationDisplayStatus,
   type UseSummary,
 } from '@shared/operations/donationUses';
-import { ApiError, apiFetch } from '@shared/query/http';
+import { ApiError } from '@shared/query/http';
 import { codePointEnd } from '@shared/utils/textLimits';
 import {
   array,
@@ -411,10 +411,10 @@ export async function getOwnerDonationsPage(
   page: string,
   pageSize: PageSize,
   signal?: AbortSignal,
-): Promise<OwnerDonationPage<OwnerDonationSummary>> {
+): Promise<Snapshot<OwnerDonationPage<OwnerDonationSummary>>> {
   const normalizedFilters = normalizeOwnerFilters(filters);
   const window = requestPage(page, pageSize);
-  const payload = await apiFetch<unknown>(
+  return readSnapshot(
     queryPath('/api/donations', {
       view: filters.view === undefined ? undefined : normalizedFilters.view,
       status: normalizedFilters.status || undefined,
@@ -423,9 +423,9 @@ export async function getOwnerDonationsPage(
       page: window.page,
       page_size: window.pageSize,
     }),
+    (value) => normalizeOwnerDonationsPage(value, normalizedFilters, window.page, window.pageSize),
     { signal },
   );
-  return normalizeOwnerDonationsPage(payload, normalizedFilters, window.page, window.pageSize);
 }
 
 export async function getOwnerDonationKeysPage(
