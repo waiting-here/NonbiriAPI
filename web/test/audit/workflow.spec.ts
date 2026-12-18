@@ -1642,7 +1642,7 @@ test('complete headers stay lazy, preserve duplicates and physical responses, an
   }
 });
 
-test('level 5 reviews independent pending sources, retains receipts after refresh failure and retries an unknown result', async ({
+test('level 5 reviews independent pending sources, retains receipts after refresh failure and checks a lost reply without resubmitting', async ({
   browser,
 }, info) => {
   const state = fixture();
@@ -1792,6 +1792,8 @@ test('level 5 reviews independent pending sources, retains receipts after refres
       let committedUse: DonationUse | undefined;
       const identities: string[] = [];
       const bodies: unknown[] = [];
+      const reviewPath = `/api/steward/donations/${donation.id}/pending-review`;
+      const checks: string[] = [];
       const detailStatuses: number[] = [];
       page.on('response', (response) => {
         const request = response.request();
@@ -1805,10 +1807,18 @@ test('level 5 reviews independent pending sources, retains receipts after refres
       await page.route(state.user_url + '/api/steward/donations**', async (route) => {
         const request = route.request(),
           url = new URL(request.url());
-        if (
-          request.method() === 'POST' &&
-          url.pathname === `/api/steward/donations/${donation.id}/pending-review`
-        ) {
+        if (url.pathname === reviewPath + '/status') {
+          expect(request.method()).toBe('POST');
+          expect(interrupted).toBe(true);
+          expect(request.headers()['idempotency-key']).toBe(identities[0]);
+          expect(request.postDataJSON()).toEqual(bodies[0]);
+          const response = await route.fetch();
+          expect(response.status()).toBe(200);
+          checks.push((await response.json()).status);
+          await route.fulfill({ response });
+          return;
+        }
+        if (request.method() === 'POST' && url.pathname === reviewPath) {
           writes++;
           identities.push(request.headers()['idempotency-key']);
           bodies.push(request.postDataJSON());
@@ -1873,12 +1883,10 @@ test('level 5 reviews independent pending sources, retains receipts after refres
       );
       const savedText = connections.reviewSaved;
       if (decision === 'reject') {
-        await expect.poll(() => writes).toBe(2);
+        await expect.poll(() => checks).toEqual(['applied']);
         expect(interrupted).toBe(true);
-        expect(identities).toHaveLength(2);
+        expect(identities).toHaveLength(1);
         expect(identities[0]).toBeTruthy();
-        expect(identities[0]).toBe(identities[1]);
-        expect(bodies[1]).toEqual(bodies[0]);
       } else {
         await expect(page.getByText(savedText, { exact: true }).first()).toBeVisible();
         const refreshError = page
@@ -1913,7 +1921,8 @@ test('level 5 reviews independent pending sources, retains receipts after refres
         }),
       ).toHaveCount(0);
       expect(detailStatuses.every((status) => status === 200)).toBe(true);
-      expect(writes).toBe(decision === 'approve' ? 1 : 2);
+      expect(writes).toBe(1);
+      expect(checks).toEqual(decision === 'approve' ? [] : ['applied']);
       const current = await read(admin, state.admin_url, `/admin/api/donations/${donation.id}`);
       expect(current.status).toBe('approved');
       expect(current.first_approval_origin).toBe('manual');
@@ -1949,7 +1958,8 @@ test('level 5 reviews independent pending sources, retains receipts after refres
         }),
       ).toBeVisible();
       await expect(page.getByText(savedText, { exact: true }).first()).toBeVisible();
-      expect(writes).toBe(decision === 'approve' ? 1 : 2);
+      expect(writes).toBe(1);
+      expect(checks).toEqual(decision === 'approve' ? [] : ['applied']);
       if (decision === 'approve') {
         const correctionID = state.management.workflow.processing_donation_id;
         const beforeCorrection = await read(
