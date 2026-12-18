@@ -239,6 +239,95 @@ test('rule sources explain effective tags and lock manual editing without approv
   }
 });
 
+for (const mode of ['edit', 'create', 'delete'] as const) {
+  test(`domain rules preserve a newer change during a stale ${mode}`, async ({ browser }) => {
+    const owner = await session(browser, 'admin');
+    const other = mode === 'edit' ? owner : await session(browser, 'granted_five');
+    const pattern = '*.concurrent-rules.example.test';
+    const newRule = { pattern, action: 'add', tags: ['mysterious'] };
+    try {
+      await restoreSeeds(owner);
+      await deleteIfPresent(owner, pattern);
+      if (mode !== 'create')
+        await mutate(owner, 'PUT', rulesPath, {
+          pattern,
+          action: 'add',
+          tags: ['other_third_party'],
+        });
+      const page = await other.context.newPage();
+      const panel = await openRules(page, other);
+      const form = panel.locator('.endpoint-rule-editor');
+      const current = async () => (await rules(owner)).find((item) => item.pattern === pattern);
+      if (mode === 'delete') {
+        await ruleRow(panel, pattern)
+          .getByRole('button', { name: labels.remove, exact: true })
+          .click();
+        await expect(page.getByRole('alertdialog')).toContainText(pattern);
+      } else {
+        if (mode === 'edit') {
+          await ruleRow(panel, pattern)
+            .getByRole('button', { name: labels.edit, exact: true })
+            .click();
+        } else {
+          await panel.getByRole('button', { name: labels.add, exact: true }).click();
+          await form
+            .getByRole('textbox', { name: labels.pattern })
+            .fill(pattern.toUpperCase() + '.');
+        }
+        await form.getByText(labels.clear, { exact: true }).click();
+        await expect(form.getByRole('radio', { name: labels.clear })).toBeChecked();
+      }
+      const tab = await owner.context.newPage();
+      const second = await openRules(tab, owner);
+      const secondForm = second.locator('.endpoint-rule-editor');
+      if (mode === 'create') {
+        await second.getByRole('button', { name: labels.add, exact: true }).click();
+        await secondForm.getByRole('textbox', { name: labels.pattern }).fill(pattern);
+      } else {
+        await ruleRow(second, pattern)
+          .getByRole('button', { name: labels.edit, exact: true })
+          .click();
+        await secondForm.getByRole('checkbox', { name: labels.other, exact: true }).uncheck();
+      }
+      await secondForm.getByRole('checkbox', { name: labels.mysterious, exact: true }).check();
+      await saveEditor(tab, owner);
+      expect(await current()).toEqual(newRule);
+      const response = page.waitForResponse(
+        (r) =>
+          r.request().method() === (mode === 'delete' ? 'DELETE' : 'PUT') &&
+          new URL(r.url()).pathname === other.prefix + rulesPath,
+      );
+      if (mode === 'delete')
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: labels.remove, exact: true })
+          .click();
+      else await form.getByRole('button', { name: labels.save, exact: true }).click();
+      const status = (await response).status();
+      expect({ status, stored: await current() }).toEqual({ status: 409, stored: newRule });
+      if (mode === 'delete') {
+        await expect(ruleRow(panel, pattern)).toContainText(labels.mysterious);
+        await expect(panel.getByText(/was not deleted/i)).toBeVisible();
+      } else {
+        await page.setViewportSize({ width: 390, height: 844 });
+        const review = form.getByRole('group', { name: 'Review this rule' });
+        await expect(review).toContainText(labels.mysterious);
+        await expect(review).toContainText(labels.clear);
+        await noOverflow(page);
+        await review.getByRole('button', { name: 'Keep my draft' }).click();
+        await expect(form.getByRole('radio', { name: labels.clear })).toBeChecked();
+        expect(await current()).toEqual(newRule);
+        await saveEditor(page, other);
+        expect(await current()).toEqual({ pattern, action: 'remove', tags: [] });
+      }
+    } finally {
+      await deleteIfPresent(owner, pattern);
+      if (other !== owner) await other.context.close();
+      await owner.context.close();
+    }
+  });
+}
+
 test('admin creates, edits and deletes a domain rule while original manual tags return', async ({
   browser,
 }) => {
@@ -265,9 +354,9 @@ test('admin creates, edits and deletes a domain rule while original manual tags 
     await ruleRow(panel, crudPattern)
       .getByRole('button', { name: labels.edit, exact: true })
       .click();
-    await expect(
-      editor.getByRole('textbox', { name: labels.pattern, exact: true }),
-    ).toHaveAttribute('readonly', '');
+    await expect(editor.getByRole('heading')).toContainText(crudPattern);
+    await expect(editor.getByRole('textbox', { name: labels.pattern, exact: true })).toHaveCount(0);
+    await expect(editor).toBeFocused();
     await editor.getByText(labels.clear, { exact: true }).click();
     await expect(editor.getByRole('radio', { name: labels.clear, exact: true })).toBeChecked();
     await saveEditor(page, actor);
