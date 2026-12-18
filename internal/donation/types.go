@@ -49,6 +49,8 @@ type UserPrincipal = resources.UserPrincipal
 type AuthorizedUserHandler = resources.AuthorizedUserHandler
 
 type Page[T any] struct {
+	// RefreshAt is the next known change to the counts on this page.
+	RefreshAt  int64                `json:"refresh_at,omitempty"`
 	Data       []T                  `json:"data"`
 	NextCursor *string              `json:"next_cursor"`
 	Pagination *pagination.Metadata `json:"pagination,omitempty"`

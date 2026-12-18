@@ -1031,6 +1031,8 @@ Donation list and detail projections include `use_summary:{total,pending,approve
 
 Numbered owner, administrator and steward donation lists accept optional `review_status` to filter the displayed state. It uses those review states except `none`, plus `deleted|expired` for lifecycle results. Real terminal state and logical expiry take precedence; donations without uses fall back to their lifecycle status. Existing `status` filtering remains compatible. All steward list filters combine with the whole-donation resource predicate in §6.4; standard scope has no separate pending-use filter exception. Identity projection does not expand that range.
 
+These numbered lists can include a top-level `refresh_at` Unix second for the next known key expiration or cooldown change affecting counts on the current page. Read the page again at that time to confirm availability. An active trial has no predicted completion time.
+
 Administrator and steward sessions retain `POST {prefix}/donations/{id}/uses/review` for at most 100 explicit items per request. Each item names the stable use, `expected_revision,expected_review_revision`, decision and visible review note; its existing per-item results and replay contract remain unchanged.
 
 The ordinary approval page uses `POST {prefix}/donations/{id}/pending-review` for one decision on the **entire current pending submission**. The prefix is `/admin/api` or `/api/steward`; steward callers require `donations.review` and the whole-donation scope in §6.4. This cookie-session route requires `Idempotency-Key`, accepts no query and has a 256 KiB JSON body limit. Read the donation revision and every page of `GET {prefix}/donations/{id}/uses?state=pending&page=1&page_size=100` without a key filter before forming the request:

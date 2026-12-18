@@ -27,10 +27,19 @@ func SQL() string {
 	return SQLAt("?")
 }
 
+const activeServices = ` FROM charity_use_availability av LEFT JOIN donation_service_health use_health ON use_health.use_id=av.use_id AND use_health.endpoint_key_id=dk.endpoint_key_id AND use_health.credential_version_id=av.credential_version_id AND use_health.native_service_bit=av.native_service_bit WHERE av.donation_key_id=dk.id AND COALESCE(use_health.failure_disabled,0)=0`
+
+// RecoverySQL is only for rate-limited keys. The key-wide gate must clear
+// and at least one enabled service must be eligible. Use the same approved
+// credentials and trial gates as the state projection below.
+func RecoverySQL() string {
+	return `max(` + smartbackoff.EffectiveUntilSQL("dk.id") + `,(SELECT MIN(` + smartbackoff.ServiceUntilSQL("use_health") + `)` + activeServices + `))`
+}
+
 // SQLAt accepts a repository-owned clock expression, never request input.
 func SQLAt(now string) string {
 	status := `(CASE WHEN d.status IN ('pending','approved') AND NOT EXISTS(SELECT 1 FROM donation_keys live WHERE live.donation_id=d.id AND live.ended_at IS NULL AND (live.expires_at IS NULL OR live.expires_at>` + now + `)) THEN 'expired' ELSE d.status END)`
-	healthy := `SELECT 1 FROM charity_use_availability av LEFT JOIN donation_service_health use_health ON use_health.use_id=av.use_id AND use_health.endpoint_key_id=dk.endpoint_key_id AND use_health.credential_version_id=av.credential_version_id AND use_health.native_service_bit=av.native_service_bit WHERE av.donation_key_id=dk.id AND COALESCE(use_health.failure_disabled,0)=0`
+	healthy := "SELECT 1" + activeServices
 	return `CASE
  WHEN dk.ended_reason IS NOT NULL OR NOT EXISTS(SELECT 1 FROM donation_key_memberships m WHERE m.donation_key_id=dk.id)
  THEN CASE WHEN dk.ended_reason='expired' OR ` + status + `='expired' THEN 'expired' ELSE 'ended' END

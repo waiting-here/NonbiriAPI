@@ -142,6 +142,9 @@ WHERE (d.status IN ('pending','approved') OR d.terminal_at>?)`
 			return empty, ErrInvariant
 		}
 		header, summary := item.header, item.summary
+		if item.refreshAt != 0 && (result.RefreshAt == 0 || item.refreshAt < result.RefreshAt) {
+			result.RefreshAt = item.refreshAt
+		}
 		summary.UseSummary = summaries[id]
 		if role != recurringOwner && (summary.Status == "approved" || summary.Status == "pending") {
 			summary.ReviewSubmittedAt = summary.UseSummary.firstPendingAt
@@ -167,7 +170,7 @@ func (s *Service) DonationsOwnerPage(ctx context.Context, userID int64, filter M
 	if err != nil {
 		return Page[OwnerDonationSummary]{}, err
 	}
-	out := Page[OwnerDonationSummary]{Data: make([]OwnerDonationSummary, 0, len(result.Data)), Pagination: result.Pagination}
+	out := Page[OwnerDonationSummary]{Data: make([]OwnerDonationSummary, 0, len(result.Data)), Pagination: result.Pagination, RefreshAt: result.RefreshAt}
 	for _, item := range result.Data {
 		out.Data = append(out.Data, OwnerDonationSummary{DonationSummary: item.DonationSummary, OwnerHiddenAt: item.OwnerHiddenAt})
 	}
@@ -183,7 +186,7 @@ func (s *Service) DonationsStewardPage(ctx context.Context, userID int64, filter
 	if err != nil {
 		return Page[StewardDonationSummary]{}, err
 	}
-	out := Page[StewardDonationSummary]{Data: make([]StewardDonationSummary, 0, len(result.Data)), Pagination: result.Pagination}
+	out := Page[StewardDonationSummary]{Data: make([]StewardDonationSummary, 0, len(result.Data)), Pagination: result.Pagination, RefreshAt: result.RefreshAt}
 	for _, item := range result.Data {
 		visible := stewardFromAdmin(AdminDonation{Owner: item.Owner, Reviewer: item.Reviewer}, userID)
 		out.Data = append(out.Data, StewardDonationSummary{Sources: item.Sources, DonationSummary: item.DonationSummary, Owner: visible.Owner, Reviewer: visible.Reviewer, Handling: item.Handling})
