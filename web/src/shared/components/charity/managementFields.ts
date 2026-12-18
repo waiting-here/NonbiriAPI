@@ -5,7 +5,6 @@ import {
   normalizePublicDescription,
   type CharityRole,
   type CharityState,
-  type DonationStatus,
   type TokenPrices,
 } from '@shared/operations/charity';
 import { managementResourceID } from '@shared/operations/charityModelPages';
@@ -52,8 +51,6 @@ export function samePageFamily(
 
 export const charityCopyKey = (role: CharityRole, key: string) =>
   `${role === 'admin' ? 'admin.charity' : 'user.steward'}.${key}`;
-export const charityStatusKey = (role: CharityRole, status: DonationStatus) =>
-  charityCopyKey(role, `status.${status}`);
 export const charityStateKey = (state: CharityState) =>
   `common.operations.charity.charityState.${state}`;
 export const reviewerRoleKey = (role: 'admin' | 'steward') =>

@@ -64,7 +64,6 @@ import { useRetainedOperation } from '../../../admin/features/operations/useReta
 import {
   charityCopyKey,
   charityStateKey,
-  charityStatusKey,
   oneParam,
   reviewerRoleKey,
   samePageFamily,
@@ -72,19 +71,18 @@ import {
   snapshotPage,
   validText,
 } from './managementFields';
-import { DonationThanks } from '../DonationControlFacts';
+import { DonationReviewFacts, DonationThanks } from '../DonationControlFacts';
 import { DonationDiscoveryControl } from '../DonationDiscoveryControl';
 import { DonationHandlingControl, DonationHandlingStatus } from '../DonationHandling';
 import { DonationBindingWorkflow } from './DonationBindingWorkflow';
 import { DonationPresetApply } from './DonationPresetApply';
-import { donationHandlingStateKey } from '../donationHandlingCopy';
+import { donationDecisionKey, donationHandlingStateKey } from '../donationHandlingCopy';
 import { DonationKeyModels } from '../DonationKeyModels';
 import { FailureResetControl } from '../FailureResetControl';
 import { keyResetChoice } from '../failureResetChoice';
 import { KeyLimitSummary } from '../KeyRoutingLimits';
 import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { useReviewTime } from './useReviewTime';
-import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { MarkdownText } from '../MarkdownText';
 import { RecurringLimitsDisclosure } from '../RecurringLimitsDisclosure';
 import { DonationKeyEditor, KeyExpiryEditor, KeyQuotaFields } from './CharityKeyOperations';
@@ -99,11 +97,27 @@ import {
   type ManagedDonation,
 } from './donationKeyDraft';
 
-const reviewDecisionCopy = {
-  approve: 'common.operations.charity.decision.approve',
-  reject: 'common.operations.charity.decision.reject',
-  force_reject: 'common.operations.charity.decision.force_reject',
-} as const satisfies Record<NonNullable<ManagedDonation['review_result']>['decision'], string>;
+function ReviewSaved({ receipt }: { receipt?: ManagedDonation | null }) {
+  const { t } = useTranslation();
+  return (
+    <Note tone="ok">
+      {receipt?.review_result
+        ? t('common.pendingReviews.saved', {
+            id: receipt.id,
+            decision: t(donationDecisionKey(receipt.status, receipt.review_result.decision)),
+          })
+        : t('common.connections.reviewSaved')}
+    </Note>
+  );
+}
+
+function DonorName({ owner }: { owner: ManagedDonation['owner'] }) {
+  const { t } = useTranslation();
+  return owner
+    ? owner.display_name.trim() || `#${owner.user_id}`
+    : t('common.operations.charity.identityHidden');
+}
+
 const approvalOriginCopy = {
   none: 'common.donationReview.origin.none',
   auto: 'common.donationReview.origin.auto',
@@ -182,7 +196,6 @@ function DonationReview({
 }) {
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
-  const { t: reviewDecision } = useRegisteredCopy(reviewDecisionCopy);
   const reviewPager = usePagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'donation-review-keys',
@@ -272,13 +285,7 @@ function DonationReview({
   if (onReviewed && review.isSuccess)
     return (
       <Card>
-        {review.outcome !== 'confirmed' && (
-          <Note tone="ok">
-            {t('common.pendingReviews.saved', {
-              status: t(charityStatusKey(role, review.data?.status ?? 'pending')),
-            })}
-          </Note>
-        )}
+        {review.outcome !== 'confirmed' && <ReviewSaved receipt={review.data} />}
         {review.refreshError ? (
           <OutcomeNote
             outcome={{ kind: 'savedRefreshFailed', recheck: () => void review.refresh() }}
@@ -313,21 +320,22 @@ function DonationReview({
         />
         <div className="nb-toolbar">
           <DonationStatusBadge
+            decision={item.review_result?.decision}
             status={item.status}
             summary={item.use_summary}
             endReasons={item.keys.map((key) => key.ended_reason)}
           />
-          {item.status !== 'pending' ? (
+          {item.status !== 'pending' ||
+          item.first_approval_origin === 'auto' ||
+          item.first_approval_origin === 'manual' ? (
             <span>{t(approvalOriginCopy[item.first_approval_origin ?? 'unknown'])}</span>
           ) : null}
         </div>
         <dl className="nb-kv">
           <dt>{t('common.operations.charity.owner')}</dt>
           <dd>
-            {owner ? owner.display_name : t('common.operations.charity.deidentified')}
-            {owner
-              ? ` · ${owner.discord_id ?? t('common.operations.charity.discordDetached')}`
-              : ''}
+            <DonorName owner={owner} />
+            {owner?.discord_id ? ` · Discord ${owner.discord_id}` : null}
           </dd>
           <dt>{t('common.operations.charity.donorDescription')}</dt>
           <dd>
@@ -340,21 +348,16 @@ function DonationReview({
           <dd>
             {formatDateTime(item.created_at)} / {formatDateTime(item.updated_at)}
           </dd>
-          {item.review_result ? (
+          <DonationReviewFacts review={item.review_result} status={item.status} />
+          {item.reviewer ? (
             <>
-              <dt>{t('common.operations.charity.review')}</dt>
+              <dt>{t('common.operations.charity.reviewer')}</dt>
               <dd>
-                {reviewDecision(item.review_result.decision)} · {item.review_result.reason} ·{' '}
-                {formatDateTime(item.review_result.reviewed_at)}
+                {t(reviewerRoleKey(item.reviewer.role))}
+                {item.reviewer.user_id ? ` · #${item.reviewer.user_id}` : null}
               </dd>
             </>
           ) : null}
-          <dt>{t('common.operations.charity.reviewer')}</dt>
-          <dd>
-            {item.reviewer
-              ? `${t(reviewerRoleKey(item.reviewer.role))} · ${item.reviewer.user_id ?? t('common.operations.charity.deidentified')}`
-              : t('common.operations.charity.notReviewed')}
-          </dd>
         </dl>
       </Card>
       {!item.can_force_reject &&
@@ -597,8 +600,9 @@ function DonationReview({
             description={
               <>
                 <p>
-                  {owner?.display_name ?? t('common.operations.charity.deidentified')} ·{' '}
-                  {item.description}
+                  {t('common.operations.charity.donationNumber', { id: item.id })} ·{' '}
+                  <DonorName owner={owner} />
+                  {item.description.trim() ? ` · ${item.description}` : null}
                 </p>
                 <p>{t('common.donationReview.forceHelp')}</p>
                 <p>
@@ -1241,11 +1245,7 @@ export function DonationsPanel({
   }
   const reviewReceipt = (
     <>
-      {receipt ? (
-        <Note tone="ok">
-          {t('common.pendingReviews.saved', { status: t(charityStatusKey(role, receipt.status)) })}
-        </Note>
-      ) : null}
+      {receipt ? <ReviewSaved receipt={receipt} /> : null}
       {useReceipt ? (
         <DonationUseReviewResults
           results={useReceipt.results}
@@ -1660,8 +1660,7 @@ export function DonationsPanel({
                       header: t('common.operations.charity.owner'),
                       mobileLabel: t('common.operations.charity.owner'),
                       cell: 'meta',
-                      render: (item) =>
-                        item.owner?.display_name ?? t('common.operations.charity.deidentified'),
+                      render: (item) => <DonorName owner={item.owner} />,
                     },
                     {
                       key: 'status',
@@ -1669,7 +1668,11 @@ export function DonationsPanel({
                       cell: 'status',
                       render: (item) => (
                         <div>
-                          <DonationStatusBadge status={item.status} summary={item.use_summary} />
+                          <DonationStatusBadge
+                            decision={item.review_result?.decision}
+                            status={item.status}
+                            summary={item.use_summary}
+                          />
                         </div>
                       ),
                     },

@@ -5,6 +5,7 @@ import { Card, EmptyState, ErrorState, LoadingState, SectionHead } from './State
 import { Button, DataTable, Field, TextFilterBar, Note } from './ui';
 import { MarkdownText } from './MarkdownText';
 import { DonationStatusBadge } from './UseSummary';
+import { DonationReviewFacts } from './DonationControlFacts';
 import { DonationHandlingStatus } from './DonationHandling';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePagePager } from '@shared/operations/usePagePager';
@@ -205,14 +206,18 @@ export function UserDonationHistory({
                       header: t('common.donationHistory.status'),
                       cell: 'status',
                       render: (row) => (
-                        <DonationStatusBadge status={row.status} summary={row.use_summary} />
+                        <DonationStatusBadge
+                          decision={row.review_result?.decision}
+                          status={row.status}
+                          summary={row.use_summary}
+                        />
                       ),
                     },
                     {
                       key: 'created',
                       header: t('common.donationHistory.created'),
                       cell: 'meta',
-                      render: (row) => formatDateTime(row.created_at * 1000),
+                      render: (row) => formatDateTime(row.created_at),
                     },
                     {
                       key: 'actions',
@@ -256,6 +261,7 @@ export function UserDonationHistory({
                 <div className="nb-stack">
                   <h3>{t('common.donationHistory.detail')}</h3>
                   <DonationStatusBadge
+                    decision={detail.data.review_result?.decision}
                     status={detail.data.status}
                     summary={detail.data.use_summary}
                   />
@@ -266,11 +272,11 @@ export function UserDonationHistory({
                   <dl className="nb-facts">
                     <div>
                       <dt>{t('common.donationHistory.created')}</dt>
-                      <dd>{formatDateTime(detail.data.created_at * 1000)}</dd>
+                      <dd>{formatDateTime(detail.data.created_at)}</dd>
                     </div>
                     <div>
                       <dt>{t('common.donationHistory.updated')}</dt>
-                      <dd>{formatDateTime(detail.data.updated_at * 1000)}</dd>
+                      <dd>{formatDateTime(detail.data.updated_at)}</dd>
                     </div>
                     <div>
                       <dt>{t('common.donationHistory.keys')}</dt>
@@ -290,10 +296,15 @@ export function UserDonationHistory({
                         )}
                       </dd>
                     </div>
+                    {detail.data.review_result ? (
+                      <div>
+                        <DonationReviewFacts
+                          review={detail.data.review_result}
+                          status={detail.data.status}
+                        />
+                      </div>
+                    ) : null}
                   </dl>
-                  {detail.data.review_result?.reason ? (
-                    <MarkdownText>{detail.data.review_result.reason}</MarkdownText>
-                  ) : null}
                 </div>
               ) : null}
             </Card>

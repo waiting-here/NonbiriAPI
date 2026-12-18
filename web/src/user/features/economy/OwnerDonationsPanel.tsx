@@ -347,7 +347,11 @@ function DonationSummary({
       <div className="nb-row__main">
         <div className="nb-row__title">
           <h3>{t('user.charity.donationNumber', { id: item.id })}</h3>
-          <DonationStatusBadge status={item.status} summary={item.useSummary} />
+          <DonationStatusBadge
+            decision={item.reviewResult?.decision}
+            status={item.status}
+            summary={item.useSummary}
+          />
           {singleKeyState &&
           singleKeyState !== donationDisplayStatus(item.status, item.useSummary) ? (
             <StatusBadge

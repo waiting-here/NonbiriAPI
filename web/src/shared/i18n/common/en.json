@@ -948,13 +948,12 @@
           "force_reject": "Forcibly rejected"
         },
         "decisionLabel": "Decision",
-        "deidentified": "Deidentified",
+        "identityHidden": "Identity unavailable",
         "deleteModel": "Delete model",
         "deleteModelBody": "Clients will no longer be able to use this charity model name. All its source bindings are removed. Requests in progress are unaffected.",
         "deleteUnknown": "Couldn't confirm the deletion.",
         "deleteModelConfirm": "DELETE model",
         "disableForCharity": "Disable for charity",
-        "discordDetached": "Discord detached",
         "donationKeys": "Donation keys",
         "donorDescription": "Donor description",
         "donorRewards": "Donor rewards",
@@ -995,7 +994,6 @@
         "noExpiry": "No expiry",
         "noLimit": "No limit",
         "noSample": "No success rate yet",
-        "notReviewed": "Not reviewed",
         "open": "Actions",
         "openReview": "Review",
         "orderedBindings": "Connected services and models",
@@ -1266,6 +1264,10 @@
       "summary": "Default: {{action}}; {{count}} role rules"
     },
     "donationReview": {
+      "previousApproval": "Prior approval kept",
+      "rejectedChange": "Update rejected",
+      "replacementRejected": "Update rejected. The previous approval still applies",
+      "rejected": "Rejected",
       "forceTitle": "Force reject donation",
       "forceHelp": "New community calls will stop for this donation. Dispatched calls settle normally. Each key will need manual review when donated again. Existing rewards are kept.",
       "required": "Enable this key and approve the donation to restore automatic approval. Disabled keys still require review.",
@@ -2256,7 +2258,7 @@
       "latestLoaded": "Loaded “{{name}}”, revision {{revision}}. Your draft is unchanged."
     },
     "pendingReviews": {
-      "saved": "Review saved: {{status}}.",
+      "saved": "Review saved for donation #{{id}}. {{decision}}.",
       "noLongerPending": "This donation has already been reviewed. Return to the pending queue."
     },
     "bindingGuide": {

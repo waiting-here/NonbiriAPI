@@ -137,13 +137,6 @@
       "order": "顺序",
       "actions": "操作",
       "noBindings": "暂无来源",
-      "status": {
-        "pending": "待审核",
-        "approved": "已通过",
-        "rejected": "已驳回",
-        "deleted": "捐赠已结束",
-        "expired": "已过期"
-      },
       "statusFilter": "捐赠状态",
       "allStatuses": "全部状态",
       "noDonations": "暂无捐赠",

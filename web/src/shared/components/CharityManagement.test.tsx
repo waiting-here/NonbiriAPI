@@ -393,17 +393,85 @@ const operationKeyPattern = /^[A-Za-z0-9_-]{22,128}$/;
 
 describe('donation review result copy', () => {
   it.each([
-    ['admin', 'en', 'approve', 'Approve'],
-    ['admin', 'en', 'reject', 'Reject'],
+    ['admin', 'en', 'auto', 'First approved automatically', 'Approved'],
+    ['steward', 'zh', 'manual', '首次由人工批准', '已批准'],
+    ['steward', 'en', 'unknown', 'First approval origin is unknown', 'Approved'],
+  ] as const)(
+    'keeps %s %s approval facts when the reviewer is absent (%s)',
+    async (frame, locale, first_approval_origin, origin, result) => {
+      installDonationFetch({
+        ...approvedDonation(),
+        first_approval_origin,
+        reviewer: null,
+        owner: null,
+        review_result: { decision: 'approve', reason: '  ', reviewed_at: 10 },
+      });
+      await renderWithProviders(<SessionBackedManagement frame={frame} />, {
+        station: frame === 'admin' ? 'admin' : 'user',
+        role: frame === 'admin' ? 'admin' : 'level6',
+        locale,
+        route: '/?charity_section=donations&donation_id=1',
+      });
+      const label = await screen.findByText(locale === 'zh' ? '审核结果' : 'Review', {
+        selector: 'dt',
+      });
+      expect(label.nextElementSibling).toHaveTextContent(
+        new RegExp(`^${result} · [^·]*(1969|1970)[^·]*$`),
+      );
+      expect(screen.getByText(origin)).toBeVisible();
+      expect(
+        screen.queryByText(/Not reviewed|尚未审核|Deidentified|已去标识/),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(locale === 'zh' ? '审核人' : 'Reviewer', { selector: 'dt' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getAllByText(locale === 'zh' ? '未显示身份' : 'Identity unavailable').length,
+      ).toBeGreaterThan(0);
+    },
+  );
+
+  it('distinguishes a declined replacement from an existing approval', async () => {
+    installDonationFetch({
+      ...approvedDonation(),
+      first_approval_origin: 'auto',
+      review_result: { decision: 'reject', reason: 'Please revise', reviewed_at: 11 },
+      reviewer: { user_id: null, role: 'steward' },
+    });
+    await renderWithProviders(<SessionBackedManagement frame="admin" />, {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route: '/?charity_section=donations&donation_id=1',
+    });
+    const label = await screen.findByText('Review', { selector: 'dt' });
+    expect(label.nextElementSibling).toHaveTextContent(
+      'Update rejected. The previous approval still applies',
+    );
+    expect(label.nextElementSibling).toHaveTextContent('Please revise');
+    expect(screen.getByText('First approved automatically')).toBeVisible();
+    const row = screen.getByRole('row', { name: /Prior approval kept/ });
+    expect(within(row).getByText('Prior approval kept')).toBeVisible();
+    expect(within(row).getByText('Update rejected')).toBeVisible();
+    expect(within(row).queryByText('All approved')).toBeNull();
+    expect(screen.getByText('Reviewer', { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+      /^Steward$/,
+    );
+    expect(screen.queryByText(/Discord detached/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['admin', 'en', 'approve', 'Approved'],
+    ['admin', 'en', 'reject', 'Rejected'],
     ['admin', 'en', 'force_reject', 'Forcibly rejected'],
-    ['admin', 'zh', 'approve', '批准'],
-    ['admin', 'zh', 'reject', '驳回'],
+    ['admin', 'zh', 'approve', '已批准'],
+    ['admin', 'zh', 'reject', '已驳回'],
     ['admin', 'zh', 'force_reject', '强制驳回'],
-    ['steward', 'en', 'approve', 'Approve'],
-    ['steward', 'en', 'reject', 'Reject'],
+    ['steward', 'en', 'approve', 'Approved'],
+    ['steward', 'en', 'reject', 'Rejected'],
     ['steward', 'en', 'force_reject', 'Forcibly rejected'],
-    ['steward', 'zh', 'approve', '批准'],
-    ['steward', 'zh', 'reject', '驳回'],
+    ['steward', 'zh', 'approve', '已批准'],
+    ['steward', 'zh', 'reject', '已驳回'],
     ['steward', 'zh', 'force_reject', '强制驳回'],
   ] as const)('shows %s %s %s with the reason', async (frame, locale, decision, expected) => {
     installDonationFetch({
@@ -425,7 +493,8 @@ describe('donation review result copy', () => {
     const label = await screen.findByText(locale === 'zh' ? '审核结果' : 'Review', {
       selector: 'dt',
     });
-    expect(label.nextElementSibling).toHaveTextContent(`${expected} · Review finding ·`);
+    expect(label.nextElementSibling).toHaveTextContent(`${expected} ·`);
+    expect(label.nextElementSibling).toHaveTextContent('Review finding');
   });
 });
 
@@ -1481,6 +1550,7 @@ describe('CharityManagement corrective controls', () => {
       await view.user.click(action);
       expect(requests.reviewBodies).toHaveLength(0);
       const dialog = await screen.findByRole('alertdialog');
+      expect(dialog).toHaveTextContent('Donation #1 · Donor · Donation description');
       expect(within(dialog).getByText(/Dispatched calls settle normally/)).toBeVisible();
       expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
       await view.user.click(within(dialog).getByRole('button', { name: 'Force reject donation' }));
@@ -1550,7 +1620,7 @@ describe('CharityManagement corrective controls', () => {
       await view.user.click(await screen.findByRole('button', { name: 'Review' }));
       await view.user.type(await screen.findByLabelText('Reason'), 'Reviewed source');
       await view.user.click(await screen.findByRole('button', { name: 'Approve donation' }));
-      const receipt = await screen.findByText(/Review saved:/);
+      const receipt = await screen.findByText('Review saved for donation #1. Approved.');
       expect(receipt.closest('.nb-detail-target')).not.toBeNull();
       const panes = view.container.querySelector('.charity-donations__panes.nb-md');
       expect(panes?.children).toHaveLength(2);
@@ -2453,7 +2523,9 @@ describe('level-5 pending review queue', () => {
           name: decision === 'approve' ? 'Approve donation' : 'Reject donation',
         }),
       );
-      await screen.findByText(/Review saved:/);
+      await screen.findByText(
+        `Review saved for donation #1. ${decision === 'approve' ? 'Approved' : 'Rejected'}.`,
+      );
       await screen.findByRole('heading', { name: 'No donations' });
       expect(submitted).toMatchObject({
         decision,

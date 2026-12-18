@@ -305,37 +305,6 @@ const dynamicCopyKeys = [
       'The review action is constrained to the explicit approve/reject pair for the steward role.',
     ),
   ),
-  // Shared charity management statuses use the closed donation-status union.
-  ...[
-    'admin.charity.status.pending',
-    'admin.charity.status.approved',
-    'admin.charity.status.rejected',
-    'admin.charity.status.deleted',
-    'admin.charity.status.expired',
-  ].map((key) =>
-    entry(
-      'admin',
-      key,
-      charityDonations,
-      "t(charityStatusKey(role, review.data?.status ?? 'pending'))",
-      'charityStatusKey receives the finite pending/approved/rejected/deleted/expired status union.',
-    ),
-  ),
-  ...[
-    'user.steward.status.pending',
-    'user.steward.status.approved',
-    'user.steward.status.rejected',
-    'user.steward.status.deleted',
-    'user.steward.status.expired',
-  ].map((key) =>
-    entry(
-      'user',
-      key,
-      charityDonations,
-      "t(charityStatusKey(role, review.data?.status ?? 'pending'))",
-      'charityStatusKey receives the finite pending/approved/rejected/deleted/expired status union.',
-    ),
-  ),
   // Shared charity management token-price labels use the closed field/side product.
   ...[
     'admin.charity.uncached_user_price_milli',

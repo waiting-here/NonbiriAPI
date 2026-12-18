@@ -82,7 +82,13 @@ it('browses all history pages, reads safe details and returns without losing the
         window.location.origin,
       );
       requests.push(url);
-      if (url.pathname === '/api/steward/users/7/donations/21') return Response.json(item('21'));
+      if (url.pathname === '/api/steward/users/7/donations/21')
+        return Response.json({
+          ...item('21'),
+          status: 'approved',
+          review_result: { decision: 'reject', reason: 'Try another service', reviewed_at: 0 },
+          created_at: 0,
+        });
       if (url.pathname !== '/api/steward/users/7/donations')
         throw new Error('Unexpected history request');
       const page = url.searchParams.get('page') ?? '1';
@@ -106,6 +112,10 @@ it('browses all history pages, reads safe details and returns without losing the
   await screen.findByText('Synthetic donation 21');
   await view.user.click(screen.getByRole('button', { name: 'View' }));
   await screen.findByRole('heading', { name: 'Donation details' });
+  expect(screen.getByText('Review', { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+    /Update rejected\. The previous approval still applies · [^·]*(1969|1970)/,
+  );
+  expect(screen.getByText('Try another service')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   await view.user.click(screen.getByRole('button', { name: 'Back to donation history' }));
   expect(screen.queryByRole('heading', { name: 'Donation details' })).toBeNull();

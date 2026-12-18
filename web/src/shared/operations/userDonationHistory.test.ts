@@ -61,6 +61,21 @@ it('renders retained review reasons and logical expiry without unrelated review 
   expect(result.data[0].handling).toMatchObject({ state: 'closed', closed_at: null });
 });
 
+it('preserves a decision that differs from the live status and allows future optional facts', () => {
+  const read = (decision: string) =>
+    normalizeUserDonationHistoryPage(
+      page({
+        ...item(),
+        status: 'approved',
+        review_result: { reason: 'Note', decision, reviewed_at: 0 },
+      }),
+      '1',
+      20,
+    ).data[0].review_result;
+  expect(read('reject')).toEqual({ reason: 'Note', decision: 'reject', reviewed_at: 0 });
+  expect(read('future')).toEqual({ reason: 'Note', reviewed_at: 0 });
+});
+
 it.each([
   { id: null },
   { created_at: 'not a timestamp' },

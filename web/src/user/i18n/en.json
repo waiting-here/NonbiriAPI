@@ -137,13 +137,6 @@
       "order": "Order",
       "actions": "Actions",
       "noBindings": "No sources",
-      "status": {
-        "pending": "Pending",
-        "approved": "Approved",
-        "rejected": "Rejected",
-        "deleted": "Donation ended",
-        "expired": "Expired"
-      },
       "statusFilter": "Donation status",
       "allStatuses": "All statuses",
       "noDonations": "No donations",

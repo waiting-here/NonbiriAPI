@@ -1395,6 +1395,18 @@ describe('donation composer recovery', () => {
       charityCopy.status.approved,
     );
     expect(view.container.querySelector('details.economy-review-result')).not.toBeInTheDocument();
+    view.rerender(
+      <DonationCard
+        donation={{
+          ...historical,
+          reviewResult: { decision: 'reject', reason: 'Please revise', reviewedAt: 1788100002 },
+        }}
+      />,
+    );
+    expect(view.container.querySelector('details.economy-review-result')).toHaveTextContent(
+      'Update rejected. The previous approval still applies',
+    );
+    expect(screen.getByText('Please revise')).toBeVisible();
     expect(screen.queryByText(charityCopy.presentation.modelSetupHelp)).not.toBeInTheDocument();
   });
 

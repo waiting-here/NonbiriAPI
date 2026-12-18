@@ -948,13 +948,12 @@
           "force_reject": "强制驳回"
         },
         "decisionLabel": "审核决定",
-        "deidentified": "已去标识",
+        "identityHidden": "未显示身份",
         "deleteModel": "删除模型",
         "deleteModelBody": "删除后，客户端不能再用这个公益模型名。模型的所有来源连接都会移除，已经开始的请求不受影响。",
         "deleteUnknown": "还没确认是否已删除。",
         "deleteModelConfirm": "删除模型",
         "disableForCharity": "停止用于公益",
-        "discordDetached": "Discord 已解绑",
         "donationKeys": "捐赠密钥",
         "donorDescription": "捐赠者说明",
         "donorRewards": "捐赠者回馈",
@@ -995,7 +994,6 @@
         "noExpiry": "永不过期",
         "noLimit": "不设上限",
         "noSample": "暂无成功率数据",
-        "notReviewed": "尚未审核",
         "open": "操作",
         "openReview": "审核",
         "orderedBindings": "已连接的服务与模型",
@@ -1266,6 +1264,10 @@
       "summary": "默认：{{action}}；{{count}} 条角色规则"
     },
     "donationReview": {
+      "previousApproval": "原批准保留",
+      "rejectedChange": "变更已驳回",
+      "replacementRejected": "本次提交已驳回，原有批准仍然有效",
+      "rejected": "已驳回",
       "forceTitle": "强制驳回捐赠",
       "forceHelp": "将停止此捐赠的新公益调用，已发出的调用正常结算。各密钥再次捐赠时需要人工复审，已有奖励保留。",
       "required": "启用此密钥并批准捐赠后，可恢复自动审核。未启用的密钥仍需复审。",
@@ -2256,7 +2258,7 @@
       "latestLoaded": "已载入「{{name}}」第 {{revision}} 版，当前草稿保持不变。"
     },
     "pendingReviews": {
-      "saved": "已完成审核：{{status}}。",
+      "saved": "捐赠 #{{id}} 审核结果已保存。{{decision}}。",
       "noLongerPending": "此捐赠已完成审核，请返回待处理队列。"
     },
     "bindingGuide": {

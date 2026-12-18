@@ -3,6 +3,7 @@ import { queryPath } from './api';
 import {
   normalizeDonationPageHandling,
   type DonationPageResult,
+  type DonationPageReviewResult,
   type DonationPageRole,
   type ManagedDonationPageFilters,
 } from './donationPages';
@@ -25,7 +26,7 @@ export interface UserDonationHistoryItem {
   id: string;
   status: DonationStatus;
   description: string;
-  review_result: { reason: string } | null;
+  review_result: (Partial<DonationPageReviewResult> & { reason: string }) | null;
   created_at: number;
   updated_at: number;
   key_count: string;
@@ -49,6 +50,20 @@ const FIELDS = [
   'use_summary',
   'owner_hidden_at',
 ] as const;
+
+function historyReview(value: unknown): UserDonationHistoryItem['review_result'] {
+  if (value === null) return null;
+  const row = record(value, ['decision', 'reason', 'reviewed_at'], 'history review', ['reason']);
+  const { decision, reviewed_at } = row;
+  // Older history entries can have a reason alone.
+  return {
+    reason: string(row.reason, 'history review reason', { multiline: true }),
+    ...(decision === 'approve' || decision === 'reject' || decision === 'force_reject'
+      ? { decision }
+      : {}),
+    ...(reviewed_at == null ? {} : { reviewed_at: unixSecond(reviewed_at, 'history review time') }),
+  };
+}
 
 export function normalizeUserDonationHistoryPage(
   value: unknown,
@@ -74,16 +89,7 @@ export function normalizeUserDonationHistoryPage(
         id: decimalID(row.id, 'history donation id'),
         status,
         description: string(row.description, 'history description', { multiline: true }),
-        review_result:
-          row.review_result === null
-            ? null
-            : {
-                reason: string(
-                  record(row.review_result, ['reason'], 'history review').reason,
-                  'history review reason',
-                  { multiline: true },
-                ),
-              },
+        review_result: historyReview(row.review_result),
         created_at: unixSecond(row.created_at, 'history creation time'),
         updated_at: unixSecond(row.updated_at, 'history update time'),
         key_count: decimal(row.key_count, 'history key count'),

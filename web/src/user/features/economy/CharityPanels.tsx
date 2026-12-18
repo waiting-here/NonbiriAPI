@@ -3,6 +3,7 @@ import { DonationDecisionDialog, DonationEditor, type DonationDecision } from '.
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import type { OwnerDonationKeySummary, OwnerDonationPage } from './donationPages';
 import { KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
+import { donationDecisionKey } from '@shared/components/donationHandlingCopy';
 import { DonationStatusBadge } from '@shared/components/UseSummary';
 import { DonationUsesPanel } from '@shared/components/DonationUsesPanel';
 import { ServiceHealth } from '@shared/components/ResourceHealth';
@@ -1274,13 +1275,7 @@ export function DonationCard({
   };
 
   const review = donation.reviewResult;
-  const reviewDecision = review
-    ? t(
-        review.decision === 'approve'
-          ? 'user.charity.status.approved'
-          : 'user.charity.status.rejected',
-      )
-    : null;
+  const reviewDecision = review ? t(donationDecisionKey(donation.status, review.decision)) : null;
 
   return (
     <Card className="economy-donation-card">
@@ -1290,6 +1285,7 @@ export function DonationCard({
           <p className="item-meta">{formatDateTime(donation.createdAt)}</p>
         </div>
         <DonationStatusBadge
+          decision={review?.decision}
           status={shown.status}
           summary={shown.useSummary}
           endReasons={shown.keys.map((key) => key.endedReason)}

@@ -1877,14 +1877,7 @@
       "approve": "通过捐赠",
       "reject": "驳回捐赠",
       "saveKeyLimits": "保存密钥限制",
-      "deleteModelTitle": "删除这个公益模型？",
-      "status": {
-        "pending": "待审核",
-        "approved": "已通过",
-        "rejected": "已驳回",
-        "deleted": "捐赠已结束",
-        "expired": "已过期"
-      }
+      "deleteModelTitle": "删除这个公益模型？"
     },
     "legalHolds": {
       "actions": {

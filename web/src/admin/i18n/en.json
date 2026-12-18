@@ -1877,14 +1877,7 @@
       "approve": "Approve donation",
       "reject": "Reject donation",
       "saveKeyLimits": "Save key limits",
-      "deleteModelTitle": "Delete this charity model?",
-      "status": {
-        "pending": "Pending",
-        "approved": "Approved",
-        "rejected": "Rejected",
-        "deleted": "Donation ended",
-        "expired": "Expired"
-      }
+      "deleteModelTitle": "Delete this charity model?"
     },
     "legalHolds": {
       "actions": {
