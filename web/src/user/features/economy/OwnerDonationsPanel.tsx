@@ -48,6 +48,11 @@ const keyViewLabel = {
   ended: 'user.charity.ownerHistory.keys.ended',
   all: 'user.charity.ownerHistory.keys.all',
 } as const;
+const emptyKeyViewLabel = {
+  current: 'user.charity.ownerHistory.noCurrentKeys',
+  ended: 'user.charity.ownerHistory.noEndedKeys',
+  all: 'user.charity.noRemainingKeys',
+} as const;
 const STATUSES = ['', ...DONATION_DISPLAY_STATUSES] as const;
 const terminal = (status?: DonationStatus) =>
   status !== undefined && ['rejected', 'deleted', 'expired'].includes(status);
@@ -496,25 +501,25 @@ export function OwnerDonationKeys({
     placeholderData: (previous, previousQuery) =>
       inFamily(previousQuery?.queryKey, family) ? previous : undefined,
   });
-  useSnapshotRefresh(
-    query,
-    query.data?.data.flatMap((key) =>
-      keyHealthDeadlines({
-        charity_state: key.charityState,
-        expires_at: key.expiresAt,
-        rate_limited_until: key.rateLimitedUntil,
-        smart_backoff: key.smartBackoff,
-        service_statuses: key.serviceStatuses,
-      }),
-    ) ?? [],
+  const deadlines = query.data?.data.flatMap((key) =>
+    keyHealthDeadlines({
+      charity_state: key.charityState,
+      expires_at: key.expiresAt,
+      rate_limited_until: key.rateLimitedUntil,
+      smart_backoff: key.smartBackoff,
+      service_statuses: key.serviceStatuses,
+    }),
   );
+  useSnapshotRefresh(query, [query.data?.refreshAt, ...(deadlines ?? [])]);
   const keysBody = (
     <>
       {query.error ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
       {query.isPending ? <LoadingState /> : null}
       {query.data && canShowLastRead(query.error) ? (
         <>
-          {!query.data.data.length ? <p>{t('user.charity.noRemainingKeys')}</p> : null}
+          {!query.data.data.length && !query.error && !query.isFetching ? (
+            <p>{t(emptyKeyViewLabel[view])}</p>
+          ) : null}
           <fieldset
             className="nb-unframed"
             disabled={query.isFetching || Boolean(query.error)}

@@ -296,6 +296,36 @@ func TestOwnerHistoryViewsExportDeletionAndExpiryCursor(t *testing.T) {
 	}
 }
 
+func TestOwnerHistoryKeyViewsRefreshAcrossTheFilter(t *testing.T) {
+	e := newDonationTestEnv(t)
+	ctx := t.Context()
+	owner := e.seedUser(t, "key-view-expiry", nil, false)
+	_, a := e.seedEndpointKey(t, owner, 'a')
+	_, b := e.seedEndpointKey(t, owner, 'b')
+	id := parseTestID(t, e.createDonation(t, owner, a, b).ID)
+	now := e.clock.Load()
+	if _, err := e.store.DB().Exec(`UPDATE donation_keys SET expires_at=CASE endpoint_key_id WHEN ? THEN ? ELSE ? END WHERE donation_id=?`, a, now+5, now+9, id); err != nil {
+		t.Fatal(err)
+	}
+	check := func(view, count string, next int64) {
+		t.Helper()
+		page, err := e.service.KeysOwnerPage(ctx, owner, id, pagination.Default(), view)
+		if err != nil || page.Pagination.TotalItems != count || page.RefreshAt != next {
+			t.Fatalf("view %q, want %s keys and refresh at %d, got %+v and %d, err=%v", view, count, next, page.Pagination, page.RefreshAt, err)
+		}
+	}
+	check("ended", "0", now+5)
+	check("current", "2", now+5)
+	check("all", "2", 0)
+	check("", "2", 0)
+	e.clock.Add(5)
+	check("ended", "1", now+9)
+	check("current", "1", now+9)
+	e.clock.Add(4)
+	check("ended", "2", 0)
+	check("current", "0", 0)
+}
+
 func TestOwnerHistoryKeyViewsKeepActiveRootAndLegacyAll(t *testing.T) {
 	e := newDonationTestEnv(t)
 	ctx := context.Background()
@@ -304,6 +334,10 @@ func TestOwnerHistoryKeyViewsKeepActiveRootAndLegacyAll(t *testing.T) {
 	_, b := e.seedEndpointKey(t, owner, 'b')
 	d := e.createDonation(t, owner, a, b)
 	id := parseTestID(t, d.ID)
+	// A removed key's former deadline must not reschedule the remaining permanent key.
+	if _, err := e.store.DB().Exec("UPDATE donation_keys SET expires_at=? WHERE donation_id=? AND endpoint_key_id=?", e.clock.Load()+60, id, a); err != nil {
+		t.Fatal(err)
+	}
 	tx, err := e.store.DB().Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -320,7 +354,7 @@ func TestOwnerHistoryKeyViewsKeepActiveRootAndLegacyAll(t *testing.T) {
 		if view == "all" || view == "" {
 			want = "2"
 		}
-		if err != nil || page.Pagination.TotalItems != want || len(page.Data) != int(want[0]-'0') {
+		if err != nil || page.RefreshAt != 0 || page.Pagination.TotalItems != want || len(page.Data) != int(want[0]-'0') {
 			t.Fatal(view, page, err)
 		}
 	}

@@ -2493,6 +2493,8 @@
         "hidden": "已收起",
         "all": "全部",
         "keyViews": "密钥视图",
+        "noCurrentKeys": "没有当前密钥。可在「全部密钥」查看过往记录。",
+        "noEndedKeys": "暂时没有已结束的密钥。",
         "keys": {
           "current": "当前密钥",
           "ended": "已结束",

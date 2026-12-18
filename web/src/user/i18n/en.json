@@ -2493,6 +2493,8 @@
         "hidden": "Hidden",
         "all": "All",
         "keyViews": "Key views",
+        "noCurrentKeys": "No current keys. Check All keys for past entries.",
+        "noEndedKeys": "No keys have ended.",
         "keys": {
           "current": "Current keys",
           "ended": "Ended",

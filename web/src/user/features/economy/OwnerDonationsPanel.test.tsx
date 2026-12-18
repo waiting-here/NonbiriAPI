@@ -393,8 +393,13 @@ describe('owner donation pages', () => {
     expect(screen.getByTestId('location').textContent).toBe('/charity/donations/99');
     await within(region).findByRole('tab', { name: 'Ended', selected: true });
     await waitFor(() => expect(keyViews).toEqual(['ended']));
+    await within(region).findByText('No keys have ended.');
     await view.user.click(within(region).getByRole('tab', { name: 'All keys' }));
-    await waitFor(() => expect(keyViews).toEqual(['ended', 'all']));
+    await within(region).findByText('No resource details remain on this donation.');
+    await view.user.click(within(region).getByRole('tab', { name: 'Current keys' }));
+    await within(region).findByText(/No current keys/);
+    expect(within(region).queryByText(/No resource details remain/)).toBeNull();
+    expect(keyViews).toEqual(['ended', 'all', 'current']);
   });
 
   it('shows a single key through temporary errors without nested filters or a pager', async () => {

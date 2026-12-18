@@ -77,6 +77,26 @@ function key(index: number) {
     rules: [],
   };
 }
+function detail(
+  rows: (Omit<ReturnType<typeof key>, 'expires_at'> & { expires_at: number | null })[],
+  status = 'pending',
+) {
+  const header = Object.fromEntries(
+    Object.entries(summary(21)).filter(
+      ([name]) => !['key_count', 'state_counts', 'source_count', 'sources'].includes(name),
+    ),
+  );
+  const keys = rows.map((item) =>
+    Object.fromEntries(
+      Object.entries(item).filter(
+        ([name]) =>
+          !['key_id', 'donation_id', 'donation_revision', 'rule_count', 'rules'].includes(name),
+      ),
+    ),
+  );
+  return { ...header, status, keys };
+}
+
 function pageWindow(rows: unknown[], params: URLSearchParams) {
   const size = Number(params.get('page_size'));
   const total = Math.max(1, Math.ceil(rows.length / size));
@@ -143,22 +163,7 @@ for (const [width, locale, theme] of [
       expect(request.method()).toBe('GET');
       reads.push(url.pathname + url.search);
       if (url.pathname === '/api/donations/21') {
-        const header = Object.fromEntries(
-          Object.entries(summary(21)).filter(
-            ([name]) => !['key_count', 'state_counts', 'source_count', 'sources'].includes(name),
-          ),
-        );
-        const keys = Array.from({ length: 21 }, (_, index) => {
-          return Object.fromEntries(
-            Object.entries(key(index + 1)).filter(
-              ([name]) =>
-                !['key_id', 'donation_id', 'donation_revision', 'rule_count', 'rules'].includes(
-                  name,
-                ),
-            ),
-          );
-        });
-        await route.fulfill({ json: { ...header, keys } });
+        await route.fulfill({ json: detail(Array.from({ length: 21 }, (_, i) => key(i + 1))) });
         return;
       }
       expect(url.searchParams.has('page')).toBe(true);
@@ -303,6 +308,75 @@ for (const [width, locale, theme] of [
     errors.assertNone();
   });
 }
+
+test('the empty ended view gains keys as they expire without losing the selected filter', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await page.clock.install({ time: new Date('2040-04-01T23:59:00Z') });
+  await page.clock.pauseAt(new Date('2040-04-02T00:00:00Z'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  let now = NOW;
+  const views: string[] = [];
+  const times = [NOW + 8, NOW + 16];
+  await page.route('**/api/donations/21**', async (route) => {
+    const url = new URL(route.request().url());
+    expect(route.request().method()).toBe('GET');
+    const headers = { Date: new Date(now * 1000).toUTCString() };
+    const rows = times.map((time, i) => ({
+      ...key(i + 1),
+      expires_at: time,
+      charity_state: time <= now ? 'expired' : 'pending',
+    }));
+    const next = times.find((time) => time > now);
+    if (url.pathname === '/api/donations/21') {
+      await route.fulfill({ headers, json: detail(rows, next ? 'pending' : 'expired') });
+      return;
+    }
+    if (url.pathname === '/api/donations/21/keys') {
+      const filter = url.searchParams.get('view')!;
+      views.push(filter);
+      const visible = rows.filter(
+        (item) => filter === 'all' || item.expires_at <= now === (filter === 'ended'),
+      );
+      await route.fulfill({
+        headers,
+        json: {
+          ...pageWindow(visible, url.searchParams),
+          refresh_at: filter === 'all' ? undefined : next,
+        },
+      });
+      return;
+    }
+    if (url.pathname === '/api/donations/21/uses') {
+      await route.fulfill({ json: pageWindow([], url.searchParams) });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto(USER_ORIGIN + '/charity/donations/21?donation_keys_view=ended');
+  const keys = page.getByRole('region', { name: 'View donated keys' });
+  const waitForText = (pattern: RegExp) =>
+    expect
+      .poll(async () => {
+        await page.clock.runFor(25);
+        return keys.getByText(pattern).count();
+      })
+      .toBe(1);
+  await waitForText(/No keys have ended|No resource details remain/);
+  await expect.soft(keys).toContainText('No keys have ended');
+  for (const [index, time] of times.entries()) {
+    now = time;
+    await page.clock.fastForward(8000);
+    await waitForText(new RegExp(`head${index + 1}…tail`));
+    await expect(keys.getByRole('tab', { name: 'Ended', selected: true })).toBeVisible();
+    await expect(keys).not.toContainText('No keys have ended');
+  }
+  await page.clock.fastForward(15000);
+  expect(views).toEqual(['ended', 'ended', 'ended']);
+});
 
 test('an unavailable donation contains the return link with enlarged text', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 820 });
