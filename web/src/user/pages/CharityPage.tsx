@@ -63,8 +63,6 @@ function DonationDetailContent({ donationID }: { donationID: string }) {
                 key={`${accountID}:${donationID}`}
                 donation={data}
                 readAt={donation.dataUpdatedAt}
-                accountID={accountID}
-                showDetailLink={false}
                 disabled={donation.isFetching || Boolean(donation.error)}
                 keysContent={
                   accountID ? (

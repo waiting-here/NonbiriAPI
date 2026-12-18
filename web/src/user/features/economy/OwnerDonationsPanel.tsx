@@ -541,7 +541,6 @@ export function OwnerDonationKeys({
                 keyPage={keyPage}
                 useBatch={batches.get(key.id)}
                 accountID={accountID}
-                showDonationLink={false}
                 returnTo={returnTo}
                 ruleSummary={
                   key.ruleCount !== '0' ? (

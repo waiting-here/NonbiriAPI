@@ -2272,25 +2272,7 @@
       "backToDonations": "返回公益页面",
       "donationNotFound": "未找到捐赠",
       "donationNotFoundBody": "这条捐赠不存在，或不属于当前账号。",
-      "callCapabilityTitle": "公益模型访问",
-      "capabilityState": {
-        "feature_disabled": "已关闭",
-        "no_models": "没有模型",
-        "no_candidates": "没有可用资源",
-        "available": "可用"
-      },
-      "capabilityBody": {
-        "feature_disabled": "服务配置已关闭公益调用。",
-        "no_models": "当前没有启用的公益模型。",
-        "no_candidates": "已经配置模型，但当前没有可用资源。",
-        "available": "至少有一个公益模型当前可用。"
-      },
-      "availableModels": "可用公益模型",
-      "modelSearchPlaceholder": "模型名",
       "searchModels": "搜索模型名称",
-      "pricingFilter": "计价方式",
-      "allPricing": "全部计价方式",
-      "tokenPricing": "按百万 Token",
       "intakeState": {
         "open": "开放",
         "closed": "关闭"
@@ -2401,25 +2383,10 @@
       "tokenReserve": "每次请求预扣的 Token",
       "tokensPerRequest": "Token / 次",
       "endedReason": "结束原因",
-      "donationOverviewTitle": "我的捐赠",
-      "donationOverviewCount": "当前显示 {{visible}} / {{total}} 把密钥",
-      "donationOverviewFilter": "密钥状态",
-      "donationOverviewFilters": {
-        "all": "全部",
-        "available": "可用",
-        "blocked": "受阻",
-        "ended": "已终止"
-      },
-      "donationOverviewNoMatches": "此筛选下没有密钥",
-      "donationOverviewNoMatchesBody": "换个状态试试。这里只显示仍在记录保留期内的捐赠密钥。",
-      "donationOverviewPartialTitle": "捐赠密钥总览未完整加载",
-      "donationOverviewPartialBody": "部分内容未加载，或显示数量已达上限。请重试以查看完整总览。",
       "pendingDescriptionOnly": "等待审核时只能修改说明。如需更换密钥或授权范围，请另行提交捐赠。",
       "updatedAt": "最后更新",
       "reviewResult": "审核结果",
-      "resourceDetails": "资源（{{count}}）",
       "noRemainingKeys": "这条捐赠不再保留资源详情。",
-      "openDonationDetail": "打开详情",
       "manageDonation": "管理",
       "descriptionSaved": "说明已更新。",
       "descriptionConflict": "另一页也改了说明。选用已保存的说明，或保留你的修改再保存。",

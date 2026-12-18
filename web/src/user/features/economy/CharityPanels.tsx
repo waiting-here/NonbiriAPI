@@ -8,8 +8,6 @@ import { DonationUsesPanel } from '@shared/components/DonationUsesPanel';
 import { ServiceHealth } from '@shared/components/ResourceHealth';
 import { OwnerUseAddition } from './OwnerUseAddition';
 import { DonationShareFields } from './DonationShareFields';
-import { contextPriceProps, contextRows } from './contextPrices';
-import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { useEndpointCreateOptions } from '../core/queries';
 import {
   useCallback,
@@ -25,7 +23,6 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
 import {
   Field,
-  FilterBar,
   FormActions,
   Fold,
   Note,
@@ -37,10 +34,8 @@ import {
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import { DonationConnectorLabel } from './DonationConnectorLabel';
-import { CopyValue } from '@shared/components/CopyValue';
 import { MarkdownText } from '@shared/components/MarkdownText';
-import { CharityPriceTable, type CharityPriceRow } from '@shared/components/CharityPriceTable';
-import { Card, EmptyState, ErrorState } from '@shared/components/States';
+import { Card, ErrorState } from '@shared/components/States';
 import { formatDateTime } from '@shared/utils/datetime';
 import { TimeInput } from '@shared/components/TimeInput';
 import { RecurringLimitsDisclosure } from '@shared/components/RecurringLimitsDisclosure';
@@ -73,7 +68,6 @@ import {
   useWithdrawDonation,
 } from './queries';
 import type {
-  CharityCapability,
   Donation,
   DonationIntakeState,
   DonationKey,
@@ -82,12 +76,6 @@ import type {
 } from './types';
 
 const DRAFT_STORAGE_PREFIX = 'nonbiri:charity-donation-draft:v1';
-const capabilityTones: Record<CharityCapability['state'], StatusTone> = {
-  feature_disabled: 'bad',
-  no_models: 'neutral',
-  no_candidates: 'warn',
-  available: 'ok',
-};
 const keyStateTones: Record<DonationKey['charityState'], StatusTone> = {
   pending: 'warn',
   disabled: 'neutral',
@@ -98,8 +86,6 @@ const keyStateTones: Record<DonationKey['charityState'], StatusTone> = {
   available: 'ok',
   rate_limited: 'warn',
 };
-
-export type DonationOverviewFilter = 'all' | 'available' | 'blocked' | 'ended';
 
 type DonationSelectionMode =
   | { kind: 'custom' }
@@ -144,108 +130,6 @@ function MutationNotice({ error, successKey }: { error: unknown; successKey?: st
       {t(successKey)}
     </p>
   ) : null;
-}
-
-export function CharityCapabilityPanel({ capability }: { capability: CharityCapability }) {
-  const { t } = useTranslation();
-  const [modelQuery, setModelQuery] = useState('');
-  const [modelQueryDraft, setModelQueryDraft] = useState('');
-  const [pricingMode, setPricingMode] = useState('');
-  const available = capability.state === 'available';
-  const models = capability.models.filter(
-    (model) =>
-      (!pricingMode || model.pricing.mode === pricingMode) &&
-      model.fullName.toLocaleLowerCase().includes(modelQuery.trim().toLocaleLowerCase()),
-  );
-  return (
-    <Card className="economy-capability-card">
-      <div className="card-title-row">
-        <div>
-          <h2>{t('user.charity.callCapabilityTitle')}</h2>
-        </div>
-        <StatusBadge tone={capabilityTones[capability.state]}>
-          {t(`user.charity.capabilityState.${capability.state}`)}
-        </StatusBadge>
-      </div>
-      <p>{t(`user.charity.capabilityBody.${capability.state}`)}</p>
-      {available &&
-      (capability.models.length > 1 || modelQuery || modelQueryDraft || pricingMode) ? (
-        <FilterBar
-          activeCount={[modelQuery, pricingMode].filter(Boolean).length}
-          onSubmit={() => setModelQuery(modelQueryDraft)}
-          onReset={() => {
-            setModelQueryDraft('');
-            setModelQuery('');
-            setPricingMode('');
-          }}
-          search={
-            <Field label={t('user.charity.searchModels')}>
-              {(field) => (
-                <input
-                  {...field}
-                  type="search"
-                  placeholder={t('user.charity.modelSearchPlaceholder')}
-                  value={modelQueryDraft}
-                  maxLength={133}
-                  onChange={(event) => setModelQueryDraft(event.target.value)}
-                />
-              )}
-            </Field>
-          }
-          secondaryAlwaysVisible
-          secondary={
-            <Field label={t('user.charity.pricingFilter')}>
-              {(field) => (
-                <select
-                  {...field}
-                  aria-label={t('user.charity.pricingFilter')}
-                  value={pricingMode}
-                  onChange={(event) => setPricingMode(event.target.value)}
-                >
-                  <option value="">{t('user.charity.allPricing')}</option>
-                  <option value="per_request">{t('user.charity.requestPrice')}</option>
-                  <option value="per_token">{t('user.charity.tokenPricing')}</option>
-                  <option value="per_search_unit">
-                    {t('common.modalityPricing.perSearchUnit')}
-                  </option>
-                </select>
-              )}
-            </Field>
-          }
-        />
-      ) : null}
-      {available && models.length === 0 ? <p>{t('common.noResultsBody')}</p> : null}
-      {available ? (
-        <ul className="economy-model-list" aria-label={t('user.charity.availableModels')}>
-          {models.map((model) => {
-            const rows: CharityPriceRow[] = contextRows(model.pricing, t);
-            return (
-              <li key={model.id}>
-                <div className="economy-model-heading">
-                  <CopyValue value={model.fullName} label={t('user.charity.modelName')} />
-                  <ModelTypesSummary value={model.modelTypes} />
-                </div>
-                <CharityPriceTable
-                  {...contextPriceProps(model.pricing, t)}
-                  mode={model.pricing.mode}
-                  rows={rows}
-                  serverNow={capability.serverNow}
-                  effectiveDiscount={model.effectiveDiscount}
-                  recurringDiscount={model.recurringDiscount}
-                  discount={{
-                    enabled: model.discount.enabled,
-                    percent: model.discount.percent,
-                    ...(model.discount.startAt !== null ? { startAt: model.discount.startAt } : {}),
-                    ...(model.discount.endAt !== null ? { endAt: model.discount.endAt } : {}),
-                  }}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-    </Card>
-  );
 }
 
 export function DonationIntakePanel({ state }: { state: DonationIntakeState }) {
@@ -965,7 +849,6 @@ export function DonationKeyPanel({
   keyPage,
   useBatch,
   compact = false,
-  showDonationLink = true,
   returnTo,
   ruleSummary,
 }: {
@@ -977,7 +860,6 @@ export function DonationKeyPanel({
   keyPage?: QueryKey;
   useBatch?: readonly string[] | undefined;
   compact?: boolean;
-  showDonationLink?: boolean;
   returnTo?: string;
   ruleSummary?: ReactNode;
 }) {
@@ -1024,15 +906,6 @@ export function DonationKeyPanel({
     <article className="economy-donation-key">
       <div className="item-header">
         <div>
-          {donationId && showDonationLink ? (
-            <Link
-              className="eyebrow"
-              to={`/charity/donations/${donationId}`}
-              state={returnTo ? { returnTo } : undefined}
-            >
-              {t('user.charity.donationNumber', { id: donationId })}
-            </Link>
-          ) : null}
           <h4 className="mono">{maskedKey(donationKey.displayHead, donationKey.displayTail)}</h4>
           <p className="item-meta">
             {donationKey.source.kind === 'mainstream'
@@ -1248,17 +1121,11 @@ export function DonationKeyPanel({
 export function DonationCard({
   donation,
   readAt,
-  accountID,
-  showDetailLink = true,
-  visibleKeys,
   keysContent,
   disabled = false,
 }: {
   donation: Donation;
   readAt?: number;
-  accountID?: string;
-  showDetailLink?: boolean;
-  visibleKeys?: readonly DonationKey[];
   keysContent?: ReactNode;
   disabled?: boolean;
 }) {
@@ -1459,7 +1326,7 @@ export function DonationCard({
       {review?.reason.trim() && (
         <Fold
           className="economy-review-result"
-          defaultOpen={!showDetailLink}
+          defaultOpen
           title={t('user.charity.reviewResult')}
           meta={reviewDecision + ' · ' + formatDateTime(review.reviewedAt)}
         >
@@ -1467,66 +1334,10 @@ export function DonationCard({
         </Fold>
       )}
 
-      {keysContent !== undefined ? (
-        keysContent
-      ) : visibleKeys ? (
-        <div className="economy-donation-key-list">
-          {visibleKeys.map((key) => (
-            <DonationKeyPanel
-              key={key.id}
-              donationKey={key}
-              donationId={donation.id}
-              donationRevision={donation.revision}
-              donationStatus={donation.status}
-              accountID={accountID}
-              compact={visibleKeys.length > 1}
-            />
-          ))}
-          {visibleKeys.length === 0 ? (
-            <p className="muted">{t('user.charity.noRemainingKeys')}</p>
-          ) : null}
-        </div>
-      ) : donation.keys.length === 1 ? (
-        <div className="economy-donation-key-list">
-          <DonationKeyPanel
-            donationKey={donation.keys[0]!}
-            donationId={donation.id}
-            donationRevision={donation.revision}
-            donationStatus={donation.status}
-            accountID={accountID}
-          />
-        </div>
-      ) : (
-        <Fold
-          className="economy-donation-details"
-          title={t('user.charity.resourceDetails', { count: donation.keys.length })}
-        >
-          {donation.keys.length > 0 ? (
-            <div className="economy-donation-key-list">
-              {donation.keys.map((key) => (
-                <DonationKeyPanel
-                  key={key.id}
-                  donationKey={key}
-                  donationId={donation.id}
-                  donationRevision={donation.revision}
-                  donationStatus={donation.status}
-                  accountID={accountID}
-                />
-              ))}
-            </div>
-          ) : (
-            <p className="muted">{t('user.charity.noRemainingKeys')}</p>
-          )}
-        </Fold>
-      )}
+      {keysContent}
 
       {result && result.operation !== 'edit' ? feedback : null}
       <div className="form-actions economy-donation-actions">
-        {showDetailLink ? (
-          <Link className="nb-btn nb-btn--ghost" to={`/charity/donations/${donation.id}`}>
-            {t('user.charity.openDonationDetail')}
-          </Link>
-        ) : null}
         {shown.status === 'pending' ? (
           <button
             type="button"
@@ -1560,105 +1371,6 @@ export function DonationCard({
         />
       )}
     </Card>
-  );
-}
-
-function matchesDonationOverviewFilter(key: DonationKey, filter: DonationOverviewFilter): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'available') return key.charityState === 'available';
-  if (filter === 'ended') return key.charityState === 'ended' || key.charityState === 'expired';
-  return (
-    key.charityState !== 'available' &&
-    key.charityState !== 'ended' &&
-    key.charityState !== 'expired'
-  );
-}
-
-export function DonationKeyOverview({
-  donations,
-  accountID,
-}: {
-  donations: readonly Donation[];
-  accountID?: string;
-}) {
-  const { t } = useTranslation();
-  const [filter, setFilter] = useState<DonationOverviewFilter>('all');
-  const totalKeys = donations.reduce((total, donation) => total + donation.keys.length, 0);
-  const groups = donations
-    .map((donation) => ({
-      donation,
-      keys: donation.keys.filter((key) => matchesDonationOverviewFilter(key, filter)),
-    }))
-    .filter((group) => filter === 'all' || group.keys.length > 0);
-  const visibleKeys = groups.reduce((total, group) => total + group.keys.length, 0);
-
-  return (
-    <section className="economy-donation-overview" aria-labelledby="donation-key-overview-title">
-      <div className="card-title-row economy-section-heading">
-        <div>
-          <h2 id="donation-key-overview-title">{t('user.charity.donationOverviewTitle')}</h2>
-          <p className="muted">
-            {t('user.charity.donationOverviewCount', { visible: visibleKeys, total: totalKeys })}
-          </p>
-        </div>
-        <FilterBar
-          activeCount={filter === 'all' ? 0 : 1}
-          search={
-            <Field label={t('user.charity.donationOverviewFilter')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={filter}
-                  onChange={(event) => setFilter(event.target.value as DonationOverviewFilter)}
-                  aria-label={t('user.charity.donationOverviewFilter')}
-                >
-                  <option value="all">{t('user.charity.donationOverviewFilters.all')}</option>
-                  <option value="available">
-                    {t('user.charity.donationOverviewFilters.available')}
-                  </option>
-                  <option value="blocked">
-                    {t('user.charity.donationOverviewFilters.blocked')}
-                  </option>
-                  <option value="ended">{t('user.charity.donationOverviewFilters.ended')}</option>
-                </select>
-              )}
-            </Field>
-          }
-        />
-      </div>
-      {groups.length === 0 ? (
-        <EmptyState
-          title={t('user.charity.donationOverviewNoMatches')}
-          body={t('user.charity.donationOverviewNoMatchesBody')}
-        />
-      ) : (
-        <div className="item-list economy-donation-overview-list">
-          {groups.map(({ donation, keys }) => (
-            <DonationCard
-              donation={donation}
-              visibleKeys={keys}
-              accountID={accountID}
-              key={`${accountID}:${donation.id}`}
-            />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-export function DonationOverviewPartialError({ onRetry }: { onRetry: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="state-panel error-state nb-state nb-state--error" role="alert">
-      <div>
-        <h2>{t('user.charity.donationOverviewPartialTitle')}</h2>
-        <p>{t('user.charity.donationOverviewPartialBody')}</p>
-        <button type="button" className="nb-btn nb-btn--secondary" onClick={onRetry}>
-          {t('common.retry')}
-        </button>
-      </div>
-    </div>
   );
 }
 

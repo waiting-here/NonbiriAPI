@@ -2272,25 +2272,7 @@
       "backToDonations": "Back to charity",
       "donationNotFound": "Donation not found",
       "donationNotFoundBody": "This donation does not exist or is not owned by your account.",
-      "callCapabilityTitle": "Charity model access",
-      "capabilityState": {
-        "feature_disabled": "Closed",
-        "no_models": "No models",
-        "no_candidates": "No available resources",
-        "available": "Available"
-      },
-      "capabilityBody": {
-        "feature_disabled": "Charity calling is disabled by the service configuration.",
-        "no_models": "No charity model is enabled right now.",
-        "no_candidates": "Models are configured, but no resource is currently available.",
-        "available": "At least one charity model is currently available."
-      },
-      "availableModels": "Available charity models",
-      "modelSearchPlaceholder": "Model name",
       "searchModels": "Search model names",
-      "pricingFilter": "Pricing method",
-      "allPricing": "All pricing methods",
-      "tokenPricing": "Per million tokens",
       "intakeState": {
         "open": "Open",
         "closed": "Closed"
@@ -2401,25 +2383,10 @@
       "tokenReserve": "Tokens held per request",
       "tokensPerRequest": "tokens / request",
       "endedReason": "Ended because",
-      "donationOverviewTitle": "My donations",
-      "donationOverviewCount": "Keys shown ({{visible}} of {{total}})",
-      "donationOverviewFilter": "Key status",
-      "donationOverviewFilters": {
-        "all": "All",
-        "available": "Available",
-        "blocked": "Blocked",
-        "ended": "Ended"
-      },
-      "donationOverviewNoMatches": "No keys match this filter",
-      "donationOverviewNoMatchesBody": "Try another status. This list shows donated keys still within the retention period.",
-      "donationOverviewPartialTitle": "The donated-key overview is incomplete",
-      "donationOverviewPartialBody": "Some content did not load, or the display limit was reached. Retry to see the complete overview.",
       "pendingDescriptionOnly": "While review is pending, you can edit the description only. For different keys or permissions, submit a new donation.",
       "updatedAt": "Last updated",
       "reviewResult": "Review result",
-      "resourceDetails": "Resources ({{count}})",
       "noRemainingKeys": "No resource details remain on this donation.",
-      "openDonationDetail": "Open details",
       "manageDonation": "Manage",
       "descriptionSaved": "Description updated.",
       "descriptionConflict": "The description changed while you were editing. Use the saved version or keep your edits and save again.",

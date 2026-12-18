@@ -217,6 +217,61 @@ describe('owner donation pages', () => {
     await waitFor(() => expect(requests).toEqual(['1,3,5']));
   });
 
+  it('keeps the paused key visible in current results, with historical keys only where requested', async () => {
+    const requests: string[] = [];
+    const active = { ...key(11), charity_state: 'available' };
+    const stopped = {
+      ...key(12),
+      charity_state: 'disabled',
+      physical_enabled: false,
+      display_tail: 'blocked-tail',
+      streak: { generation: '2', count: '10', failure_disabled: true },
+    };
+    const ended = {
+      ...key(13),
+      charity_state: 'ended',
+      ended_reason: 'member_removed',
+      display_tail: 'ended-tail',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input), 'https://fixture.example');
+        if (url.pathname === '/api/donations/21/uses') return json(page([], url.searchParams));
+        if (url.pathname !== '/api/donations/21/keys') throw new Error('Unexpected request');
+        const mode = url.searchParams.get('view') ?? 'current';
+        requests.push(mode);
+        return json(
+          page(
+            mode === 'ended'
+              ? [ended]
+              : mode === 'all'
+                ? [active, stopped, ended]
+                : [active, stopped],
+            url.searchParams,
+          ),
+        );
+      }),
+    );
+    const view = await renderWithProviders(<App />, {
+      station: 'user',
+      role: 'user',
+      route: '/charity/donations/21',
+    });
+    login(view.queryClient, '7');
+    await screen.findByText('head12…blocked-tail');
+    expect(screen.getByText('head11…tail')).toBeVisible();
+    expect(screen.queryByText('head13…ended-tail')).toBeNull();
+    const region = within(screen.getByRole('region', { name: 'View donated keys' }));
+    await view.user.click(region.getByRole('tab', { name: 'Ended' }));
+    await screen.findByText('head13…ended-tail');
+    expect(screen.queryByText('head12…blocked-tail')).toBeNull();
+    await view.user.click(region.getByRole('tab', { name: 'All keys' }));
+    await screen.findByText('head12…blocked-tail');
+    expect(screen.getByText('head13…ended-tail')).toBeVisible();
+    expect(screen.getByText('head11…tail')).toBeVisible();
+    expect(requests).toEqual(['current', 'ended', 'all']);
+  });
   it('keeps independent key pages and list context through filtering and detail return', async () => {
     const requests: string[] = [];
     vi.stubGlobal(

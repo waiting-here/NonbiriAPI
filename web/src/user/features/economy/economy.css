@@ -20,7 +20,6 @@
   }
 }
 
-.economy-capability-grid,
 .economy-activities-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -43,7 +42,6 @@
   margin-top: 0;
 }
 
-.economy-capability-card,
 .economy-activity-card,
 .economy-master-card,
 .economy-donation-card,
@@ -126,44 +124,12 @@
   margin-bottom: var(--nb-space-4);
 }
 
-.economy-model-list,
 .economy-disclosure ul {
   margin: var(--nb-space-4) 0 0;
 }
 
-.economy-model-list {
-  padding: 0;
-}
-
 .economy-disclosure ul {
   padding-left: 1.25rem;
-}
-
-.economy-model-list li {
-  display: grid;
-  align-content: start;
-  align-self: start;
-  min-width: 0;
-  gap: var(--nb-space-3);
-  margin-block: 0;
-  border: 1px solid var(--nb-color-border);
-  border-radius: var(--nb-radius-md);
-  padding: var(--nb-space-4);
-  list-style: none;
-}
-
-.economy-model-heading > span {
-  display: flex;
-  overflow-wrap: anywhere;
-}
-
-.economy-model-heading {
-  min-width: 0;
-}
-
-.economy-model-heading code {
-  flex: 1 1 12rem;
-  font-weight: var(--nb-font-weight-semibold);
 }
 
 .economy-long-text,
@@ -205,21 +171,6 @@
   padding: var(--nb-space-4);
 }
 
-.economy-donation-details {
-  margin-block: var(--nb-space-4);
-}
-
-.economy-donation-details > summary {
-  cursor: pointer;
-  font-weight: var(--nb-font-weight-semibold);
-}
-
-.economy-donation-key-list {
-  display: grid;
-  gap: var(--nb-space-4);
-  margin-top: var(--nb-space-4);
-}
-
 .economy-donation-key {
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-lg);
@@ -252,22 +203,6 @@
 
 .economy-key-details[open] > summary {
   margin-bottom: var(--nb-space-3);
-}
-
-.economy-donation-overview {
-  margin-bottom: var(--nb-space-6);
-}
-
-.economy-donation-overview-group {
-  min-width: 0;
-  border: 1px solid var(--nb-color-border);
-  border-radius: var(--nb-radius-lg);
-  background: var(--nb-color-surface);
-  padding: var(--nb-space-4);
-}
-
-.economy-donation-overview-group > .item-header {
-  margin-bottom: var(--nb-space-4);
 }
 
 .economy-status-stack {
@@ -375,7 +310,6 @@
 }
 
 @media (width < 48rem) {
-  .economy-capability-grid,
   .economy-activities-grid,
   .economy-limit-grid,
   .economy-stat-grid {
@@ -415,17 +349,6 @@
   min-width: 0;
 }
 
-.economy-model-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-  gap: var(--nb-space-4);
-}
-
-.economy-donation-key-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
-  gap: var(--nb-space-4);
-}
 .economy-charity-page > section[hidden] {
   display: none;
 }

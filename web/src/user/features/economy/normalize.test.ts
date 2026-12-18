@@ -3,7 +3,7 @@ import {
   amountToMilli,
   calculateWelfareAward,
   normalizeActivitiesSnapshot,
-  normalizeCharityCapability,
+  normalizeCharityCapabilityModel,
   normalizeDonation,
   normalizeDonationKey,
   normalizeEndpoint,
@@ -156,13 +156,7 @@ describe('economy closed-wire normalizers', () => {
       },
       pricing: { ...capabilityModel().pricing, current_user_price_milli: '1500' },
     };
-    const payload = {
-      state: 'available',
-      models: [model],
-      donation_intake: 'open',
-      server_now: CAPABILITY_SERVER_NOW,
-    };
-    expect(normalizeCharityCapability(payload).models[0]).toMatchObject({
+    expect(normalizeCharityCapabilityModel(model)).toMatchObject({
       pricing: {
         userPriceMilli: '3000',
         discountedUserPriceMilli: '2400',
@@ -173,17 +167,15 @@ describe('economy closed-wire normalizers', () => {
     for (const key of ['recurring_discount', 'effective_discount']) {
       const missing: Record<string, unknown> = { ...model };
       delete missing[key];
-      expect(() => normalizeCharityCapability({ ...payload, models: [missing] })).toThrow();
+      expect(() => normalizeCharityCapabilityModel(missing)).toThrow();
     }
     const pricing: Record<string, unknown> = { ...model.pricing };
     delete pricing.current_user_price_milli;
+    expect(() => normalizeCharityCapabilityModel({ ...model, pricing })).toThrow();
     expect(() =>
-      normalizeCharityCapability({ ...payload, models: [{ ...model, pricing }] }),
-    ).toThrow();
-    expect(() =>
-      normalizeCharityCapability({
-        ...payload,
-        models: [{ ...model, pricing: { ...model.pricing, current_user_prices_milli: {} } }],
+      normalizeCharityCapabilityModel({
+        ...model,
+        pricing: { ...model.pricing, current_user_prices_milli: {} },
       }),
     ).toThrow();
   });
@@ -216,32 +208,8 @@ describe('economy closed-wire normalizers', () => {
     ).toBe(0);
   });
 
-  it('keeps all charity capability states distinct and validates model identity', () => {
-    for (const state of ['feature_disabled', 'no_models', 'no_candidates'] as const) {
-      expect(
-        normalizeCharityCapability({
-          state,
-          models: [],
-          donation_intake: 'closed',
-          server_now: CAPABILITY_SERVER_NOW,
-        }),
-      ).toEqual({ state, models: [], donationIntake: 'closed', serverNow: CAPABILITY_SERVER_NOW });
-    }
-    expect(
-      normalizeCharityCapability({
-        state: 'no_models',
-        models: [],
-        donation_intake: 'open',
-        server_now: CAPABILITY_SERVER_NOW,
-      }).donationIntake,
-    ).toBe('open');
-    const available = normalizeCharityCapability({
-      state: 'available',
-      donation_intake: 'open',
-      server_now: CAPABILITY_SERVER_NOW,
-      models: [capabilityModel()],
-    });
-    expect(available.models[0]).toMatchObject({
+  it('keeps the projected types and validates the public model identity', () => {
+    expect(normalizeCharityCapabilityModel(capabilityModel())).toMatchObject({
       recurringDiscount: { enabled: false, time_zone: 'UTC', default_percent: 100, periods: [] },
       effectiveDiscount: { source: 'fixed', percent: 80, next_change_at: null },
 
@@ -257,37 +225,7 @@ describe('economy closed-wire normalizers', () => {
       discount: { enabled: true, percent: 80 },
     });
     expect(() =>
-      normalizeCharityCapability({
-        state: 'available',
-        models: [],
-        donation_intake: 'open',
-        server_now: CAPABILITY_SERVER_NOW,
-      }),
-    ).toThrow();
-    expect(() =>
-      normalizeCharityCapability({
-        state: 'available',
-        donation_intake: 'open',
-        server_now: CAPABILITY_SERVER_NOW,
-        models: [{ ...capabilityModel(), full_name: 'provider/model' }],
-      }),
-    ).toThrow();
-    expect(() => normalizeCharityCapability({ state: 'no_models', models: [] })).toThrow();
-    expect(() =>
-      normalizeCharityCapability({
-        state: 'no_models',
-        models: [],
-        donation_intake: 'unknown',
-        server_now: CAPABILITY_SERVER_NOW,
-      }),
-    ).toThrow();
-    expect(() =>
-      normalizeCharityCapability({
-        state: 'feature_disabled',
-        models: [],
-        donation_intake: 'open',
-        server_now: CAPABILITY_SERVER_NOW,
-      }),
+      normalizeCharityCapabilityModel({ ...capabilityModel(), full_name: 'provider/model' }),
     ).toThrow();
   });
 
@@ -326,13 +264,7 @@ describe('economy closed-wire normalizers', () => {
         end_at: null,
       },
     } as const;
-    const payload = {
-      state: 'available',
-      donation_intake: 'open',
-      server_now: CAPABILITY_SERVER_NOW,
-      models: [model],
-    } as const;
-    expect(normalizeCharityCapability(payload).models[0].pricing).toEqual({
+    expect(normalizeCharityCapabilityModel(model).pricing).toEqual({
       currentUserPricesMilli: {
         uncachedInput: '1',
         cacheWriteInput: '660',
@@ -355,30 +287,20 @@ describe('economy closed-wire normalizers', () => {
       },
     });
     expect(
-      normalizeCharityCapability({
-        ...payload,
-        models: [
-          {
-            ...model,
-            pricing: {
-              ...model.pricing,
-              discounted_user_prices_milli: {
-                ...model.pricing.discounted_user_prices_milli,
-                cache_read_input: '990',
-              },
-            },
+      normalizeCharityCapabilityModel({
+        ...model,
+        pricing: {
+          ...model.pricing,
+          discounted_user_prices_milli: {
+            ...model.pricing.discounted_user_prices_milli,
+            cache_read_input: '990',
           },
-        ],
+        },
       }),
-    ).toMatchObject({
-      models: [{ pricing: { discountedUserPricesMilli: { cacheReadInput: '990' } } }],
-    });
-    expect(
-      normalizeCharityCapability({
-        ...payload,
-        models: [{ ...model, donor_reward_milli: '1' }],
-      }),
-    ).toEqual(normalizeCharityCapability(payload));
+    ).toMatchObject({ pricing: { discountedUserPricesMilli: { cacheReadInput: '990' } } });
+    expect(normalizeCharityCapabilityModel({ ...model, donor_reward_milli: '1' })).toEqual(
+      normalizeCharityCapabilityModel(model),
+    );
   });
 
   it('keeps credit amounts and U128 counters exact without floating point', () => {
@@ -981,14 +903,6 @@ describe('economy closed-wire normalizers', () => {
 
   it('rejects duplicate identities, impossible state matrices, and values beyond U128', () => {
     expect(() =>
-      normalizeCharityCapability({
-        state: 'available',
-        donation_intake: 'open',
-        server_now: CAPABILITY_SERVER_NOW,
-        models: [capabilityModel('a', 'one'), { ...capabilityModel('a', 'two'), id: '1' }],
-      }),
-    ).toThrow();
-    expect(() =>
       normalizeDonation({
         ...DONATION_FIXTURE,
         keys: [DONATION_FIXTURE.keys[0], DONATION_FIXTURE.keys[0]],
@@ -1037,14 +951,9 @@ describe('economy closed-wire normalizers', () => {
   it('accepts frozen longest safe text and rejects the next rune or byte', () => {
     const provider = '界'.repeat(64);
     const model = '模'.repeat(64);
-    expect(
-      normalizeCharityCapability({
-        state: 'available',
-        donation_intake: 'open',
-        server_now: CAPABILITY_SERVER_NOW,
-        models: [capabilityModel(provider, model)],
-      }).models[0].fullName,
-    ).toBe(`[公益]${provider}/${model}`);
+    expect(normalizeCharityCapabilityModel(capabilityModel(provider, model)).fullName).toBe(
+      `[公益]${provider}/${model}`,
+    );
     expect(
       normalizeActivitiesSnapshot({
         ...ACTIVITY_FIXTURE,
@@ -1092,31 +1001,24 @@ describe('economy closed-wire normalizers', () => {
 
 it('retains independent context thresholds and exact alternate prices', () => {
   const model = capabilityModel();
-  const capability = normalizeCharityCapability({
-    state: 'available',
-    models: [
-      {
-        ...model,
-        pricing: {
-          ...model.pricing,
-          long_context: {
-            current_user_price_milli: '7200',
-            current_user_prices_milli: null,
+  const price = normalizeCharityCapabilityModel({
+    ...model,
+    pricing: {
+      ...model.pricing,
+      long_context: {
+        current_user_price_milli: '7200',
+        current_user_prices_milli: null,
 
-            input_threshold: '100000',
-            user_price_milli: '9000',
-            discounted_user_price_milli: '7200',
-            user_prices_milli: null,
-            discounted_user_prices_milli: null,
-          },
-          context_penalty: { input_threshold: '200000', fine_milli: '50000' },
-        },
+        input_threshold: '100000',
+        user_price_milli: '9000',
+        discounted_user_price_milli: '7200',
+        user_prices_milli: null,
+        discounted_user_prices_milli: null,
       },
-    ],
-    donation_intake: 'open',
-    server_now: CAPABILITY_SERVER_NOW,
-  });
-  expect(capability.models[0].pricing.longContext).toEqual({
+      context_penalty: { input_threshold: '200000', fine_milli: '50000' },
+    },
+  }).pricing;
+  expect(price.longContext).toEqual({
     currentUserPriceMilli: '7200',
 
     mode: 'per_request',
@@ -1124,7 +1026,7 @@ it('retains independent context thresholds and exact alternate prices', () => {
     userPriceMilli: '9000',
     discountedUserPriceMilli: '7200',
   });
-  expect(capability.models[0].pricing.contextPenalty).toEqual({
+  expect(price.contextPenalty).toEqual({
     inputThreshold: '200000',
     fineMilli: '50000',
   });
@@ -1160,13 +1062,7 @@ it('projects independent modality prices and search-unit prices without exposing
       donor_modalities_milli: { input_enabled: true, output_enabled: true, text: rates },
     },
   };
-  const payload = {
-    state: 'available',
-    models: [model],
-    donation_intake: 'open',
-    server_now: CAPABILITY_SERVER_NOW,
-  };
-  const result = normalizeCharityCapability(payload).models[0].pricing;
+  const result = normalizeCharityCapabilityModel(model).pricing;
   expect(result.userModalitiesMilli).toEqual({
     inputEnabled: true,
     outputEnabled: false,
@@ -1183,7 +1079,8 @@ it('projects independent modality prices and search-unit prices without exposing
     model_types: ['rerank'],
     pricing: { ...capabilityModel().pricing, mode: 'per_search_unit' },
   };
-  expect(
-    normalizeCharityCapability({ ...payload, models: [search] }).models[0].pricing,
-  ).toMatchObject({ mode: 'per_search_unit', userPriceMilli: '3000' });
+  expect(normalizeCharityCapabilityModel(search).pricing).toMatchObject({
+    mode: 'per_search_unit',
+    userPriceMilli: '3000',
+  });
 });

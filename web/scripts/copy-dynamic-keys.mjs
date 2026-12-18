@@ -374,25 +374,6 @@ const dynamicCopyKeys = [
     ),
   ),
 
-  // User charity capability state/body domains are finite normalized unions.
-  ...[
-    'user.charity.capabilityState.feature_disabled',
-    'user.charity.capabilityState.no_models',
-    'user.charity.capabilityState.no_candidates',
-    'user.charity.capabilityState.available',
-    'user.charity.capabilityBody.feature_disabled',
-    'user.charity.capabilityBody.no_models',
-    'user.charity.capabilityBody.no_candidates',
-    'user.charity.capabilityBody.available',
-  ].map((key) =>
-    entry(
-      'user',
-      key,
-      charityPanels,
-      anchorFor(key, 't(`user.charity.capabilityState.${capability.state}`)'),
-      'The normalized capability state is a four-value closed union.',
-    ),
-  ),
   // User charity intake state/body domains are finite.
   ...[
     'user.charity.intakeState.open',

@@ -102,6 +102,37 @@ describe('charity catalog normalizer', () => {
     ).toMatchObject({ models: [], pagination: { page: '1', page_size: 50 } });
   });
 
+  it('rejects duplicate IDs or full names on a complete server page', () => {
+    const meta = { page: '1', page_size: 20, total_items: '2', total_pages: '1' };
+    const first = catalogModel();
+    const second = catalogModel({ id: '2', model: 'other', full_name: '[公益]provider/other' });
+    expect(normalizeCharityCatalog(catalogPage([first, second], meta)).models).toHaveLength(2);
+    for (const changed of [
+      { ...second, id: first.id },
+      { ...first, id: second.id },
+    ]) {
+      expect(() => normalizeCharityCatalog(catalogPage([first, changed], meta))).toThrow();
+    }
+  });
+  it('keeps intake separate from an empty result and validates the clock and availability', () => {
+    const empty = catalogPage([], { page: '1', page_size: 20, total_items: '0', total_pages: '1' });
+    for (const intake of ['open', 'closed']) {
+      expect(normalizeCharityCatalog({ ...empty, donation_intake: intake })).toMatchObject({
+        donationIntake: intake,
+        models: [],
+      });
+    }
+    for (const invalid of [{ donation_intake: 'unknown' }, { server_now: undefined }]) {
+      expect(() => normalizeCharityCatalog({ ...empty, ...invalid })).toThrow();
+    }
+    for (const availability of ['no_usable_key', 'feature_disabled']) {
+      expect(
+        normalizeCharityCatalog(
+          catalogPage([catalogModel({ availability, currently_available: false })]),
+        ).models[0].availability,
+      ).toBe(availability);
+    }
+  });
   it('strips unused model fields and rejects malformed availability', () => {
     expect(normalizeCharityCatalog(catalogPage([catalogModel({ source: 'private' })]))).toEqual(
       normalizeCharityCatalog(catalogPage([catalogModel()])),

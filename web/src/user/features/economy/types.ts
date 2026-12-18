@@ -6,9 +6,6 @@ import type {
 import type { KeyQueueConfig } from '@shared/operations/keyQueue';
 import type { RecurringDiscount, EffectiveDiscount } from '@shared/operations/recurringDiscount';
 import type { SmartBackoff } from '@shared/operations/smartBackoff';
-export type CharityCapabilityState =
-  'feature_disabled' | 'no_models' | 'no_candidates' | 'available';
-
 export interface CharityCapabilityTokenPrices {
   uncachedInput: string;
   cacheWriteInput: string;
@@ -66,13 +63,6 @@ export interface CharityCapabilityModel {
   discount: CharityCapabilityDiscount;
   recurringDiscount: RecurringDiscount;
   effectiveDiscount: EffectiveDiscount;
-}
-
-export interface CharityCapability {
-  state: CharityCapabilityState;
-  models: CharityCapabilityModel[];
-  donationIntake: DonationIntakeState;
-  serverNow: number;
 }
 
 export type DonationIntakeState = 'open' | 'closed';

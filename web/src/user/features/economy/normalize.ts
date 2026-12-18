@@ -17,7 +17,6 @@ import { isActivityLiterature } from '@shared/utils/activityLiterature';
 import type {
   ActivitiesMaster,
   ActivitiesSnapshot,
-  CharityCapability,
   CharityCapabilityModel,
   CharityCapabilityTokenPrices,
   CursorPage,
@@ -460,43 +459,6 @@ export function normalizeCharityCapabilityModel(value: unknown): CharityCapabili
       startAt,
       endAt,
     },
-  };
-}
-
-export function normalizeCharityCapability(value: unknown): CharityCapability {
-  const root = record(value, 'charity capability', [
-    'state',
-    'models',
-    'donation_intake',
-    'server_now',
-  ]);
-  const state = root.state;
-  if (
-    state !== 'feature_disabled' &&
-    state !== 'no_models' &&
-    state !== 'no_candidates' &&
-    state !== 'available'
-  ) {
-    invalid('charity capability state');
-  }
-  const models = array(root.models, 'charity capability models', 1000).map(
-    normalizeCharityCapabilityModel,
-  );
-  const donationIntake = root.donation_intake;
-  if (donationIntake !== 'open' && donationIntake !== 'closed') {
-    invalid('charity donation intake');
-  }
-  if (state === 'feature_disabled' && donationIntake !== 'closed') {
-    invalid('charity donation intake');
-  }
-  if ((state === 'available') !== models.length > 0) invalid('charity capability models');
-  requireUnique(models, (model) => model.id, 'charity model identities');
-  requireUnique(models, (model) => model.fullName, 'charity model names');
-  return {
-    state,
-    models,
-    donationIntake,
-    serverNow: timestamp(root.server_now, 'charity capability server time'),
   };
 }
 
