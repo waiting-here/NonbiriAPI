@@ -253,12 +253,37 @@ export function OceanStage({
   useEffect(() => {
     const el = stageRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
+    // A field can keep focus but scroll out of its panel when the layout changes.
+    let panel: HTMLElement | null = null;
     const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width;
+      const w = entries.find((entry) => entry.target === el)?.contentRect.width;
       if (w && w > 0) setStageWidth(w);
+      const target = document.activeElement;
+      if (!panel || !(target instanceof HTMLElement) || !panel.contains(target)) return;
+      if (!target.getClientRects().length) return;
+      revealPanel(panel);
+      revealPanel(target);
     });
+    const watchPanel = () => {
+      const target = document.activeElement;
+      const next =
+        target?.matches('input, textarea, select') && el.contains(target)
+          ? target.closest<HTMLElement>('.deck-panel, .hud-popover')
+          : null;
+      if (next === panel) return;
+      if (panel) ro.unobserve(panel);
+      panel = next;
+      if (panel) ro.observe(panel);
+    };
     ro.observe(el);
-    return () => ro.disconnect();
+    watchPanel();
+    el.addEventListener('focusin', watchPanel);
+    el.addEventListener('focusout', watchPanel);
+    return () => {
+      el.removeEventListener('focusin', watchPanel);
+      el.removeEventListener('focusout', watchPanel);
+      ro.disconnect();
+    };
   }, []);
 
   useEffect(() => {

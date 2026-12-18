@@ -826,6 +826,15 @@ test('the wallpaper view returns to the open bag and reveals an empty bowl refil
   const quantity = stage.getByRole('spinbutton', { name: /购买份数/ });
   await button('背包').click();
   await quantity.fill('7');
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 667, height: 320 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(quantity).toBeInViewport({ ratio: 0.95 });
+    await expect(quantity).toBeFocused();
+    await expect(quantity).toHaveValue('7');
+  }
   await button('设置').click();
   await picture.click();
   await expect(exit).toBeFocused();
@@ -1010,6 +1019,18 @@ test('neighbors, visitors and the bowl stay readable with large text and an opti
   await expect(field).toHaveAccessibleDescription(/whale name/);
   await expect(page.locator('label[for="whale-neighbors"]')).toBeInViewport({ ratio: 0.95 });
   await expect(field).toBeInViewport({ ratio: 0.95 });
+  await field.fill('bay');
+  for (const size of [
+    { width: 1133, height: 744 },
+    { width: 667, height: 320 },
+    { width: 320, height: 812 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(field).toBeInViewport({ ratio: 0.95 });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('bay');
+  }
+  await field.fill('');
   await field.press('Escape');
   await expect(find).toBeFocused();
   await button('Return home').click();
