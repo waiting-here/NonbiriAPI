@@ -394,7 +394,7 @@ test('opening linked models from a list returns to that key and discards only it
   await page.getByRole('menuitem', { name: 'Manually added models' }).click();
   const manual = page.getByRole('tab', { name: 'Manual models' });
   await expect(manual).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByText('No manual entries for this key.')).toBeVisible();
+  await expect(page.getByText('No models have been added manually for this key.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Manually added models' })).toBeInViewport();
   await usage.click();
   await expect(sources).toBeFocused();

@@ -777,6 +777,12 @@ for (const locale of ['en', 'zh'] as const) {
     });
     const closeModels = modelPanel.getByRole('button', { name: core['common.close'], exact: true });
     await manual.fill('draft-model');
+    await modelPanel.getByRole('button', { name: serviceUI.chooseManualModels }).click();
+    await expect(manual).toBeHidden();
+    await expect(modelPanel.getByText(serviceUI.manualListEmpty)).toBeVisible();
+    expect(serviceUI.manualListEmpty).toContain(serviceUI.manageManualModels);
+    await modelPanel.getByRole('button', { name: serviceUI.manageManualModels }).click();
+    await expect(manual).toHaveValue('draft-model');
     await modelPanel.getByRole('tab', { name: serviceUI.pulledModels }).click();
     await expect(manual).toBeHidden();
     await page
