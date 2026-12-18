@@ -1538,7 +1538,8 @@
   .nb-table td .nb-btn {
     min-width: 0;
     max-width: 100%;
-    padding-inline: min(var(--nb-space-3), 4%);
+    /* A button's own grid track may be only as wide as the label. */
+    padding-inline: min(var(--nb-space-3), 4cqi);
     white-space: normal;
     overflow-wrap: anywhere;
   }
