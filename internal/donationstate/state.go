@@ -3,6 +3,17 @@ package donationstate
 
 import "github.com/waiting-here/NonbiriAPI/internal/smartbackoff"
 
+// RecordedDecisionSQL reads the review behind the donations row (alias d).
+// Replacing a service can be rejected while the old version remains approved.
+// IDs order same-second decisions; key management actions are not decisions.
+// Never project historical notes: the header may have been cleared on deletion
+// or replaced by a legacy approval-settings update.
+const RecordedDecisionSQL = `COALESCE((
+ SELECT CASE WHEN dr.created_at=d.reviewed_at AND (d.user_id IS NULL OR dr.note=d.review_note)
+             THEN dr.action END
+ FROM donation_reviews dr WHERE dr.donation_id=d.id AND dr.action IN ('approve','reject','force_reject')
+ ORDER BY dr.id DESC LIMIT 1),'')`
+
 func Valid(value string) bool {
 	switch value {
 	case "", "all", "available", "disabled", "suspended", "exhausted", "rate_limited", "pending", "expired", "ended":

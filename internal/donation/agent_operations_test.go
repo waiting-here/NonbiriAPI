@@ -16,6 +16,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/agentplan"
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
 
 func allowAgent(context.Context, *sql.Tx, agentplan.Actor, string) error { return nil }
@@ -361,6 +362,43 @@ func TestAgentPendingRejectionPreservesApprovedVersionsAndSettings(t *testing.T)
 	projected, err := e.service.GetAdmin(ctx, parseTestID(t, d.ID))
 	if err != nil || projected.FirstApprovalOrigin != "manual" || projected.Handling.State != "pending" || projected.Handling.Revision != "1" {
 		t.Fatalf("prior approval origin changed: %s, err=%v", projected.FirstApprovalOrigin, err)
+	}
+	if r := projected.ReviewResult; r == nil || r.Decision != "reject" || r.Reason != "Reviewed" {
+		t.Errorf("manager sees the wrong replacement decision: %+v", r)
+	}
+	mine, err := e.service.GetOwner(ctx, owner, parseTestID(t, d.ID))
+	if err != nil || mine.Status != "approved" || mine.ReviewResult == nil || mine.ReviewResult.Decision != "reject" {
+		t.Errorf("owner sees status %s and decision %+v: %v", mine.Status, mine.ReviewResult, err)
+	}
+	// Both reviews and the unrelated change occur in the same second.
+	id, key := parseTestID(t, d.ID), parseTestID(t, d.Keys[0].ID)
+	reserve = 80
+	limits := KeyManagementInput{ExpectedRevision: parseTestID(t, projected.Revision), TokenReserve: &reserve}
+	if _, err = e.service.ManageKeyAdmin(ctx, id, key, donationMutation(t, 'L', http.MethodPatch, routeAdminKey, []int64{id, key}, limits), limits); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := e.service.KeysAdminPage(ctx, id, pagination.Default())
+	if err != nil || len(keys.Data) != 2 || keys.Data[0].ApprovalNote != nil || keys.Data[1].ApprovalNote != nil {
+		t.Fatalf("rejected replacement shown as an approval note: %+v %v", keys.Data, err)
+	}
+	level := int64(6)
+	steward := e.seedUser(t, "replacement-reader", &level, false)
+	page, err := e.service.DonationsStewardPage(ctx, steward, ManagementFilter{}, pagination.Default())
+	if err != nil || len(page.Data) != 1 || page.Data[0].Status != "approved" || page.Data[0].ReviewResult == nil || page.Data[0].ReviewResult.Decision != "reject" {
+		t.Fatalf("wrong decision after adjusting limits: %+v %v", page.Data, err)
+	}
+	terminate := TerminateInput{ExpectedRevision: limits.ExpectedRevision + 1, Confirmation: "terminate"}
+	if _, err := e.service.Terminate(ctx, owner, id, donationMutation(t, 'T', http.MethodPost, routeTerminate, []int64{id}, terminate), terminate); err != nil {
+		t.Fatal(err)
+	}
+	tx, err = e.store.DB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	exported, err := e.service.ExportUserTx(ctx, tx, owner, e.clock.Load(), 10)
+	if err != nil || len(exported) != 1 || exported[0].Status != "deleted" || exported[0].ReviewResult == nil || exported[0].ReviewResult.Decision != "reject" {
+		t.Fatalf("wrong decision in ended donation: %+v %v", exported, err)
 	}
 }
 

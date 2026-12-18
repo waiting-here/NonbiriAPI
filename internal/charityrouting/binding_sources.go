@@ -40,6 +40,19 @@ AND EXISTS(SELECT 1 FROM charity_model_catalog pc WHERE pc.donation_key_id=dk.id
  AND (pc.automatic_supports>0 OR pc.manual_supports>0)
  ` + candidateUnboundPredicate + `)`
 
+// An individual key page always belongs to one donation. Read its review
+// once per query, including when the page contains many keys.
+func bindingKeySelection(from string, args []any, donationID int64) (string, []any) {
+	const projection = `SELECT dk.id,dk.connector_type,dk.canonical_base_url,dk.display_head,dk.display_tail,dk.safe_note,
+COALESCE(kl.max_concurrency,0),COALESCE(kl.max_rpm,0),COALESCE(kl.concurrency_overflow,'reject'),
+COALESCE(kl.rpm_overflow,'reject'),COALESCE(kl.concurrency_queue_limit,0),COALESCE(kl.rpm_queue_limit,0),d.description,
+(SELECT CASE WHEN d.status='approved' AND d.reviewed_at IS NOT NULL
+             AND ` + donationstate.RecordedDecisionSQL + ` NOT IN ('reject','force_reject')
+        THEN d.review_note END FROM donations d WHERE d.id=?) AS approval_note`
+	values := append([]any{donationID}, args...)
+	return projection + from + ` AND d.id=?`, append(values, donationID)
+}
+
 func bindingSourceSelection(modelID, now int64, keyState string, includeBound ...bool) (string, []any) {
 	from := bindingSourceFrom
 	if len(includeBound) > 0 && includeBound[0] {
@@ -83,14 +96,14 @@ func (s *Service) bindingSources(ctx context.Context, role roleKind, actorID, mo
 		from += " AND " + predicate
 		args = append(args, values...)
 	}
-	scopeArgs := append([]any(nil), args...)
-	query := `SELECT d.id,d.description,COUNT(DISTINCT dk.id)` + from + ` AND d.id>? GROUP BY d.id,d.description ORDER BY d.id LIMIT ?`
-	args = append(args, afterID, limit+1)
-	if donationID != 0 {
-		query = `SELECT dk.id,dk.connector_type,dk.canonical_base_url,dk.display_head,dk.display_tail,dk.safe_note,COALESCE(kl.max_concurrency,0),COALESCE(kl.max_rpm,0),COALESCE(kl.concurrency_overflow,'reject'),COALESCE(kl.rpm_overflow,'reject'),COALESCE(kl.concurrency_queue_limit,0),COALESCE(kl.rpm_queue_limit,0),d.description,d.review_note` + from + ` AND d.id=? AND dk.id>? ORDER BY dk.id LIMIT ?`
-		args = scopeArgs
-		args = append(args, donationID, afterID, limit+1)
+	var query string
+	if donationID == 0 {
+		query = `SELECT d.id,d.description,COUNT(DISTINCT dk.id)` + from + ` AND d.id>? GROUP BY d.id,d.description ORDER BY d.id LIMIT ?`
+	} else {
+		query, args = bindingKeySelection(from, args, donationID)
+		query += ` AND dk.id>? ORDER BY dk.id LIMIT ?`
 	}
+	args = append(args, afterID, limit+1)
 	rows, err := tx.QueryContext(ctx, db.MaterializePage(query, `ORDER BY id`), args...)
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("charity routing: read binding sources: %w", err)

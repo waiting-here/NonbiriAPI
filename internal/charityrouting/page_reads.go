@@ -278,9 +278,7 @@ func (s *Service) bindingSourcesPage(ctx context.Context, role roleKind, actorID
 	selection := `SELECT d.id,d.description,COUNT(DISTINCT dk.id)` + from + ` GROUP BY d.id,d.description`
 	order := ` ORDER BY d.id`
 	if donationID > 0 {
-		selection = `SELECT dk.id,dk.connector_type,dk.canonical_base_url,dk.display_head,dk.display_tail,dk.safe_note,
-COALESCE(kl.max_concurrency,0),COALESCE(kl.max_rpm,0),COALESCE(kl.concurrency_overflow,'reject'),COALESCE(kl.rpm_overflow,'reject'),COALESCE(kl.concurrency_queue_limit,0),COALESCE(kl.rpm_queue_limit,0),d.description,d.review_note` + from + ` AND d.id=?`
-		args = append(args, donationID)
+		selection, args = bindingKeySelection(from, args, donationID)
 		order = ` ORDER BY dk.id`
 	}
 	metadata, offset, err := pageWindow(ctx, tx, selection, args, page)
