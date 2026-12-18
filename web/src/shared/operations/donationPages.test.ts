@@ -369,6 +369,63 @@ describe('donation page operations', () => {
     ).toEqual(normalizeManagedDonationsPage(page([donation({ owner })]), 'steward', {}, '1', 20));
   });
 
+  it.each(['admin', 'steward'] as const)(
+    'keeps automated and deidentified approvals distinct on the %s page',
+    (role) => {
+      const { data } = normalizeManagedDonationsPage(
+        page([
+          approved({ sources: [mainstreamSource()] }),
+          approved({ id: '8', reviewer: { user_id: null, role: 'level5' } }),
+        ]),
+        role,
+        {},
+        '1',
+        20,
+      );
+      expect(data).toMatchObject([
+        {
+          owner: null,
+          reviewer: null,
+          review_result: { decision: 'approve', reason: '' },
+          sources: [{ kind: 'mainstream', channel_id: CHANNEL_ID }],
+        },
+        { owner: null, reviewer: { user_id: null, role: 'steward' } },
+      ]);
+    },
+  );
+
+  it('keeps key history readable before expiry cleanup and after physical removal', () => {
+    const read = (overrides: Record<string, unknown>) =>
+      normalizeManagedDonationKeysPage(page([keySummary(overrides)]), '7', '1', 20).data[0];
+    const expired = {
+      authorized_expires_at: null,
+      expires_at: 1_800_000_001,
+      charity_state: 'expired',
+      ended_reason: null,
+    };
+    expect(read(expired)).toMatchObject(expired);
+    const removed = {
+      endpoint_key_id: null,
+      physical_enabled: false,
+      max_concurrency: null,
+      max_rpm: null,
+      expires_at: null,
+      authorized_expires_at: null,
+      charity_state: 'ended',
+      ended_reason: 'member_removed',
+      display_head: 'A'.repeat(16),
+      display_tail: 'Z'.repeat(16),
+    };
+    expect(read(removed)).toMatchObject(removed);
+    expect(read({ binding_count: '1', idle: false })).toMatchObject({ idle: false });
+    expect(() => read({ binding_count: '1', idle: true })).toThrow(/idle/i);
+    expect(() => read({ handling: null })).toThrow(/handling/i);
+    expect(() => read({ expires_at: null })).toThrow(/expiry/i);
+    expect(() => read({ expires_at: 1_900_000_101 })).toThrow(/expiry/i);
+    expect(() => read({ display_head: 'é' })).toThrow(/display head/i);
+    expect(() => read({ display_tail: 'é' })).toThrow(/display tail/i);
+  });
+
   it('reads old key summaries with queue defaults and forwards current or deleted-key settings', () => {
     const read = (overrides: Record<string, unknown> = {}) =>
       normalizeManagedDonationKeysPage(page([keySummary(overrides)]), '7', '1', 20).data[0];

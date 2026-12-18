@@ -973,7 +973,6 @@
           "memberRemoved": "Resource removed from the donation",
           "accountDeleted": "Account deleted"
         },
-        "failureStreak": "Failure streak {{count}}",
         "keyEditableAfterApproval": "Key limits become editable after approval.",
         "terminalKeyImmutable": "This key is no longer shared. Its charity settings are available to view only.",
         "keyHeading": "Key {{id}} · {{head}}…{{tail}}",

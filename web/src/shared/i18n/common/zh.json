@@ -973,7 +973,6 @@
           "memberRemoved": "资源已从捐赠中移除",
           "accountDeleted": "账号已删除"
         },
-        "failureStreak": "连续失败 {{count}} 次",
         "keyEditableAfterApproval": "批准捐赠后方可编辑密钥上限。",
         "terminalKeyImmutable": "该密钥已结束共享，公益设置仅供查看。",
         "keyHeading": "密钥 {{id}} · {{head}}…{{tail}}",
