@@ -20,7 +20,7 @@ func TestConnectionUsesPendingHeaderKeyManagementRequiresThatKeysApproval(t *tes
 	id := parseTestID(t, d.ID)
 	keyID := parseTestID(t, d.Keys[0].ID)
 	ctx := context.Background()
-	uses, err := e.service.UsesPage(ctx, recurringOwner, owner, id, UseFilter{DonationKeyID: keyID}, pagination.Default())
+	uses, err := e.service.UsesPage(ctx, recurringOwner, owner, id, UseFilter{DonationKeyIDs: []int64{keyID}}, pagination.Default())
 	if err != nil || len(uses.Data) == 0 {
 		t.Fatalf("member use filter: %+v, %v", uses, err)
 	}

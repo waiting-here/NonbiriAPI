@@ -3,6 +3,7 @@ package donation
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 )
@@ -39,27 +40,36 @@ func (api *httpAPI) usesPageHandler(role reviewerRole) AuthorizedUserHandler {
 		if !ok {
 			return
 		}
-		page, err := parseNumberedQuery(values, "state", "credential_id", "donation_key_id")
+		page, err := parseNumberedQuery(values, "state", "credential_id", "donation_key_id", "donation_key_ids")
 		if err != nil {
 			writeDonationError(w, err)
 			return
 		}
 		filter := UseFilter{State: values.Get("state")}
 		if values.Has("credential_id") {
-			id, err := strconv.ParseInt(values.Get("credential_id"), 10, 64)
-			if err != nil || id <= 0 || strconv.FormatInt(id, 10) != values.Get("credential_id") {
+			id, err := parseID(values.Get("credential_id"))
+			if err != nil {
 				writeDonationError(w, ErrInvalidRequest)
 				return
 			}
 			filter.CredentialID = id
 		}
 		if values.Has("donation_key_id") {
-			id, err := strconv.ParseInt(values.Get("donation_key_id"), 10, 64)
-			if err != nil || id <= 0 || strconv.FormatInt(id, 10) != values.Get("donation_key_id") {
+			id, err := parseID(values.Get("donation_key_id"))
+			if err != nil || values.Has("donation_key_ids") {
 				writeDonationError(w, ErrInvalidRequest)
 				return
 			}
-			filter.DonationKeyID = id
+			filter.DonationKeyIDs = []int64{id}
+		} else if values.Has("donation_key_ids") {
+			for raw := range strings.SplitSeq(values.Get("donation_key_ids"), ",") {
+				id, err := parseID(raw)
+				if err != nil || len(filter.DonationKeyIDs) >= maxDonationKeys {
+					writeDonationError(w, ErrInvalidRequest)
+					return
+				}
+				filter.DonationKeyIDs = append(filter.DonationKeyIDs, id)
+			}
 		}
 		if values.Has("state") && filter.State == "" {
 			writeDonationError(w, ErrInvalidRequest)

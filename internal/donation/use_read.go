@@ -50,8 +50,20 @@ func (a useAccess) predicate() (string, []any) {
 
 func (s *Service) UsesPage(ctx context.Context, role reviewerRole, actorID, donationID int64, filter UseFilter, page pagination.Request) (Page[Use], error) {
 	var empty Page[Use]
-	if ctx == nil || donationID <= 0 || filter.CredentialID < 0 || filter.DonationKeyID < 0 || !page.Valid() {
+	if ctx == nil || donationID <= 0 || filter.CredentialID < 0 || !page.Valid() {
 		return empty, ErrInvalidRequest
+	}
+	if keys := filter.DonationKeyIDs; keys != nil {
+		if len(keys) == 0 || len(keys) > maxDonationKeys {
+			return empty, ErrInvalidRequest
+		}
+		seen := make(map[int64]bool, len(keys))
+		for _, id := range keys {
+			if id <= 0 || seen[id] {
+				return empty, ErrInvalidRequest
+			}
+			seen[id] = true
+		}
 	}
 	switch filter.State {
 	case "", "pending", "approved", "rejected", "withdrawn", "superseded":
@@ -130,9 +142,11 @@ func (s *Service) UsesPage(ctx context.Context, role reviewerRole, actorID, dona
 		query += ` AND EXISTS(SELECT 1 FROM donation_use_revisions ur WHERE ur.use_id=du.id AND ur.credential_id_snapshot=? AND (ur.id=du.current_approved_revision_id OR ur.id=du.current_pending_revision_id OR ur.id=(SELECT lr.id FROM donation_use_revisions lr WHERE lr.use_id=du.id ORDER BY lr.use_revision DESC LIMIT 1)))`
 		args = append(args, filter.CredentialID)
 	}
-	if filter.DonationKeyID > 0 {
-		query += ` AND du.donation_key_id=?`
-		args = append(args, filter.DonationKeyID)
+	if keys := filter.DonationKeyIDs; keys != nil {
+		query += ` AND du.donation_key_id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(keys)), ",") + `)`
+		for _, id := range keys {
+			args = append(args, id)
+		}
 	}
 	ids, metadata, err := browseIDs(ctx, tx, query, args, page)
 	if err != nil {

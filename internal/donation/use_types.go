@@ -63,9 +63,9 @@ type Use struct {
 }
 
 type UseFilter struct {
-	State         string
-	CredentialID  int64
-	DonationKeyID int64
+	State          string
+	CredentialID   int64
+	DonationKeyIDs []int64 // nil selects all visible members
 }
 
 type UsePatch struct {
