@@ -5,7 +5,8 @@ import { DraftRun } from './draftRun';
 import { useActivityText } from '@shared/limitedactivities/copy';
 import { contentHash } from '@shared/fatfish/engine/canonical';
 import { NumberField } from './NumberField';
-import { HeadingInput } from './HeadingInput';
+import { ObjectPalette } from './ObjectPalette';
+import { materialize, type Plan, type Stamp } from './placement';
 import {
   describeIssue,
   issueSelection,
@@ -20,9 +21,8 @@ import { ErrorState, LoadingState } from '@shared/components/States';
 import { toolCopy, useFatFishText } from './copy';
 import { responseOutcomeUnknown } from '@shared/operations/api';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
-import { ENGINE_VERSION, type Level, type Point, type Polygon } from '@shared/fatfish/engine/types';
+import { ENGINE_VERSION, type Level } from '@shared/fatfish/engine/types';
 import { formatScoreUnits } from '@shared/fatfish/api';
-import { toolIcon, toolNames } from '@shared/fatfish/art';
 import { laidOutLevel } from '@shared/fatfish/workspace';
 import {
   deleteLevel,
@@ -48,112 +48,14 @@ import {
   cloneLevel,
   convertToCurrentDraft,
   importDraft,
-  nextID,
-  rect,
-  toolPolygon,
   type ObjectKind,
   type Selection,
   unit,
 } from './draft';
+import { transformItem } from './transformItem';
+import { addObject, duplicate, removeObject, limits } from './layoutObjects';
 import { useHistory } from './history';
 import { useDraftGuard, useWorkspaceConfirm } from './useDraftGuard';
-
-function addObject(
-  level: Level,
-  kind: ObjectKind,
-  resourceKey = 'barrier',
-): { level: Level; selection: Selection } {
-  const copy = cloneLevel(level),
-    id = nextID(copy);
-  const polygon: Polygon =
-    kind === 'tools' ? toolPolygon(resourceKey) : rect(unit(240), unit(280), unit(48), unit(40));
-  switch (kind) {
-    case 'fish':
-      copy.fish.push({ id, x: unit(100), y: unit(440), heading: 0 });
-      break;
-    case 'tools':
-      copy.tools.push({
-        id,
-        polygon,
-        resource_key: resourceKey,
-        placed: true,
-        x: unit(240),
-        y: unit(280),
-      });
-      break;
-    case 'solids':
-      copy.solids.push({ id, polygon });
-      break;
-    case 'hazards':
-      copy.hazards.push({ id, polygon });
-      break;
-    case 'bowls':
-      copy.bowls.push({ id, polygon, required: 0, capacity: Math.max(1, copy.fish.length) });
-      break;
-    case 'switches':
-      copy.switches.push({ id, polygon, mode: 'latch' });
-      break;
-    case 'gates':
-      copy.gates.push({ id, polygon, mode: 'any', initially_open: false, switch_ids: [] });
-      break;
-    case 'directions':
-      copy.directions.push({ id, polygon, mode: 'entry', heading: 0 });
-      break;
-  }
-  return { level: laidOutLevel(copy), selection: { kind, id } };
-}
-function removeObject(level: Level, selection: Selection): Level {
-  const copy = cloneLevel(level);
-  switch (selection.kind) {
-    case 'fish':
-      copy.fish = copy.fish.filter((item) => item.id !== selection.id);
-      break;
-    case 'tools':
-      copy.tools = copy.tools.filter((item) => item.id !== selection.id);
-      break;
-    case 'solids':
-      copy.solids = copy.solids.filter((item) => item.id !== selection.id);
-      break;
-    case 'hazards':
-      copy.hazards = copy.hazards.filter((item) => item.id !== selection.id);
-      break;
-    case 'bowls':
-      copy.bowls = copy.bowls.filter((item) => item.id !== selection.id);
-      break;
-    case 'switches':
-      copy.switches = copy.switches.filter((item) => item.id !== selection.id);
-      copy.gates.forEach((gate) => {
-        gate.switch_ids = gate.switch_ids.filter((id) => id !== selection.id);
-      });
-      break;
-    case 'gates':
-      copy.gates = copy.gates.filter((item) => item.id !== selection.id);
-      break;
-    case 'directions':
-      copy.directions = copy.directions.filter((item) => item.id !== selection.id);
-      break;
-  }
-  return copy;
-}
-const limits: Record<ObjectKind, number> = {
-  fish: 40,
-  tools: 24,
-  solids: 24,
-  hazards: 24,
-  bowls: 8,
-  switches: 16,
-  gates: 16,
-  directions: 24,
-};
-const objectKinds: ObjectKind[] = [
-  'fish',
-  'solids',
-  'hazards',
-  'bowls',
-  'switches',
-  'gates',
-  'directions',
-];
 
 function download(name: string, value: unknown) {
   const blob = new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' });
@@ -305,6 +207,28 @@ function LevelSettingsSection({
           />
         ))}
       </Fields>
+      <button
+        type="button"
+        disabled={!level.fish.length}
+        onClick={() => {
+          const available = Math.max(
+            1,
+            Math.min(
+              level.fish.length,
+              level.bowls.reduce((sum, item) => sum + item.capacity, 0),
+            ),
+          );
+          onCommit({
+            ...level,
+            thresholds: [Math.ceil(available * 0.5), Math.ceil(available * 0.8), available],
+          });
+        }}
+      >
+        {text('set_stars')}
+      </button>
+      {level.bowls.length === 1 && level.bowls[0].capacity === level.fish.length ? (
+        <p className="muted">{text('auto_bowl')}</p>
+      ) : null}
     </section>
   );
 }
@@ -325,26 +249,41 @@ function LevelDraftEditor({
   const activityText = useActivityText();
   const [trial, setTrial] = useState<DraftRun | null>(null);
   const baseline = initial?.draft ?? blankLevel();
-  const history = useHistory<Level>(baseline);
-  const level = history.state.present;
+  const history = useHistory({
+    level: baseline,
+    title: initial?.title ?? '',
+    description: initial?.description ?? '',
+    requiredPlacement: 0,
+  });
+  const { level, title, description, requiredPlacement } = history.state.present;
   const visualLevel = useMemo(() => laidOutLevel(level), [level]);
-  const [title, setTitle] = useState(initial?.title ?? ''),
-    [description, setDescription] = useState(initial?.description ?? '');
+  const lastField = useRef<'title' | 'description' | null>(null);
+  const editText = (key: 'title' | 'description', value: string) => {
+    const next = { ...history.state.present, [key]: value };
+    // Keep native text undo within the field. Board undo treats one edit as a unit.
+    if (lastField.current === key) history.replace(next);
+    else history.commit(next);
+    lastField.current = key;
+    setNotice('');
+  };
   const [levelID, setLevelID] = useState(initial?.id ?? null);
   const [revision, setRevision] = useState(initial?.revision),
-    [selected, setSelected] = useState<Selection | null>(null);
+    [choice, setSelected] = useState<Selection | null>(null);
+  const selected =
+    choice && level[choice.kind].some((item) => item.id === choice.id) ? choice : null;
   const [canvasPending, setCanvasPending] = useState(false),
     [inspectorPending, setInspectorPending] = useState(false);
   const geometryPending = canvasPending || inspectorPending;
   const [grid, setGrid] = useState(true),
-    [placingFish, setPlacingFish] = useState(false),
+    [pick, setPick] = useState<Stamp | null>(null),
+    [armed, setArmed] = useState(false),
+    [fishCount, setFishCount] = useState(1),
     [fishHeading, setFishHeading] = useState(0);
   const canvas = useRef<LevelCanvasHandle>(null),
     titleInput = useRef<HTMLInputElement>(null),
     fileInput = useRef<HTMLInputElement>(null);
   const [showExamples, setShowExamples] = useState(false);
-  const [requiredPlacement, setRequiredPlacement] = useState(0),
-    [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState<unknown>(null),
     [serverValidation, setServerValidation] = useState<VersionRecord | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState(() =>
@@ -466,13 +405,21 @@ function LevelDraftEditor({
   const commit = (next: Level) => {
     if (editingLocked) return;
     canvas.current?.cancelGesture();
-    history.commit(next);
+    lastField.current = null;
+    history.commit({ ...history.state.present, level: next });
     setServerValidation(null);
     setNotice('');
     setError(null);
   };
   const [geometryGeneration, setGeometryGeneration] = useState(0);
-  const clearGeometry = () => {
+  const [boardID, setBoardID] = useState(0);
+  const clearGeometry = (replace = false) => {
+    lastField.current = null;
+    canvas.current?.cancelGesture();
+    if (replace) {
+      setBoardID((n) => n + 1);
+      setPick(null);
+    }
     setGeometryGeneration((value) => value + 1);
     setCanvasPending(false);
     setInspectorPending(false);
@@ -497,18 +444,78 @@ function LevelDraftEditor({
   };
   const removeSelected = () => {
     if (selected) {
-      commit(removeObject(level, selected));
+      const next = removeObject(level, selected);
+      commit(next);
+      if (
+        selected.kind === 'fish' &&
+        next.fish.length &&
+        (next.bowls.some((b, i) => b.capacity !== level.bowls[i].capacity) ||
+          next.thresholds.some((n, i) => n !== level.thresholds[i]))
+      )
+        setNotice(text('adjusted_targets'));
       setSelected(null);
       setInspectorPending(false);
     }
   };
-  const placeFish = (position: Point) => {
-    if (level.fish.length >= limits.fish) return;
-    const next = cloneLevel(level),
-      id = nextID(next);
-    next.fish.push({ id, x: position.x, y: position.y, heading: fishHeading });
-    commit(next);
-    setSelected({ kind: 'fish', id });
+  const selectAdded = (next: { level: Level; selection: Selection }) => {
+    commit(next.level);
+    setSelected(next.selection);
+    setPick(null);
+    setInspectorPending(false);
+    requestAnimationFrame(() => canvas.current?.locate(next.selection));
+  };
+  const copySelected = () => {
+    if (!selected || geometryPending || editingLocked) return;
+    const next = duplicate(level, selected);
+    if (next) selectAdded(next);
+  };
+  const rotate = (turn = 1024) => {
+    if (!selected || geometryPending || editingLocked) return;
+    commit(transformItem(level, selected, { turn }));
+  };
+  const linkPartner = () => {
+    if (
+      !selected ||
+      (selected.kind !== 'gates' && selected.kind !== 'switches') ||
+      editingLocked ||
+      geometryPending
+    )
+      return;
+    const kind = selected.kind === 'gates' ? 'switches' : 'gates';
+    if (level[kind].length >= limits[kind]) return;
+    const pair = addObject(level, kind);
+    const gate = pair.level.gates.find(
+      (g) => g.id === (kind === 'gates' ? pair.selection.id : selected.id),
+    )!;
+    gate.switch_ids = [
+      ...(gate.switch_ids ?? []),
+      kind === 'switches' ? pair.selection.id : selected.id,
+    ];
+    selectAdded({
+      ...pair,
+      level: nearestPlacement(
+        pair.level,
+        pair.selection,
+        canvas.current?.center() ?? { x: unit(240), y: unit(280) },
+      ),
+    });
+  };
+  const place = (plan: Plan) => {
+    const next = materialize(level, plan, fishHeading);
+    if (!next) return;
+    if (
+      plan.stamp.kind === 'fish' &&
+      pick?.kind === 'fish' &&
+      next.level.fish.length < limits.fish
+    ) {
+      commit(next.level);
+      setSelected(next.selection);
+    } else {
+      commit(next.level);
+      setSelected(next.selection);
+      setPick(null);
+      setInspectorPending(false);
+    }
   };
   const submit = async () => {
     if (!ready.ready || save.isPending) return;
@@ -600,12 +607,14 @@ function LevelDraftEditor({
     try {
       if (file.size > 256 * 1024) throw new Error('Import exceeds 256 KiB');
       const converted = importDraft(await file.text());
-      clearGeometry();
+      clearGeometry(true);
       setSelected(null);
-      history.commit(converted.level);
-      setTitle(converted.title);
-      setDescription(converted.description);
-      setRequiredPlacement(converted.pendingFishCount);
+      history.commit({
+        level: converted.level,
+        title: converted.title,
+        description: converted.description,
+        requiredPlacement: converted.pendingFishCount,
+      });
       setNotice(converted.warning ?? text('imported_revalidate_before_publishing'));
       setServerValidation(null);
     } catch (cause) {
@@ -625,21 +634,25 @@ function LevelDraftEditor({
       );
     }
   };
-  const add = (kind: ObjectKind, resourceKey?: string) => {
-    if (kind === 'fish') {
-      setPlacingFish((value) => !value);
+  const add = (stamp: Stamp) => {
+    const { kind, resourceKey } = stamp;
+    if (kind === 'fish' || armed) {
+      canvas.current?.cancelGesture();
+      setPick((value) =>
+        value?.kind === kind && value?.resourceKey === resourceKey ? null : stamp,
+      );
+      requestAnimationFrame(() => canvas.current?.focus());
       return;
     }
     const next = addObject(level, kind, resourceKey);
-    commit(
-      nearestPlacement(
+    selectAdded({
+      ...next,
+      level: nearestPlacement(
         next.level,
         next.selection,
         canvas.current?.center() ?? { x: unit(240), y: unit(280) },
       ),
-    );
-    setSelected(next.selection);
-    setInspectorPending(false);
+    });
   };
   const pendingAction =
     play.isPending ||
@@ -744,9 +757,9 @@ function LevelDraftEditor({
                   ref={titleInput}
                   value={title}
                   maxLength={128}
-                  onChange={(event) => {
-                    setTitle(event.target.value);
-                    setNotice('');
+                  onChange={(event) => editText('title', event.target.value)}
+                  onBlur={() => {
+                    lastField.current = null;
                   }}
                 />
               )}
@@ -758,9 +771,9 @@ function LevelDraftEditor({
                   rows={3}
                   value={description}
                   maxLength={4096}
-                  onChange={(event) => {
-                    setDescription(event.target.value);
-                    setNotice('');
+                  onChange={(event) => editText('description', event.target.value)}
+                  onBlur={() => {
+                    lastField.current = null;
                   }}
                 />
               )}
@@ -785,12 +798,15 @@ function LevelDraftEditor({
             <ExamplePicker
               onImport={async (example) => {
                 if (!(await mayReplace(text('discard_unsaved_draft_and_load_example')))) return;
-                clearGeometry();
-                history.commit(example.level);
+                clearGeometry(true);
+                history.commit({
+                  level: example.level,
+                  title: example.title,
+                  description: example.description,
+                  requiredPlacement: 0,
+                });
                 setSelected(null);
-                setTitle(example.title);
-                setDescription(example.description);
-                setRequiredPlacement(0);
+                setShowExamples(false);
                 setServerValidation(null);
                 setNotice(
                   text('example_loaded_into_the_draft_validate_and_playtest_before_publishing'),
@@ -816,61 +832,26 @@ function LevelDraftEditor({
         )}
       </section>
       <div className="fatfish-editor-body">
-        <aside className="fatfish-palette" inert={editingLocked}>
-          {(['characters_group', 'terrain_group', 'mechanisms_group'] as const).map(
-            (group, index) => (
-              <section key={group}>
-                <h3>{text(group)}</h3>
-                <div className="fatfish-palette-buttons">
-                  {objectKinds
-                    .filter((kind) =>
-                      index === 0
-                        ? kind === 'fish'
-                        : index === 1
-                          ? kind === 'solids' || kind === 'hazards'
-                          : !['fish', 'solids', 'hazards'].includes(kind),
-                    )
-                    .map((kind) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        disabled={level[kind].length >= limits[kind]}
-                        aria-pressed={kind === 'fish' ? placingFish : undefined}
-                        onClick={() => add(kind)}
-                      >
-                        {text('add')} {text(objectLabels[kind])}
-                      </button>
-                    ))}
-                </div>
-              </section>
-            ),
-          )}
-          <HeadingInput
-            label={text('new_fish_heading')}
-            value={fishHeading}
-            onChange={setFishHeading}
-          />
-          <section>
-            <h3>{text('tools_group')}</h3>
-            <div className="fatfish-tool-palette" aria-label={text('add_movable_pieces')}>
-              {Object.keys(toolNames).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  disabled={level.tools.length >= limits.tools}
-                  onClick={() => add('tools', key)}
-                >
-                  <img src={'/assets/fatfish/svg/' + toolIcon(key) + '.svg'} alt="" />
-                  {text(toolCopy[key])}
-                </button>
-              ))}
-            </div>
-          </section>
-        </aside>
-        <div inert={editingLocked}>
+        <ObjectPalette
+          canvas={canvas}
+          level={level}
+          armed={armed}
+          pick={pick}
+          onPick={add}
+          onArm={(v) => {
+            setArmed(v);
+            setPick(null);
+          }}
+          count={fishCount}
+          heading={fishHeading}
+          onCount={setFishCount}
+          onHeading={setFishHeading}
+          disabled={editingLocked || geometryPending}
+        />
+        <div className="ff-editor-map" inert={editingLocked}>
           <LevelCanvas
             ref={canvas}
-            key={geometryGeneration}
+            key={boardID}
             level={visualLevel}
             selected={selected}
             grid={grid}
@@ -882,16 +863,82 @@ function LevelDraftEditor({
             onCommit={commit}
             onPendingChange={setCanvasPending}
             fishHeading={fishHeading}
-            onPlaceFish={placingFish ? placeFish : undefined}
-            onCancelPlacement={() => setPlacingFish(false)}
+            pick={pick}
+            fishCount={fishCount}
+            onPlace={place}
+            onCancelPlacement={() => setPick(null)}
             onDelete={removeSelected}
+            onDuplicate={copySelected}
+            onRotate={rotate}
             onUndo={undo}
             onRedo={redo}
             canUndo={!!history.state.past.length}
             canRedo={!!history.state.future.length}
           />
         </div>
-        <div inert={editingLocked}>
+        <div className="ff-editor-detail" inert={editingLocked}>
+          <div className="ff-selection-actions">
+            <select
+              aria-label={text('object_list')}
+              value={selected?.id ?? ''}
+              onChange={(event) => {
+                const id = Number(event.target.value);
+                const kind = (Object.keys(objectLabels) as ObjectKind[]).find((kind) =>
+                  level[kind].some((entry) => entry.id === id),
+                );
+                canvas.current?.cancelGesture();
+                setInspectorPending(false);
+                setPick(null);
+                setSelected(kind ? { kind, id } : null);
+                if (kind) canvas.current?.locate({ kind, id });
+              }}
+            >
+              <option value="">{text('object_none')}</option>
+              {(Object.keys(objectLabels) as ObjectKind[]).map((kind) =>
+                level[kind].length ? (
+                  <optgroup key={kind} label={text(objectLabels[kind])}>
+                    {level[kind].map((item) => (
+                      <option key={item.id} value={item.id}>
+                        #{item.id} ·{' '}
+                        {'resource_key' in item
+                          ? text(toolCopy[item.resource_key])
+                          : text(objectLabels[kind])}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null,
+              )}
+            </select>
+            {selected && (
+              <>
+                <button
+                  type="button"
+                  disabled={geometryPending || level[selected.kind].length >= limits[selected.kind]}
+                  onClick={copySelected}
+                >
+                  {text('duplicate_item')}
+                </button>
+                <button
+                  type="button"
+                  disabled={geometryPending}
+                  title={text('rotate_ccw')}
+                  aria-label={text('rotate_ccw')}
+                  onClick={() => rotate(-1024)}
+                >
+                  ↶
+                </button>
+                <button
+                  type="button"
+                  disabled={geometryPending}
+                  title={text('rotate_cw')}
+                  aria-label={text('rotate_cw')}
+                  onClick={() => rotate(1024)}
+                >
+                  ↷
+                </button>
+              </>
+            )}
+          </div>
           {selected ? (
             <>
               <ShapeInspector
@@ -900,6 +947,12 @@ function LevelDraftEditor({
                 selected={selected}
                 commit={commit}
                 onDelete={removeSelected}
+                onLink={
+                  (selected.kind === 'switches' && level.gates.length < limits.gates) ||
+                  (selected.kind === 'gates' && level.switches.length < limits.switches)
+                    ? linkPartner
+                    : undefined
+                }
                 onPendingChange={setInspectorPending}
               />
               <div className="fatfish-settings-fold">
@@ -938,7 +991,7 @@ function LevelDraftEditor({
                 <button
                   type="button"
                   onClick={() => {
-                    setPlacingFish(true);
+                    setPick({ kind: 'fish' });
                     canvas.current?.locate({ kind: 'fish', id: level.fish[0]?.id ?? 0 });
                   }}
                 >

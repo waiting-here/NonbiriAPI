@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,35 +10,35 @@ import {
   type PointerEvent,
   type Ref,
 } from 'react';
+import { TransformHandles } from './TransformHandles';
+import { transformDrag, type Handle } from './transformItem';
 import { Fold, Toggle } from '@shared/components/ui';
-import {
-  containsPolygon,
-  polygonsInteriorOverlap,
-  translatePolygon,
-} from '@shared/fatfish/engine/geometry';
+import { containsPolygon, translatePolygon } from '@shared/fatfish/engine/geometry';
 import { fishFootprint } from '@shared/fatfish/engine/trig_helpers';
-import {
-  FISH_RADIUS,
-  FIELD_WIDTH,
-  FIELD_HEIGHT,
-  type Level,
-  type Point,
-  type Polygon,
-} from '@shared/fatfish/engine/types';
+import { type Level, type Point, type Polygon } from '@shared/fatfish/engine/types';
 import { FatFishCanvas } from '@shared/fatfish/FatFishPlayer';
-import { useFatFishText } from './copy';
-import { inField, workspacePoint, WORKSPACE_VIEW_BOX } from '@shared/fatfish/workspace';
+import { useFatFishText, toolCopy } from './copy';
+import { fishCollision, planStamp, type Plan, type Stamp, type DropMark } from './placement';
+import { limits } from './layoutObjects';
+import { workspacePoint, WORKSPACE_VIEW_BOX } from '@shared/fatfish/workspace';
 import {
   type ObjectKind,
   type Selection,
   GRID,
-  localValidation,
   hitTest,
   moveSelection,
   px,
   snap,
+  polygonPath,
 } from './draft';
-import { describeIssue, geometryIssues, objectLabels, selectionCenter } from './editorState';
+import {
+  describeIssue,
+  geometryIssues,
+  objectLabels,
+  selectionCenter,
+  selectionBounds,
+  editIssue,
+} from './editorState';
 import {
   insertVertex,
   polygonEdit,
@@ -68,43 +69,16 @@ const shapeKinds: Exclude<ObjectKind, 'fish'>[] = [
   'tools',
 ];
 type Mode = 'move' | 'vertices' | 'outer' | 'hole';
-export function polygonPath(polygon: Polygon): string {
-  const ring = (points: Point[]) =>
-    points
-      .map((point, index) => (index ? 'L' : 'M') + point.x / 64 + ' ' + point.y / 64)
-      .join(' ') + ' Z';
-  return [ring(polygon.outer), ...polygon.holes.map(ring)].join(' ');
-}
 function fishBody(fish: Point): Polygon {
   return { outer: fishFootprint(fish.x, fish.y), holes: [] };
 }
 const fishPath = polygonPath(fishBody({ x: 0, y: 0 }));
-export function fishCollision(level: Level, fish: Point): boolean {
-  const body = fishBody(fish);
-  return (
-    level.hazards.some((item) => polygonsInteriorOverlap(body, item.polygon)) ||
-    level.solids.some((item) => polygonsInteriorOverlap(body, item.polygon)) ||
-    level.gates.some(
-      (item) => !item.initially_open && polygonsInteriorOverlap(body, item.polygon),
-    ) ||
-    level.tools.some(
-      (item) =>
-        item.placed &&
-        polygonsInteriorOverlap(body, translatePolygon(item.polygon, item.x, item.y)),
-    ) ||
-    level.bowls.some((item) => containsPolygon(item.polygon, fish))
-  );
-}
-export function fishPosition(position: Point, grid: boolean): Point {
-  return {
-    x: Math.max(FISH_RADIUS, Math.min(FIELD_WIDTH - FISH_RADIUS, snap(position.x, grid))),
-    y: Math.max(FISH_RADIUS, Math.min(FIELD_HEIGHT - FISH_RADIUS, snap(position.y, grid))),
-  };
-}
 export interface LevelCanvasHandle {
   cancelGesture(): void;
   center(): Point;
   locate(selection: Selection): void;
+  drop(stamp: Stamp | null, clientX: number, clientY: number, commit: boolean): void;
+  focus(): void;
 }
 interface Props {
   ref?: Ref<LevelCanvasHandle>;
@@ -113,10 +87,14 @@ interface Props {
   grid: boolean;
   onSelect(selection: Selection | null): void;
   onCommit(level: Level): void;
-  onPlaceFish?(position: Point): void;
+  pick?: Stamp | null;
+  fishCount?: number;
+  onPlace?(plan: Plan): void;
   fishHeading?: number;
   onPendingChange?(pending: boolean): void;
   onDelete?(): void;
+  onDuplicate?(): void;
+  onRotate?(): void;
   onUndo?(): void;
   onRedo?(): void;
   onCancelPlacement?(): void;
@@ -131,9 +109,13 @@ export function LevelCanvas({
   grid,
   onSelect,
   onCommit,
-  onPlaceFish,
+  pick,
+  fishCount = 1,
+  onPlace,
   fishHeading = 0,
   onDelete,
+  onDuplicate,
+  onRotate,
   onUndo,
   onRedo,
   onCancelPlacement,
@@ -153,7 +135,7 @@ export function LevelCanvas({
     null,
   );
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ distance: number; zoom: number } | null>(null);
+  const pinch = useRef<{ distance: number; zoom: number; origin: Point | null } | null>(null);
   const space = useRef(false),
     frame = useRef<number | null>(null),
     zoomRef = useRef(1);
@@ -164,17 +146,31 @@ export function LevelCanvas({
     start: Point;
     level: Level;
     vertex?: Vertex;
+    handle?: Handle;
+    moved?: boolean;
     moveHole?: boolean;
   } | null>(null);
   const pending = useRef<Level | null>(null);
   const [mode, setMode] = useState<Mode>('move');
   const [moveHole, setMoveHole] = useState(false),
-    [labels, setLabels] = useState(true);
+    [labels, setLabels] = useState(false);
+  const [ratio, setRatio] = useState(1);
+  useEffect(() => {
+    const element = svg.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setRatio(736 / entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const [drawing, setDrawing] = useState<Point[]>([]),
     [vertex, setVertex] = useState<Vertex | null>(null);
   const [geometryError, setGeometryError] = useState<string | null>(null),
     [hint, setHint] = useState('');
   const [preview, setPreview] = useState<Level | null>(null);
+  const tap = useRef<number | null>(null);
+  const [draggingPiece, setDraggingPiece] = useState<DropMark | null>(null);
   const [hover, setHover] = useState<Selection | null>(null),
     [cursor, setCursor] = useState<Point | null>(null);
   const issues = useMemo(() => geometryIssues(level), [level]);
@@ -183,6 +179,8 @@ export function LevelCanvas({
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = null;
     drag.current = null;
+    tap.current = null;
+    setDraggingPiece(null);
     pan.current = null;
     pending.current = null;
     setPreview(null);
@@ -192,27 +190,84 @@ export function LevelCanvas({
     setGeometryError(null);
     setHint('');
   }, []);
-  const scale = useCallback((value: number, client?: { x: number; y: number }) => {
-    const box = viewport.current;
-    if (!box) return;
-    const rect = box.getBoundingClientRect();
-    const x = client ? client.x - rect.left : box.clientWidth / 2;
-    const y = client ? client.y - rect.top : box.clientHeight / 2;
-    const next = Math.max(1, Math.min(4, value)),
-      ratio = next / zoomRef.current;
-    const left = (box.scrollLeft + x) * ratio - x,
-      top = (box.scrollTop + y) * ratio - y;
-    zoomRef.current = next;
-    setZoom(next);
-    requestAnimationFrame(() => {
-      box.scrollLeft = left;
-      box.scrollTop = top;
-    });
+  // Read coordinates from the rendered board. The board can be centered in
+  // either axis, and several wheel/pinch events can share a paint.
+  const anchor = useRef<{ point: Point; client: Point } | null>(null);
+  const atClient = useCallback((client: Point) => {
+    const rect = svg.current?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return null;
+    return { x: (client.x - rect.left) / rect.width, y: (client.y - rect.top) / rect.height };
   }, []);
+  const align = useCallback(() => {
+    const box = viewport.current,
+      rect = svg.current?.getBoundingClientRect(),
+      item = anchor.current;
+    if (!box || !rect || !item) return;
+    box.scrollLeft += rect.left + item.point.x * rect.width - item.client.x;
+    box.scrollTop += rect.top + item.point.y * rect.height - item.client.y;
+    anchor.current = null;
+  }, []);
+  useLayoutEffect(() => {
+    align();
+  }, [align, zoom]);
+  const scale = useCallback(
+    (value: number, client?: Point, origin?: Point | null) => {
+      const box = viewport.current;
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+      const target = client ?? {
+        x: rect.left + box.clientWidth / 2,
+        y: rect.top + box.clientHeight / 2,
+      };
+      const point = origin ?? atClient(target);
+      const next = Math.max(1, Math.min(4, value));
+      if (point) anchor.current = { point, client: target };
+      if (next === zoomRef.current) {
+        align();
+        return;
+      }
+      zoomRef.current = next;
+      setZoom(next);
+    },
+    [align, atClient],
+  );
+  const place = useCallback(
+    (mark: DropMark) => {
+      const proposal = planStamp(level, mark, grid, fishHeading, fishCount);
+      if (proposal.issue) {
+        setHint(text(proposal.issue));
+        return;
+      }
+      onPlace?.(proposal);
+      setHint('');
+    },
+    [level, grid, fishHeading, fishCount, onPlace, text],
+  );
   useImperativeHandle(
     ref,
     () => ({
       cancelGesture,
+      focus: () => {
+        setMode('move');
+        svg.current?.focus({ preventScroll: true });
+        viewport.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      },
+      drop: (stamp, x, y, commit) => {
+        const field = svg.current?.getBoundingClientRect();
+        const box = viewport.current?.getBoundingClientRect();
+        if (
+          !stamp ||
+          !field ||
+          !box ||
+          [box, field].some((b) => x < b.left || x > b.right || y < b.top || y > b.bottom)
+        ) {
+          setDraggingPiece(null);
+          return;
+        }
+        const mark = { stamp, point: workspacePoint(x, y, field) };
+        setDraggingPiece(commit ? null : mark);
+        if (commit) place(mark);
+      },
       center: () => {
         const box = viewport.current?.getBoundingClientRect(),
           map = svg.current?.getBoundingClientRect();
@@ -234,7 +289,7 @@ export function LevelCanvas({
         svg.current?.focus({ preventScroll: true });
       },
     }),
-    [level, cancelGesture],
+    [level, cancelGesture, place],
   );
   useEffect(() => {
     const blur = () => {
@@ -281,21 +336,32 @@ export function LevelCanvas({
       left: viewport.current.scrollLeft,
       top: viewport.current.scrollTop,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
   };
-  const down = (event: PointerEvent<SVGSVGElement>) => {
-    if (event.button !== 0) return;
+  const capture = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.button !== 0) {
+      event.stopPropagation();
+      return;
+    }
+    // The primary pointer may have started outside the board.
+    if (!event.isPrimary && !pointers.current.size) {
+      event.stopPropagation();
+      return;
+    }
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    if (pointers.current.size < 2) return;
+    event.stopPropagation();
     if (pointers.current.size === 2) {
-      cancelGesture();
+      if (drag.current || tap.current !== null || pan.current) cancelGesture();
       const [a, b] = [...pointers.current.values()];
       pinch.current = {
         distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
         zoom: zoomRef.current,
+        origin: atClient({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }),
       };
-      event.currentTarget.setPointerCapture(event.pointerId);
-      return;
     }
+  };
+  const down = (event: PointerEvent<SVGSVGElement>) => {
     if (!event.isPrimary || drag.current || pan.current) return;
     event.currentTarget.focus({ preventScroll: true });
     if (space.current) {
@@ -304,24 +370,18 @@ export function LevelCanvas({
     }
     const start = point(event);
     setCursor(start);
-    if (onPlaceFish) {
-      if (!inField(start)) {
-        setHint(text('placement_outside'));
-        return;
-      }
-      const at = fishPosition(start, grid);
-      if (fishCollision(shown, at)) {
-        setHint(text('placement_collision'));
-        return;
-      }
-      onPlaceFish(at);
-      setHint('');
+    if (pick) {
+      tap.current = event.pointerId;
       return;
     }
-    const editingMode =
-      event.pointerType === 'touch' && window.matchMedia?.('(width < 40rem)').matches
-        ? 'move'
-        : mode;
+    const handle = (event.target as Element)
+      .closest('[data-transform]')
+      ?.getAttribute('data-transform');
+    if (selected && (handle === 'resize' || handle === 'rotate')) {
+      drag.current = { pointer: event.pointerId, selection: selected, start, level: shown, handle };
+      return;
+    }
+    const editingMode = mode;
     if (
       (editingMode === 'outer' || editingMode === 'hole') &&
       selected &&
@@ -356,7 +416,6 @@ export function LevelCanvas({
       start,
       level: changed ? level : shown,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
   };
   const move = (event: PointerEvent<SVGSVGElement>) => {
     const now = point(event);
@@ -365,10 +424,14 @@ export function LevelCanvas({
       pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pinch.current && pointers.current.size >= 2) {
       const [a, b] = [...pointers.current.values()];
-      scale((pinch.current.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / pinch.current.distance, {
-        x: (a.x + b.x) / 2,
-        y: (a.y + b.y) / 2,
-      });
+      scale(
+        (pinch.current.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / pinch.current.distance,
+        {
+          x: (a.x + b.x) / 2,
+          y: (a.y + b.y) / 2,
+        },
+        pinch.current.origin,
+      );
       return;
     }
     const moving = pan.current;
@@ -384,22 +447,38 @@ export function LevelCanvas({
     }
     const dx = snap(now.x - active.start.x, grid),
       dy = snap(now.y - active.start.y, grid);
-    pending.current = active.vertex
-      ? polygonEdit(active.level, active.selection, (polygon) => {
-          const ring = ringFor(polygon, active.vertex!);
-          if (active.moveHole) {
-            for (const value of ring) {
-              value.x += dx;
-              value.y += dy;
+    if (
+      !active.moved &&
+      Math.hypot(now.x - active.start.x, now.y - active.start.y) < 2 * 64 * ratio
+    )
+      return;
+    active.moved = true;
+    pending.current = active.handle
+      ? transformDrag(
+          active.level,
+          active.selection,
+          active.handle,
+          active.start,
+          now,
+          grid,
+          event.shiftKey,
+        )
+      : active.vertex
+        ? polygonEdit(active.level, active.selection, (polygon) => {
+            const ring = ringFor(polygon, active.vertex!);
+            if (active.moveHole) {
+              for (const value of ring) {
+                value.x += dx;
+                value.y += dy;
+              }
+              return;
             }
-            return;
-          }
-          ring[active.vertex!.index] = {
-            x: ring[active.vertex!.index].x + dx,
-            y: ring[active.vertex!.index].y + dy,
-          };
-        })
-      : moveSelection(active.level, active.selection, dx, dy, false);
+            ring[active.vertex!.index] = {
+              x: ring[active.vertex!.index].x + dx,
+              y: ring[active.vertex!.index].y + dy,
+            };
+          })
+        : moveSelection(active.level, active.selection, dx, dy, false);
     if (frame.current === null)
       frame.current = requestAnimationFrame(() => {
         frame.current = null;
@@ -418,16 +497,32 @@ export function LevelCanvas({
       if (pointers.current.size < 2) pinch.current = null;
       return;
     }
+    if (tap.current === event.pointerId) {
+      tap.current = null;
+      const rect = svg.current?.getBoundingClientRect();
+      if (
+        !cancelled &&
+        pick &&
+        rect &&
+        event.clientX >= rect.left &&
+        event.clientY >= rect.top &&
+        event.clientX <= rect.left + rect.width &&
+        event.clientY <= rect.top + rect.height
+      )
+        place({ stamp: pick, point: point(event) });
+      if (event.pointerType === 'touch') setCursor(null);
+      return;
+    }
     if (drag.current?.pointer !== event.pointerId && pan.current?.pointer !== event.pointerId)
       return;
+    if (!cancelled && drag.current?.pointer === event.pointerId) move(event);
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = null;
     pan.current = null;
     if (!cancelled && pending.current) {
-      const problem =
-        (drag.current?.selection.kind !== 'fish' && drag.current
-          ? polygonError(pending.current, drag.current.selection)
-          : null) ?? localValidation(pending.current);
+      const problem = drag.current
+        ? editIssue(level, pending.current, drag.current.selection)
+        : null;
       setGeometryError(problem);
       if (!problem) {
         onCommit(pending.current);
@@ -455,10 +550,34 @@ export function LevelCanvas({
       else onUndo?.();
       return;
     }
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === 'd' &&
+      selected &&
+      onDuplicate
+    ) {
+      event.preventDefault();
+      if (!preview && !drawing.length) onDuplicate();
+      return;
+    }
     if (event.ctrlKey || event.metaKey) return;
+    if (
+      event.key.toLowerCase() === 'r' &&
+      selected &&
+      mode === 'move' &&
+      !preview &&
+      !drawing.length &&
+      onRotate
+    ) {
+      event.preventDefault();
+      onRotate();
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       cancelGesture();
+      setMode('move');
       onSelect(null);
       onCancelPlacement?.();
       return;
@@ -473,7 +592,7 @@ export function LevelCanvas({
         }
         try {
           const next = removeVertex(shown, selected, vertex),
-            problem = polygonError(next, selected) ?? localValidation(next);
+            problem = editIssue(level, next, selected);
           setGeometryError(problem);
           if (problem) {
             pending.current = next;
@@ -491,6 +610,7 @@ export function LevelCanvas({
       }
       return;
     }
+    if (preview || drawing.length || pick) return;
     const step = (event.shiftKey ? 1 : grid ? 8 : 5) * 64;
     const movement: Record<string, [number, number]> = {
       ArrowLeft: [-step, 0],
@@ -513,7 +633,7 @@ export function LevelCanvas({
       if (mode === 'outer') value.outer = drawing;
       else value.holes.push(drawing);
     });
-    const problem = polygonError(next, selected) ?? localValidation(next);
+    const problem = editIssue(level, next, selected);
     setGeometryError(problem);
     if (problem) return;
     onCommit(next);
@@ -525,8 +645,9 @@ export function LevelCanvas({
       ? selected.id === gate.id
       : selected?.kind === 'switches' && gate.switch_ids.includes(selected.id),
   );
-  const ghost = cursor && onPlaceFish ? fishPosition(cursor, grid) : null;
-  const ghostInvalid = !!ghost && ((!!cursor && !inField(cursor)) || fishCollision(shown, ghost));
+  const target = draggingPiece ?? (pick && cursor ? { stamp: pick, point: cursor } : null);
+  const ghostPlan = target ? planStamp(shown, target, grid, fishHeading, fishCount) : null;
+  const ghostInvalid = !!ghostPlan?.issue;
   const name = (value: Selection) => text(objectLabels[value.kind]) + ' ' + value.id;
   return (
     <div className="fatfish-editor-workspace">
@@ -551,6 +672,7 @@ export function LevelCanvas({
               title={!polygon && value !== 'move' ? text('select_shape') : undefined}
               onClick={() => {
                 cancelGesture();
+                onCancelPlacement?.();
                 setMode(value);
               }}
             >
@@ -619,11 +741,19 @@ export function LevelCanvas({
         </div>
       )}
       <div className="fatfish-canvas-wrap">
-        {onPlaceFish && (
+        {pick && (
           <div className="fatfish-placement-notice" role="status">
-            {text('place_fish_mode')}{' '}
+            {pick.kind === 'fish'
+              ? text('place_row_caption', {
+                  count: Math.min(fishCount, limits.fish - level.fish.length),
+                })
+              : text('select_location', {
+                  name: pick.resourceKey
+                    ? text(toolCopy[pick.resourceKey])
+                    : text(objectLabels[pick.kind]),
+                })}{' '}
             <button type="button" onClick={onCancelPlacement}>
-              {text('cancel_contour')}
+              {text('stop_placement')}
             </button>
           </div>
         )}
@@ -645,9 +775,10 @@ export function LevelCanvas({
               aria-label={text('canvas_label')}
               className="fatfish-level-map"
               tabIndex={0}
-              data-mode={onPlaceFish ? 'place' : mode}
+              data-mode={pick ? 'place' : mode}
               viewBox={WORKSPACE_VIEW_BOX}
               onKeyDown={keyDown}
+              onPointerDownCapture={capture}
               onPointerDown={down}
               onPointerMove={move}
               onPointerLeave={() => {
@@ -658,6 +789,8 @@ export function LevelCanvas({
               }}
               onPointerUp={end}
               onPointerCancel={(event) => end(event, true)}
+              onLostPointerCapture={(event) => end(event, true)}
+              onContextMenu={(event) => event.preventDefault()}
             >
               <defs>
                 <pattern
@@ -739,7 +872,7 @@ export function LevelCanvas({
                           pointerEvents="none"
                           transform={'translate(' + x + ' ' + (y - 5) + ')'}
                         >
-                          <text>{name({ kind, id: item.id })}</text>
+                          <text>#{item.id}</text>
                         </g>
                       )}
                     </g>
@@ -770,8 +903,7 @@ export function LevelCanvas({
                               x: at.x - (center?.x ?? 0),
                               y: at.y - (center?.y ?? 0),
                             });
-                            const problem =
-                              polygonError(changed, selected!) ?? localValidation(changed);
+                            const problem = editIssue(level, changed, selected!);
                             setVertex({ ...address, index: index + 1 });
                             setGeometryError(problem);
                             if (problem) {
@@ -813,10 +945,6 @@ export function LevelCanvas({
                           event.stopPropagation();
                           svg.current?.focus({ preventScroll: true });
                           setVertex(address);
-                          pointers.current.set(event.pointerId, {
-                            x: event.clientX,
-                            y: event.clientY,
-                          });
                           drag.current = {
                             pointer: event.pointerId,
                             selection: selected!,
@@ -825,7 +953,6 @@ export function LevelCanvas({
                             vertex: address,
                             moveHole: moveHole && address.hole !== null,
                           };
-                          svg.current?.setPointerCapture(event.pointerId);
                         }}
                       />
                     );
@@ -867,13 +994,36 @@ export function LevelCanvas({
                   />
                   {labels && (
                     <text className="fatfish-object-label" y="-18">
-                      {name({ kind: 'fish', id: fish.id })}
+                      {fish.id}
                     </text>
                   )}
                 </g>
               ))}
-              {ghost && (
+              {selected &&
+              mode === 'move' &&
+              !pick &&
+              shown[selected.kind].some((item) => item.id === selected.id) ? (
+                <TransformHandles
+                  box={selectionBounds(shown, selected)}
+                  ratio={ratio}
+                  canResize={selected.kind !== 'fish'}
+                />
+              ) : null}
+              {ghostPlan?.shape ? (
+                <path
+                  className="fatfish-placement-ghost"
+                  pointerEvents="none"
+                  d={polygonPath(ghostPlan.shape)}
+                  fill={ghostInvalid ? '#de483a5e' : '#1a917b5e'}
+                  stroke={ghostInvalid ? '#b21635' : '#096555'}
+                  strokeWidth={2}
+                  strokeDasharray="6 3"
+                  data-invalid={ghostInvalid}
+                />
+              ) : null}
+              {ghostPlan?.fish.map((ghost, i) => (
                 <g
+                  key={i}
                   className="fatfish-placement-ghost"
                   data-invalid={ghostInvalid}
                   pointerEvents="none"
@@ -893,8 +1043,8 @@ export function LevelCanvas({
                     strokeWidth={2}
                   />
                 </g>
-              )}
-              {cursor && (geometryError || ghostInvalid || (hover && !onPlaceFish)) && (
+              ))}
+              {cursor && (geometryError || ghostInvalid || (hover && !pick)) && (
                 <text
                   className={
                     'fatfish-cursor-hint' + (geometryError || ghostInvalid ? ' is-error' : '')
@@ -906,7 +1056,7 @@ export function LevelCanvas({
                   {geometryError
                     ? describeIssue(geometryError, text)
                     : ghostInvalid
-                      ? text('placement_collision')
+                      ? text(ghostPlan?.issue ?? 'placement_collision')
                       : hover
                         ? name(hover)
                         : ''}
@@ -920,6 +1070,9 @@ export function LevelCanvas({
       {geometryError && (
         <div className="fatfish-error" role="alert">
           <p>{describeIssue(geometryError, text)}</p>
+          <button type="button" onClick={cancelGesture}>
+            {text('discard_preview')}
+          </button>
           <Fold plain title={text('technical_details')}>
             {geometryError}
           </Fold>

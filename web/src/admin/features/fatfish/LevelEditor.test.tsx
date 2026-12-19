@@ -6,28 +6,102 @@ import { blankLevel } from './draft';
 import { LevelManager } from './LevelEditor';
 
 const api = vi.hoisted(() => ({
-  listLevels: vi.fn(), getLevel: vi.fn(), saveLevel: vi.fn(), deleteLevel: vi.fn(),
-  listVersions: vi.fn(), getVersion: vi.fn(), listPlaytests: vi.fn(),
-  publishVersion: vi.fn(), validateLevelOnServer: vi.fn(),
+  listLevels: vi.fn(),
+  getLevel: vi.fn(),
+  saveLevel: vi.fn(),
+  deleteLevel: vi.fn(),
+  listVersions: vi.fn(),
+  getVersion: vi.fn(),
+  listPlaytests: vi.fn(),
+  publishVersion: vi.fn(),
+  validateLevelOnServer: vi.fn(),
 }));
 vi.mock('./api', () => ({ ...api }));
 vi.mock('@shared/components/AsyncLeaveDialog', () => ({ AsyncLeaveDialog: () => null }));
 vi.mock('./playtestApi', () => ({ currentPlaytest: async () => null }));
 vi.mock('./ExamplePicker', () => ({ ExamplePicker: () => null }));
 
-const first = { id: 'ffl_first', title: 'First level', description: 'One', draft: blankLevel(), revision: '1', created_at: 1, updated_at: 1 };
+const first = {
+  id: 'ffl_first',
+  title: 'First level',
+  description: 'One',
+  draft: blankLevel(),
+  revision: '1',
+  created_at: 1,
+  updated_at: 1,
+};
 const second = { ...first, id: 'ffl_second', title: 'Second level' };
 
 describe('Fat Fish level editor', () => {
   beforeEach(() => {
-    api.listLevels.mockResolvedValue({ items: [first, second], page: 1, page_size: 20, has_more: false });
-    api.getLevel.mockImplementation(async (id: string) => id === first.id ? first : second);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    api.listLevels.mockResolvedValue({
+      items: [first, second],
+      page: 1,
+      page_size: 20,
+      has_more: false,
+    });
+    api.getLevel.mockImplementation(async (id: string) => (id === first.id ? first : second));
     api.listVersions.mockResolvedValue({ items: [], page: 1, page_size: 20, has_more: false });
     api.listPlaytests.mockResolvedValue([]);
     api.validateLevelOnServer.mockReset().mockResolvedValue({ content_hash: 'a'.repeat(64) });
     api.saveLevel.mockReset();
     api.deleteLevel.mockReset();
     api.publishVersion.mockReset();
+  });
+
+  it('groups typing and restores the whole draft when undoing a legacy import', async () => {
+    const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    const title = screen.getByLabelText('Title'),
+      description = screen.getByLabelText('Description');
+    const button = (name: string) => screen.getByRole('button', { name });
+    await view.user.type(title, 'Morning draft');
+    await view.user.type(description, 'Breakfast');
+    await view.user.click(button('Undo'));
+    expect(title).toHaveValue('Morning draft');
+    expect(description).toHaveValue('');
+    await view.user.click(button('Redo'));
+    expect(description).toHaveValue('Breakfast');
+    const example = {
+      format: 'fat-fish-level',
+      version: 2,
+      level: {
+        title: 'Other draft',
+        brief: 'Late night',
+        total: 2,
+        target: 1,
+        duration: 60,
+        speed: 72,
+        spawn: { x: 90, y: 420, heading: 0 },
+        goal: { id: 'bowl', x: 380, y: 300, rx: 30, ry: 20, required: 0, capacity: 0 },
+        tools: [],
+        hazards: [],
+        solids: [],
+        gates: [],
+        switches: [],
+        flows: [],
+      },
+    };
+    fireEvent.change(screen.getByLabelText('Import level file'), {
+      target: { files: [{ size: 500, text: async () => JSON.stringify(example) }] },
+    });
+    await view.user.click(
+      within(await screen.findByRole('alertdialog'))
+        .getAllByRole('button')
+        .at(-1)!,
+    );
+    await waitFor(() => expect(title).toHaveValue('Other draft'));
+    expect(button('Save draft')).toBeDisabled();
+    expect(screen.getByLabelText('Duration (seconds)')).toHaveValue(60);
+    await view.user.click(button('Undo'));
+    expect(title).toHaveValue('Morning draft');
+    expect(description).toHaveValue('Breakfast');
+    expect(screen.getByLabelText('Duration (seconds)')).toHaveValue(90);
+    expect(button('Save draft')).toBeEnabled();
+    await view.user.click(button('Redo'));
+    expect(title).toHaveValue('Other draft');
+    expect(button('Save draft')).toBeDisabled();
   });
 
   it('supports undo/redo and sends the edited validated draft with a retained key', async () => {
@@ -38,7 +112,8 @@ describe('Fat Fish level editor', () => {
     await screen.findByRole('heading', { name: 'Level directory' });
     await view.user.type(screen.getByLabelText('Title'), 'New level');
     const duration = screen.getByLabelText('Duration (seconds)');
-    fireEvent.change(duration, { target: { value: '120' } }); fireEvent.blur(duration);
+    fireEvent.change(duration, { target: { value: '120' } });
+    fireEvent.blur(duration);
     expect(duration).toHaveValue(120);
     await view.user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(duration).toHaveValue(90);
@@ -48,42 +123,70 @@ describe('Fat Fish level editor', () => {
     await waitFor(() => expect(api.saveLevel).toHaveBeenCalledTimes(1));
     const [id, input, key] = api.saveLevel.mock.calls[0];
     expect(id).toBeNull();
-    expect(input).toMatchObject({ title: 'New level', draft: { engine_version: 4, duration_seconds: 120 } });
+    expect(input).toMatchObject({
+      title: 'New level',
+      draft: { engine_version: 4, duration_seconds: 120 },
+    });
     expect(key).toMatch(/^[A-Za-z0-9_-]{22}$/);
   });
 
-  it.each([1, 2, 3] as const)('explicitly converts version %s with undo and a required save before publication', async (version) => {
-    const legacy = { ...first, draft: { ...first.draft, engine_version: version, speed_pixels_per_second: 76 } };
-    api.getLevel.mockResolvedValue(legacy);
-    api.saveLevel.mockImplementation(async (_id, input) => ({ ...legacy, ...input, revision: '2' }));
-    const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
-    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
-    await view.user.click(await screen.findByRole('button', { name: /First level/ }));
-    expect(await screen.findByText('This level uses older rules. Convert it to continue editing.')).toBeInTheDocument();
-    const publish = screen.getByRole('button', { name: 'Publish version' });
-    expect(publish).toBeEnabled();
-    await view.user.click(screen.getByRole('button', { name: 'Convert to new draft' }));
-    expect(screen.queryByText('This level uses older rules. Convert it to continue editing.')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Speed (pixels/second)')).toHaveValue(76);
-    expect(publish).toBeDisabled();
-    expect(api.saveLevel).not.toHaveBeenCalled();
-    expect(api.publishVersion).not.toHaveBeenCalled();
-    await view.user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('This level uses older rules. Convert it to continue editing.')).toBeInTheDocument();
-    expect(publish).toBeEnabled();
-    await view.user.click(screen.getByRole('button', { name: 'Redo' }));
-    expect(screen.queryByText('This level uses older rules. Convert it to continue editing.')).not.toBeInTheDocument();
-    expect(publish).toBeDisabled();
-    await view.user.click(screen.getByRole('button', { name: 'Save draft' }));
-    await waitFor(() => expect(api.saveLevel).toHaveBeenCalledTimes(1));
-    expect(api.saveLevel.mock.calls[0].slice(0, 2)).toEqual([legacy.id, {
-      title: legacy.title, description: legacy.description,
-      draft: { ...legacy.draft, engine_version: 4 }, expected_revision: '1',
-    }]);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Publish version' })).toBeEnabled());
-    expect(legacy.draft.engine_version).toBe(version);
-    expect(api.publishVersion).not.toHaveBeenCalled();
-  });
+  it.each([1, 2, 3] as const)(
+    'explicitly converts version %s with undo and a required save before publication',
+    async (version) => {
+      const legacy = {
+        ...first,
+        draft: { ...first.draft, engine_version: version, speed_pixels_per_second: 76 },
+      };
+      api.getLevel.mockResolvedValue(legacy);
+      api.saveLevel.mockImplementation(async (_id, input) => ({
+        ...legacy,
+        ...input,
+        revision: '2',
+      }));
+      const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+      await view.user.click(await screen.findByRole('button', { name: /First level/ }));
+      expect(
+        await screen.findByText('This level uses older rules. Convert it to continue editing.'),
+      ).toBeInTheDocument();
+      const publish = screen.getByRole('button', { name: 'Publish version' });
+      expect(publish).toBeEnabled();
+      await view.user.click(screen.getByRole('button', { name: 'Convert to new draft' }));
+      expect(
+        screen.queryByText('This level uses older rules. Convert it to continue editing.'),
+      ).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Speed (pixels/second)')).toHaveValue(76);
+      expect(publish).toBeDisabled();
+      expect(api.saveLevel).not.toHaveBeenCalled();
+      expect(api.publishVersion).not.toHaveBeenCalled();
+      await view.user.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(
+        await screen.findByText('This level uses older rules. Convert it to continue editing.'),
+      ).toBeInTheDocument();
+      expect(publish).toBeEnabled();
+      await view.user.click(screen.getByRole('button', { name: 'Redo' }));
+      expect(
+        screen.queryByText('This level uses older rules. Convert it to continue editing.'),
+      ).not.toBeInTheDocument();
+      expect(publish).toBeDisabled();
+      await view.user.click(screen.getByRole('button', { name: 'Save draft' }));
+      await waitFor(() => expect(api.saveLevel).toHaveBeenCalledTimes(1));
+      expect(api.saveLevel.mock.calls[0].slice(0, 2)).toEqual([
+        legacy.id,
+        {
+          title: legacy.title,
+          description: legacy.description,
+          draft: { ...legacy.draft, engine_version: 4 },
+          expected_revision: '1',
+        },
+      ]);
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Publish version' })).toBeEnabled(),
+      );
+      expect(legacy.draft.engine_version).toBe(version);
+      expect(api.publishVersion).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps an edited draft after a revision conflict and refuses a directory switch', async () => {
     api.saveLevel.mockRejectedValue(new ApiError('conflict', 'Revision changed', 409));
@@ -91,7 +194,8 @@ describe('Fat Fish level editor', () => {
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
     await view.user.click(await screen.findByRole('button', { name: /First level/ }));
     const title = await screen.findByLabelText('Title');
-    await view.user.clear(title); await view.user.type(title, 'My edit');
+    await view.user.clear(title);
+    await view.user.type(title, 'My edit');
     await view.user.click(screen.getByRole('button', { name: 'Save draft' }));
     await screen.findByText('Revision changed');
     expect(title).toHaveValue('My edit');
@@ -118,7 +222,8 @@ describe('Fat Fish level editor', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
     await screen.findByRole('heading', { name: 'Level directory' });
-    fireEvent.change(screen.getByLabelText('Duration (seconds)'), { target: { value: '0' } }); fireEvent.blur(screen.getByLabelText('Duration (seconds)'));
+    fireEvent.change(screen.getByLabelText('Duration (seconds)'), { target: { value: '0' } });
+    fireEvent.blur(screen.getByLabelText('Duration (seconds)'));
     expect(screen.getByLabelText('Level canvas')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Duration must be/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
@@ -129,7 +234,12 @@ describe('Fat Fish level editor', () => {
 
   it('confirms library deletion, sends its revision, and clears the deleted editor', async () => {
     api.deleteLevel.mockImplementation(async () => {
-      api.listLevels.mockResolvedValue({ items: [second], page: 1, page_size: 20, has_more: false });
+      api.listLevels.mockResolvedValue({
+        items: [second],
+        page: 1,
+        page_size: 20,
+        has_more: false,
+      });
       return { id: first.id, revision: '2', deleted_at: 10 };
     });
     const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
@@ -141,24 +251,35 @@ describe('Fat Fish level editor', () => {
     await view.user.click(screen.getByRole('button', { name: 'Cancel' }));
     await view.user.click(screen.getByRole('button', { name: 'File' }));
     await view.user.click(await screen.findByRole('menuitem', { name: 'Delete level' }));
-    await view.user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete level' }));
+    await view.user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete level' }),
+    );
     await waitFor(() => expect(api.deleteLevel).toHaveBeenCalledTimes(1));
-    expect(api.deleteLevel.mock.calls[0]).toEqual([first.id, '1', expect.stringMatching(/^[A-Za-z0-9_-]{22}$/)]);
+    expect(api.deleteLevel.mock.calls[0]).toEqual([
+      first.id,
+      '1',
+      expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
+    ]);
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await screen.findByRole('heading', { name: 'New level draft' });
     expect(screen.getByLabelText('Title')).toHaveValue('');
-    await waitFor(() => expect(screen.queryByRole('button', { name: /First level/ })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /First level/ })).not.toBeInTheDocument(),
+    );
   });
 
   it('freezes an uncertain deletion and retries the original request with the same key', async () => {
-    api.deleteLevel.mockRejectedValueOnce(new ApiError('unavailable', 'Response lost', 502))
+    api.deleteLevel
+      .mockRejectedValueOnce(new ApiError('unavailable', 'Response lost', 502))
       .mockResolvedValueOnce({ id: first.id, revision: '2', deleted_at: 10 });
     const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
     await view.user.click(await screen.findByRole('button', { name: /First level/ }));
     await view.user.click(screen.getByRole('button', { name: 'File' }));
     await view.user.click(await screen.findByRole('menuitem', { name: 'Delete level' }));
-    await view.user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete level' }));
+    await view.user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete level' }),
+    );
     await screen.findByText('Deletion is unconfirmed. Try deleting again.');
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Publish version' })).toBeDisabled();
@@ -179,30 +300,42 @@ describe('Fat Fish level editor', () => {
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Unsaved work' } });
     await view.user.click(screen.getByRole('button', { name: 'File' }));
     await view.user.click(await screen.findByRole('menuitem', { name: 'Delete level' }));
-    await view.user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete level' }));
+    await view.user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete level' }),
+    );
     await screen.findByText('Level changed elsewhere');
     expect(screen.getByLabelText('Title')).toHaveValue('Unsaved work');
     await view.user.click(screen.getByRole('button', { name: 'File' }));
     expect(await screen.findByRole('menuitem', { name: 'Delete level' })).toBeEnabled();
   });
 
-  it.each([400, 502])('uses edited input after a confirmed rejection and retains unknown input (%s)', async (status) => {
-    api.validateLevelOnServer.mockRejectedValue(new ApiError('validation_failed', 'Cannot prepare yet', status));
-    const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
-    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
-    await screen.findByRole('heading', { name: 'Level directory' });
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Edited level' } });
-    await view.user.click(screen.getByRole('button', { name: 'Playtest this level' }));
-    await screen.findByText('Cannot prepare yet');
-    fireEvent.change(screen.getByLabelText('Duration (seconds)'), { target: { value: '120' } }); fireEvent.blur(screen.getByLabelText('Duration (seconds)'));
-    await view.user.click(screen.getByRole('button', { name: status === 502 ? 'Continue preparing this playtest' : 'Playtest this level' }));
-    await waitFor(() => expect(api.validateLevelOnServer).toHaveBeenCalledTimes(2));
-    const [firstCall, nextCall] = api.validateLevelOnServer.mock.calls;
-    expect(nextCall[0].duration_seconds).toBe(status === 502 ? 90 : 120);
-    if (status === 502) expect(nextCall[1]).toBe(firstCall[1]);
-    else expect(nextCall[1]).not.toBe(firstCall[1]);
-    expect(api.saveLevel).not.toHaveBeenCalled();
-  });
+  it.each([400, 502])(
+    'uses edited input after a confirmed rejection and retains unknown input (%s)',
+    async (status) => {
+      api.validateLevelOnServer.mockRejectedValue(
+        new ApiError('validation_failed', 'Cannot prepare yet', status),
+      );
+      const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+      await screen.findByRole('heading', { name: 'Level directory' });
+      fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Edited level' } });
+      await view.user.click(screen.getByRole('button', { name: 'Playtest this level' }));
+      await screen.findByText('Cannot prepare yet');
+      fireEvent.change(screen.getByLabelText('Duration (seconds)'), { target: { value: '120' } });
+      fireEvent.blur(screen.getByLabelText('Duration (seconds)'));
+      await view.user.click(
+        screen.getByRole('button', {
+          name: status === 502 ? 'Continue preparing this playtest' : 'Playtest this level',
+        }),
+      );
+      await waitFor(() => expect(api.validateLevelOnServer).toHaveBeenCalledTimes(2));
+      const [firstCall, nextCall] = api.validateLevelOnServer.mock.calls;
+      expect(nextCall[0].duration_seconds).toBe(status === 502 ? 90 : 120);
+      if (status === 502) expect(nextCall[1]).toBe(firstCall[1]);
+      else expect(nextCall[1]).not.toBe(firstCall[1]);
+      expect(api.saveLevel).not.toHaveBeenCalled();
+    },
+  );
 
   it('clears the saved notice when the draft changes', async () => {
     api.saveLevel.mockImplementation(async (_id, input) => ({ ...first, ...input, revision: '2' }));
@@ -214,5 +347,4 @@ describe('Fat Fish level editor', () => {
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed after saving' } });
     expect(screen.queryByText('Draft saved.')).not.toBeInTheDocument();
   });
-
 });

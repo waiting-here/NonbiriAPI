@@ -1,5 +1,12 @@
-import type { Level, Point } from '@shared/fatfish/engine/types';
-import { cloneLevel, localValidation, shapeAt, utf8Bytes, type Selection } from './draft';
+import {
+  DRAG_BUFFER,
+  FIELD_WIDTH,
+  FIELD_HEIGHT,
+  FISH_RADIUS,
+  type Level,
+  type Point,
+} from '@shared/fatfish/engine/types';
+import { GRID, moveSelection, localValidation, shapeAt, utf8Bytes, type Selection } from './draft';
 import { polygonError } from './polygonEdit';
 import type { useFatFishText } from './copy';
 
@@ -103,39 +110,108 @@ export function selectionCenter(level: Level, selection: Selection): Point {
   return fish ? { x: fish.x, y: fish.y } : { x: 240 * 64, y: 280 * 64 };
 }
 
+export interface Bounds extends Point {
+  width: number;
+  height: number;
+}
+export function selectionBounds(level: Level, selection: Selection): Bounds {
+  const shape = shapeAt(level, selection);
+  if (!shape) {
+    const fish = level.fish.find((item) => item.id === selection.id);
+    return {
+      x: fish?.x ?? FIELD_WIDTH / 2,
+      y: fish?.y ?? FIELD_HEIGHT / 2,
+      width: 2 * FISH_RADIUS,
+      height: 2 * FISH_RADIUS,
+    };
+  }
+  const xs = shape.outer.map((point) => point.x),
+    ys = shape.outer.map((point) => point.y);
+  const left = Math.min(...xs),
+    top = Math.min(...ys),
+    width = Math.max(...xs) - left,
+    height = Math.max(...ys) - top;
+  return { x: left + width / 2, y: top + height / 2, width, height };
+}
+
+// A different, unfinished part of a draft must not veto a free slot. Test
+// inexpensive visible extents, and move the model just once after choosing.
 export function nearestPlacement(level: Level, selection: Selection, center: Point): Level {
-  const original = selectionCenter(level, selection);
-  const occupied = Object.keys(objectLabels).flatMap((kind) =>
+  const item = selectionBounds(level, selection);
+  const rest = Object.keys(objectLabels).flatMap((kind) =>
     level[kind as Selection['kind']]
-      .filter((item) => item.id !== selection.id)
-      .map((item) => selectionCenter(level, { kind: kind as Selection['kind'], id: item.id })),
+      .filter((other) => other.id !== selection.id)
+      .map((other) => ({
+        ...selectionBounds(level, { kind: kind as Selection['kind'], id: other.id }),
+        kind,
+      })),
   );
-  const offsets = [{ x: 0, y: 0 }];
-  for (let radius = 32; radius <= 544; radius += 32) {
-    for (let y = -radius; y <= radius; y += 32)
-      for (let x = -radius; x <= radius; x += 32)
-        if (Math.max(Math.abs(x), Math.abs(y)) === radius) offsets.push({ x: x * 64, y: y * 64 });
-  }
-  for (const offset of offsets) {
-    const x = Math.round(center.x + offset.x),
-      y = Math.round(center.y + offset.y);
-    if (occupied.some((point) => Math.hypot(x - point.x, y - point.y) < 40 * 64)) continue;
-    const next = cloneLevel(level),
-      dx = x - original.x,
-      dy = y - original.y;
-    if (selection.kind === 'fish' || selection.kind === 'tools') {
-      const item = next[selection.kind].find((item) => item.id === selection.id)!;
-      item.x += dx;
-      item.y += dy;
-    } else {
-      const polygon = next[selection.kind].find((item) => item.id === selection.id)!.polygon;
-      for (const ring of [polygon.outer, ...polygon.holes])
-        for (const point of ring) {
-          point.x += dx;
-          point.y += dy;
-        }
+  const buffer =
+    selection.kind === 'tools' &&
+    (center.x < 0 || center.x > FIELD_WIDTH || center.y < 0 || center.y > FIELD_HEIGHT)
+      ? DRAG_BUFFER
+      : 0;
+  const limit = (arg: number, extent: number, size: number) =>
+    Math.max(size / 2 - buffer, Math.min(extent + buffer - size / 2, arg));
+  const origin = {
+    x: Math.round(limit(center.x, FIELD_WIDTH, item.width) - item.x),
+    y: Math.round(limit(center.y, FIELD_HEIGHT, item.height) - item.y),
+  };
+  let best = origin,
+    cost = Infinity;
+  const test = (dx: number, dy: number) => {
+    const x = item.x + dx,
+      y = item.y + dy;
+    if (
+      x < item.width / 2 - buffer ||
+      y < item.height / 2 - buffer ||
+      x + item.width / 2 > FIELD_WIDTH + buffer ||
+      y + item.height / 2 > FIELD_HEIGHT + buffer
+    )
+      return;
+    const d = (x - center.x) ** 2 + (y - center.y) ** 2;
+    if (d >= cost) return;
+    let weight = d;
+    for (const other of rest) {
+      const ox = (item.width + other.width) / 2 - Math.abs(x - other.x);
+      const oy = (item.height + other.height) / 2 - Math.abs(y - other.y);
+      if (ox < -4 * 64 || oy < -4 * 64) continue;
+      // Prefer a clear perimeter. If the entire field is covered in flow
+      // zones, sharing one is better than obscuring a bowl or a switch.
+      const overlap = ox > 0 && oy > 0;
+      const soft = other.kind === 'directions' || selection.kind === 'directions';
+      weight += overlap ? ((soft ? 850 : 2000) * 64) ** 2 + ox * oy : (42 * 64) ** 2;
+      if (weight >= cost) return;
     }
-    if (!localValidation(next)) return next;
+    best = { x: dx, y: dy };
+    cost = weight;
+  };
+  test(origin.x, origin.y);
+  for (
+    let radius = GRID;
+    radius <= Math.max(FIELD_WIDTH, FIELD_HEIGHT) + 2 * buffer;
+    radius += GRID
+  ) {
+    if (cost <= (radius - GRID) ** 2) break;
+    for (let offset = -radius; offset <= radius; offset += GRID) {
+      test(origin.x + radius, origin.y + offset);
+      test(origin.x - radius, origin.y + offset);
+      if (Math.abs(offset) < radius) {
+        test(origin.x + offset, origin.y + radius);
+        test(origin.x + offset, origin.y - radius);
+      }
+    }
   }
-  return level;
+  return moveSelection(level, selection, best.x, best.y, false);
+}
+
+// Draft-wide checks govern saving. An unrelated, already reported problem
+// must not freeze properties or gestures on a different object.
+export function editIssue(previous: Level, next: Level, selection: Selection) {
+  const problem = selection.kind === 'fish' ? null : polygonError(next, selection);
+  if (problem) return problem;
+  const raw = localValidation(next);
+  if (!raw || raw !== localValidation(previous)) return raw;
+  const where = issueSelection(raw, next, null);
+  return where?.kind === selection.kind && where.id === selection.id ? raw : null;
 }
