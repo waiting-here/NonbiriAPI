@@ -2,7 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useActivityText } from '@shared/limitedactivities/copy';
 import { normalizeLevel } from './engine/canonical';
 import type { EngineState, Level, Point } from './engine/types';
-import { drawableDraft, drawFatFishScene, newFishMotion, type SceneOptions } from './scene';
+import {
+  drawableDraft,
+  drawFishFloor,
+  drawFatFishScene,
+  newFishMotion,
+  type SceneOptions,
+} from './scene';
 import { workspacePoint, WORKSPACE_WIDTH, WORKSPACE_HEIGHT } from './workspace';
 import { loadFatFishArt, type FatFishArt } from './art';
 
@@ -89,6 +95,27 @@ export function FatFishCanvas({
     resize();
     return () => observer.disconnect();
   }, [ref]);
+  // A live board reuses its opaque floor between moves. Preview cards
+  // draw once and don't need a second full-size canvas.
+  const interactive = Boolean(onPointerDown);
+  const floor = useRef<HTMLCanvasElement | null>(null);
+  useLayoutEffect(() => {
+    if (!interactive || !art) return;
+    const surface = document.createElement('canvas');
+    surface.width = pixels.width;
+    surface.height = pixels.height;
+    const ctx = surface.getContext('2d');
+    if (!ctx) return;
+    const sx = pixels.width / width,
+      sy = pixels.height / height;
+    ctx.setTransform(sx, 0, 0, sy, 128 * sx, 128 * sy);
+    drawFishFloor(ctx, art);
+    floor.current = surface;
+    return () => {
+      floor.current = null;
+      surface.width = surface.height = 0;
+    };
+  }, [interactive, art, pixels]);
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d');
     if (ctx) {
@@ -99,6 +126,7 @@ export function FatFishCanvas({
         preview,
         trails,
         motion: motion.current,
+        floor: floor.current,
         reducedMotion: reduced,
       });
     }

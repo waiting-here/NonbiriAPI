@@ -227,6 +227,7 @@ export function newFishMotion(): FishMotion {
   return { tick: -1, fish: new Map() };
 }
 export interface SceneOptions {
+  floor?: HTMLCanvasElement | null;
   preview?: Piece | null;
   reducedMotion?: boolean;
   motion?: FishMotion;
@@ -652,15 +653,7 @@ function drawShoal(
   for (const draw of events) draw();
 }
 
-export function drawFatFishScene(
-  ctx: CanvasRenderingContext2D,
-  level: Level,
-  state?: EngineState | null,
-  art?: FatFishArt | null,
-  selectedTool?: number | null,
-  bowlLabel?: (required: number, capacity: number) => string,
-  opts: SceneOptions = {},
-): void {
+export function drawFishFloor(ctx: Ctx, art?: FatFishArt | null) {
   ctx.clearRect(-128, -128, 736, 816);
   ctx.fillStyle = '#dae7df';
   ctx.fillRect(-128, -128, 736, 816);
@@ -700,6 +693,19 @@ export function drawFatFishScene(
     ctx.stroke();
   }
   ctx.restore();
+}
+
+export function drawFatFishScene(
+  ctx: CanvasRenderingContext2D,
+  level: Level,
+  state?: EngineState | null,
+  art?: FatFishArt | null,
+  selectedTool?: number | null,
+  bowlLabel?: (required: number, capacity: number) => string,
+  opts: SceneOptions = {},
+): void {
+  if (opts.floor) ctx.drawImage(opts.floor, -128, -128, 736, 816);
+  else drawFishFloor(ctx, art);
   const tick = opts.reducedMotion ? 0 : (state?.tick ?? 0);
   for (const zone of level.directions) drawFlow(ctx, zone, art, tick);
   level.solids.forEach((item) => {
