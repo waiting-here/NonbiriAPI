@@ -52,6 +52,22 @@ describe('Fat Fish level editor', () => {
     api.publishVersion.mockReset();
   });
 
+  it('shows every kind of piece together without changing the draft or the placement tool', async () => {
+    const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+    const show = await screen.findByRole('button', { name: 'All 12 pieces' });
+    const tray = document.getElementById(show.getAttribute('aria-controls')!)!;
+    expect(show).toHaveAttribute('aria-expanded', 'false');
+    await view.user.click(show);
+    expect(tray).toHaveAttribute('data-expanded');
+    expect(within(tray).getAllByRole('button')).toHaveLength(12);
+    const fish = within(tray).getByRole('button', { name: 'Add Fish' });
+    await view.user.click(fish);
+    await view.user.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(fish).toHaveAttribute('aria-pressed', 'true');
+    expect(tray).not.toHaveAttribute('data-expanded');
+    expect(api.saveLevel).not.toHaveBeenCalled();
+  });
+
   it('opens a compact server draft that omits optional object and hole lists', async () => {
     const draft = {
       ...first.draft,

@@ -1,5 +1,5 @@
 import { releaseCapture, usePointerInterruption } from '@shared/fatfish/usePointerInterruption';
-import { useCallback, useRef, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useId, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { Toggle } from '@shared/components/ui';
 import { toolIcon, toolNames } from '@shared/fatfish/art';
 import type { Level } from '@shared/fatfish/engine/types';
@@ -10,6 +10,7 @@ import type { LevelCanvasHandle } from './LevelCanvas';
 import type { Stamp } from './placement';
 import { useFatFishText, toolCopy } from './copy';
 
+const tools = Object.keys(toolNames);
 const skins = {
   fish: '',
   solids: 'router-wedge',
@@ -46,6 +47,8 @@ export function ObjectPalette({
   disabled: boolean;
 }) {
   const text = useFatFishText();
+  const trayId = useId();
+  const [expanded, setExpanded] = useState(false);
   const contact = useRef<{
     id: number;
     source: HTMLButtonElement;
@@ -136,13 +139,23 @@ export function ObjectPalette({
     <aside className="fatfish-palette" inert={disabled} aria-label={text('add')}>
       <div className="ff-palette-heading">
         <h3>{text('draw_place')}</h3>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={trayId}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded
+            ? text('collapse_pieces')
+            : text('all_pieces', { count: objectKinds.length + tools.length })}
+        </button>
         <Toggle label={text('select_place')} checked={armed} onChange={onArm} />
       </div>
-      <div className="ff-tile-tray">
+      <div id={trayId} className="ff-tile-tray" data-expanded={expanded || undefined}>
         <div className="fatfish-palette-buttons">{objectKinds.map((kind) => tile({ kind }))}</div>
         <h4>{text('add_movable_pieces')}</h4>
         <div className="fatfish-tool-palette" role="group" aria-label={text('add_movable_pieces')}>
-          {Object.keys(toolNames).map((resourceKey) => tile({ kind: 'tools', resourceKey }))}
+          {tools.map((resourceKey) => tile({ kind: 'tools', resourceKey }))}
         </div>
       </div>
       {pick?.kind === 'fish' ? (

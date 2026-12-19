@@ -2094,6 +2094,8 @@
         "node_already_linked": "目标已经要求通过这一关。",
         "node_saved": "已保存「{{name}}」",
         "draw_place": "添加",
+        "all_pieces": "全部 {{count}} 件",
+        "collapse_pieces": "收起道具",
         "sample_figures": "{{count}} 条 · {{seconds}} 秒",
         "duplicate_item": "复制一份",
         "object_list": "选中对象",

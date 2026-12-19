@@ -87,6 +87,8 @@ const keys = {
   node_already_linked: 'admin.fatfish.workspace.node_already_linked',
   node_saved: 'admin.fatfish.workspace.node_saved',
   draw_place: 'admin.fatfish.workspace.draw_place',
+  all_pieces: 'admin.fatfish.workspace.all_pieces',
+  collapse_pieces: 'admin.fatfish.workspace.collapse_pieces',
   sample_figures: 'admin.fatfish.workspace.sample_figures',
   duplicate_item: 'admin.fatfish.workspace.duplicate_item',
   object_list: 'admin.fatfish.workspace.object_list',

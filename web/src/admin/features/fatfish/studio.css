@@ -274,6 +274,9 @@
 .fatfish-admin .ff-palette-heading {
   justify-content: space-between;
 }
+.fatfish-admin .ff-palette-heading > button {
+  display: none;
+}
 .fatfish-admin .ff-palette-heading h3,
 .fatfish-admin .ff-editor-detail h3 {
   font-size: 1rem;
@@ -740,13 +743,35 @@
     padding-block: 0.25rem;
     position: static;
   }
-  .fatfish-admin .fatfish-palette .ff-palette-heading h3 {
-    display: block;
+  .fatfish-admin .ff-palette-heading > button {
+    display: inline-flex;
+    gap: 0.5rem;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 2.75rem;
+    padding-inline: 0.6rem;
+  }
+  .ff-palette-heading > button::after {
+    content: '';
+    width: 0.43rem;
+    height: 0.43rem;
+    border-inline-end: 2px solid;
+    border-block-end: 2px solid;
+    transform: translateY(-20%) rotate(45deg);
+  }
+  .ff-palette-heading > button[aria-expanded='true']::after {
+    transform: translateY(20%) rotate(-135deg);
   }
   .fatfish-admin .ff-palette-heading .nb-toggle {
     min-height: 2.2rem;
   }
-  .ff-tile-tray {
+  .fatfish-admin .ff-tile-tray[data-expanded] :is(.fatfish-palette-buttons, .fatfish-tool-palette) {
+    grid-template-columns: repeat(auto-fill, minmax(min(4rem, 100%), 1fr));
+  }
+  .fatfish-admin .ff-tile-tray[data-expanded] h4 {
+    margin-block: 0.7rem 0.4rem;
+  }
+  .ff-tile-tray:not([data-expanded]) {
     display: flex;
     overflow-x: auto;
     overscroll-behavior-x: contain;
@@ -754,17 +779,19 @@
     scrollbar-width: thin;
     padding: 2px;
   }
-  .fatfish-admin .ff-tile-tray h4 {
+  .fatfish-admin .ff-tile-tray:not([data-expanded]) h4 {
     display: none;
   }
-  .fatfish-admin .ff-tile-tray :is(.fatfish-palette-buttons, .fatfish-tool-palette) {
+  .fatfish-admin
+    .ff-tile-tray:not([data-expanded])
+    :is(.fatfish-palette-buttons, .fatfish-tool-palette) {
     display: flex;
   }
-  .fatfish-admin .ff-tile-tray .fatfish-tool-palette {
+  .fatfish-admin .ff-tile-tray:not([data-expanded]) .fatfish-tool-palette {
     padding-left: 0.4rem;
     border-left: 1px solid var(--nb-color-border-strong);
   }
-  .fatfish-admin .fatfish-palette .ff-palette-piece {
+  .fatfish-admin .ff-tile-tray:not([data-expanded]) .ff-palette-piece {
     flex: none;
     width: 4.4rem;
     min-height: 4rem;

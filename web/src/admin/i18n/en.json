@@ -2094,6 +2094,8 @@
         "node_already_linked": "That clear is already required.",
         "node_saved": "Saved “{{name}}”",
         "draw_place": "Add",
+        "all_pieces": "All {{count}} pieces",
+        "collapse_pieces": "Show less",
         "sample_figures": "{{count}} fish · {{seconds}}s",
         "duplicate_item": "Duplicate",
         "object_list": "Select object",
