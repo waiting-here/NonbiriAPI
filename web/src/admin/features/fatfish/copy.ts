@@ -1,6 +1,23 @@
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 
 const keys = {
+  copy_level: 'admin.fatfish.workspace.copy_level',
+  copy_title: 'admin.fatfish.workspace.copy_title',
+  copy_suffix: 'admin.fatfish.workspace.copy_suffix',
+  copy_explain: 'admin.fatfish.workspace.copy_explain',
+  copy_saved: 'admin.fatfish.workspace.copy_saved',
+  level_changed: 'admin.fatfish.workspace.level_changed',
+  level_diff: 'admin.fatfish.workspace.level_diff',
+  level_both: 'admin.fatfish.workspace.level_both',
+  level_load: 'admin.fatfish.workspace.level_load',
+  level_merge: 'admin.fatfish.workspace.level_merge',
+  level_merged: 'admin.fatfish.workspace.level_merged',
+  level_loaded: 'admin.fatfish.workspace.level_loaded',
+  level_board: 'admin.fatfish.workspace.level_board',
+  level_read_error: 'admin.fatfish.workspace.level_read_error',
+  level_pending_play: 'admin.fatfish.workspace.level_pending_play',
+  latest_layout: 'admin.fatfish.workspace.latest_layout',
+  refresh_draft: 'admin.fatfish.workspace.refresh_draft',
   node_latest_values: 'admin.fatfish.workspace.node_latest_values',
   value_changed: 'admin.fatfish.workspace.value_changed',
   back_map: 'admin.fatfish.workspace.back_map',

@@ -442,6 +442,104 @@ test('eight examples import, roundtrip and pass actual administrator play with s
   }
 });
 
+test('two level editors combine independent edits and preserve incompatible boards as separate drafts', async ({
+  browser,
+}) => {
+  const context = await session(browser, 'admin');
+  try {
+    const a = await context.newPage(),
+      b = await context.newPage();
+    const errors: string[] = [];
+    for (const page of [a, b]) page.on('pageerror', (error) => errors.push(error.message));
+    const entry = fixture().admin_url + '/limited-activities/fat-fish';
+    const name = 'Folding estuary',
+      note = 'Start by opening the left passage.';
+    const title = (page: Page) => page.getByLabel('Title', { exact: true });
+    const hint = (page: Page) => page.getByLabel('Description', { exact: true });
+    const duration = (page: Page) => page.getByLabel('Duration (seconds)', { exact: true });
+    const write = (page: Page, id?: string) =>
+      page.waitForResponse(
+        (r) =>
+          r.url().endsWith(base + '/levels' + (id ? '/' + id : '')) &&
+          r.request().method() === (id ? 'PUT' : 'POST'),
+      );
+    const save = (page: Page) => page.getByRole('button', { name: 'Save draft', exact: true });
+    const commit = async (page: Page, id?: string) => {
+      const next = write(page, id);
+      await save(page).click();
+      const result = await next;
+      expect(result.status()).toBe(200);
+      return result.json() as Promise<{ id: string; revision: string }>;
+    };
+    const read = async (id: string) => (await adminAPI(context, '/levels/' + id)).json();
+    await a.goto(entry);
+    await title(a).fill(name);
+    const level = await commit(a);
+    await b.setViewportSize({ width: 390, height: 844 });
+    await b.goto(entry);
+    await b.getByRole('button', { name, exact: true }).click();
+    await expect(title(b)).toHaveValue(name);
+    await hint(b).fill(note);
+    await duration(a).fill('100');
+    await duration(a).press('Tab');
+    const first = await commit(a, level.id);
+    const merge = b.getByRole('button', { name: 'Combine edits for review', exact: true });
+    if (!(await merge.isVisible())) await save(b).click();
+    await expect(merge).toBeVisible();
+    await expect(save(b)).toBeDisabled();
+    await merge.click();
+    await expect(hint(b)).toHaveValue(note);
+    await expect(duration(b)).toHaveValue('100');
+    expect(await read(level.id)).toMatchObject({
+      revision: first.revision,
+      description: '',
+      draft: { duration_seconds: 100 },
+    });
+    await commit(b, level.id);
+    await duration(b).fill('110');
+    await duration(b).press('Tab');
+    await duration(a).fill('120');
+    await duration(a).press('Tab');
+    const review = a.locator('.ff-level-review');
+    if (!(await review.isVisible())) await save(a).click();
+    await expect(review.getByText(/This level changed elsewhere/)).toBeVisible();
+    await review.getByRole('button', { name: 'Combine edits for review' }).click();
+    await expect(hint(a)).toHaveValue(note);
+    await expect(duration(a)).toHaveValue('120');
+    const latest = await commit(a, level.id);
+    const overlap = b.getByText(/Both drafts changed layout and rules/);
+    if (!(await overlap.isVisible())) await save(b).click();
+    await expect(overlap).toBeVisible();
+    await expect(merge).toHaveCount(0);
+    await b.getByText('View latest layout and description', { exact: true }).click();
+    await capture(b, '16-conflicting-level');
+    await b.locator('.ff-level-review').getByRole('button', { name: 'Save as new level' }).click();
+    const dialog = b.getByRole('alertdialog');
+    await expect(dialog.getByLabel('New level title')).toHaveValue(name + ' (copy)');
+    const created = write(b);
+    await dialog.getByRole('button', { name: 'Save as new level' }).click();
+    const copy = (await (await created).json()) as { id: string };
+    expect(copy.id).not.toBe(level.id);
+    await expect(title(b)).toHaveValue(name + ' (copy)');
+    await expect(duration(b)).toHaveValue('110');
+    await expect(b.locator('.ff-level-review')).toHaveCount(0);
+    expect(await read(copy.id)).toMatchObject({
+      title: name + ' (copy)',
+      description: note,
+      draft: { duration_seconds: 110 },
+    });
+    expect(await read(level.id)).toMatchObject({
+      title: name,
+      revision: latest.revision,
+      description: note,
+      draft: { duration_seconds: 120 },
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
 test('expanded editor preserves palette drops, linked pieces and a shoal as single edits', async ({
   browser,
 }) => {

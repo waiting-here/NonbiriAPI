@@ -1,8 +1,9 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ApiError } from '@shared/query/http';
 import { renderWithProviders } from '../../../../test/unit/support';
-import { blankLevel } from './draft';
+import { blankLevel, utf8Bytes } from './draft';
+import { levelCopyTitle, reviewLevel } from './levelRevisions';
 import { LevelManager } from './LevelEditor';
 
 const api = vi.hoisted(() => ({
@@ -206,6 +207,121 @@ describe('Fat Fish level editor', () => {
     },
   );
 
+  it('keeps local input mounted through a failed refresh and retries the read alone', async () => {
+    const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+    await view.user.click(await screen.findByRole('button', { name: /First level/ }));
+    const title = await screen.findByDisplayValue('First level');
+    fireEvent.change(title, { target: { value: 'Local edits' } });
+    api.getLevel.mockRejectedValueOnce(new ApiError('unavailable', 'Read failed', 503));
+    await act(async () => {
+      await view.queryClient.invalidateQueries({ queryKey: ['fatfish', 'level', first.id] });
+    });
+    expect(await screen.findByText(/Could not refresh this level/)).toBeVisible();
+    expect(screen.getByDisplayValue('Local edits')).toBe(title);
+    await view.user.click(screen.getByRole('button', { name: 'Refresh draft' }));
+    await waitFor(() => expect(screen.queryByText(/Could not refresh this level/)).toBeNull());
+    expect(screen.getByLabelText('Title')).toHaveValue('Local edits');
+    expect(api.saveLevel).not.toHaveBeenCalled();
+  });
+
+  it('recognizes reordered object keys after a server round trip without ignoring fish order', () => {
+    const original = { title: first.title, description: first.description, level: first.draft };
+    const board = { ...first.draft, duration_seconds: 135 };
+    const mine = { ...original, level: board };
+    const reordered = {
+      ...first.draft,
+      fish: first.draft.fish.map(({ id, x, y, heading }) => ({ heading, y, x, id })),
+    };
+    const latest = { ...original, title: 'Renamed', level: reordered };
+    expect(reviewLevel(original, mine, latest)).toMatchObject({
+      changed: ['title'],
+      conflicts: [],
+      combined: { title: 'Renamed', level: board },
+    });
+    const extra = { ...first.draft.fish[0], id: 7 };
+    const more = { ...first.draft, fish: [...first.draft.fish, extra] };
+    expect(
+      reviewLevel({ ...original, level: more }, mine, {
+        ...original,
+        level: { ...more, fish: [extra, ...first.draft.fish] },
+      }).conflicts,
+    ).toEqual(['level']);
+    expect(utf8Bytes(levelCopyTitle('鱼'.repeat(42), ' (copy)'))).toBeLessThanOrEqual(128);
+  });
+
+  it('combines independent title and board edits on request and uses the reviewed revision', async () => {
+    const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    await view.user.click(await screen.findByRole('button', { name: /First level/ }));
+    fireEvent.change(await screen.findByDisplayValue('First level'), {
+      target: { value: 'Tab one' },
+    });
+    const latest = { ...first, draft: { ...first.draft, duration_seconds: 125 }, revision: '2' };
+    api.getLevel.mockResolvedValue(latest);
+    api.saveLevel
+      .mockRejectedValueOnce(new ApiError('conflict', 'Revision changed', 409))
+      .mockResolvedValueOnce({ ...latest, title: 'Tab one', revision: '3' });
+    const save = screen.getByRole('button', { name: 'Save draft' });
+    await view.user.click(save);
+    expect(await screen.findByText(/This level changed elsewhere/)).toBeVisible();
+    expect(screen.getByLabelText('Duration (seconds)')).toHaveValue(90);
+    expect(screen.queryByText('Revision changed')).toBeNull();
+    expect(save).toBeDisabled();
+    await view.user.click(screen.getByRole('button', { name: 'Combine edits for review' }));
+    expect(screen.getByLabelText('Duration (seconds)')).toHaveValue(125);
+    expect(screen.getByLabelText('Title')).toHaveValue('Tab one');
+    expect(api.saveLevel).toHaveBeenCalledTimes(1);
+    await view.user.click(save);
+    await waitFor(() => expect(api.saveLevel).toHaveBeenCalledTimes(2));
+    expect(api.saveLevel.mock.calls[1][1]).toMatchObject({
+      title: 'Tab one',
+      draft: latest.draft,
+      expected_revision: '2',
+    });
+    expect(api.saveLevel.mock.calls[1][2]).not.toBe(api.saveLevel.mock.calls[0][2]);
+  });
+
+  it('saves overlapping board edits separately and retries a lost copy receipt without touching the original', async () => {
+    const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    await view.user.click(await screen.findByRole('button', { name: /First level/ }));
+    await screen.findByDisplayValue('First level');
+    const duration = screen.getByLabelText('Duration (seconds)');
+    fireEvent.change(duration, { target: { value: '120' } });
+    fireEvent.blur(duration);
+    api.getLevel.mockResolvedValueOnce({
+      ...first,
+      draft: { ...first.draft, duration_seconds: 140 },
+      revision: '2',
+    });
+    api.saveLevel
+      .mockRejectedValueOnce(new ApiError('conflict', 'Revision changed', 409))
+      .mockRejectedValueOnce(new ApiError('unavailable', 'Lost the copy reply', 502))
+      .mockResolvedValueOnce({
+        ...second,
+        title: 'My copy',
+        draft: { ...second.draft, duration_seconds: 120 },
+      });
+    await view.user.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText(/Both drafts changed layout/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Combine edits for review' })).toBeNull();
+    await view.user.click(screen.getByRole('button', { name: 'Save as new level' }));
+    const dialog = within(screen.getByRole('alertdialog'));
+    const input = dialog.getByLabelText('New level title');
+    expect(input).toHaveValue('First level (copy)');
+    fireEvent.change(input, { target: { value: 'My copy' } });
+    await view.user.click(dialog.getByRole('button', { name: 'Save as new level' }));
+    await screen.findByText('Lost the copy reply');
+    await view.user.click(screen.getByRole('button', { name: 'Retry save' }));
+    expect(await screen.findByDisplayValue('My copy')).toBeVisible();
+    expect(api.saveLevel.mock.calls[2]).toEqual(api.saveLevel.mock.calls[1]);
+    expect(api.saveLevel.mock.calls[1].slice(0, 2)).toEqual([
+      null,
+      { title: 'My copy', description: 'One', draft: { ...first.draft, duration_seconds: 120 } },
+    ]);
+    expect(api.publishVersion).not.toHaveBeenCalled();
+  });
+
   it('keeps an edited draft after a revision conflict and refuses a directory switch', async () => {
     api.saveLevel.mockRejectedValue(new ApiError('conflict', 'Revision changed', 409));
     const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
@@ -339,6 +455,10 @@ describe('Fat Fish level editor', () => {
       fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Edited level' } });
       await view.user.click(screen.getByRole('button', { name: 'Playtest this level' }));
       await screen.findByText('Cannot prepare yet');
+      if (status === 502) {
+        expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('Title'), { target: { value: '' } });
+      }
       fireEvent.change(screen.getByLabelText('Duration (seconds)'), { target: { value: '120' } });
       fireEvent.blur(screen.getByLabelText('Duration (seconds)'));
       await view.user.click(

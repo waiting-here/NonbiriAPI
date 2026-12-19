@@ -5,7 +5,10 @@ import { Field, Fold } from '@shared/components/ui';
 import { LevelTrial } from './LevelTrial';
 import { DraftRun } from './draftRun';
 import { useActivityText } from '@shared/limitedactivities/copy';
-import { contentHash } from '@shared/fatfish/engine/canonical';
+import { ApiError } from '@shared/query/http';
+import { CopyLevelDialog, LevelReview } from './LevelReview';
+import type { LevelTextAndBoard } from './levelRevisions';
+import { contentHash, normalizeLevel } from '@shared/fatfish/engine/canonical';
 import { NumberField } from './NumberField';
 import { ObjectPalette } from './ObjectPalette';
 import { materialize, type Plan, type Stamp } from './placement';
@@ -19,12 +22,11 @@ import {
 } from './editorState';
 import { SimplePager } from '@shared/operations/SimplePager';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { replaceEqualDeep, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { toolCopy, useFatFishText } from './copy';
 import { responseOutcomeUnknown } from '@shared/operations/api';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
-import { normalizeLevel } from '@shared/fatfish/engine/canonical';
 import { ENGINE_VERSION, type Level } from '@shared/fatfish/engine/types';
 import { formatScoreUnits } from '@shared/fatfish/api';
 import { laidOutLevel } from '@shared/fatfish/workspace';
@@ -52,6 +54,7 @@ import {
   cloneLevel,
   convertToCurrentDraft,
   importDraft,
+  utf8Bytes,
   type ObjectKind,
   type Selection,
   unit,
@@ -242,11 +245,15 @@ function LevelSettingsSection({
 
 function LevelDraftEditor({
   initial,
+  onRefresh,
+  refreshFailed,
   onSaved,
   onDirty,
   onDeleted,
 }: {
   initial: LevelRecord | null;
+  onRefresh(): void;
+  refreshFailed: boolean;
   onSaved(record: LevelRecord): void;
   onDirty(dirty: boolean): void;
   onDeleted(): void;
@@ -306,14 +313,45 @@ function LevelDraftEditor({
   const [notice, setNotice] = useState('');
   const [error, setError] = useState<unknown>(null),
     [serverValidation, setServerValidation] = useState<VersionRecord | null>(null);
-  const [savedSnapshot, setSavedSnapshot] = useState(() =>
-    JSON.stringify({
-      title: initial?.title ?? '',
-      description: initial?.description ?? '',
-      level: baseline,
-    }),
+  const [copying, setCopying] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState<LevelTextAndBoard>(() => ({
+    title: initial?.title ?? '',
+    description: initial?.description ?? '',
+    level: baseline,
+  }));
+  const dirty = useMemo(
+    () =>
+      savedSnapshot.title !== title ||
+      savedSnapshot.description !== description ||
+      replaceEqualDeep(savedSnapshot.level, level) !== savedSnapshot.level,
+    [savedSnapshot, title, description, level],
   );
-  const dirty = savedSnapshot !== JSON.stringify({ title, description, level });
+  const newer =
+    initial?.id === levelID &&
+    initial.draft &&
+    revision &&
+    BigInt(initial.revision) > BigInt(revision)
+      ? { title: initial.title, description: initial.description, level: initial.draft }
+      : null;
+  const readAfterConflict = (cause: unknown) => {
+    if (levelID && cause instanceof ApiError && cause.status === 409)
+      void client.invalidateQueries({ queryKey: ['fatfish', 'level', levelID], exact: true });
+  };
+  const rememberSaved = (record: LevelRecord, captured: LevelInput) => {
+    setLevelID(record.id);
+    setRevision(record.revision);
+    setSavedSnapshot({
+      title: captured.title,
+      description: captured.description,
+      level: captured.draft,
+    });
+    client.setQueryData<LevelRecord>(['fatfish', 'level', record.id], (current) =>
+      current && BigInt(current.revision) > BigInt(record.revision)
+        ? current
+        : { ...record, draft: captured.draft },
+    );
+    onSaved(record);
+  };
   const ready = useMemo(
     () => readiness(level, title, description, requiredPlacement, geometryPending),
     [level, title, description, requiredPlacement, geometryPending],
@@ -355,24 +393,13 @@ function LevelDraftEditor({
       const version = await request.run(
         (record, captured) =>
           context.commit(() => {
-            setLevelID(record.id);
-            setRevision(record.revision);
-            setSavedSnapshot(
-              JSON.stringify({
-                title: captured.title,
-                description: captured.description,
-                level: captured.draft,
-              }),
-            );
-            client.setQueryData(['fatfish', 'level', record.id], {
-              ...record,
-              draft: captured.draft,
-            });
-            onSaved(record);
+            rememberSaved(record, captured);
+            void client.invalidateQueries({ queryKey: ['fatfish', 'levels'] });
           }),
         context.assertCurrent,
       );
       context.assertCurrent();
+      void client.invalidateQueries({ queryKey: ['fatfish', 'versions', version.level_id] });
       await playtest.current?.prepare({
         ...version,
         content: version.content ?? request.input.draft,
@@ -392,7 +419,7 @@ function LevelDraftEditor({
     },
   );
   const playThisLevel = async () => {
-    if (play.isPending || !ready.ready) return;
+    if (play.isPending || (!intent.current && (!ready.ready || newer || refreshFailed))) return;
     setError(null);
     intent.current ??= new PlaytestDraft(levelID, {
       title,
@@ -410,19 +437,21 @@ function LevelDraftEditor({
       revealResults();
     } catch (cause) {
       if (!responseOutcomeUnknown(cause)) intent.current = null;
+      readAfterConflict(cause);
       setError(cause);
     }
   };
+  const playUncertain = play.isError && responseOutcomeUnknown(play.error);
   const deleteUncertain = deletion.isError && responseOutcomeUnknown(deletion.error);
   const uncertain = save.isError && responseOutcomeUnknown(save.error);
   const editingLocked =
     play.isPending || save.isPending || uncertain || deletion.isPending || deleteUncertain;
   const { mayReplace, dialog: leaveDialog } = useDraftGuard(
-    dirty || editingLocked || play.isPending || geometryPending,
+    dirty || editingLocked || playUncertain || geometryPending,
   );
   useEffect(
-    () => onDirty(dirty || editingLocked || play.isPending || geometryPending),
-    [dirty, editingLocked, play.isPending, geometryPending, onDirty],
+    () => onDirty(dirty || editingLocked || playUncertain || geometryPending),
+    [dirty, editingLocked, playUncertain, geometryPending, onDirty],
   );
   const commit = (next: Level) => {
     if (editingLocked) return;
@@ -540,39 +569,49 @@ function LevelDraftEditor({
       setInspectorPending(false);
     }
   };
-  const submit = async () => {
-    if (!ready.ready || save.isPending) return;
+  const adopt = (next: LevelTextAndBoard, merged: boolean) => {
+    if (!initial || !newer || editingLocked || playUncertain || geometryPending) return;
+    clearGeometry(true);
+    setSelected(null);
+    setSavedSnapshot(newer);
+    setRevision(initial.revision);
+    history.commit({
+      ...next,
+      requiredPlacement: merged && next.level === level ? requiredPlacement : 0,
+    });
+    setError(null);
+    setServerValidation(null);
+    setNotice(text(merged ? 'level_merged' : 'level_loaded'));
+  };
+  const submit = async (newTitle?: string) => {
+    if (save.isPending || playUncertain) return;
+    const copy = newTitle !== undefined;
+    if (!uncertain && ((!ready.ready && !copy) || (newer && !copy))) return;
     setError(null);
     const request =
       uncertain && save.variables
         ? save.variables
         : {
-            id: levelID,
+            id: copy ? null : levelID,
             input: {
-              title,
+              title: newTitle ?? title,
               description,
               draft: level,
-              ...(revision ? { expected_revision: revision } : {}),
+              ...(!copy && revision ? { expected_revision: revision } : {}),
             },
           };
     try {
       const result = await save.mutateAsync(request);
-      const clean = JSON.stringify({
-        title: request.input.title,
-        description: request.input.description,
-        level: request.input.draft,
-      });
-      setSavedSnapshot(clean);
-      setRevision(result.revision);
-      setLevelID(result.id);
-      setNotice(text('draft_saved'));
-      client.setQueryData(['fatfish', 'level', result.id], {
-        ...result,
-        draft: request.input.draft,
-      });
-      onSaved(result);
+      const copied = levelID !== null && request.id === null;
+      if (copied) {
+        lastField.current = null;
+        history.commit({ ...history.state.present, title: request.input.title });
+      }
+      rememberSaved(result, request.input);
+      setNotice(copied ? text('copy_saved', { name: request.input.title }) : text('draft_saved'));
     } catch (cause) {
       setError(cause);
+      if (request.id) readAfterConflict(cause);
     }
   };
   const validation = useRetainedOperation(
@@ -590,13 +629,23 @@ function LevelDraftEditor({
     }
   };
   const publishCurrent = async () => {
-    if (!levelID || !revision || dirty || !ready.ready || publish.isPending || editingLocked)
+    if (
+      !levelID ||
+      !revision ||
+      newer ||
+      playUncertain ||
+      dirty ||
+      !ready.ready ||
+      publish.isPending ||
+      editingLocked
+    )
       return;
     setError(null);
     try {
       const value = await publish.mutateAsync({ id: levelID, revision });
       setNotice(`${text('version_published')}: ${value.version_number}`);
     } catch (cause) {
+      readAfterConflict(cause);
       setError(cause);
     }
   };
@@ -620,6 +669,7 @@ function LevelDraftEditor({
       onDirty(false);
       onDeleted();
     } catch (cause) {
+      readAfterConflict(cause);
       setError(cause);
     }
   };
@@ -684,7 +734,19 @@ function LevelDraftEditor({
     validation.isPending ||
     deletion.isPending;
   const saveDisabled =
-    !ready.ready || pendingAction || deleteUncertain || (uncertain && !save.variables);
+    pendingAction ||
+    deleteUncertain ||
+    playUncertain ||
+    (uncertain ? !save.variables : !ready.ready || !!newer || refreshFailed);
+  const canCopy =
+    !!levelID &&
+    !pendingAction &&
+    !editingLocked &&
+    !playUncertain &&
+    !geometryPending &&
+    !ready.issues.length &&
+    !ready.missingFish &&
+    utf8Bytes(description) <= 4096;
   const trialDisabled = !!(
     ready.issues.length ||
     ready.pending ||
@@ -698,8 +760,19 @@ function LevelDraftEditor({
       setError(cause);
     }
   };
-  const playDisabled = !ready.ready || pendingAction || editingLocked;
-  const publishDisabled = !ready.ready || !levelID || dirty || pendingAction || editingLocked;
+  const playDisabled =
+    pendingAction ||
+    editingLocked ||
+    (!playUncertain && (!ready.ready || !!newer || refreshFailed));
+  const publishDisabled =
+    !!newer ||
+    refreshFailed ||
+    playUncertain ||
+    !ready.ready ||
+    !levelID ||
+    dirty ||
+    pendingAction ||
+    editingLocked;
   const issueSummary = [
     ...(ready.missingTitle ? [text('missing_title')] : []),
     ...(ready.textTooLong
@@ -732,16 +805,28 @@ function LevelDraftEditor({
     },
     {
       label: text('validate_on_server'),
-      disabled: playDisabled,
+      disabled: !ready.ready || pendingAction || editingLocked,
       title: issueSummary,
       onSelect: () => void validate(),
     },
     ...(initial?.id
       ? [
           {
+            label: text('copy_level'),
+            disabled: !canCopy,
+            onSelect: () => setCopying(true),
+          },
+          {
             label: deleteUncertain ? text('retry_same_deletion') : text('delete_level'),
             danger: true,
-            disabled: save.isPending || uncertain || publish.isPending || deletion.isPending,
+            disabled:
+              save.isPending ||
+              uncertain ||
+              publish.isPending ||
+              play.isPending ||
+              playUncertain ||
+              deletion.isPending ||
+              (!deleteUncertain && (!!newer || refreshFailed)),
             onSelect: () => void deleteCurrent(),
           },
         ]
@@ -874,7 +959,9 @@ function LevelDraftEditor({
             {notice}
           </p>
         )}
-        {error ? <ErrorState error={error} /> : null}
+        {error && !(newer && error instanceof ApiError && error.status === 409) ? (
+          <ErrorState error={error} />
+        ) : null}
         {uncertain && (
           <p role="status">
             {text('save_outcome_unknown_retry_the_same_request_do_not_overwrite_with_new_')}
@@ -1026,6 +1113,44 @@ function LevelDraftEditor({
           )}
         </div>
       </div>
+      {copying ? (
+        <CopyLevelDialog
+          title={title}
+          onCancel={() => setCopying(false)}
+          onSave={(name) => {
+            setCopying(false);
+            if (canCopy) void submit(name);
+          }}
+        />
+      ) : null}
+      {playUncertain ? <p role="status">{text('level_pending_play')}</p> : null}
+      {refreshFailed ? (
+        <div className="ff-level-review">
+          <p role="alert">{text('level_read_error')}</p>
+          <div className="fatfish-actions">
+            <button type="button" onClick={onRefresh}>
+              {text('refresh_draft')}
+            </button>
+            {levelID && !newer ? (
+              <button type="button" disabled={!canCopy} onClick={() => setCopying(true)}>
+                {text('copy_level')}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {newer && !uncertain && !deleteUncertain && !playUncertain ? (
+        <LevelReview
+          base={savedSnapshot}
+          mine={{ title, description, level }}
+          latest={newer}
+          dirty={dirty}
+          locked={pendingAction || geometryPending || refreshFailed}
+          canCopy={canCopy}
+          onCopy={() => setCopying(true)}
+          onUse={adopt}
+        />
+      ) : null}
       <div className="fatfish-bottom-bar">
         <div
           id="fatfish-readiness"
@@ -1033,7 +1158,13 @@ function LevelDraftEditor({
           role="status"
           aria-label={text('readiness_label')}
         >
-          {ready.ready && !pendingAction ? (
+          {ready.ready &&
+          !pendingAction &&
+          !newer &&
+          !refreshFailed &&
+          !playUncertain &&
+          !uncertain &&
+          !deleteUncertain ? (
             <strong>{text('ready_to_play')}</strong>
           ) : (
             <>
@@ -1146,8 +1277,9 @@ function LevelDraftEditor({
       <div className="ff-results" ref={results} tabIndex={-1}>
         <PlaytestPane ref={playtest} />
         {levelID ? (
-          <div inert={editingLocked}>
+          <div inert={editingLocked || playUncertain}>
             <VersionShelf
+              key={levelID}
               levelID={levelID}
               onPlay={(version) => {
                 const matched =
@@ -1242,11 +1374,13 @@ export function LevelManager() {
       </aside>
       {selectedID && detail.isPending ? (
         <LoadingState />
-      ) : selectedID && detail.error ? (
+      ) : selectedID && !detail.data && detail.error ? (
         <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
       ) : (
         <LevelDraftEditor
           key={generation}
+          refreshFailed={!!selectedID && !!detail.error}
+          onRefresh={() => void detail.refetch()}
           initial={selectedID ? (detail.data ?? null) : null}
           onDirty={setDraftDirty}
           onSaved={(item) => {
