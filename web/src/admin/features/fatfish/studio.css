@@ -643,9 +643,6 @@
 .fatfish-admin .fatfish-bottom-actions button {
   padding: 0.45rem 0.72rem;
 }
-.fatfish-admin .fatfish-mobile-only {
-  display: none;
-}
 .fatfish-admin .ff-board-links {
   padding-block: 0.35rem;
   align-items: baseline;
@@ -854,31 +851,17 @@
     width: 100%;
     min-width: 0;
   }
-  .fatfish-admin .fatfish-desktop-only {
-    display: none;
-  }
-  .fatfish-admin .fatfish-mobile-only {
-    display: flex;
-  }
   .fatfish-admin .fatfish-bottom-actions {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.25rem;
     min-width: 0;
-  }
-  .fatfish-admin .fatfish-bottom-actions .fatfish-mobile-only {
-    display: flex;
-    justify-content: center;
-    align-self: center;
   }
   .fatfish-admin .fatfish-editor .fatfish-bottom-actions > button:has(.ff-editor-icon) {
     flex-direction: column;
     height: 100%;
     font-size: 0.78rem;
     padding: 0.35rem 0.15rem;
-  }
-  .fatfish-admin .fatfish-bottom-actions .nb-btn {
-    padding-inline: 0.4rem;
   }
 }
 @container ff-editor (width < 24rem) {
@@ -891,10 +874,6 @@
 
   .fatfish-admin .fatfish-bottom-actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .fatfish-admin .fatfish-bottom-actions .nb-more,
-  .fatfish-admin .fatfish-bottom-actions .nb-more__trigger {
-    width: 100%;
   }
   .fatfish-admin .fatfish-editor-heading button {
     padding-inline: 0.4rem;

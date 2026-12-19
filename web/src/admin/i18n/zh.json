@@ -2332,7 +2332,6 @@
         "legacy_rules_notice": "这是旧规则关卡，转换后可继续编辑。",
         "import_help": "支持本站导出的文件和旧版 0.6 关卡。",
         "file_menu": "文件",
-        "editor_more": "更多",
         "level_settings": "关卡设置",
         "characters_group": "角色",
         "terrain_group": "地形",

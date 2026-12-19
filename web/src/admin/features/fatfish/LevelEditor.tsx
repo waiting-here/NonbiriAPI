@@ -24,6 +24,7 @@ import { ErrorState, LoadingState } from '@shared/components/States';
 import { toolCopy, useFatFishText } from './copy';
 import { responseOutcomeUnknown } from '@shared/operations/api';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { normalizeLevel } from '@shared/fatfish/engine/canonical';
 import { ENGINE_VERSION, type Level } from '@shared/fatfish/engine/types';
 import { formatScoreUnits } from '@shared/fatfish/api';
 import { laidOutLevel } from '@shared/fatfish/workspace';
@@ -719,7 +720,8 @@ function LevelDraftEditor({
     },
     {
       label: text('export_draft'),
-      disabled: editingLocked || geometryPending || ready.issues.length > 0,
+      disabled:
+        editingLocked || geometryPending || ready.issues.length > 0 || ready.missingFish > 0,
       onSelect: () =>
         download((title.trim() || 'fatfish-level') + '.json', { title, description, draft: level }),
     },
@@ -1110,29 +1112,14 @@ function LevelDraftEditor({
           </button>
           <button
             type="button"
-            className="fatfish-desktop-only"
             disabled={publishDisabled}
             title={dirty || !levelID ? text('save_before_publish') : issueSummary}
             aria-describedby="fatfish-readiness"
             onClick={() => void publishCurrent()}
           >
+            <EditorIcon name="publish" />
             {text('publish_immutable_version_from_saved_draft')}
           </button>
-          <div className="fatfish-mobile-only">
-            <MoreMenu
-              label={text('editor_more')}
-              trigger={text('editor_more')}
-              items={[
-                {
-                  label: text('publish_immutable_version_from_saved_draft'),
-                  disabled: publishDisabled,
-                  title: dirty || !levelID ? text('save_before_publish') : issueSummary,
-                  onSelect: () => void publishCurrent(),
-                },
-                ...fileItems,
-              ]}
-            />
-          </div>
         </div>
       </div>
       <div className="ff-board-links">
@@ -1199,7 +1186,11 @@ export function LevelManager() {
   const list = useQuery({ queryKey: ['fatfish', 'levels', page], queryFn: () => listLevels(page) });
   const detail = useQuery({
     queryKey: ['fatfish', 'level', selectedID],
-    queryFn: () => getLevel(selectedID!),
+    queryFn: async () => {
+      const record = await getLevel(selectedID!);
+      if (!record.draft) throw new Error('The level is missing its draft.');
+      return { ...record, draft: normalizeLevel(record.draft) };
+    },
     enabled: !!selectedID,
   });
   const [draftDirty, setDraftDirty] = useState(false);

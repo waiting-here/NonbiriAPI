@@ -2332,7 +2332,6 @@
         "legacy_rules_notice": "This level uses older rules. Convert it to continue editing.",
         "import_help": "Supports files exported here and legacy 0.6 levels.",
         "file_menu": "File",
-        "editor_more": "More",
         "level_settings": "Level settings",
         "characters_group": "Characters",
         "terrain_group": "Terrain",

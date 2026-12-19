@@ -50,6 +50,24 @@ describe('Fat Fish level editor', () => {
     api.publishVersion.mockReset();
   });
 
+  it('opens a compact server draft that omits optional object and hole lists', async () => {
+    const draft = {
+      ...first.draft,
+      solids: undefined,
+      gates: undefined,
+      tools: undefined,
+      directions: undefined,
+      bowls: first.draft.bowls.map((b) => ({ ...b, polygon: { outer: b.polygon.outer } })),
+    };
+    api.getLevel.mockResolvedValueOnce({ ...first, draft });
+    const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+    await view.user.click(await screen.findByRole('button', { name: /First level/ }));
+    expect(await screen.findByDisplayValue('First level')).toBeVisible();
+    expect(screen.getByLabelText('Level canvas')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Local preview' })).toBeEnabled();
+    expect(api.saveLevel).not.toHaveBeenCalled();
+  });
+
   it('groups typing and restores the whole draft when undoing a legacy import', async () => {
     const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });

@@ -1,3 +1,4 @@
+import { normalizeLevel, strictJSON } from '@shared/fatfish/engine/canonical';
 import { containsPolygon, translatePolygon } from '@shared/fatfish/engine/geometry';
 import { compileEllipse, compileRoundedRectangle } from '@shared/fatfish/engine/trig_helpers';
 import {
@@ -233,20 +234,25 @@ export interface ImportedDraft {
 export function importDraft(text: string): ImportedDraft {
   if (new TextEncoder().encode(text).byteLength > MAX_LEVEL_BYTES)
     throw new Error('Import exceeds 256 KiB');
-  const root: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
+  const source = text.replace(/^\uFEFF/, '');
+  // Determine the file family before applying its number rules. Both readers
+  // reject duplicate members and deeply nested data before changing the draft.
+  const legacy = JSON.parse(source)?.format === 'fat-fish-level';
+  const root = strictJSON(source, 16, legacy ? 'legacy' : 'integer');
   if (!root || typeof root !== 'object' || Array.isArray(root))
     throw new Error('Import must be an object');
   const data = root as Record<string, unknown>;
   if (data.format === 'nonbiri-fatfish-level') {
-    const level = data as unknown as Level;
-    const error = localValidation(level);
-    if (error) throw new Error(error);
+    const level = normalizeLevel(data as unknown as Level);
     return { title: 'Imported level', description: '', level, pendingFishCount: 0 };
   }
-  if ('draft' in data && typeof data.title === 'string' && typeof data.description === 'string') {
-    const level = data.draft as Level;
-    const error = localValidation(level);
-    if (error) throw new Error(error);
+  if (
+    !legacy &&
+    'draft' in data &&
+    typeof data.title === 'string' &&
+    typeof data.description === 'string'
+  ) {
+    const level = normalizeLevel(data.draft as Level);
     return { title: data.title, description: data.description, level, pendingFishCount: 0 };
   }
   const envelope = data as { format?: unknown; version?: unknown; level?: unknown };

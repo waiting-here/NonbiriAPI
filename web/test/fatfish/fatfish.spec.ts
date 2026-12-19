@@ -273,15 +273,7 @@ async function selectImmutableVersion(
 }
 
 async function editorAction(page: Page, name: string) {
-  const direct = page.getByRole('button', { name, exact: true });
-  if (await direct.isVisible()) {
-    await direct.click();
-    return;
-  }
-  const file = page.getByRole('button', { name: 'File', exact: true });
-  await (
-    (await file.isVisible()) ? file : page.getByRole('button', { name: 'More', exact: true })
-  ).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
@@ -323,7 +315,7 @@ async function importedVersion(page: Page, example: Example) {
       response.url().endsWith('/versions') &&
       response.request().method() === 'POST',
   );
-  await editorAction(page, 'Publish version');
+  await page.getByRole('button', { name: 'Publish version', exact: true }).click();
   const published = await publishedResponse;
   expect(published.status()).toBe(200);
   const version = (await published.json()) as {
@@ -632,7 +624,7 @@ test('workbench edits survive save and reload, and library deletion preserves pu
     const published = page.waitForResponse(
       (result) => result.url().endsWith('/versions') && result.request().method() === 'POST',
     );
-    await editorAction(page, 'Publish version');
+    await page.getByRole('button', { name: 'Publish version', exact: true }).click();
     const versionResponse = await published;
     expect(versionResponse.status()).toBe(200);
     const version = (await versionResponse.json()) as { id: string };

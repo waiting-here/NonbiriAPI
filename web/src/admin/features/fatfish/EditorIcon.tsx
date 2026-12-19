@@ -10,6 +10,7 @@ const lines = {
   duplicate: 'M9 8h11v12H9zM5 16H4V4h11v1M12 14h5m-2.5-2.5v5',
   up: 'M5 12l7-7 7 7M12 5v15',
   trial: 'M6 4l13 8-13 8Z',
+  publish: 'M12 3v13m-5-8 5-5 5 5M4 15v6h16v-6',
   verify: 'M5 4h14v9c0 4-4 6-7 8-3-2-7-4-7-8ZM9 12l2 2 4-5',
   save: 'M5 3h11l4 4v14H4V3zM8 3v6h7V3M8 21v-7h8v7',
   layers: 'm3 7 9-4 9 4-9 4ZM3 12l9 4 9-4M3 17l9 4 9-4',

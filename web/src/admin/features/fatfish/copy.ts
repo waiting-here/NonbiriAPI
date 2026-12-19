@@ -111,7 +111,6 @@ const keys = {
   legacy_rules_notice: 'admin.fatfish.workspace.legacy_rules_notice',
   import_help: 'admin.fatfish.workspace.import_help',
   file_menu: 'admin.fatfish.workspace.file_menu',
-  editor_more: 'admin.fatfish.workspace.editor_more',
   level_settings: 'admin.fatfish.workspace.level_settings',
   characters_group: 'admin.fatfish.workspace.characters_group',
   terrain_group: 'admin.fatfish.workspace.terrain_group',

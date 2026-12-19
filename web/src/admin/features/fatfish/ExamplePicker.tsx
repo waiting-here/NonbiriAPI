@@ -1,5 +1,5 @@
 import { FatFishCanvas } from '@shared/fatfish/FatFishCanvas';
-import { contentHash } from '@shared/fatfish/engine/canonical';
+import { contentHash, parseLevel } from '@shared/fatfish/engine/canonical';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Field, FormActions } from '@shared/components/ui';
@@ -7,7 +7,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { ErrorState } from '@shared/components/States';
 import { useFatFishText } from './copy';
 import type { Level } from '@shared/fatfish/engine/types';
-import { localValidation, type ImportedDraft } from './draft';
+import type { ImportedDraft } from './draft';
 
 interface Example {
   id: string;
@@ -21,11 +21,7 @@ const load = async (example: Example, signal: AbortSignal): Promise<Level> => {
   const response = await fetch(example.url, { credentials: 'same-origin', signal });
   if (!response.ok) throw new Error('Example could not be loaded');
   const text = await response.text();
-  if (new TextEncoder().encode(text).byteLength > 256 * 1024)
-    throw new Error('Example exceeds 256 KiB');
-  const level = JSON.parse(text) as Level;
-  const invalid = localValidation(level);
-  if (invalid) throw new Error(invalid);
+  const level = parseLevel(text);
   if (contentHash(level) !== example.content_hash)
     throw new Error('The example changed. Reload the list and try again.');
   return level;

@@ -125,24 +125,79 @@ describe('Fat Fish level authoring', () => {
         solids: [],
         gates: [],
         switches: [],
-        flows: [],
+        flows: [
+          {
+            type: 'rect',
+            x: 20.5,
+            y: 100,
+            width: 24,
+            height: 18,
+            mode: 'entry',
+            heading: Math.PI / 2,
+          },
+        ],
       },
     };
     const converted = importDraft(JSON.stringify(legacy));
     expect(converted.pendingFishCount).toBe(2);
+    expect(converted.level.directions[0].heading).toBe(1024);
     expect(converted.level.fish).toEqual([]);
     expect(converted.warning).toMatch(/Old passed results are not carried over/);
     expect(localValidation(converted.level)).toMatch(/fish count/);
     const complete = cloneLevel(converted.level);
     complete.fish = [
-      { id: 2, x: unit(90), y: unit(420), heading: 0 },
+      { id: 4, x: unit(90), y: unit(420), heading: 0 },
       { id: 3, x: unit(110), y: unit(420), heading: 0 },
     ];
     expect(localValidation(complete)).toBeNull();
   });
 
+  it('normalizes every optional list before a compact file reaches the canvas', () => {
+    const blank = blankLevel();
+    const simple = {
+      ...blank,
+      tools: undefined,
+      solids: undefined,
+      hazards: undefined,
+      switches: undefined,
+      directions: undefined,
+      bowls: blank.bowls.map((bowl) => ({ ...bowl, polygon: { outer: bowl.polygon.outer } })),
+      gates: [
+        {
+          id: 3,
+          initially_open: true,
+          mode: 'any',
+          polygon: { outer: rect(unit(230), unit(200), unit(24), unit(48)).outer },
+        },
+      ],
+    };
+    for (const input of [simple, { title: 'Pool', description: '', draft: simple }]) {
+      const { level } = importDraft(JSON.stringify(input));
+      expect(level.tools).toEqual([]);
+      expect(level.gates[0].switch_ids).toEqual([]);
+      expect(polygonPath(level.bowls[0].polygon)).toBe(polygonPath(blank.bowls[0].polygon));
+      expect(level.gates[0].polygon.holes).toEqual([]);
+      expect(contentHash(level)).toEqual(contentHash(JSON.parse(JSON.stringify(simple))));
+    }
+  });
+  it('never resolves duplicate draft values by discarding one in a file', () => {
+    const raw = JSON.stringify(blankLevel());
+    const twice = raw.replace('"thresholds":', '"thresholds":[1,1,1],"thresholds":');
+    expect(() => importDraft(twice)).toThrow(/duplicate/);
+    expect(() => importDraft('{"title":"Fish","description":"","draft":' + twice + '}')).toThrow(
+      /duplicate/,
+    );
+  });
+
   it('rejects oversized and invalid imports before any server mutation', () => {
     expect(() => importDraft('x'.repeat(256 * 1024 + 1))).toThrow(/256 KiB/);
+    const nested = '['.repeat(20) + '0' + ']'.repeat(20);
+    expect(() =>
+      importDraft('{"format":"fat-fish-level","version":2,"level":' + nested + '}'),
+    ).toThrow(/depth/);
+    expect(() =>
+      importDraft(JSON.stringify(blankLevel()).replace('"heading":3675', '"heading":3675.0')),
+    ).toThrow(/floating/);
     const invalid = blankLevel();
     invalid.hazards.push({ id: 3, polygon: { outer: [{ x: 1, y: 1 }], holes: [] } });
     expect(() =>

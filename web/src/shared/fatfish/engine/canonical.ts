@@ -2,7 +2,7 @@ import { concatBytes, decodeHex, hex, sha256, utf8 } from "./sha256";
 import { TURN_DENOMINATOR_V3, LEGACY_ENGINE_VERSION, MAX_LEVEL_BYTES, SCORING_VERSION, supportedVersions, type EngineState, type Level, type Polygon } from "./types";
 import { validateLevel } from "./validate";
 
-export function strictJSON(source: string, maxDepth: number): unknown {
+export function strictJSON(source: string, maxDepth: number, numbers: "integer" | "legacy" = "integer"): unknown {
   let position = 0;
   const whitespace = () => { while (position < source.length && /[ \t\n\r]/.test(source[position])) position++; };
   function stringValue(): string {
@@ -55,6 +55,13 @@ export function strictJSON(source: string, maxDepth: number): unknown {
     }
     for (const [literal, parsed] of [["true", true], ["false", false], ["null", null]] as const) {
       if (source.startsWith(literal, position)) { position += literal.length; return parsed; }
+    }
+    // The old workshop encodes angles in radians and supports fractional pixels.
+    if (numbers === "legacy") {
+      const token = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/.exec(source.slice(position))?.[0];
+      if (!token || !Number.isFinite(Number(token))) throw new Error("invalid legacy number");
+      position += token.length;
+      return Number(token);
     }
     const match = /^-?(?:0|[1-9][0-9]*)/.exec(source.slice(position));
     if (!match || match[0] === "-0") throw new Error("non-canonical JSON number");
