@@ -427,6 +427,29 @@ describe('Fat Fish illustrated player controls', () => {
     expect(active.place).toHaveBeenLastCalledWith(101, 136 * 64, 622 * 64);
   });
 
+  it('coalesces drag previews until the next frame and flushes release without waiting', async () => {
+    const render = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const active = controller();
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
+    const board = document.querySelector('[data-fish-board]')!;
+    bounds(board, -128, -128, 736, 816);
+    pointer(board, 'pointerdown', 170, 420);
+    render.mockClear();
+    for (let x = 180; x <= 230; x += 5) pointer(board, 'pointermove', x, 415);
+    expect(active.place).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(active.place).toHaveBeenCalledExactlyOnceWith(100, 230 * 64, 415 * 64),
+    );
+    pointer(board, 'pointermove', 240, 424);
+    pointer(board, 'pointerup', 245, 427);
+    expect(active.place).toHaveBeenCalledTimes(2);
+    expect(active.place).toHaveBeenLastCalledWith(100, 245 * 64, 427 * 64);
+  });
+
   it('does not pick through holes and keeps the last applied position after pointer cancellation', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const hollow = structuredClone(level);
@@ -453,6 +476,56 @@ describe('Fat Fish illustrated player controls', () => {
     expect(active.returnTool).not.toHaveBeenCalled();
     expect(active.place).toHaveBeenCalledTimes(applied);
     expect(active.place).toHaveBeenLastCalledWith(100, 191 * 64, 420 * 64);
+  });
+
+  it('discards old coordinates when a pointer is released before a resize notification', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const active = controller();
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
+    const board = document.querySelector('[data-fish-board]')!;
+    bounds(board, -128, -128, 736, 816);
+    pointer(board, 'pointerdown', 170, 420);
+    pointer(board, 'pointermove', 190, 420);
+    bounds(board, -64, -64, 368, 408);
+    pointer(board, 'pointerup', 190, 420);
+    expect(active.place).not.toHaveBeenCalled();
+    pointer(board, 'pointerdown', 85, 210);
+    pointer(board, 'pointerup', 95, 210);
+    expect(active.place).toHaveBeenCalledExactlyOnceWith(100, 190 * 64, 420 * 64);
+  });
+
+  it('releases the board capture as soon as a drag is interrupted outside the board', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const active = controller();
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
+    const board = document.querySelector<HTMLCanvasElement>('[data-fish-board]')!;
+    bounds(board, -128, -128, 736, 816);
+    const held = new Set<number>();
+    board.setPointerCapture = (id) => {
+      held.add(id);
+    };
+    board.hasPointerCapture = (id) => held.has(id);
+    board.releasePointerCapture = (id) => {
+      held.delete(id);
+    };
+    pointer(board, 'pointerdown', 170, 420, 7, 'touch');
+    pointer(board, 'pointermove', 178, 420, 7, 'touch');
+    expect(board.hasPointerCapture(7)).toBe(true);
+    fireEvent(window, new Event('blur'));
+    expect(board.hasPointerCapture(7)).toBe(false);
+    pointer(board, 'pointerup', 210, 420, 7, 'touch');
+    expect(active.place).not.toHaveBeenCalled();
+    fireEvent.click(document.querySelector('[data-piece-id="101"]')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to place' }));
+    pointer(board, 'pointerdown', 109, 232, 7, 'touch');
+    pointer(board, 'pointerup', 109, 232, 7, 'touch');
+    expect(active.place).toHaveBeenCalledExactlyOnceWith(101, 109 * 64, 232 * 64);
   });
 
   it('places by tap on release only and recovers a touch after capture loss', async () => {

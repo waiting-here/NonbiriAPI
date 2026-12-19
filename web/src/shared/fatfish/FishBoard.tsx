@@ -30,7 +30,7 @@ interface Props {
   trails?: SceneOptions['trails'];
 }
 type Placement = { id: number; x: number; y: number };
-type Gesture = { pointerID: number; startX: number; startY: number } & (
+type Gesture = { pointerID: number; startX: number; startY: number; bounds: DOMRect } & (
   | { kind: 'pan'; from: Point }
   | { kind: 'piece' | 'tap'; id: number; dx: number; dy: number; moved: boolean }
 );
@@ -135,7 +135,14 @@ export function FishBoard({
   }, []);
   const cancelGesture = useCallback(() => {
     discardPending();
+    const held = gesture.current;
     gesture.current = null;
+    // A resize can put the pointer outside the window and lose pointerup.
+    // Release it now so the board cannot intercept the next tool click.
+    const board = canvas.current;
+    if (held && board?.hasPointerCapture?.(held.pointerID)) {
+      board.releasePointerCapture(held.pointerID);
+    }
     last.current = null;
     setPreview(null);
     setPlacing(false);
@@ -200,13 +207,6 @@ export function FishBoard({
     setSelection(id);
     if (zoomed && id !== null) setPan(centerOn(positions[tools.findIndex((t) => t.id === id)]));
   };
-  const pointAt = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    return workspacePoint(
-      event.clientX,
-      event.clientY,
-      event.currentTarget.getBoundingClientRect(),
-    );
-  };
   const previewActive =
     preview &&
     canPlay &&
@@ -234,13 +234,24 @@ export function FishBoard({
       });
   };
   const dispatch = (final: boolean) => {
+    const p = pending.current;
+    if (!p || !controls.canPlay) {
+      discardPending();
+      return;
+    }
+    // Paint the latest movement once per frame, even if the prior input
+    // is still being saved. A release bypasses both waits.
+    setPreview(p);
+    if (!final && gesture.current?.kind === 'tap') {
+      discardPending();
+      return;
+    }
     if (!final && inFlight.current) {
       scheduled.current = requestAnimationFrame(() => dispatch(false));
       return;
     }
-    const p = pending.current;
     discardPending();
-    if (p && controls.canPlay) send(p);
+    send(p);
   };
   const takeBack = () => {
     if (selection === null || !canPlay) return;
@@ -249,8 +260,13 @@ export function FishBoard({
   };
   const begin = (point: Point, event: React.PointerEvent<HTMLCanvasElement>) => {
     if (gesture.current) return false;
-    const start = { pointerID: event.pointerId, startX: event.clientX, startY: event.clientY };
     const box = event.currentTarget.getBoundingClientRect();
+    const start = {
+      pointerID: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      bounds: box,
+    };
     const radius =
       ((event.pointerType === 'touch' ? 15 : 5) * WORKSPACE_WIDTH) / Math.max(1, box.width);
     const index = pick(tools, positions, selection, point, radius);
@@ -296,13 +312,20 @@ export function FishBoard({
     if (!canPlay) return;
     if (distance(moving, x, y) > 4) moving.moved = true;
     if (!moving.moved && moving.kind !== 'tap') return;
-    const point = pointAt(event);
+    // The pointer may be released in a new layout before ResizeObserver runs.
+    const box = event.currentTarget.getBoundingClientRect();
+    if (
+      box.width !== moving.bounds.width ||
+      box.height !== moving.bounds.height ||
+      box.left !== moving.bounds.left ||
+      box.top !== moving.bounds.top
+    ) {
+      cancelGesture();
+      return;
+    }
+    const point = workspacePoint(x, y, box);
     const position = clampWorkspace({ x: point.x + moving.dx, y: point.y + moving.dy });
-    const p = { id: moving.id, ...position };
-    setPreview(p);
-    // Tap placement is deliberately opt-in. Only the release is an input.
-    if (moving.kind === 'tap' && !end) return;
-    pending.current = p;
+    pending.current = { id: moving.id, ...position };
     if (end) dispatch(true);
     else if (scheduled.current === null)
       scheduled.current = requestAnimationFrame(() => dispatch(false));
