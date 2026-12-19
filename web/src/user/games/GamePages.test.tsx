@@ -1539,7 +1539,7 @@ describe('beta.1 game pages', () => {
     expect(screen.getByText('Rock 4 · 40%')).toBeInTheDocument();
     expect(screen.getByText(/choices made automatically after a timeout/i)).toBeInTheDocument();
     expect(screen.getByText('Automatic actions: 2')).toBeInTheDocument();
-    expect(screen.getByText('Current base stake').parentElement).toHaveTextContent('1 credits');
+    expect(screen.getByText('Current base stake').parentElement).toHaveTextContent(/1 credit$/);
     expect(screen.getByText('Completed base rounds').parentElement).toHaveTextContent('1');
     expect(screen.getByText('Paid-pool ties').parentElement).toHaveTextContent('0');
     expect(screen.getByText('Free-pool ties (limit 6)').parentElement).toHaveTextContent('0');
