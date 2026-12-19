@@ -279,7 +279,7 @@ func StateDigestForVersion(version int, state EngineState) (string, error) {
 	if !supportedVersions(version, ScoringVersion) {
 		return "", errors.New("unsupported state rules version")
 	}
-	if version == EngineVersion {
+	if version == engineV3 || version == engineV4 {
 		return stateDigest(state, turnDenominatorV3, true)
 	}
 	return StateDigest(state)
@@ -311,7 +311,7 @@ func SeedCommit(challengeID, periodID, nodeID, contentHash string, seed [32]byte
 }
 
 func supportedVersions(engineVersion, scoringVersion int) bool {
-	return (engineVersion == LegacyEngineVersion || engineVersion == PreviousEngineVersion || engineVersion == EngineVersion) && scoringVersion == ScoringVersion
+	return (engineVersion == LegacyEngineVersion || engineVersion == engineV2 || engineVersion == engineV3 || engineVersion == engineV4) && scoringVersion == ScoringVersion
 }
 
 // SeedCommitForVersion binds the actual immutable rules versions of a level.

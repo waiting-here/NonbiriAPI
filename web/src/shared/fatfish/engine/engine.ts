@@ -4,7 +4,7 @@ import { preparedFootprintOverlap, preparedIntersectsFish, preparePolygon, exten
 import { initialFishRNG, nextTurnBit, nextTurnWord, scoreUnits, stars, validateInputs } from "./protocol";
 import { firstSweptContact } from "./sweep";
 import { fishFootprint, positiveMod, sinCos } from "./trig_helpers";
-import { ENGINE_VERSION, FRONT_TURN_NUMERATOR_V3, SIDE_TURN_NUMERATOR_V3, TURN_DENOMINATOR_V3, FIELD_HEIGHT, FIELD_WIDTH, FISH_RADIUS, SUBSTEPS, TICKS_PER_SECOND, type BowlState, type Direction, type EngineState, type FishState, type Gate, type InputTuple, type Level, type Point, type Polygon, type ReplayResult, type Switch } from "./types";
+import { FRONT_TURN_NUMERATOR_V3, SIDE_TURN_NUMERATOR_V3, TURN_DENOMINATOR_V3, FIELD_HEIGHT, FIELD_WIDTH, FISH_RADIUS, SUBSTEPS, TICKS_PER_SECOND, type BowlState, type Direction, type EngineState, type FishState, type Gate, type InputTuple, type Level, type Point, type Polygon, type ReplayResult, type Switch } from "./types";
 import type { OverlapResult } from "./geometry_union";
 
 const SCALE = 1 << 20;
@@ -180,6 +180,7 @@ export class Engine {
       if (move) { fish.x = move[0].x; fish.y = move[0].y; fish.x_remainder = move[1]; fish.y_remainder = move[2]; this.resolveContact(fish, start, move[0]); }
       return;
     }
+    if (this.level.engine_version === 4) { this.moveSubstepV4(fish, start, distance); return; }
     if (this.level.engine_version !== 1) { this.moveSubstepV2(fish, start, distance); return; }
     if (fish.turn_dir !== 0) fish.heading = positiveMod(fish.heading + fish.turn_dir * 23, 4096);
     else {
@@ -246,15 +247,70 @@ export class Engine {
       this.resolveContact(fish, start, move[0]);
       return;
     }
-    const factor = 950 + Math.floor(nextTurnWord(fish.rng) * 101 / 4294967296);
     let denominator = 5000;
-    if (this.level.engine_version === ENGINE_VERSION) {
+    if (this.level.engine_version === 3) {
       denominator = TURN_DENOMINATOR_V3;
       base = base === 138 ? FRONT_TURN_NUMERATOR_V3 : SIDE_TURN_NUMERATOR_V3;
     }
+    this.applyMotionTurn(fish, base, denominator);
+  }
+
+  private applyMotionTurn(fish: FishState, base: number, denominator: number): void {
+    const motion = fish.motion;
+    if (!motion) throw new Error("turn requires motion state");
+    const factor = 950 + Math.floor(nextTurnWord(fish.rng) * 101 / 4294967296);
     const accumulated = motion.turn_remainder + base * factor;
     motion.turn_remainder = accumulated % denominator;
     fish.heading = positiveMod(fish.heading + fish.turn_dir * Math.trunc(accumulated / denominator), 4096);
+  }
+
+  // The short projection checks the whole fish. A clear projection alone
+  // never authorizes a move through a solid or outside the field.
+  private blockedAhead(fish: FishState, heading: number, lead: number): boolean {
+    const [sine, cosine] = sinCos(heading);
+    const x = fish.x + Math.trunc(lead * cosine / SCALE);
+    const y = fish.y + Math.trunc(lead * sine / SCALE);
+    return x < FISH_RADIUS || x > FIELD_WIDTH - FISH_RADIUS ||
+      y < FISH_RADIUS || y > FIELD_HEIGHT - FISH_RADIUS ||
+      this.intersectsAnySolid(x, y, false);
+  }
+
+  private chooseTurnSide(fish: FishState, lead: number): number {
+    // A small opening may only be apparent at the shallowest angles.
+    for (const offset of [32, 96, 256, 512, 1024, 1536]) {
+      const left = this.blockedAhead(fish, fish.heading - offset, lead);
+      const right = this.blockedAhead(fish, fish.heading + offset, lead);
+      if (left !== right) return left ? 1 : -1;
+    }
+    return (nextTurnWord(fish.rng) & 1) === 0 ? -1 : 1;
+  }
+
+  private moveSubstepV4(fish: FishState, start: Point, distance: number): void {
+    const overlap = this.overlapAt(fish.x, fish.y);
+    if (overlap.full) {
+      this.clearMotionTurn(fish);
+      return;
+    }
+    const move = this.canMove(fish, fish.heading, distance);
+    const escaping = move && overlap.areas.some((area) => area.sign() > 0);
+    const lead = Math.min(this.level.speed_pixels_per_second * 4, 7 * 64);
+    const blocked = !move || this.blockedAhead(fish, fish.heading, lead);
+    const shoulder = fish.turn_dir * 416;
+    const rounding = !blocked && shoulder !== 0 &&
+      this.blockedAhead(fish, fish.heading - shoulder, lead) &&
+      !this.blockedAhead(fish, fish.heading + shoulder, lead);
+    if (escaping || (!blocked && !rounding)) {
+      this.clearMotionTurn(fish);
+    } else {
+      if (fish.turn_dir === 0) fish.turn_dir = this.chooseTurnSide(fish, lead);
+      this.applyMotionTurn(fish, blocked ? FRONT_TURN_NUMERATOR_V3 : SIDE_TURN_NUMERATOR_V3, TURN_DENOMINATOR_V3);
+    }
+    // Advance along the old tangent. The new heading applies next substep.
+    if (move) {
+      fish.x = move[0].x; fish.y = move[0].y;
+      fish.x_remainder = move[1]; fish.y_remainder = move[2];
+      this.resolveContact(fish, start, move[0]);
+    }
   }
 
   private updateMechanisms(): void {

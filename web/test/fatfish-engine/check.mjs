@@ -30,13 +30,15 @@ try {
       const result = await page.evaluate(async () => {
         const prefix = '/src/shared/fatfish/engine/';
         const [
-          { parseLevel, seedCommit, seedCommitForVersion, stateDigest },
+          { parseLevel, seedCommit, seedCommitForVersion, stateDigest, stateDigestForVersion },
           { replay },
           { decodeHex, hex, sha256, utf8 },
           { initialFishRNG, nextTurnBit, nextTurnWord },
           { SIN_TABLE, TRIG_SOURCE_SHA256 },
           suite,
           motionSuite,
+          v3,
+          v4,
         ] = await Promise.all([
           import(prefix + 'canonical.ts'),
           import(prefix + 'engine.ts'),
@@ -45,6 +47,8 @@ try {
           import(prefix + 'trig.ts'),
           fetch(prefix + 'golden.json').then((value) => value.json()),
           fetch(prefix + 'motion_v2_golden.json').then((value) => value.json()),
+          fetch(prefix + 'motion_v3_golden.json').then((value) => value.json()),
+          fetch(prefix + 'motion_v4_golden.json').then((value) => value.json()),
         ]);
         const equal = (a, b) => {
           const sorted = (value) =>
@@ -78,8 +82,17 @@ try {
         if (bits !== suite.turn_bits) throw new Error('Random stream changed');
         const motionFirst = motionSuite.cases[0];
         const motionSeed = decodeHex(motionFirst.seed);
-        if (seedCommitForVersion('challenge_1', 'period_1', 'node_1',
-          motionFirst.result.content_hash, 2, 1, motionSeed) !== motionSuite.seed_commit)
+        if (
+          seedCommitForVersion(
+            'challenge_1',
+            'period_1',
+            'node_1',
+            motionFirst.result.content_hash,
+            2,
+            1,
+            motionSeed,
+          ) !== motionSuite.seed_commit
+        )
           throw new Error('Versioned seed commitment changed');
         const motionRandom = initialFishRNG(motionSeed, 1);
         const words = motionSuite.turn_words.map(() => nextTurnWord(motionRandom));
@@ -104,10 +117,30 @@ try {
             throw new Error(`${vector.name}: divergent result`);
           ticks += tick;
         }
+        for (const vector of [...v3, ...v4]) {
+          const hashes = [];
+          const version = vector.level.engine_version;
+          const actual = replay(
+            parseLevel(JSON.stringify(vector.level)),
+            decodeHex(vector.seed),
+            vector.inputs ?? [],
+            { onTick: (state) => hashes.push(stateDigestForVersion(version, state)) },
+          );
+          const trace = hex(sha256(utf8(hashes.join('\n') + '\n')));
+          if (
+            trace !== vector.trace_hash ||
+            hashes.length !== vector.tick_states ||
+            !equal(actual, vector.result)
+          )
+            throw new Error(`v${version} ${vector.name}: divergent trace or result`);
+          ticks += hashes.length;
+        }
         return {
-          cases: suite.cases.length + motionSuite.cases.length,
+          cases: suite.cases.length + motionSuite.cases.length + v3.length + v4.length,
           v1_cases: suite.cases.length,
           v2_cases: motionSuite.cases.length,
+          v3_cases: v3.length,
+          v4_cases: v4.length,
           ticks,
           elapsed_ms: Math.round(performance.now() - started),
         };

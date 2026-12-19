@@ -1,5 +1,5 @@
 import { concatBytes, decodeHex, hex, sha256, utf8 } from "./sha256";
-import { ENGINE_VERSION, TURN_DENOMINATOR_V3, LEGACY_ENGINE_VERSION, MAX_LEVEL_BYTES, SCORING_VERSION, supportedVersions, type EngineState, type Level, type Polygon } from "./types";
+import { TURN_DENOMINATOR_V3, LEGACY_ENGINE_VERSION, MAX_LEVEL_BYTES, SCORING_VERSION, supportedVersions, type EngineState, type Level, type Polygon } from "./types";
 import { validateLevel } from "./validate";
 
 export function strictJSON(source: string, maxDepth: number): unknown {
@@ -122,7 +122,7 @@ export function prepareLevel(level: Level): { level: Level; contentHash: string 
 export function stateDigest(state: EngineState): string { return digestMotion(state, 5000, false); }
 export function stateDigestForVersion(version: number, state: EngineState): string {
   if (!supportedVersions(version, SCORING_VERSION)) throw new Error("unsupported state rules version");
-  return version === ENGINE_VERSION ? digestMotion(state, TURN_DENOMINATOR_V3, true) : stateDigest(state);
+  return version === 3 || version === 4 ? digestMotion(state, TURN_DENOMINATOR_V3, true) : stateDigest(state);
 }
 function digestMotion(state: EngineState, denominator: number, requireMotion: boolean): string {
   let v2 = 0;
