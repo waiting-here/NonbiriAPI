@@ -23,6 +23,7 @@ import { useUserSession } from '../../data';
 import { economySessionRequest } from '../../features/economy/queries';
 import { type Action } from './rules';
 import { LakeController } from './controller';
+import { castProgress } from './progress';
 import { NativeLake } from './NativeLake';
 import { nativeEnglish } from './native-language';
 import { useLakeCopy, type LakeText } from './copy';
@@ -72,7 +73,11 @@ export function LakeExchange({
   account,
   text,
   onRulesChanged,
+  refreshing = false,
+  fishing = false,
 }: {
+  refreshing?: boolean;
+  fishing?: boolean;
   onRulesChanged?: () => void;
   view: ProfileView;
   account: string;
@@ -82,21 +87,28 @@ export function LakeExchange({
     formatTime = useDateTimeFormatter(),
     settings = view.settings;
   const enabled = directions.filter((d) => settings.exchanges[d].enabled);
-  const [direction, setDirection] = useState<Direction>(enabled[0] ?? 'general_to_coins'),
+  const [selected, setDirection] = useState<Direction | undefined>(enabled[0]),
     [quantity, setQuantity] = useState('1'),
-    [quote, setQuote] = useState<Quote | null>(null),
-    [allowance, setAllowance] = useState<Quote | null>(null),
+    [proposal, setProposal] = useState<Quote | null>(null),
+    [receipt, setReceipt] = useState<Quote | null>(null),
     [error, setError] = useState<unknown>(null),
-    [quoting, setQuoting] = useState(false),
-    [saved, setSaved] = useState(false);
+    [quoting, setQuoting] = useState(false);
+  const direction = selected ?? enabled[0];
+  const available = direction !== undefined && enabled.includes(direction);
+  const validQuantity = /^[1-9][0-9]{0,38}$/.test(quantity);
   const operation = useRetainedOperation(
     async (input: Parameters<typeof exchange>[0], key, context) => {
       const result = await exchange(input, key, { signal: context.signal });
       context.commit(() => {
-        client.setQueryData(lakeKeys(account), result.profile);
-        setSaved(true);
-        setAllowance(result.receipt);
-        setQuote(null);
+        // Replaying a receipt can return an earlier snapshot. Keep the receipt
+        // while the separate refresh below reads the current game and balance.
+        client.setQueryData<ProfileView>(lakeKeys(account), (current) =>
+          !current || current.revision === input.expected_profile_revision
+            ? result.profile
+            : current,
+        );
+        setReceipt(result.receipt);
+        setProposal(null);
       });
       return result;
     },
@@ -107,7 +119,7 @@ export function LakeExchange({
       }
       if (!error || !responseOutcomeUnknown(error))
         await context.commit(async () => {
-          if (error) setQuote(null);
+          if (error) setProposal(null);
           await client.invalidateQueries({ queryKey: lakeKeys(account) });
         });
     },
@@ -115,22 +127,39 @@ export function LakeExchange({
   );
   const unknown = operation.outcome === 'unknown',
     locked = operation.isPending || unknown;
-  const actual = enabled.includes(direction) ? direction : enabled[0];
-  const preview = async () => {
-    if (!actual || locked || quoting) return;
-    setQuote(null);
+  const current = (item: Quote) =>
+    item.direction === direction &&
+    item.quantity === quantity &&
+    item.settings_revision === settings.revision &&
+    item.profile_revision === view.revision;
+  const stale = proposal && !unknown && (!current(proposal) || !available);
+  const quote = stale ? null : proposal;
+  const resetPreview = () => {
+    operation.reset();
+    setProposal(null);
     setError(null);
-    setSaved(false);
+    setReceipt(null);
+  };
+  const preview = async () => {
+    if (locked || refreshing || view.readonly || !available || quoting || !validQuantity) return;
+    resetPreview();
     setQuoting(true);
     try {
-      if (!/^[1-9][0-9]{0,38}$/.test(quantity)) throw new Error(text('batchInvalid'));
       const result = await economySessionRequest(
         client,
-        () => getQuote({ direction: actual, quantity }),
+        () => getQuote({ direction, quantity }),
         account,
       );
-      setQuote(result);
-      setAllowance(result);
+      // A different tab may have saved or changed the rate since the form opened.
+      // A slow preview is never enough to replace a more recent profile.
+      if (
+        result.settings_revision !== settings.revision ||
+        result.profile_revision !== view.revision ||
+        result.wallet.general_milli !== view.wallet.general_milli ||
+        result.wallet.game_milli !== view.wallet.game_milli
+      )
+        await client.invalidateQueries({ queryKey: lakeKeys(account) });
+      setProposal(result);
     } catch (e) {
       setError(e);
     } finally {
@@ -142,7 +171,8 @@ export function LakeExchange({
       operation.mutate(operation.variables);
       return;
     }
-    if (!quote || view.readonly) return;
+    if (!quote || view.readonly || refreshing || locked || !available || insufficientAllowance)
+      return;
     operation.mutate({
       direction: quote.direction,
       quantity: quote.quantity,
@@ -151,22 +181,25 @@ export function LakeExchange({
     });
   };
   if (operation.error instanceof LakeRulesChanged) return <RulesReload text={text} />;
-  if (!enabled.length && !unknown && !saved) return null;
+  if (!enabled.length && !unknown && !receipt) return null;
   const insufficientAllowance =
     quote?.daily_source_remaining != null &&
     BigInt(quote.source_amount) > BigInt(quote.daily_source_remaining);
-  const pair = quote ? directionUnits[quote.direction] : null;
+  const summary = receipt ?? quote;
+  const pair = summary ? directionUnits[summary.direction] : null;
+  const allowance = summary && !unknown && current(summary) ? summary : null;
   const allowanceUnit = allowance ? directionUnits[allowance.direction][0] : null;
-  const rate = actual ? settings.exchanges[actual] : null;
-  const rateUnits = actual ? directionUnits[actual] : null;
-  const funds = quote;
+  const rate = available && !unknown ? settings.exchanges[direction] : null;
+  const rateUnits = rate ? directionUnits[direction] : null;
+  const conflict = stale || operation.outcome === 'conflict';
+  const disabled = refreshing || view.readonly || !available;
   const sourceBalance = rateUnits
     ? rateUnits[0] === 'coins'
-      ? (funds?.coins ?? view.profile.coins)
-      : (funds?.wallet ?? view.wallet)[rateUnits[0] === 'general' ? 'general_milli' : 'game_milli']
+      ? view.profile.coins
+      : view.wallet[rateUnits[0] === 'general' ? 'general_milli' : 'game_milli']
     : null;
   return (
-    <Card>
+    <Card className="lake-exchange">
       <h2>{text('exchangeHeading')}</h2>
       {rate && rateUnits ? (
         <p>
@@ -206,28 +239,26 @@ export function LakeExchange({
       ) : null}
       <form
         className="lake-form"
-        onChange={() => {
-          operation.reset();
-          setSaved(false);
-          setError(null);
-        }}
+        onChange={resetPreview}
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           void preview();
         }}
       >
-        <fieldset disabled={locked || view.readonly || quoting}>
+        <fieldset disabled={locked || refreshing || view.readonly || quoting}>
           <Field label={text('direction')}>
             {(props) => (
               <select
                 {...props}
-                value={actual}
-                onChange={(e) => {
-                  setDirection(e.target.value as Direction);
-                  setQuote(null);
-                  setAllowance(null);
-                }}
+                value={direction}
+                onChange={(e) => setDirection(e.target.value as Direction)}
               >
+                {!available && direction ? (
+                  <option value={direction} disabled>
+                    {text(direction)}
+                  </option>
+                ) : null}
                 {enabled.map((d) => (
                   <option key={d} value={d}>
                     {text(d)}
@@ -236,34 +267,33 @@ export function LakeExchange({
               </select>
             )}
           </Field>
-          <Field label={text('batches')}>
+          <Field label={text('batches')} error={validQuantity ? undefined : text('batchInvalid')}>
             {(props) => (
               <input
                 {...props}
                 inputMode="numeric"
-                pattern="[1-9][0-9]*"
-                maxLength={39}
                 value={quantity}
-                onChange={(e) => {
-                  setQuantity(e.target.value);
-                  setQuote(null);
-                }}
+                onChange={(e) => setQuantity(e.target.value)}
                 required
               />
             )}
           </Field>
-          <button type="submit" className="nb-btn nb-btn--secondary">
+          <button
+            type="submit"
+            className="nb-btn nb-btn--secondary"
+            disabled={!available || !validQuantity}
+          >
             {text('quote')}
           </button>
         </fieldset>
       </form>
-      {quote && pair ? (
-        <p className="lake-quote">
+      {summary && pair ? (
+        <p className="lake-quote" role="status">
           <CreditText
-            i18nKey="user.lakeNotes.quoteAmounts"
+            i18nKey={receipt ? 'user.lakeNotes.receiptAmounts' : 'user.lakeNotes.quoteAmounts'}
             amounts={{
-              sourceAmount: formatCredits(unitsToNatural(quote.source_amount, pair[0])),
-              targetAmount: formatCredits(unitsToNatural(quote.target_amount, pair[1])),
+              sourceAmount: formatCredits(unitsToNatural(summary.source_amount, pair[0])),
+              targetAmount: formatCredits(unitsToNatural(summary.target_amount, pair[1])),
             }}
             values={{ sourceUnit: text(pair[0]), targetUnit: text(pair[1]) }}
           />
@@ -286,23 +316,35 @@ export function LakeExchange({
           {insufficientAllowance ? <p role="status">{text('dailyLimitReached')}</p> : null}
         </div>
       ) : null}
-      {error || operation.error ? <ErrorState error={error ?? operation.error} /> : null}
-      {operation.outcome === 'conflict' ? <p role="status">{text('exchangeConflict')}</p> : null}
+      {error || operation.outcome === 'failed' ? (
+        <ErrorState error={error ?? operation.error} />
+      ) : null}
+      {!locked &&
+      !refreshing &&
+      !view.readonly &&
+      !receipt &&
+      !error &&
+      operation.outcome !== 'failed' ? (
+        !available ? (
+          <p role="status">{text('directionClosed')}</p>
+        ) : conflict ? (
+          <p role="status">{text(fishing ? 'exchangeFishing' : 'exchangeConflict')}</p>
+        ) : !quote && !quoting && validQuantity ? (
+          <p className="lake-exchange-hint">{text('previewFirst')}</p>
+        ) : null
+      ) : null}
       {unknown ? <p role="status">{text('exchangeUnknown')}</p> : null}
-      {saved ? <p role="status">{text('exchangeSaved')}</p> : null}
+      {receipt ? <p role="status">{text('exchangeSaved')}</p> : null}
       <button
         type="button"
         className="nb-btn nb-btn--primary"
         onClick={confirm}
         disabled={
-          operation.isPending || (!unknown && (!quote || view.readonly || insufficientAllowance))
+          operation.isPending || (!unknown && (!quote || disabled || insufficientAllowance))
         }
       >
         {unknown ? text('retry') : text('exchangeConfirm')}
       </button>
-      {!quote && !unknown && !saved && !view.readonly ? (
-        <p className="lake-exchange-hint">{text('previewFirst')}</p>
-      ) : null}
     </Card>
   );
 }
@@ -351,16 +393,7 @@ function LakeContent({ account }: { account: string }) {
     return () => controller.dispose();
   }, [controller]);
   useEffect(() => {
-    const view = query.data;
-    const status = controller.snapshot().status;
-    // The cached cast may have ended while this route was closed.
-    if (
-      query.isSuccess &&
-      query.isFetchedAfterMount &&
-      view?.cast &&
-      !['running', 'saving', 'unknown'].includes(status)
-    )
-      controller.adopt({ profile: view, cast: view.cast });
+    if (query.isSuccess && query.isFetchedAfterMount) controller.observe(query.data);
   }, [query.data, query.isSuccess, query.isFetchedAfterMount, controller]);
   const update = (view: ProfileView) => client.setQueryData(lakeKeys(account), view);
   const collection = useRetainedOperation(
@@ -417,7 +450,11 @@ function LakeContent({ account }: { account: string }) {
     [query.error, state.error, action.error, control.error, collection.error].some(
       (error) => error instanceof LakeRulesChanged,
     );
-  if (reload || query.isPending || query.error || !query.data)
+  // Keep the form and any unconfirmed exchange mounted during a temporary
+  // refresh failure. A first load, access loss or rules change still replaces it.
+  const refreshFailed =
+    query.isRefetchError && query.isFetchedAfterMount && responseOutcomeUnknown(query.error);
+  if (reload || query.isPending || (query.error && !refreshFailed) || !query.data)
     return (
       <div className="page lake-page">
         <PageHeader
@@ -440,6 +477,7 @@ function LakeContent({ account }: { account: string }) {
   const view = query.data,
     unfinished = Boolean(view.cast && !terminalPhase(view.cast.phase));
   const locked =
+    state.status === 'checking' ||
     collection.isPending ||
     collection.outcome === 'unknown' ||
     query.isFetching ||
@@ -447,20 +485,53 @@ function LakeContent({ account }: { account: string }) {
     action.outcome === 'unknown' ||
     control.isPending ||
     control.outcome === 'unknown';
-  const blocked = view.readonly || unfinished || locked;
+  const blocked = view.readonly || unfinished || locked || refreshFailed;
   const onAction = async (input: Action) => {
     if (blocked) return;
+    collection.reset();
+    control.reset();
     return action.mutateAsync({ ...input, expected_profile_revision: view.revision });
   };
+  const progress = state.result ? castProgress(state.status, view.readonly) : null;
+  const hint =
+    !locked && !refreshFailed && !view.readonly && !unfinished && control.outcome === 'conflict'
+      ? control.variables?.kind === 'resume'
+        ? 'castEnded'
+        : 'startChanged'
+      : progress?.hint;
+  const saveAction =
+    progress?.action === 'takeOver' || progress?.action === 'resume'
+      ? 'checkSaved'
+      : progress?.action;
+  const checkSaved = () => void controller.readCurrent().catch(() => undefined);
+  const pause = () => void controller.pause().catch(() => undefined);
   const resume = () => {
-    if (controller.snapshot().status === 'unknown') {
+    if (locked) return;
+    const current = controller.snapshot();
+    const next = castProgress(current.status, view.readonly).action;
+    if (next === 'checkSaved') return checkSaved();
+    if (next === 'retry') {
       void controller.retry().catch(() => undefined);
       return;
     }
-    const cast = controller.snapshot().result?.cast ?? view.cast;
-    if (cast && !locked && !view.readonly)
+    const cast = current.result?.cast;
+    if (
+      !refreshFailed &&
+      cast &&
+      cast.id === view.cast?.id &&
+      (next === 'resume' || next === 'takeOver')
+    ) {
+      action.reset();
+      collection.reset();
       control.mutate({ kind: 'resume', id: cast.id, input: controlInput(cast) });
+    }
   };
+  const failed =
+    (state.status === 'saveFailed' ? state.error : null) ??
+    (collection.outcome === 'failed' ? collection.error : null) ??
+    (action.outcome === 'failed' ? action.error : null) ??
+    (control.outcome === 'failed' ? control.error : null);
+  const unknown = [action, control, collection].some((op) => op.outcome === 'unknown');
   return (
     <div className="page lake-page">
       <PageHeader
@@ -498,68 +569,65 @@ function LakeContent({ account }: { account: string }) {
           tick: () => controller.tick(),
           act: onAction,
           claimCollection: async (location) => {
-            if (!blocked) return collection.mutateAsync(location);
+            if (blocked) return;
+            action.reset();
+            control.reset();
+            return collection.mutateAsync(location);
           },
           start: () => {
-            if (!blocked)
-              control.mutate({ kind: 'start', expected_profile_revision: view.revision });
+            if (blocked) return;
+            action.reset();
+            collection.reset();
+            control.mutate({ kind: 'start', expected_profile_revision: view.revision });
           },
           resume,
-          pause: () => {
-            void controller.pause().catch(() => undefined);
-          },
+          pause,
           blocked: () => blocked,
-          busy: () => locked,
+          busy: () =>
+            locked ||
+            (refreshFailed && (progress?.action === 'takeOver' || progress?.action === 'resume')),
           readonly: () => view.readonly,
           text,
         }}
       />
+      {refreshFailed ? (
+        <Note
+          tone="warn"
+          action={
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              {text('refreshProgress')}
+            </button>
+          }
+        >
+          {text('refreshFailed')}
+        </Note>
+      ) : null}
       <Card className="lake-platform-controls">
-        {collection.error ? <ErrorState error={collection.error} /> : null}
-        {collection.outcome === 'unknown' ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            onClick={() => {
-              if (collection.variables) collection.mutate(collection.variables);
-            }}
-            disabled={collection.isPending}
-          >
-            {text('retry')}
-          </button>
+        {failed ? <ErrorState error={failed} /> : null}
+        {!locked &&
+        !refreshFailed &&
+        (action.outcome === 'conflict' || collection.outcome === 'conflict') ? (
+          <p role="status">{text('actionChanged')}</p>
         ) : null}
         <p className="lake-save-note">
-          {text('saveHelp')}{' '}
-          <span role="status">
-            {state.status === 'unknown'
-              ? text('reconnecting')
-              : state.status === 'saving'
-                ? text('saving')
-                : text('saved')}
-          </span>
+          {text('saveHelp')} <span role="status">{hint ? text(hint) : null}</span>
         </p>
-        {unfinished && state.status !== 'saving' ? (
+        {saveAction && (unfinished || saveAction === 'retry') ? (
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
-            onClick={() => void controller.readCurrent().catch(() => undefined)}
+            disabled={locked}
+            onClick={saveAction === 'pause' ? pause : saveAction === 'retry' ? resume : checkSaved}
           >
-            {text('checkSaved')}
+            {text(saveAction)}
           </button>
         ) : null}
-        {state.status === 'unknown' ? (
-          <button
-            type="button"
-            className="nb-btn nb-btn--secondary"
-            onClick={() => void controller.retry().catch(() => undefined)}
-          >
-            {text('retry')}
-          </button>
-        ) : null}
-        {state.error || action.error || control.error ? (
-          <ErrorState error={state.error ?? action.error ?? control.error} />
-        ) : null}
-        {action.outcome === 'unknown' || control.outcome === 'unknown' ? (
+        {unknown ? (
           <div role="status">
             <p>{text('saveUnknown')}</p>
             <button
@@ -568,7 +636,10 @@ function LakeContent({ account }: { account: string }) {
               onClick={() => {
                 if (action.outcome === 'unknown' && action.variables)
                   action.mutate(action.variables);
-                else if (control.variables) control.mutate(control.variables);
+                else if (collection.outcome === 'unknown' && collection.variables)
+                  collection.mutate(collection.variables);
+                else if (control.outcome === 'unknown' && control.variables)
+                  control.mutate(control.variables);
               }}
             >
               {text('retry')}
@@ -580,6 +651,8 @@ function LakeContent({ account }: { account: string }) {
         view={view}
         account={account}
         text={text}
+        refreshing={refreshFailed || query.isFetching}
+        fishing={state.status === 'running' || state.status === 'saving'}
         onRulesChanged={() => setExchangeRulesChanged(true)}
       />
     </div>

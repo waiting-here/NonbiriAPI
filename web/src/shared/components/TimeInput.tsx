@@ -190,7 +190,16 @@ export function TimeInput({
     !failed &&
     !draft.needsUTCConfirmation &&
     (station === 'user' ? !registry.isPending : fixedReady);
+  const storedTimeHidden =
+    !contextPending &&
+    draft.mode === 'site' &&
+    draft.siteOffsetMinutes === null &&
+    draft.originalEpoch !== null &&
+    draft.text === draft.originalText &&
+    !draft.invalidInput &&
+    !draft.siteOffsetChanged;
   const hasHint =
+    storedTimeHidden ||
     showZoneHint ||
     draft.needsUTCConfirmation ||
     draft.siteOffsetChanged ||
@@ -229,7 +238,7 @@ export function TimeInput({
       />
       {hasHint ? (
         <span id={hintId} className="field-help time-input-hint" aria-live="polite">
-          {showZoneHint && (
+          {showZoneHint && (!storedTimeHidden || contextFailed) && (
             <span>
               {contextFailed
                 ? t('common.time.contextFailed')
@@ -242,6 +251,7 @@ export function TimeInput({
                       : t('common.time.zone', { zone: draft.zone })}
             </span>
           )}
+          {storedTimeHidden && <span>{t('common.time.storedTimeHidden')}</span>}
           {showZoneHint && browserDiffers && <span>{t('common.time.siteBrowserNotice')}</span>}
           {showZoneHint && draft.zoneChanged && <span>{t('common.time.zoneChanged')}</span>}
           {draft.siteOffsetChanged && (

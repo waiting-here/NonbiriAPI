@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import type { SmartBackoff } from '@shared/operations/smartBackoff';
 import './FailurePolicyControl.css';
 import { useTranslation } from 'react-i18next';
@@ -28,32 +27,15 @@ interface RecoveryStatusProps {
   until: number | null;
   smartBackoff?: SmartBackoff | null;
 }
-export function KeyRateLimitTime(props: RecoveryStatusProps) {
-  return <KeyRecoveryStatus key={props.until ?? 'none'} {...props} />;
-}
-
-function KeyRecoveryStatus({ until, smartBackoff }: RecoveryStatusProps) {
+export function KeyRateLimitTime({ until, smartBackoff }: RecoveryStatusProps) {
   const { t } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
-  const [headerActive, setHeaderActive] = useState(
-    () => until !== null && until * 1000 > Date.now(),
-  );
-  useEffect(() => {
-    if (until === null || until * 1000 <= Date.now()) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const schedule = () => {
-      const remaining = until * 1000 - Date.now();
-      if (remaining <= 0) setHeaderActive(false);
-      else timer = setTimeout(schedule, Math.min(remaining, 2_147_483_647));
-    };
-    schedule();
-    return () => clearTimeout(timer);
-  }, [until]);
-  if (!headerActive && !smartBackoff) return null;
+  // Each read already omits expired waits. A device clock can't confirm recovery.
+  if (until === null && !smartBackoff) return null;
   return (
     <section className="smart-backoff-status" aria-label={t('common.smartBackoff.statusTitle')}>
       <dl className="smart-backoff-status__rows">
-        {headerActive && until !== null ? (
+        {until !== null ? (
           <div>
             <dt>{t('common.smartBackoff.headerTitle')}</dt>
             <dd>
@@ -93,7 +75,7 @@ function KeyRecoveryStatus({ until, smartBackoff }: RecoveryStatusProps) {
           </div>
         ) : null}
       </dl>
-      {headerActive && smartBackoff ? (
+      {until !== null && smartBackoff ? (
         <p className="muted">{t('common.smartBackoff.independentHelp')}</p>
       ) : null}
     </section>

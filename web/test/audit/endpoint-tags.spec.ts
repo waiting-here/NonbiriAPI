@@ -239,6 +239,192 @@ test('rule sources explain effective tags and lock manual editing without approv
   }
 });
 
+for (const mode of ['edit', 'create', 'delete'] as const) {
+  test(`domain rules preserve a newer change during a stale ${mode}`, async ({ browser }) => {
+    const owner = await session(browser, 'admin');
+    const other = mode === 'edit' ? owner : await session(browser, 'granted_five');
+    const pattern = '*.concurrent-rules.example.test';
+    const newRule = { pattern, action: 'add', tags: ['mysterious'] };
+    try {
+      await restoreSeeds(owner);
+      await deleteIfPresent(owner, pattern);
+      if (mode !== 'create')
+        await mutate(owner, 'PUT', rulesPath, {
+          pattern,
+          action: 'add',
+          tags: ['other_third_party'],
+        });
+      const page = await other.context.newPage();
+      const panel = await openRules(page, other);
+      const form = panel.locator('.endpoint-rule-editor');
+      const current = async () => (await rules(owner)).find((item) => item.pattern === pattern);
+      if (mode === 'delete') {
+        await ruleRow(panel, pattern)
+          .getByRole('button', { name: labels.remove, exact: true })
+          .click();
+        await expect(page.getByRole('alertdialog')).toContainText(pattern);
+      } else {
+        if (mode === 'edit') {
+          await ruleRow(panel, pattern)
+            .getByRole('button', { name: labels.edit, exact: true })
+            .click();
+        } else {
+          await panel.getByRole('button', { name: labels.add, exact: true }).click();
+          await form
+            .getByRole('textbox', { name: labels.pattern })
+            .fill(pattern.toUpperCase() + '.');
+        }
+        await form.getByText(labels.clear, { exact: true }).click();
+        await expect(form.getByRole('radio', { name: labels.clear })).toBeChecked();
+      }
+      const tab = await owner.context.newPage();
+      const second = await openRules(tab, owner);
+      const secondForm = second.locator('.endpoint-rule-editor');
+      if (mode === 'create') {
+        await second.getByRole('button', { name: labels.add, exact: true }).click();
+        await secondForm.getByRole('textbox', { name: labels.pattern }).fill(pattern);
+      } else {
+        await ruleRow(second, pattern)
+          .getByRole('button', { name: labels.edit, exact: true })
+          .click();
+        await secondForm.getByRole('checkbox', { name: labels.other, exact: true }).uncheck();
+      }
+      await secondForm.getByRole('checkbox', { name: labels.mysterious, exact: true }).check();
+      await saveEditor(tab, owner);
+      expect(await current()).toEqual(newRule);
+      const response = page.waitForResponse(
+        (r) =>
+          r.request().method() === (mode === 'delete' ? 'DELETE' : 'PUT') &&
+          new URL(r.url()).pathname === other.prefix + rulesPath,
+      );
+      if (mode === 'delete')
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: labels.remove, exact: true })
+          .click();
+      else await form.getByRole('button', { name: labels.save, exact: true }).click();
+      const status = (await response).status();
+      expect({ status, stored: await current() }).toEqual({ status: 409, stored: newRule });
+      if (mode === 'delete') {
+        await expect(ruleRow(panel, pattern)).toContainText(labels.mysterious);
+        await expect(panel.getByText(/was not deleted/i)).toBeVisible();
+      } else {
+        await page.setViewportSize({ width: 390, height: 844 });
+        const review = form.getByRole('group', { name: 'Review this rule' });
+        await expect(review).toContainText(labels.mysterious);
+        await expect(review).toContainText(labels.clear);
+        await noOverflow(page);
+        await review.getByRole('button', { name: 'Keep my draft' }).click();
+        await expect(form.getByRole('radio', { name: labels.clear })).toBeChecked();
+        expect(await current()).toEqual(newRule);
+        await saveEditor(page, other);
+        expect(await current()).toEqual({ pattern, action: 'remove', tags: [] });
+      }
+    } finally {
+      await deleteIfPresent(owner, pattern);
+      if (other !== owner) await other.context.close();
+      await owner.context.close();
+    }
+  });
+}
+
+test('retrying a lost manual tag result preserves a later edit from another tab', async ({
+  browser,
+}) => {
+  const actor = await session(browser, 'admin');
+  const url = fixture().management.endpoint_tag_rules.addresses.unmatched;
+  const path = '/overview/endpoints/tags';
+  const target = actor.origin + actor.path + '?q=' + encodeURIComponent(url);
+  const clear = () =>
+    mutate(actor, 'PATCH', path, { base_urls: [url], tag: 'mysterious', add: false });
+  try {
+    await deleteIfPresent(actor, crudPattern);
+    await clear();
+    const first = await actor.context.newPage();
+    const keys: (string | undefined)[] = [];
+    const responses: number[] = [];
+    await first.route(actor.origin + actor.prefix + path, async (route) => {
+      keys.push(route.request().headers()['idempotency-key']);
+      const response = await route.fetch();
+      responses.push(response.status());
+      if (responses.length === 1 && response.status() === 204)
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: 'unavailable', message: 'Interrupted' } },
+        });
+      else await route.fulfill({ response });
+    });
+    await first.setViewportSize({ width: 390, height: 844 });
+    await first.goto(target);
+    const row = endpointRow(first, url);
+    await row.getByRole('checkbox').check();
+    const batch = first.locator('.endpoint-batch-bar');
+    await batch.getByRole('combobox').selectOption('mysterious');
+    await batch.getByRole('button', { name: endpointCopy.addTag, exact: true }).click();
+    const retry = first.getByRole('button', { name: endpointCopy.retryTag, exact: true });
+    await expect(retry).toBeVisible();
+    await expect(row.getByRole('checkbox')).toBeDisabled();
+    expect((await endpoint(actor, url)).manual_tags).toEqual(['mysterious']);
+    const second = await actor.context.newPage();
+    await second.goto(target);
+    const newer = endpointRow(second, url);
+    await newer.locator('summary').first().click();
+    const remove = newer.getByRole('button', { name: labels.mysterious, exact: true });
+    await expect(remove).toHaveAttribute('aria-pressed', 'true');
+    await remove.click();
+    await expect(newer.getByText(endpointCopy.tagsSaved, { exact: true })).toBeVisible();
+    expect((await endpoint(actor, url)).manual_tags).toEqual([]);
+    await first.bringToFront();
+    await retry.click();
+    await expect(first.getByText(endpointCopy.tagsSaved, { exact: true })).toBeVisible();
+    await expect(row.getByRole('checkbox')).not.toBeChecked();
+    await expect(row.locator('.endpoint-tag-badges')).toHaveText(endpointCopy.untagged);
+    expect(responses).toEqual([204, 204]);
+    expect(keys[0]).toBeTruthy();
+    expect(keys.length === 2 && keys[0] === keys[1]).toBe(true);
+    expect((await endpoint(actor, url)).manual_tags).toEqual([]);
+    await noOverflow(first);
+  } finally {
+    await clear();
+    await actor.context.close();
+  }
+});
+
+test('a fresh domain rule rejects a stale manual selection and the page updates its controls', async ({
+  browser,
+}) => {
+  const actor = await session(browser, 'admin');
+  const url = fixture().management.endpoint_tag_rules.addresses.unmatched;
+  try {
+    await deleteIfPresent(actor, crudPattern);
+    const page = await actor.context.newPage();
+    await page.goto(actor.origin + actor.path + '?q=' + encodeURIComponent(url));
+    const row = endpointRow(page, url);
+    const checkbox = row.getByRole('checkbox');
+    await checkbox.check();
+    const manual = (await endpoint(actor, url)).manual_tags;
+    await mutate(actor, 'PUT', rulesPath, {
+      pattern: crudPattern,
+      action: 'add',
+      tags: ['mysterious'],
+    });
+    const batch = page.locator('.endpoint-batch-bar');
+    await batch.getByRole('combobox').selectOption('other_third_party');
+    const add = batch.getByRole('button', { name: endpointCopy.addTag, exact: true });
+    await add.click();
+    await expect(page.getByText(endpointCopy.tagConflict, { exact: true })).toBeVisible();
+    await expect(checkbox).not.toBeChecked();
+    await expect(checkbox).toBeDisabled();
+    await expect(add).toBeDisabled();
+    await expect(row).toContainText(crudPattern);
+    expect((await endpoint(actor, url)).manual_tags).toEqual(manual);
+    await noOverflow(page);
+  } finally {
+    await deleteIfPresent(actor, crudPattern);
+    await actor.context.close();
+  }
+});
+
 test('admin creates, edits and deletes a domain rule while original manual tags return', async ({
   browser,
 }) => {
@@ -265,9 +451,9 @@ test('admin creates, edits and deletes a domain rule while original manual tags 
     await ruleRow(panel, crudPattern)
       .getByRole('button', { name: labels.edit, exact: true })
       .click();
-    await expect(
-      editor.getByRole('textbox', { name: labels.pattern, exact: true }),
-    ).toHaveAttribute('readonly', '');
+    await expect(editor.getByRole('heading')).toContainText(crudPattern);
+    await expect(editor.getByRole('textbox', { name: labels.pattern, exact: true })).toHaveCount(0);
+    await expect(editor).toBeFocused();
     await editor.getByText(labels.clear, { exact: true }).click();
     await expect(editor.getByRole('radio', { name: labels.clear, exact: true })).toBeChecked();
     await saveEditor(page, actor);

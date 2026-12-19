@@ -90,6 +90,19 @@
 .activity-review .nb-amount {
   font-size: inherit;
 }
+.period-review {
+  scroll-margin-block: 6rem;
+  margin-block-start: var(--nb-space-2);
+  overflow-wrap: anywhere;
+}
+.period-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.period-copy {
+  display: block;
+  white-space: pre-wrap;
+}
 .activity-tiers .nb-fields__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -135,19 +148,6 @@
   font-variant-numeric: tabular-nums;
 }
 @container activities (width < 45rem) {
-  .activity-setting .nb-fold > summary {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: var(--nb-space-2);
-  }
-  .activity-setting .nb-fold > summary::after {
-    grid-row: 1;
-    grid-column: 2;
-  }
-  .activity-setting .nb-fold__meta {
-    grid-column: 1/-1;
-    white-space: normal;
-  }
   .activity-thursday-time {
     display: block;
   }

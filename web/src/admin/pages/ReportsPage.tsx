@@ -8,15 +8,7 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import {
-  Button,
-  DataTable,
-  Field,
-  FilterBar,
-  Fold,
-  Panel,
-  PanelBody,
-} from '@shared/components/ui';
+import { Button, DataTable, Field, FilterBar, Fold, Panel, PanelBody } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
@@ -247,7 +239,11 @@ export function ReportsPage() {
             {reports.error && !reports.data ? (
               <ErrorState error={reports.error} onRetry={() => void reports.refetch()} />
             ) : reports.data ? (
-              <div className="nb-stack" aria-busy={reports.isFetching}>
+              <div
+                {...pager.results(t('admin.reports.title'))}
+                className="nb-stack"
+                aria-busy={reports.isFetching}
+              >
                 <QueryFeedback query={reports} />
                 {reports.error ? (
                   <ErrorState error={reports.error} onRetry={() => void reports.refetch()} />
@@ -376,10 +372,8 @@ export function ReportsPage() {
                 )}
                 <PagePagination
                   metadata={reports.data.pagination}
-                  requestedPage={pager.page}
+                  {...pager.controls}
                   busy={reports.isFetching}
-                  onPageChange={pager.setPage}
-                  onPageSizeChange={pager.setPageSize}
                 />
               </div>
             ) : (

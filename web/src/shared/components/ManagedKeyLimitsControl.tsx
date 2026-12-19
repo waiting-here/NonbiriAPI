@@ -1,3 +1,4 @@
+import type { LimitsRefresh } from '@shared/operations/refreshKeyLimits';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,12 +11,18 @@ import { KeyLimitFields, KeyLimitSummary } from './KeyRoutingLimits';
 import { ErrorState } from './States';
 import { Button } from './ui/Button';
 import {
-  keyQueueDraft,
-  keyQueueChanges,
+  keyLimitChanges,
   type KeyQueueConfig,
-  type KeyQueueDraft,
-  type KeyQueueProjection,
+  type KeyLimitsProjection,
 } from '@shared/operations/keyQueue';
+import { KeyLimitReview } from './KeyLimitReview';
+import {
+  compareLimits,
+  editLimits,
+  hasLimitEdits,
+  needsReview,
+  resolveLimits,
+} from '@shared/operations/keyLimitReview';
 
 interface LimitsChange extends Partial<KeyQueueConfig> {
   expected_revision: string;
@@ -27,9 +34,7 @@ interface LimitsChange extends Partial<KeyQueueConfig> {
 interface LimitsBaseline {
   donationRevision: string;
   keyRevision: string | null;
-  concurrency: number | null | undefined;
-  rpm: number | null | undefined;
-  queue: KeyQueueProjection;
+  limits: KeyLimitsProjection;
 }
 
 export interface ManagedKeyLimitsAuthority {
@@ -43,35 +48,8 @@ const authorityBaseline = ({
 }: ManagedKeyLimitsAuthority): LimitsBaseline => ({
   donationRevision,
   keyRevision: item.key_limits_revision,
-  concurrency: item.max_concurrency,
-  rpm: item.max_rpm,
-  queue: item,
+  limits: item,
 });
-
-interface LimitsDraft {
-  baseline: LimitsBaseline;
-  concurrency: string;
-  rpm: string;
-  queue: KeyQueueDraft;
-}
-
-const newDraft = (baseline: LimitsBaseline): LimitsDraft => ({
-  baseline,
-  concurrency: baseline.concurrency?.toString() ?? '',
-  rpm: baseline.rpm?.toString() ?? '',
-  queue: keyQueueDraft(baseline.queue),
-});
-
-const isDirty = (draft: LimitsDraft) =>
-  draft.concurrency !== (draft.baseline.concurrency?.toString() ?? '') ||
-  draft.rpm !== (draft.baseline.rpm?.toString() ?? '') ||
-  Object.keys(keyQueueChanges(draft.queue, draft.baseline.queue)).length > 0;
-
-const validLimit = (value: string) =>
-  value.trim() !== '' &&
-  Number.isInteger(Number(value)) &&
-  Number(value) >= 0 &&
-  Number(value) <= 2_147_483_647;
 
 export function ManagedKeyLimitsControl({
   item,
@@ -83,26 +61,28 @@ export function ManagedKeyLimitsControl({
   item: ManagedDonationKey;
   donation: { id: string; revision: string; status: string };
   role: CharityRole;
-  refresh: () => Promise<ManagedKeyLimitsAuthority>;
+  refresh: (reason: LimitsRefresh) => Promise<ManagedKeyLimitsAuthority | null>;
   onCapabilityLoss?: () => void;
 }) {
   const { t } = useTranslation();
   const modelID = useCharityModelScope();
   const incoming = useMemo<LimitsBaseline>(
-    () => ({
-      donationRevision: donation.revision,
-      keyRevision: item.key_limits_revision,
-      concurrency: item.max_concurrency,
-      rpm: item.max_rpm,
-      queue: item,
-    }),
+    () => authorityBaseline({ item, donationRevision: donation.revision }),
     [donation.revision, item],
   );
-  const [draft, setDraft] = useState(() => newDraft(incoming));
+  const [draft, setDraft] = useState(() => editLimits(incoming));
+  const [compared, setCompared] = useState(false);
   const [observed, setObserved] = useState(incoming);
   if (observed !== incoming) {
     setObserved(incoming);
-    if (!isDirty(draft)) setDraft(newDraft(incoming));
+    const justCompared =
+      compared &&
+      incoming.donationRevision === draft.baseline.donationRevision &&
+      incoming.keyRevision === draft.baseline.keyRevision;
+    if (!justCompared && !hasLimitEdits(draft)) {
+      setDraft(editLimits(incoming));
+      setCompared(false);
+    }
   }
   const { baseline, concurrency, rpm, queue } = draft;
   const [readError, setReadError] = useState<unknown>(null);
@@ -113,17 +93,18 @@ export function ManagedKeyLimitsControl({
     donation.id,
     item.id,
     async (_input, error) => {
+      if (error instanceof ApiError && error.status === 409) return;
       setReading(true);
       try {
-        const authority = await refresh();
-        if (error === null) setDraft(newDraft(authorityBaseline(authority)));
+        const authority = await refresh('reconcile');
+        if (error === null && authority) setDraft(editLimits(authorityBaseline(authority)));
       } finally {
         setReading(false);
       }
     },
   );
-  const error = save.error ?? readError;
-  const lost = [error, save.refreshError].some(
+  const error = readError ?? (save.outcome === 'conflict' ? null : save.error);
+  const lost = [readError, save.error, save.refreshError].some(
     (failure) =>
       isUnauthorized(failure) ||
       isForbidden(failure) ||
@@ -144,22 +125,18 @@ export function ManagedKeyLimitsControl({
   const conflict = save.outcome === 'conflict';
   const refreshFailed = save.outcome === 'refresh-failed';
   const locked = unavailable || lost || reading || save.isPending || unknown || refreshFailed;
-  const valid =
-    validLimit(concurrency) &&
-    validLimit(rpm) &&
-    (queue.concurrency_overflow !== 'queue' || validLimit(queue.concurrency_queue_limit || '0')) &&
-    (queue.rpm_overflow !== 'queue' || validLimit(queue.rpm_queue_limit || '0'));
-  const queueChanges = keyQueueChanges(queue, baseline.queue);
-  const changed =
-    Number(concurrency) !== baseline.concurrency ||
-    Number(rpm) !== baseline.rpm ||
-    Object.keys(queueChanges).length > 0;
+  const changes = keyLimitChanges(draft, baseline.limits);
+  const pendingChoice = needsReview(draft);
+  const changed = changes !== null && Object.keys(changes).length > 0 && !pendingChoice;
   const reread = async () => {
+    setCompared(false);
     setReading(true);
     setReadError(null);
     try {
-      const authority = await refresh();
-      setDraft((current) => ({ ...current, baseline: authorityBaseline(authority) }));
+      const authority = await refresh('compare');
+      if (!authority) return;
+      setDraft((current) => compareLimits(current, authorityBaseline(authority)));
+      setCompared(true);
       save.reset();
     } catch (error) {
       setReadError(error);
@@ -170,7 +147,7 @@ export function ManagedKeyLimitsControl({
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <section className="nb-stack">
-      <DraftLeaveGuard dirty={isDirty(draft) && !lost} />
+      <DraftLeaveGuard dirty={hasLimitEdits(draft) && !lost} />
       <KeyLimitSummary concurrency={item.max_concurrency} rpm={item.max_rpm} queue={item} />
       <p className="muted">{t('common.keyLimits.managedHint')}</p>
       <KeyLimitFields
@@ -178,26 +155,35 @@ export function ManagedKeyLimitsControl({
         rpm={rpm}
         queue={queue}
         onQueue={(value) => {
+          setCompared(false);
           if (!conflict) save.reset();
           setDraft((current) => ({ ...current, queue: value }));
         }}
         disabled={locked}
         onConcurrency={(value) => {
+          setCompared(false);
           if (!conflict) save.reset();
           setDraft((current) => ({ ...current, concurrency: value }));
         }}
         onRPM={(value) => {
+          setCompared(false);
           if (!conflict) save.reset();
           setDraft((current) => ({ ...current, rpm: value }));
         }}
       />
-      {!valid && !unavailable ? (
-        <p className="field-error" role="alert">
-          {t('common.keyLimits.invalid')}
-        </p>
-      ) : null}
+      {!unavailable && (
+        <KeyLimitReview
+          edit={draft}
+          conflict={conflict}
+          compared={compared}
+          disabled={locked}
+          onChoose={(group, choice) => {
+            setCompared(true);
+            setDraft((current) => resolveLimits(current, group, choice));
+          }}
+        />
+      )}
       {unavailable ? <p>{t('common.keyLimits.unavailable')}</p> : null}
-      {conflict ? <p role="status">{t('common.keyLimits.conflict')}</p> : null}
       {error ? <ErrorState error={error} /> : null}
       {save.refreshError ? (
         <ErrorState
@@ -227,32 +213,31 @@ export function ManagedKeyLimitsControl({
             save.isPending ||
             reading ||
             refreshFailed ||
-            (!unknown && (unavailable || conflict || !valid || !changed))
+            (!unknown && (unavailable || conflict || !changed))
           }
           onClick={() => {
             if (unknown && save.variables) {
               save.mutate(save.variables);
               return;
             }
-            if (!valid || !baseline.keyRevision) return;
+            if (!changed || locked || conflict || !baseline.keyRevision) return;
+            setCompared(false);
             save.mutate({
               expected_revision: baseline.donationRevision,
               expected_key_limits_revision: baseline.keyRevision,
-              ...queueChanges,
-              ...(Number(concurrency) !== baseline.concurrency
-                ? { max_concurrency: Number(concurrency) }
-                : {}),
-              ...(Number(rpm) !== baseline.rpm ? { max_rpm: Number(rpm) } : {}),
+              ...changes,
             });
           }}
         >
           {t(unknown ? 'common.donationReview.retrySame' : 'common.keyLimits.save')}
         </Button>
-        {isDirty(draft) && !locked && (
+        {hasLimitEdits(draft) && !locked && (
           <Button
             type="button"
             onClick={() => {
-              setDraft(newDraft(incoming));
+              setCompared(false);
+              setReadError(null);
+              setDraft(editLimits(incoming));
               save.reset();
             }}
           >

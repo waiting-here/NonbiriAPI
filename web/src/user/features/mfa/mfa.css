@@ -1,10 +1,13 @@
 .mfa-challenge {
-  max-width: var(--nb-content-readable);
+  max-width: min(100%, var(--nb-content-readable));
   margin-inline: auto;
+  overflow-wrap: anywhere;
 }
 .mfa-stack,
 .mfa-setup {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--nb-space-3);
 }
 .mfa-setup {
@@ -16,7 +19,8 @@
 }
 .mfa-qr {
   width: 14rem;
-  height: 14rem;
+  height: auto;
+  aspect-ratio: 1;
   max-width: 100%;
   border-radius: var(--nb-radius-md);
 }
@@ -41,6 +45,13 @@
   gap: var(--nb-space-3);
   flex-wrap: wrap;
 }
+.mfa-actions .nb-btn,
+.mfa-stack > .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-inline: var(--nb-page-gutter);
+}
 
 .mfa-shell .nb-public-shell__main {
   padding-block: var(--nb-space-6);
@@ -52,6 +63,5 @@
   }
   .mfa-qr {
     width: 12rem;
-    height: 12rem;
   }
 }

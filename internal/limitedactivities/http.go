@@ -142,6 +142,9 @@ func decodeRequest(r *http.Request, out any, required []string) error {
 	if err = json.Unmarshal(raw, &fields); err != nil {
 		return ErrInvalid
 	}
+	if price, present := fields["expected_unit_price"]; present && (string(price) == "null" || string(price) == `""`) {
+		return ErrInvalid
+	}
 	for _, key := range required {
 		value, ok := fields[key]
 		if !ok || key != "starts_at" && key != "ends_at" && string(value) == "null" {
@@ -170,6 +173,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, message = httperr.CodeForbidden, "This account cannot perform that activity operation."
 	case errors.Is(err, ErrNotFound):
 		code, message = httperr.CodeNotFound, "Activity not found."
+	case errors.Is(err, errPriceChanged):
+		code, message = httperr.CodeConflict, "Refresh the activity and check the current price before confirming the exchange."
 	case errors.Is(err, ErrConflict):
 		code, message = httperr.CodeConflict, "The activity settings or request identity changed."
 	case errors.Is(err, ErrClosed):

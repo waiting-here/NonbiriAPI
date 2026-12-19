@@ -121,12 +121,13 @@ export function StewardPage() {
   const [authorityRefreshing, setAuthorityRefreshing] = useState(false);
   const clearSensitiveQueries = useCallback(() => {
     const predicate = (query: { queryKey: readonly unknown[] }) =>
-      (query.queryKey[0] === 'charity-management' && query.queryKey[1] === 'steward') ||
       (query.queryKey[0] === 'risk' && query.queryKey[1] === 'steward') ||
       (query.queryKey[0] === 'steward' && query.queryKey[1] === 'global-pressure') ||
       (query.queryKey[0] === 'user' &&
         (query.queryKey[1] === 'steward' ||
           query.queryKey[1] === 'steward-logs' ||
+          query.queryKey[1] === 'diagnostic-capacity' ||
+          (query.queryKey[1] === 'donation-uses' && query.queryKey[4] === 'steward') ||
           query.queryKey[1] === 'operations'));
     const cancelled = client.cancelQueries({ predicate });
     client.removeQueries({ predicate });
@@ -291,6 +292,7 @@ export function StewardPage() {
           </Link>
         )}
         <Tabs
+          className="nb-tabs nb-tabs--wrap"
           label={t('user.steward.sectionsLabel')}
           value={section}
           onChange={setSection}
@@ -360,7 +362,9 @@ export function StewardPage() {
               ) : null}
               {section === 'blacklist' ? (
                 <BlacklistManagement
-                  key={`blacklist:${authority.data.id}`}
+                  key={`blacklist:${authorityScope}`}
+                  canAdd={has('blacklist.add')}
+                  canReadUsers={has('users.read')}
                   role="steward"
                   accountID={`steward:${authority.data.id}`}
                   sessionError={authority.error}

@@ -78,7 +78,7 @@
   width: 100%;
   min-width: 0;
   margin-inline: auto;
-  padding: clamp(1rem, 2.4vw, 1.9rem) clamp(1rem, 3.5vw, 2rem) 3.5rem;
+  padding: clamp(1rem, 2.4vw, 1.9rem) clamp(var(--nb-page-gutter), 3.5vw, 2rem) 3.5rem;
 }
 
 .site-footer {
@@ -150,7 +150,7 @@
 
 .card {
   min-width: 0;
-  padding: clamp(1rem, 2.2vw, 1.25rem);
+  padding: clamp(1rem, 2.2vw, 1.25rem) clamp(var(--nb-page-gutter), 2.2vw, 1.25rem);
   background: var(--nb-portal-surface);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
@@ -325,7 +325,7 @@
 }
 
 .detail-grid {
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   margin: 1rem 0;
 }
 
@@ -840,6 +840,13 @@ tr:first-child td {
 .login-card {
   width: min(100%, 30rem);
   max-width: 30rem;
+  overflow-wrap: anywhere;
+}
+
+@media (width <= 32rem) {
+  .login-card h1 {
+    font-size: clamp(1.25rem, 9vw, 1.75rem);
+  }
 }
 
 .login-form {
@@ -859,8 +866,8 @@ tr:first-child td {
 
 .shell-overlay {
   position: fixed;
-  inset: 3.85rem 0 0;
-  z-index: 14;
+  inset: 0;
+  z-index: calc(var(--nb-z-drawer) - 1);
   border: 0;
   background: var(--nb-color-scrim-soft);
 }

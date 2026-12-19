@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { PageHeader } from '@shared/components/States';
 import { Tabs } from '@shared/components/ui';
 import { useSearchState } from '@shared/operations/useSearchState';
+import { singleFilter } from '@shared/operations/useSearchDraft';
 import type { AgentRole } from './api';
 import { ChatPanel } from './ChatPanel';
 import { ReviewsPanel } from './ReviewsPanel';
@@ -33,9 +34,10 @@ export function AgentWorkspace({
 }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchState();
-  const requested = params.get('ai_tab') ?? 'chat';
+  const requested = singleFilter(params, 'ai_tab') ?? '';
   const value: Tab =
-    requested in tabs && (role === 'admin' || ['chat', 'reviews', 'memories'].includes(requested))
+    Object.prototype.hasOwnProperty.call(tabs, requested) &&
+    (role === 'admin' || ['chat', 'reviews', 'memories'].includes(requested))
       ? (requested as Tab)
       : 'chat';
   const [visited, setVisited] = useState<Tab[]>([value]);

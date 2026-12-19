@@ -1,38 +1,22 @@
-import { useEffect, useRef } from 'react';
+import { useMemo } from 'react';
+import { elapsedClock } from './elapsedClock';
+import { useSnapshotRefresh } from './useSnapshotRefresh';
 
-/** Refresh a server price snapshot at its next reported boundary. */
+export function priceClock(serverNow: number, receivedAt?: number) {
+  const elapsed = elapsedClock(receivedAt);
+  return () => serverNow + Math.floor(elapsed() / 1000);
+}
+
+/** The list and details opened later share the time of the original read. */
 export function usePriceRefresh(
-  serverNow: number | undefined,
+  query: Parameters<typeof useSnapshotRefresh>[0],
   changes: readonly (number | null)[],
-  receivedAt: number,
-  refresh: () => Promise<unknown>,
-  enabled = true,
 ) {
-  const callback = useRef(refresh);
-  useEffect(() => {
-    callback.current = refresh;
-  }, [refresh]);
-  const next = changes.reduce<number | null>(
-    (earliest, time) =>
-      time === null ? earliest : earliest === null ? time : Math.min(earliest, time),
-    null,
+  useSnapshotRefresh(query, changes);
+  const now = query.data?.serverNow;
+  const receivedAt = query.dataUpdatedAt;
+  return useMemo(
+    () => (now === undefined ? undefined : priceClock(now, receivedAt)),
+    [now, receivedAt],
   );
-  useEffect(() => {
-    if (!enabled || serverNow === undefined || next === null) return;
-    const alreadyElapsed = Math.max(0, Date.now() - receivedAt);
-    const started = performance.now();
-    let timer: ReturnType<typeof setTimeout>;
-    const schedule = () => {
-      const delay = (next - serverNow) * 1000 - alreadyElapsed - (performance.now() - started);
-      timer = setTimeout(
-        () => {
-          if (delay > 2_147_483_647) schedule();
-          else void callback.current().catch(() => undefined);
-        },
-        Math.max(0, Math.min(delay, 2_147_483_647)),
-      );
-    };
-    schedule();
-    return () => clearTimeout(timer);
-  }, [enabled, next, receivedAt, serverNow]);
 }

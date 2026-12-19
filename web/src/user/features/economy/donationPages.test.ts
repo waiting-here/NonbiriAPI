@@ -471,6 +471,33 @@ describe('owner donation numbered-page normalizers', () => {
 });
 
 describe('owner donation key numbered-page normalizers', () => {
+  it('shows only live service limits for the linked key without replacing charity budgets', () => {
+    const service_limits = {
+      max_concurrency: 2,
+      max_rpm: 0,
+      concurrency_overflow: 'queue',
+      rpm_overflow: 'reject',
+      concurrency_queue_limit: 3,
+      rpm_queue_limit: 0,
+    };
+    const read = (fields: Record<string, unknown>) =>
+      normalizeOwnerDonationKeysPage(page([key(fields)]), OWNER_ID, '1', 20).data[0]!;
+    const row = read({ endpoint_id: '5', service_limits });
+    expect(row.serviceLimits).toEqual({
+      maxConcurrency: 2,
+      maxRPM: 0,
+      concurrency_overflow: 'queue',
+      rpm_overflow: 'reject',
+      concurrency_queue_limit: 3,
+      rpm_queue_limit: 0,
+    });
+    expect(row.limits.calls).toBeNull();
+    expect(
+      read({ endpoint_id: null, endpoint_key_id: null, service_limits }).serviceLimits,
+    ).toBeUndefined();
+    expect(read({ endpoint_id: '5' }).serviceLimits).toBeUndefined();
+  });
+
   it('projects the owner key, recurring receipt, and bounded rule preview', () => {
     const result = normalizeOwnerDonationKeysPage(
       page([

@@ -1,4 +1,8 @@
-import { exceedsCodePointLimit } from '@shared/utils/textLimits';
+import {
+  exactTextIssue,
+  exceedsCodePointLimit,
+  hasForbiddenScalar,
+} from '@shared/utils/textLimits';
 import { keyQueueFields, normalizeKeyQueue } from '@shared/operations/keyQueue';
 import {
   normalizeNativeServices,
@@ -9,7 +13,7 @@ import {
   normalizeDiscoveryPreset,
   normalizeModelMappings,
 } from '@shared/connections';
-import type { BindingTarget } from './types';
+import type { BindingReplacement, BindingTarget } from './types';
 import { normalizeSessionHeaders } from '@shared/sessionHeaders';
 import { normalizeCloudflareProxyMode } from '@shared/cloudflareProxy';
 import { responseFields } from '@shared/query/responseFields';
@@ -41,6 +45,7 @@ import {
   type DiscoveryEvidence,
   type DiscoverySafeClass,
   type Endpoint,
+  type EndpointDeletionReview,
   type EndpointBrowse,
   type EndpointBrowseState,
   type EndpointCreateOptions,
@@ -97,11 +102,6 @@ function responseRecord(
   label: string,
 ): UnknownRecord {
   return responseFields(value, required, [...required, ...optional], () => invalid(label));
-}
-
-function hasForbiddenScalar(value: string): boolean {
-  // eslint-disable-next-line no-control-regex -- Match controls and lone surrogates in one pass.
-  return /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value);
 }
 
 function scalarString(
@@ -842,7 +842,7 @@ export function normalizeKeyBindingView(value: unknown): KeyBindingView {
       'max_rpm',
       'state',
     ],
-    ['connection_name', 'target_id', ...keyQueueFields],
+    ['connection_name', 'credential_note', 'target_id', ...keyQueueFields],
     'key binding view',
   );
   if (
@@ -858,6 +858,8 @@ export function normalizeKeyBindingView(value: unknown): KeyBindingView {
       : { target_id: id(record.target_id, 'binding target id') }),
     connection_name:
       typeof record.connection_name === 'string' ? record.connection_name : undefined,
+    credential_note:
+      typeof record.credential_note === 'string' ? record.credential_note : undefined,
     id: id(record.id, 'key binding id'),
     model_id: id(record.model_id, 'key binding model id'),
     model_full_name: scalarString(record.model_full_name, 'key binding model full name'),
@@ -1002,6 +1004,41 @@ function normalizeModelBrowse(value: unknown, modelID: string, bindingCount: str
     invalid('model browse parent');
   }
   return { available_binding_count: availableBindingCount, preview };
+}
+
+export function isEndpointDeletionScope(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+}
+
+export function normalizeEndpointDeletionReview(
+  value: unknown,
+  endpointId: string,
+): EndpointDeletionReview {
+  const record = responseRecord(
+    value,
+    [
+      'endpoint_id',
+      'revision',
+      'scope',
+      'key_count',
+      'manual_count',
+      'model_count',
+      'donation_count',
+    ],
+    [],
+    'endpoint deletion review',
+  );
+  if (record.endpoint_id !== endpointId || !isEndpointDeletionScope(record.scope))
+    invalid('endpoint deletion review');
+  return {
+    endpoint_id: endpointId,
+    revision: decimal(record.revision, 'endpoint revision', true),
+    scope: record.scope,
+    key_count: decimal(record.key_count, 'key count'),
+    manual_count: decimal(record.manual_count, 'manual model count'),
+    model_count: decimal(record.model_count, 'personal model count'),
+    donation_count: decimal(record.donation_count, 'donation count'),
+  };
 }
 
 export function normalizeEndpoint(value: unknown): Endpoint {
@@ -1272,11 +1309,10 @@ function manualValue(value: unknown, allowEmpty: boolean, label: string): string
 }
 
 export function validateManualValue(value: string, maximum: number, allowEmpty: boolean): string {
-  const validated = clientScalarString(value, maximum, 'manual catalog value', allowEmpty);
-  if (validated && (/^\p{White_Space}/u.test(validated) || /\p{White_Space}$/u.test(validated))) {
+  if (typeof value !== 'string' || (!allowEmpty && !value) || exactTextIssue(value, maximum)) {
     throw new ApiError('invalid_request', 'Invalid manual catalog value.', 400);
   }
-  return validated;
+  return value;
 }
 
 function logicalName(value: unknown, label: string): string {
@@ -1284,11 +1320,10 @@ function logicalName(value: unknown, label: string): string {
 }
 
 export function validateLogicalName(value: string): string {
-  const validated = clientScalarString(value, 64, 'logical model name', false);
-  if (/^\p{White_Space}/u.test(validated) || /\p{White_Space}$/u.test(validated)) {
+  if (typeof value !== 'string' || !value || exactTextIssue(value, 64)) {
     throw new ApiError('invalid_request', 'Invalid logical model name.', 400);
   }
-  return validated;
+  return value;
 }
 
 export function validatePersonalProviderName(value: string): string {
@@ -1555,6 +1590,33 @@ export function normalizeManualEntriesResponse(value: unknown): ManualEntriesRes
   return { entries };
 }
 
+export function normalizeManualUpdateReceipt(
+  value: unknown,
+  expected: readonly BindingReplacement[],
+) {
+  const record = responseRecord(value, ['entries', 'replacements'], [], 'manual update receipt');
+  const { entries } = normalizeManualEntriesResponse({ entries: record.entries });
+  const received = record.replacements;
+  if (entries.length !== 1 || !Array.isArray(received) || received.length !== expected.length) {
+    invalid('manual update receipt');
+  }
+  for (const [i, replacement] of expected.entries()) {
+    const item = responseRecord(
+      received[i],
+      ['binding_id', 'replacement_upstream_model_id'],
+      [],
+      'binding replacement',
+    );
+    if (
+      item.binding_id !== replacement.binding_id ||
+      item.replacement_upstream_model_id !== replacement.replacement_upstream_model_id
+    ) {
+      invalid('binding replacement');
+    }
+  }
+  return { entries, replacements: expected };
+}
+
 function normalizeAffectedModel(value: unknown): AffectedModel {
   const record = responseRecord(value, ['model', 'bindings'], [], 'affected model');
   const model = normalizeModel(record.model);
@@ -1778,6 +1840,8 @@ export function normalizeBindingTarget(value: unknown): BindingTarget {
     connection_name:
       typeof source.connection_name === 'string' ? source.connection_name : undefined,
     endpoint_note: typeof source.endpoint_note === 'string' ? source.endpoint_note : undefined,
+    credential_note:
+      typeof source.credential_note === 'string' ? source.credential_note : undefined,
     key_note: typeof source.key_note === 'string' ? source.key_note : undefined,
     display_head: typeof source.display_head === 'string' ? source.display_head : undefined,
     display_tail: typeof source.display_tail === 'string' ? source.display_tail : undefined,

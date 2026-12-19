@@ -51,14 +51,15 @@ const initialFilter: Filter = {
   from: '',
   to: '',
 };
+function validRulesVersion(version: string) {
+  return !version || (/^[1-9][0-9]{0,9}$/.test(version) && Number(version) <= 2147483647);
+}
 function selectionFor(f: Filter, offsetMinutes: number | null): Selection {
   const selection: Selection = {};
   if (f.mode) selection.mode = f.mode;
   if (f.version) {
-    const n = Number(f.version);
-    if (!/^[1-9][0-9]*$/.test(f.version) || !Number.isSafeInteger(n) || n > 2147483647)
-      throw new Error('version');
-    selection.rules_version = n;
+    if (!validRulesVersion(f.version)) throw new Error('version');
+    selection.rules_version = Number(f.version);
   }
   if (f.outcome) selection.outcome = f.outcome;
   if (f.from || f.to) {
@@ -371,6 +372,14 @@ export function DuelHistoryPage() {
                 <Field
                   size="short"
                   label={t('规则版本（留空为全部）', 'Rules version (blank for all)')}
+                  error={
+                    validRulesVersion(draft.version)
+                      ? undefined
+                      : t(
+                          '请填 1 到 2147483647 的整数，开头不加零。',
+                          'Enter a whole number from 1 to 2147483647 without leading zeros.',
+                        )
+                  }
                 >
                   {(props) => (
                     <input
@@ -379,7 +388,6 @@ export function DuelHistoryPage() {
                       inputMode="numeric"
                       value={draft.version}
                       placeholder={t('全部版本', 'All versions')}
-                      maxLength={10}
                       onChange={(e) => edit({ version: e.target.value })}
                     />
                   )}

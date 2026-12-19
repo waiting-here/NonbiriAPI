@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from './test';
 import { mockJson, mockPublicConfig, mockRoleSession, userSession } from './support';
 import { USER_ORIGIN } from './ports';
+import { writeHarborHint } from '../../src/user/games/bluewhale/harbor/statusText';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import type { HarborProgress, RuleClosure, Voyage } from '../../src/user/games/bluewhale/platform';
 import type { ReplayBody } from '../../src/user/games/bluewhale/harbor/replay';
@@ -117,6 +118,72 @@ async function screenshot(page: Page, name: string) {
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: dir + '/bluewhale-' + name + '.png' });
 }
+
+test('harbor notices use the lane and wrap between complete clauses when it narrows', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { frame } = await setup(page, 'dark');
+  // Use a fixed set of server messages without relying on a random drop during a live round.
+  await frame.locator('#hud').evaluate((hud) => {
+    hud.removeAttribute('hidden');
+    hud.ownerDocument.getElementById('home')!.hidden = true;
+    hud.ownerDocument.getElementById('contract-status')!.hidden = false;
+  });
+  const notice = frame.locator('#cargo-notice');
+  const contract = frame.locator('#contract-status');
+  const bento = '船医便当 · 吃饱啦，便当挂闲鱼折现 +150 分';
+  const mail = '飞鱼溜了 · 带走 18 枚晶片，共 130 经验';
+  const long = '船壳抢修完毕！救援艇耐久 +20%，随船焊工顺手给你热了口汤！';
+  const countdown = '神秘 648 货柜 · 剩 18 秒 · 还需 3.5 秒';
+  const lines = (node: Element) => {
+    const area = node.closest('.flight-status')!.getBoundingClientRect();
+    const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const output: string[] = [];
+    let y = -Infinity;
+    for (let item = text.nextNode(); item; item = text.nextNode()) {
+      const copy = item.textContent!;
+      for (let i = 0; i < copy.length; i++) {
+        range.setStart(item, i);
+        range.setEnd(item, i + 1);
+        const r = range.getBoundingClientRect();
+        if (r.width < 0.1 && !copy[i].trim()) continue;
+        if (r.left < area.left - 1 || r.right > area.right + 1 || r.bottom > innerHeight + 1)
+          throw Error('Unreadable HUD text');
+        if (Math.abs(r.top - y) > 4) {
+          output.push('');
+          y = r.top;
+        }
+        output[output.length - 1] += copy[i];
+      }
+    }
+    return output;
+  };
+  await contract.evaluate(writeHarborHint, countdown);
+  await notice.evaluate(writeHarborHint, bento);
+  expect(await notice.evaluate(lines)).toEqual([bento]);
+  await page.setViewportSize({ width: 480, height: 320 });
+  await expect
+    .poll(() => notice.evaluate(lines))
+    .toEqual(['船医便当 · 吃饱啦，', '便当挂闲鱼折现 +150 分']);
+  expect((await contract.evaluate(lines)).join('|')).toContain('3.5 秒');
+  await notice.evaluate(writeHarborHint, mail);
+  const shortLines = (await notice.evaluate(lines)).join('|');
+  expect(shortLines).toContain('18 枚晶片');
+  expect(shortLines).toContain('130 经验');
+  await notice.evaluate(writeHarborHint, long);
+  const longLines = await notice.evaluate(lines);
+  expect(longLines.length).toBeGreaterThan(1);
+  expect(longLines.join('')).toEqual(long);
+  expect(longLines.join('|')).toContain('耐久 +20%');
+  expect(await notice.textContent()).toBe(long);
+  await notice.evaluate(writeHarborHint, '错峰谷电到账！<think> 深度思考直接拉满！');
+  await expect(notice).toContainText('<think>');
+  await expect(notice.locator('think')).toHaveCount(0);
+  await notice.evaluate(writeHarborHint, '');
+  await expect(notice).toBeHidden();
+});
 
 for (const [width, height] of [
   [1344, 900],
@@ -789,6 +856,142 @@ test('a fresh browser finds a returned dive with its confirmed result and no tic
 
 test.describe('touch controls', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('resumes a tablet voyage in the page if fullscreen repeatedly takes focus', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1133, height: 650 });
+    const { frame, start, starts, abandon } = await setup(page, 'dark');
+    const box = page.locator('iframe.harbor-frame');
+    const resume = frame.locator('#resume-view');
+    const timer = frame.locator('#timer');
+    await start.tap();
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    await box.evaluate((element: HTMLIFrameElement) => {
+      const loseFocus = () => element.contentWindow!.dispatchEvent(new Event('blur'));
+      const enter = element.requestFullscreen.bind(element);
+      element.requestFullscreen = async () => {
+        element.dataset.requests = String(Number(element.dataset.requests ?? 0) + 1);
+        await enter();
+        loseFocus();
+      };
+      loseFocus();
+    });
+    await expect(resume).toHaveText('在网页内继续');
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    await frame.locator('#resume-fullscreen').tap();
+    await expect(box).toHaveAttribute('data-requests', '1');
+    await expect(resume).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    const paused = await timer.textContent();
+    await resume.tap();
+    await expect(timer).not.toHaveText(paused!);
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    await expect(box).toHaveAttribute('data-harbor-immersive', '');
+    await expect(box).toHaveAttribute('data-requests', '1');
+    expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    expect(starts).toHaveLength(1);
+    expect(abandon).toHaveLength(0);
+  });
+
+  test('ignores a late fullscreen grant after resuming on a shorter page', async ({ page }) => {
+    await page.setViewportSize({ width: 1133, height: 650 });
+    const { frame, start, starts } = await setup(page, 'dark');
+    const box = page.locator('iframe.harbor-frame');
+    const resume = frame.locator('#resume-view');
+    const fullscreen = frame.locator('#resume-fullscreen');
+    const timer = frame.locator('#timer');
+    await start.tap();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    await page.evaluate(() => document.exitFullscreen());
+    await expect(resume).toBeVisible();
+    await box.evaluate((element: HTMLIFrameElement) => {
+      const enter = element.requestFullscreen.bind(element);
+      element.requestFullscreen = () =>
+        new Promise<void>((resolve, reject) => {
+          element.addEventListener(
+            'grant',
+            () => {
+              enter().then(() => {
+                element.dataset.late = 'granted';
+                resolve();
+              }, reject);
+            },
+            { once: true },
+          );
+        });
+    });
+    await fullscreen.tap();
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    await box.evaluate((element: HTMLIFrameElement) =>
+      element.contentWindow!.dispatchEvent(new Event('blur')),
+    );
+    await expect(resume).toBeVisible();
+    await page.setViewportSize({ width: 844, height: 390 });
+    for (const button of [resume, fullscreen]) {
+      await expect
+        .poll(async () => {
+          const rect = await button.boundingBox();
+          return rect && rect.y >= 0 && rect.y + rect.height <= 390;
+        })
+        .toBe(true);
+    }
+    await resume.tap();
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    const paused = await timer.textContent();
+    await box.evaluate((element) => element.dispatchEvent(new Event('grant')));
+    await expect(box).toHaveAttribute('data-late', 'granted');
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    await expect(timer).not.toHaveText(paused!);
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    expect(starts).toHaveLength(1);
+  });
+
+  test('uses the enlarged dash target while steering and releases a cancelled gesture', async ({
+    page,
+  }) => {
+    const width = 1133,
+      height = 650;
+    await page.setViewportSize({ width, height });
+    const { frame, start, starts } = await setup(page, 'dark');
+    const gestureAllowed = () =>
+      frame
+        .locator('#touchpad')
+        .evaluate((pad) =>
+          pad.dispatchEvent(new Event('gesturestart', { bubbles: true, cancelable: true })),
+        );
+    expect(await gestureAllowed()).toBe(true);
+    await start.tap();
+    await expect(frame.locator('#touchpad')).toBeVisible();
+    expect(await gestureAllowed()).toBe(false);
+    const dash = frame.locator('#dash');
+    const bounds = await dash.boundingBox();
+    if (!bounds) throw new Error('Dash must be visible');
+    expect(bounds.width).toBeGreaterThanOrEqual(128);
+    expect(bounds.height).toBeGreaterThanOrEqual(76);
+    expect(width - bounds.x - bounds.width).toBeGreaterThanOrEqual(24);
+    expect(height - bounds.y - bounds.height).toBeGreaterThanOrEqual(24);
+    const cdp = await page.context().newCDPSession(page);
+    const left = { id: 1, x: 90, y: height - 100 };
+    const moved = { ...left, x: 180, y: left.y - 40 };
+    const right = { id: 2, x: bounds.x + 12, y: bounds.y + 12 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [left] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [moved] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [moved, right] });
+    await expect(dash).toHaveAttribute('aria-disabled', 'true');
+    await expect(frame.locator('#stick')).toBeVisible();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await expect(frame.locator('#stick')).toBeHidden();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [left] });
+    await expect(frame.locator('#stick')).toBeVisible();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    await frame.locator('#pause').tap();
+    await expect(frame.locator('#sheet-title')).toHaveText('航行暂停');
+    expect(await gestureAllowed()).toBe(true);
+    expect(starts).toHaveLength(1);
+  });
+
   test('leaving fullscreen cancels an unbilled launch and suspends a ticket already in flight', async ({
     page,
   }) => {
@@ -944,12 +1147,14 @@ test.describe('touch controls', () => {
         const frozen = await timer.textContent();
         await page.waitForTimeout(1150);
         await expect(timer).toHaveText(frozen!);
-        await frame.locator('#resume-view').tap();
+        await frame.locator(native ? '#resume-fullscreen' : '#resume-view').tap();
         await expect(timer).not.toHaveText(frozen!);
         if (native) {
           await page.evaluate(() => document.exitFullscreen());
           await expect(frame.locator('#resume-view')).toBeVisible();
           await frame.locator('#resume-view').tap();
+          await expect(frame.locator('#touchpad')).toBeVisible();
+          expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
         }
         const rotate = (width: number, height: number) =>
           cdp.send('Emulation.setDeviceMetricsOverride', {

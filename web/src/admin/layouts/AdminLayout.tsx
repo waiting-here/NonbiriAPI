@@ -1,6 +1,7 @@
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
-import { useDrawerOverlay } from '@shared/components/OverlaySurface';
+import { DrawerHeader } from '@shared/components/DrawerHeader';
+import { useDrawerOverlay } from '@shared/components/overlayBehavior';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet } from 'react-router';
@@ -169,7 +170,7 @@ export function AdminLayout() {
   const session = useAdminSession(!logoutRequested);
   const branding = useAdminBranding();
   const config = usePublicConfig(Boolean(session.data) && !logoutRequested, '/admin/api/config');
-  const siteName = config.data?.siteName || branding.data?.siteName || t('app.name');
+  const siteName = (config.data?.siteName ?? branding.data?.siteName) || t('app.name');
   const siteLogoURL = config.data?.siteLogoURL ?? branding.data?.siteLogoURL;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -374,16 +375,7 @@ export function AdminLayout() {
             aria-label={t('admin.shell.navLabel')}
           >
             <AdminNavigation key={toastIdentity} accountId={toastIdentity} onNavigate={closeMenu} />
-            {menuOpen && (
-              <button
-                type="button"
-                className="nb-btn nb-btn--secondary nb-drawer-close"
-                aria-label={t('shell.closeMenu')}
-                onClick={closeMenu}
-              >
-                <Icon name="close" />
-              </button>
-            )}
+            {menuOpen && <DrawerHeader onClose={closeMenu} />}
           </aside>
         </FocusScope>
         <main id="main" className="nb-admin-content" tabIndex={-1}>

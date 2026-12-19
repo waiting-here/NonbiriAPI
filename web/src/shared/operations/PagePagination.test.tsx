@@ -1,11 +1,23 @@
-import { fireEvent, screen } from '@testing-library/react';
-import type { FormEvent } from 'react';
+import { fireEvent, screen, within } from '@testing-library/react';
+import type { ComponentProps, FormEvent } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { PagePagination } from './PagePagination';
+import { usePagePager } from './usePagePager';
+import { usePageResults, usePageTurnOnMount } from './usePageResults';
 import { CursorPagination } from './CursorPagination';
 import { SimplePager } from './SimplePager';
 import { normalizePageMetadata, PAGE_SIZES, type PageMetadata } from './pageNumbers';
+
+function StandalonePager(props: Omit<ComponentProps<typeof PagePagination>, 'resultsId'>) {
+  const results = usePageResults('Results');
+  return (
+    <>
+      <div {...results} />
+      <PagePagination {...props} resultsId={results.id} />
+    </>
+  );
+}
 
 function metadata(overrides: Partial<PageMetadata> = {}): PageMetadata {
   return {
@@ -18,6 +30,198 @@ function metadata(overrides: Partial<PageMetadata> = {}): PageMetadata {
 }
 
 describe('PagePagination', () => {
+  it('waits for remounted results unless focus has moved elsewhere', async () => {
+    function Panel({ pending }: { pending: boolean }) {
+      const { reveal, request } = usePageTurnOnMount();
+      const results = usePageResults('Actions');
+      return (
+        <>
+          <input aria-label="Filter" />
+          {pending ? (
+            <span>Loading</span>
+          ) : (
+            <div {...results} ref={reveal}>
+              <PagePagination
+                resultsId={results.id}
+                metadata={metadata()}
+                onTurn={request}
+                onPageChange={vi.fn()}
+                onPageSizeChange={vi.fn()}
+              />
+            </div>
+          )}
+        </>
+      );
+    }
+    const view = await renderWithProviders(<Panel pending={false} />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    const next = () => screen.getByRole('button', { name: 'Next' });
+    const actions = () => screen.getByRole('group', { name: 'Actions' });
+    expect(actions()).not.toHaveFocus();
+    await view.user.click(next());
+    expect(next()).toHaveFocus();
+    view.rerender(<Panel pending />);
+    view.rerender(<Panel pending={false} />);
+    expect(actions()).toHaveFocus();
+    await view.user.click(next());
+    view.rerender(<Panel pending />);
+    const input = screen.getByRole('textbox', { name: 'Filter' });
+    await view.user.type(input, 'kept');
+    view.rerender(<Panel pending={false} />);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('kept');
+    view.rerender(<Panel pending />);
+    view.rerender(<Panel pending={false} />);
+    expect(input).toHaveFocus();
+  });
+
+  it('keeps the same result group across local page turns, page sizes and resets', async () => {
+    function Results() {
+      const pager = usePagePager({
+        station: 'user',
+        listType: 'pagination-results-test',
+        scopeKey: 'one',
+      });
+      return (
+        <>
+          <button type="button" onClick={pager.reset}>
+            Clear
+          </button>
+          <div {...pager.results('Services')}>
+            {pager.page} / {pager.pageSize}
+          </div>
+          <PagePagination
+            {...pager.controls}
+            metadata={metadata({ page: pager.page, page_size: pager.pageSize })}
+          />
+        </>
+      );
+    }
+    const view = await renderWithProviders(<Results />, { station: 'user' });
+    const group = screen.getByRole('group', { name: 'Services' });
+    expect(screen.getByRole('navigation')).toHaveAttribute('aria-controls', group.id);
+    await view.user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(group).toHaveFocus();
+    expect(group).toHaveTextContent('2 / 20');
+    const clear = screen.getByRole('button', { name: 'Clear' });
+    await view.user.click(clear);
+    expect(clear).toHaveFocus();
+    expect(group).toHaveTextContent('1 / 20');
+    await view.user.selectOptions(screen.getByRole('combobox'), '50');
+    expect(group).toHaveFocus();
+    expect(group).toHaveTextContent('1 / 50');
+    expect(screen.getByRole('navigation')).toHaveAttribute('aria-controls', group.id);
+  });
+
+  it('moves focus only to the requested list and scrolls only if its start is offscreen', async () => {
+    function List({ name }: { name: string }) {
+      const results = usePageResults(name);
+      return (
+        <section aria-label={name}>
+          <div {...results}>{name}</div>
+          <PagePagination
+            metadata={metadata()}
+            resultsId={results.id}
+            onPageChange={vi.fn()}
+            onPageSizeChange={vi.fn()}
+          />
+        </section>
+      );
+    }
+    const view = await renderWithProviders(
+      <>
+        <List name="Matches" />
+        <List name="Events" />
+      </>,
+      { station: 'admin', role: 'admin' },
+    );
+    const list = screen.getByRole('group', { name: 'Matches' });
+    const events = screen.getByRole('group', { name: 'Events' });
+    const second = within(screen.getByRole('region', { name: 'Events' }));
+    expect(second.getByRole('navigation')).toHaveAttribute('aria-controls', events.id);
+    list.scrollIntoView = vi.fn();
+    events.scrollIntoView = vi.fn();
+    const box = vi
+      .spyOn(events, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, -300, 240, 1200));
+    const jump = second.getByRole('textbox', { name: 'Go to page' });
+    await view.user.clear(jump);
+    await view.user.type(jump, '0{Enter}');
+    expect(jump).toHaveFocus();
+    await view.user.click(second.getByRole('button', { name: '2' }));
+    expect(events.scrollIntoView).not.toHaveBeenCalled();
+    await view.user.click(second.getByRole('button', { name: 'Next' }));
+    expect(events).toHaveFocus();
+    expect(events.scrollIntoView).toHaveBeenCalledOnce();
+    box.mockReturnValue(new DOMRect(0, 130, 240, 260));
+    await view.user.selectOptions(second.getByRole('combobox'), '50');
+    expect(events).toHaveFocus();
+    expect(events.scrollIntoView).toHaveBeenCalledOnce();
+    expect(list.scrollIntoView).not.toHaveBeenCalled();
+
+    // The list can be within the window but above the visible part of a sheet.
+    const sheet = screen.getByRole('region', { name: 'Events' });
+    sheet.style.overflowY = 'auto';
+    vi.spyOn(sheet, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 170, 260, 290));
+    await view.user.click(second.getByRole('button', { name: 'Next' }));
+    expect(events.scrollIntoView).toHaveBeenCalledTimes(2);
+    box.mockReturnValue(new DOMRect(0, 210, 240, 260));
+    await view.user.click(second.getByRole('button', { name: 'Previous' }));
+    expect(events.scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(events).toHaveFocus();
+    expect(list.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('corrects a layout shift once without overriding later scrolls, focus or history', async () => {
+    function Delayed({ page }: { page: string }) {
+      const results = usePageResults('Attempts');
+      return (
+        <section style={{ overflowY: 'auto' }} aria-label="Dialog">
+          <input aria-label="New search" />
+          <div {...results}>Page {page}</div>
+          <PagePagination
+            resultsId={results.id}
+            metadata={metadata({ page })}
+            onPageChange={vi.fn()}
+            onPageSizeChange={vi.fn()}
+          />
+        </section>
+      );
+    }
+    const view = await renderWithProviders(<Delayed page="1" />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    const list = screen.getByRole('group', { name: 'Attempts' });
+    const sheet = screen.getByRole('region', { name: 'Dialog' });
+    vi.spyOn(sheet, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 110, 300, 410));
+    const bounds = vi.spyOn(list, 'getBoundingClientRect');
+    list.scrollIntoView = vi.fn();
+    const start = async () => {
+      bounds.mockReturnValue(new DOMRect(0, 156, 290, 660));
+      await view.user.click(screen.getByRole('button', { name: 'Next' }));
+      expect(list).toHaveFocus();
+      bounds.mockReturnValue(new DOMRect(0, 48, 290, 440));
+    };
+    await start();
+    view.rerender(<Delayed page="2" />);
+    expect(list.scrollIntoView).toHaveBeenCalledOnce();
+    view.rerender(<Delayed page="1" />);
+    expect(list.scrollIntoView).toHaveBeenCalledOnce();
+    await start();
+    sheet.scrollTop = 470;
+    view.rerender(<Delayed page="2" />);
+    expect(list.scrollIntoView).toHaveBeenCalledOnce();
+    await start();
+    const input = screen.getByRole('textbox', { name: 'New search' });
+    input.focus();
+    view.rerender(<Delayed page="3" />);
+    expect(input).toHaveFocus();
+    expect(list.scrollIntoView).toHaveBeenCalledOnce();
+  });
+
   it('hides a single cursor/simple page and preserves their callbacks on later pages', async () => {
     const previous = vi.fn();
     const next = vi.fn();
@@ -70,7 +274,7 @@ describe('PagePagination', () => {
   it('hides an empty pager and shows only the total for a small single page', async () => {
     const props = { onPageChange: vi.fn(), onPageSizeChange: vi.fn() };
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata({ page: '1', total_items: '0', total_pages: '1' })}
         {...props}
       />,
@@ -78,7 +282,7 @@ describe('PagePagination', () => {
     );
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     view.rerender(
-      <PagePagination
+      <StandalonePager
         metadata={metadata({ page: '1', total_items: '1', total_pages: '1' })}
         {...props}
       />,
@@ -91,7 +295,7 @@ describe('PagePagination', () => {
   it('retains the complete page-size options on a single page above the minimum size', async () => {
     const onPageSizeChange = vi.fn();
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata({ page: '1', page_size: 100, total_items: '30', total_pages: '1' })}
         onPageChange={vi.fn()}
         onPageSizeChange={onPageSizeChange}
@@ -111,7 +315,7 @@ describe('PagePagination', () => {
     const onPageChange = vi.fn();
     const props = { onPageChange, onPageSizeChange: vi.fn() };
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata({ page: '2', total_items: '60', total_pages: '3' })}
         {...props}
       />,
@@ -126,7 +330,7 @@ describe('PagePagination', () => {
     await view.user.click(screen.getByRole('button', { name: '3' }));
     expect(onPageChange).toHaveBeenLastCalledWith('3');
     view.rerender(
-      <PagePagination
+      <StandalonePager
         metadata={metadata({ page: '6', total_items: '240', total_pages: '12' })}
         {...props}
       />,
@@ -151,16 +355,16 @@ describe('PagePagination', () => {
       onPageChange: vi.fn(),
       onPageSizeChange: vi.fn(),
     };
-    const view = await renderWithProviders(<PagePagination {...props} />, { station: 'admin' });
+    const view = await renderWithProviders(<StandalonePager {...props} />, { station: 'admin' });
     expect(screen.getByRole('status')).toHaveTextContent('Showing page 1.');
-    view.rerender(<PagePagination {...props} busy />);
+    view.rerender(<StandalonePager {...props} busy />);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('limits audit page sizes to 20, 50, and 100 without changing the shared defaults', async () => {
     const onPageSizeChange = vi.fn();
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata()}
         pageSizes={[20, 50, 100]}
         onPageChange={vi.fn()}
@@ -183,7 +387,7 @@ describe('PagePagination', () => {
   it('navigates, clamps an oversized jump, and keeps an invalid jump local', async () => {
     const onPageChange = vi.fn();
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata()}
         onPageChange={onPageChange}
         onPageSizeChange={vi.fn()}
@@ -217,7 +421,7 @@ describe('PagePagination', () => {
     const onPageChange = vi.fn();
     const onPageSizeChange = vi.fn();
     await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata()}
         onPageChange={onPageChange}
         onPageSizeChange={onPageSizeChange}
@@ -246,7 +450,7 @@ describe('PagePagination', () => {
   it('ignores a forged page-size value outside the shared allowlist', async () => {
     const onPageSizeChange = vi.fn();
     await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={metadata()}
         onPageChange={vi.fn()}
         onPageSizeChange={onPageSizeChange}
@@ -260,10 +464,39 @@ describe('PagePagination', () => {
     expect(onPageSizeChange).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [1000n, '10001'],
+    [2147483647n, '10000000001'],
+    [9223372036854775807n, '10000000000000000001'],
+  ] as const)('keeps the whole pasted page number for a maximum of %s', async (maxPage, raw) => {
+    const onPageChange = vi.fn();
+    const view = await renderWithProviders(
+      <StandalonePager
+        maxPage={maxPage}
+        metadata={metadata()}
+        onPageChange={onPageChange}
+        onPageSizeChange={vi.fn()}
+      />,
+      { station: 'admin', role: 'admin' },
+    );
+    const input = screen.getByRole('textbox', { name: 'Go to page' });
+    await view.user.clear(input);
+    await view.user.paste(raw);
+    expect(input).toHaveValue(raw);
+    await view.user.keyboard('{Enter}');
+    expect(onPageChange).not.toHaveBeenCalled();
+    expect(input).toHaveAccessibleDescription(`Enter a whole page number from 1 to ${maxPage}.`);
+    await view.user.clear(input);
+    await view.user.type(input, '7');
+    await view.user.click(screen.getByRole('button', { name: 'Go' }));
+    expect(onPageChange).toHaveBeenCalledWith('7');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('preserves full integer page identifiers for existing domain protocols', async () => {
     const onPageChange = vi.fn();
     const view = await renderWithProviders(
-      <PagePagination
+      <StandalonePager
         metadata={{
           page: '1',
           page_size: 10,
@@ -293,7 +526,7 @@ describe('PagePagination', () => {
     const onPageChange = vi.fn();
     const view = await renderWithProviders(
       <form onSubmit={onSubmit}>
-        <PagePagination
+        <StandalonePager
           metadata={metadata()}
           onPageChange={onPageChange}
           onPageSizeChange={vi.fn()}

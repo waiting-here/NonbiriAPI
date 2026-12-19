@@ -1,18 +1,22 @@
+import { donationEnded } from '@shared/operations/donationLifecycle';
+import { refreshKeyLimits } from '@shared/operations/refreshKeyLimits';
 import { TextSummary } from '../TextSummary';
-import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '../UseSummary';
 import { DonationSourceContext } from '../DonationSourceContext';
+import { donationUseBatches } from '@shared/operations/useDonationUses';
 import { DonationUseReviewResults, DonationUsesPanel } from '../DonationUsesPanel';
 import { DonationKeyCatalogFold } from '../DonationKeyCatalogFold';
 import type { UseReviewResult } from '@shared/operations/donationUses';
 import type { ReviewedUseLabel } from '@shared/operations/donationUsesReview';
-import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
+import { keyExpiryDeadline, keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
+import { DonationDetailState } from './DonationDetailState';
 import {
   DataTable,
-  FilterBar,
+  TextFilterBar,
+  RepeatedFilterError,
   Fold,
   MoreMenu,
   Segmented,
@@ -30,7 +34,7 @@ import {
   reviewManagedDonation,
   type CharityRole,
 } from '@shared/operations/charity';
-import { validManagementSearch } from '@shared/operations/charityModelPages';
+import { managementResourceID, validManagementSearch } from '@shared/operations/charityModelPages';
 import {
   getManagedDonationKeysPage,
   getManagedDonationsPage,
@@ -39,10 +43,19 @@ import {
 } from '@shared/operations/donationPages';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
+import { useDonationKeyPage, useDonationKeyTarget } from '@shared/operations/useDonationKeyPage';
+import { usePageResults } from '@shared/operations/usePageResults';
+import { DonationKeyFinder, keyLayout } from '../DonationKeyList';
 import { usePagePager } from '@shared/operations/usePagePager';
+import { singleFilter, useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
-import { ApiError, isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import {
+  ApiError,
+  isManagementForbidden,
+  isTemporaryReadError,
+  isUnauthorized,
+} from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -51,7 +64,6 @@ import { useRetainedOperation } from '../../../admin/features/operations/useReta
 import {
   charityCopyKey,
   charityStateKey,
-  charityStatusKey,
   oneParam,
   reviewerRoleKey,
   samePageFamily,
@@ -59,37 +71,53 @@ import {
   snapshotPage,
   validText,
 } from './managementFields';
-import { DonationThanks } from '../DonationControlFacts';
+import { DonationReviewFacts, DonationThanks } from '../DonationControlFacts';
 import { DonationDiscoveryControl } from '../DonationDiscoveryControl';
 import { DonationHandlingControl, DonationHandlingStatus } from '../DonationHandling';
 import { DonationBindingWorkflow } from './DonationBindingWorkflow';
 import { DonationPresetApply } from './DonationPresetApply';
-import { donationHandlingStateKey } from '../donationHandlingCopy';
+import { donationDecisionKey, donationHandlingStateKey } from '../donationHandlingCopy';
 import { DonationKeyModels } from '../DonationKeyModels';
 import { FailureResetControl } from '../FailureResetControl';
+import { keyResetChoice } from '../failureResetChoice';
 import { KeyLimitSummary } from '../KeyRoutingLimits';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
-import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
+import { useReviewTime } from './useReviewTime';
 import { MarkdownText } from '../MarkdownText';
 import { RecurringLimitsDisclosure } from '../RecurringLimitsDisclosure';
+import { DonationKeyEditor, KeyExpiryEditor, KeyQuotaFields } from './CharityKeyOperations';
 import {
   canMaintainDonationKey,
-  DonationKeyEditor,
-  KeyExpiryEditor,
-  KeyQuotaFields,
+  managedKeyEnded,
   keySettingsBody,
   keySettingsDraft,
   keySettingsError,
   type KeySettingsDraft,
   type KeySettingsValidation,
   type ManagedDonation,
-} from './CharityKeyOperations';
+} from './donationKeyDraft';
 
-const reviewDecisionCopy = {
-  approve: 'common.operations.charity.decision.approve',
-  reject: 'common.operations.charity.decision.reject',
-  force_reject: 'common.operations.charity.decision.force_reject',
-} as const satisfies Record<NonNullable<ManagedDonation['review_result']>['decision'], string>;
+function ReviewSaved({ receipt }: { receipt?: ManagedDonation | null }) {
+  const { t } = useTranslation();
+  return (
+    <Note tone="ok">
+      {receipt?.review_result
+        ? t('common.pendingReviews.saved', {
+            id: receipt.id,
+            decision: t(donationDecisionKey(receipt.status, receipt.review_result.decision)),
+          })
+        : t('common.connections.reviewSaved')}
+    </Note>
+  );
+}
+
+function DonorName({ owner }: { owner: ManagedDonation['owner'] }) {
+  const { t } = useTranslation();
+  return owner
+    ? owner.display_name.trim() || `#${owner.user_id}`
+    : t('common.operations.charity.identityHidden');
+}
+
 const approvalOriginCopy = {
   none: 'common.donationReview.origin.none',
   auto: 'common.donationReview.origin.auto',
@@ -113,6 +141,7 @@ type DonationReviewInput = {
 };
 
 interface DonationDetailProps {
+  navigationReady: boolean;
   item: ManagedDonation;
   role: CharityRole;
   accountId: string;
@@ -139,6 +168,7 @@ function DonationDetail(props: DonationDetailProps) {
         <DonationReview key={props.item.id} {...props} onPendingChange={setReviewPending} />
       ) : null}
       <DonationKeyPages
+        navigationReady={props.navigationReady}
         disabled={props.busy || reviewPending}
         item={props.item}
         role={props.role}
@@ -166,7 +196,6 @@ function DonationReview({
 }) {
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
-  const { t: reviewDecision } = useRegisteredCopy(reviewDecisionCopy);
   const reviewPager = usePagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'donation-review-keys',
@@ -256,13 +285,7 @@ function DonationReview({
   if (onReviewed && review.isSuccess)
     return (
       <Card>
-        {review.outcome !== 'confirmed' && (
-          <Note tone="ok">
-            {t('common.pendingReviews.saved', {
-              status: t(charityStatusKey(role, review.data?.status ?? 'pending')),
-            })}
-          </Note>
-        )}
+        {review.outcome !== 'confirmed' && <ReviewSaved receipt={review.data} />}
         {review.refreshError ? (
           <OutcomeNote
             outcome={{ kind: 'savedRefreshFailed', recheck: () => void review.refresh() }}
@@ -296,18 +319,23 @@ function DonationReview({
           onCapabilityLoss={onCapabilityLoss}
         />
         <div className="nb-toolbar">
-          <DonationStatusBadge status={item.status} summary={item.use_summary} />
-          {item.status !== 'pending' ? (
+          <DonationStatusBadge
+            decision={item.review_result?.decision}
+            status={item.status}
+            summary={item.use_summary}
+            endReasons={item.keys.map((key) => key.ended_reason)}
+          />
+          {item.status !== 'pending' ||
+          item.first_approval_origin === 'auto' ||
+          item.first_approval_origin === 'manual' ? (
             <span>{t(approvalOriginCopy[item.first_approval_origin ?? 'unknown'])}</span>
           ) : null}
         </div>
         <dl className="nb-kv">
           <dt>{t('common.operations.charity.owner')}</dt>
           <dd>
-            {owner ? owner.display_name : t('common.operations.charity.deidentified')}
-            {owner
-              ? ` · ${owner.discord_id ?? t('common.operations.charity.discordDetached')}`
-              : ''}
+            <DonorName owner={owner} />
+            {owner?.discord_id ? ` · Discord ${owner.discord_id}` : null}
           </dd>
           <dt>{t('common.operations.charity.donorDescription')}</dt>
           <dd>
@@ -320,21 +348,16 @@ function DonationReview({
           <dd>
             {formatDateTime(item.created_at)} / {formatDateTime(item.updated_at)}
           </dd>
-          {item.review_result ? (
+          <DonationReviewFacts review={item.review_result} status={item.status} />
+          {item.reviewer ? (
             <>
-              <dt>{t('common.operations.charity.review')}</dt>
+              <dt>{t('common.operations.charity.reviewer')}</dt>
               <dd>
-                {reviewDecision(item.review_result.decision)} · {item.review_result.reason} ·{' '}
-                {formatDateTime(item.review_result.reviewed_at)}
+                {t(reviewerRoleKey(item.reviewer.role))}
+                {item.reviewer.user_id ? ` · #${item.reviewer.user_id}` : null}
               </dd>
             </>
           ) : null}
-          <dt>{t('common.operations.charity.reviewer')}</dt>
-          <dd>
-            {item.reviewer
-              ? `${t(reviewerRoleKey(item.reviewer.role))} · ${item.reviewer.user_id ?? t('common.operations.charity.deidentified')}`
-              : t('common.operations.charity.notReviewed')}
-          </dd>
         </dl>
       </Card>
       {!item.can_force_reject &&
@@ -399,7 +422,10 @@ function DonationReview({
             </Field>
           </Fields>
           {decision === 'approve' ? (
-            <div className="nb-stack">
+            <div
+              {...reviewPager.results(t('common.operations.charity.donationKeys'))}
+              className="nb-stack"
+            >
               {reviewPage.data.map((entry) => {
                 const draft = keys[entry.id];
                 return (
@@ -479,9 +505,7 @@ function DonationReview({
               })}
               <PagePagination
                 metadata={reviewPage.pagination}
-                requestedPage={reviewPager.page}
-                onPageChange={reviewPager.setPage}
-                onPageSizeChange={reviewPager.setPageSize}
+                {...reviewPager.controls}
                 busy={review.isPending}
               />
             </div>
@@ -577,8 +601,9 @@ function DonationReview({
             description={
               <>
                 <p>
-                  {owner?.display_name ?? t('common.operations.charity.deidentified')} ·{' '}
-                  {item.description}
+                  {t('common.operations.charity.donationNumber', { id: item.id })} ·{' '}
+                  <DonorName owner={owner} />
+                  {item.description.trim() ? ` · ${item.description}` : null}
                 </p>
                 <p>{t('common.donationReview.forceHelp')}</p>
                 <p>
@@ -613,6 +638,7 @@ function DonationReview({
 }
 
 function DonationKeyPages({
+  navigationReady,
   item,
   disabled = false,
   role,
@@ -621,6 +647,7 @@ function DonationKeyPages({
   onCapabilityLoss,
 }: {
   disabled?: boolean;
+  navigationReady: boolean;
   item: ManagedDonation;
   role: CharityRole;
   accountId: string;
@@ -638,22 +665,11 @@ function DonationKeyPages({
     scopeKey: `${accountId}:${item.id}`,
     pageParam: 'donation_keys_page',
     pageSizeParam: 'donation_keys_page_size',
+    clearOnWindowChange: 'donation_key',
   });
-  const focusKey = selectedID(params, 'donation_key');
-  const focusIndex = focusKey ? item.keys.findIndex((key) => key.id === focusKey) : -1;
-  const needsFocusPage = focusIndex >= 0 && !params.has('donation_keys_page');
-  const page = needsFocusPage ? String(Math.floor(focusIndex / pager.pageSize) + 1) : pager.page;
-  useEffect(() => {
-    if (needsFocusPage)
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          next.set('donation_keys_page', page);
-          return next;
-        },
-        { replace: true },
-      );
-  }, [needsFocusPage, page, setParams]);
+  const lookup = useDonationKeyPage(item.keys, pager);
+  const { page, focusKey } = lookup;
+  const results = usePageResults(t('common.operations.charity.donationKeys'));
   const queryKey = [
     ...charityKeys.root(role),
     'key-pages',
@@ -671,19 +687,21 @@ function DonationKeyPages({
       samePageFamily(query?.queryKey, queryKey) ? previous : undefined,
   });
   const capabilityLost = isManagementForbidden(keys.error) || isUnauthorized(keys.error);
-  useRateLimitRefresh(
-    keys.data?.data.flatMap((key) => [
-      key.rate_limited_until,
-      smartBackoffDeadline(key.smart_backoff),
-      ...serviceHealthDeadlines(key.service_statuses),
-    ]) ?? [],
-    () => keys.refetch({ throwOnError: true }),
-  );
+  useSnapshotRefresh(keys, keys.data?.data.flatMap(keyHealthDeadlines) ?? []);
   useEffect(() => {
     if (capabilityLost) onCapabilityLoss?.();
   }, [capabilityLost, onCapabilityLoss]);
+  const batches = donationUseBatches(
+    (keys.data?.data ?? [])
+      .filter((key) => !managedKeyEnded(key, item.status))
+      .map((key) => key.id),
+  );
   const staleRevision = keys.data?.data.some((key) => key.donation_revision !== item.revision);
   const maintenanceScopeRequired = keys.data?.data.some((key) => key.maintenance_scope_required);
+  const { resultsRef, missing, targetFor } = useDonationKeyTarget(lookup, keys, {
+    ready: navigationReady,
+    enabled: !bindingKey && item.keys.length > 1,
+  });
   const bindingItem =
     keys.data?.data.find((key) => key.key_id === bindingKey) ??
     (bindingSnapshot?.key_id === bindingKey ? bindingSnapshot : null);
@@ -692,6 +710,12 @@ function DonationKeyPages({
       <p className="field-error" role="alert">
         {t('common.operations.charity.accessLost')}
       </p>
+    );
+  if (keys.error && !isTemporaryReadError(keys.error))
+    return (
+      <div {...results} ref={resultsRef}>
+        <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
+      </div>
     );
   if (bindingItem && canMaintainDonationKey(item, bindingItem))
     return (
@@ -734,12 +758,29 @@ function DonationKeyPages({
       {maintenanceScopeRequired ? (
         <Note>{t('common.donationHistory.maintenanceScope')}</Note>
       ) : null}
+      <DonationKeyFinder
+        onChoose={lookup.choose}
+        entries={item.keys.map((key) => ({
+          id: key.id,
+          head: key.display_head,
+          tail: key.display_tail,
+          note: key.safe_note,
+          source:
+            key.safe_source.kind === 'mainstream'
+              ? `${key.safe_source.name} · ${key.safe_source.base_url}`
+              : key.safe_source.base_url,
+        }))}
+      />
       <DonationDiscoveryControl
         key={`discovery:${role}:${accountId}:${item.id}`}
         role={role}
         target={{ donation_id: item.id }}
         disabled={
-          keys.isFetching || Boolean(keys.error) || staleRevision || maintenanceScopeRequired
+          donationEnded(item.status) ||
+          keys.isFetching ||
+          Boolean(keys.error) ||
+          staleRevision ||
+          maintenanceScopeRequired
         }
         onCapabilityLoss={onCapabilityLoss}
       />
@@ -749,155 +790,170 @@ function DonationKeyPages({
           role={role}
           selection={{ view: 'donation_keys', donation_id: item.id }}
           disabled={
-            keys.isFetching || Boolean(keys.error) || staleRevision || maintenanceScopeRequired
+            donationEnded(item.status) ||
+            keys.isFetching ||
+            Boolean(keys.error) ||
+            staleRevision ||
+            maintenanceScopeRequired
           }
           onCapabilityLoss={onCapabilityLoss}
-          choices={keys.data.data.map((key) => ({
-            id: key.id,
-            failed:
-              key.streak.failure_disabled ||
-              Number(key.streak.count) > 0 ||
-              key.service_statuses?.some(
-                (row) => row.failure_disabled || Number(row.failure_streak) > 0,
-              ),
-            label: `${key.display_head}…${key.display_tail} · ${key.streak.count}`,
-            target: {
-              donation_id: item.id,
-              key_id: key.id,
-              expected_revision: key.donation_revision,
-            },
-          }))}
+          choices={keys.data.data.map((key) => keyResetChoice(key, t, item.status))}
         />
       ) : null}
-      {focusKey && focusIndex === -1 ? (
-        <p className="inline-notice">{t('common.operations.charity.selectedKeyMissing')}</p>
-      ) : null}
-      {keys.isPending ? (
-        <LoadingState />
-      ) : keys.error ? (
-        <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
-      ) : null}
-      {staleRevision ? (
-        <div role="status">
-          <p>{t('common.operations.charity.changedWhileReading')}</p>
-          <button type="button" className="nb-btn nb-btn--secondary" onClick={() => void refresh()}>
-            {t('common.refresh')}
-          </button>
-        </div>
-      ) : null}
-      {keys.data ? (
-        <>
-          <fieldset
-            className="nb-stack nb-unframed"
-            disabled={keys.isFetching || Boolean(keys.error) || staleRevision}
-          >
-            {keys.data.data.map((key) => (
-              <section
-                className={key.id === focusKey ? 'nb-subcard is-selected' : 'nb-subcard'}
-                key={key.id}
-              >
-                {canMaintainDonationKey(item, key) ? (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={() => {
-                      setBindingSnapshot(key);
-                      setParams((current) => {
-                        const next = new URLSearchParams(current);
-                        next.set('binding_key', key.key_id);
-                        next.delete('binding_target');
-                        return next;
-                      });
-                    }}
-                  >
-                    {t(
-                      key.can_manage === undefined
-                        ? 'common.workflow.bindThisKey'
-                        : 'common.connections.modelsAndBindings',
-                    )}
-                  </Button>
-                ) : null}
-                <DonationKeyEditor
+      <div {...results} ref={resultsRef}>
+        {missing ? (
+          <p className="inline-notice">{t('common.operations.charity.selectedKeyMissing')}</p>
+        ) : null}
+        {keys.isPending ? (
+          <LoadingState />
+        ) : keys.error ? (
+          <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
+        ) : null}
+        {staleRevision ? (
+          <div role="status">
+            <p>{t('common.operations.charity.changedWhileReading')}</p>
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              onClick={() => void refresh()}
+            >
+              {t('common.refresh')}
+            </button>
+          </div>
+        ) : null}
+        {keys.data ? (
+          <>
+            <fieldset
+              className="nb-stack nb-unframed"
+              disabled={keys.isFetching || Boolean(keys.error) || staleRevision}
+            >
+              {keys.data.data.map((key) => (
+                <section
+                  className={key.id === focusKey ? 'nb-subcard is-selected' : 'nb-subcard'}
                   key={key.id}
-                  accountId={accountId}
-                  item={key}
-                  donation={item}
-                  role={role}
-                  refresh={refresh}
-                  refreshLimits={async () => {
-                    await refresh();
-                    const current = client
-                      .getQueryData<NonNullable<typeof keys.data>>(queryKey)
-                      ?.data.find((entry) => entry.id === key.id);
-                    if (!current) throw new ApiError('not_found', 'Donation key not found.', 404);
-                    return { item: current, donationRevision: current.donation_revision };
-                  }}
-                  onCapabilityLoss={onCapabilityLoss}
-                />
-                <DonationKeyCatalogFold
-                  role={role}
-                  accountId={accountId}
-                  donationId={item.id}
-                  keyId={key.id}
-                  onCapabilityLoss={onCapabilityLoss}
-                />
-                {!key.maintenance_scope_required ? (
-                  <>
-                    <DonationKeyModels
+                >
+                  <DonationKeyEditor
+                    target={targetFor(key.id)}
+                    layout={keyLayout(item.keys.length, keys.data.data.length)}
+                    binding={
+                      canMaintainDonationKey(item, key) ? (
+                        <Button
+                          type="button"
+                          variant="primary"
+                          onClick={() => {
+                            setBindingSnapshot(key);
+                            setParams((current) => {
+                              const next = new URLSearchParams(current);
+                              next.set('donation_key', key.id);
+                              next.set('binding_key', key.key_id);
+                              next.delete('binding_target');
+                              return next;
+                            });
+                          }}
+                        >
+                          {t(
+                            key.can_manage === undefined
+                              ? 'common.workflow.bindThisKey'
+                              : 'common.connections.modelsAndBindings',
+                          )}
+                        </Button>
+                      ) : null
+                    }
+                    useBatch={batches.get(key.id)}
+                    key={key.id}
+                    accountId={accountId}
+                    item={key}
+                    // A summary can advance while the key page still holds its previous values.
+                    donation={{ id: item.id, status: item.status, revision: key.donation_revision }}
+                    role={role}
+                    refresh={refresh}
+                    refreshLimits={async (reason) => {
+                      const detailKey = [...charityKeys.donation(role, item.id), accountId];
+                      if (!(await refreshKeyLimits(client, role, reason, [detailKey, queryKey])))
+                        return null;
+                      const current = client
+                        .getQueryData<NonNullable<typeof keys.data>>(queryKey)
+                        ?.data.find((entry) => entry.id === key.id);
+                      if (!current) throw new ApiError('not_found', 'Donation key not found.', 404);
+                      const latest = client.getQueryData<ManagedDonation>(detailKey);
+                      if (current.donation_revision !== latest?.revision)
+                        throw new ApiError(
+                          'service_unavailable',
+                          'Donation details changed during the read.',
+                          503,
+                        );
+                      return { item: current, donationRevision: current.donation_revision };
+                    }}
+                    onCapabilityLoss={onCapabilityLoss}
+                  >
+                    <DonationKeyCatalogFold
                       role={role}
                       accountId={accountId}
                       donationId={item.id}
                       keyId={key.id}
-                      editable={key.charity_state !== 'ended' && key.charity_state !== 'expired'}
                       onCapabilityLoss={onCapabilityLoss}
                     />
-                    <DonationDiscoveryControl
-                      key={`discovery:${role}:${accountId}:${key.id}`}
-                      role={role}
-                      target={{ donation_id: item.id, key_id: key.id }}
-                      onCapabilityLoss={onCapabilityLoss}
-                    />
-                    <RecurringLimitsDisclosure
-                      disabled={disabled || keys.isFetching || Boolean(keys.error) || staleRevision}
-                      accountId={accountId}
-                      role={role}
-                      donationId={item.id}
-                      keyId={key.id}
-                      label={t('common.operations.charity.keyHeading', {
-                        id: key.id,
-                        head: key.display_head,
-                        tail: key.display_tail,
-                      })}
-                      readOnly={key.charity_state === 'ended' || key.charity_state === 'expired'}
-                      onSaved={() => {
-                        void refresh();
-                      }}
-                      onCapabilityLoss={onCapabilityLoss}
-                    />
-                  </>
-                ) : null}
-              </section>
-            ))}
-          </fieldset>
-          <PagePagination
-            metadata={keys.data.pagination}
-            requestedPage={page}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-            busy={keys.isFetching}
-          />
-        </>
+                    {!key.maintenance_scope_required ? (
+                      <>
+                        <DonationKeyModels
+                          role={role}
+                          accountId={accountId}
+                          donationId={item.id}
+                          keyId={key.id}
+                          editable={!managedKeyEnded(key, item.status)}
+                          onCapabilityLoss={onCapabilityLoss}
+                        />
+                        <DonationDiscoveryControl
+                          key={`discovery:${role}:${accountId}:${key.id}`}
+                          role={role}
+                          target={{ donation_id: item.id, key_id: key.id }}
+                          disabled={managedKeyEnded(key, item.status)}
+                          onCapabilityLoss={onCapabilityLoss}
+                        />
+                        <RecurringLimitsDisclosure
+                          disabled={
+                            disabled || keys.isFetching || Boolean(keys.error) || staleRevision
+                          }
+                          accountId={accountId}
+                          role={role}
+                          donationId={item.id}
+                          keyId={key.id}
+                          label={t('common.operations.charity.keyHeading', {
+                            id: key.id,
+                            head: key.display_head,
+                            tail: key.display_tail,
+                          })}
+                          readOnly={managedKeyEnded(key, item.status)}
+                          onSaved={() => {
+                            void refresh();
+                          }}
+                          onCapabilityLoss={onCapabilityLoss}
+                        />
+                      </>
+                    ) : null}
+                  </DonationKeyEditor>
+                </section>
+              ))}
+            </fieldset>
+          </>
+        ) : null}
+      </div>
+      {keys.data ? (
+        <PagePagination
+          resultsId={results.id}
+          metadata={keys.data.pagination}
+          requestedPage={page}
+          onPageChange={pager.setPage}
+          onPageSizeChange={pager.setPageSize}
+          busy={keys.isFetching}
+        />
       ) : null}
     </Card>
   );
 }
 
-function validDonorFilters(userID: string, discordID: string): boolean {
-  return (
-    (!userID ||
-      (/^[1-9][0-9]{0,18}$/.test(userID) && BigInt(userID) <= 9_223_372_036_854_775_807n)) &&
-    (!discordID || /^[1-9][0-9]{0,19}$/.test(discordID))
-  );
+function validDonorDiscord(value: string): boolean {
+  return !value || /^[1-9][0-9]{0,19}$/.test(value);
 }
 
 function NextPendingReview({
@@ -961,38 +1017,43 @@ export function DonationsPanel({
   const resetBatchRef = useRef<HTMLDivElement>(null);
   const client = useQueryClient();
   const [searchParams, setSearchParams] = useSearchState();
-  const rawHandling = oneParam(searchParams, 'handling');
-  const handling = ['pending', 'processed', 'legacy', 'closed'].includes(rawHandling)
-    ? rawHandling
-    : '';
-  const rawQuery = oneParam(searchParams, 'q');
-  const query = validManagementSearch(rawQuery) ? rawQuery : '';
-  const sort = oneParam(searchParams, 'donation_sort') === 'newest' ? 'newest' : 'oldest';
-  const formatDateTime = useDateTimeFormatter();
-  const rawStatus = oneParam(searchParams, 'donation_status');
+  const rawHandling = singleFilter(searchParams, 'handling');
+  const handling =
+    rawHandling && ['pending', 'processed', 'legacy', 'closed'].includes(rawHandling)
+      ? rawHandling
+      : '';
+  const rawStatus = singleFilter(searchParams, 'donation_status');
   const status =
-    rawStatus === 'any_pending' ||
-    (DONATION_DISPLAY_STATUSES as readonly string[]).includes(rawStatus)
+    rawStatus &&
+    (rawStatus === 'any_pending' ||
+      (DONATION_DISPLAY_STATUSES as readonly string[]).includes(rawStatus))
       ? rawStatus
       : '';
-  const userID = selectedID(searchParams, 'donor_user_id');
-  const rawDiscordID = oneParam(searchParams, 'donor_discord_id');
-  const discordID = /^[1-9][0-9]{0,19}$/.test(rawDiscordID) ? rawDiscordID : '';
+  const rawSort = singleFilter(searchParams, 'donation_sort');
+  const sort = rawSort === 'newest' ? 'newest' : 'oldest';
+  const invalidSort = rawSort !== '' && rawSort !== sort;
+  const invalidHandling = rawHandling !== handling;
+  const invalidStatus = rawStatus !== status;
+  const invalidChoice = invalidSort || invalidHandling || invalidStatus;
+  const formatDateTime = useDateTimeFormatter();
+  const rawQuery = singleFilter(searchParams, 'q');
+  const rawUser = singleFilter(searchParams, 'donor_user_id');
+  const rawDiscord = singleFilter(searchParams, 'donor_discord_id');
+  const query = rawQuery ?? '';
+  const userID = rawUser ?? '';
+  const discordID = rawDiscord ?? '';
+  const queryValid = rawQuery !== null && validManagementSearch(query);
+  const userValid = rawUser !== null && (!userID || managementResourceID(userID));
+  const discordValid = rawDiscord !== null && validDonorDiscord(discordID);
+  const filtersValid = !invalidChoice && userValid && discordValid && queryValid;
   const selected = selectedID(searchParams, 'donation_id');
   const binding = Boolean(selected && selectedID(searchParams, 'binding_key'));
-  const [draft, setDraft] = useState({ query, text: query });
-  const queryDraft = draft.query === query ? draft.text : query;
-  const setQueryDraft = (text: string) => setDraft({ query, text });
-  const [donorDraft, setDonorDraft] = useState({
-    userID,
-    discordID,
-    user: userID,
-    discord: discordID,
-  });
-  const userDraft = donorDraft.userID === userID ? donorDraft.user : userID;
-  const discordDraft = donorDraft.discordID === discordID ? donorDraft.discord : discordID;
-  const donorValid = validDonorFilters(userDraft, discordDraft);
-  const queryValid = validManagementSearch(queryDraft) && donorValid;
+  const [queryDraft, setQueryDraft] = useSearchDraft(rawQuery);
+  const [userDraft, setUserDraft] = useSearchDraft(rawUser, 'donor_user_id');
+  const [discordDraft, setDiscordDraft] = useSearchDraft(rawDiscord, 'donor_discord_id');
+  const pendingIdentity = userID !== userDraft || discordID !== discordDraft;
+  const pendingSearch = query !== queryDraft || pendingIdentity;
+  const canSelect = filtersValid && !pendingSearch;
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'managed-donations',
@@ -1000,22 +1061,24 @@ export function DonationsPanel({
     pageParam: 'donations_page',
     pageSizeParam: 'donations_page_size',
   });
+  // A shortcut changes its own fields only. Never clear a second error or
+  // silently submit a partially entered search when switching queues.
   const updateFilters = (
-    nextHandling: string,
-    nextQuery: string,
-    nextStatus = status,
-    nextUserID = userID,
-    nextDiscordID = discordID,
+    changes: Partial<
+      Record<
+        | 'handling'
+        | 'donation_status'
+        | 'q'
+        | 'donor_user_id'
+        | 'donor_discord_id'
+        | 'donation_sort',
+        string
+      >
+    >,
   ) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      for (const [name, value] of [
-        ['handling', nextHandling],
-        ['q', nextQuery],
-        ['donation_status', nextStatus],
-        ['donor_user_id', nextUserID],
-        ['donor_discord_id', nextDiscordID],
-      ]) {
+      for (const [name, value] of Object.entries(changes)) {
         if (value) next.set(name, value);
         else next.delete(name);
       }
@@ -1023,6 +1086,41 @@ export function DonationsPanel({
       return next;
     });
   };
+  const resetFilters = () => {
+    setQueryDraft('');
+    setUserDraft('');
+    setDiscordDraft('');
+    updateFilters({
+      handling: '',
+      q: '',
+      donation_status: '',
+      donor_user_id: '',
+      donor_discord_id: '',
+      ...(invalidSort && { donation_sort: '' }),
+    });
+  };
+  const choiceError = t('common.invalidFilterChoice');
+  const choicePrompt = (
+    <option value="invalid" disabled>
+      {t('common.chooseFilter')}
+    </option>
+  );
+  const userError =
+    rawUser === null && !userDraft ? (
+      <RepeatedFilterError onClear={() => updateFilters({ donor_user_id: '' })} />
+    ) : !userDraft || managementResourceID(userDraft) ? undefined : /^[1-9][0-9]*$/.test(
+        userDraft,
+      ) ? (
+      t('common.donationHistory.donorUserRange')
+    ) : (
+      t('common.donationHistory.invalidDonorUser')
+    );
+  const discordError =
+    rawDiscord === null && !discordDraft ? (
+      <RepeatedFilterError onClear={() => updateFilters({ donor_discord_id: '' })} />
+    ) : validDonorDiscord(discordDraft) ? undefined : (
+      t('common.donationHistory.invalidDonorDiscord')
+    );
   const setSelected = (id: string) => {
     if (id) remember();
     setSearchParams((current) => {
@@ -1045,33 +1143,16 @@ export function DonationsPanel({
     });
   };
   useEffect(() => {
-    const desired = {
-      handling,
-      q: query,
-      donation_status: status,
-      donation_id: selected,
-      donor_user_id: userID,
-      donor_discord_id: discordID,
-    };
-    if (
-      Object.entries(desired).every(
-        ([name, value]) =>
-          searchParams.getAll(name).length <= 1 && (searchParams.get(name) ?? '') === value,
-      )
-    )
-      return;
+    if (!searchParams.has('donation_id') || selected) return;
     setSearchParams(
       (current) => {
         const next = new URLSearchParams(current);
-        for (const [name, value] of Object.entries(desired)) {
-          next.delete(name);
-          if (value) next.set(name, value);
-        }
+        next.delete('donation_id');
         return next;
       },
       { replace: true },
     );
-  }, [handling, query, status, selected, userID, discordID, searchParams, setSearchParams]);
+  }, [selected, searchParams, setSearchParams]);
   const listKey = [
     ...charityKeys.root(role),
     'donation-pages',
@@ -1087,6 +1168,7 @@ export function DonationsPanel({
   ] as const;
   const list = useQuery({
     queryKey: listKey,
+    enabled: filtersValid,
     queryFn: ({ signal }) =>
       getManagedDonationsPage(
         role,
@@ -1112,23 +1194,33 @@ export function DonationsPanel({
     enabled: Boolean(selected),
     retry: false,
   });
-  const navigationReady = selected
-    ? !list.isPending && !list.isFetching && !detail.isPending && !detail.isFetching
-    : !list.isPending && !list.isFetching;
-  const { listRef, detailRef, remember } = useDetailNavigation(selected, navigationReady);
+  const listReady = !filtersValid || (!list.isPending && !list.isFetching);
+  const navigationReady = listReady && (!selected || (!detail.isPending && !detail.isFetching));
+  const requestedKey = selectedID(searchParams, 'donation_key');
+  const keyDestination =
+    !binding &&
+    !detail.error &&
+    detail.data &&
+    detail.data.keys.length > 1 &&
+    detail.data.keys.some((key) => key.id === requestedKey);
+  const { listRef, detailRef, remember } = useDetailNavigation(
+    selected,
+    navigationReady && keyDestination ? 'nested' : navigationReady,
+  );
   const capabilityLost =
     isManagementForbidden(list.error) || isUnauthorized(list.error) || isUnauthorized(detail.error);
-  const [now, setNow] = useState(() => Date.now() / 1000);
+  useSnapshotRefresh(list, binding ? [] : [list.data?.refreshAt]);
+  useSnapshotRefresh(
+    detail,
+    detail.data?.keys.map((key) => keyExpiryDeadline(key.charity_state, key.expires_at)) ?? [],
+  );
   const hasWaitingRows =
-    !selected &&
+    filtersValid &&
+    !binding &&
     list.data?.data.some(
       (row) => row.review_submitted_at !== undefined || row.status === 'pending',
     );
-  useEffect(() => {
-    if (!hasWaitingRows) return;
-    const timer = window.setInterval(() => setNow(Date.now() / 1000), 60_000);
-    return () => window.clearInterval(timer);
-  }, [hasWaitingRows]);
+  const now = useReviewTime(list.data?.serverNow, list.dataUpdatedAt, !!hasWaitingRows);
   const reviewedTargetUnavailable =
     useReceipt?.donationId === selected &&
     (isManagementForbidden(detail.error) ||
@@ -1154,11 +1246,7 @@ export function DonationsPanel({
   }
   const reviewReceipt = (
     <>
-      {receipt ? (
-        <Note tone="ok">
-          {t('common.pendingReviews.saved', { status: t(charityStatusKey(role, receipt.status)) })}
-        </Note>
-      ) : null}
+      {receipt ? <ReviewSaved receipt={receipt} /> : null}
       {useReceipt ? (
         <DonationUseReviewResults
           results={useReceipt.results}
@@ -1185,7 +1273,7 @@ export function DonationsPanel({
           }
         />
       ) : null}
-      {(receipt || useReceipt) && (
+      {canSelect && (receipt || useReceipt) && (
         <NextPendingReview
           key={searchParams.toString()}
           findNext={async (signal) => {
@@ -1224,26 +1312,27 @@ export function DonationsPanel({
               <Segmented
                 label={t('common.governance.queueViewLabel')}
                 value={
-                  !status && !handling
-                    ? 'all'
-                    : status === 'any_pending' && !handling
-                      ? 'review'
-                      : handling === 'pending' && !status
-                        ? 'handling'
-                        : ('' as 'all' | 'review' | 'handling')
+                  invalidHandling || invalidStatus
+                    ? ('' as 'all' | 'review' | 'handling')
+                    : !status && !handling
+                      ? 'all'
+                      : status === 'any_pending' && !handling
+                        ? 'review'
+                        : handling === 'pending' && !status
+                          ? 'handling'
+                          : ('' as 'all' | 'review' | 'handling')
                 }
                 options={[
                   { value: 'all', label: t('common.governance.queueViewAll') },
                   { value: 'review', label: t('common.governance.queueViewReview') },
                   { value: 'handling', label: t('common.governance.queueViewHandling') },
                 ]}
-                onChange={(view) => {
-                  if (view === 'all') updateFilters('', query, '', userID, discordID);
-                  else if (view === 'review')
-                    updateFilters('', query, 'any_pending', userID, discordID);
-                  else if (view === 'handling')
-                    updateFilters('pending', query, '', userID, discordID);
-                }}
+                onChange={(view) =>
+                  updateFilters({
+                    handling: view === 'handling' ? 'pending' : '',
+                    donation_status: view === 'review' ? 'any_pending' : '',
+                  })
+                }
               />
               <div className="charity-batch-menu">
                 <MoreMenu
@@ -1265,7 +1354,7 @@ export function DonationsPanel({
                       label: t('common.operations.charity.batchFailureReset', {
                         defaultValue: 'Reset failure streaks',
                       }),
-                      disabled: !list.data || list.isFetching || Boolean(list.error),
+                      disabled: !canSelect || !list.data || list.isFetching || Boolean(list.error),
                       onSelect: () => {
                         setBatch('reset');
                         const details = resetBatchRef.current?.querySelector('details');
@@ -1277,115 +1366,60 @@ export function DonationsPanel({
               </div>
             </div>
             <div className="charity-donation-toolbar">
-              <FilterBar
-                query={list}
-                onReset={() => {
-                  setQueryDraft('');
-                  setDonorDraft({ userID: '', discordID: '', user: '', discord: '' });
-                  updateFilters('', '', '', '', '');
-                }}
-                activeCount={[handling, status, query, userID, discordID].filter(Boolean).length}
-                search={
-                  <>
-                    <Field
-                      label={t('common.donationHandling.search')}
-                      error={
-                        validManagementSearch(queryDraft)
-                          ? undefined
-                          : t('common.donationHandling.searchInvalid')
-                      }
-                    >
-                      {(field) => (
-                        <input
-                          {...field}
-                          type="search"
-                          placeholder={t('common.donationHandling.searchPlaceholder')}
-                          value={queryDraft}
-                          onChange={(event) => setQueryDraft(event.target.value)}
-                        />
-                      )}
-                    </Field>
-                    <Field label={t('common.governance.queueOrder')} size="short">
-                      {(props) => (
-                        <select
-                          {...props}
-                          value={sort}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            setSearchParams((current) => {
-                              const next = new URLSearchParams(current);
-                              next.set('donation_sort', value);
-                              next.set('donations_page', '1');
-                              return next;
-                            });
-                          }}
-                        >
-                          <option value="oldest">{t('common.governance.oldest')}</option>
-                          <option value="newest">{t('common.governance.newest')}</option>
-                        </select>
-                      )}
-                    </Field>
-                  </>
+              <TextFilterBar
+                appliedValue={query}
+                otherFiltersChanged={pendingIdentity}
+                query={filtersValid ? list : undefined}
+                onReset={resetFilters}
+                revealSecondary={!userValid || !discordValid || invalidHandling || invalidStatus}
+                searchError={
+                  rawQuery === null && !queryDraft ? (
+                    <RepeatedFilterError onClear={() => updateFilters({ q: '' })} />
+                  ) : undefined
                 }
+                activeCount={
+                  [handling, status, userValid && userID, discordValid && discordID].filter(Boolean)
+                    .length
+                }
+                label={t('common.donationHandling.search')}
+                placeholder={t('common.donationHandling.searchPlaceholder')}
+                value={queryDraft}
+                onChange={setQueryDraft}
                 secondary={
                   <>
-                    <Field
-                      label={t('common.donationHistory.userId')}
-                      error={
-                        validDonorFilters(userDraft, '')
-                          ? undefined
-                          : t('common.donationHistory.invalidId')
-                      }
-                    >
+                    <Field label={t('common.donationHistory.userId')} error={userError}>
                       {(field) => (
                         <input
                           {...field}
                           inputMode="numeric"
                           placeholder={t('common.donationHistory.userIdPlaceholder')}
                           value={userDraft}
-                          onChange={(event) =>
-                            setDonorDraft({
-                              userID,
-                              discordID,
-                              user: event.target.value.trim(),
-                              discord: discordDraft,
-                            })
-                          }
+                          onChange={(event) => setUserDraft(event.target.value.trim())}
                         />
                       )}
                     </Field>
-                    <Field
-                      label="Discord ID"
-                      error={
-                        validDonorFilters('', discordDraft)
-                          ? undefined
-                          : t('common.donationHistory.invalidId')
-                      }
-                    >
+                    <Field label="Discord ID" error={discordError}>
                       {(field) => (
                         <input
                           {...field}
                           inputMode="numeric"
                           placeholder={t('common.donationHistory.discordIdPlaceholder')}
                           value={discordDraft}
-                          onChange={(event) =>
-                            setDonorDraft({
-                              userID,
-                              discordID,
-                              user: userDraft,
-                              discord: event.target.value.trim(),
-                            })
-                          }
+                          onChange={(event) => setDiscordDraft(event.target.value.trim())}
                         />
                       )}
                     </Field>
-                    <Field label={t('common.donationHandling.filter')}>
+                    <Field
+                      label={t('common.donationHandling.filter')}
+                      error={invalidHandling ? choiceError : undefined}
+                    >
                       {(field) => (
                         <select
                           {...field}
-                          value={handling}
-                          onChange={(event) => updateFilters(event.target.value, query)}
+                          value={invalidHandling ? 'invalid' : handling}
+                          onChange={(event) => updateFilters({ handling: event.target.value })}
                         >
+                          {invalidHandling && choicePrompt}
                           <option value="">{t('common.donationHandling.all')}</option>
                           {(['pending', 'processed', 'closed', 'legacy'] as const).map((state) => (
                             <option key={state} value={state}>
@@ -1395,15 +1429,19 @@ export function DonationsPanel({
                         </select>
                       )}
                     </Field>
-                    <Field label={t(charityCopyKey(role, 'statusFilter'))}>
+                    <Field
+                      label={t(charityCopyKey(role, 'statusFilter'))}
+                      error={invalidStatus ? choiceError : undefined}
+                    >
                       {(field) => (
                         <select
                           {...field}
-                          value={status}
-                          onChange={(event) => {
-                            updateFilters(handling, query, event.target.value);
-                          }}
+                          value={invalidStatus ? 'invalid' : status}
+                          onChange={(event) =>
+                            updateFilters({ donation_status: event.target.value })
+                          }
                         >
+                          {invalidStatus && choicePrompt}
                           <option value="">{t(charityCopyKey(role, 'allStatuses'))}</option>
                           <option value="any_pending">{t('common.governance.reviewOnly')}</option>
                           {DONATION_DISPLAY_STATUSES.map((value) => (
@@ -1418,22 +1456,23 @@ export function DonationsPanel({
                 }
                 chips={[
                   ...[
-                    { value: userID, name: 'user', label: t('common.donationHistory.userId') },
-                    { value: discordID, name: 'discord', label: 'Discord ID' },
+                    {
+                      value: userValid && userID,
+                      name: 'donor_user_id',
+                      label: t('common.donationHistory.userId'),
+                    },
+                    {
+                      value: discordValid && discordID,
+                      name: 'donor_discord_id',
+                      label: 'Discord ID',
+                    },
                   ]
                     .filter((item) => item.value)
                     .map((item) => ({
                       key: item.name,
                       label: `${item.label}: ${item.value}`,
                       removeLabel: t('common.resetFilter'),
-                      onRemove: () =>
-                        updateFilters(
-                          handling,
-                          query,
-                          status,
-                          item.name === 'user' ? '' : userID,
-                          item.name === 'discord' ? '' : discordID,
-                        ),
+                      onRemove: () => updateFilters({ [item.name]: '' }),
                     })),
                   ...(handling
                     ? [
@@ -1444,7 +1483,7 @@ export function DonationsPanel({
                               handling as keyof typeof donationHandlingStateKey
                             ],
                           ),
-                          onRemove: () => updateFilters('', query, status),
+                          onRemove: () => updateFilters({ handling: '' }),
                           removeLabel: t('common.resetFilter'),
                         },
                       ]
@@ -1457,33 +1496,51 @@ export function DonationsPanel({
                             status === 'any_pending'
                               ? t('common.governance.reviewOnly')
                               : t(`common.connections.donationStates.${status}`),
-                          onRemove: () => updateFilters(handling, query, ''),
+                          onRemove: () => updateFilters({ donation_status: '' }),
                           removeLabel: t('common.resetFilter'),
                         },
                       ]
                     : []),
-                  ...(query
+                  ...(queryValid && query
                     ? [
                         {
                           key: 'query',
                           label: query,
-                          onRemove: () => updateFilters(handling, '', status),
+                          onRemove: () => updateFilters({ q: '' }),
                           removeLabel: t('common.resetFilter'),
                         },
                       ]
                     : []),
                 ]}
-                onClearAll={() => {
-                  setQueryDraft('');
-                  setDonorDraft({ userID: '', discordID: '', user: '', discord: '' });
-                  updateFilters('', '', '', '', '');
-                }}
+                onClearAll={resetFilters}
                 clearAllLabel={t('common.resetFilter')}
-                onSubmit={() => {
-                  if (queryValid)
-                    updateFilters(handling, queryDraft, status, userDraft, discordDraft);
-                }}
-              />
+                submitDisabled={Boolean(userError || discordError || invalidChoice)}
+                onSubmit={(term) =>
+                  updateFilters({
+                    q: term,
+                    donor_user_id: userDraft,
+                    donor_discord_id: discordDraft,
+                  })
+                }
+              >
+                <Field
+                  label={t('common.governance.queueOrder')}
+                  size="short"
+                  error={invalidSort ? choiceError : undefined}
+                >
+                  {(props) => (
+                    <select
+                      {...props}
+                      value={invalidSort ? 'invalid' : sort}
+                      onChange={(event) => updateFilters({ donation_sort: event.target.value })}
+                    >
+                      {invalidSort && choicePrompt}
+                      <option value="oldest">{t('common.governance.oldest')}</option>
+                      <option value="newest">{t('common.governance.newest')}</option>
+                    </select>
+                  )}
+                </Field>
+              </TextFilterBar>
             </div>
             <div hidden={batch !== 'discovery'} className="charity-batch-section">
               <DonationDiscoveryControl
@@ -1494,7 +1551,7 @@ export function DonationsPanel({
               />
             </div>
             <div hidden={batch !== 'reset'} ref={resetBatchRef} className="charity-batch-section">
-              {list.data ? (
+              {filtersValid && list.data ? (
                 <FailureResetControl
                   key={`${role}:${accountId}:${status}:${handling}:${query}:${userID}:${discordID}`}
                   role={role}
@@ -1508,11 +1565,15 @@ export function DonationsPanel({
                       ...(discordID ? { discord_id: discordID } : {}),
                     } as ManagedDonationPageFilters),
                   }}
-                  disabled={list.isFetching || Boolean(list.error)}
+                  disabled={!canSelect || list.isFetching || Boolean(list.error)}
                   onCapabilityLoss={onCapabilityLoss}
                   choices={list.data.data.map((item) => ({
                     id: item.id,
-                    label: item.description || t('common.operations.charity.noDescription'),
+                    eligible: !donationEnded(item.status),
+                    label: t('common.failureReset.donation', {
+                      donation: item.id,
+                      description: item.description || t('common.operations.charity.noDescription'),
+                    }),
                     target: { view: 'donation_keys', donation_id: item.id },
                   }))}
                 />
@@ -1523,17 +1584,17 @@ export function DonationsPanel({
                 {t('common.close')}
               </button>
             ) : null}
-            {list.isPending ? (
-              <LoadingState />
-            ) : list.error ? (
-              <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-            ) : list.data.data.length === 0 ? (
-              <EmptyState
-                title={t(charityCopyKey(role, 'noDonations'))}
-                body={t(charityCopyKey(role, 'noDonationsBody'))}
-              />
-            ) : (
-              <>
+            <div {...pager.results(t(charityCopyKey(role, 'donationsTitle')))}>
+              {!filtersValid ? null : list.isPending ? (
+                <LoadingState />
+              ) : list.error ? (
+                <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+              ) : list.data.data.length === 0 ? (
+                <EmptyState
+                  title={t(charityCopyKey(role, 'noDonations'))}
+                  body={t(charityCopyKey(role, 'noDonationsBody'))}
+                />
+              ) : (
                 <DataTable
                   caption={t(charityCopyKey(role, 'donationsTitle'))}
                   rows={list.data.data}
@@ -1600,8 +1661,7 @@ export function DonationsPanel({
                       header: t('common.operations.charity.owner'),
                       mobileLabel: t('common.operations.charity.owner'),
                       cell: 'meta',
-                      render: (item) =>
-                        item.owner?.display_name ?? t('common.operations.charity.deidentified'),
+                      render: (item) => <DonorName owner={item.owner} />,
                     },
                     {
                       key: 'status',
@@ -1609,7 +1669,11 @@ export function DonationsPanel({
                       cell: 'status',
                       render: (item) => (
                         <div>
-                          <DonationStatusBadge status={item.status} summary={item.use_summary} />
+                          <DonationStatusBadge
+                            decision={item.review_result?.decision}
+                            status={item.status}
+                            summary={item.use_summary}
+                          />
                         </div>
                       ),
                     },
@@ -1654,14 +1718,12 @@ export function DonationsPanel({
                     },
                   ]}
                 />
-              </>
-            )}
-            {list.data && !list.error ? (
+              )}
+            </div>
+            {filtersValid && list.data && !list.error ? (
               <PagePagination
                 metadata={list.data.pagination}
-                requestedPage={pager.page}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
+                {...pager.controls}
                 busy={list.isFetching}
               />
             ) : null}
@@ -1682,41 +1744,42 @@ export function DonationsPanel({
                   : 'common.operations.charity.returnToList',
               )}
             </button>
-            {detail.isPending ? (
-              <LoadingState />
-            ) : reviewedTargetUnavailable ? (
+            {reviewedTargetUnavailable ? (
               <Note>{t('common.pendingReviews.noLongerPending')}</Note>
-            ) : detail.error ? (
-              <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
             ) : (
-              <>
-                <DonationPresetApply
-                  role={role}
-                  accountId={accountId}
-                  item={detail.data}
-                  busy={detail.isFetching}
-                  onCapabilityLoss={onCapabilityLoss}
-                />
-                <DonationDetail
-                  key={detail.data.id}
-                  item={detail.data}
-                  accountId={accountId}
-                  busy={detail.isFetching}
-                  role={role}
-                  refresh={refresh}
-                  reviewRefresh={refreshReviewList}
-                  onCapabilityLoss={onCapabilityLoss}
-                  onPendingChange={setReviewPending}
-                  onReviewed={(value) => {
-                    setReceipt(value);
-                    setUseReceipt(null);
-                  }}
-                  onUsesReviewed={(results, labels) => {
-                    setReceipt(null);
-                    setUseReceipt({ donationId: selected, results, labels });
-                  }}
-                />
-              </>
+              <DonationDetailState query={detail}>
+                {(current) => (
+                  <>
+                    <DonationPresetApply
+                      role={role}
+                      accountId={accountId}
+                      item={current}
+                      busy={detail.isFetching}
+                      onCapabilityLoss={onCapabilityLoss}
+                    />
+                    <DonationDetail
+                      key={current.id}
+                      navigationReady={navigationReady}
+                      item={current}
+                      accountId={accountId}
+                      busy={detail.isFetching}
+                      role={role}
+                      refresh={refresh}
+                      reviewRefresh={refreshReviewList}
+                      onCapabilityLoss={onCapabilityLoss}
+                      onPendingChange={setReviewPending}
+                      onReviewed={(value) => {
+                        setReceipt(value);
+                        setUseReceipt(null);
+                      }}
+                      onUsesReviewed={(results, labels) => {
+                        setReceipt(null);
+                        setUseReceipt({ donationId: selected, results, labels });
+                      }}
+                    />
+                  </>
+                )}
+              </DonationDetailState>
             )}
           </div>
         ) : null}

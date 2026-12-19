@@ -23,12 +23,7 @@ export function OutcomeNote({
   if (outcome.kind === 'idle') return null;
   const action = (label: string, run?: () => void) =>
     run ? (
-      <Button
-        type="button"
-        size="sm"
-        disabled={busy}
-        onClick={run}
-      >
+      <Button type="button" size="sm" disabled={busy} onClick={run}>
         {label}
       </Button>
     ) : undefined;
@@ -48,7 +43,9 @@ export function OutcomeNote({
           title={t('common.outcome.unknownTitle')}
           action={action(t('common.outcome.recheck'), outcome.recheck)}
         >
-          <p>{body ?? t('common.outcome.unknownBody')}</p>
+          {body !== undefined || outcome.recheck ? (
+            <p>{body ?? t('common.outcome.unknownBody')}</p>
+          ) : null}
           {outcome.oneTimeSecret ? <p>{t('common.outcome.oneTimeMissedBody')}</p> : null}
         </Note>
       );

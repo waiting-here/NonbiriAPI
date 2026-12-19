@@ -15,7 +15,6 @@ type LeaveOptions = {
   allowNavigation?: BlockerFunction;
   /** Synchronous cancellation/secret cleanup; leaving never waits for a request. */
   onLeave?: () => void;
-  onStay?: () => void;
 };
 
 export function AsyncLeaveDialog(props: LeaveOptions) {
@@ -29,7 +28,7 @@ export function AsyncLeaveDialog(props: LeaveOptions) {
   return router && props.dirty ? <RouteLeaveDialog {...props} /> : null;
 }
 
-function RouteLeaveDialog({ dirty, onLeave, onStay, allowNavigation }: LeaveOptions) {
+function RouteLeaveDialog({ dirty, onLeave, allowNavigation }: LeaveOptions) {
   const { t } = useTranslation();
   const location = useLocation();
   const blocker = useBlocker((navigation) => dirty && !allowNavigation?.(navigation));
@@ -44,7 +43,6 @@ function RouteLeaveDialog({ dirty, onLeave, onStay, allowNavigation }: LeaveOpti
         if (blocker.state === 'blocked') {
           discardPendingSearchState(location);
           blocker.reset();
-          onStay?.();
         }
       }}
       onConfirm={() => {

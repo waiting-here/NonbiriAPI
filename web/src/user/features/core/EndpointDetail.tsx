@@ -1,9 +1,13 @@
 import { QueryFeedback } from '@shared/components/QueryFeedback';
-import { keyQueueDraft, keyQueueChanges } from '@shared/operations/keyQueue';
+import { keyQueueDraft, keyLimitChanges } from '@shared/operations/keyQueue';
+import { EndpointKeyLimitsForm } from './EndpointKeyLimitsForm';
 import { EntryScope, KeyCredentialScope } from './connections/EntryScope';
 import { ServiceModelSetup } from './connections/ServiceModelSetup';
 import { useTranslation } from 'react-i18next';
-import { DataTable, Field, Fields, FormActions, Note, Toggle } from '@shared/components/ui';
+import { DataTable, Field, Fields, FormActions, Toggle } from '@shared/components/ui';
+import { KeyRemovalDialog } from './KeyRemovalDialog';
+import { useKeyRemovalReview } from './useKeyRemovalReview';
+import { useEndpointRemovalReview } from './useEndpointRemovalReview';
 import { CredentialGrantForm } from './connections/CredentialGrantForm';
 import { connectionAPI } from './connections/api';
 import { connectionKeys } from './connections/ResourceList';
@@ -15,25 +19,49 @@ import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { useResourceFilters, useResourceListScroll } from './useResourceFilters';
 import { ResourceFilterBar, FilteredResourceEmpty } from './ResourceFilterControls';
-import { useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useOperation } from '@shared/operations/useOperation';
-import { readEndpointKey, readResourceResult, resourceStatus } from './resourceOperation';
+import {
+  matchesManualChange,
+  readEndpointKey,
+  readResourceResult,
+  resourceStatus,
+} from './resourceOperation';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Navigate, Link, useLocation, useNavigate } from 'react-router';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { KeyLimitFields, KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
 import { PageHeader, SectionHead } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { revealPageResults, usePageTurnOnMount } from '@shared/operations/usePageResults';
 import { RequestAdaptationEditor } from '@shared/components/RequestAdaptationEditor';
-import { endpointReturnState, listReturnPath } from '@shared/operations/listReturn';
+import {
+  donationReturnPath,
+  endpointReturnState,
+  listReturnPath,
+} from '@shared/operations/listReturn';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { usePagePager, type PagePager } from '@shared/operations/usePagePager';
-import { isForbidden, isNotFoundError, isUnauthorized } from '@shared/query/http';
+import {
+  isForbidden,
+  isNotFoundError,
+  isTemporaryReadError,
+  isUnauthorized,
+} from '@shared/query/http';
 import {
   getEndpoint,
+  getEndpointDeletionReview,
   getEndpointKey,
-  getCatalog,
   createEndpointKey,
   createManualEntries,
   deleteEndpoint,
@@ -50,14 +78,24 @@ import {
   CoreErrorPanel,
   CoreLoading,
   MutationNotice,
+  PendingCheck,
   CoreTime,
   SafeCopyValue,
   StatusPill,
 } from './components';
+import {
+  manualBatch,
+  existingManualLines,
+  catalogTextError,
+  manualDraft,
+  sameManualImpacts,
+  type ManualDraft,
+} from './catalogInput';
 import { useCoreCopy } from './copy';
 import {
   applyManualUpdateToCache,
   coreKeys,
+  coreSessionMatchesAccount,
   storeConfirmedResource,
   invalidateResourceDependents,
   useEndpoint,
@@ -65,11 +103,14 @@ import {
 import { useNumberedEndpointKeys } from './numberedQueries';
 import { applyConfirmedGrantChange } from './connections/credentialProjection';
 import type { NumberedCatalogView } from './pageTypes';
-import { useManualImpacts } from './manualImpacts';
-import { KeyBrowseSummary } from './ResourceBrowse';
-import { createOperationIdentity, isOutcomeUnknown } from './request';
+import { ManualEntryReview, ManualReplacements } from './ManualEntryReview';
+import { exactTextIssue } from '@shared/utils/textLimits';
+import { useManualImpacts, type ManualImpact } from './manualImpacts';
+import { EndpointBindingPages, KeyBrowseSummary } from './ResourceBrowse';
+import { useSearchState } from '@shared/operations/useSearchState';
+import { createOperationIdentity, isConflict, isOutcomeUnknown } from './request';
 import { endpointSecretDraftReducer, initialEndpointSecretDraftState } from './stateMachines';
-import { validateEndpointSecret, validateManualValue } from './normalizers';
+import { validateEndpointSecret } from './normalizers';
 import type {
   BindingReplacement,
   CatalogEntry,
@@ -95,6 +136,10 @@ const pageCopyKeys = {
   'user.services.adaptationNone': 'user.services.adaptationNone',
   'user.services.blockedAction': 'user.services.blockedAction',
   'user.services.deleteImpact': 'user.services.deleteImpact',
+  'user.services.removeKeyEntries': 'user.services.removeKeyEntries',
+  'user.services.removeManualEntries': 'user.services.removeManualEntries',
+  'user.services.affectedPersonalModels': 'user.services.affectedPersonalModels',
+  'user.services.affectedDonations': 'user.services.affectedDonations',
   'user.services.donated': 'user.services.donated',
   'user.services.editKey': 'user.services.editKey',
   'user.workflows.editService': 'user.services.endpointSettings',
@@ -104,11 +149,8 @@ const pageCopyKeys = {
   'user.services.more': 'user.services.more',
   'user.services.viewModels': 'user.services.viewModels',
   'user.services.purgeKey': 'user.services.purgeKey',
-  'user.services.purgeKeyTitle': 'user.services.purgeKeyTitle',
-  'user.services.purgeKeyBody': 'user.services.purgeKeyBody',
   'user.services.donateThisKey': 'user.services.donateThisKey',
-  'user.services.unlinkVsPurgeHint': 'user.services.unlinkVsPurgeHint',
-  'user.services.cleanUnavailableKey': 'user.services.cleanUnavailableKey',
+  'user.services.checkKey': 'user.services.checkKey',
 } as const;
 
 type ActionOutcome = 'conflict' | 'unknown' | 'error' | null;
@@ -157,7 +199,7 @@ function AddEndpointKeyForm({
   const [maxConcurrency, setMaxConcurrency] = useState('0');
   const [maxRPM, setMaxRPM] = useState('0');
   const [queue, setQueue] = useState(() => keyQueueDraft());
-  const retryAllowed = useRef(false);
+  const limits = keyLimitChanges({ concurrency: maxConcurrency, rpm: maxRPM, queue });
   const [needsSecret, setNeedsSecret] = useState(false);
   const { t: text } = useTranslation();
   const savedKey = useRef<EndpointKey | null>(null);
@@ -182,11 +224,11 @@ function AddEndpointKeyForm({
     },
     reconcile: async (input, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       if (error && context.operationKey && isOutcomeUnknown(error)) {
         const status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
-        retryAllowed.current = status.status === 'not_recorded';
+        retryAllowed = status.status === 'not_recorded';
         context.commit(() => setNeedsSecret(status.status === 'not_recorded'));
         const result = await readResourceResult(
           { kind: 'key', endpointId: endpoint.id, input },
@@ -211,9 +253,10 @@ function AddEndpointKeyForm({
         context.commit(() => onSaved(saved));
       }
       if (confirmed) return { operationConfirmed: true };
+      return { retryAllowed };
     },
   });
-  const busy = operation.isPending,
+  const busy = operation.isPending || operation.isChecking,
     hasAttempt = busy || operation.outcome === 'unknown';
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
@@ -232,9 +275,9 @@ function AddEndpointKeyForm({
       return;
     }
     if (operation.outcome === 'unknown') {
-      await operation.check();
-      if (!retryAllowed.current) return;
+      if (!(await operation.checkForRetry())) return;
     }
+    if (!limits && !(operation.outcome === 'unknown' && operation.variables)) return;
     try {
       validateEndpointSecret(draft.secret);
       if (!draft.ownershipConfirmed) throw new Error('ownership');
@@ -256,9 +299,7 @@ function AddEndpointKeyForm({
             force_store_false:
               supportsChatStoragePolicy(endpoint.connector_type) && forceStoreFalse,
             ownership_confirmed: true as const,
-            max_concurrency: Number(maxConcurrency),
-            max_rpm: Number(maxRPM),
-            ...keyQueueChanges(queue, {}),
+            ...limits,
           };
     await operation.run(input, draft.secret).catch(() => undefined);
   };
@@ -350,11 +391,15 @@ function AddEndpointKeyForm({
         busy={busy}
       />
       <FormActions>
-        <button type="submit" className="nb-btn nb-btn--primary" disabled={busy}>
+        <button
+          type="submit"
+          className="nb-btn nb-btn--primary"
+          disabled={busy || (!hasAttempt && !operation.isSuccess && !limits)}
+        >
           {busy
             ? t('common.working')
             : hasAttempt
-              ? text('user.quickstart.checkResult')
+              ? t('common.retrySame')
               : t('endpoints.addKeyStep')}
         </button>
       </FormActions>
@@ -373,11 +418,17 @@ function ManualEntryRow({
   endpointId: string;
   keyId: string;
   entry: CatalogEntry;
-  onChanged: () => Promise<boolean>;
+  onChanged: () => Promise<CatalogEntry[]>;
 }) {
   const { t } = useCoreCopy();
+  const { t: text } = useTranslation();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [removal, setRemoval] = useState<{
+    entry: CatalogEntry;
+    impacts: ManualImpact[];
+    replacements: ManualDraft['replacements'];
+  }>();
   const impactQuery = useManualImpacts(
     accountId,
     endpointId,
@@ -402,21 +453,29 @@ function ManualEntryRow({
     (impactPage - 1) * impactPager.pageSize,
     impactPage * impactPager.pageSize,
   );
-  const [model, setModel] = useState(entry.upstream_model_id);
-  const [provider, setProvider] = useState(entry.provider);
-  const [replacements, setReplacements] = useState<Record<string, string>>({});
+  const [pendingDraft, setDraft] = useState<ManualDraft>();
+  const draft = pendingDraft ?? manualDraft(entry);
+  const { original, values, replacements } = draft;
+  const { upstream_model_id: model, provider } = values;
+  const changed = model !== original.upstream_model_id || provider !== original.provider;
+  const nameError = catalogTextError(text, model);
+  const noteError = catalogTextError(text, provider, 128);
+  const closeEditor = () => {
+    setEditing(false);
+    setRemoval(undefined);
+    setDraft(undefined);
+  };
   const replacementPayload = (): BindingReplacement[] =>
     impacts.map((impact) => ({
       binding_id: impact.bindingId,
       replacement_upstream_model_id: replacements[impact.bindingId] ?? '',
     }));
-  const replacementsReady = impacts.every((impact) => {
-    try {
-      return Boolean(validateManualValue(replacements[impact.bindingId] ?? '', 512, false));
-    } catch {
-      return false;
-    }
+  const incomplete = impacts.findIndex(({ bindingId }) => {
+    const value = replacements[bindingId];
+    return !value || Boolean(exactTextIssue(value, 512));
   });
+  const replacementsReady = incomplete < 0;
+  const incompletePage = Math.floor(incomplete / impactPager.pageSize) + 1;
   const updateNeedsReplacements = impacts.length > 0 && model !== entry.upstream_model_id;
   const updateImpactUnknown = !impactsKnown && model !== entry.upstream_model_id;
 
@@ -428,10 +487,10 @@ function ManualEntryRow({
           provider: string;
           expected_pair_revision: string;
           replacements: BindingReplacement[];
+          response?: 'receipt';
         };
       }
     | { kind: 'delete'; expectedPairRevision: string; replacements: BindingReplacement[] };
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
@@ -444,7 +503,8 @@ function ManualEntryRow({
           identity,
           context.signal,
         );
-        context.commit(() => applyManualUpdateToCache(queryClient, accountId, response));
+        if ('affected_models' in response)
+          context.commit(() => applyManualUpdateToCache(queryClient, accountId, response));
       } else
         await deleteManualEntry(
           endpointId,
@@ -455,48 +515,58 @@ function ManualEntryRow({
           identity,
           context.signal,
         );
-      context.commit(() => setEditing(false));
+      context.commit(closeEditor);
     },
     async (intent, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
-      if (error && isOutcomeUnknown(error)) {
-        let cursor: string | undefined, current: CatalogEntry | undefined;
-        do {
-          const page = await getCatalog(endpointId, keyId, cursor, context.signal);
-          current = page.manual_entries.find((item) => item.id === entry.id);
-          cursor = page.next_cursor ?? undefined;
-          if (current) break;
-        } while (cursor);
+      let retryAllowed = false;
+      if (error && isOutcomeUnknown(error) && context.operationKey) {
+        const status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
-        if (intent.kind === 'delete') {
-          confirmed = !current;
-          retryAllowed.current = current?.pair_revision === intent.expectedPairRevision;
-        } else if (current) {
-          confirmed =
-            BigInt(current.pair_revision) > BigInt(intent.input.expected_pair_revision) &&
-            current.upstream_model_id === intent.input.upstream_model_id &&
-            current.provider === intent.input.provider;
-          retryAllowed.current = current.pair_revision === intent.input.expected_pair_revision;
-        }
+        confirmed = matchesManualChange(
+          status,
+          endpointId,
+          keyId,
+          entry.id,
+          intent.kind === 'update' ? intent.input.replacements : intent.replacements,
+        );
+        retryAllowed = status.status === 'not_recorded';
       }
       context.assertCurrent();
-      if (!(await onChanged())) throw new Error(t('common.errorBody'));
+      const fresh = await onChanged();
       context.assertCurrent();
       if (confirmed) {
-        context.commit(() => setEditing(false));
+        context.commit(closeEditor);
         return { operationConfirmed: true };
       }
+      if (!retryAllowed) return;
+      const current = fresh.find((item) => item.id === entry.id);
+      const revision =
+        intent.kind === 'delete'
+          ? intent.expectedPairRevision
+          : intent.input.expected_pair_revision;
+      if (!current || current.pair_revision !== revision) return;
+      if (
+        intent.kind === 'delete' ||
+        intent.input.upstream_model_id !== original.upstream_model_id
+      ) {
+        const check = await impactQuery.refetch({ cancelRefetch: false });
+        context.assertCurrent();
+        if (check.error) throw check.error;
+        if (
+          check.data?.state !== 'complete' ||
+          !sameManualImpacts(draft.previousImpacts ?? [], check.data.impacts)
+        )
+          return;
+      }
+      return { retryAllowed: true };
     },
     ['user', 'core'],
     {
-      clearSecrets: () => {
-        setEditing(false);
-        setReplacements({});
-      },
+      clearSecrets: closeEditor,
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || operation.isChecking;
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -505,61 +575,107 @@ function ManualEntryRow({
         : null;
   const retained = operation.outcome === 'unknown' ? operation.variables : undefined;
   const attemptKind = retained?.kind ?? null;
+  const needsTargets =
+    retained?.kind === 'delete' ||
+    (retained?.kind === 'update' &&
+      retained.input.upstream_model_id !== original.upstream_model_id);
+  const targetsChanged = Boolean(
+    impactsKnown &&
+    (needsTargets || draft.previousImpacts) &&
+    !sameManualImpacts(draft.previousImpacts ?? [], impacts),
+  );
+  const review =
+    targetsChanged ||
+    original.pair_revision !== entry.pair_revision ||
+    original.upstream_model_id !== entry.upstream_model_id ||
+    original.provider !== entry.provider;
+  const applying = useRef(false);
+  const savedName = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!review && applying.current) {
+      applying.current = false;
+      savedName.current?.focus({ preventScroll: true });
+      savedName.current?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+    }
+  }, [review]);
+  const readFailed = outcome === 'conflict' && Boolean(operation.refreshError);
+  const locked = busy || Boolean(retained) || review;
+  const canUpdate =
+    !busy &&
+    !review &&
+    (retained
+      ? attemptKind === 'update'
+      : !readFailed &&
+        changed &&
+        model !== '' &&
+        !nameError &&
+        !noteError &&
+        !updateImpactUnknown &&
+        (!updateNeedsReplacements || replacementsReady));
+  const canDelete =
+    !busy &&
+    !review &&
+    (retained ? attemptKind === 'delete' : !readFailed && impactsKnown && replacementsReady);
+  const change = (next: ManualDraft) => {
+    if (operation.outcome !== 'idle' && !readFailed) operation.reset();
+    setDraft(next);
+  };
+  const toggle = () => {
+    if (editing) {
+      if (!changed && !Object.values(replacements).some(Boolean) && !review) closeEditor();
+      else setEditing(false);
+    } else {
+      if (!pendingDraft) {
+        operation.reset();
+        setDraft(manualDraft(entry));
+      }
+      setEditing(true);
+    }
+  };
   const run = async (intent: Intent) => {
     if (operation.outcome === 'refresh-failed') {
       await operation.refresh();
       return;
     }
     if (retained) {
-      await operation.check();
-      if (retryAllowed.current) await operation.mutateAsync(retained).catch(() => undefined);
+      if (await operation.checkForRetry())
+        await operation.mutateAsync(retained).catch(() => undefined);
       return;
     }
     await operation.mutateAsync(intent).catch(() => undefined);
   };
   const update = async () => {
-    if (
-      busy ||
-      attemptKind === 'delete' ||
-      (!retained && (updateImpactUnknown || (updateNeedsReplacements && !replacementsReady)))
-    )
-      return;
+    if (!canUpdate) return;
     await run({
       kind: 'update',
       input: {
         upstream_model_id: model,
         provider,
-        expected_pair_revision: entry.pair_revision,
+        expected_pair_revision: original.pair_revision,
         replacements: updateNeedsReplacements ? replacementPayload() : [],
+        ...(updateNeedsReplacements ? { response: 'receipt' as const } : {}),
       },
     });
   };
+  const removalChanged = Boolean(
+    removal &&
+    (removal.entry.pair_revision !== entry.pair_revision ||
+      removal.entry.upstream_model_id !== entry.upstream_model_id ||
+      removal.entry.provider !== entry.provider ||
+      (impactsKnown && !sameManualImpacts(removal.impacts, impacts))),
+  );
   const remove = async () => {
-    if (
-      busy ||
-      attemptKind === 'update' ||
-      !impactsKnown ||
-      (!retained && impacts.length > 0 && !replacementsReady)
-    )
-      return;
+    if (!canDelete || !removal || !impactsKnown || removalChanged) return;
+    setRemoval(undefined);
     await run({
       kind: 'delete',
-      expectedPairRevision: entry.pair_revision,
-      replacements: replacementPayload(),
+      expectedPairRevision: removal.entry.pair_revision,
+      replacements: removal.impacts.map(({ bindingId }) => ({
+        binding_id: bindingId,
+        replacement_upstream_model_id: removal.replacements[bindingId]!,
+      })),
     });
   };
-  useEffect(() => {
-    let active = true;
-    queueMicrotask(() => {
-      if (active) {
-        setModel(entry.upstream_model_id);
-        setProvider(entry.provider);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [entry.pair_revision, entry.provider, entry.upstream_model_id]);
 
   if (isForbidden(impactQuery.error) || isUnauthorized(impactQuery.error))
     return (
@@ -576,14 +692,16 @@ function ManualEntryRow({
     <li className="core-manual-row">
       <div className="core-binding-row__top">
         <div>
-          <strong className="core-mono">{entry.upstream_model_id}</strong>
+          <strong className="core-mono" tabIndex={-1} ref={savedName}>
+            {entry.upstream_model_id}
+          </strong>
           <div className="core-muted">{entry.provider || t('common.notSet')}</div>
         </div>
         <button
           type="button"
           className="nb-btn nb-btn--secondary"
           disabled={busy || Boolean(attemptKind)}
-          onClick={() => setEditing((value) => !value)}
+          onClick={toggle}
         >
           {editing ? t('common.close') : t('common.edit')}
         </button>
@@ -616,55 +734,84 @@ function ManualEntryRow({
       ) : null}
       {editing ? (
         <div className="core-form">
+          {review && !busy && (
+            <ManualEntryReview
+              key={entry.pair_revision}
+              draft={draft}
+              targetsChanged={targetsChanged}
+              entry={entry}
+              disabled={readFailed}
+              reveal={outcome === 'conflict' || outcome === 'unknown'}
+              onApply={(next) => {
+                applying.current = true;
+                change(next);
+              }}
+            />
+          )}
           <Fields>
-            <Field label={t('endpoints.manualModel')}>
+            <Field label={t('endpoints.manualModel')} error={nameError}>
               {(props) => (
                 <input
                   {...props}
                   value={model}
-                  maxLength={1024}
-                  disabled={Boolean(attemptKind)}
-                  onChange={(event) => setModel(event.target.value)}
+                  disabled={locked}
+                  onChange={(event) =>
+                    change({
+                      ...draft,
+                      values: { ...values, upstream_model_id: event.target.value },
+                    })
+                  }
                 />
               )}
             </Field>
-            <Field label={t('endpoints.manualProvider')}>
+            <Field label={t('endpoints.manualProvider')} error={noteError}>
               {(props) => (
                 <input
                   {...props}
                   value={provider}
-                  maxLength={256}
-                  disabled={Boolean(attemptKind)}
-                  onChange={(event) => setProvider(event.target.value)}
+                  disabled={locked}
+                  onChange={(event) =>
+                    change({ ...draft, values: { ...values, provider: event.target.value } })
+                  }
                 />
               )}
             </Field>
-            {visibleImpacts.map((impact) => (
-              <Field
-                key={impact.bindingId}
-                label={t('endpoints.replacement', {
-                  id: impact.bindingId,
-                  model: impact.modelName,
-                })}
-              >
-                {(props) => (
-                  <input
-                    {...props}
-                    className="core-mono"
-                    maxLength={1024}
-                    disabled={Boolean(attemptKind)}
-                    value={replacements[impact.bindingId] ?? ''}
-                    onChange={(event) =>
-                      setReplacements((current) => ({
-                        ...current,
-                        [impact.bindingId]: event.target.value,
-                      }))
-                    }
-                  />
-                )}
-              </Field>
-            ))}
           </Fields>
+          {visibleImpacts.length > 0 && (
+            <div {...impactPager.results(t('endpoints.manualImpact', { count: impacts.length }))}>
+              <Fields>
+                {visibleImpacts.map((impact) => (
+                  <Field
+                    key={impact.bindingId}
+                    error={catalogTextError(text, replacements[impact.bindingId] ?? '')}
+                    label={t('endpoints.replacement', {
+                      id: impact.bindingId,
+                      model: impact.modelName,
+                    })}
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        className="core-mono"
+                        disabled={locked}
+                        value={replacements[impact.bindingId] ?? ''}
+                        onChange={(event) =>
+                          change({
+                            ...draft,
+                            previousImpacts: impacts,
+                            replacements: {
+                              ...replacements,
+                              [impact.bindingId]: event.target.value,
+                            },
+                          })
+                        }
+                      />
+                    )}
+                  </Field>
+                ))}
+              </Fields>
+            </div>
+          )}
           {impactsKnown && impacts.length > 0 ? (
             <PagePagination
               metadata={{
@@ -673,53 +820,98 @@ function ManualEntryRow({
                 total_items: String(impacts.length),
                 total_pages: String(impactPages),
               }}
-              requestedPage={impactPager.page}
+              {...impactPager.controls}
               busy={busy}
-              onPageChange={impactPager.setPage}
-              onPageSizeChange={impactPager.setPageSize}
             />
           ) : null}
-          <OutcomeNotice
-            outcome={outcome}
-            error={operation.error}
-            savedRefreshFailed={operation.outcome === 'refresh-failed'}
-            onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
-            busy={busy}
-          />
-          <FormActions>
+          {!locked && !replacementsReady && incompletePage !== impactPage && (
             <button
               type="button"
-              className="nb-btn nb-btn--danger-outline"
-              disabled={
-                busy ||
-                attemptKind === 'update' ||
-                !impactsKnown ||
-                (attemptKind !== 'delete' && impacts.length > 0 && !replacementsReady)
-              }
-              onClick={() => void remove()}
+              className="nb-btn nb-btn--link"
+              onClick={() => {
+                revealPageResults(impactPager.controls.resultsId);
+                impactPager.setPage(String(incompletePage));
+              }}
             >
-              {attemptKind === 'delete' ? t('common.reconcile') : t('endpoints.deleteManual')}
+              {text('user.services.manualCheckPage', { page: incompletePage })}
             </button>
-            <button
-              type="button"
-              className="nb-btn nb-btn--primary"
-              disabled={
-                busy ||
-                attemptKind === 'delete' ||
-                updateImpactUnknown ||
-                (attemptKind !== 'update' && updateNeedsReplacements && !replacementsReady)
-              }
-              onClick={() => void update()}
-            >
-              {busy
-                ? t('common.working')
-                : attemptKind === 'update'
-                  ? t('common.reconcile')
-                  : t('endpoints.updateManual')}
-            </button>
-          </FormActions>
+          )}
+          {retained ? (
+            <PendingCheck operation={operation} />
+          ) : (
+            (!review || readFailed) && (
+              <OutcomeNotice
+                outcome={outcome}
+                error={operation.error}
+                savedRefreshFailed={operation.outcome === 'refresh-failed'}
+                onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
+                busy={busy}
+              />
+            )
+          )}
+          {!(review && retained) && (
+            <FormActions>
+              <button
+                type="button"
+                className="nb-btn nb-btn--danger-outline"
+                disabled={!canDelete}
+                onClick={() => {
+                  if (canDelete) setRemoval({ entry, impacts, replacements });
+                }}
+              >
+                {t('endpoints.deleteManual')}
+              </button>
+              <button
+                type="button"
+                className="nb-btn nb-btn--primary"
+                disabled={!canUpdate}
+                onClick={() => void update()}
+              >
+                {busy
+                  ? t('common.working')
+                  : attemptKind === 'update'
+                    ? t('common.retrySame')
+                    : t('endpoints.updateManual')}
+              </button>
+            </FormActions>
+          )}
         </div>
       ) : null}
+      {removal && (
+        <ConfirmDialog
+          open
+          title={text('user.services.manualDeleteTitle')}
+          description={
+            <div className="nb-stack nb-stack--sm">
+              <strong className="core-mono">
+                <bdi>{removal.entry.upstream_model_id}</bdi>
+              </strong>
+              {removal.entry.provider && <span>{removal.entry.provider}</span>}
+              <span>{text('user.services.manualDeleteHelp')}</span>
+              <ManualReplacements impacts={removal.impacts} replacements={removal.replacements} />
+            </div>
+          }
+          danger
+          busy={busy}
+          confirmLabel={
+            attemptKind === 'delete' ? t('common.retrySame') : t('endpoints.deleteManual')
+          }
+          confirmDisabled={!canDelete || !impactsKnown || removalChanged}
+          onConfirm={() => void remove()}
+          onCancel={() => setRemoval(undefined)}
+        >
+          {removalChanged && (
+            <p className="core-inline-warning" role="alert">
+              {t('common.removeChanged')}
+            </p>
+          )}
+          {!impactsKnown && !impactQuery.isFetching && (
+            <p className="core-inline-warning" role="alert">
+              {t('endpoints.manualImpactUnknown')}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
     </li>
   );
 }
@@ -738,12 +930,17 @@ export function PairManualCatalog({
   pager: PagePager;
 }) {
   const { t } = useCoreCopy();
-  const { t: text } = useTranslation();
+  const { t: text, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [upstreamModel, setUpstreamModel] = useState('');
+  const [beforeFilter, setBeforeFilter] = useState<string>();
   const [provider, setProvider] = useState('');
+  const batch = useMemo(
+    () => manualBatch(text, upstreamModel, provider),
+    [text, upstreamModel, provider],
+  );
+  const noteError = catalogTextError(text, provider, 128);
   type Intent = { entries: { upstream_model_id: string; provider: string }[] };
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<Intent, void>(
     async (input, key, context) => {
       await createManualEntries(
@@ -755,16 +952,17 @@ export function PairManualCatalog({
       );
       context.commit(() => {
         setUpstreamModel('');
+        setBeforeFilter(undefined);
         setProvider('');
       });
     },
     async (input, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       if (error && isOutcomeUnknown(error) && context.operationKey) {
         const status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
-        retryAllowed.current = status.status === 'not_recorded';
+        retryAllowed = status.status === 'not_recorded';
         confirmed = Boolean(
           await readResourceResult(
             { kind: 'manual', endpointId, keyId, entries: input.entries },
@@ -786,20 +984,24 @@ export function PairManualCatalog({
       if (confirmed) {
         context.commit(() => {
           setUpstreamModel('');
+          setBeforeFilter(undefined);
           setProvider('');
         });
         return { operationConfirmed: true };
       }
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
       clearSecrets: () => {
         setUpstreamModel('');
+        setBeforeFilter(undefined);
         setProvider('');
       },
     },
   );
-  const busy = operation.isPending;
+  const duplicates = existingManualLines(batch, operation.error);
+  const busy = operation.isPending || operation.isChecking;
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -807,15 +1009,18 @@ export function PairManualCatalog({
         ? 'error'
         : null;
   const hasAttempt = busy || operation.outcome === 'unknown';
-  const refresh = async (): Promise<boolean> => {
+  const refresh = async () => {
     void invalidateResourceDependents(queryClient, accountId, { endpointId, modelIds: 'all' });
-    await queryClient.invalidateQueries({
-      queryKey: coreKeys.catalogRoot(accountId, endpointId, keyId),
-    });
-    return !queryClient
-      .getQueryCache()
-      .findAll({ queryKey: coreKeys.catalogRoot(accountId, endpointId, keyId) })
-      .some((query) => query.state.status === 'error');
+    const current = catalog.refetch();
+    await queryClient.invalidateQueries(
+      {
+        queryKey: coreKeys.catalogRoot(accountId, endpointId, keyId),
+      },
+      { cancelRefetch: false },
+    );
+    const page = await current;
+    if (page.error || !page.data) throw page.error ?? new Error(t('common.errorBody'));
+    return page.data.manual_entries;
   };
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -824,23 +1029,13 @@ export function PairManualCatalog({
       return;
     }
     if (operation.outcome === 'unknown' && operation.variables) {
-      await operation.check();
-      if (retryAllowed.current)
+      if (await operation.checkForRetry())
         await operation.mutateAsync(operation.variables).catch(() => undefined);
       return;
     }
-    await operation
-      .mutateAsync({
-        entries: [
-          ...new Set(
-            upstreamModel
-              .split(String.fromCharCode(10))
-              .map((row) => row.trim())
-              .filter(Boolean),
-          ),
-        ].map((upstream_model_id) => ({ upstream_model_id, provider })),
-      })
-      .catch(() => undefined);
+    if (busy || !batch.entries.length) return;
+    setBeforeFilter(undefined);
+    await operation.mutateAsync({ entries: batch.entries }).catch(() => undefined);
   };
 
   if (isForbidden(catalog.error) || isUnauthorized(catalog.error) || isNotFoundError(catalog.error))
@@ -852,96 +1047,162 @@ export function PairManualCatalog({
       <div className="core-card__header">
         <div>
           <h3>{t('endpoints.manualTitle')}</h3>
-          <p className="core-muted">{t('endpoints.manualAlways')}</p>
         </div>
       </div>
       <p className="nb-small nb-muted">{text('user.services.manualBulkHelp')}</p>
       <form className="core-form" onSubmit={(event) => void create(event)}>
         <Fields>
-          <Field size="long" label={t('endpoints.manualModel')}>
+          <Field
+            size="long"
+            label={t('endpoints.manualModel')}
+            error={batch.error}
+            help={duplicates ? undefined : batch.help}
+          >
             {(props) => (
               <textarea
                 {...props}
                 className="core-mono"
                 value={upstreamModel}
                 rows={4}
-                maxLength={51200}
                 disabled={hasAttempt}
-                onChange={(event) => setUpstreamModel(event.target.value)}
+                onChange={(event) => {
+                  if (operation.outcome !== 'idle') operation.reset();
+                  setBeforeFilter(undefined);
+                  setUpstreamModel(event.target.value);
+                }}
               />
             )}
           </Field>
-          <Field label={t('endpoints.manualProvider')}>
+          <Field label={t('endpoints.manualProvider')} error={noteError}>
             {(props) => (
               <input
                 {...props}
                 value={provider}
-                maxLength={256}
                 disabled={hasAttempt}
-                onChange={(event) => setProvider(event.target.value)}
+                onChange={(event) => {
+                  if (operation.outcome !== 'idle') operation.reset();
+                  setProvider(event.target.value);
+                }}
               />
             )}
           </Field>
         </Fields>
-        <OutcomeNotice
-          outcome={outcome}
-          error={operation.error}
-          savedRefreshFailed={operation.outcome === 'refresh-failed'}
-          onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
-          busy={busy}
-        />
+        {operation.outcome === 'confirmed' && operation.variables ? (
+          <p className="core-muted" role="status">
+            {operation.variables.entries.length === 1
+              ? text('user.services.manualAdded')
+              : text('user.services.manualBulkAdded', {
+                  total: operation.variables.entries.length,
+                })}
+          </p>
+        ) : outcome === 'conflict' ? (
+          <div className="core-inline-warning nb-stack nb-stack--sm" role="alert">
+            <p>
+              {duplicates
+                ? duplicates.lines.length === 1
+                  ? text('user.services.manualExistingLine', { line: duplicates.lines[0] })
+                  : text('user.services.manualExistingLines', {
+                      lines: duplicates.lines.join(i18n.language.startsWith('zh') ? '、' : ', '),
+                    })
+                : text('user.services.manualBulkConflict')}
+            </p>
+            {duplicates?.remove && (
+              <div>
+                <button
+                  type="button"
+                  className="nb-btn nb-btn--secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!duplicates.remove || busy) return;
+                    setBeforeFilter(upstreamModel);
+                    setUpstreamModel(duplicates.remove(upstreamModel));
+                    operation.reset();
+                  }}
+                >
+                  {text('user.services.manualKeepNew')}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <OutcomeNotice
+            outcome={outcome}
+            error={operation.error}
+            savedRefreshFailed={operation.outcome === 'refresh-failed'}
+            onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
+            busy={busy}
+          />
+        )}
         <FormActions>
+          {beforeFilter !== undefined && (
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={hasAttempt}
+              onClick={() => {
+                setUpstreamModel(beforeFilter);
+                setBeforeFilter(undefined);
+                operation.reset();
+              }}
+            >
+              {text('user.services.manualUndoFilter')}
+            </button>
+          )}
           <button
             type="submit"
             className="nb-btn nb-btn--primary"
-            disabled={busy || (!hasAttempt && !upstreamModel)}
+            disabled={busy || (!hasAttempt && !batch.entries.length)}
           >
             {busy
               ? t('common.working')
               : hasAttempt
-                ? t('common.reconcile')
+                ? t('common.retrySame')
                 : t('endpoints.manualAdd')}
           </button>
         </FormActions>
       </form>
-      {catalog.isPending && !catalog.data ? (
-        <CoreLoading compact />
-      ) : !catalog.data ? (
-        <CoreErrorPanel
-          compact
-          error={catalog.error ?? new Error('The manually added model list is unavailable.')}
-          onRetry={() => void catalog.refetch()}
-        />
-      ) : (
-        <>
-          {catalog.error ? (
-            <CoreErrorPanel compact error={catalog.error} onRetry={() => void catalog.refetch()} />
-          ) : null}
-          {catalog.data.manual_entries.length === 0 ? (
-            <p className="core-muted">{t('endpoints.manualEmpty')}</p>
-          ) : (
-            <ul className="core-manual-list">
-              {catalog.data.manual_entries.map((entry) => (
-                <ManualEntryRow
-                  key={entry.id}
-                  accountId={accountId}
-                  endpointId={endpointId}
-                  keyId={keyId}
-                  entry={entry}
-                  onChanged={refresh}
-                />
-              ))}
-            </ul>
-          )}
-          <PagePagination
-            metadata={catalog.data.pagination}
-            requestedPage={pager.page}
-            busy={busy || catalog.isFetching}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
+      <div {...pager.results(t('endpoints.manualTitle'))} className="nb-stack">
+        {catalog.isPending && !catalog.data ? (
+          <CoreLoading compact />
+        ) : !catalog.data ? (
+          <CoreErrorPanel
+            compact
+            error={catalog.error ?? new Error('The manually added model list is unavailable.')}
+            onRetry={() => void catalog.refetch()}
           />
-        </>
-      )}
+        ) : (
+          <>
+            {catalog.error ? (
+              <CoreErrorPanel
+                compact
+                error={catalog.error}
+                onRetry={() => void catalog.refetch()}
+              />
+            ) : null}
+            {catalog.data.manual_entries.length === 0 ? (
+              <p className="core-muted">{t('endpoints.manualEmpty')}</p>
+            ) : (
+              <ul className="core-manual-list">
+                {catalog.data.manual_entries.map((entry) => (
+                  <ManualEntryRow
+                    key={entry.id}
+                    accountId={accountId}
+                    endpointId={endpointId}
+                    keyId={keyId}
+                    entry={entry}
+                    onChanged={refresh}
+                  />
+                ))}
+              </ul>
+            )}
+            <PagePagination
+              metadata={catalog.data.pagination}
+              {...pager.controls}
+              busy={busy || catalog.isFetching}
+            />
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -951,10 +1212,11 @@ function EndpointKeyCard({
   endpoint,
   keyData,
   onRefresh,
-  suppressRoutePanel = false,
+  readFailed,
   onChooseConnection,
   initialModelsOpen = false,
   summaryOnly = false,
+  focusOnEdit = false,
   initialEditing = false,
   autoRefresh = false,
   onAutoRefreshStarted,
@@ -966,14 +1228,15 @@ function EndpointKeyCard({
   onDeleted?: () => void;
   initialModelsOpen?: boolean;
   summaryOnly?: boolean;
+  focusOnEdit?: boolean;
   initialEditing?: boolean;
   onModelsLockChange?: (locked: boolean) => void;
   accountId: string;
   onChooseConnection: () => void;
   endpoint: Endpoint;
-  suppressRoutePanel?: boolean;
   keyData: EndpointKey;
-  onRefresh: () => void;
+  onRefresh: () => Promise<EndpointKey | undefined>;
+  readFailed: boolean;
 }) {
   const [modelsLocked, setModelsLocked] = useState(false);
   useEffect(() => {
@@ -987,44 +1250,89 @@ function EndpointKeyCard({
   const queryClient = useQueryClient();
   const evidence = keyData.browse?.discovery;
   const discoveredCount = evidence?.state === 'succeeded' ? evidence.count : null;
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [purgeOpen, setPurgeOpen] = useState(false);
+  const removal = useKeyRemovalReview(endpoint, keyData);
   const [editing, setEditing] = useState(initialEditing && keyData.suspension_state === 'none');
   const [editorVisited, setEditorVisited] = useState(false);
   if (editing && !editorVisited) setEditorVisited(true);
-  const [note, setNote] = useState(keyData.note);
-  const [editRevision, setEditRevision] = useState(keyData.revision);
-  const [maxConcurrency, setMaxConcurrency] = useState(String(keyData.max_concurrency));
-  const [maxRPM, setMaxRPM] = useState(String(keyData.max_rpm));
-  const [queue, setQueue] = useState(() => keyQueueDraft(keyData));
+  const [reading, setReading] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(initialModelsOpen);
   const [modelsVisited, setModelsVisited] = useState(initialModelsOpen);
   const [catalogReveal, setCatalogReveal] = useState(0);
-  const routesOpen = new URLSearchParams(location.search).has(`routes_${keyData.id}_page`);
-  const showModels = modelsOpen || (routesOpen && !suppressRoutePanel);
-  const focusKey = (edit = false, routes = false) => {
+  const keyParams = new URLSearchParams(location.search);
+  const routesOpen = keyParams.has(`routes_${keyData.id}_page`);
+  const manualActive = keyParams.get('manual_key') === keyData.id;
+  const [manualRequest, setManualRequest] = useState(
+    initialModelsOpen && !autoRefresh && !routesOpen && manualActive ? 1 : 0,
+  );
+  const showModels = modelsOpen || routesOpen;
+  const focusKey = (target: 'models' | 'manual' | 'edit' | 'routes') => {
     const next = new URLSearchParams(location.search);
     next.set('focus_key_id', keyData.id);
-    if (edit) next.set('edit_key', '1');
-    if (routes) next.set('routes_' + keyData.id + '_page', '1');
+    next.delete('edit_key');
+    next.delete('manual_key');
+    if (target === 'edit') next.set('edit_key', '1');
+    if (target === 'manual') next.set('manual_key', keyData.id);
+    if (target === 'routes') next.set('routes_' + keyData.id + '_page', '1');
     navigate(location.pathname + '?' + next.toString(), { state: location.state });
   };
+  const modelsHeading = useRef<HTMLHeadingElement>(null);
   const openModels = () => {
     if (summaryOnly) {
-      focusKey();
+      focusKey('models');
       return;
     }
     setModelsVisited(true);
     setModelsOpen(true);
   };
-  const openRoutes = () => {
+  const rememberManual = (active: boolean) => {
+    // Each key keeps its own manual page. Only the active key should reopen
+    // that catalog on reload, even when the list has just one result.
+    if (active === manualActive) return;
+    const next = new URLSearchParams(keyParams);
+    if (active) next.set('manual_key', keyData.id);
+    else next.delete('manual_key');
+    navigate({ search: next.toString() }, { replace: true, state: location.state });
+  };
+  const openManualModels = () => {
     if (summaryOnly) {
-      focusKey(false, true);
+      focusKey('manual');
       return;
     }
+    rememberManual(true);
+    setManualRequest((current) => current + 1);
+    openModels();
+  };
+  const showModelPanel = () => {
+    if (!summaryOnly && showModels) {
+      modelsHeading.current?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+      modelsHeading.current?.focus({ preventScroll: true });
+    }
+    openModels();
+  };
+  const routeStart = useRef<HTMLDivElement>(null);
+  const { request, reveal } = usePageTurnOnMount();
+  const bindRoutes = useCallback(
+    (node: HTMLDivElement | null) => {
+      routeStart.current = node;
+      reveal(node);
+    },
+    [reveal],
+  );
+  const openRoutes = () => {
+    if (summaryOnly) {
+      focusKey('routes');
+      return;
+    }
+    // The panel handles its own first focus. If already open, jump to
+    // the current page or its loading state without adding a second entry.
+    if (showModels) {
+      request();
+      reveal(routeStart.current);
+    }
+    if (routesOpen) return;
     setModelsVisited(true);
     const params = new URLSearchParams(location.search);
-    if (!routesOpen) params.set(`routes_${keyData.id}_page`, '1');
+    params.set(`routes_${keyData.id}_page`, '1');
     navigate(`${location.pathname}?${params.toString()}`, { state: location.state });
   };
   const closeModels = () => {
@@ -1038,10 +1346,9 @@ function EndpointKeyCard({
   };
   type Intent =
     | { kind: 'refresh'; evidenceRevision: string }
-    | { kind: 'patch'; input: EndpointKeyPatchInput }
+    | { kind: 'patch'; input: EndpointKeyPatchInput; fromEditor?: true }
     | { kind: 'delete'; expectedRevision: string }
-    | { kind: 'purge'; credentialId: string };
-  const retryAllowed = useRef(false);
+    | { kind: 'purge'; credentialId: string; expectedRevision: string };
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
@@ -1063,10 +1370,9 @@ function EndpointKeyCard({
           ),
         );
       } else if (intent.kind === 'purge') {
-        const cred = await connectionAPI.credential(intent.credentialId, context.signal);
         await connectionAPI.purgeCredential(
           intent.credentialId,
-          cred.revision,
+          intent.expectedRevision,
           key,
           context.signal,
         );
@@ -1080,19 +1386,20 @@ function EndpointKeyCard({
         );
       context.commit(() => {
         if (intent.kind === 'refresh') openModels();
-        if (intent.kind === 'patch' && intent.input.note !== undefined) setEditing(false);
-        if (intent.kind === 'delete') setDeleteOpen(false);
-        if (intent.kind === 'purge') setPurgeOpen(false);
+        if (intent.kind === 'patch' && intent.fromEditor) setEditing(false);
+        if (intent.kind === 'delete' || intent.kind === 'purge') removal.close();
       });
     },
     async (intent, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
+      // Only an explicit reread can rebase a locally edited key.
+      if (intent.kind === 'patch' && intent.fromEditor && isConflict(error)) return;
       if (error && isOutcomeUnknown(error)) {
         if (intent.kind === 'refresh' && context.operationKey) {
           const status = await resourceStatus(context.operationKey, context.signal);
           context.assertCurrent();
-          retryAllowed.current = status.status === 'not_recorded';
+          retryAllowed = status.status === 'not_recorded';
           confirmed = Boolean(
             await readResourceResult(
               { kind: 'refresh', endpointId: endpoint.id, keyId: keyData.id },
@@ -1102,9 +1409,11 @@ function EndpointKeyCard({
           );
         } else if (intent.kind === 'purge') {
           try {
-            await connectionAPI.credential(intent.credentialId, context.signal);
+            const current = await connectionAPI.credential(intent.credentialId, context.signal);
             context.assertCurrent();
-            retryAllowed.current = true;
+            retryAllowed =
+              current.id === intent.credentialId && current.revision === intent.expectedRevision;
+            if (!retryAllowed) removal.markChanged();
           } catch (caught) {
             if (isNotFoundError(caught)) confirmed = true;
             else throw caught;
@@ -1113,13 +1422,14 @@ function EndpointKeyCard({
           try {
             const current = await readEndpointKey(endpoint.id, keyData.id, context.signal);
             context.assertCurrent();
-            retryAllowed.current =
+            retryAllowed =
               current.revision ===
               (intent.kind === 'patch'
                 ? intent.input.expected_revision
                 : intent.kind === 'delete'
                   ? intent.expectedRevision
                   : '');
+            if (intent.kind === 'delete' && !retryAllowed) removal.markChanged();
             if (intent.kind === 'patch')
               confirmed =
                 BigInt(current.revision) > BigInt(intent.input.expected_revision) &&
@@ -1153,30 +1463,31 @@ function EndpointKeyCard({
           coreKeys.catalogRoot(accountId, endpoint.id, keyData.id),
           ...(intent.kind === 'purge' ? [connectionKeys.root(accountId)] : []),
         ],
+        charity: intent.kind !== 'refresh',
         ...(intent.kind === 'delete' || intent.kind === 'purge'
-          ? { modelIds: 'all' as const, charity: true }
+          ? { modelIds: 'all' as const }
           : {}),
       });
       if (removed) context.commit(() => onDeleted?.());
       if (confirmed) {
         context.commit(() => {
-          if (intent.kind === 'patch') setEditing(false);
-          if (intent.kind === 'delete') setDeleteOpen(false);
-          if (intent.kind === 'purge') setPurgeOpen(false);
+          if (intent.kind === 'patch' && intent.fromEditor) setEditing(false);
+          if (intent.kind === 'delete' || intent.kind === 'purge') removal.close();
         });
         return { operationConfirmed: true };
       }
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
-      clearSecrets: () => {
-        setDeleteOpen(false);
-        setPurgeOpen(false);
-        setEditing(false);
+      clearSecrets: (reason) => {
+        removal.close();
+        // A development remount should still honor the link to this non-secret form.
+        if (reason !== 'cleanup') setEditing(false);
       },
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || operation.isChecking || reading;
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -1185,15 +1496,33 @@ function EndpointKeyCard({
         : null;
   const reconciliationRequired = operation.outcome === 'refresh-failed';
   const replayAttempt = operation.outcome === 'unknown' ? (operation.variables ?? null) : null;
-  const reconcile = () => operation.refresh();
+  const editOperation = operation.variables?.kind === 'patch' && operation.variables.fromEditor;
+  const editConflict = Boolean(editOperation && outcome === 'conflict');
+  const closeEditor = () => {
+    if (busy || replayAttempt) return;
+    if (editOperation && !reconciliationRequired) operation.reset();
+    setEditing(false);
+  };
+  const readLatest = async () => {
+    if (busy || replayAttempt || reconciliationRequired) return;
+    setReading(true);
+    try {
+      const latest = await onRefresh();
+      if (!latest || !coreSessionMatchesAccount(queryClient, accountId)) return;
+      if (editOperation) operation.reset();
+      return latest;
+    } finally {
+      setReading(false);
+    }
+  };
   const run = async (intent: Intent) => {
     if (reconciliationRequired) {
       await operation.refresh();
       return;
     }
     if (replayAttempt) {
-      await operation.check();
-      if (retryAllowed.current) await operation.mutateAsync(replayAttempt).catch(() => undefined);
+      if (await operation.checkForRetry())
+        await operation.mutateAsync(replayAttempt).catch(() => undefined);
       return;
     }
     await operation.mutateAsync(intent).catch(() => undefined);
@@ -1204,8 +1533,7 @@ function EndpointKeyCard({
     endpoint.enabled &&
     keyData.enabled &&
     keyData.suspension_state === 'none';
-  const keyName =
-    (keyData as EndpointKey & { credential_note?: string }).credential_note || keyData.note;
+  const keyName = keyData.credential_note || keyData.note;
   const display =
     `${keyData.display_head}${keyData.display_head && keyData.display_tail ? '…' : ''}${keyData.display_tail}` ||
     t('common.notSet');
@@ -1216,6 +1544,41 @@ function EndpointKeyCard({
     reconciliationRequired ||
     Boolean(replayAttempt) ||
     keyData.suspension_state !== 'none';
+  const removalChanged =
+    removal.changed || operation.outcome === 'conflict' || keyData.suspension_state !== 'none';
+  const beginRemoval = (kind: 'delete' | 'purge') => {
+    if (actionBlocked) return;
+    operation.reset();
+    removal.begin(kind, keyName || t('endpoints.key'), display);
+  };
+  const retryRemoval = replayAttempt?.kind === 'delete' || replayAttempt?.kind === 'purge';
+  const confirmRemoval = () => {
+    const target = removal.target;
+    if (!target || !removal.open || busy || removalChanged || reconciliationRequired) return;
+    if (replayAttempt) {
+      if (replayAttempt.kind === target.kind) void run(replayAttempt);
+      return;
+    }
+    if (target.kind === 'delete')
+      void run({ kind: 'delete', expectedRevision: target.keyRevision });
+    else if (removal.credential)
+      void run({
+        kind: 'purge',
+        credentialId: target.credentialId,
+        expectedRevision: removal.credential.revision,
+      });
+  };
+  const feedback = replayAttempt ? (
+    <PendingCheck operation={operation} />
+  ) : (
+    <OutcomeNotice
+      outcome={outcome}
+      error={operation.error}
+      savedRefreshFailed={reconciliationRequired}
+      onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
+      busy={busy}
+    />
+  );
   const blockTitle =
     keyData.suspension_state !== 'none' ? ui('user.services.blockedAction') : undefined;
   const hasCatalog = Boolean(keyData.discovery_source_id);
@@ -1226,19 +1589,12 @@ function EndpointKeyCard({
       onChooseConnection();
       return;
     }
-    if (summaryOnly) {
-      focusKey(true);
+    if (summaryOnly || focusOnEdit) {
+      focusKey('edit');
       return;
     }
     closeModels();
     setCatalogReveal((current) => current + 1);
-    if (!editing) {
-      setNote(keyData.note);
-      setEditRevision(keyData.revision);
-      setMaxConcurrency(String(keyData.max_concurrency));
-      setMaxRPM(String(keyData.max_rpm));
-      setQueue(keyQueueDraft(keyData));
-    }
     setEditing(true);
   };
   const catalogAction = endpoint.connection_id
@@ -1279,7 +1635,11 @@ function EndpointKeyCard({
           {discoveredCount !== null ? (
             <span className="nb-num">{discoveredCount}</span>
           ) : evidence?.state === 'failed' ? (
-            <button type="button" className="nb-btn nb-btn--ghost nb-btn--sm" onClick={openModels}>
+            <button
+              type="button"
+              className="nb-btn nb-btn--ghost nb-btn--sm"
+              onClick={showModelPanel}
+            >
               {t('endpoints.discoveryFailedTitle')}
             </button>
           ) : (
@@ -1327,6 +1687,7 @@ function EndpointKeyCard({
           <button
             type="button"
             className="nb-btn nb-btn--ghost nb-btn--sm"
+            id={summaryOnly ? 'key-routes-' + keyData.id : undefined}
             onClick={openRoutes}
             aria-label={t('browse.modelCount', { count: keyData.browse?.model_count ?? '—' })}
           >
@@ -1338,20 +1699,18 @@ function EndpointKeyCard({
             {keyData.credential_available === false ? (
               <button
                 type="button"
-                className="nb-btn nb-btn--danger-outline nb-btn--sm"
+                className="nb-btn nb-btn--secondary nb-btn--sm"
                 disabled={actionBlocked}
-                onClick={() =>
-                  void run({ kind: 'delete', expectedRevision: keyData.revision })
-                }
+                onClick={() => beginRemoval('delete')}
               >
-                {ui('user.services.cleanUnavailableKey')}
+                {ui('user.services.checkKey')}
               </button>
             ) : (
               <button
                 type="button"
                 className="nb-btn nb-btn--secondary nb-btn--sm"
                 id={summaryOnly ? 'key-models-' + keyData.id : undefined}
-                onClick={openModels}
+                onClick={showModelPanel}
               >
                 {ui('user.services.viewModels')}
               </button>
@@ -1363,22 +1722,17 @@ function EndpointKeyCard({
                   label: <span title={blockTitle}>{ui('user.services.editKey')}</span>,
                   disabled: actionBlocked,
                   onSelect: () => {
-                    if (summaryOnly) {
-                      focusKey(true);
+                    if (summaryOnly || focusOnEdit) {
+                      focusKey('edit');
                       return;
                     }
-                    setNote(keyData.note);
-                    setEditRevision(keyData.revision);
-                    setMaxConcurrency(String(keyData.max_concurrency));
-                    setMaxRPM(String(keyData.max_rpm));
-                    setQueue(keyQueueDraft(keyData));
                     setEditing(true);
                   },
                 },
                 {
                   label: <span title={blockTitle}>{t('endpoints.manualTitle')}</span>,
                   disabled: actionBlocked,
-                  onSelect: openModels,
+                  onSelect: openManualModels,
                 },
                 {
                   label: <span title={blockTitle}>{ui('user.services.donateThisKey')}</span>,
@@ -1429,7 +1783,7 @@ function EndpointKeyCard({
                   label: <span title={blockTitle}>{t('endpoints.deleteKey')}…</span>,
                   disabled: actionBlocked,
                   danger: true,
-                  onSelect: () => setDeleteOpen(true),
+                  onSelect: () => beginRemoval('delete'),
                 },
                 ...(keyData.credential_id && keyData.credential_available !== false
                   ? [
@@ -1437,124 +1791,68 @@ function EndpointKeyCard({
                         label: <span title={blockTitle}>{ui('user.services.purgeKey')}…</span>,
                         disabled: actionBlocked,
                         danger: true,
-                        onSelect: () => setPurgeOpen(true),
+                        onSelect: () => beginRemoval('purge'),
                       },
                     ]
                   : []),
               ]}
             />
           </div>
-          <ConfirmDialog
-            open={deleteOpen}
-            title={t('endpoints.deleteKeyTitle')}
-            description={t('endpoints.deleteKeyBody')}
-            confirmLabel={
-              replayAttempt?.kind === 'delete' ? t('common.retrySame') : t('endpoints.deleteKey')
-            }
-            danger
+          <KeyRemovalDialog
+            review={removal}
+            changed={removalChanged}
+            retrying={retryRemoval}
             busy={busy}
+            begin={beginRemoval}
             onCancel={() => {
-              if (!busy) setDeleteOpen(false);
+              if (busy) return;
+              const keep = Boolean(retryRemoval && !removalChanged);
+              if (!keep) operation.reset();
+              removal.close(keep);
+              if (removalChanged) void readLatest();
             }}
-            onConfirm={() =>
-              void run(
-                replayAttempt?.kind === 'delete'
-                  ? replayAttempt
-                  : {
-                      kind: 'delete',
-                      expectedRevision: keyData.revision,
-                    },
-              )
-            }
+            onConfirm={confirmRemoval}
           >
-            {keyData.credential_id && keyData.credential_available !== false ? (
-              <div className="nb-stack nb-stack--sm">
-                <Note>{ui('user.services.unlinkVsPurgeHint')}</Note>
-                <div>
-                  <button
-                    type="button"
-                    className="nb-btn nb-btn--danger-outline nb-btn--sm"
-                    disabled={busy}
-                    onClick={() => {
-                      setDeleteOpen(false);
-                      setPurgeOpen(true);
-                    }}
-                  >
-                    {ui('user.services.purgeKey')}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </ConfirmDialog>
-          {keyData.credential_id ? (
-            <ConfirmDialog
-              open={purgeOpen}
-              title={ui('user.services.purgeKeyTitle')}
-              description={ui('user.services.purgeKeyBody')}
-              confirmLabel={
-                replayAttempt?.kind === 'purge'
-                  ? t('common.retrySame')
-                  : ui('user.services.purgeKey')
-              }
-              danger
-              busy={busy}
-              onCancel={() => {
-                if (!busy) setPurgeOpen(false);
-              }}
-              onConfirm={() =>
-                void run(
-                  replayAttempt?.kind === 'purge'
-                    ? replayAttempt
-                    : {
-                        kind: 'purge',
-                        credentialId: keyData.credential_id!,
-                      },
-                )
-              }
-            />
-          ) : null}
+            {feedback}
+          </KeyRemovalDialog>
         </td>
       </tr>
-      {outcome || operation.error || reconciliationRequired || replayAttempt ? (
+      {!removal.open &&
+      !editConflict &&
+      (outcome || operation.error || reconciliationRequired || replayAttempt) ? (
         <tr className="core-key-panels core-key-feedback">
           <td colSpan={6}>
             <div className="nb-stack nb-stack--sm">
-              <OutcomeNotice
-                outcome={outcome}
-                error={operation.error}
-                savedRefreshFailed={reconciliationRequired}
-                onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
-                busy={busy}
-              />
-              {reconciliationRequired ? (
+              {feedback}
+              {replayAttempt && (
                 <button
                   type="button"
-                  className="nb-btn nb-btn--secondary"
-                  disabled={busy}
-                  onClick={() => void reconcile()}
-                >
-                  {t('common.reconcile')}
-                </button>
-              ) : null}
-              {replayAttempt && (replayAttempt.kind !== 'delete' || !deleteOpen) ? (
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--secondary"
+                  className={
+                    retryRemoval ? 'nb-btn nb-btn--danger-outline' : 'nb-btn nb-btn--secondary'
+                  }
                   disabled={busy || reconciliationRequired}
-                  onClick={() => void run(replayAttempt)}
+                  onClick={() => (retryRemoval ? removal.reopen() : void run(replayAttempt))}
                 >
-                  {t('common.reconcile')}
+                  {replayAttempt.kind === 'purge'
+                    ? ui('user.services.purgeKey')
+                    : replayAttempt.kind === 'delete'
+                      ? t('endpoints.deleteKey')
+                      : t('common.retrySame')}
                 </button>
-              ) : null}
+              )}
             </div>
           </td>
         </tr>
       ) : null}
-      {!summaryOnly ? (
+      {!summaryOnly || editing ? (
         <tr className="core-key-panels" hidden={!showModels && !editing}>
           <td colSpan={6}>
             <ExpandablePanel
               open={showModels}
+              headingRef={modelsHeading}
+              preserveFocusOnMount
+              initialFocus={routesOpen ? () => routeStart.current : undefined}
+              initialFocusBlock="start"
               onClose={() => {
                 if (!modelsLocked) closeModels();
               }}
@@ -1571,31 +1869,30 @@ function EndpointKeyCard({
                     accountId={accountId}
                     entry={endpoint}
                     entryKey={keyData}
+                    manualActive={manualActive}
+                    manualRequest={manualRequest}
+                    onManualChange={rememberManual}
                   />
                   <KeyBrowseSummary
+                    ref={bindRoutes}
                     accountId={accountId}
                     endpointId={endpoint.id}
                     keyData={keyData}
-                    onRefresh={onRefresh}
+                    onRefresh={() => void onRefresh()}
                   />
                 </>
               ) : null}
             </ExpandablePanel>
             <ExpandablePanel
               open={editing}
-              onClose={() => {
-                if (!busy && !replayAttempt) {
-                  setNote(keyData.note);
-                  setEditing(false);
-                }
-              }}
+              onClose={closeEditor}
               title={ui('user.services.editKey')}
               closeLabel={t('common.close')}
               busy={busy || Boolean(replayAttempt)}
             >
               {editorVisited ? (
                 <KeyCredentialScope
-                  onBack={() => setEditing(false)}
+                  onBack={closeEditor}
                   onDeleted={() => {
                     setEditing(false);
                     onDeleted?.();
@@ -1620,73 +1917,17 @@ function EndpointKeyCard({
                   </dd>
                 </div>
               </dl>
-              <form
-                className="core-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void run({
-                    kind: 'patch',
-                    input: {
-                      note,
-                      max_concurrency: Number(maxConcurrency),
-                      max_rpm: Number(maxRPM),
-                      ...keyQueueChanges(queue, keyData),
-                      expected_revision: editRevision,
-                    },
-                  });
-                }}
-              >
-                <Fields>
-                  <Field label={t('endpoints.keyNote')} size="long">
-                    {(props) => (
-                      <input
-                        {...props}
-                        value={note}
-                        maxLength={2048}
-                        disabled={Boolean(replayAttempt)}
-                        onChange={(event) => setNote(event.target.value)}
-                      />
-                    )}
-                  </Field>
-                </Fields>
-                <KeyLimitFields
-                  concurrency={maxConcurrency}
-                  rpm={maxRPM}
-                  queue={queue}
-                  onQueue={setQueue}
-                  onConcurrency={setMaxConcurrency}
-                  onRPM={setMaxRPM}
-                  disabled={busy || Boolean(replayAttempt)}
+              {editing && (
+                <EndpointKeyLimitsForm
+                  keyData={keyData}
+                  busy={busy || reconciliationRequired || Boolean(replayAttempt)}
+                  readFailed={readFailed}
+                  conflict={editConflict}
+                  onCancel={closeEditor}
+                  onRefresh={readLatest}
+                  onSave={(input) => void run({ kind: 'patch', fromEditor: true, input })}
                 />
-                <FormActions>
-                  <button
-                    type="button"
-                    className="nb-btn nb-btn--secondary"
-                    disabled={busy || Boolean(replayAttempt)}
-                    onClick={() => {
-                      setNote(keyData.note);
-                      setEditing(false);
-                    }}
-                  >
-                    {t('common.cancel')}
-                  </button>
-                  <button
-                    type="submit"
-                    className="nb-btn nb-btn--primary"
-                    disabled={
-                      busy ||
-                      reconciliationRequired ||
-                      Boolean(replayAttempt) ||
-                      (note === keyData.note &&
-                        Number(maxConcurrency) === keyData.max_concurrency &&
-                        Number(maxRPM) === keyData.max_rpm &&
-                        Object.keys(keyQueueChanges(queue, keyData)).length === 0)
-                    }
-                  >
-                    {t('common.save')}
-                  </button>
-                </FormActions>
-              </form>
+              )}
             </ExpandablePanel>
           </td>
         </tr>
@@ -1717,7 +1958,18 @@ export function EndpointDetail({
   const { t: text } = useTranslation();
   const { t: ui } = useRegisteredCopy(pageCopyKeys);
   const [adaptationCount, setAdaptationCount] = useState<number | null>(null);
-  const [usingModels, setUsingModels] = useState(false);
+  const [params, setParams] = useSearchState();
+  const usingModels = params.has('routes_endpoint_page');
+  const setUsingModels = (open: boolean) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (open) next.set('routes_endpoint_page', '1');
+      else {
+        next.delete('routes_endpoint_page');
+        next.delete('routes_endpoint_page_size');
+      }
+      return next;
+    });
   const [entryScopeOpen, setEntryScopeOpen] = useState(false);
   const entryScopeRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -1736,7 +1988,7 @@ export function EndpointDetail({
     pageParam: 'keys_page',
     pageSizeParam: 'keys_page_size',
   });
-  const { page, pageSize, setPage, setPageSize } = keyPager;
+  const { page, pageSize } = keyPager;
   const endpoint = useEndpoint(accountId, endpointId, Boolean(accountId && endpointId));
   const keys = useNumberedEndpointKeys(
     accountId,
@@ -1749,35 +2001,37 @@ export function EndpointDetail({
       accountId &&
       endpointId &&
       !focusKeyId &&
+      !filters.blocked &&
       (!followService || (endpoint.data && !endpoint.data.connection_id)),
     ),
     filters.filters,
   );
-  useResourceListScroll(accountId, Boolean(keys.data) && !keys.isPlaceholderData, !focusKeyId);
+  useResourceListScroll(
+    accountId,
+    !filters.blocked && Boolean(keys.data) && !keys.isPlaceholderData,
+    !focusKeyId,
+  );
   const previousFocus = useRef<string | null>(null);
   useEffect(() => {
-    if (focusKeyId) previousFocus.current = focusKeyId;
-    else if (previousFocus.current && keys.data && !keys.isFetching) {
-      document.getElementById('key-models-' + previousFocus.current)?.focus();
+    if (focusKeyId) {
+      const routes = params.has(`routes_${focusKeyId}_page`);
+      previousFocus.current = (routes ? 'key-routes-' : 'key-models-') + focusKeyId;
+    } else if (previousFocus.current && !filters.blocked && keys.data && !keys.isFetching) {
+      if (document.activeElement === document.body)
+        document.getElementById(previousFocus.current)?.focus();
       previousFocus.current = null;
     }
-  }, [focusKeyId, keys.data, keys.isFetching]);
+  }, [focusKeyId, params, filters.blocked, keys.data, keys.isFetching]);
   const [addingKey, setAddingKey] = useState(false);
   const [discoverKey, setDiscoverKey] = useState<string | null>(null);
   const [lastAddedKey, setLastAddedKey] = useState<string | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const donorReturn = location.state?.donationReturnTo;
-  const donationReturnTo =
-    typeof donorReturn === 'string' && /^\/charity(?:\/donations\/[1-9]\d*)?$/.test(donorReturn)
-      ? donorReturn
-      : null;
+  const removal = useEndpointRemovalReview(endpoint.data);
+  const donationReturnTo = donationReturnPath(location.state);
   const returnTo =
-    donationReturnTo === '/charity'
-      ? listReturnPath(location.state, '/charity')
-      : (donationReturnTo ?? listReturnPath(location.state, '/endpoints', '/issues', '/models'));
+    donationReturnTo ?? listReturnPath(location.state, '/endpoints', '/issues', '/models');
   type Intent =
-    { kind: 'patch'; input: EndpointPatchInput } | { kind: 'delete'; expectedRevision: string };
-  const retryAllowed = useRef(false);
+    | { kind: 'patch'; input: EndpointPatchInput }
+    | { kind: 'delete'; expectedRevision: string; expectedScope: string };
   const operation = useRetainedOperation<Intent, void>(
     async (intent, key, context) => {
       const identity = { idempotencyKey: key, actionId: key };
@@ -1786,29 +2040,42 @@ export function EndpointDetail({
         context.commit(() =>
           storeConfirmedResource(queryClient, coreKeys.endpoint(accountId, endpointId), saved),
         );
-      } else await deleteEndpoint(endpointId, intent.expectedRevision, identity, context.signal);
+      } else
+        await deleteEndpoint(
+          endpointId,
+          intent.expectedRevision,
+          intent.expectedScope,
+          identity,
+          context.signal,
+        );
       context.commit(() => {
         if (intent.kind === 'patch') setEntryScopeOpen(false);
-        else setDeleteOpen(false);
+        else removal.close();
       });
     },
     async (intent, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       if (error && isOutcomeUnknown(error)) {
         try {
-          const current = await getEndpoint(endpointId, context.signal);
-          context.assertCurrent();
-          retryAllowed.current =
-            current.revision ===
-            (intent.kind === 'patch' ? intent.input.expected_revision : intent.expectedRevision);
-          if (intent.kind === 'patch')
+          if (intent.kind === 'delete') {
+            const current = await getEndpointDeletionReview(endpointId, context.signal);
+            context.assertCurrent();
+            retryAllowed =
+              current.revision === intent.expectedRevision &&
+              current.scope === intent.expectedScope;
+            if (!retryAllowed) removal.markChanged();
+          } else {
+            const current = await getEndpoint(endpointId, context.signal);
+            context.assertCurrent();
+            retryAllowed = current.revision === intent.input.expected_revision;
             confirmed =
               BigInt(current.revision) > BigInt(intent.input.expected_revision) &&
               Object.entries(intent.input).every(
                 ([field, value]) =>
                   field === 'expected_revision' || current[field as keyof Endpoint] === value,
               );
+          }
         } catch (caught) {
           if (intent.kind === 'delete' && isNotFoundError(caught)) confirmed = true;
           else throw caught;
@@ -1819,7 +2086,8 @@ export function EndpointDetail({
       void invalidateResourceDependents(queryClient, accountId, {
         endpointId,
         queryKeys: deleted ? [] : [coreKeys.endpoint(accountId, endpointId)],
-        ...(intent.kind === 'delete' ? { modelIds: 'all' as const, charity: true } : {}),
+        charity: true,
+        ...(intent.kind === 'delete' ? { modelIds: 'all' as const } : {}),
       });
       if (deleted) {
         context.commit(() => {
@@ -1830,17 +2098,18 @@ export function EndpointDetail({
         if (!error || confirmed) context.commit(() => setEntryScopeOpen(false));
       }
       if (confirmed) return { operationConfirmed: true };
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
       clearSecrets: () => {
-        setDeleteOpen(false);
+        removal.close();
         setEntryScopeOpen(false);
         setAddingKey(false);
       },
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || operation.isChecking;
   const outcome: ActionOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -1849,15 +2118,14 @@ export function EndpointDetail({
         : null;
   const reconciliationRequired = operation.outcome === 'refresh-failed';
   const replayAttempt = operation.outcome === 'unknown' ? (operation.variables ?? null) : null;
-  const reconcile = () => operation.refresh();
   const runEndpointAction = async (intent: Intent) => {
     if (reconciliationRequired) {
       await operation.refresh();
       return;
     }
     if (replayAttempt) {
-      await operation.check();
-      if (retryAllowed.current) await operation.mutateAsync(replayAttempt).catch(() => undefined);
+      if (await operation.checkForRetry())
+        await operation.mutateAsync(replayAttempt).catch(() => undefined);
       return;
     }
     await operation.mutateAsync(intent).catch(() => undefined);
@@ -1901,17 +2169,40 @@ export function EndpointDetail({
     );
   }
 
+  const retryRemoval = replayAttempt?.kind === 'delete';
+  const removalChanged = removal.changed || operation.outcome === 'conflict';
   const removeEndpoint = async () => {
-    if (busy || reconciliationRequired || replayAttempt?.kind === 'patch') return;
+    if (
+      !removal.open ||
+      !removal.data ||
+      !removal.target ||
+      removalChanged ||
+      busy ||
+      reconciliationRequired ||
+      replayAttempt?.kind === 'patch'
+    )
+      return;
     await runEndpointAction(
-      replayAttempt?.kind === 'delete'
+      retryRemoval
         ? replayAttempt
         : {
             kind: 'delete',
-            expectedRevision: endpoint.data.revision,
+            expectedRevision: removal.target.revision,
+            expectedScope: removal.data.scope,
           },
     );
   };
+  const feedback = retryRemoval ? (
+    <PendingCheck operation={operation} />
+  ) : (
+    <OutcomeNotice
+      outcome={outcome}
+      error={operation.error}
+      savedRefreshFailed={operation.outcome === 'refresh-failed'}
+      onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
+      busy={busy}
+    />
+  );
 
   const chooseConnection = () => {
     setEntryScopeOpen(true);
@@ -1926,10 +2217,15 @@ export function EndpointDetail({
     setLastAddedKey(key.id);
     const next = new URLSearchParams(location.search);
     next.delete('edit_key');
+    if (key.discovery_source_id) next.delete('manual_key');
+    else next.set('manual_key', key.id);
     next.delete('key_id');
     next.set('focus_key_id', key.id);
     navigate(location.pathname + '?' + next.toString(), { state: location.state });
   };
+  const keysTitle = text('user.services.keysForEndpoint', {
+    endpoint: endpoint.data.note || endpoint.data.base_url,
+  });
   const keyActions = (
     <>
       <button
@@ -1983,9 +2279,9 @@ export function EndpointDetail({
             <Link to={returnTo} state={endpointReturnState(location.state, returnTo)}>
               {donationReturnTo
                 ? ui(
-                    donationReturnTo === '/charity'
-                      ? 'user.charity.backToDonations'
-                      : 'user.charity.backToDonation',
+                    donationReturnTo.startsWith('/charity/donations/')
+                      ? 'user.charity.backToDonation'
+                      : 'user.charity.backToDonations',
                   )
                 : returnTo.split('?')[0] === '/models'
                   ? text('user.services.backToModelSources')
@@ -2050,7 +2346,11 @@ export function EndpointDetail({
                 <button
                   type="button"
                   className="nb-btn nb-btn--ghost nb-btn--sm"
-                  onClick={() => setUsingModels(true)}
+                  aria-label={text('user.services.showEndpointModels', {
+                    total: endpoint.data.browse?.model_count ?? '—',
+                  })}
+                  aria-expanded={usingModels}
+                  onClick={() => setUsingModels(!usingModels)}
                 >
                   {endpoint.data.browse?.model_count ?? '—'}
                 </button>
@@ -2066,62 +2366,32 @@ export function EndpointDetail({
               onOpenChange={setEntryScopeOpen}
             />
           </div>
-          <OutcomeNotice
-            outcome={outcome}
-            error={operation.error}
-            savedRefreshFailed={operation.outcome === 'refresh-failed'}
-            onCheck={() => void (operation.isSuccess ? operation.refresh() : operation.check())}
-            busy={busy}
-          />
-          {reconciliationRequired ? (
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              disabled={busy}
-              onClick={() => void reconcile()}
-            >
-              {t('common.reconcile')}
-            </button>
-          ) : null}
-          {replayAttempt && (replayAttempt.kind !== 'delete' || !deleteOpen) ? (
+          {!removal.open && !retryRemoval && feedback}
+          {replayAttempt && !retryRemoval ? (
             <button
               type="button"
               className="nb-btn nb-btn--secondary"
               disabled={busy || reconciliationRequired}
               onClick={() => void runEndpointAction(replayAttempt)}
             >
-              {t('common.reconcile')}
+              {t('common.retrySame')}
             </button>
           ) : null}
         </div>
       </section>
       <ExpandablePanel
         open={usingModels}
-        onClose={() => {
-          setUsingModels(false);
-          const params = new URLSearchParams(location.search);
-          for (const field of [...params.keys()]) if (/^routes_/.test(field)) params.delete(field);
-          navigate(`${location.pathname}?${params.toString()}`, { state: location.state });
-        }}
+        onClose={() => setUsingModels(false)}
+        dismissOnEscape
         title={ui('user.services.modelsUsing')}
         closeLabel={t('common.close')}
       >
+        {usingModels ? (
+          <EndpointBindingPages accountId={accountId} endpointId={endpointId} />
+        ) : null}
         <Link className="nb-btn nb-btn--secondary" to="/models">
           {t('models.title')}
         </Link>
-        {usingModels
-          ? keys.data?.data.map((keyData) => (
-              <section key={keyData.id}>
-                <h3>{keyData.note || t('endpoints.key')}</h3>
-                <KeyBrowseSummary
-                  accountId={accountId}
-                  endpointId={endpointId}
-                  keyData={keyData}
-                  onRefresh={() => void keys.refetch()}
-                />
-              </section>
-            ))
-          : null}
       </ExpandablePanel>
 
       {addingKey ? (
@@ -2177,88 +2447,94 @@ export function EndpointDetail({
       ) : null}
       {!focusKeyId ? (
         <section className="core-card" aria-busy={keys.isFetching}>
-          <QueryFeedback query={keys} />
+          {!filters.blocked ? <QueryFeedback query={keys} /> : null}
           <div className="core-card__header">
             <h2>{t('endpoints.key')}</h2>
           </div>
           {BigInt(endpoint.data.key_count) > 10n || filters.active ? (
             <ResourceFilterBar control={filters} />
           ) : null}
-          {keys.error && keys.data ? (
-            <CoreErrorPanel compact error={keys.error} onRetry={() => void keys.refetch()} />
-          ) : null}
-          {keys.isPending && !keys.data ? (
-            <CoreLoading />
-          ) : !keys.data ? (
-            <CoreErrorPanel
-              error={keys.error ?? new Error('The key details are unavailable.')}
-              onRetry={() => void keys.refetch()}
-            />
-          ) : keys.data.data.length === 0 && filters.active ? (
-            <FilteredResourceEmpty control={filters} />
-          ) : keys.data.data.length === 0 ? (
-            <CoreEmpty title={t('endpoints.noKeysTitle')} body={t('endpoints.noKeysBody')} />
-          ) : (
-            <DataTable<EndpointKey>
-              wrapClassName="services-key-table"
-              caption={t('endpoints.key')}
-              columns={[
-                { key: 'key', header: t('endpoints.key'), cell: 'title', render: () => null },
-                {
-                  key: 'state',
-                  header: t('endpoints.keyState'),
-                  cell: 'status',
-                  render: () => null,
-                },
-                {
-                  key: 'discovery',
-                  header: t('endpoints.discovery'),
-                  cell: 'meta',
-                  render: () => null,
-                },
-                {
-                  key: 'limits',
-                  header: ui('user.services.keyLimits'),
-                  cell: 'meta',
-                  render: () => null,
-                },
-                {
-                  key: 'inUse',
-                  header: ui('user.services.inUse'),
-                  cell: 'meta',
-                  render: () => null,
-                },
-                {
-                  key: 'actions',
-                  header: <span className="nb-sr">{ui('user.services.more')}</span>,
-                  cell: 'action',
-                  render: () => null,
-                },
-              ]}
-              rows={keys.data.data}
-              rowKey={(keyData) => keyData.id}
-              renderRow={(keyData) => (
-                <EndpointKeyCard
-                  summaryOnly={keys.data!.pagination.total_items !== '1'}
-                  initialModelsOpen={keys.data!.pagination.total_items === '1'}
-                  onModelsLockChange={setModelsLocked}
-                  accountId={accountId}
-                  endpoint={endpoint.data}
-                  keyData={keyData}
-                  onRefresh={() => void keys.refetch()}
-                  suppressRoutePanel={usingModels}
-                  onChooseConnection={chooseConnection}
-                />
-              )}
-            />
-          )}
-          {keys.data ? (
+          <div {...keyPager.results(keysTitle)}>
+            {!filters.blocked && keys.error && keys.data ? (
+              <CoreErrorPanel compact error={keys.error} onRetry={() => void keys.refetch()} />
+            ) : null}
+            {filters.blocked ? null : keys.isPending && !keys.data ? (
+              <CoreLoading />
+            ) : !keys.data ? (
+              <CoreErrorPanel
+                error={keys.error ?? new Error('The key details are unavailable.')}
+                onRetry={() => void keys.refetch()}
+              />
+            ) : keys.data.data.length === 0 && filters.active ? (
+              <FilteredResourceEmpty control={filters} />
+            ) : keys.data.data.length === 0 ? (
+              <CoreEmpty title={t('endpoints.noKeysTitle')} body={t('endpoints.noKeysBody')} />
+            ) : (
+              <DataTable<EndpointKey>
+                wrapClassName="services-key-table"
+                caption={keysTitle}
+                columns={[
+                  { key: 'key', header: t('endpoints.key'), cell: 'title', render: () => null },
+                  {
+                    key: 'state',
+                    header: t('endpoints.keyState'),
+                    cell: 'status',
+                    render: () => null,
+                  },
+                  {
+                    key: 'discovery',
+                    header: t('endpoints.discovery'),
+                    cell: 'meta',
+                    render: () => null,
+                  },
+                  {
+                    key: 'limits',
+                    header: ui('user.services.keyLimits'),
+                    cell: 'meta',
+                    render: () => null,
+                  },
+                  {
+                    key: 'inUse',
+                    header: ui('user.services.inUse'),
+                    cell: 'meta',
+                    render: () => null,
+                  },
+                  {
+                    key: 'actions',
+                    header: <span className="nb-sr">{ui('user.services.more')}</span>,
+                    cell: 'action',
+                    render: () => null,
+                  },
+                ]}
+                rows={keys.data.data}
+                rowKey={(keyData) => keyData.id}
+                renderRow={(keyData) => (
+                  <EndpointKeyCard
+                    summaryOnly={keys.data!.pagination.total_items !== '1'}
+                    initialModelsOpen={keys.data!.pagination.total_items === '1'}
+                    // A revised note might no longer match the current filter.
+                    focusOnEdit={filters.active}
+                    onModelsLockChange={setModelsLocked}
+                    accountId={accountId}
+                    endpoint={endpoint.data}
+                    keyData={keyData}
+                    readFailed={Boolean(keys.error)}
+                    onRefresh={async () => {
+                      const result = await keys.refetch();
+                      if (!result.error)
+                        return result.data?.data.find((row) => row.id === keyData.id);
+                    }}
+                    onChooseConnection={chooseConnection}
+                  />
+                )}
+              />
+            )}
+          </div>
+          {!filters.blocked && keys.data ? (
             <PagePagination
               metadata={keys.data.pagination}
-              requestedPage={keyPager.page}
+              {...keyPager.controls}
               busy={modelsLocked || keys.isPlaceholderData || addingKey || busy}
-              onPageChange={setPage}
-              onPageSizeChange={setPageSize}
             />
           ) : null}
         </section>
@@ -2294,32 +2570,87 @@ export function EndpointDetail({
             models: endpoint.data.browse?.model_count ?? '—',
           })}
         </p>
+        {retryRemoval && !removal.open && feedback}
         <div className="core-row-actions">
           <span />
           <button
             type="button"
             className="nb-btn nb-btn--danger-outline"
-            disabled={busy || reconciliationRequired || Boolean(replayAttempt)}
-            onClick={() => setDeleteOpen(true)}
+            disabled={busy || reconciliationRequired || replayAttempt?.kind === 'patch'}
+            onClick={() => {
+              if (retryRemoval) {
+                removal.reopen();
+                return;
+              }
+              operation.reset();
+              removal.begin();
+            }}
           >
             {t('endpoints.deleteEndpoint')}
           </button>
         </div>
       </section>
       <ConfirmDialog
-        open={deleteOpen}
+        open={removal.open}
         title={t('endpoints.deleteEndpointTitle')}
-        description={t('endpoints.deleteEndpointBody')}
-        confirmLabel={
-          replayAttempt?.kind === 'delete' ? t('common.retrySame') : t('endpoints.deleteEndpoint')
+        description={
+          removal.target && (
+            <div className="nb-stack nb-stack--sm">
+              {removal.target.note && (
+                <strong>
+                  <bdi>{removal.target.note}</bdi>
+                </strong>
+              )}
+              <bdi>{removal.target.base_url}</bdi>
+              {removal.data && removal.data.key_count !== '0' && (
+                <dl className="nb-facts nb-facts--inline">
+                  {(
+                    [
+                      ['user.services.removeKeyEntries', removal.data.key_count],
+                      ['user.services.removeManualEntries', removal.data.manual_count],
+                      ['user.services.affectedPersonalModels', removal.data.model_count],
+                      ['user.services.affectedDonations', removal.data.donation_count],
+                    ] as const
+                  ).map(([key, count]) =>
+                    count === '0' ? null : (
+                      <div key={key}>
+                        <dt>{ui(key)}</dt>
+                        <dd>{count}</dd>
+                      </div>
+                    ),
+                  )}
+                </dl>
+              )}
+              <span>{t('endpoints.deleteEndpointBody')}</span>
+            </div>
+          )
         }
+        confirmLabel={retryRemoval ? t('common.retrySame') : t('endpoints.deleteEndpoint')}
         danger
         busy={busy}
+        confirmDisabled={!removal.data || removalChanged}
         onCancel={() => {
-          if (!busy) setDeleteOpen(false);
+          if (busy) return;
+          const keep = retryRemoval && !removalChanged;
+          if (!keep) operation.reset();
+          if (removal.data && removal.data.revision !== endpoint.data.revision)
+            void endpoint.refetch();
+          removal.close(keep);
         }}
         onConfirm={() => void removeEndpoint()}
-      />
+      >
+        {removalChanged ? (
+          <p className="core-inline-warning" role="alert">
+            {t('common.removeChanged')}
+          </p>
+        ) : removal.error ? (
+          <CoreErrorPanel compact error={removal.error} onRetry={removal.begin} />
+        ) : !removal.data ? (
+          <CoreLoading />
+        ) : (
+          feedback
+        )}
+      </ConfirmDialog>
     </div>
   );
 }
@@ -2351,7 +2682,9 @@ function FocusedEndpointKey({
   params.delete('focus_key_id');
   params.delete('key_id');
   params.delete('edit_key');
+  params.delete('manual_key');
   params.delete('routes_' + keyId + '_page');
+  params.delete('routes_' + keyId + '_page_size');
   const listPath = location.pathname + (params.size ? '?' + params.toString() : '');
   const current = useQuery({
     queryKey: coreKeys.focusedEndpointKey(accountId, endpoint.id, keyId),
@@ -2368,9 +2701,12 @@ function FocusedEndpointKey({
       <Link className="nb-btn nb-btn--secondary" to={listPath} state={location.state}>
         {text('user.services.backToAllKeys')}
       </Link>
+      {current.error && current.data && isTemporaryReadError(current.error) ? (
+        <CoreErrorPanel compact error={current.error} onRetry={() => void current.refetch()} />
+      ) : null}
       {current.isPending ? (
         <CoreLoading />
-      ) : current.error || !current.data ? (
+      ) : !current.data || (current.error && !isTemporaryReadError(current.error)) ? (
         <CoreErrorPanel error={current.error} onRetry={() => void current.refetch()} />
       ) : (
         <DataTable<EndpointKey>
@@ -2411,7 +2747,11 @@ function FocusedEndpointKey({
               accountId={accountId}
               endpoint={endpoint}
               keyData={row}
-              onRefresh={() => void current.refetch()}
+              readFailed={Boolean(current.error)}
+              onRefresh={async () => {
+                const result = await current.refetch();
+                if (!result.error) return result.data;
+              }}
               onChooseConnection={onChooseConnection}
               autoRefresh={autoRefresh}
               onAutoRefreshStarted={onAutoRefreshStarted}

@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
+import { pageResults } from './usePageResults';
 import { isPageNumber, isPageSize, PAGE_SIZES, type PageSize } from './pageNumbers';
 
 export type PageStation = 'admin' | 'user';
@@ -14,13 +15,30 @@ export interface UsePagePagerOptions {
   initialPage?: string;
 }
 
-export interface PagePager {
+interface PageState {
   page: string;
   pageSize: PageSize;
   setPage: (page: string) => void;
   setPageSize: (pageSize: PageSize) => void;
   reset: () => void;
 }
+
+/** Pair this list's visible results with its controls, even inside a second list. */
+export function usePageBindings(state: PageState) {
+  const resultsId = useId();
+  return {
+    ...state,
+    results: (label: string) => pageResults(resultsId, label),
+    controls: {
+      resultsId,
+      requestedPage: state.page,
+      onPageChange: state.setPage,
+      onPageSizeChange: state.setPageSize,
+    },
+  };
+}
+
+export type PagePager = ReturnType<typeof usePageBindings>;
 
 export const DEFAULT_PAGE = '1';
 export const DEFAULT_PAGE_SIZE: PageSize = 20;
@@ -203,11 +221,11 @@ export function usePagePager({
     );
   }, []);
 
-  return {
+  return usePageBindings({
     page: changed ? DEFAULT_PAGE : state.page,
     pageSize: visiblePageSize,
     setPage,
     setPageSize,
     reset,
-  };
+  });
 }

@@ -61,7 +61,7 @@ func TestCanonicalResourceDTOFixtures(t *testing.T) {
 		{"manual_update.json", ManualUpdateResponse{
 			Entries: []CatalogEntry{{
 				ID: "31", SourceType: "manual", UpstreamModelID: "Vendor/New", Provider: "Vendor",
-				SourceRevision: "1", PairRevision: "1", CreatedAt: 1_700_000_003, UpdatedAt: 1_700_000_014,
+				SourceRevision: "3", PairRevision: "3", CreatedAt: 1_700_000_003, UpdatedAt: 1_700_000_014,
 			}},
 			AffectedModels: []AffectedModel{{
 				Model: Model{

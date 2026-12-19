@@ -12,11 +12,15 @@ export function OwnerFailureReset({
   keyID,
   revision,
   disabled,
+  compact = false,
+  ended,
 }: {
   donationID: string;
   keyID: string;
   revision: string;
   disabled: boolean;
+  compact?: boolean;
+  ended?: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -30,10 +34,18 @@ export function OwnerFailureReset({
     economyKeys.donations,
   );
   const unknown = responseOutcomeUnknown(reset.error);
+  if ((ended || (compact && disabled)) && !reset.isPending && !reset.error && !reset.isSuccess)
+    return null;
   return (
     <div className="economy-failure-reset">
       <p className="muted">
-        {t('common.connections.resetKeyFailures')} · {t('common.failureReset.help')}
+        {compact ? (
+          t('common.failureReset.keyHelp')
+        ) : (
+          <>
+            {t('common.connections.resetKeyFailures')} · {t('common.failureReset.help')}
+          </>
+        )}
       </p>
       <button
         type="button"

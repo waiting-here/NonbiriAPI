@@ -12,18 +12,20 @@ import {
 } from '@shared/components/ui';
 import { parameterLabel, usePictureBookText } from '@shared/picturebook/copy';
 import {
+  imageCount,
   initialValues,
   prepareSubmission,
   previewPrice,
   type ParameterValues,
 } from '@shared/picturebook/parameters';
+import { focusInvalidField } from '@shared/picturebook/focusInvalidField';
 import { ModelParameterFields } from '@shared/picturebook/ModelParameterFields';
 import { useImageOperation } from '@shared/picturebook/useImageOperation';
 import type { ImageModel, SubmitInput } from '@shared/picturebook/publicTypes';
 import { ApiError } from '@shared/query/http';
 import { checkModel, saveModel, type AdminModel, type ModelInput } from './adminApi';
 import { PriceFields } from './PriceFields';
-import { draftPricing, initialPrices } from './prices';
+import { initialPrices, modelDraft } from './prices';
 
 export interface ModelDraftHandle {
   saveDraft: () => Promise<boolean>;
@@ -43,26 +45,21 @@ export const ModelEditor = forwardRef<
   const t = usePictureBookText();
   const [enabled, setEnabled] = useState(value.enabled);
   const [prices, setPrices] = useState(() => initialPrices(value));
+  const previewFields = useRef<HTMLFieldSetElement>(null);
   const [sampleValues, setSampleValues] = useState<ParameterValues>(() => initialValues(value));
   const [checking, setChecking] = useState(false),
     [checkResult, setCheckResult] = useState<Awaited<ReturnType<typeof checkModel>> | null>(null),
     [checkError, setCheckError] = useState<unknown>(null),
     [checkedSignature, setCheckedSignature] = useState('');
-  const [saved, setSaved] = useState(false),
-    [formError, setFormError] = useState<unknown>(null);
+  const [saved, setSaved] = useState(false);
+  const [showRequired, setShowRequired] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const save = useImageOperation('admin', saveModel);
   const available = value.capability_readiness === 'ready' && (value.configured || !value.missing);
   const inherited = value.parameter_capabilities
     .filter((field) => field.source === 'inherited')
     .map((field) => parameterLabel(field.key, t));
-  const draft = useMemo((): ModelInput | null => {
-    try {
-      const pricing = draftPricing(prices);
-      return { expected_revision: value.revision, enabled, price: pricing.default, pricing };
-    } catch {
-      return null;
-    }
-  }, [value.revision, enabled, prices]);
+  const draft = useMemo(() => modelDraft(value, enabled, prices), [value, enabled, prices]);
   const callbacks = useRef({ onDraft, onDirty });
   useEffect(() => {
     callbacks.current = { onDraft, onDirty };
@@ -90,19 +87,10 @@ export const ModelEditor = forwardRef<
   const currentSignature = JSON.stringify({ enabled, prices, sampleValues });
   const submit = async (): Promise<boolean> => {
     if (saved) return true;
-    if (save.pending) return false;
-    setFormError(null);
+    if (save.pending || disabled) return false;
     if (!save.input && !draft) {
-      setFormError(
-        new ApiError(
-          'invalid_request',
-          t(
-            '请检查整数价格、尺寸和档位；每项价格至少一种活动币大于0，尺寸或档位不能重复。',
-            'Check whole-unit prices, sizes and tiers. Each price needs at least one positive currency, and sizes or tiers cannot repeat.',
-          ),
-          400,
-        ),
-      );
+      setShowRequired(true);
+      focusInvalidField(form.current);
       return false;
     }
     const input = save.input ?? { id: value.id, input: draft! };
@@ -159,6 +147,8 @@ export const ModelEditor = forwardRef<
           </div>
         ) : null}
         <form
+          ref={form}
+          noValidate
           className="picturebook-stack"
           onSubmit={(event) => {
             event.preventDefault();
@@ -172,7 +162,12 @@ export const ModelEditor = forwardRef<
               disabled={save.locked || saved || disabled || (!available && !enabled)}
               onChange={setEnabled}
             />
-            <PriceFields model={value} value={prices} onChange={setPrices} />
+            <PriceFields
+              model={value}
+              value={prices}
+              showRequired={showRequired}
+              onChange={setPrices}
+            />
           </fieldset>
           <p className="nb-small nb-muted">
             {t(
@@ -191,12 +186,12 @@ export const ModelEditor = forwardRef<
           {saved ? (
             <p role="status">
               {t(
-                '模型配置已保存。正在重新读取；如未刷新，请重新读取选中模型。',
-                'Model settings saved. Reloading; use Reload selected model if needed.',
+                '已保存模型配置，正在读取新版本。',
+                'Model settings saved. Loading the new version.',
               )}
             </p>
           ) : null}
-          {formError || save.error ? <ErrorState error={formError ?? save.error} /> : null}
+          {save.error ? <ErrorState error={save.error} /> : null}
           <FormActions>
             <Button variant="primary" type="submit" disabled={save.pending || saved || disabled}>
               {save.uncertain
@@ -218,7 +213,11 @@ export const ModelEditor = forwardRef<
             </p>
             {previewModel ? (
               <>
-                <fieldset className="nb-fieldset" disabled={checking || save.locked || disabled}>
+                <fieldset
+                  ref={previewFields}
+                  className="nb-fieldset"
+                  disabled={checking || save.locked || disabled}
+                >
                   <ModelParameterFields
                     model={previewModel}
                     values={sampleValues}
@@ -233,7 +232,9 @@ export const ModelEditor = forwardRef<
                   :{' '}
                   {previewQuote
                     ? previewQuote.total.paper + ' / ' + previewQuote.total.brush
-                    : t('当前组合没有可用价格', 'No price for this selection')}
+                    : imageCount(previewModel, sampleValues) === null
+                      ? t('请先检查生成张数。', 'Check the image count first.')
+                      : t('当前组合没有可用价格', 'No price for this selection')}
                 </p>
                 {previewPrepared && 'problem' in previewPrepared ? (
                   <p role="alert">{t('请检查预览参数。', 'Check the preview parameters.')}</p>
@@ -253,7 +254,12 @@ export const ModelEditor = forwardRef<
                 disabled={checking || save.locked || disabled || !previewModel}
                 onClick={() => {
                   setCheckedSignature(currentSignature);
-                  if (!draft || !previewPrepared || 'problem' in previewPrepared) {
+                  if (
+                    focusInvalidField(previewFields.current) ||
+                    !draft ||
+                    !previewPrepared ||
+                    'problem' in previewPrepared
+                  ) {
                     setCheckError(
                       new ApiError(
                         'invalid_request',

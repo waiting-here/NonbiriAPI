@@ -174,6 +174,79 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
   return { origin, guard };
 }
 
+for (const role of ['user', 'admin', 'steward'] as const) {
+  test(
+    role + ' log filters keep complete pasted values and block invalid links',
+    async ({ page }) => {
+      const { origin, guard } = await prepare(
+        page,
+        role,
+        'en',
+        role === 'user' ? 360 : role === 'admin' ? 1280 : 390,
+      );
+      const path =
+        role === 'user' ? '/api/logs' : role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
+      const link = origin + (role === 'steward' ? '/steward?tab=logs&' : '/logs?');
+      const queries: URLSearchParams[] = [];
+      await page.route(origin + path + '?*', async (route) => {
+        queries.push(new URL(route.request().url()).searchParams);
+        await route.fulfill({
+          json: { data: [], next_cursor: null, pagination: windowFor(0, 1, 20) },
+        });
+      });
+      const field =
+        role === 'user' ? 'model' : role === 'admin' ? 'endpoint_base_url' : 'upstream_model';
+      const value =
+        role === 'user'
+          ? '🐳'.repeat(128)
+          : role === 'admin'
+            ? 'https://test.example/' + 'x'.repeat(600)
+            : '模'.repeat(682) + 'ab';
+      const form = page.getByTestId('log-filters');
+      const box = form.locator('input[name="' + field + '"]');
+      await page.goto(link + (role === 'user' ? 'status=66' : 'user_id=7&user_id=8'));
+      const error = form.locator(role === 'user' ? 'input[name=status]' : 'input[name=user_id]');
+      await expect(error).toBeVisible();
+      await expect(error).toHaveAttribute('aria-invalid', 'true');
+      await expect(page.getByText('Export ▾')).toHaveCount(0);
+      expect(queries).toEqual([]);
+      await error.fill(role === 'user' ? '200' : '8');
+      await box.focus();
+      await page.keyboard.insertText(value);
+      await expect(box).toHaveValue(value);
+      await box.press('Enter');
+      await expect.poll(() => queries.at(-1)?.get(field)).toBe(value);
+      expect(queries.every((q) => q.get(field) === value)).toBe(true);
+      expect(new URL(page.url()).searchParams.has(field)).toBe(false);
+      await expectPageToFit(page);
+      const preview = form.getByRole('button', { name: /Show full value/ });
+      await expect(preview).toHaveAttribute('aria-expanded', 'false');
+      await preview.click();
+      await expect(form.getByText(value, { exact: true })).toBeVisible();
+      await expectPageToFit(page);
+      await form.getByRole('button', { name: /Collapse/ }).click();
+      await expect(preview).toHaveAttribute('aria-expanded', 'false');
+      await page.getByText('Export ▾').click();
+      for (const format of ['csv', 'json']) {
+        const target = await page
+          .locator('a[download][href*="logs/export.' + format + '"]')
+          .getAttribute('href');
+        expect(new URL(target!, origin).searchParams.get(field)).toBe(value);
+      }
+      await page.goBack();
+      await expect(error).toHaveAttribute('aria-invalid', 'true');
+      await expect(page.getByText('Export ▾')).toHaveCount(0);
+      await page.goForward();
+      await expect(box).toHaveValue(value);
+      await page.reload();
+      await expect(box).toHaveValue(value);
+      await expectPageToFit(page);
+      expect(queries.every((q) => q.get(field) === value)).toBe(true);
+      guard.assertNone();
+    },
+  );
+}
+
 test('cold opening personal logs replaces a legacy private model once and restores it on forward', async ({
   page,
 }) => {
@@ -531,8 +604,14 @@ for (const scenario of [
     const screenPath = role === 'steward' ? '/steward' : '/logs';
     let total = 21;
     const requests: URL[] = [];
+    const metadataReads: string[] = [];
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
+      if (url.origin === origin && url.pathname === `${path}/${requestID(21)}/attempts/1/errors`) {
+        expect(role).not.toBe('user');
+        metadataReads.push(url.search);
+        return route.fulfill({ json: { data: [], next_after: null } });
+      }
       if (url.origin !== origin || ![path, `${path}/${requestID(21)}`].includes(url.pathname))
         return route.fallback();
       expect(route.request().method()).toBe('GET');
@@ -569,9 +648,10 @@ for (const scenario of [
         body = {
           request: row(role, 21),
           attempts: {
-            data: Array.from({ length: Math.min(meta.page_size, 23 - start) }, (_, index) =>
-              attempt(role, start + index + 1),
-            ),
+            data: Array.from({ length: Math.min(meta.page_size, 23 - start) }, (_, index) => ({
+              ...attempt(role, start + index + 1),
+              ...(meta.page_size === 10 && start === 0 && index === 0 ? { status_code: 503 } : {}),
+            })),
             next_cursor: null,
           },
           attempt_pagination: meta,
@@ -603,6 +683,15 @@ for (const scenario of [
     await dialog.getByLabel(labels.size).selectOption('10');
     await page.setViewportSize({ width: scenario.width, height: 900 });
     await expect(dialog.locator('.log-attempt')).toHaveCount(10);
+    const firstAttempt = dialog.locator('.log-attempts > .log-attempt h3').first();
+    const results = dialog
+      .locator('[data-page-results]')
+      .filter({ has: page.locator('.log-attempts') });
+    await expect(firstAttempt).toBeInViewport();
+    await expect(results).toBeFocused();
+    await dialog.locator('.log-attempt-summary button').first().click();
+    await expect(firstAttempt).toBeFocused();
+    if (role !== 'user') await expect.poll(() => metadataReads).toEqual(['?after=0']);
     for (let step = 0; step < 2; step++) {
       await dialog
         .getByRole('button', { name: locale === 'zh' ? '下一页' : 'Next', exact: true })
@@ -610,6 +699,9 @@ for (const scenario of [
       await expect(
         dialog.locator('.log-attempts + .page-pagination [aria-current="page"]'),
       ).toHaveText(String(step + 2));
+      await expect(firstAttempt).toBeInViewport();
+      await expect(results).toBeFocused();
+      await expect(dialog.locator('.log-focused-attempt-heading[role="status"]')).toHaveCount(0);
     }
     await expect(dialog.locator('.log-attempt')).toHaveCount(3);
     expect(new URL(page.url()).searchParams.get('page')).toBe('3');
@@ -663,6 +755,8 @@ for (const scenario of [
     }
     await page.getByRole('button', { name: labels.previous, exact: true }).click();
     await expect(page.getByRole('button', { name: labels.details, exact: true })).toHaveCount(10);
+    await expect(page.locator('.log-results-tools')).toBeFocused();
+    await expect(page.locator('.log-results-tools')).toBeInViewport();
     await page.goBack();
     await expect(page.getByRole('button', { name: labels.details, exact: true })).toHaveCount(1);
     total = 5;
@@ -674,6 +768,7 @@ for (const scenario of [
       locale === 'zh' ? '1' : 'page 1',
     );
     expect(requests.some((url) => url.searchParams.get('attempt_page') === '3')).toBe(true);
+    expect(metadataReads).toEqual(role === 'user' ? [] : ['?after=0']);
     guard.assertNone();
   });
 
@@ -725,6 +820,7 @@ for (const role of ['admin', 'steward', 'user'] as const)
       role === 'admin' ? '/admin/api/logs' : role === 'steward' ? '/api/steward/logs' : '/api/logs';
     const rows = [1, 2, 3].map((index) => ({
       ...row(role, index, role === 'steward'),
+      completed_at: 1_800_000_000 + index,
       ...(role === 'user'
         ? {}
         : {
@@ -744,6 +840,7 @@ for (const role of ['admin', 'steward', 'user'] as const)
         uncached_input_tokens: '1204',
         output_tokens: '388',
         total_tokens: '1592',
+        charge: index === 2 ? '123456789012.987' : '0',
         usage_unknown: index === 3,
       },
     }));
@@ -753,10 +850,11 @@ for (const role of ['admin', 'steward', 'user'] as const)
         return route.fulfill({
           json: { data: rows, next_cursor: null, pagination: windowFor(3, 1, 20) },
         });
-      if (url.pathname === `${path}/${requestID(1)}`)
+      const requested = rows.find((item) => url.pathname === `${path}/${item.id}`);
+      if (requested)
         return route.fulfill({
           json: {
-            request: rows[0],
+            request: requested,
             attempts: { data: [attempt(role, 1)], next_cursor: null },
             attempt_pagination: windowFor(1, 1, 20),
           },
@@ -770,6 +868,8 @@ for (const role of ['admin', 'steward', 'user'] as const)
         document.documentElement.dataset.theme = value;
       }, theme);
       await expect(page.locator('.log-table tbody tr')).toHaveCount(3);
+      await expect(page.locator('.log-table tbody tr').first()).toContainText(/1 second(?!s)/);
+      await expect(page.locator('.log-table tbody tr').nth(1)).toContainText('2 seconds');
       await expect(
         page.locator('.log-table .nb-badge').filter({ hasText: 'Provider error 503' }),
       ).toHaveCount(1);
@@ -890,10 +990,58 @@ for (const role of ['admin', 'steward', 'user'] as const)
           });
         }
       }
+      await page.setViewportSize({ width: 320, height: 900 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      await expectPageToFit(page);
+      const lookup = page.locator('.log-lookup');
+      const field = lookup.getByRole('textbox', { name: 'Request ID' });
+      const open = lookup.getByRole('button', { name: 'Open request' });
+      const bounds = (await field.boundingBox())!;
+      expect(bounds.width).toBeGreaterThan(160);
+      expect((await open.boundingBox())!.y).toBeGreaterThanOrEqual(bounds.y + bounds.height - 1);
+      await field.click();
+      await expect(field).toBeFocused();
+      const overflowing = await page
+        .locator(
+          '.log-lookup, .log-table .nb-table-wrap, .log-table tbody :is(tr, td, .nb-badge, button)',
+        )
+        .evaluateAll((nodes) =>
+          nodes
+            .filter((n) => n.clientWidth && n.scrollWidth > n.clientWidth + 1)
+            .map((n) => n.className),
+        );
+      expect(overflowing).toEqual([]);
+      await page.setViewportSize({ width: 667, height: 320 });
+      const detailButtons = page.locator('.log-table tbody tr td.is-action button');
+      await detailButtons.first().click();
+      const compact = page.locator('.nb-sheet:has(.log-detail-content)');
+      const summary = compact.getByRole('button', { name: 'Copy request summary for this page' });
+      await summary.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+      expect(
+        await summary.evaluate((n) => {
+          const r = n.getBoundingClientRect();
+          return n.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }),
+      ).toBe(true);
+      await expect(compact.locator('.log-detail-content')).toBeVisible();
+      expect(await compact.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
+      await compact.getByRole('button', { name: 'Next record' }).click();
+      await expect(compact.locator('h2')).toContainText(requestID(2));
+      await expect(compact.locator('h2')).toBeFocused();
+      await expect(compact.locator('h2')).toBeInViewport();
+      await page.keyboard.press('Escape');
+      await expect(compact).toHaveCount(0);
+      await expect(detailButtons.nth(1)).toBeFocused();
+      await page.evaluate(() => {
+        document.documentElement.style.removeProperty('font-size');
+      });
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await page.locator('.log-table tbody button').first().click();
         const drawer = page.locator('.nb-sheet:has(.log-detail-content)');
+        await expect(drawer).toContainText(/1 second(?!s)/);
         await expect(
           drawer.locator('summary').filter({ hasText: 'Technical information' }),
         ).toBeVisible();

@@ -357,7 +357,7 @@ function stringLiteralValues(source) {
 
 const exactCatalogKeyPattern = /^[A-Za-z0-9_.-]+$/;
 const dynamicEvidencePattern =
-  /\$\{|\[[A-Za-z_$][\w$]*\]|\b(?:charityCopyKey|charityStatusKey|charityStateKey|reviewerRoleKey|sourceTypeKey|tokenPriceCopyKey)\s*\(/;
+  /\$\{|\[[A-Za-z_$][\w$]*\]|\b(?:charityCopyKey|charityStateKey|reviewerRoleKey|sourceTypeKey|tokenPriceCopyKey)\s*\(/;
 const tokenPriceLeaves = new Set([
   'uncached_user_price_milli',
   'cache_write_user_price_milli',
@@ -368,7 +368,6 @@ const tokenPriceLeaves = new Set([
   'cache_read_donor_reward_milli',
   'output_donor_reward_milli',
 ]);
-const donationStatuses = new Set(['pending', 'approved', 'rejected', 'deleted', 'expired']);
 
 function dynamicAnchorKeyError(catalog, key, anchor) {
   const catalogPrefixes = {
@@ -390,24 +389,15 @@ function dynamicAnchorKeyError(catalog, key, anchor) {
   }
 
   const helper = anchor.match(
-    /\b(charityCopyKey|charityStatusKey|charityStateKey|reviewerRoleKey|sourceTypeKey|tokenPriceCopyKey)\b/u,
+    /\b(charityCopyKey|charityStateKey|reviewerRoleKey|sourceTypeKey|tokenPriceCopyKey)\b/u,
   )?.[1];
   if (!helper) return null;
-  if (
-    helper === 'charityCopyKey' ||
-    helper === 'charityStatusKey' ||
-    helper === 'tokenPriceCopyKey'
-  ) {
+  if (helper === 'charityCopyKey' || helper === 'tokenPriceCopyKey') {
     const rolePrefix =
       catalog === 'admin' ? 'admin.charity.' : catalog === 'user' ? 'user.steward.' : null;
     if (!rolePrefix || !key.startsWith(rolePrefix))
       return `dynamic copy manifest role helper does not match catalog ${catalog}: ${key}`;
-    if (helper === 'charityStatusKey') {
-      const suffix = key.slice(`${rolePrefix}status.`.length);
-      if (!key.startsWith(`${rolePrefix}status.`) || !donationStatuses.has(suffix)) {
-        return `dynamic copy manifest status helper has an invalid status leaf: ${key}`;
-      }
-    } else if (helper === 'tokenPriceCopyKey') {
+    if (helper === 'tokenPriceCopyKey') {
       if (!tokenPriceLeaves.has(key.slice(rolePrefix.length))) {
         return `dynamic copy manifest token-price helper has an invalid leaf: ${key}`;
       }

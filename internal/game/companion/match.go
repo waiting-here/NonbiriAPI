@@ -24,10 +24,6 @@ var (
 	errDisabled = errors.New("game unavailable")
 )
 
-type preferences struct {
-	Memory     string `json:"memory"`
-	Contribute bool   `json:"contribute"`
-}
 type summary struct {
 	ID         string `json:"id"`
 	Game       string `json:"game"`
@@ -163,21 +159,14 @@ func readMatch(ctx context.Context, tx *sql.Tx, id, game string, user int64) (ma
 	}
 	return m, err
 }
-func getPrefs(ctx context.Context, tx *sql.Tx, user int64, game string) (preferences, error) {
-	p := preferences{Memory: "none"}
-	err := tx.QueryRowContext(ctx, `SELECT memory,contribute FROM companion_preferences WHERE user_id=? AND game=?`, user, game).Scan(&p.Memory, &p.Contribute)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
-	return p, err
-}
 
 type start struct {
-	Mode        string `json:"mode"`
-	Program     string `json:"program"`
-	Difficulty  int    `json:"difficulty"`
-	Constraints Raw    `json:"constraints"`
-	Setup       Raw    `json:"setup"`
+	Mode        string           `json:"mode"`
+	Program     string           `json:"program"`
+	Difficulty  int              `json:"difficulty"`
+	Constraints Raw              `json:"constraints"`
+	Setup       Raw              `json:"setup"`
+	Expected    *preferenceCheck `json:"expected_preferences,omitempty"`
 }
 
 func token(n int) string { b := make([]byte, n); rand.Read(b); return hex.EncodeToString(b) }
@@ -233,6 +222,9 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, user int64, game, key 
 	}
 	p, err := getPrefs(ctx, tx, user, game)
 	if err != nil {
+		return m, err
+	}
+	if err := in.Expected.check(p); err != nil {
 		return m, err
 	}
 	now := s.shared.Now()

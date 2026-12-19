@@ -137,7 +137,7 @@ func testAutomationDiscoveryBindsApprovedUseOnPendingDonation(t *testing.T, fall
 	if err != nil {
 		t.Fatal(err)
 	}
-	uses, err := f.service.donations.UsesPage(f.ctx, "owner", f.userID, donationID, donation.UseFilter{DonationKeyID: member}, pagination.Default())
+	uses, err := f.service.donations.UsesPage(f.ctx, "owner", f.userID, donationID, donation.UseFilter{DonationKeyIDs: []int64{member}}, pagination.Default())
 	if err != nil || len(uses.Data) != 2 {
 		t.Fatalf("initial uses: %+v %v", uses, err)
 	}

@@ -66,6 +66,97 @@ func beginTx(t *testing.T, store *db.Store) *sql.Tx {
 	return tx
 }
 
+func TestControlAppliedRequiresCompletedSuccess(t *testing.T) {
+	store := openStore(t)
+	actor, digest := actorAndDigest(t, "/admin/api/users/{id}/resources", struct{}{})
+	input := idempotency.BeginInput{Scope: idempotency.ScopeControlMutation, ActorHash: actor, Key: testKey, RequestHash: digest, DecisionNow: 100}
+	tx := beginTx(t, store)
+	defer tx.Rollback()
+	decision, err := idempotency.Begin(t.Context(), tx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := idempotency.ControlApplied(t.Context(), tx, input); applied || !errors.Is(err, idempotency.ErrInProgress) {
+		t.Fatal(applied, err)
+	}
+	if err = idempotency.Complete(t.Context(), tx, decision, 400, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := idempotency.ControlApplied(t.Context(), tx, input); applied || !errors.Is(err, idempotency.ErrState) {
+		t.Fatal(applied, err)
+	}
+	input.Scope = idempotency.ScopeRewardRedemption
+	if applied, err := idempotency.ControlApplied(t.Context(), tx, input); applied || err == nil {
+		t.Fatal(applied, err)
+	}
+}
+
+func TestControlResponseOnlyReturnsAnExactUnexpiredSuccess(t *testing.T) {
+	store := openStore(t)
+	actor, digest := actorAndDigest(t, "/api/activities/welfare/claims", struct{}{})
+	input := idempotency.BeginInput{Scope: idempotency.ScopeControlMutation, ActorHash: actor, Key: testKey, RequestHash: digest, DecisionNow: 100}
+	tx := beginTx(t, store)
+	defer tx.Rollback()
+	check := func(in idempotency.BeginInput, want string, wantErr error) {
+		t.Helper()
+		body, found, err := idempotency.ControlResponse(t.Context(), tx, in)
+		if string(body) != want || found != (want != "") || !errors.Is(err, wantErr) {
+			t.Fatalf("response=%q found=%t error=%v", body, found, err)
+		}
+	}
+	check(input, "", nil)
+	decision, err := idempotency.Begin(t.Context(), tx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(input, "", idempotency.ErrInProgress)
+	const result = `{"awarded":"0"}`
+	if err := idempotency.Complete(t.Context(), tx, decision, 200, []byte(result)); err != nil {
+		t.Fatal(err)
+	}
+	check(input, result, nil)
+	other := input
+	other.RequestHash[0] ^= 1
+	check(other, "", idempotency.ErrConflict)
+	other = input
+	other.ActorHash[0] ^= 1
+	check(other, "", nil)
+	input.DecisionNow += idempotency.ReplayWindowSeconds - 1
+	check(input, result, nil)
+	input.DecisionNow++
+	check(input, "", nil)
+}
+
+func TestDonationResponseStaysInItsOriginalScope(t *testing.T) {
+	store := openStore(t)
+	actor, digest := actorAndDigest(t, "/api/donations/{id}/uses", struct{}{})
+	input := idempotency.BeginInput{Scope: idempotency.ScopeDonation, ActorHash: actor, Key: testKey, RequestHash: digest, DecisionNow: 100}
+	ctx := t.Context()
+	tx := beginTx(t, store)
+	defer tx.Rollback()
+	decision, err := idempotency.Begin(ctx, tx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const body = `{"revision":"7"}`
+	if err = idempotency.Complete(ctx, tx, decision, 200, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok, err := idempotency.DonationResponse(ctx, tx, input); err != nil || !ok || string(value) != body {
+		t.Fatalf("donation result %q, %v, %v", value, ok, err)
+	}
+	if _, ok, err := idempotency.ControlResponse(ctx, tx, input); err == nil || ok {
+		t.Fatal("control reader accepted a donation")
+	}
+	input.Scope = idempotency.ScopeControlMutation
+	if _, ok, err := idempotency.DonationResponse(ctx, tx, input); err == nil || ok {
+		t.Fatal("donation reader accepted a control request")
+	}
+	if _, ok, err := idempotency.ControlResponse(ctx, tx, input); err != nil || ok {
+		t.Fatal("unexpected control receipt", err)
+	}
+}
+
 func TestControlMutationReplayConflictAndExpiryBoundary(t *testing.T) {
 	store := openStore(t)
 	actor, digest := actorAndDigest(t, "/api/endpoints/{id}/keys/{keyId}", struct {

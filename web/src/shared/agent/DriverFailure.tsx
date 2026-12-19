@@ -2,33 +2,9 @@ import { useTranslation } from 'react-i18next';
 import { Button, Fold, Note } from '@shared/components/ui';
 import { CopyValue } from '@shared/components/CopyValue';
 import { FailureDetails } from '@shared/observability/FailureDiagnostics';
-import { normalizeFailure, type FailureDiagnostics } from '@shared/observability/failure';
+import type { OperationFailure } from './operationFailure';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 
-export interface OperationFailure {
-  id: string;
-  operation: string;
-  source_name: string;
-  site_status: number;
-  upstream_code?: string;
-  saved: boolean;
-  details: FailureDiagnostics;
-}
-export function decodeOperationFailure(value: unknown): OperationFailure | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const row = value as Record<string, unknown>;
-  const details = normalizeFailure(row.details);
-  if (!details || typeof row.id !== 'string' || typeof row.operation !== 'string') return null;
-  return {
-    id: row.id,
-    operation: row.operation,
-    source_name: typeof row.source_name === 'string' ? row.source_name : '',
-    site_status: typeof row.site_status === 'number' ? row.site_status : 0,
-    upstream_code: typeof row.upstream_code === 'string' ? row.upstream_code : undefined,
-    saved: row.saved === true,
-    details,
-  };
-}
 const reasons = new Set([
   'upstream_authentication',
   'upstream_account_restricted',
@@ -47,9 +23,11 @@ const reasons = new Set([
 export function DriverFailure({
   failure,
   onRetry,
+  retryLabel,
 }: {
   failure: OperationFailure;
   onRetry?: () => void;
+  retryLabel?: string;
 }) {
   const { t } = useTranslation();
   const format = useDateTimeFormatter();
@@ -66,7 +44,7 @@ export function DriverFailure({
       <Note tone="warn">{t(`common.agent.diagnostic.reasons.${reason}`)}</Note>
       {onRetry ? (
         <Button type="button" onClick={onRetry}>
-          {t('common.retry')}
+          {retryLabel ?? t('common.retry')}
         </Button>
       ) : null}
       <Fold title={t('common.agent.diagnostic.details')} lazy>

@@ -101,8 +101,7 @@ test.describe('donation resource submission', () => {
     test(`retains every selected key and local expiry across pages at ${width} ${locale}`, async ({
       page,
     }) => {
-      const copy = (locale === 'en' ? en : zh).user.charity;
-      const workflows = (locale === 'en' ? en : zh).user.workflows;
+      const { charity: copy, workflows, services: serviceCopy } = (locale === 'en' ? en : zh).user;
       const common = (locale === 'en' ? commonEn : commonZh).common;
       const controls = charityControlCopy(locale);
       const errors = collectConsoleViolations(page);
@@ -263,7 +262,7 @@ test.describe('donation resource submission', () => {
       });
       const firstServiceKeys = picker.locator('section').filter({
         has: page.getByRole('heading', {
-          name: copy.resourcePicker.keyTitle.replace('{{endpoint}}', 'Source 1'),
+          name: serviceCopy.keysForEndpoint.replace('{{endpoint}}', 'Source 1'),
           exact: true,
         }),
       });
@@ -271,16 +270,38 @@ test.describe('donation resource submission', () => {
       await expect(
         picker.getByText(common.smartBackoff.automaticHelp, { exact: true }),
       ).toBeVisible();
+      const services = picker.getByRole('searchbox', { name: copy.resourcePicker.endpointSearch });
+      await services.focus();
+      await page.keyboard.insertText('🐋'.repeat(129));
+      expect(Array.from(await services.inputValue())).toHaveLength(129);
+      await expect(services).toHaveAccessibleDescription(/128/);
+      await services.press('Enter');
+      await expect(page).not.toHaveURL(/%F0%9F/);
+      await services.fill('');
+      await expect(services).not.toHaveAttribute('aria-invalid', 'true');
       await sources.getByRole('button', { name: /^Source 1 / }).click();
       await firstServiceKeys.getByRole('checkbox', { name: /^Key 101 / }).check();
       await firstServiceKeys.getByRole('button', { name: common.next, exact: true }).click();
-      await firstServiceKeys.getByRole('checkbox', { name: /^Key 121 / }).check();
+      const lastKey = firstServiceKeys.getByRole('checkbox', { name: /^Key 121 / });
+      await expect(lastKey).toBeInViewport();
+      await expect(
+        firstServiceKeys.getByRole('group', {
+          name: serviceCopy.keysForEndpoint.replace('{{endpoint}}', 'Source 1'),
+          exact: true,
+        }),
+      ).toBeFocused();
+      await lastKey.check();
       await picker
         .getByRole('button', { name: copy.resourcePicker.backToEndpoints, exact: true })
         .click();
       await expect(firstServiceKeys).toBeHidden();
       await sources.getByRole('button', { name: common.next, exact: true }).click();
-      await sources.getByRole('button', { name: /^Source 21 / }).click();
+      const lastSource = sources.getByRole('button', { name: /^Source 21 / });
+      await expect(lastSource).toBeInViewport();
+      await expect(
+        sources.getByRole('group', { name: copy.resourcePicker.endpointTitle, exact: true }),
+      ).toBeFocused();
+      await lastSource.click();
       await picker.getByRole('checkbox', { name: /^Key 201 / }).check();
       const selected = picker.getByRole('region', {
         name: copy.resourcePicker.selectedTitle,

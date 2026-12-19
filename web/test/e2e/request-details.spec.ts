@@ -151,6 +151,42 @@ for (const station of ['user', 'admin'] as const) {
           .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
       )
       .toBe(true);
+    await page.evaluate(() => {
+      let last: string | undefined;
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          async writeText(text: string) {
+            if (last === undefined) {
+              last = text;
+              throw new Error('Clipboard unavailable');
+            }
+            if (last !== text) throw new Error('Summary changed');
+          },
+        },
+      });
+      document.execCommand = () => false;
+    });
+    await copySummary.click();
+    await expect(copySummary).toBeFocused();
+    const manual = drawer.getByRole('textbox', { name: 'Copy request summary for this page' });
+    await expect(drawer.getByRole('status').filter({ hasText: 'Copy failed.' })).toBeVisible();
+    await expect(manual).toHaveAttribute('readonly');
+    await page.keyboard.press('Tab');
+    await expect(manual).toBeFocused();
+    const summary = await manual.inputValue();
+    expect(summary).toContain(detail.request.id);
+    expect(
+      await manual.evaluate(
+        (field: HTMLTextAreaElement) =>
+          field.selectionStart === 0 &&
+          field.selectionEnd === field.value.length &&
+          field.scrollWidth <= field.clientWidth + 1,
+      ),
+    ).toBe(true);
+    await copySummary.click();
+    await expect(drawer.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
+    await expect(manual).toHaveCount(0);
     await drawer.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(drawer).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => document.body.style.overflow)).not.toBe('hidden');
@@ -207,14 +243,15 @@ test('management diagnostics use shared buttons and recover without refreshing',
   let fail = true;
   await page.route('**/admin/api/diagnostics?*', async (route) => {
     const params = new URL(route.request().url()).searchParams;
+    const end = Math.floor(Date.now() / 1000) + 1;
     await route.fulfill({
       json: fail
         ? {}
         : {
             data: [],
             next_before: null,
-            from: Number(params.get('from')),
-            to: Number(params.get('to')),
+            from: end - Number(params.get('lookback_hours')) * 3600,
+            to: end,
           },
     });
   });

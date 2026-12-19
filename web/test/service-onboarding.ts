@@ -148,9 +148,15 @@ export async function protocolServices(page: Page, protocol: string) {
 }
 
 export async function expectUpstreamArrow(route: Locator) {
-  const arrow = await route.locator('.personal-route__arrow').boundingBox();
+  // A flex item can shrink while its glyph still paints over the next word.
+  const arrow = await route.locator('.personal-route__arrow').evaluate((node) => {
+    const text = document.createRange();
+    text.selectNodeContents(node);
+    const { x, y, width, height } = text.getBoundingClientRect();
+    return { x, y, width, height };
+  });
   const upstream = await route.locator('.personal-route__upstream').boundingBox();
-  if (!arrow || !upstream) throw new Error('Expected the model route to be visible');
+  if (!arrow.width || !upstream) throw new Error('Expected the model route to be visible');
   expect(arrow.x + arrow.width).toBeLessThanOrEqual(upstream.x);
   const middle = arrow.y + arrow.height / 2;
   expect(middle).toBeGreaterThanOrEqual(upstream.y);

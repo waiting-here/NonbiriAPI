@@ -76,6 +76,13 @@ func (state pairState) eligible() bool {
 		(state.automaticSupports > 0 && state.evidenceState == "succeeded" && state.automaticRevision == state.evidenceRevision)
 }
 
+// Positions are one-based indices into the validated request. Never return
+// catalog values or entry IDs in a duplicate-name error.
+type existingManualEntries []int
+
+func (existingManualEntries) Error() string { return ErrConflict.Error() }
+func (existingManualEntries) Unwrap() error { return ErrConflict }
+
 func (r *Repository) CreateManualEntries(ctx context.Context, userID, endpointID, keyID int64, mutation ControlMutation, entries []ManualCatalogInput) (MutationResult[ManualEntriesResponse], error) {
 	if r == nil || userID <= 0 || endpointID <= 0 || keyID <= 0 || mutation.Route != routeManualCatalog || mutation.Method != http.MethodPost || !mutationPathIDs(mutation, endpointID, keyID) || mutation.Query != "" || len(entries) == 0 || len(entries) > 100 {
 		return MutationResult[ManualEntriesResponse]{}, ErrInvalidRequest
@@ -105,7 +112,7 @@ func (r *Repository) CreateManualEntries(ctx context.Context, userID, endpointID
 		return MutationResult[ManualEntriesResponse]{}, err
 	}
 	if decision.Kind == idempotency.Replay {
-		return replayMutation[ManualEntriesResponse](decision)
+		return replayManualCreate(decision, entries)
 	}
 	if _, err := discoveryOwnerTx(ctx, tx, userID, endpointID, keyID); err != nil {
 		return MutationResult[ManualEntriesResponse]{}, err
@@ -117,15 +124,33 @@ func (r *Repository) CreateManualEntries(ctx context.Context, userID, endpointID
 	if locked {
 		return MutationResult[ManualEntriesResponse]{}, ErrResourceLocked
 	}
-	created := make([]CatalogEntry, 0, len(entries))
-	changedPairs := make([]string, 0, len(entries))
-	for _, input := range entries {
-		before, exists, err := readPairStateTx(ctx, tx, keyID, input.UpstreamModelID)
+	// Names are distinct within the request. Check the whole batch before
+	// inserting any pair, while holding the same write transaction.
+	pairs := make([]struct {
+		state  pairState
+		exists bool
+	}, len(entries))
+	var duplicates existingManualEntries
+	for i, input := range entries {
+		state, exists, err := readPairStateTx(ctx, tx, keyID, input.UpstreamModelID)
 		if err != nil {
 			return MutationResult[ManualEntriesResponse]{}, err
 		}
-		beforeEligible := exists && before.eligible()
-		pairRevision, err := addManualSupportTx(ctx, tx, keyID, input.UpstreamModelID, now)
+		if state.manualSupports != 0 {
+			duplicates = append(duplicates, i+1)
+		}
+		pairs[i].state, pairs[i].exists = state, exists
+	}
+	if len(duplicates) > 0 {
+		return MutationResult[ManualEntriesResponse]{}, duplicates
+	}
+
+	created := make([]CatalogEntry, 0, len(entries))
+	changedPairs := make([]string, 0, len(entries))
+	for i, input := range entries {
+		before := pairs[i]
+		beforeEligible := before.exists && before.state.eligible()
+		pairRevision, err := writeManualSupportTx(ctx, tx, keyID, input.UpstreamModelID, 0, now, before.state, before.exists)
 		if err != nil {
 			return MutationResult[ManualEntriesResponse]{}, err
 		}
@@ -156,7 +181,7 @@ VALUES(0,?,'manual',?,?,?,?,?,?)`, keyID, input.UpstreamModelID, input.UpstreamM
 		return MutationResult[ManualEntriesResponse]{}, err
 	}
 	response := ManualEntriesResponse{Entries: created}
-	out, err := finishJSONMutation(ctx, tx, decision, http.StatusCreated, response)
+	out, err := finishManualCreate(ctx, tx, decision, response)
 	if err != nil {
 		return MutationResult[ManualEntriesResponse]{}, err
 	}
@@ -169,26 +194,34 @@ VALUES(0,?,'manual',?,?,?,?,?,?)`, keyID, input.UpstreamModelID, input.UpstreamM
 	return out, nil
 }
 
-func addManualSupportTx(ctx context.Context, tx *sql.Tx, keyID int64, modelID string, now int64) (int64, error) {
+// A rename keeps the entry ID. Its next pair revision must be newer than
+// both the entry's last revision and any existing target pair. Otherwise a
+// second tab can overwrite or delete the renamed entry with its old version.
+func addManualSupportTx(ctx context.Context, tx *sql.Tx, keyID int64, modelID string, previousRevision, now int64) (int64, error) {
 	state, exists, err := readPairStateTx(ctx, tx, keyID, modelID)
 	if err != nil {
 		return 0, err
 	}
-	if !exists {
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO model_pair_catalog(endpoint_key_id,normalized_model_id,automatic_supports,manual_supports,automatic_revision,pair_revision,updated_at)
-VALUES(?,?,0,1,0,1,?)`, keyID, modelID, now); err != nil {
-			return 0, conflictOrError("create manual catalog pair", err)
-		}
-		return 1, nil
-	}
+	return writeManualSupportTx(ctx, tx, keyID, modelID, previousRevision, now, state, exists)
+}
+
+func writeManualSupportTx(ctx context.Context, tx *sql.Tx, keyID int64, modelID string, previousRevision, now int64, state pairState, exists bool) (int64, error) {
 	if state.manualSupports != 0 {
 		return 0, ErrConflict
 	}
-	if state.pairRevision == int64(^uint64(0)>>1) || state.automaticSupports+1 > maxCatalogPairRows {
+	previousRevision = max(previousRevision, state.pairRevision)
+	if previousRevision == int64(^uint64(0)>>1) || state.automaticSupports >= maxCatalogPairRows {
 		return 0, ErrResourceLimit
 	}
-	revision := state.pairRevision + 1
+	revision := previousRevision + 1
+	if !exists {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO model_pair_catalog(endpoint_key_id,normalized_model_id,automatic_supports,manual_supports,automatic_revision,pair_revision,updated_at)
+VALUES(?,?,0,1,0,?,?)`, keyID, modelID, revision, now); err != nil {
+			return 0, conflictOrError("create manual catalog pair", err)
+		}
+		return revision, nil
+	}
 	result, err := tx.ExecContext(ctx, `
 UPDATE model_pair_catalog SET manual_supports=1,pair_revision=?,updated_at=?
 WHERE endpoint_key_id=? AND normalized_model_id=? AND pair_revision=? AND manual_supports=0`,
@@ -243,6 +276,10 @@ WHERE e.user_id=? AND e.id=? AND k.id=? AND c.id=?`, userID, endpointID, keyID, 
 }
 
 func (r *Repository) UpdateManualEntry(ctx context.Context, userID, endpointID, keyID, entryID int64, mutation ControlMutation, input UpdateManualInput) (MutationResult[ManualUpdateResponse], error) {
+	return r.updateManualEntry(ctx, userID, endpointID, keyID, entryID, mutation, input, false)
+}
+
+func (r *Repository) updateManualEntry(ctx context.Context, userID, endpointID, keyID, entryID int64, mutation ControlMutation, input UpdateManualInput, compact bool) (MutationResult[ManualUpdateResponse], error) {
 	if r == nil || userID <= 0 || endpointID <= 0 || keyID <= 0 || entryID <= 0 || mutation.Route != routeManualEntry || mutation.Method != http.MethodPatch || !mutationPathIDs(mutation, endpointID, keyID, entryID) || mutation.Query != "" ||
 		input.ExpectedPairRevision < 1 || !validateCatalogText(input.UpstreamModelID, 1, 512) || !validateCatalogText(input.Provider, 0, 128) || !validReplacements(input.Replacements) {
 		return MutationResult[ManualUpdateResponse]{}, ErrInvalidRequest
@@ -262,6 +299,9 @@ func (r *Repository) UpdateManualEntry(ctx context.Context, userID, endpointID, 
 		return MutationResult[ManualUpdateResponse]{}, err
 	}
 	if decision.Kind == idempotency.Replay {
+		if compact {
+			return replayManualUpdateReceipt(decision, input.Replacements)
+		}
 		return r.replayManualModelUpdate(decision)
 	}
 	current, err := manualEntryOwnerTx(ctx, tx, userID, endpointID, keyID, entryID)
@@ -314,7 +354,7 @@ WHERE endpoint_key_id=? AND normalized_model_id=? AND pair_revision=? AND manual
 		if err := removeManualSupportTx(ctx, tx, keyID, current.modelID, oldState.pairRevision, now); err != nil {
 			return MutationResult[ManualUpdateResponse]{}, err
 		}
-		newPairRevision, err = addManualSupportTx(ctx, tx, keyID, input.UpstreamModelID, now)
+		newPairRevision, err = addManualSupportTx(ctx, tx, keyID, input.UpstreamModelID, oldState.pairRevision, now)
 		if err != nil {
 			return MutationResult[ManualUpdateResponse]{}, err
 		}
@@ -364,13 +404,21 @@ WHERE id=? AND endpoint_key_id=? AND source_type='manual'`, input.UpstreamModelI
 	if err != nil {
 		return MutationResult[ManualUpdateResponse]{}, err
 	}
-	affected, err := r.affectedModelsTx(ctx, tx, userID, affectedIDs)
+	var out MutationResult[ManualUpdateResponse]
+	if compact {
+		out, err = finishManualUpdateReceipt(ctx, tx, decision, entry, input.Replacements)
+	} else {
+		affected, readErr := r.affectedModelsTx(ctx, tx, userID, affectedIDs)
+		if readErr != nil {
+			return MutationResult[ManualUpdateResponse]{}, readErr
+		}
+		response := ManualUpdateResponse{Entries: []CatalogEntry{entry}, AffectedModels: affected}
+		out, err = finishJSONMutation(ctx, tx, decision, http.StatusOK, response)
+	}
 	if err != nil {
 		return MutationResult[ManualUpdateResponse]{}, err
 	}
-	response := ManualUpdateResponse{Entries: []CatalogEntry{entry}, AffectedModels: affected}
-	out, err := finishJSONMutation(ctx, tx, decision, http.StatusOK, response)
-	if err != nil {
+	if err := recordManualChange(ctx, tx, userID, endpointID, keyID, entryID, mutation, input.Replacements); err != nil {
 		return MutationResult[ManualUpdateResponse]{}, err
 	}
 	if err := commitTx(tx, &committed); err != nil {
@@ -446,6 +494,9 @@ func (r *Repository) DeleteManualEntry(ctx context.Context, userID, endpointID, 
 	if err != nil {
 		return MutationResult[struct{}]{}, err
 	}
+	if err := recordManualChange(ctx, tx, userID, endpointID, keyID, entryID, mutation, input.Replacements); err != nil {
+		return MutationResult[struct{}]{}, err
+	}
 	if err := commitTx(tx, &committed); err != nil {
 		return MutationResult[struct{}]{}, err
 	}
@@ -480,6 +531,17 @@ WHERE endpoint_key_id=? AND normalized_model_id=? AND automatic_supports=0 AND m
 		return fmt.Errorf("resources: clean catalog pair: %w", err)
 	}
 	return nil
+}
+
+func recordManualChange(ctx context.Context, tx *sql.Tx, userID, endpointID, keyID, entryID int64, mutation ControlMutation, replacements []BindingReplacement) error {
+	ids := make([]string, len(replacements))
+	for i, replacement := range replacements {
+		ids[i] = strconv.FormatInt(replacement.BindingID, 10)
+	}
+	return recordResourceOperation(ctx, tx, userID, mutation, idempotency.ScopeControlMutation, "catalog_manual", ResourceOperationResult{
+		EndpointID: strconv.FormatInt(endpointID, 10), EndpointKeyID: strconv.FormatInt(keyID, 10),
+		CatalogEntryIDs: []string{strconv.FormatInt(entryID, 10)}, BindingIDs: ids,
+	})
 }
 
 func validReplacements(replacements []BindingReplacement) bool {
@@ -573,8 +635,12 @@ SELECT EXISTS(SELECT 1 FROM model_binding_targets t JOIN model_bindings b ON b.i
 		if binding.targetRevision == int64(^uint64(0)>>1) {
 			return nil, ErrResourceLimit
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE model_binding_targets SET upstream_model_id=?,revision=revision+1,updated_at=? WHERE id=? AND binding_id=?`, target, now, binding.targetID, binding.id); err != nil {
+		result, err := tx.ExecContext(ctx, `UPDATE model_binding_targets SET upstream_model_id=?,revision=revision+1,updated_at=? WHERE id=? AND binding_id=? AND revision=?`, target, now, binding.targetID, binding.id, binding.targetRevision)
+		if err != nil {
 			return nil, conflictOrError("replace binding", err)
+		}
+		if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+			return nil, ErrConflict
 		}
 		affected[binding.modelID] = struct{}{}
 	}

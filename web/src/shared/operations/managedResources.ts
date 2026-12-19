@@ -1,5 +1,5 @@
 import { decoded, idempotentOptions } from './api';
-import { array, decimal, decimalID, integer, record, string } from './wire';
+import { array, decimal, decimalID, integer, oneOf, record, string } from './wire';
 import type { ManagementRole } from './managedUsers';
 
 export interface ManagedResource {
@@ -53,6 +53,23 @@ export function getManagedResources(role: ManagementRole, id: string, signal?: A
   );
 }
 
+export function checkResourceAdjustment(
+  role: ManagementRole,
+  id: string,
+  input: ResourceAdjustment,
+  key: string,
+  signal: AbortSignal,
+) {
+  return decoded(
+    path(role, id) + '/status',
+    (value) => {
+      const receipt = record(value, ['status'], 'resource adjustment receipt');
+      return oneOf(receipt.status, ['applied', 'not_recorded'], 'adjustment status');
+    },
+    idempotentOptions(key, { method: 'POST', json: input, signal }),
+  );
+}
+
 export function adjustManagedResource(
   role: ManagementRole,
   id: string,
@@ -80,6 +97,19 @@ export function adjustManagedResource(
   );
 }
 
+export function resourceAdjustmentLimit(
+  resource: ManagedResource,
+  direction: ResourceAdjustment['direction'],
+) {
+  const current = BigInt(resource.quantity);
+  const available =
+    direction === 'increase'
+      ? BigInt(resource.capacity) - current
+      : current - BigInt(resource.minimum);
+  const limit = BigInt(resource.maximum);
+  return available <= 0n ? '0' : String(available < limit ? available : limit);
+}
+
 export function resourceAdjustmentPreview(
   resource: ManagedResource,
   direction: ResourceAdjustment['direction'],
@@ -87,9 +117,7 @@ export function resourceAdjustmentPreview(
 ): string | null {
   if (quantity.length > 40 || !/^[1-9][0-9]*$/.test(quantity)) return null;
   const amount = BigInt(quantity);
-  if (amount > BigInt(resource.maximum)) return null;
+  if (amount > BigInt(resourceAdjustmentLimit(resource, direction))) return null;
   const next = BigInt(resource.quantity) + (direction === 'increase' ? amount : -amount);
-  return next >= BigInt(resource.minimum) && next <= BigInt(resource.capacity)
-    ? next.toString()
-    : null;
+  return next.toString();
 }

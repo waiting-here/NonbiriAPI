@@ -1,10 +1,11 @@
+import { ApiError } from '@shared/query/http';
 import { MemoryRouter } from 'react-router';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InactivityPolicyPage } from './InactivityPolicyPage';
 import { InactivityStatus } from './InactivityStatus';
-import { credits, type Configuration } from './api';
+import { credits, type Configuration, type Policy } from './api';
 import { DisplayTimeContext } from '@shared/components/timeContextValue';
 
 const requests = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -30,10 +31,30 @@ const configuration: Configuration = {
   },
   protection: { enabled: false, inactive_days: null },
 };
-function mount(component: React.ReactNode) {
+function saveReply(current: Configuration) {
+  return async (
+    _path: string,
+    options?: { method?: string; json?: { policy: Policy; expected_revision: string } },
+  ) => {
+    if (options?.method === 'PUT' && options.json) {
+      const { policy, expected_revision } = options.json;
+      current = {
+        ...current,
+        ...policy,
+        execution_time: policy.execution_time,
+        revision: String(BigInt(expected_revision) + 1n),
+      };
+    }
+    return current;
+  };
+}
+
+function mount(component: React.ReactNode, onReady?: (client: QueryClient) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  client.setQueryData(['admin', 'session'], { admin: { username: 'operator' } });
+  onReady?.(client);
   return render(
     <QueryClientProvider client={client}>
       <DisplayTimeContext.Provider value={{ mode: 'site', offset_minutes: 480 }}>
@@ -89,7 +110,7 @@ describe('inactivity policy', () => {
     requests.apiFetch.mockImplementation((_path: string, options?: { method?: string }) => {
       if (options?.method === 'PUT' && writes++ === 0)
         return Promise.reject(new Error('lost response'));
-      return Promise.resolve(configuration);
+      return Promise.resolve(writes === 2 ? nextConfig() : configuration);
     });
     mount(<InactivityPolicyPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Save policy' }));
@@ -102,6 +123,7 @@ describe('inactivity policy', () => {
     const calls = requests.apiFetch.mock.calls.filter((call) => call[1]?.method === 'PUT');
     expect(calls[1][1].headers['Idempotency-Key']).toBe(calls[0][1].headers['Idempotency-Key']);
     expect(calls[1][1].json).toEqual(calls[0][1].json);
+    expect(await screen.findByText('Policy saved.')).toBeVisible();
   });
   it('navigates preview pages, changes size, jumps and clears results after editing', async () => {
     requests.apiFetch.mockImplementation(
@@ -162,18 +184,7 @@ describe('inactivity policy', () => {
     expect(requests.apiFetch.mock.calls.some((call) => call[1]?.method === 'PUT')).toBe(false);
   });
   it('saves and clears the optional clock while displaying the site timezone', async () => {
-    requests.apiFetch.mockImplementation(
-      (_path: string, options?: { method?: string; json?: { policy: unknown } }) =>
-        Promise.resolve(
-          options?.method === 'PUT'
-            ? {
-                ...configuration,
-                ...(options.json!.policy as object),
-                revision: '9007199254740994',
-              }
-            : configuration,
-        ),
-    );
+    requests.apiFetch.mockImplementation(saveReply(configuration));
     mount(<InactivityPolicyPage />);
     const input = await screen.findByLabelText('Execution time (optional)');
     expect(input).toHaveValue('');
@@ -191,6 +202,7 @@ describe('inactivity policy', () => {
     const saved = requests.apiFetch.mock.calls.filter((call) => call[1]?.method === 'PUT');
     expect(saved[0][1].json.policy.execution_time).toBe('12:00');
     expect(saved[1][1].json.policy.execution_time).toBeUndefined();
+    expect(await screen.findByText('Policy saved.')).toBeVisible();
   });
   it('shows the owner activity dates and donor non-exemption', async () => {
     requests.apiFetch.mockResolvedValue({
@@ -219,9 +231,7 @@ describe('inactivity policy', () => {
 
 it('uses the returned revision immediately after saving without another reload', async () => {
   const updated = { ...configuration, revision: '9007199254740994' };
-  requests.apiFetch.mockImplementation((_path: string, options?: { method?: string }) =>
-    Promise.resolve(options?.method === 'PUT' ? updated : configuration),
-  );
+  requests.apiFetch.mockImplementation(saveReply(configuration));
   mount(<InactivityPolicyPage />);
   fireEvent.click(await screen.findByRole('button', { name: 'Save policy' }));
   expect(await screen.findByText('Policy saved.')).toBeVisible();
@@ -231,6 +241,7 @@ it('uses the returned revision immediately after saving without another reload',
       2,
     ),
   );
+  expect(await screen.findByText('Policy saved.')).toBeVisible();
   expect(
     requests.apiFetch.mock.calls.filter((call) => call[1]?.method === 'PUT')[1][1].json
       .expected_revision,
@@ -289,4 +300,340 @@ it('loads execution and policy audit history only when their folds open', async 
     ).toHaveLength(1),
   );
   expect(requests.apiFetch.mock.calls.some((call) => call[1]?.method)).toBe(false);
+});
+
+const nextConfig = (overrides: Partial<Configuration> = {}) => ({
+  ...configuration,
+  revision: '9007199254740994',
+  ...overrides,
+});
+const savedRequests = () =>
+  requests.apiFetch.mock.calls.filter(([, options]) => options?.method === 'PUT');
+const clock = () => screen.getByLabelText('Execution time (optional)');
+const editTime = (value: string) => fireEvent.change(clock(), { target: { value } });
+const action = (name: string) => screen.getByRole('button', { name });
+
+it('retains a draft through a failed reload and connects it to an updated interval without writing', async () => {
+  requests.apiFetch
+    .mockResolvedValueOnce(configuration)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(
+      saveReply(nextConfig({ protection: { enabled: true, inactive_days: 88 } })),
+    );
+  mount(<InactivityPolicyPage />);
+  await screen.findByLabelText('Execution time (optional)');
+  editTime('10:15');
+  fireEvent.click(action('Reload'));
+  await screen.findByRole('alert');
+  expect(clock()).toHaveValue('10:15');
+  fireEvent.click(action('Reload'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Combine in draft' }));
+  expect(clock()).toHaveValue('10:15');
+  expect(screen.getByLabelText('Inactive days before ban')).toHaveValue('88');
+  expect(savedRequests()).toHaveLength(0);
+  fireEvent.click(action('Save policy'));
+  await waitFor(() => expect(savedRequests()).toHaveLength(1));
+  expect(savedRequests()[0][1].json).toMatchObject({
+    expected_revision: nextConfig().revision,
+    policy: { execution_time: '10:15', protection: { enabled: true, inactive_days: 88 } },
+  });
+});
+
+it('requires a choice for the same setting after a conflict and never saves the choice automatically', async () => {
+  requests.apiFetch
+    .mockResolvedValueOnce(configuration)
+    .mockRejectedValueOnce(new ApiError('conflict', 'Older settings', 409))
+    .mockImplementation(saveReply(nextConfig({ execution_time: '08:40' })));
+  mount(<InactivityPolicyPage />);
+  await screen.findByLabelText('Execution time (optional)');
+  editTime('18:35');
+  fireEvent.click(action('Save policy'));
+  const combine = await screen.findByRole('button', { name: 'Combine in draft' });
+  expect(combine).toBeDisabled();
+  expect(action('Save policy')).toBeDisabled();
+  expect(screen.getByText('08:40')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'Keep mine' }));
+  fireEvent.click(combine);
+  expect(clock()).toHaveValue('18:35');
+  expect(savedRequests()).toHaveLength(1);
+  fireEvent.click(action('Save policy'));
+  await waitFor(() => expect(savedRequests()).toHaveLength(2));
+  expect(savedRequests()[1][1].json.expected_revision).toBe(nextConfig().revision);
+  expect(savedRequests()[1][1].headers['Idempotency-Key']).not.toBe(
+    savedRequests()[0][1].headers['Idempotency-Key'],
+  );
+});
+
+it('checks before retrying, never posts on a failed check, and recognizes an already matching revision', async () => {
+  requests.apiFetch
+    .mockResolvedValueOnce(configuration)
+    .mockRejectedValueOnce(new Error('lost'))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue(nextConfig({ execution_time: '08:15' }));
+  mount(<InactivityPolicyPage />);
+  await screen.findByLabelText('Execution time (optional)');
+  editTime('08:15');
+  fireEvent.click(action('Save policy'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry save' }));
+  await screen.findByText(/could not check/i);
+  expect(savedRequests()).toHaveLength(1);
+  fireEvent.click(action('Retry save'));
+  await screen.findByText(/already match/i);
+  expect(savedRequests()).toHaveLength(1);
+  expect(clock()).toHaveValue('08:15');
+});
+
+it('keeps a later policy when another tab has already saved after a lost reply', async () => {
+  requests.apiFetch
+    .mockResolvedValueOnce(configuration)
+    .mockRejectedValueOnce(new Error('lost'))
+    .mockResolvedValue({
+      ...nextConfig({ execution_time: '02:45' }),
+      revision: '9007199254740995',
+    });
+  mount(<InactivityPolicyPage />);
+  await screen.findByLabelText('Execution time (optional)');
+  editTime('10:30');
+  fireEvent.click(action('Save policy'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry save' }));
+  await screen.findByRole('button', { name: 'Combine in draft' });
+  expect(clock()).toHaveValue('10:30');
+  expect(screen.getByText('02:45')).toBeVisible();
+  expect(savedRequests()).toHaveLength(1);
+  expect(screen.queryByText('Policy saved.')).toBeNull();
+});
+
+it('identifies a failed preview page at the list and retries precisely that page', async () => {
+  let fails = true;
+  requests.apiFetch.mockImplementation(
+    async (path: string, options?: { json?: { page: string } }) => {
+      if (!path.endsWith('/preview')) return configuration;
+      const page = options!.json!.page;
+      if (page === '2' && fails) throw new Error('second page unavailable');
+      return {
+        configuration,
+        as_of: 1800000000,
+        data: [
+          {
+            user_id: 'user-' + page,
+            exempt_reason: '',
+            action: 'none',
+            scheduled_at: null,
+            general_milli: '0',
+            game_milli: '0',
+          },
+        ],
+        pagination: { page, page_size: 20, total_items: '21', total_pages: '2' },
+      };
+    },
+  );
+  mount(<InactivityPolicyPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Preview accounts' }));
+  await screen.findByText('user-1');
+  const region = screen.getByRole('group', { name: 'Candidate policy preview' });
+  expect(region).toHaveFocus();
+  fireEvent.click(action('common.next'));
+  const retry = await within(region).findByRole('button', { name: 'Retry preview' });
+  expect(region).toHaveFocus();
+  expect(within(region).queryByText('user-1')).toBeNull();
+  fails = false;
+  fireEvent.click(retry);
+  expect(await within(region).findByText('user-2')).toBeVisible();
+  expect(savedRequests()).toHaveLength(0);
+});
+
+it('can turn off an incomplete rule without silently replacing a balance floor or charge', async () => {
+  const base: Configuration = {
+    ...configuration,
+    decay: {
+      enabled: true,
+      inactive_days: 30,
+      interval_days: 5,
+      assets: { general: { mode: 'percent', value: '125', floor: '3500' }, game: null },
+    },
+  };
+  requests.apiFetch.mockImplementation(saveReply(base));
+  mount(<InactivityPolicyPage />);
+  fireEvent.change(await screen.findByLabelText('Decay per period'), { target: { value: '101' } });
+  fireEvent.click(action('Save policy'));
+  expect(savedRequests()).toHaveLength(0);
+  fireEvent.click(screen.getByLabelText('Enable credit decay'));
+  expect(screen.getByText(/last saved decay settings/i)).toBeVisible();
+  fireEvent.click(action('Save policy'));
+  await waitFor(() => expect(savedRequests()).toHaveLength(1));
+  expect(savedRequests()[0][1].json.policy.decay).toEqual({ ...base.decay, enabled: false });
+  expect(await screen.findByText('Policy saved.')).toBeVisible();
+});
+
+it('keeps edits on a background refresh and clears them only after confirming discard', async () => {
+  let client!: QueryClient;
+  requests.apiFetch.mockResolvedValue(configuration);
+  mount(<InactivityPolicyPage />, (value) => {
+    client = value;
+  });
+  await screen.findByLabelText('Execution time (optional)');
+  editTime('09:25');
+  act(() => {
+    client.setQueryData(['admin', 'inactivity-policy'], nextConfig({ execution_time: '10:10' }));
+  });
+  await screen.findByRole('button', { name: 'Combine in draft' });
+  expect(clock()).toHaveValue('09:25');
+  fireEvent.click(action('Discard draft'));
+  let confirm = await screen.findByRole('alertdialog');
+  fireEvent.click(within(confirm).getByRole('button', { name: 'common.cancel' }));
+  expect(clock()).toHaveValue('09:25');
+  fireEvent.click(action('Discard draft'));
+  confirm = await screen.findByRole('alertdialog');
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Discard draft' }));
+  expect(clock()).toHaveValue('10:10');
+  expect(savedRequests()).toHaveLength(0);
+});
+
+it('rechecks after a successful replay even if the original request finished during the check', async () => {
+  const first = nextConfig({ execution_time: '08:15' });
+  const newest = { ...first, revision: '9007199254740995', execution_time: '17:30' };
+  requests.apiFetch
+    .mockResolvedValueOnce(configuration)
+    .mockRejectedValueOnce(new Error('lost'))
+    .mockResolvedValueOnce(configuration)
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(newest);
+  mount(<InactivityPolicyPage />);
+  await screen.findByLabelText('Execution time (optional)');
+  editTime('08:15');
+  fireEvent.click(action('Save policy'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry save' }));
+  await screen.findByText(/newer policy is shown/i);
+  expect(clock()).toHaveValue('17:30');
+  expect(savedRequests()).toHaveLength(2);
+  expect(savedRequests()[0][1]).toEqual(savedRequests()[1][1]);
+});
+
+it.each(['leave', 'switch'])(
+  'does not submit the retry after a %s during its check',
+  async (kind) => {
+    let client!: QueryClient;
+    let release!: (value: Configuration) => void;
+    const waiting = new Promise<Configuration>((resolve) => {
+      release = resolve;
+    });
+    requests.apiFetch
+      .mockResolvedValueOnce(configuration)
+      .mockRejectedValueOnce(new Error('lost'))
+      .mockReturnValueOnce(waiting);
+    const mounted = mount(<InactivityPolicyPage />, (next) => {
+      client = next;
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save policy' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry save' }));
+    await waitFor(() => expect(requests.apiFetch).toHaveBeenCalledTimes(3));
+    if (kind === 'leave') mounted.unmount();
+    else
+      act(() => {
+        client.setQueryData(['admin', 'session'], { admin: { username: 'next-admin' } });
+      });
+    await act(async () => {
+      release(configuration);
+      await waiting;
+    });
+    expect(savedRequests()).toHaveLength(1);
+    if (kind === 'switch') {
+      await waitFor(() => expect(screen.queryByLabelText('Execution time (optional)')).toBeNull());
+      expect(client.getQueryData(['admin', 'session'])).toEqual({
+        admin: { username: 'next-admin' },
+      });
+    }
+  },
+);
+
+it('does not treat a non-advancing or unrelated reply as an accepted policy', async () => {
+  requests.apiFetch
+    .mockResolvedValueOnce(configuration)
+    .mockResolvedValueOnce(nextConfig({ execution_time: '17:15' }))
+    .mockResolvedValueOnce(configuration)
+    .mockResolvedValueOnce(configuration);
+  mount(<InactivityPolicyPage />);
+  await screen.findByLabelText('Execution time (optional)');
+  editTime('10:10');
+  fireEvent.click(action('Save policy'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry save' }));
+  await waitFor(() => expect(savedRequests()).toHaveLength(2));
+  await waitFor(() => expect(action('Retry save')).toBeEnabled());
+  expect(clock()).toHaveValue('10:10');
+  expect(screen.queryByText('Policy saved.')).toBeNull();
+});
+
+it('does not submit a fresh edit as a retry of an earlier lost save', async () => {
+  requests.apiFetch
+    .mockResolvedValueOnce(configuration)
+    .mockRejectedValueOnce(new Error('lost'))
+    .mockImplementation(saveReply(configuration));
+  mount(<InactivityPolicyPage />);
+  await screen.findByLabelText('Execution time (optional)');
+  editTime('07:45');
+  fireEvent.click(action('Save policy'));
+  await screen.findByRole('button', { name: 'Retry save' });
+  editTime('10:00');
+  expect(action('Save policy')).toBeDisabled();
+  fireEvent.click(action('Check save'));
+  await screen.findByText(/version is unchanged/i);
+  expect(savedRequests()).toHaveLength(1);
+  fireEvent.click(action('Save policy'));
+  await screen.findByText('Policy saved.');
+  const calls = savedRequests();
+  expect(calls).toHaveLength(2);
+  expect(calls[1][1].json.policy.execution_time).toBe('10:00');
+  expect(calls[1][1].headers['Idempotency-Key']).not.toBe(calls[0][1].headers['Idempotency-Key']);
+});
+
+it('replaces a stale preview in place when another page changes the policy', async () => {
+  requests.apiFetch
+    .mockResolvedValueOnce(configuration)
+    .mockRejectedValueOnce(new ApiError('conflict', 'Earlier revision', 409))
+    .mockResolvedValueOnce(nextConfig({ execution_time: '10:45' }));
+  mount(<InactivityPolicyPage />);
+  await screen.findByLabelText('Execution time (optional)');
+  editTime('09:00');
+  fireEvent.click(action('Preview accounts'));
+  const results = await screen.findByRole('group', { name: 'Candidate policy preview' });
+  await within(results).findByText(/policy changed/i);
+  expect(within(results).queryByRole('button', { name: 'Retry preview' })).toBeNull();
+  fireEvent.click(within(results).getByRole('button', { name: 'Back to draft' }));
+  expect(screen.getByRole('group', { name: 'Review and save policy' })).toHaveFocus();
+  expect(clock()).toHaveValue('09:00');
+  expect(screen.getByText('10:45')).toBeVisible();
+  expect(savedRequests()).toHaveLength(0);
+});
+
+it('will not accept a different preview page and keeps the first row out of the retry panel', async () => {
+  requests.apiFetch.mockResolvedValueOnce(configuration).mockResolvedValueOnce({
+    configuration,
+    as_of: 1800000000,
+    data: [{ user_id: 'wrong-page' }],
+    pagination: { page: '2', page_size: 20, total_items: '30', total_pages: '2' },
+  });
+  mount(<InactivityPolicyPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Preview accounts' }));
+  await screen.findByRole('button', { name: 'Retry preview' });
+  expect(screen.queryByText('wrong-page')).not.toBeInTheDocument();
+  expect(savedRequests()).toHaveLength(0);
+});
+
+it('retains invalid day input verbatim and accepts valid dates after corrections', async () => {
+  const policy = nextConfig({ protection: { enabled: true, inactive_days: 95 } });
+  requests.apiFetch.mockImplementation(saveReply(policy));
+  mount(<InactivityPolicyPage />);
+  const days = await screen.findByLabelText('Inactive days before ban');
+  for (const value of ['4e1', '36501', '3.0000000000000001', '-1', '0']) {
+    fireEvent.change(days, { target: { value } });
+    fireEvent.click(action('Save policy'));
+    expect(days).toHaveValue(value);
+    expect(days).toHaveFocus();
+    expect(days).toHaveAttribute('aria-invalid', 'true');
+    expect(savedRequests()).toHaveLength(0);
+  }
+  fireEvent.change(days, { target: { value: '36500' } });
+  fireEvent.click(action('Save policy'));
+  await screen.findByText('Policy saved.');
+  expect(savedRequests()[0][1].json.policy.protection.inactive_days).toBe(36500);
 });

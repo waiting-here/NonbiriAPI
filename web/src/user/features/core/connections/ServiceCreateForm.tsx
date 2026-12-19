@@ -8,7 +8,12 @@ import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import type { NativeService, RerankFormat } from '@shared/nativeServices';
 import { configurationOptions, DISCOVERY_FORMATS, type DiscoveryPreset } from '@shared/connections';
 import { useQueryClient } from '@tanstack/react-query';
-import { coreKeys, coreSessionMatchesAccount, useEndpointCreateOptions } from '../queries';
+import {
+  coreKeys,
+  coreSessionMatchesAccount,
+  invalidateConnectionResources,
+  useEndpointCreateOptions,
+} from '../queries';
 import { canonicalBaseURLPreview, validateEndpointSecret } from '../normalizers';
 import { CoreErrorPanel, CoreLoading } from '../components';
 import type { ConnectorType, Endpoint, EndpointCreateInput, EndpointKey } from '../types';
@@ -24,7 +29,7 @@ import { defaultDiscovery } from './discoveryDefaults';
 import { MainstreamMatches } from './MainstreamMatches';
 import { useMainstreamMatches } from './useMainstreamMatches';
 import { KeyLimitFields } from '@shared/components/KeyRoutingLimits';
-import { keyQueueDraft, keyQueueChanges } from '@shared/operations/keyQueue';
+import { keyQueueDraft, keyLimitChanges } from '@shared/operations/keyQueue';
 
 function setupProgress(connection?: Connection) {
   return {
@@ -234,7 +239,9 @@ export function ServiceCreateForm({
     address,
     mode === 'custom' && !started && !locked,
   );
+  const limits = keyLimitChanges({ concurrency, rpm, queue });
   const ready = Boolean(
+    limits &&
     ((connection && mode === 'mainstream') || serviceName.trim()) &&
     inputs.length &&
     (mode === 'mainstream' || (chosenProtocol && address.trim() && services.length)) &&
@@ -243,7 +250,7 @@ export function ServiceCreateForm({
     extraSecrets.every((value, index) => saved.extraCredentials[String(index + 1)] || value.trim()),
   );
   const save = async () => {
-    if (batching.current || locked || !open || !ready) return;
+    if (batching.current || locked || !open || !ready || !limits) return;
     const saved = progress.current;
     let baseURL = address.trim();
     if (mode === 'custom' && !saved.entries.custom) {
@@ -280,9 +287,7 @@ export function ServiceCreateForm({
     activeSecret.current = 0;
     const keySettings = {
       ownership_confirmed: true as const,
-      max_concurrency: Number(concurrency),
-      max_rpm: Number(rpm),
-      ...keyQueueChanges(queue, {}),
+      ...limits,
     };
     try {
       if (
@@ -420,7 +425,7 @@ export function ServiceCreateForm({
     } finally {
       batching.current = false;
       if (coreSessionMatchesAccount(client, accountId))
-        await client.refetchQueries({ queryKey: coreKeys.account(accountId), type: 'active' });
+        await invalidateConnectionResources(client, accountId);
       setBusy(false);
     }
   };
@@ -751,7 +756,11 @@ export function ServiceCreateForm({
             <p className="nb-small nb-muted">{t('user.services.keyOwnership')}</p>
           </>
         )}
-        <Fold plain title={t('user.services.keySettings')}>
+        <Fold
+          plain
+          title={t('user.services.keySettings')}
+          summary={limits ? undefined : t('common.keyLimits.invalid')}
+        >
           <p className="nb-small nb-muted">{t('common.keyLimits.newKeysHint')}</p>
           <KeyLimitFields
             concurrency={concurrency}

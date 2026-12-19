@@ -89,6 +89,7 @@ describe('complete log headers', () => {
       target: { value: '7' },
     });
     await view.user.click(screen.getByRole('button', { name: 'Go' }));
+    expect(screen.getByRole('group', { name: 'Saved header entries' })).toHaveFocus();
     expect(screen.getByText(long)).toBeInTheDocument();
     await view.user.selectOptions(screen.getByRole('combobox', { name: 'Items per page' }), '100');
     expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(101);

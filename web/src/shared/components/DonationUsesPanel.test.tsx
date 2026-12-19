@@ -7,7 +7,13 @@ import { useState } from 'react';
 import { charityKeys } from '@shared/operations/charity';
 import { DonationUseReviewResults, DonationUsesPanel } from './DonationUsesPanel';
 import { NATIVE_SERVICES } from '@shared/nativeServices';
-const mocks = vi.hoisted(() => ({ get: vi.fn(), review: vi.fn(), start: vi.fn(), read: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  review: vi.fn(),
+  check: vi.fn(),
+  start: vi.fn(),
+  read: vi.fn(),
+}));
 vi.mock('@shared/operations/donationDiscovery', async (original) => ({
   ...(await original<typeof import('@shared/operations/donationDiscovery')>()),
   startDonationDiscovery: mocks.start,
@@ -20,6 +26,7 @@ vi.mock('@shared/operations/donationUses', async (original) => ({
 vi.mock('@shared/operations/charity', async (original) => ({
   ...(await original<typeof import('@shared/operations/charity')>()),
   reviewPendingDonation: mocks.review,
+  checkPendingDonationReview: mocks.check,
 }));
 const version = (number: string, status: 'approved' | 'pending') => ({
   credential_id: '8',
@@ -115,6 +122,23 @@ describe('normal donation review details', () => {
     expect(screen.queryByRole('button', { name: 'Return pending content' })).toBeNull();
     await view.user.click(screen.getByText('Review material'));
     await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByText('No review material is available for this donation.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(mocks.review).not.toHaveBeenCalled();
+  });
+  it('keeps empty owner services distinct from an unread or failed review', async () => {
+    mocks.get.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(page([]));
+    const view = await renderWithProviders(
+      <DonationUsesPanel role="owner" accountId="1" donationId="3" donationKeyId="4" />,
+      { station: 'user', role: 'user' },
+    );
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByText('No services are listed for this key.')).toBeNull();
+    await view.user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('No services are listed for this key.')).toBeVisible();
+    expect(screen.queryByText('Review material')).toBeNull();
     expect(mocks.review).not.toHaveBeenCalled();
   });
   it('does not read closed materials and loads every page when they are opened', async () => {
@@ -148,6 +172,49 @@ describe('normal donation review details', () => {
     expect(mocks.get).toHaveBeenCalledTimes(2);
     expect(mocks.review).not.toHaveBeenCalled();
   });
+  it.each(['changed count', 'duplicate', 'short page', 'different donation'])(
+    'keeps incomplete review material out of the list after a %s and can retry the read',
+    async (failure) => {
+      const rows = Array.from({ length: 101 }, (_, index) => ({
+        ...row(String(index + 100), '9'),
+        donation_key_id: String(4 + Math.floor(index / 15)),
+        native_service: NATIVE_SERVICES[index % 15],
+      }));
+      const last = rows[100]!;
+      mocks.get
+        .mockResolvedValueOnce({
+          data: rows.slice(0, 100),
+          pagination: { page: '1', page_size: 100, total_items: '101', total_pages: '2' },
+        })
+        .mockResolvedValueOnce({
+          data:
+            failure === 'short page'
+              ? []
+              : [
+                  failure === 'duplicate'
+                    ? rows[0]
+                    : failure === 'different donation'
+                      ? { ...last, donation_id: '99' }
+                      : last,
+                ],
+          pagination: {
+            page: '2',
+            page_size: 100,
+            total_items: failure === 'changed count' ? '102' : '101',
+            total_pages: '2',
+          },
+        })
+        .mockResolvedValue(page([row('6', '9')]));
+      const view = await setup();
+      await view.user.click(screen.getByText('Review material'));
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      expect(screen.queryByText('Pending version')).not.toBeInTheDocument();
+      await view.user.click(retry);
+      await screen.findByText('head-2…tail · Version 2');
+      expect(mocks.get).toHaveBeenCalledTimes(3);
+      expect(mocks.review).not.toHaveBeenCalled();
+    },
+  );
   it('retries an opened material read without submitting a review', async () => {
     mocks.get
       .mockRejectedValueOnce(new Error('Material read unavailable'))
@@ -285,11 +352,11 @@ describe('normal donation review details', () => {
     mocks.get.mockImplementation(async (_role, _donation, _page, size) =>
       page([row('6', '9'), row('7', '9')], size),
     );
-    let attempts = 0;
-    mocks.review.mockImplementation(async () => {
-      if (++attempts < 3) throw new ApiError('network_error', 'Response lost', 0);
-      return {};
-    });
+    mocks.review.mockRejectedValue(new ApiError('network_error', 'Response lost', 0));
+    mocks.check
+      .mockReset()
+      .mockRejectedValueOnce(new ApiError('network_error', 'Read failed', 0))
+      .mockResolvedValue('applied');
     const view = await setup();
     await view.user.click(screen.getByRole('button', { name: 'Approve pending content' }));
     await view.user.click(
@@ -301,10 +368,10 @@ describe('normal donation review details', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Approve pending content' })).toBeEnabled(),
     );
-    expect(mocks.review).toHaveBeenCalledTimes(3);
-    expect(mocks.review.mock.calls[0]!.slice(2, 4)).toEqual(
-      mocks.review.mock.calls[2]!.slice(2, 4),
-    );
+    expect(mocks.review).toHaveBeenCalledTimes(1);
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    for (const call of mocks.check.mock.calls)
+      expect(call.slice(0, 4)).toEqual(mocks.review.mock.calls[0]!.slice(0, 4));
   });
   it('retains successful write receipts and retries only reads after a real refresh error', async () => {
     function Detail() {

@@ -42,6 +42,7 @@
   gap: var(--nb-space-3);
 }
 .reports-lineage-head > h2 {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
   margin: 0;
   font-size: var(--nb-font-size-lg);
 }

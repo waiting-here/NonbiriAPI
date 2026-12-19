@@ -1,7 +1,16 @@
 import { PagePagination } from '@shared/operations/PagePagination';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { usePageResults, revealPageResults } from '@shared/operations/usePageResults';
+import { isApiError } from '@shared/query/http';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useBlocker } from 'react-router';
-import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { stationSessionWrite } from '@shared/charityManagement';
@@ -23,19 +32,18 @@ import { usePictureBookText } from '@shared/picturebook/copy';
 import { useImageOperation } from '@shared/picturebook/useImageOperation';
 import { useAdminSession } from '../../data';
 import {
-  getAdminModel,
   getCatalog,
   getRefresh,
   getUpstream,
   refreshModels,
-  saveModelsBatch,
   type AdminModel,
   type CatalogFilter,
-  type ModelInput,
 } from './adminApi';
 import { UpstreamForm, type UpstreamDraftHandle } from './UpstreamForm';
 import { ModelEditor, type ModelDraftHandle } from './ModelEditor';
 import { RecoveryPanel } from './RecoveryPanel';
+import { ModelBatchPanel } from './ModelBatchPanel';
+import { useCatalogDrafts } from './useCatalogDrafts';
 import { DiscoveryFailureDiagnostics } from './DiscoveryFailureDiagnostics';
 import { discoveryError } from './discoveryError';
 import '@shared/picturebook/picturebook.css';
@@ -51,16 +59,16 @@ const Catalog = forwardRef<
   {
     readonly account: string;
     readonly onDirty: (dirty: boolean) => void;
+    readonly onDraftCount: (count: number) => void;
     readonly onLocked: (locked: boolean) => void;
     readonly upstreamDirty: boolean;
     readonly upstreamLocked: boolean;
     readonly onRefreshed: () => Promise<void>;
   }
 >(function Catalog(
-  { account, onDirty, onLocked, upstreamDirty, upstreamLocked, onRefreshed },
+  { account, onDraftCount, onDirty, onLocked, upstreamDirty, upstreamLocked, onRefreshed },
   ref,
 ) {
-  const { t: copy } = useTranslation();
   const t = usePictureBookText(),
     client = useQueryClient();
   const [filter, setFilter] = useState<CatalogFilter>({
@@ -71,77 +79,45 @@ const Catalog = forwardRef<
     page: 1,
     page_size: 20,
   });
-  const [reloadError, setReloadError] = useState<unknown>(null);
-  const [selected, setSelected] = useState<AdminModel | null>(null),
-    [operationID, setOperationID] = useState('');
-  const [openModels, setOpenModels] = useState<Record<string, AdminModel>>({});
-  const [drafts, setDrafts] = useState<Record<string, ModelInput | null>>({});
-  const [dirty, setDirty] = useState<Record<string, boolean>>({});
-  const [lockedEditors, setLockedEditors] = useState<Record<string, boolean>>({});
-  const [epochs, setEpochs] = useState<Record<string, number>>({});
+
+  const drafts = useCatalogDrafts(account, onRefreshed);
+  const { entries, selected, batch, changed, checked, locked, reloading, reload, readFailure } =
+    drafts;
+  const [operationID, setOperationID] = useState('');
   const [pendingSelection, setPendingSelection] = useState<{ model: AdminModel | null } | null>(
     null,
   );
   const editorRefs = useRef<Record<string, ModelDraftHandle | null>>({});
-  const [batchIDs, setBatchIDs] = useState<string[]>([]);
-  const [batchResult, setBatchResult] = useState<Awaited<
-    ReturnType<typeof saveModelsBatch>
-  > | null>(null);
-  const [reloading, setReloading] = useState(false);
   const completedRefresh = useRef('');
-  const batch = useImageOperation('admin', saveModelsBatch);
-  const locked = Object.values(lockedEditors).some(Boolean) || batch.locked || reloading;
-  const finishSelection = (model: AdminModel | null) => {
-    if (model) setOpenModels((current) => ({ ...current, [model.id]: current[model.id] ?? model }));
-    setSelected(model);
+
+  const results = usePageResults(t('目录搜索结果', 'Catalog results'));
+  const batchRegion = usePageResults(t('保存清单', 'Save list'));
+  const editorRegion = usePageResults(t('编辑模型', 'Edit model'));
+  const prompt = useRef<HTMLDivElement>(null);
+  const draftDirty = changed.length > 0;
+  const querySize = new TextEncoder().encode(filter.q).length;
+  const tooLong = querySize > 128;
+  const finishSelection = (model: AdminModel | null, discard = false) => {
+    drafts.open(model, discard);
     setPendingSelection(null);
+    if (model) requestAnimationFrame(() => revealPageResults(editorRegion.id));
   };
   const selectModel = (model: AdminModel | null) => {
-    if (selected && dirty[selected.id] && selected.id !== model?.id) {
+    if (selected && entries[selected.id]?.dirty && selected.id !== model?.id) {
       setPendingSelection({ model });
       return;
     }
     finishSelection(model);
   };
-  const draftDirty = Object.values(dirty).some(Boolean);
-  const reloadModels = useCallback(
-    async (ids: string[]) => {
-      setReloading(true);
-      try {
-        const [fresh] = await Promise.all([
-          Promise.all(
-            ids.map((id) => stationSessionWrite(client, 'admin', () => getAdminModel(id))),
-          ),
-          onRefreshed(),
-        ]);
-        setOpenModels((current) => ({
-          ...current,
-          ...Object.fromEntries(fresh.map((model) => [model.id, model])),
-        }));
-        setSelected((current) => fresh.find((model) => model.id === current?.id) ?? current);
-        setDirty((current) => ({
-          ...current,
-          ...Object.fromEntries(ids.map((id) => [id, false])),
-        }));
-        setEpochs((current) => ({
-          ...current,
-          ...Object.fromEntries(ids.map((id) => [id, (current[id] ?? 0) + 1])),
-        }));
-        setReloadError(null);
-        await client.invalidateQueries({ queryKey: ['admin', 'picture-book', account, 'models'] });
-      } catch (error) {
-        setReloadError(error);
-      } finally {
-        setReloading(false);
-      }
-    },
-    [client, account, onRefreshed],
-  );
+  useLayoutEffect(() => {
+    if (pendingSelection) prompt.current?.focus();
+  }, [pendingSelection]);
   const root = ['admin', 'picture-book', account, 'models'] as const;
   const models = useQuery({
     queryKey: [...root, filter],
     queryFn: ({ signal }) => stationSessionWrite(client, 'admin', () => getCatalog(filter, signal)),
     refetchOnWindowFocus: false,
+    enabled: !tooLong,
     retry: false,
   });
   const discovery = useImageOperation('admin', refreshModels);
@@ -168,39 +144,67 @@ const Catalog = forwardRef<
         : 2000,
   });
   const state = operation.data?.state;
-  const refreshActive = reloading || discovery.locked || state === 'queued' || state === 'running';
+  const refreshActive =
+    !!readFailure || reloading || discovery.locked || state === 'queued' || state === 'running';
   const anyDirty = draftDirty || batch.locked || discovery.locked;
   useEffect(() => onDirty(anyDirty), [anyDirty, onDirty]);
+
+  const blocked = locked || refreshActive || upstreamLocked;
+  const canSave =
+    !refreshActive && !upstreamLocked && !upstreamDirty && !drafts.editorLocked && !batch.pending;
+  useEffect(() => onDraftCount(changed.length), [changed.length, onDraftCount]);
   useEffect(() => onLocked(locked || refreshActive), [locked, refreshActive, onLocked]);
   useImperativeHandle(ref, () => ({
     saveDrafts: async () => {
-      if (batch.locked || refreshActive) return false;
-      for (const id of Object.keys(dirty).filter((item) => dirty[item])) {
-        if (!(await editorRefs.current[id]?.saveDraft())) return false;
+      if (locked || !canSave) return false;
+      if (changed.length > 1) {
+        if (changed.length > 50 || changed.some((row) => !row.draft)) {
+          revealPageResults(batchRegion.id);
+          return false;
+        }
+        return drafts.saveBatch(true);
       }
-      return true;
+      const first = changed[0];
+      if (!first) return true;
+      if (first.model.id !== selected?.id) finishSelection(first.model);
+      return (await editorRefs.current[first.model.id]?.saveDraft()) ?? false;
     },
     discardDrafts: () => {
       if (locked || refreshActive) return;
-      const ids = Object.keys(dirty).filter((id) => dirty[id]);
-      setEpochs((current) => ({
-        ...current,
-        ...Object.fromEntries(ids.map((id) => [id, (current[id] ?? 0) + 1])),
-      }));
-      setDirty((current) => ({ ...current, ...Object.fromEntries(ids.map((id) => [id, false])) }));
+      drafts.discardDrafts();
       setPendingSelection(null);
     },
   }));
   const openModelIDs = useRef<string[]>([]);
   useEffect(() => {
-    openModelIDs.current = Object.keys(openModels);
-  }, [openModels]);
+    openModelIDs.current = Object.keys(entries);
+  }, [entries]);
   useEffect(() => {
     if (state === 'succeeded' && completedRefresh.current !== operationID) {
       completedRefresh.current = operationID;
-      void reloadModels(openModelIDs.current);
+      void reload({ ids: openModelIDs.current, reason: 'discovery' });
     }
-  }, [operationID, state, onRefreshed, reloadModels]);
+  }, [operationID, state, reload]);
+  const showBatch = drafts.choices.length > 0 || !!drafts.result || !!drafts.error || !!readFailure;
+  const restart = () =>
+    setFilter((current) => ({ ...current, page: 1, catalog_revision: undefined }));
+  const goToBatch = (
+    <Button variant="secondary" size="sm" onClick={() => revealPageResults(batchRegion.id)}>
+      {readFailure ? (
+        t('查看重读选项', 'Review reload options')
+      ) : checked.length ? (
+        <>
+          {t('查看保存清单', 'Review save list')} ({checked.length}/50)
+        </>
+      ) : changed.length ? (
+        <>
+          {t('查看草稿', 'Review drafts')} ({changed.length})
+        </>
+      ) : (
+        t('查看保存结果', 'Review save result')
+      )}
+    </Button>
+  );
   return (
     <div className="picturebook-stack">
       <Panel>
@@ -219,6 +223,7 @@ const Catalog = forwardRef<
               }
               disabled={
                 discovery.pending ||
+                !!readFailure ||
                 reloading ||
                 state === 'queued' ||
                 state === 'running' ||
@@ -297,13 +302,8 @@ const Catalog = forwardRef<
                 : t('正在等待或拉取模型目录。', 'Model discovery is queued or running.')}
             </p>
           ) : null}
-          {models.isPending ? (
-            <LoadingState />
-          ) : models.error ? (
-            <ErrorState error={models.error} onRetry={() => void models.refetch()} />
-          ) : null}
           <FilterBar
-            query={models}
+            query={tooLong ? undefined : models}
             activeCount={
               Number(Boolean(filter.q)) +
               Number(filter.type !== 'image') +
@@ -311,13 +311,22 @@ const Catalog = forwardRef<
               Number(filter.enabled !== 'all')
             }
             search={
-              <Field label={t('搜索全部模型目录', 'Search the full model catalog')}>
+              <Field
+                error={
+                  tooLong
+                    ? t(
+                        '搜索内容用了 ' + querySize + ' 字节，最多 128 字节。',
+                        'Search uses ' + querySize + ' bytes. The limit is 128.',
+                      )
+                    : undefined
+                }
+                label={t('搜索全部模型目录', 'Search the full model catalog')}
+              >
                 {(props) => (
                   <input
                     {...props}
                     placeholder={t('搜索全部模型目录', 'Search the full model catalog')}
                     value={filter.q}
-                    maxLength={128}
                     onChange={(event) =>
                       setFilter((current) => ({
                         ...current,
@@ -397,314 +406,340 @@ const Catalog = forwardRef<
               </>
             }
           />
-          {models.data ? (
-            <p role="status" className="nb-small nb-muted">
-              {t('匹配模型数：', 'Matching models: ')}
-              {formatCount(models.data.total).display} · {filter.page}/
-              {Math.max(1, Math.ceil(models.data.total / filter.page_size))}
-            </p>
-          ) : null}
-          <Fields>
-            <Field label={t('选择要配置的模型', 'Choose a model to configure')}>
-              {(props) => (
-                <select
-                  {...props}
-                  disabled={locked || refreshActive || upstreamLocked}
-                  value={selected?.id ?? ''}
-                  onChange={(event) =>
-                    selectModel(
-                      models.data?.data.find((model) => model.id === event.target.value) ?? null,
-                    )
-                  }
-                >
-                  <option value="">{t('请选择', 'Select a model')}</option>
-                  {selected && !models.data?.data.some((model) => model.id === selected.id) ? (
-                    <option value={selected.id}>{selected.upstream_model_id}</option>
-                  ) : null}
-                  {models.data?.data.map((model) => (
-                    <option value={model.id} key={model.id}>
-                      {model.upstream_model_id} ·{' '}
-                      {model.enabled ? t('已开放', 'Enabled') : t('未开放', 'Not enabled')}
-                      {model.missing
-                        ? ` · ${t('最新目录未返回', 'Missing from latest catalog')}`
-                        : ''}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-          </Fields>
-          {pendingSelection ? (
-            <div role="alert" className="picturebook-stack">
-              <p>
-                {t(
-                  '当前模型有未保存草稿。请先保存，或明确放弃后切换；也可以继续编辑。',
-                  'The current model has an unsaved draft. Save it first, explicitly discard it, or continue editing.',
-                )}
-              </p>
-              <FormActions>
-                <Button
-                  variant="primary"
-                  disabled={locked}
-                  onClick={() => {
-                    if (selected) void editorRefs.current[selected.id]?.saveDraft();
-                  }}
-                >
-                  {t('保存并切换', 'Save and switch')}
-                </Button>
-                <Button variant="secondary" onClick={() => setPendingSelection(null)}>
-                  {t('继续编辑', 'Continue editing')}
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={locked || refreshActive || upstreamLocked}
-                  onClick={() => {
-                    if (locked || refreshActive || upstreamLocked) return;
-                    if (selected) {
-                      setEpochs((current) => ({
-                        ...current,
-                        [selected.id]: (current[selected.id] ?? 0) + 1,
-                      }));
-                      setDirty((current) => ({ ...current, [selected.id]: false }));
-                    }
-                    finishSelection(pendingSelection.model);
-                  }}
-                >
-                  {t('放弃草稿并切换', 'Discard draft and switch')}
-                </Button>
-              </FormActions>
-            </div>
-          ) : null}
-          {models.data ? (
-            <div className="picturebook-stack">
-              <p className="nb-small nb-muted">
-                {t(
-                  '批量选择模型（最多50项，跨页保留）',
-                  'Select up to 50 models across pages for an atomic batch save',
-                )}
-              </p>
-              {models.data.data.length === 0 ? (
-                <EmptyState
-                  title={t('暂无匹配的模型', 'No matching models')}
-                  body={t(
-                    '请调整筛选条件，或点击右上角拉取最新模型目录。',
-                    'Adjust the filters or refresh the model catalog.',
-                  )}
-                />
-              ) : (
-                <div className="picturebook-catalog-list">
-                  {models.data.data.map((model) => (
-                    <div
-                      key={model.id}
-                      className={`picturebook-catalog-row${selected?.id === model.id ? ' is-selected' : ''}`}
-                    >
-                      <Field label={model.upstream_model_id}>
-                        {(props) => (
-                          <input
-                            {...props}
-                            type="checkbox"
-                            checked={batchIDs.includes(model.id)}
-                            disabled={
-                              locked ||
-                              refreshActive ||
-                              upstreamLocked ||
-                              (!batchIDs.includes(model.id) && batchIDs.length >= 50)
-                            }
-                            onChange={(event) => {
-                              setBatchResult(null);
-                              if (event.target.checked) {
-                                setBatchIDs((current) => [...current, model.id]);
-                                setOpenModels((current) => ({
-                                  ...current,
-                                  [model.id]: current[model.id] ?? model,
-                                }));
-                              } else
-                                setBatchIDs((current) => current.filter((id) => id !== model.id));
-                            }}
-                          />
-                        )}
-                      </Field>
-                      <div className="picturebook-actions">
-                        <StatusBadge tone={model.enabled ? 'ok' : 'neutral'}>
-                          {model.enabled ? t('已开放', 'Enabled') : t('未开放', 'Not enabled')}
-                        </StatusBadge>
-                        {model.missing ? (
-                          <StatusBadge tone="warn">
-                            {t('目录缺失', 'Missing from catalog')}
-                          </StatusBadge>
-                        ) : null}
-                        <span className="nb-small nb-muted">
-                          {t('草稿纸', 'Paper')} {model.price.paper} · {t('画笔', 'Brush')}{' '}
-                          {model.price.brush}
-                        </span>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={locked || refreshActive || upstreamLocked}
-                          onClick={() => selectModel(model)}
-                        >
-                          {selected?.id === model.id
-                            ? t('正在配置', 'Editing')
-                            : t('配置', 'Configure')}
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+
+          <div className="picturebook-stack" {...results}>
+            {tooLong ? null : models.isPending ? (
+              <LoadingState />
+            ) : models.error ? (
+              isApiError(models.error) && models.error.status === 409 && filter.catalog_revision ? (
+                <div role="alert">
+                  <p>
+                    {t(
+                      '模型目录已更新。已选模型和草稿仍保留。',
+                      'The catalog changed. Your selection and drafts are still here.',
+                    )}
+                  </p>
+                  <Button variant="secondary" onClick={restart}>
+                    {t('读取最新目录第一页', 'Load the latest first page')}
+                  </Button>
                 </div>
-              )}
-              {batchIDs.length ? (
-                <p className="nb-small nb-muted">
-                  {t('已选择：', 'Selected: ')}
-                  {batchIDs.length} ·{' '}
-                  {batchIDs.map((id) => openModels[id]?.upstream_model_id ?? id).join(', ')}
-                </p>
-              ) : null}
-              <div className="nb-actions">
-                <Button
-                  variant="secondary"
-                  disabled={
-                    !batchIDs.length ||
-                    batch.pending ||
-                    refreshActive ||
-                    upstreamLocked ||
-                    upstreamDirty ||
-                    Object.values(lockedEditors).some(Boolean) ||
-                    (!batch.uncertain && batchIDs.some((id) => !drafts[id]))
-                  }
-                  onClick={() => {
-                    const input =
-                      batch.uncertain && batch.input
-                        ? batch.input
-                        : { models: batchIDs.map((id) => ({ id, input: drafts[id]! })) };
-                    void batch.run(input, (result) => {
-                      setBatchResult(result);
-                      if (result.applied)
-                        void reloadModels(result.receipts.map((receipt) => receipt.id));
-                    });
-                  }}
-                >
-                  {batch.uncertain
-                    ? t('重试同一次批量保存', 'Retry the same batch save')
-                    : copy('admin.picturebook.saveSelectedModels')}
-                </Button>
-              </div>
-              {batch.error ? <ErrorState error={batch.error} /> : null}
-              {batchResult?.issues.length ? (
-                <ul role="alert">
-                  {batchResult.issues.map((issue, index) => (
-                    <li key={index}>
-                      {openModels[issue.model_id]?.upstream_model_id ?? issue.model_id}:{' '}
-                      {issue.field_path}: {issue.safe_message}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {batchResult?.applied ? (
-                <p role="status">
+              ) : (
+                <ErrorState error={models.error} onRetry={() => void models.refetch()} />
+              )
+            ) : null}
+            {!tooLong && models.data ? (
+              <p role="status" className="nb-small nb-muted">
+                {t('匹配模型数：', 'Matching models: ')}
+                {formatCount(models.data.total).display} · {filter.page}/
+                {Math.max(1, Math.ceil(models.data.total / filter.page_size))}
+              </p>
+            ) : null}
+            <Fields>
+              <Field label={t('选择要配置的模型', 'Choose a model to configure')}>
+                {(props) => (
+                  <select
+                    {...props}
+                    disabled={blocked}
+                    value={selected?.id ?? ''}
+                    onChange={(event) =>
+                      selectModel(
+                        models.data?.data.find((model) => model.id === event.target.value) ?? null,
+                      )
+                    }
+                  >
+                    <option value="">{t('请选择', 'Select a model')}</option>
+                    {selected && !models.data?.data.some((model) => model.id === selected.id) ? (
+                      <option value={selected.id}>{selected.upstream_model_id}</option>
+                    ) : null}
+                    {models.data?.data.map((model) => (
+                      <option value={model.id} key={model.id}>
+                        {model.upstream_model_id} ·{' '}
+                        {model.enabled ? t('已开放', 'Enabled') : t('未开放', 'Not enabled')}
+                        {model.missing
+                          ? ` · ${t('最新目录未返回', 'Missing from latest catalog')}`
+                          : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            </Fields>
+            {pendingSelection ? (
+              <div
+                role="alert"
+                data-page-results=""
+                tabIndex={-1}
+                ref={prompt}
+                className="picturebook-stack"
+              >
+                <p>
                   {t(
-                    '批量保存成功，正在读回权威修订。',
-                    'Batch saved; reloading authoritative revisions.',
+                    '当前模型还没保存。要把草稿留在本页吗？',
+                    'This model has unsaved changes. Keep its draft on this page?',
                   )}
                 </p>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="picturebook-actions">
-            {models.data && (
-              <PagePagination
-                metadata={{
-                  page: String(filter.page),
-                  page_size: filter.page_size,
-                  total_items: String(models.data.total),
-                  total_pages: String(Math.max(1, Math.ceil(models.data.total / filter.page_size))),
-                }}
-                busy={locked || models.isFetching}
-                maxPage={1000n}
-                pageSizes={[20, 50, 100]}
-                onPageChange={(page) =>
-                  setFilter((current) => ({
-                    ...current,
-                    page: Number(page),
-                    catalog_revision: models.data?.revision,
-                  }))
-                }
-                onPageSizeChange={(size) => {
-                  if (size !== 10)
+                <FormActions>
+                  <Button
+                    variant="primary"
+                    disabled={blocked}
+                    onClick={() => finishSelection(pendingSelection.model)}
+                  >
+                    {t('保留草稿并切换', 'Keep draft and switch')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={blocked || upstreamDirty}
+                    onClick={() => {
+                      if (selected) void editorRefs.current[selected.id]?.saveDraft();
+                    }}
+                  >
+                    {t('保存并切换', 'Save and switch')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={locked}
+                    onClick={() => {
+                      setPendingSelection(null);
+                      revealPageResults(editorRegion.id);
+                    }}
+                  >
+                    {t('继续编辑', 'Continue editing')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={blocked}
+                    onClick={() => finishSelection(pendingSelection.model, true)}
+                  >
+                    {t('放弃草稿并切换', 'Discard draft and switch')}
+                  </Button>
+                </FormActions>
+              </div>
+            ) : null}
+
+            {showBatch ? <div className="picturebook-actions">{goToBatch}</div> : null}
+            {!tooLong && models.data ? (
+              <div className="picturebook-stack">
+                <p className="nb-small nb-muted">
+                  {t(
+                    '勾选要一起保存的模型。跨页保留，最多 50 个。',
+                    'Select up to 50 models across pages to save together.',
+                  )}
+                </p>
+                {!models.data.data.length && filter.page > 1 ? (
+                  <Button variant="secondary" onClick={restart}>
+                    {t('返回第一页', 'Back to the first page')}
+                  </Button>
+                ) : null}
+                {models.data.data.length === 0 ? (
+                  <EmptyState
+                    title={t('暂无匹配的模型', 'No matching models')}
+                    body={t(
+                      '请调整筛选条件，或点击右上角拉取最新模型目录。',
+                      'Adjust the filters or refresh the model catalog.',
+                    )}
+                  />
+                ) : (
+                  <div className="picturebook-catalog-list">
+                    {models.data.data.map((model) => (
+                      <div
+                        key={model.id}
+                        className={`picturebook-catalog-row${selected?.id === model.id ? ' is-selected' : ''}`}
+                      >
+                        <Field label={model.upstream_model_id}>
+                          {(props) => (
+                            <input
+                              {...props}
+                              type="checkbox"
+
+                              checked={entries[model.id]?.selected ?? false}
+                              disabled={
+                                blocked || (!entries[model.id]?.selected && checked.length >= 50)
+                              }
+                              onChange={(event) => drafts.toggle(model, event.target.checked)}
+                            />
+                          )}
+                        </Field>
+                        <div className="picturebook-actions">
+                          <StatusBadge tone={model.enabled ? 'ok' : 'neutral'}>
+                            {model.enabled ? t('已开放', 'Enabled') : t('未开放', 'Not enabled')}
+                          </StatusBadge>
+                          {model.missing ? (
+                            <StatusBadge tone="warn">
+                              {t('目录缺失', 'Missing from catalog')}
+                            </StatusBadge>
+                          ) : null}
+                          <span className="nb-small nb-muted">
+                            {t('草稿纸', 'Paper')} {model.price.paper} · {t('画笔', 'Brush')}{' '}
+                            {model.price.brush}
+                          </span>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={blocked}
+                            onClick={() => selectModel(model)}
+                          >
+                            {selected?.id === model.id
+                              ? t('正在配置', 'Editing')
+                              : t('配置', 'Configure')}
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+            <div className="picturebook-actions">
+              {!tooLong && models.data && (
+                <PagePagination
+                  resultsId={results.id}
+                  metadata={{
+                    page: String(filter.page),
+                    page_size: filter.page_size,
+                    total_items: String(models.data.total),
+                    total_pages: String(
+                      Math.max(1, Math.ceil(models.data.total / filter.page_size)),
+                    ),
+                  }}
+                  busy={locked || models.isFetching}
+                  maxPage={1000n}
+                  pageSizes={[20, 50, 100]}
+                  onPageChange={(page) =>
                     setFilter((current) => ({
                       ...current,
-                      page: 1,
-                      page_size: size,
+                      page: Number(page),
                       catalog_revision: models.data?.revision,
-                    }));
+                    }))
+                  }
+                  onPageSizeChange={(size) => {
+                    if (size !== 10)
+                      setFilter((current) => ({
+                        ...current,
+                        page: 1,
+                        page_size: size,
+                        catalog_revision: models.data?.revision,
+                      }));
+                  }}
+                />
+              )}
+              {selected ? (
+                <Button
+                  variant="secondary"
+                  disabled={blocked || models.isFetching}
+                  onClick={() => {
+                    setPendingSelection(null);
+                    void reload({ ids: [selected.id], reason: 'discard' });
+                  }}
+                >
+                  {entries[selected.id]?.dirty
+                    ? t('放弃草稿并重新读取模型', 'Discard draft and reload model')
+                    : t('重新读取选中模型', 'Reload selected model')}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+          <div className="picturebook-stack" {...batchRegion}>
+            {readFailure ? (
+              <div className="picturebook-stack">
+                <p role="status">
+                  {readFailure.reason === 'applied'
+                    ? t(
+                        '保存已成功，但没读到新版本。重读不会再次保存。',
+                        'The save succeeded. Retry loading the new versions without saving again.',
+                      )
+                    : t(
+                        '没有读到新版本，原有内容还在。',
+                        'Could not load new versions. The previous values are still here.',
+                      )}
+                </p>
+                <ErrorState error={readFailure.error} />
+                <FormActions>
+                  <Button
+                    variant="secondary"
+                    disabled={reloading}
+                    onClick={() => void reload(readFailure)}
+                  >
+                    {t('重读模型', 'Retry reading models')}
+                  </Button>
+                  {readFailure.reason === 'discard' ? (
+                    <Button variant="secondary" disabled={reloading} onClick={drafts.cancelDiscard}>
+                      {t('保留原稿继续编辑', 'Keep draft and continue editing')}
+                    </Button>
+                  ) : null}
+                </FormActions>
+              </div>
+            ) : null}
+            {showBatch ? (
+              <ModelBatchPanel
+                choices={drafts.choices}
+                result={drafts.result}
+                error={drafts.error}
+                pending={batch.pending}
+                uncertain={batch.uncertain}
+                locked={blocked}
+                canWrite={canSave}
+                onView={selectModel}
+                onSelect={drafts.toggle}
+                onReload={(id) => {
+                  setPendingSelection(null);
+                  void reload({ ids: [id], reason: 'discard' });
+                }}
+                onSubmit={() => {
+                  setPendingSelection(null);
+                  void drafts.saveBatch();
                 }}
               />
-            )}
-            {selected ? (
-              <Button
-                variant="secondary"
-                disabled={locked || refreshActive || upstreamLocked || models.isFetching}
-                onClick={async () => {
-                  await reloadModels([selected.id]);
-                }}
-              >
-                {dirty[selected.id]
-                  ? t('放弃草稿并重新读取模型', 'Discard draft and reload model')
-                  : t('重新读取选中模型', 'Reload selected model')}
-              </Button>
             ) : null}
           </div>
         </PanelBody>
       </Panel>
-      {reloadError ? <ErrorState error={reloadError} /> : null}
-      {Object.values(openModels).map((model) => (
-        <div key={model.id} hidden={selected?.id !== model.id}>
-          <ModelEditor
-            ref={(handle) => {
-              editorRefs.current[model.id] = handle;
-            }}
-            key={model.id + ':' + model.revision + ':' + (epochs[model.id] ?? 0)}
-            value={model}
-            disabled={
-              batch.locked || refreshActive || upstreamLocked || upstreamDirty || !!reloadError
-            }
-            onLocked={(value) =>
-              setLockedEditors((current) =>
-                current[model.id] === value ? current : { ...current, [model.id]: value },
-              )
-            }
-            onDraft={(input) =>
-              setDrafts((current) =>
-                current[model.id] === input ? current : { ...current, [model.id]: input },
-              )
-            }
-            onDirty={(value) =>
-              setDirty((current) =>
-                current[model.id] === value ? current : { ...current, [model.id]: value },
-              )
-            }
-            onSaved={(receipt) => {
-              setReloadError(null);
-              void reloadModels([receipt.id]);
-              if (pendingSelection) {
-                finishSelection(pendingSelection.model);
-              }
-            }}
-          />
-        </div>
-      ))}
+
+      <div {...editorRegion}>
+        {drafts.editors.map(({ model, epoch }) => (
+          <div key={model.id} hidden={selected?.id !== model.id}>
+            <ModelEditor
+              ref={(handle) => {
+                editorRefs.current[model.id] = handle;
+              }}
+              key={model.id + ':' + model.revision + ':' + epoch}
+              value={model}
+              disabled={batch.locked || refreshActive || upstreamLocked || upstreamDirty}
+              onLocked={(value) => drafts.update(model.id, 'locked', value)}
+              onDraft={(value) => drafts.update(model.id, 'draft', value)}
+              onDirty={(value) => drafts.update(model.id, 'dirty', value)}
+              onSaved={(receipt) => {
+                drafts.clearIssues([receipt.id]);
+                drafts.saved([receipt]);
+                if (pendingSelection) {
+                  finishSelection(pendingSelection.model);
+                }
+              }}
+            />
+          </div>
+        ))}
+
+        {selected ? (
+          <div className="picturebook-actions">
+            <Button variant="secondary" size="sm" onClick={() => revealPageResults(results.id)}>
+              {t('返回模型目录', 'Back to catalog')}
+            </Button>
+            {showBatch ? goToBatch : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 });
 type BookSections = {
   readonly section?: PictureBookSection;
   readonly schedule?: 'dirty' | 'locked';
-  readonly reviewSchedule?: () => void;
+  readonly reviewSection?: (section: PictureBookSection) => void;
 };
 export function AdminContent({
   account,
   section,
   schedule,
-  reviewSchedule,
+  reviewSection,
 }: BookSections & { readonly account: string }) {
   const client = useQueryClient(),
     key = ['admin', 'picture-book', account, 'upstream'] as const;
@@ -712,6 +747,9 @@ export function AdminContent({
   const catalogRef = useRef<CatalogDraftHandle>(null);
   const upstreamRef = useRef<UpstreamDraftHandle>(null);
   const [modelDirty, setModelDirty] = useState(false);
+
+  const [draftCount, setDraftCount] = useState(0);
+  const leavePanel = useRef<HTMLDivElement>(null);
   const [upstreamDirty, setUpstreamDirty] = useState(false);
   const [modelLocked, setModelLocked] = useState(false);
   const [upstreamLocked, setUpstreamLocked] = useState(false);
@@ -723,6 +761,10 @@ export function AdminContent({
       (currentLocation.pathname !== nextLocation.pathname ||
         currentLocation.search !== nextLocation.search),
   );
+
+  useLayoutEffect(() => {
+    if (blocker.state === 'blocked' && !schedule) leavePanel.current?.focus();
+  }, [blocker.state, schedule]);
   useEffect(() => {
     if (!anyDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -736,8 +778,14 @@ export function AdminContent({
     if (savingDrafts) return;
     setSavingDrafts(true);
     try {
-      if (modelDirty && !(await catalogRef.current?.saveDrafts())) return;
-      if (upstreamDirty && !(await upstreamRef.current?.saveDraft())) return;
+      if (modelDirty) {
+        reviewSection?.('models');
+        if (!(await catalogRef.current?.saveDrafts())) return;
+      }
+      if (upstreamDirty) {
+        reviewSection?.('service');
+        if (!(await upstreamRef.current?.saveDraft())) return;
+      }
       if (blocker.state === 'blocked') blocker.proceed();
     } finally {
       setSavingDrafts(false);
@@ -778,7 +826,7 @@ export function AdminContent({
           onCancel={() => blocker.reset()}
           onConfirm={() => {
             blocker.reset();
-            reviewSchedule?.();
+            reviewSection?.('exchange');
           }}
         >
           <Button
@@ -792,20 +840,38 @@ export function AdminContent({
       ) : blocker.state === 'blocked' ? (
         <Panel>
           <PanelBody>
-            <div role="alert" className="picturebook-stack">
+            <div role="alert" ref={leavePanel} tabIndex={-1} className="picturebook-stack">
               <p>
-                {t(
-                  '绘本配置有未保存草稿。保存成功后离开、放弃草稿，或继续编辑。',
-                  'Picture book settings have unsaved drafts. Save successfully before leaving, discard the drafts, or continue editing.',
-                )}
+                {modelLocked || upstreamLocked
+                  ? t('请先确认正在处理的操作结果。', 'Check the pending operation before leaving.')
+                  : draftCount > 50
+                    ? t(
+                        '一次最多保存 50 个模型。请回到模型目录分批保存。',
+                        'Return to the catalog to save up to 50 models at a time.',
+                      )
+                    : draftCount > 1
+                      ? t(
+                          '将一起保存全部 ' +
+                            draftCount +
+                            ' 份草稿，包括未勾选的改动。要分别保存，请回到模型目录。',
+                          'This will save all ' +
+                            draftCount +
+                            ' edited models together, including unchecked drafts. Return to the catalog to save a selection.',
+                        )
+                      : t(
+                          '绘本配置还有改动未保存。',
+                          'Picture book settings have unsaved changes.',
+                        )}
               </p>
               <FormActions>
                 <Button
                   variant="primary"
-                  disabled={savingDrafts}
+                  disabled={savingDrafts || modelLocked || upstreamLocked || draftCount > 50}
                   onClick={() => void leaveAfterSave()}
                 >
-                  {t('保存并离开', 'Save and leave')}
+                  {draftCount > 1
+                    ? t('保存所有改动并离开', 'Save all changes and leave')
+                    : t('保存并离开', 'Save and leave')}
                 </Button>
                 <Button
                   variant="secondary"
@@ -814,7 +880,15 @@ export function AdminContent({
                 >
                   {t('放弃草稿并离开', 'Discard drafts and leave')}
                 </Button>
-                <Button variant="secondary" disabled={savingDrafts} onClick={() => blocker.reset()}>
+                <Button
+                  variant="secondary"
+                  disabled={savingDrafts}
+                  onClick={() => {
+                    blocker.reset();
+                    if (modelDirty) reviewSection?.('models');
+                    else if (upstreamDirty) reviewSection?.('service');
+                  }}
+                >
                   {t('继续编辑', 'Continue editing')}
                 </Button>
               </FormActions>
@@ -884,6 +958,7 @@ export function AdminContent({
               key={upstream.data.control?.id}
               account={account}
               onDirty={setModelDirty}
+              onDraftCount={setDraftCount}
               onLocked={setModelLocked}
               upstreamDirty={upstreamDirty}
               upstreamLocked={upstreamLocked || upstream.isFetching || upstream.isError}

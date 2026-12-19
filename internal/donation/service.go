@@ -1237,22 +1237,30 @@ ORDER BY k.id`, args...)
 	return keys, nil
 }
 
-func beginMutation(ctx context.Context, tx *sql.Tx, actorKind string, actorID int64, scope idempotency.Scope, mutation resources.ControlMutation, now int64) (idempotency.Decision, error) {
+func mutationIdentity(actorKind string, actorID int64, scope idempotency.Scope, mutation resources.ControlMutation, now int64) (idempotency.BeginInput, error) {
 	actorHash, err := idempotency.ActorScopeHash(actorKind, strconv.FormatInt(actorID, 10))
 	if err != nil {
-		return idempotency.Decision{}, ErrInvalidRequest
+		return idempotency.BeginInput{}, ErrInvalidRequest
 	}
-	managementlog.ChangedFields(ctx, mutation.CanonicalBody)
 	digest, err := idempotency.RequestDigest(idempotency.DigestInput{
 		ActorScopeHash: actorHash, Method: mutation.Method, Route: mutation.Route,
 		PathResourceIDs: mutation.PathIDs, Query: mutation.Query, Body: mutation.CanonicalBody,
 	})
 	if err != nil {
-		return idempotency.Decision{}, ErrInvalidRequest
+		return idempotency.BeginInput{}, ErrInvalidRequest
 	}
-	decision, err := idempotency.Begin(ctx, tx, idempotency.BeginInput{
+	return idempotency.BeginInput{
 		Scope: scope, ActorHash: actorHash, Key: mutation.IdempotencyKey, RequestHash: digest, DecisionNow: now,
-	})
+	}, nil
+}
+
+func beginMutation(ctx context.Context, tx *sql.Tx, actorKind string, actorID int64, scope idempotency.Scope, mutation resources.ControlMutation, now int64) (idempotency.Decision, error) {
+	input, err := mutationIdentity(actorKind, actorID, scope, mutation, now)
+	if err != nil {
+		return idempotency.Decision{}, err
+	}
+	managementlog.ChangedFields(ctx, mutation.CanonicalBody)
+	decision, err := idempotency.Begin(ctx, tx, input)
 	if errors.Is(err, idempotency.ErrConflict) || errors.Is(err, idempotency.ErrInProgress) {
 		return idempotency.Decision{}, ErrConflict
 	}

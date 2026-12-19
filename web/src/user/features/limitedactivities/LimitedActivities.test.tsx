@@ -81,7 +81,14 @@ describe('limited activity user experience', () => {
           if (writes.length === 1) throw new TypeError('connection lost');
           return reply(activityExchange());
         }
-        return reply(limitedActivity());
+        const detail = limitedActivity();
+        if (writes.length) {
+          detail.revision = '2';
+          detail.module_config.paper_price = '2750.5';
+          detail.status = 'paused';
+          detail.paused = true;
+        }
+        return reply(detail);
       }),
     );
     const rendered = await renderWithProviders(<PictureBookPage />, {
@@ -94,6 +101,13 @@ describe('limited activity user experience', () => {
     await rendered.user.click(screen.getByRole('button', { name: 'Confirm exchange' }));
     await screen.findByText(/waiting for the last exchange/i);
     await screen.findByText('8,000');
+    expect(JSON.parse(writes[0].body)).toEqual({
+      asset: 'sketch_paper',
+      quantity: '1',
+      expected_unit_price: '1000',
+    });
+    expect(document.querySelector('.limited-exchange-cost')).toHaveTextContent('1,000');
+    expect(document.querySelector('.limited-exchange-cost')).not.toHaveTextContent('2,750.5');
     expect(screen.getByLabelText('Quantity')).toBeDisabled();
     await rendered.user.click(screen.getByRole('button', { name: 'Retry the same exchange' }));
     await waitFor(() => expect(writes).toHaveLength(2));
@@ -104,6 +118,69 @@ describe('limited activity user experience', () => {
       'Exchanged 1 Sketch paper · General credits charged 1,000',
     );
     expect(writes[0]).toEqual(writes[1]);
+  });
+  it('keeps both the selected item and full quantity through a price conflict', async () => {
+    const writes: { key: string | null; body: string }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path.endsWith('/session')) return reply(session);
+        if (path.endsWith('/wallet'))
+          return reply({ general: '30000', sketch_paper: '0', sketch_brush: '0' });
+        if (path.endsWith('/exchange')) {
+          writes.push({
+            key: new Headers(init?.headers).get('Idempotency-Key'),
+            body: String(init?.body),
+          });
+          if (writes.length === 1)
+            return reply({ error: { code: 'conflict', message: 'Stale price' } }, 409);
+          const success = activityExchange();
+          Object.assign(success.receipt, {
+            asset: 'sketch_brush',
+            quantity: '2',
+            unit_price: '12000',
+            cost: '24000',
+            config_revision: '2',
+          });
+          return reply(success);
+        }
+        const detail = limitedActivity();
+        if (writes.length) {
+          detail.revision = '2';
+          detail.module_config.brush_price = '12000';
+        }
+        return reply(detail);
+      }),
+    );
+    const rendered = await renderWithProviders(<PictureBookPage />, {
+      station: 'user',
+      role: 'user',
+    });
+    const quantity = await screen.findByLabelText('Quantity');
+    const submit = screen.getByRole('button', { name: 'Confirm exchange' });
+    await rendered.user.selectOptions(screen.getByRole('combobox'), 'sketch_brush');
+    await rendered.user.clear(quantity);
+    const oversized = '1'.repeat(40);
+    await rendered.user.paste(oversized);
+    expect(quantity).toHaveValue(oversized);
+    expect(submit).toBeDisabled();
+    await rendered.user.clear(quantity);
+    await rendered.user.type(quantity, '2');
+    await rendered.user.click(submit);
+    expect(await screen.findByText(/price changed/i)).toBeVisible();
+    expect(screen.queryByText('Stale price')).not.toBeInTheDocument();
+    expect(quantity).toHaveValue('2');
+    expect(screen.getByRole('combobox')).toHaveValue('sketch_brush');
+    expect(document.querySelector('.limited-exchange-cost')).toHaveTextContent('24,000');
+    expect(writes).toHaveLength(1);
+    await rendered.user.click(submit);
+    expect(await screen.findByText(/^Exchanged /)).toHaveTextContent('24,000');
+    expect(writes.map(({ body }) => JSON.parse(body))).toEqual([
+      { asset: 'sketch_brush', quantity: '2', expected_unit_price: '10000' },
+      { asset: 'sketch_brush', quantity: '2', expected_unit_price: '12000' },
+    ]);
+    expect(writes[0].key).not.toEqual(writes[1].key);
   });
   it('uses the public directory and shows no entry when it is hidden', async () => {
     vi.stubGlobal(

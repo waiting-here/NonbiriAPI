@@ -1,3 +1,11 @@
+.charity-check-price.nb-btn {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  justify-self: start;
+  padding-inline: min(var(--nb-space-3), 5%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .charity-prices-compact dl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.25rem), 1fr));
@@ -66,9 +74,14 @@
   text-transform: none;
 }
 .charity-price-wrap table.charity-price-table--compact .charity-amount {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-@media (width < 40rem) {
+.charity-price-wrap {
+  container: charity-price / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+}
+@container charity-price (width < 40rem) {
   .charity-price-wrap table.charity-price-table--compact thead {
     position: absolute;
     width: 1px;
@@ -86,6 +99,7 @@
   .charity-price-wrap table.charity-price-table--compact td {
     display: block;
     width: auto;
+    padding-inline: min(var(--nb-space-3), 5%);
     text-align: left;
     font-size: var(--nb-font-size-sm);
   }

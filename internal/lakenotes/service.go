@@ -154,8 +154,9 @@ func (s *Service) prepare(user int64, admin bool, key, method, route string, bod
 // The original inactivity policy still sees each fresh mutation. The
 // participation report also needs to distinguish automatic saves from play.
 type mutation struct {
-	canonical []byte
-	passive   bool
+	canonical  []byte
+	passive    bool
+	checkpoint bool
 }
 
 // Most operations replay their complete JSON response. Operations that return
@@ -230,11 +231,17 @@ func mutateWithProjection[T any](ctx context.Context, s *Service, user int64, ad
 			receipt, e = json.Marshal(projection.stored(out.Value))
 		}
 		encode(e)
-		if e != nil || len(raw) > 65536 || len(receipt) > 65536 {
+		if e != nil || len(raw) > idempotency.MaxResponseBytes || len(receipt) > idempotency.MaxResponseBytes {
 			return out, ErrCapacity
 		}
 		write := lakePhase(ctx, "write")
-		e = idempotency.Complete(ctx, tx, d, 200, storedreceipt.Pack(receipt))
+		var packed []byte
+		if event.checkpoint && projection == nil {
+			raw, packed, out.freshDeflate = storedreceipt.PackCheckpoint(raw)
+		} else {
+			packed = storedreceipt.Pack(receipt)
+		}
+		e = idempotency.Complete(ctx, tx, d, 200, packed)
 		write(e)
 		if e != nil {
 			return out, e

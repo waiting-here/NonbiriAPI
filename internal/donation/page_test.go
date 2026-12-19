@@ -315,9 +315,22 @@ func testSourceUsability(t *testing.T, kind string) {
 		t.Fatal(ownerKeys, err)
 	}
 	encoded, _ := json.Marshal(ownerKeys)
-	for _, forbidden := range []string{`"handling"`, `"idle"`, `"safe_note"`, `"binding_count"`, `"authorized_expires_at"`, `"max_rpm"`} {
+	for _, forbidden := range []string{`"handling"`, `"idle"`, `"safe_note"`, `"binding_count"`, `"authorized_expires_at"`, `"key_limits_revision"`} {
 		if strings.Contains(string(encoded), forbidden) {
 			t.Fatal("owner keys leaked", forbidden)
+		}
+	}
+	var projection struct {
+		Data []map[string]json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(encoded, &projection); err != nil || len(projection.Data) != 1 {
+		t.Fatal("invalid key page", err)
+	}
+	// The management fields remain absent. Only the owner's service summary
+	// carries the live queue and rate settings.
+	for _, name := range []string{"max_rpm", "max_concurrency", "concurrency_overflow", "rpm_overflow", "concurrency_queue_limit", "rpm_queue_limit"} {
+		if _, ok := projection.Data[0][name]; ok {
+			t.Fatal("management field on owner row", name)
 		}
 	}
 	stranger := e.seedUser(t, "keys-stranger", nil, false)

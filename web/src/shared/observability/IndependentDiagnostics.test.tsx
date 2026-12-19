@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
 import { IndependentDiagnostics } from './IndependentDiagnostics';
@@ -48,9 +48,99 @@ function entry(id = '3', body = '<script>untrusted</script>') {
   };
 }
 function page(data = [entry()], next_before: string | null = null) {
-  return { data, next_before, from: 1799999999, to: 1800000001 };
+  return { data, next_before, from: 1800000001 - 86400, to: 1800000001 };
 }
 describe('independent management diagnostics', () => {
+  it('uses the visible identifiers when changing a category, reason or period', async () => {
+    request.apiFetch.mockResolvedValue(page([]));
+    render(<IndependentDiagnostics role="steward" accountId="a" scopeReady storage />);
+    const change = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const params = () =>
+      new URL(request.apiFetch.mock.calls.at(-1)![0], 'https://example.test').searchParams;
+    change('User ID', ' 9223372036854775807 ');
+    change('Request, task or operation ID', '  op_AAAAAAAAAAAAAAAAAAAAAA ');
+    change('Category', 'image_discovery');
+    await screen.findByText('No matching diagnostics.');
+    expect(params().get('user_id')).toBe('9223372036854775807');
+    expect(params().get('subject_id')).toBe('op_AAAAAAAAAAAAAAAAAAAAAA');
+    change('User ID', '34');
+    change('Reason', 'capacity_exhausted');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled());
+    expect(params().get('user_id')).toBe('34');
+    expect(params().get('storage')).toBe('capacity_exhausted');
+    change('User ID', '');
+    change('Request, task or operation ID', '');
+    change('Period', '168');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled());
+    expect(params().has('user_id')).toBe(false);
+    expect(params().has('subject_id')).toBe(false);
+    expect(params().get('lookback_hours')).toBe('168');
+  });
+  it('keeps invalid identifiers editable without searching another account and resets safely', async () => {
+    request.apiFetch.mockResolvedValue(page([]));
+    render(<IndependentDiagnostics role="admin" accountId="a" scopeReady />);
+    const user = screen.getByLabelText('User ID');
+    const subject = screen.getByLabelText('Request, task or operation ID');
+    const search = screen.getByRole('button', { name: 'Search' });
+    expect(user).not.toHaveAttribute('maxlength');
+    expect(subject).not.toHaveAttribute('maxlength');
+    for (const value of ['0', '01', '9223372036854775808', '12345678901234567890']) {
+      fireEvent.change(user, { target: { value } });
+      expect(user).toHaveValue(value);
+      expect(user).toHaveAttribute('aria-invalid', 'true');
+      expect(search).toBeDisabled();
+    }
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: '168' } });
+    fireEvent.change(user, { target: { value: '102' } });
+    for (const value of ['req_AAAAAAAAAAAAAAAAAAAAAA X', 'img_AAAAAAAAAAAAAAAAAAAAAB', 'op_1']) {
+      fireEvent.change(subject, { target: { value } });
+      expect(subject).toHaveValue(value);
+      expect(subject).toHaveAttribute('aria-invalid', 'true');
+      expect(search).toBeDisabled();
+    }
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'model_discovery' } });
+    expect(request.apiFetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    await screen.findByText('No matching diagnostics.');
+    expect(user).toHaveValue('');
+    expect(subject).toHaveValue('');
+    const url = new URL(request.apiFetch.mock.calls[0][0], 'https://example.test');
+    expect(url.searchParams.has('subject_id')).toBe(false);
+    expect(url.searchParams.has('user_id')).toBe(false);
+    expect(url.searchParams.get('lookback_hours')).toBe('24');
+  });
+  it('remembers the resolved window and ignores a late result for a different period', async () => {
+    const remember = vi.fn();
+    let release!: (value: unknown) => void;
+    request.apiFetch
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      )
+      .mockResolvedValue({ ...page(), from: 1800000001 - 7 * 86400 });
+    const view = render(
+      <IndependentDiagnostics role="admin" accountId="a" scopeReady remember={remember} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: '168' } });
+    await screen.findByText(/img_AAAAA.*Attempt 3/);
+    await act(async () => release(page([])));
+    expect(screen.queryByText('No matching diagnostics.')).toBeNull();
+    const saved = remember.mock.lastCall![0];
+    expect(saved.filter.from).toBe(1800000001 - 7 * 86400);
+    expect(saved.filter.lookback_hours).toBeUndefined();
+    view.unmount();
+    render(<IndependentDiagnostics role="admin" accountId="a" scopeReady initialQuery={saved} />);
+    await screen.findByText(/img_AAAAA.*Attempt 3/);
+    expect(screen.getByLabelText('Period')).toHaveValue('168');
+    const url = new URL(request.apiFetch.mock.lastCall![0], 'https://example.test');
+    expect(url.searchParams.get('to')).toBe('1800000001');
+    expect(url.searchParams.get('from')).toBe(String(saved.filter.from));
+    expect(url.searchParams.has('lookback_hours')).toBe(false);
+  });
   it('filters missing API bodies and keeps failure reasons separate', async () => {
     const missing = {
       ...entry('3', ''),
@@ -65,9 +155,9 @@ describe('independent management diagnostics', () => {
     expect(await screen.findByText('The upstream body could not be read.')).toBeInTheDocument();
     const url = new URL(request.apiFetch.mock.calls[0][0], 'https://example.test');
     expect(url.searchParams.get('storage')).toBe('read_failure');
-    expect(Number(url.searchParams.get('to')) - Number(url.searchParams.get('from'))).toBe(
-      30 * 86400,
-    );
+    expect(url.searchParams.get('lookback_hours')).toBe('720');
+    expect(url.searchParams.has('from')).toBe(false);
+    expect(url.searchParams.has('to')).toBe(false);
     expect(screen.getByText(/API requests.*req_AAAAA/)).toBeInTheDocument();
   });
   it('loads bodies lazily, keeps external text inert and resets on account changes', async () => {
@@ -169,11 +259,15 @@ describe('independent management diagnostics', () => {
       ([url]) => new URL(String(url), 'https://example.invalid').searchParams,
     );
     expect(queries.map((query) => query.get('before'))).toEqual([null, '5', '4', '5', null]);
-    for (const query of queries) {
+    expect(first.searchParams.get('lookback_hours')).toBe('24');
+    expect(first.searchParams.get('user_id')).toBe('17');
+    for (const query of queries.slice(1)) {
       expect(query.get('user_id')).toBe('17');
-      expect(query.get('from')).toBe(first.searchParams.get('from'));
-      expect(query.get('to')).toBe(first.searchParams.get('to'));
+      expect(query.has('lookback_hours')).toBe(false);
+      expect(query.get('from')).toBe(String(page().from));
+      expect(query.get('to')).toBe(String(page().to));
     }
+    expect(screen.getByText('These results still use the previous filters.')).toBeVisible();
   });
   it('resets visited pages when category, period or submitted filters change', async () => {
     request.apiFetch.mockResolvedValue(page([entry('3')], '3'));
@@ -199,7 +293,7 @@ describe('independent management diagnostics', () => {
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: '168' } });
     const period = await expectFirst();
     expect(period.get('before')).toBeNull();
-    expect(Number(period.get('to')) - Number(period.get('from'))).toBe(7 * 86400);
+    expect(period.get('lookback_hours')).toBe('168');
     await openNext();
     fireEvent.change(screen.getByLabelText('User ID'), { target: { value: '99' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));

@@ -9,6 +9,7 @@ import { Fold } from '@shared/components/ui';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
 import { formatCount } from '@shared/utils/formatNumber';
@@ -531,6 +532,7 @@ function RuleSearch({
 }
 export function Rules({ role, scopeKey, c, canManage, rights }: Scope & { rights: BanRights }) {
   const { t, i18n } = useTranslation();
+  const results = usePageResults(c.rules);
   function author(rule: Rule) {
     const role = rule.updated_by_role;
     return role === 'admin'
@@ -660,7 +662,7 @@ export function Rules({ role, scopeKey, c, canManage, rights }: Scope & { rights
           />
         </Card>
       ) : (
-        <>
+        <div {...results} className="nb-stack">
           {query.error ? (
             <ErrorState error={query.error} onRetry={() => void query.refetch()} />
           ) : query.data ? (
@@ -749,6 +751,7 @@ export function Rules({ role, scopeKey, c, canManage, rights }: Scope & { rights
               )}
               {query.data.changed && <p role="status">{t('common.auditReview.rulesChanged')}</p>}
               <PagePagination
+                resultsId={results.id}
                 metadata={query.data}
                 requestedPage={page}
                 pageSizes={[20, 50, 100]}
@@ -773,7 +776,7 @@ export function Rules({ role, scopeKey, c, canManage, rights }: Scope & { rights
           ) : (
             <LoadingState />
           )}
-        </>
+        </div>
       )}
       <ConfirmDialog
         open={!!removing}

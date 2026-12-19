@@ -2,8 +2,11 @@ package resources
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
 )
@@ -32,6 +35,7 @@ type bindingReplacementCanonical struct {
 }
 
 type updateManualRequest struct {
+	Response             requestField[string]                      `json:"response"`
 	UpstreamModelID      requestField[string]                      `json:"upstream_model_id"`
 	Provider             requestField[string]                      `json:"provider"`
 	ExpectedPairRevision requestField[string]                      `json:"expected_pair_revision"`
@@ -39,6 +43,7 @@ type updateManualRequest struct {
 }
 
 type updateManualCanonical struct {
+	Response             *string                       `json:"response,omitempty"`
 	UpstreamModelID      string                        `json:"upstream_model_id"`
 	Provider             string                        `json:"provider"`
 	ExpectedPairRevision string                        `json:"expected_pair_revision"`
@@ -166,6 +171,14 @@ func (api *httpAPI) createManualEntries(writer http.ResponseWriter, request *htt
 	}
 	result, err := api.repository.CreateManualEntries(request.Context(), principal.UserID, endpointID, keyID, mutation, entries)
 	if err != nil {
+		var duplicates existingManualEntries
+		if errors.As(err, &duplicates) {
+			positions := make([]string, len(duplicates))
+			for i, position := range duplicates {
+				positions[i] = strconv.Itoa(position)
+			}
+			writer.Header().Set("X-Nonbiri-Existing-Entries", strings.Join(positions, ","))
+		}
 		writeResourceError(writer, err)
 		return
 	}
@@ -207,7 +220,7 @@ func (api *httpAPI) updateManualEntry(writer http.ResponseWriter, request *http.
 		return
 	}
 	revision, revisionOK := canonicalExpectedRevision(body.ExpectedPairRevision)
-	if !body.UpstreamModelID.Set || !body.Provider.Set || !body.Replacements.Set || !revisionOK {
+	if (body.Response.Set && body.Response.Value != "receipt") || !body.UpstreamModelID.Set || !body.Provider.Set || !body.Replacements.Set || !revisionOK {
 		writeResourceError(writer, ErrInvalidRequest)
 		return
 	}
@@ -217,6 +230,7 @@ func (api *httpAPI) updateManualEntry(writer http.ResponseWriter, request *http.
 		return
 	}
 	canonical := updateManualCanonical{
+		Response:        optionalPointer(body.Response),
 		UpstreamModelID: body.UpstreamModelID.Value, Provider: body.Provider.Value,
 		ExpectedPairRevision: body.ExpectedPairRevision.Value, Replacements: canonicalReplacements,
 	}
@@ -224,10 +238,10 @@ func (api *httpAPI) updateManualEntry(writer http.ResponseWriter, request *http.
 	if !ok {
 		return
 	}
-	result, err := api.repository.UpdateManualEntry(request.Context(), principal.UserID, endpointID, keyID, entryID, mutation, UpdateManualInput{
+	result, err := api.repository.updateManualEntry(request.Context(), principal.UserID, endpointID, keyID, entryID, mutation, UpdateManualInput{
 		UpstreamModelID: canonical.UpstreamModelID, Provider: canonical.Provider,
 		ExpectedPairRevision: revision, Replacements: replacements,
-	})
+	}, body.Response.Set)
 	if err != nil {
 		writeResourceError(writer, err)
 		return

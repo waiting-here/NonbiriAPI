@@ -864,155 +864,162 @@ export function AttendanceManagement({
           </div>
         </Sheet>
       )}
-      {query.isPending ? (
-        <LoadingState />
-      ) : query.error ? (
-        <ErrorState
-          error={query.error}
-          onRetry={isForbidden(query.error) ? undefined : () => void query.refetch()}
-        />
-      ) : null}
-      {assets.error && (
-        <ErrorState
-          error={assets.error}
-          onRetry={isForbidden(assets.error) ? undefined : () => void assets.refetch()}
-        />
-      )}
-      {query.data && (
-        <p className="nb-small nb-muted">
-          {t('admin.attendance.siteDate', {
-            date: query.data.site_date,
-            zone: formatOffset(query.data.timezone_offset_minutes * 60),
-          })}
-        </p>
-      )}
-      {query.data?.items.length === 0 && (
-        <EmptyState
-          title={t(isEnded ? 'admin.attendance.historyEmpty' : 'admin.attendance.empty')}
-          body={t(isEnded ? 'admin.attendance.historyEmptyBody' : 'admin.attendance.emptyBody')}
-        />
-      )}
-      {isEnded ? (
-        query.data && query.data.items.length > 0 ? (
-          <Panel>
-            <DataTable
-              caption={t('admin.attendance.historyTitle')}
-              rows={query.data.items}
-              rowKey={(period) => period.id}
-              columns={historyColumns}
-            />
-          </Panel>
-        ) : null
-      ) : (
-        <div className="attendance-management__list">
-          {query.data?.items.map((period) => (
-            <Panel
-              key={period.id}
-              aria-label={period.title}
-              className="attendance-management__card"
-            >
-              <PanelHead
-                level={3}
-                title={period.title}
-                actions={
-                  <>
-                    <StatusBadge
-                      tone={
-                        period.status === 'active' && (!period.published || masterEnabled === false)
-                          ? 'warn'
-                          : period.status === 'active'
-                            ? 'ok'
-                            : period.status === 'upcoming'
-                              ? 'info'
-                              : 'neutral'
-                      }
-                    >
-                      {t(
-                        period.status === 'active' && (!period.published || masterEnabled === false)
-                          ? 'admin.attendance.inactive'
-                          : period.status === 'active'
-                            ? 'admin.attendance.statusActive'
-                            : period.status === 'upcoming'
-                              ? 'admin.attendance.statusUpcoming'
-                              : 'admin.attendance.statusEnded',
-                      )}
-                    </StatusBadge>
-                    <StatusBadge tone={period.published ? 'ok' : 'neutral'}>
-                      {t(
-                        period.published ? 'admin.attendance.published' : 'admin.attendance.draft',
-                      )}
-                    </StatusBadge>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={blockedEditor('edit', period.id)}
-                      onClick={() => openEditor({ mode: 'edit', source: period })}
-                    >
-                      {t('admin.attendance.edit')}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={blockedEditor('copy', period.id)}
-                      onClick={() => openEditor({ mode: 'copy', source: period })}
-                    >
-                      {t('admin.audit.copyAttendance')}
-                    </Button>
-                  </>
-                }
+      <div
+        {...pager.results(t(isEnded ? 'admin.attendance.historyTitle' : 'admin.attendance.title'))}
+        className="nb-stack"
+      >
+        {query.isPending ? (
+          <LoadingState />
+        ) : query.error ? (
+          <ErrorState
+            error={query.error}
+            onRetry={isForbidden(query.error) ? undefined : () => void query.refetch()}
+          />
+        ) : null}
+        {assets.error && (
+          <ErrorState
+            error={assets.error}
+            onRetry={isForbidden(assets.error) ? undefined : () => void assets.refetch()}
+          />
+        )}
+        {query.data && (
+          <p className="nb-small nb-muted">
+            {t('admin.attendance.siteDate', {
+              date: query.data.site_date,
+              zone: formatOffset(query.data.timezone_offset_minutes * 60),
+            })}
+          </p>
+        )}
+        {query.data?.items.length === 0 && (
+          <EmptyState
+            title={t(isEnded ? 'admin.attendance.historyEmpty' : 'admin.attendance.empty')}
+            body={t(isEnded ? 'admin.attendance.historyEmptyBody' : 'admin.attendance.emptyBody')}
+          />
+        )}
+        {isEnded ? (
+          query.data && query.data.items.length > 0 ? (
+            <Panel>
+              <DataTable
+                caption={t('admin.attendance.historyTitle')}
+                rows={query.data.items}
+                rowKey={(period) => period.id}
+                columns={historyColumns}
               />
-              <PanelBody>
-                <div className="attendance-management__body">
-                  <CampaignCover cover={period.cover} className="attendance-management__cover" />
-                  <div className="attendance-management__summary">
-                    <p>
-                      <time dateTime={period.start_date}>{period.start_date}</time> —{' '}
-                      <time dateTime={period.end_date}>{period.end_date}</time> ·{' '}
-                      {t(
-                        period.mode === 'consecutive'
-                          ? 'admin.attendance.consecutive'
-                          : 'admin.attendance.cumulative',
-                      )}
-                    </p>
-                    {period.description &&
-                      (period.description.length > 180 ? (
-                        <Fold plain title={t('admin.attendance.collapse')} lazy>
-                          <MarkdownText>{period.description}</MarkdownText>
-                        </Fold>
-                      ) : (
-                        <MarkdownText>{period.description}</MarkdownText>
-                      ))}
-                    <ul className="attendance-management__rewards">
-                      {period.tiers.map((tier) => (
-                        <li
-                          className={
-                            tier.featured
-                              ? 'attendance-management__tier attendance-milestone--featured'
-                              : 'attendance-management__tier'
-                          }
-                          key={tier.days}
-                        >
-                          <MilestoneHeading days={tier.days} featured={tier.featured} />
-                          <RewardSummary items={tier.rewards} assets={assets.data ?? []} />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              </PanelBody>
             </Panel>
-          ))}
-        </div>
-      )}
-      {query.data && (
-        <PagePagination
-          metadata={attendanceMetadata(query.data)}
-          requestedPage={pager.page}
-          onPageChange={pager.setPage}
-          onPageSizeChange={pager.setPageSize}
-          busy={query.isFetching}
-        />
-      )}
+          ) : null
+        ) : (
+          <div className="attendance-management__list">
+            {query.data?.items.map((period) => (
+              <Panel
+                key={period.id}
+                aria-label={period.title}
+                className="attendance-management__card"
+              >
+                <PanelHead
+                  level={3}
+                  title={period.title}
+                  actions={
+                    <>
+                      <StatusBadge
+                        tone={
+                          period.status === 'active' &&
+                          (!period.published || masterEnabled === false)
+                            ? 'warn'
+                            : period.status === 'active'
+                              ? 'ok'
+                              : period.status === 'upcoming'
+                                ? 'info'
+                                : 'neutral'
+                        }
+                      >
+                        {t(
+                          period.status === 'active' &&
+                            (!period.published || masterEnabled === false)
+                            ? 'admin.attendance.inactive'
+                            : period.status === 'active'
+                              ? 'admin.attendance.statusActive'
+                              : period.status === 'upcoming'
+                                ? 'admin.attendance.statusUpcoming'
+                                : 'admin.attendance.statusEnded',
+                        )}
+                      </StatusBadge>
+                      <StatusBadge tone={period.published ? 'ok' : 'neutral'}>
+                        {t(
+                          period.published
+                            ? 'admin.attendance.published'
+                            : 'admin.attendance.draft',
+                        )}
+                      </StatusBadge>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={blockedEditor('edit', period.id)}
+                        onClick={() => openEditor({ mode: 'edit', source: period })}
+                      >
+                        {t('admin.attendance.edit')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={blockedEditor('copy', period.id)}
+                        onClick={() => openEditor({ mode: 'copy', source: period })}
+                      >
+                        {t('admin.audit.copyAttendance')}
+                      </Button>
+                    </>
+                  }
+                />
+                <PanelBody>
+                  <div className="attendance-management__body">
+                    <CampaignCover cover={period.cover} className="attendance-management__cover" />
+                    <div className="attendance-management__summary">
+                      <p>
+                        <time dateTime={period.start_date}>{period.start_date}</time> —{' '}
+                        <time dateTime={period.end_date}>{period.end_date}</time> ·{' '}
+                        {t(
+                          period.mode === 'consecutive'
+                            ? 'admin.attendance.consecutive'
+                            : 'admin.attendance.cumulative',
+                        )}
+                      </p>
+                      {period.description &&
+                        (period.description.length > 180 ? (
+                          <Fold plain title={t('admin.attendance.collapse')} lazy>
+                            <MarkdownText>{period.description}</MarkdownText>
+                          </Fold>
+                        ) : (
+                          <MarkdownText>{period.description}</MarkdownText>
+                        ))}
+                      <ul className="attendance-management__rewards">
+                        {period.tiers.map((tier) => (
+                          <li
+                            className={
+                              tier.featured
+                                ? 'attendance-management__tier attendance-milestone--featured'
+                                : 'attendance-management__tier'
+                            }
+                            key={tier.days}
+                          >
+                            <MilestoneHeading days={tier.days} featured={tier.featured} />
+                            <RewardSummary items={tier.rewards} assets={assets.data ?? []} />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </PanelBody>
+              </Panel>
+            ))}
+          </div>
+        )}
+        {query.data && (
+          <PagePagination
+            metadata={attendanceMetadata(query.data)}
+            {...pager.controls}
+            busy={query.isFetching}
+          />
+        )}
+      </div>
     </section>
   );
 }

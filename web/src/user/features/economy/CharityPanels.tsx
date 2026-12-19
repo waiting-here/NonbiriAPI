@@ -1,11 +1,14 @@
-import { exceedsCodePointLimit } from '@shared/utils/textLimits';
+import { keySharingEnded, keyEndReasonLabel } from '@shared/operations/donationLifecycle';
+import { DonationDecisionDialog, DonationEditor, type DonationDecision } from './DonationEditor';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
+import type { OwnerDonationKeySummary, OwnerDonationPage } from './donationPages';
+import { KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
+import { donationDecisionKey } from '@shared/components/donationHandlingCopy';
 import { DonationStatusBadge } from '@shared/components/UseSummary';
 import { DonationUsesPanel } from '@shared/components/DonationUsesPanel';
 import { ServiceHealth } from '@shared/components/ResourceHealth';
 import { OwnerUseAddition } from './OwnerUseAddition';
 import { DonationShareFields } from './DonationShareFields';
-import { contextPriceProps, contextRows } from './contextPrices';
-import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { useEndpointCreateOptions } from '../core/queries';
 import {
   useCallback,
@@ -21,7 +24,6 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { useTranslation } from 'react-i18next';
 import {
   Field,
-  FilterBar,
   FormActions,
   Fold,
   Note,
@@ -33,21 +35,29 @@ import {
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 import { DonationConnectorLabel } from './DonationConnectorLabel';
-import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { CopyValue } from '@shared/components/CopyValue';
 import { MarkdownText } from '@shared/components/MarkdownText';
-import { CharityPriceTable, type CharityPriceRow } from '@shared/components/CharityPriceTable';
-import { Card, EmptyState, ErrorState } from '@shared/components/States';
+import { Card, ErrorState } from '@shared/components/States';
 import { formatDateTime } from '@shared/utils/datetime';
 import { TimeInput } from '@shared/components/TimeInput';
 import { RecurringLimitsDisclosure } from '@shared/components/RecurringLimitsDisclosure';
 import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
-import { isConflictError, isResponseUnknown, type CreateDonationInput } from './api';
+import {
+  isConflictError,
+  isResponseUnknown,
+  validDonationDescription,
+  type CreateDonationInput,
+} from './api';
 import { charityControlCopy } from '@shared/components/charityControlCopy';
 import { DonationThanks } from '@shared/components/DonationControlFacts';
 import { CreditAmount, ExactCount } from './ExactValue';
-import { maskedKey } from './format';
-import { isDimensionExhausted } from './normalize';
+import { maskedKey } from '@shared/operations/maskedKey';
+import {
+  DonationKeyDetails,
+  type KeyLayout,
+  type KeyTarget,
+} from '@shared/components/DonationKeyList';
+import { type DonationQuota } from '@shared/operations/donationQuota';
+import { DonationQuotaNotice } from '@shared/components/DonationQuota';
 import { KeyRateLimitTime } from '@shared/components/KeyRateLimitTime';
 import { DonationResourcePicker, resolvePreselectedDonationChoice } from './DonationResourcePicker';
 import { OwnerFailureReset } from './OwnerFailureReset';
@@ -58,12 +68,12 @@ import {
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
 import {
   useCreateDonation,
+  economyKeys,
   useEditDonation,
   useTerminateDonation,
   useWithdrawDonation,
 } from './queries';
 import type {
-  CharityCapability,
   Donation,
   DonationIntakeState,
   DonationKey,
@@ -72,31 +82,7 @@ import type {
 } from './types';
 
 const DRAFT_STORAGE_PREFIX = 'nonbiri:charity-donation-draft:v1';
-const keyStateLabels: Record<DonationKey['charityState'], string> = {
-  pending: 'user.charity.keyState.pending',
-  disabled: 'user.charity.keyState.disabled',
-  suspended: 'user.charity.keyState.suspended',
-  exhausted: 'user.charity.keyState.exhausted',
-  expired: 'user.charity.keyState.expired',
-  ended: 'user.charity.keyState.ended',
-  available: 'user.charity.keyState.available',
-  rate_limited: 'user.charity.keyState.rate_limited',
-};
-const capabilityTones: Record<CharityCapability['state'], StatusTone> = {
-  feature_disabled: 'bad',
-  no_models: 'neutral',
-  no_candidates: 'warn',
-  available: 'ok',
-};
-type DonationKeyDisplayState =
-  | DonationKey['charityState']
-  | 'physical_disabled'
-  | 'failure_disabled'
-  | 'charity_paused'
-  | 'price_exhausted'
-  | 'calls_exhausted'
-  | 'tokens_exhausted';
-const keyStateTones: Record<DonationKeyDisplayState, StatusTone> = {
+const keyStateTones: Record<DonationKey['charityState'], StatusTone> = {
   pending: 'warn',
   disabled: 'neutral',
   suspended: 'warn',
@@ -105,15 +91,7 @@ const keyStateTones: Record<DonationKeyDisplayState, StatusTone> = {
   ended: 'bad',
   available: 'ok',
   rate_limited: 'warn',
-  physical_disabled: 'bad',
-  failure_disabled: 'bad',
-  charity_paused: 'neutral',
-  price_exhausted: 'warn',
-  calls_exhausted: 'warn',
-  tokens_exhausted: 'warn',
 };
-
-export type DonationOverviewFilter = 'all' | 'available' | 'blocked' | 'ended';
 
 type DonationSelectionMode =
   | { kind: 'custom' }
@@ -132,15 +110,6 @@ function classifyDonationSelection(choices: readonly EndpointKeyChoice[]): Donat
     return { kind: 'cross_channel' };
   }
   return { kind: 'mainstream', channelId: first.channelId, channelName: first.name };
-}
-
-function validDonationDescription(value: string): boolean {
-  if (!value.trim() || exceedsCodePointLimit(value, 1024)) return false;
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) return false;
-  }
-  return true;
 }
 
 function MutationNotice({ error, successKey }: { error: unknown; successKey?: string }) {
@@ -167,108 +136,6 @@ function MutationNotice({ error, successKey }: { error: unknown; successKey?: st
       {t(successKey)}
     </p>
   ) : null;
-}
-
-export function CharityCapabilityPanel({ capability }: { capability: CharityCapability }) {
-  const { t } = useTranslation();
-  const [modelQuery, setModelQuery] = useState('');
-  const [modelQueryDraft, setModelQueryDraft] = useState('');
-  const [pricingMode, setPricingMode] = useState('');
-  const available = capability.state === 'available';
-  const models = capability.models.filter(
-    (model) =>
-      (!pricingMode || model.pricing.mode === pricingMode) &&
-      model.fullName.toLocaleLowerCase().includes(modelQuery.trim().toLocaleLowerCase()),
-  );
-  return (
-    <Card className="economy-capability-card">
-      <div className="card-title-row">
-        <div>
-          <h2>{t('user.charity.callCapabilityTitle')}</h2>
-        </div>
-        <StatusBadge tone={capabilityTones[capability.state]}>
-          {t(`user.charity.capabilityState.${capability.state}`)}
-        </StatusBadge>
-      </div>
-      <p>{t(`user.charity.capabilityBody.${capability.state}`)}</p>
-      {available &&
-      (capability.models.length > 1 || modelQuery || modelQueryDraft || pricingMode) ? (
-        <FilterBar
-          activeCount={[modelQuery, pricingMode].filter(Boolean).length}
-          onSubmit={() => setModelQuery(modelQueryDraft)}
-          onReset={() => {
-            setModelQueryDraft('');
-            setModelQuery('');
-            setPricingMode('');
-          }}
-          search={
-            <Field label={t('user.charity.searchModels')}>
-              {(field) => (
-                <input
-                  {...field}
-                  type="search"
-                  placeholder={t('user.charity.modelSearchPlaceholder')}
-                  value={modelQueryDraft}
-                  maxLength={133}
-                  onChange={(event) => setModelQueryDraft(event.target.value)}
-                />
-              )}
-            </Field>
-          }
-          secondaryAlwaysVisible
-          secondary={
-            <Field label={t('user.charity.pricingFilter')}>
-              {(field) => (
-                <select
-                  {...field}
-                  aria-label={t('user.charity.pricingFilter')}
-                  value={pricingMode}
-                  onChange={(event) => setPricingMode(event.target.value)}
-                >
-                  <option value="">{t('user.charity.allPricing')}</option>
-                  <option value="per_request">{t('user.charity.requestPrice')}</option>
-                  <option value="per_token">{t('user.charity.tokenPricing')}</option>
-                  <option value="per_search_unit">
-                    {t('common.modalityPricing.perSearchUnit')}
-                  </option>
-                </select>
-              )}
-            </Field>
-          }
-        />
-      ) : null}
-      {available && models.length === 0 ? <p>{t('common.noResultsBody')}</p> : null}
-      {available ? (
-        <ul className="economy-model-list" aria-label={t('user.charity.availableModels')}>
-          {models.map((model) => {
-            const rows: CharityPriceRow[] = contextRows(model.pricing, t);
-            return (
-              <li key={model.id}>
-                <div className="economy-model-heading">
-                  <CopyValue value={model.fullName} label={t('user.charity.modelName')} />
-                  <ModelTypesSummary value={model.modelTypes} />
-                </div>
-                <CharityPriceTable
-                  {...contextPriceProps(model.pricing, t)}
-                  mode={model.pricing.mode}
-                  rows={rows}
-                  serverNow={capability.serverNow}
-                  effectiveDiscount={model.effectiveDiscount}
-                  recurringDiscount={model.recurringDiscount}
-                  discount={{
-                    enabled: model.discount.enabled,
-                    percent: model.discount.percent,
-                    ...(model.discount.startAt !== null ? { startAt: model.discount.startAt } : {}),
-                    ...(model.discount.endAt !== null ? { endAt: model.discount.endAt } : {}),
-                  }}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-    </Card>
-  );
 }
 
 export function DonationIntakePanel({ state }: { state: DonationIntakeState }) {
@@ -929,56 +796,41 @@ export function DonationComposer({
   );
 }
 
-function keyStateKeys(key: DonationKey): DonationKeyDisplayState[] {
-  if (key.charityState === 'expired') return ['expired'];
-  if (key.charityState === 'ended') return ['ended'];
-  if (key.charityState === 'pending') return ['pending'];
-  const states: DonationKeyDisplayState[] = [];
-  if (!key.physicalEnabled) states.push('physical_disabled');
-  if (key.charityState === 'suspended') states.push('suspended');
-  if (key.streak.failureDisabled) states.push('failure_disabled');
-  if (key.charityState === 'disabled' && key.physicalEnabled && !key.streak.failureDisabled) {
-    states.push('charity_paused');
-  }
-  if (key.charityState === 'exhausted') {
-    if (
-      isDimensionExhausted(key.limits.price, key.usage.priceUsed, key.usage.priceInflight, true)
-    ) {
-      states.push('price_exhausted');
-    }
-    if (isDimensionExhausted(key.limits.calls, key.usage.callsUsed, key.usage.callsInflight)) {
-      states.push('calls_exhausted');
-    }
-    if (isDimensionExhausted(key.limits.tokens, key.usage.tokensUsed, key.usage.tokensInflight)) {
-      states.push('tokens_exhausted');
-    }
-    if (states.length === 0) states.push('exhausted');
-  }
-  if (key.charityState === 'available' && states.length === 0) states.push('available');
-  return states.length > 0 ? states : [key.charityState];
+function ownerDonationQuotas({ limits, usage }: DonationKey): DonationQuota[] {
+  return [
+    { metric: 'price', limit: limits.price, used: usage.priceUsed, inflight: usage.priceInflight },
+    { metric: 'calls', limit: limits.calls, used: usage.callsUsed, inflight: usage.callsInflight },
+    {
+      metric: 'tokens',
+      limit: limits.tokens,
+      used: usage.tokensUsed,
+      inflight: usage.tokensInflight,
+    },
+    {
+      metric: 'input_tokens',
+      limit: limits.inputTokens ?? null,
+      used: usage.inputTokensUsed ?? '0',
+      inflight: usage.inputTokensInflight ?? '0',
+    },
+    {
+      metric: 'output_tokens',
+      limit: limits.outputTokens ?? null,
+      used: usage.outputTokensUsed ?? '0',
+      inflight: usage.outputTokensInflight ?? '0',
+    },
+  ];
 }
 
-function keyBlockingReasons(key: DonationKey): string[] {
-  if (key.charityState === 'ended' || key.charityState === 'expired') return [];
-  return keyStateKeys(key).filter((state) => state !== 'available');
-}
-
-function LimitValue({
-  limit,
-  used,
-  inflight,
-  amount = false,
-  unit,
-}: {
-  limit: string | null;
-  used: string;
-  inflight: string;
-  amount?: boolean;
-  unit?: string;
-}) {
+function LimitValue({ metric, limit, used, inflight }: DonationQuota) {
   const { t } = useTranslation();
-  const value = (input: string) =>
-    amount ? <CreditAmount value={input} /> : <ExactCount value={input} unit={unit} />;
+  const value = (input: string) => {
+    if (metric === 'price') return <CreditAmount value={input} />;
+    const unit =
+      metric === 'calls'
+        ? undefined
+        : t(input === '1' ? 'user.charity.oneTokenUnit' : 'user.charity.tokensUnit');
+    return <ExactCount value={input} unit={unit} />;
+  };
   return (
     <div className="economy-limit-values">
       <span>
@@ -999,42 +851,77 @@ export function DonationKeyPanel({
   accountID,
   donationId,
   donationStatus,
-  donationSummary,
   donationRevision,
-  compact = false,
-  showDonationLink = true,
+  keyPage,
+  useBatch,
+  layout = 'standalone',
+  target,
   returnTo,
   ruleSummary,
 }: {
-  donationKey: DonationKey;
+  donationKey: DonationKey & Pick<OwnerDonationKeySummary, 'serviceLimits'>;
   accountID?: string;
   donationId?: string;
   donationStatus?: Donation['status'];
-  donationSummary?: Donation['useSummary'];
   donationRevision?: string;
-  compact?: boolean;
-  showDonationLink?: boolean;
+  keyPage?: QueryKey;
+  useBatch?: readonly string[] | undefined;
+  layout?: KeyLayout;
+  target?: KeyTarget | undefined;
   returnTo?: string;
   ruleSummary?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const controlCopy = charityControlCopy(i18n.language);
-  const states = keyStateKeys(donationKey);
-  const blockingReasons = keyBlockingReasons(donationKey);
+  const location = useLocation();
+  const donationPath = donationId ? `/charity/donations/${donationId}` : '/charity';
+  const returnParams = new URLSearchParams(location.search);
+  if (layout !== 'standalone') returnParams.set('donation_key', donationKey.id);
+  const serviceReturn = {
+    returnTo,
+    donationReturnTo:
+      donationId && location.pathname === donationPath && returnParams.size
+        ? donationPath + '?' + returnParams.toString()
+        : donationPath,
+  };
+  const quotas = ownerDonationQuotas(donationKey);
+  const ended = keySharingEnded(donationKey.charityState, donationKey.endedReason, donationStatus);
+  const reason = keyEndReasonLabel(donationKey.charityState, donationKey.endedReason);
+  const headings = {
+    price: t('user.charity.priceQuota'),
+    calls: t('user.charity.callQuota'),
+    tokens: t('user.charity.tokenQuota'),
+    input_tokens: controlCopy.inputTokens,
+    output_tokens: controlCopy.outputTokens,
+  };
+  const client = useQueryClient();
+  const refreshPolicy = async () => {
+    if (!accountID || !donationId) return;
+    await client.invalidateQueries({ queryKey: economyKeys.owner(accountID) });
+    const detail = client.getQueryState<Donation>(economyKeys.donation(accountID, donationId));
+    if (!detail?.data || detail.error || detail.isInvalidated || detail.fetchStatus !== 'idle')
+      return;
+    if (!keyPage)
+      return detail.data.keys.some((item) => item.id === donationKey.id)
+        ? detail.data.revision
+        : undefined;
+    const page = client.getQueryState<OwnerDonationPage<OwnerDonationKeySummary>>(keyPage);
+    if (!page?.data || page.error || page.isInvalidated || page.fetchStatus !== 'idle') return;
+    const current = page.data.data.find((item) => item.id === donationKey.id);
+    return current?.donationRevision === detail.data.revision
+      ? current.donationRevision
+      : undefined;
+  };
   return (
-    <article className="economy-donation-key">
+    <article className={target ? 'economy-donation-key is-selected' : 'economy-donation-key'}>
       <div className="item-header">
         <div>
-          {donationId && showDonationLink ? (
-            <Link
-              className="eyebrow"
-              to={`/charity/donations/${donationId}`}
-              state={returnTo ? { returnTo } : undefined}
-            >
-              {t('user.charity.donationNumber', { id: donationId })}
-            </Link>
-          ) : null}
-          <h4 className="mono">{maskedKey(donationKey.displayHead, donationKey.displayTail)}</h4>
+          <h4 className="mono donation-key-heading" tabIndex={-1} ref={target?.headingRef}>
+            {layout !== 'standalone' ? (
+              <span className="nb-muted">#{donationKey.id} · </span>
+            ) : null}
+            <bdi>{maskedKey(donationKey.displayHead, donationKey.displayTail)}</bdi>
+          </h4>
           <p className="item-meta">
             {donationKey.source.kind === 'mainstream'
               ? donationKey.source.name
@@ -1044,74 +931,29 @@ export function DonationKeyPanel({
           </p>
         </div>
         <div className="economy-status-stack">
-          {donationStatus ? (
-            <DonationStatusBadge status={donationStatus} summary={donationSummary} />
-          ) : null}
-          <StatusBadge tone={donationKey.physicalEnabled ? 'ok' : 'bad'}>
+          <StatusBadge tone={donationKey.physicalEnabled ? 'neutral' : 'bad'}>
             {donationKey.physicalEnabled
               ? t('user.charity.physicalEnabled')
               : t('user.charity.physicalDisabled')}
           </StatusBadge>
           <StatusBadge tone={keyStateTones[donationKey.charityState]}>
-            {t(keyStateLabels[donationKey.charityState])}
+            {t(`user.charity.keyState.${donationKey.charityState}`)}
           </StatusBadge>
-          {states
-            .filter((state) => state !== donationKey.charityState)
-            .map((state) => (
-              <StatusBadge key={state} tone={keyStateTones[state]}>
-                {t(`user.charity.keyState.${state}`)}
-              </StatusBadge>
-            ))}
+          {donationKey.streak.failureDisabled &&
+          !['ended', 'expired', 'pending'].includes(donationKey.charityState) ? (
+            <StatusBadge tone="bad">{t('user.charity.keyState.failure_disabled')}</StatusBadge>
+          ) : null}
         </div>
       </div>
-      {accountID &&
-      donationId &&
-      donationRevision &&
-      donationKey.endpointId !== undefined &&
-      (donationStatus === 'pending' || donationStatus === 'approved') &&
-      donationKey.endedReason === null &&
-      donationKey.charityState !== 'ended' &&
-      donationKey.charityState !== 'expired' ? (
-        <Fold plain lazy title={t('common.connections.addServices')}>
-          <OwnerUseAddition
-            accountId={accountID}
-            donationId={donationId}
-            donationRevision={donationRevision}
-            donationKey={donationKey}
-          />
-        </Fold>
-      ) : null}
-      {accountID && donationKey.endpointId && donationKey.endpointKeyId ? (
-        <div className="nb-actions">
-          <Link
-            className="nb-btn nb-btn--secondary"
-            to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}&edit_key=1`}
-            state={{
-              returnTo,
-              donationReturnTo: donationId ? `/charity/donations/${donationId}` : '/charity',
-            }}
-          >
-            {t('user.charity.editSharedKeyLimits')}
-          </Link>
-          <Link
-            className="nb-btn nb-btn--ghost"
-            to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}`}
-            state={{
-              returnTo,
-              donationReturnTo: donationId ? `/charity/donations/${donationId}` : '/charity',
-            }}
-          >
-            {t('user.charity.manageKeyInService')}
-          </Link>
-        </div>
-      ) : null}
+      <DonationQuotaNotice state={donationKey.charityState} rows={quotas} />
       <KeyRateLimitTime
         until={donationKey.rateLimitedUntil}
         smartBackoff={donationKey.smartBackoff}
       />
       <ServiceHealth statuses={donationKey.serviceStatuses} />
-      {accountID && donationId && donationKey.endedReason === null ? (
+      {accountID && donationId && !ended ? (
         <DonationUsesPanel
+          useBatch={useBatch}
           role="owner"
           accountId={accountID}
           donationId={donationId}
@@ -1119,16 +961,6 @@ export function DonationKeyPanel({
         />
       ) : null}
       <dl className="detail-grid economy-key-status-details">
-        {blockingReasons.length > 0 ? (
-          <div className="detail-row">
-            <dt>{t('user.charity.blockingReasons')}</dt>
-            <dd>
-              {blockingReasons.length === 0
-                ? t('user.charity.noBlockingReason')
-                : blockingReasons.map((state) => t(`user.charity.keyState.${state}`)).join(' · ')}
-            </dd>
-          </div>
-        ) : null}
         <div className="detail-row">
           <dt>{t('user.charity.effectiveExpiry')}</dt>
           <dd>
@@ -1137,170 +969,185 @@ export function DonationKeyPanel({
               : formatDateTime(donationKey.expiresAt)}
           </dd>
         </div>
-      </dl>
-      <Fold
-        plain
-        className="economy-key-details"
-        defaultOpen={!compact}
-        title={t('user.charity.quotaDetails')}
-      >
-        <div className="economy-limit-grid">
-          <section>
-            <h5>{t('user.charity.priceQuota')}</h5>
-            <LimitValue
-              limit={donationKey.limits.price}
-              used={donationKey.usage.priceUsed}
-              inflight={donationKey.usage.priceInflight}
-              amount
-            />
-          </section>
-          <section>
-            <h5>{t('user.charity.callQuota')}</h5>
-            <LimitValue
-              limit={donationKey.limits.calls}
-              used={donationKey.usage.callsUsed}
-              inflight={donationKey.usage.callsInflight}
-            />
-          </section>
-          <section>
-            <h5>{t('user.charity.tokenQuota')}</h5>
-            <LimitValue
-              limit={donationKey.limits.tokens}
-              used={donationKey.usage.tokensUsed}
-              inflight={donationKey.usage.tokensInflight}
-              unit={t('user.charity.tokensUnit')}
-            />
-          </section>
-          <section>
-            <h5>{controlCopy.inputTokens}</h5>
-            <LimitValue
-              limit={donationKey.limits.inputTokens ?? null}
-              used={donationKey.usage.inputTokensUsed ?? '0'}
-              inflight={donationKey.usage.inputTokensInflight ?? '0'}
-              unit={t('user.charity.tokensUnit')}
-            />
-          </section>
-          <section>
-            <h5>{controlCopy.outputTokens}</h5>
-            <LimitValue
-              limit={donationKey.limits.outputTokens ?? null}
-              used={donationKey.usage.outputTokensUsed ?? '0'}
-              inflight={donationKey.usage.outputTokensInflight ?? '0'}
-              unit={t('user.charity.tokensUnit')}
-            />
-          </section>
-        </div>
-        <dl className="detail-grid economy-key-metadata">
-          {donationKey.inputTokenReserve != null && donationKey.outputTokenReserve != null ? (
-            <>
-              <div className="detail-row">
-                <dt>{controlCopy.inputReserve}</dt>
-                <dd>
-                  <ExactCount value={donationKey.inputTokenReserve} />
-                </dd>
-              </div>
-              <div className="detail-row">
-                <dt>{controlCopy.outputReserve}</dt>
-                <dd>
-                  <ExactCount value={donationKey.outputTokenReserve} />
-                </dd>
-              </div>
-            </>
-          ) : null}
-          {donationKey.breakdownStartedAt ? (
-            <div className="detail-row">
-              <dt>{controlCopy.breakdown}</dt>
-              <dd>{formatDateTime(donationKey.breakdownStartedAt)}</dd>
-            </div>
-          ) : null}
+        {donationKey.streak.count !== '0' || donationKey.streak.failureDisabled ? (
           <div className="detail-row">
-            <dt>{controlCopy.unattributed}</dt>
+            <dt>{t('common.resourceHealth.keyFailures', { count: donationKey.streak.count })}</dt>
             <dd>
-              <ExactCount value={donationKey.usage.unattributedTotalTokens ?? '0'} />
+              {donationKey.streak.failureDisabled
+                ? t('common.resourceHealth.states.failure_disabled')
+                : t('common.resourceHealth.failureNotPaused')}
             </dd>
           </div>
-          <div className="detail-row">
-            <dt>{t('user.charity.tokenReserve')}</dt>
-            <dd>
-              <ExactCount
-                value={String(donationKey.tokenReserve)}
-                unit={t('user.charity.tokensPerRequest')}
-              />
-            </dd>
-          </div>
-          {donationKey.streak.count !== '0' || donationKey.streak.failureDisabled ? (
-            <div className="detail-row">
-              <dt>{t('common.resourceHealth.keyFailures', { count: donationKey.streak.count })}</dt>
-              <dd>
-                {donationKey.streak.failureDisabled
-                  ? t('common.resourceHealth.states.failure_disabled')
-                  : t('common.resourceHealth.states.available')}
-              </dd>
-            </div>
-          ) : null}
+        ) : null}
+        {reason ? (
           <div className="detail-row">
             <dt>{t('user.charity.endedReason')}</dt>
-            <dd>
-              {donationKey.endedReason
-                ? t(`user.charity.endedReasonValue.${donationKey.endedReason}`)
-                : t('user.charity.notEnded')}
-            </dd>
+            <dd>{t(reason)}</dd>
           </div>
-        </dl>
-      </Fold>
-      {ruleSummary}
-      {accountID && donationId && donationRevision ? (
-        <FailurePolicyControl
-          key={`policy:${accountID}:${donationId}:${donationKey.id}`}
-          role="owner"
-          donationID={donationId}
-          keyID={donationKey.id}
-          revision={donationRevision}
-          threshold={donationKey.failureDisableThreshold}
-        />
-      ) : null}
+        ) : null}
+      </dl>
       {accountID && donationId && donationRevision ? (
         <OwnerFailureReset
           key={`failure-reset:${accountID}:${donationId}:${donationKey.id}`}
           donationID={donationId}
           keyID={donationKey.id}
           revision={donationRevision}
+          ended={ended}
+          compact={layout === 'compact'}
           disabled={
             (!donationKey.streak.failureDisabled &&
               Number(donationKey.streak.count) === 0 &&
               !donationKey.serviceStatuses?.some(
                 (service) => service.failure_disabled || Number(service.failure_streak) > 0,
               )) ||
-            ['pending', 'expired', 'ended'].includes(donationKey.charityState) ||
+            ended ||
+            donationKey.charityState === 'pending' ||
             (donationStatus !== undefined && donationStatus !== 'approved')
           }
         />
       ) : null}
-      {accountID && donationId ? (
-        <RecurringLimitsDisclosure
-          key={`recurring:${accountID}:${donationId}:${donationKey.id}`}
-          role="owner"
-          accountId={accountID}
-          donationId={donationId}
-          keyId={donationKey.id}
-        />
-      ) : null}
+      <DonationKeyDetails
+        layout={layout}
+        target={target}
+        finalThreshold={ended ? donationKey.failureDisableThreshold : null}
+      >
+        {donationKey.serviceLimits ? (
+          <div className="nb-stack" role="group" aria-label={t('user.charity.serviceLimits')}>
+            <strong>{t('user.charity.serviceLimits')}</strong>
+            <KeyLimitSummary
+              concurrency={donationKey.serviceLimits.maxConcurrency}
+              rpm={donationKey.serviceLimits.maxRPM}
+              queue={donationKey.serviceLimits}
+            />
+          </div>
+        ) : null}
+        {accountID &&
+        donationId &&
+        donationRevision &&
+        donationKey.endpointId !== undefined &&
+        (donationStatus === 'pending' || donationStatus === 'approved') &&
+        !ended ? (
+          <Fold plain lazy title={t('common.connections.addServices')}>
+            <OwnerUseAddition
+              useBatch={useBatch}
+              accountId={accountID}
+              donationId={donationId}
+              donationRevision={donationRevision}
+              donationKey={donationKey}
+            />
+          </Fold>
+        ) : null}
+        {accountID && donationKey.endpointId && donationKey.endpointKeyId ? (
+          <div className="nb-actions">
+            <Link
+              className="nb-btn nb-btn--secondary"
+              to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}&edit_key=1`}
+              state={serviceReturn}
+            >
+              {t('user.charity.editSharedKeyLimits')}
+            </Link>
+            <Link
+              className="nb-btn nb-btn--ghost"
+              to={`/endpoints/${encodeURIComponent(donationKey.endpointId)}?focus_key_id=${encodeURIComponent(donationKey.endpointKeyId)}`}
+              state={serviceReturn}
+            >
+              {t('user.charity.manageKeyInService')}
+            </Link>
+          </div>
+        ) : null}
+        <Fold
+          plain
+          className="economy-key-details"
+          defaultOpen={layout !== 'compact'}
+          title={t('user.charity.quotaDetails')}
+        >
+          <div className="economy-limit-grid">
+            {quotas.map((row) => (
+              <section key={row.metric}>
+                <h5>{headings[row.metric]}</h5>
+                <LimitValue {...row} />
+              </section>
+            ))}
+          </div>
+          <dl className="detail-grid economy-key-metadata">
+            {donationKey.inputTokenReserve != null && donationKey.outputTokenReserve != null ? (
+              <>
+                <div className="detail-row">
+                  <dt>{controlCopy.inputReserve}</dt>
+                  <dd>
+                    <ExactCount value={donationKey.inputTokenReserve} />
+                  </dd>
+                </div>
+                <div className="detail-row">
+                  <dt>{controlCopy.outputReserve}</dt>
+                  <dd>
+                    <ExactCount value={donationKey.outputTokenReserve} />
+                  </dd>
+                </div>
+              </>
+            ) : null}
+            {donationKey.breakdownStartedAt ? (
+              <div className="detail-row">
+                <dt>{controlCopy.breakdown}</dt>
+                <dd>{formatDateTime(donationKey.breakdownStartedAt)}</dd>
+              </div>
+            ) : null}
+            <div className="detail-row">
+              <dt>{controlCopy.unattributed}</dt>
+              <dd>
+                <ExactCount value={donationKey.usage.unattributedTotalTokens ?? '0'} />
+              </dd>
+            </div>
+            <div className="detail-row">
+              <dt>{t('user.charity.tokenReserve')}</dt>
+              <dd>
+                <ExactCount
+                  value={String(donationKey.tokenReserve)}
+                  unit={t(
+                    donationKey.tokenReserve === 1
+                      ? 'user.charity.tokenPerRequest'
+                      : 'user.charity.tokensPerRequest',
+                  )}
+                />
+              </dd>
+            </div>
+          </dl>
+        </Fold>
+        {ruleSummary}
+        {accountID && donationId && donationRevision ? (
+          <FailurePolicyControl
+            key={`policy:${accountID}:${donationId}:${donationKey.id}`}
+            role="owner"
+            donationID={donationId}
+            keyID={donationKey.id}
+            revision={donationRevision}
+            threshold={donationKey.failureDisableThreshold}
+            ended={ended}
+            refresh={refreshPolicy}
+          />
+        ) : null}
+        {accountID && donationId ? (
+          <RecurringLimitsDisclosure
+            key={`recurring:${accountID}:${donationId}:${donationKey.id}`}
+            role="owner"
+            accountId={accountID}
+            donationId={donationId}
+            keyId={donationKey.id}
+          />
+        ) : null}
+      </DonationKeyDetails>
     </article>
   );
 }
 
 export function DonationCard({
   donation,
-  accountID,
-  showDetailLink = true,
-  visibleKeys,
+  readAt,
   keysContent,
   disabled = false,
 }: {
   donation: Donation;
-  accountID?: string;
-  showDetailLink?: boolean;
-  visibleKeys?: readonly DonationKey[];
+  readAt?: number;
   keysContent?: ReactNode;
   disabled?: boolean;
 }) {
@@ -1309,104 +1156,126 @@ export function DonationCard({
   const withdraw = useWithdrawDonation();
   const terminate = useTerminateDonation();
   const [editing, setEditing] = useState(false);
-  const [description, setDescription] = useState(donation.description);
-  const [confirmation, setConfirmation] = useState<'withdraw' | 'terminate' | null>(null);
-  const [localError, setLocalError] = useState<unknown>(null);
-  const [validation, setValidation] = useState('');
-  const [successKey, setSuccessKey] = useState<string>();
-  const [blockedAuthority, setBlockedAuthority] = useState<{
-    operation: 'edit' | 'withdraw' | 'terminate';
-    baselineGeneration: number;
+  const [confirmation, setConfirmation] = useState<DonationDecision | null>(null);
+  const operations = { edit, withdraw, terminate };
+  type Operation = keyof typeof operations;
+  const [result, setResult] = useState<{
+    operation: Operation;
+    baseline: number;
+    revision: string;
+    readAt?: number;
+    receipt?: Donation;
+    error?: unknown;
   } | null>(null);
-  const blockedMutation =
-    blockedAuthority?.operation === 'edit'
-      ? edit
-      : blockedAuthority?.operation === 'withdraw'
-        ? withdraw
-        : blockedAuthority?.operation === 'terminate'
-          ? terminate
-          : null;
-  const authorityAdvanced = Boolean(
-    blockedAuthority &&
-    blockedMutation &&
-    blockedMutation.reconcileGeneration > blockedAuthority.baselineGeneration,
+  const last = result && operations[result.operation];
+  const current = Boolean(
+    result &&
+    last &&
+    (last.reconcileGeneration > result.baseline ||
+      (!disabled && (result.revision !== donation.revision || result.readAt !== readAt))),
   );
-  const waitingForAuthority = blockedAuthority !== null && !authorityAdvanced;
-  const busy =
-    disabled ||
-    edit.isPending ||
-    withdraw.isPending ||
-    terminate.isPending ||
-    edit.isReconciling ||
-    withdraw.isReconciling ||
-    terminate.isReconciling ||
-    waitingForAuthority;
-  const visibleError = authorityAdvanced ? null : localError;
-  const visibleSuccessKey = authorityAdvanced ? 'user.charity.mutationReconciled' : successKey;
-  const showEditor = editing && donation.status === 'pending';
-
-  const save = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setLocalError(null);
-    setValidation('');
-    setSuccessKey(undefined);
-    setBlockedAuthority(null);
-    if (!validDonationDescription(description)) {
-      setValidation(t('user.charity.descriptionInvalid'));
-      return;
-    }
-    const baselineGeneration = edit.reconcileGeneration;
+  const unresolved = (operation: Operation) => {
+    const op = operations[operation];
+    return (
+      op.outcome === 'unknown' &&
+      op.variables?.id === donation.id &&
+      op.variables.expectedRevision === donation.revision
+    );
+  };
+  const interrupted =
+    result &&
+    (isConflictError(result.error) ||
+      isResponseUnknown(result.error) ||
+      last?.outcome === 'unknown' ||
+      last?.outcome === 'conflict');
+  const needsRetry = result && current && unresolved(result.operation);
+  const readFailed = Boolean(!current && last?.reconcileError);
+  const pending = Object.values(operations).some((op) => op.isPending || op.isReconciling);
+  const busy = pending || disabled || readFailed;
+  const receipt = result?.receipt;
+  // Only the returned description and status can be shown while the detail is stale.
+  const shown =
+    receipt?.id === donation.id && BigInt(receipt.revision) > BigInt(donation.revision)
+      ? receipt
+      : donation;
+  const successKey = receipt
+    ? result.operation === 'edit'
+      ? shown.description !== receipt.description && receipt.id === donation.id
+        ? 'user.charity.descriptionChanged'
+        : 'user.charity.descriptionSaved'
+      : result.operation === 'withdraw'
+        ? 'user.charity.withdrawn'
+        : 'user.charity.terminated'
+    : undefined;
+  const feedback = (
+    <>
+      {readFailed && receipt ? (
+        <Note tone="warn">{t('user.charity.readAgain')}</Note>
+      ) : needsRetry ? (
+        result.operation !== 'edit' ? (
+          <Note tone="warn">{t('user.charity.retryDecisionHelp')}</Note>
+        ) : null
+      ) : (
+        <MutationNotice
+          error={interrupted && current ? null : result?.error}
+          successKey={interrupted && current ? 'user.charity.mutationReconciled' : successKey}
+        />
+      )}
+      {readFailed && last && !disabled ? (
+        <ErrorState error={last.reconcileError} onRetry={() => void last.retryReconcile()} />
+      ) : null}
+    </>
+  );
+  const perform = async (operation: Operation, request: () => Promise<Donation>) => {
+    if (busy) return;
+    const before = {
+      operation,
+      baseline: operations[operation].reconcileGeneration,
+      revision: donation.revision,
+      readAt,
+    };
+    setResult(null);
     try {
-      await edit.mutateAsync({
-        id: donation.id,
-        description,
-        expectedRevision: donation.revision,
-      });
-      setEditing(false);
-      setSuccessKey('user.charity.descriptionSaved');
-    } catch (error) {
-      setLocalError(error);
-      if (isConflictError(error) || isResponseUnknown(error)) {
-        setBlockedAuthority({ operation: 'edit', baselineGeneration });
+      if (unresolved(operation) && !(await operations[operation].checkForRetry())) {
+        setResult({ ...before, error: operations[operation].error });
+        return;
       }
+      const saved = await request();
+      setResult({ ...before, receipt: saved });
+      setEditing(false);
+    } catch (error) {
+      setResult({ ...before, error });
+    } finally {
+      setConfirmation(null);
     }
+  };
+  const save = (description: string) => {
+    if (!editing || donation.status !== 'pending') return;
+    void perform('edit', () =>
+      edit.mutateAsync({ id: donation.id, description, expectedRevision: donation.revision }),
+    );
+  };
+  const ask = (operation: DonationDecision['operation']) => {
+    const { id, revision, description } = donation;
+    setConfirmation({ operation, id, revision, description });
+  };
+  const decisionChanged = Boolean(
+    confirmation &&
+    (confirmation.id !== donation.id ||
+      confirmation.revision !== donation.revision ||
+      confirmation.description !== donation.description ||
+      donation.status !== (confirmation.operation === 'withdraw' ? 'pending' : 'approved')),
+  );
+  const confirm = () => {
+    if (!confirmation || decisionChanged) return;
+    const { id, revision, operation } = confirmation;
+    void perform(operation, () =>
+      operations[operation].mutateAsync({ id, expectedRevision: revision }),
+    );
   };
 
   const review = donation.reviewResult;
-  const reviewDecision = review
-    ? t(
-        review.decision === 'approve'
-          ? 'user.charity.status.approved'
-          : 'user.charity.status.rejected',
-      )
-    : null;
-
-  const confirm = async () => {
-    if (!confirmation) return;
-    setLocalError(null);
-    setValidation('');
-    setSuccessKey(undefined);
-    setBlockedAuthority(null);
-    const operation = confirmation;
-    const operationMutation = operation === 'withdraw' ? withdraw : terminate;
-    const baselineGeneration = operationMutation.reconcileGeneration;
-    try {
-      if (operation === 'withdraw') {
-        await withdraw.mutateAsync({ id: donation.id, expectedRevision: donation.revision });
-        setSuccessKey('user.charity.withdrawn');
-      } else {
-        await terminate.mutateAsync({ id: donation.id, expectedRevision: donation.revision });
-        setSuccessKey('user.charity.terminated');
-      }
-      setConfirmation(null);
-    } catch (error) {
-      setLocalError(error);
-      if (isConflictError(error) || isResponseUnknown(error)) {
-        setBlockedAuthority({ operation, baselineGeneration });
-      }
-      setConfirmation(null);
-    }
-  };
+  const reviewDecision = review ? t(donationDecisionKey(donation.status, review.decision)) : null;
 
   return (
     <Card className="economy-donation-card">
@@ -1415,58 +1284,46 @@ export function DonationCard({
           <h3>{t('user.charity.donationNumber', { id: donation.id })}</h3>
           <p className="item-meta">{formatDateTime(donation.createdAt)}</p>
         </div>
-        <DonationStatusBadge status={donation.status} summary={donation.useSummary} />
+        <DonationStatusBadge
+          decision={review?.decision}
+          status={shown.status}
+          summary={shown.useSummary}
+          endReasons={shown.keys.map((key) => key.endedReason)}
+        />
       </div>
 
-      {showEditor ? (
-        <>
-          <DonationThanks value={donation.discordPublicThanks} />
-          <form onSubmit={save} className="economy-description-editor" noValidate>
-            <Field
-              label={t('user.charity.donationDescription')}
-              size="long"
-              error={
-                validation === t('user.charity.descriptionInvalid') &&
-                !validDonationDescription(description)
-                  ? validation
-                  : undefined
-              }
-            >
-              {(field) => (
-                <textarea
-                  {...field}
-                  value={description}
-                  required
-                  aria-invalid={
-                    validation === t('user.charity.descriptionInvalid') &&
-                    !validDonationDescription(description)
-                  }
-                  onChange={(event) => setDescription(event.target.value)}
-                />
-              )}
-            </Field>
-            <p className="muted">{t('user.charity.pendingDescriptionOnly')}</p>
-            <FormActions>
-              <button
-                type="button"
-                className="nb-btn nb-btn--ghost"
-                onClick={() => setEditing(false)}
-                disabled={busy}
-              >
-                {t('common.cancel')}
-              </button>
-              <button type="submit" className="nb-btn nb-btn--primary" disabled={busy}>
-                {busy ? t('common.working') : t('common.save')}
-              </button>
-            </FormActions>
-          </form>
-        </>
+      {editing ? (
+        <DonationEditor
+          donation={donation}
+          retryValue={unresolved('edit') ? edit.variables?.description : undefined}
+          busy={busy}
+          onCancel={() => {
+            setEditing(false);
+            if (result?.operation === 'edit') setResult(null);
+          }}
+          onSave={save}
+          feedback={result?.operation === 'edit' ? feedback : null}
+        />
       ) : (
         <>
-          <MarkdownText>{donation.description}</MarkdownText>
-          <DonationThanks value={donation.discordPublicThanks} />
+          <MarkdownText>{shown.description}</MarkdownText>
+          {result?.operation === 'edit' ? feedback : null}
+          {shown.status === 'pending' && (
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary"
+              disabled={busy}
+              onClick={() => {
+                setEditing(true);
+                setResult(null);
+              }}
+            >
+              {t('common.edit')}
+            </button>
+          )}
         </>
       )}
+      <DonationThanks value={shown.discordPublicThanks} />
 
       <dl className="detail-grid">
         <div className="detail-row">
@@ -1486,7 +1343,7 @@ export function DonationCard({
       {review?.reason.trim() && (
         <Fold
           className="economy-review-result"
-          defaultOpen={!showDetailLink}
+          defaultOpen
           title={t('user.charity.reviewResult')}
           meta={reviewDecision + ' · ' + formatDateTime(review.reviewedAt)}
         >
@@ -1494,231 +1351,43 @@ export function DonationCard({
         </Fold>
       )}
 
-      {keysContent !== undefined ? (
-        keysContent
-      ) : visibleKeys ? (
-        <div className="economy-donation-key-list">
-          {visibleKeys.map((key) => (
-            <DonationKeyPanel
-              key={key.id}
-              donationKey={key}
-              donationId={donation.id}
-              donationRevision={donation.revision}
-              donationStatus={donation.status}
-              donationSummary={donation.useSummary}
-              accountID={accountID}
-              compact={visibleKeys.length > 1}
-            />
-          ))}
-          {visibleKeys.length === 0 ? (
-            <p className="muted">{t('user.charity.noRemainingKeys')}</p>
-          ) : null}
-        </div>
-      ) : donation.keys.length === 1 ? (
-        <div className="economy-donation-key-list">
-          <DonationKeyPanel
-            donationKey={donation.keys[0]!}
-            donationId={donation.id}
-            donationRevision={donation.revision}
-            donationStatus={donation.status}
-            donationSummary={donation.useSummary}
-            accountID={accountID}
-          />
-        </div>
-      ) : (
-        <Fold
-          className="economy-donation-details"
-          title={t('user.charity.resourceDetails', { count: donation.keys.length })}
-        >
-          {donation.keys.length > 0 ? (
-            <div className="economy-donation-key-list">
-              {donation.keys.map((key) => (
-                <DonationKeyPanel
-                  key={key.id}
-                  donationKey={key}
-                  donationId={donation.id}
-                  donationRevision={donation.revision}
-                  donationStatus={donation.status}
-                  donationSummary={donation.useSummary}
-                  accountID={accountID}
-                />
-              ))}
-            </div>
-          ) : (
-            <p className="muted">{t('user.charity.noRemainingKeys')}</p>
-          )}
-        </Fold>
-      )}
+      {keysContent}
 
-      <MutationNotice error={visibleError} successKey={visibleSuccessKey} />
-      {waitingForAuthority && blockedMutation?.reconcileError ? (
-        <ErrorState
-          error={blockedMutation.reconcileError}
-          onRetry={() => void blockedMutation.retryReconcile()}
-        />
-      ) : null}
-      {validation && validDonationDescription(description) ? (
-        <p className="field-error" role="alert">
-          {validation}
-        </p>
-      ) : null}
+      {result && result.operation !== 'edit' ? feedback : null}
       <div className="form-actions economy-donation-actions">
-        {showDetailLink ? (
-          <Link className="nb-btn nb-btn--ghost" to={`/charity/donations/${donation.id}`}>
-            {t('user.charity.openDonationDetail')}
-          </Link>
-        ) : null}
-        {donation.status === 'pending' ? (
-          <>
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary"
-              onClick={() => {
-                setDescription(donation.description);
-                setEditing(true);
-                setLocalError(null);
-                setValidation('');
-                setBlockedAuthority(null);
-              }}
-              disabled={busy}
-            >
-              {t('common.edit')}
-            </button>
-            <button
-              type="button"
-              className="nb-btn nb-btn--danger"
-              onClick={() => setConfirmation('withdraw')}
-              disabled={busy}
-            >
-              {t('user.charity.withdraw')}
-            </button>
-          </>
-        ) : null}
-        {donation.status === 'approved' ? (
+        {shown.status === 'pending' ? (
           <button
             type="button"
             className="nb-btn nb-btn--danger"
-            onClick={() => setConfirmation('terminate')}
+            onClick={() => ask('withdraw')}
             disabled={busy}
           >
-            {t('user.charity.terminate')}
+            {t(unresolved('withdraw') ? 'user.charity.retryWithdraw' : 'user.charity.withdraw')}
+          </button>
+        ) : null}
+        {shown.status === 'approved' ? (
+          <button
+            type="button"
+            className="nb-btn nb-btn--danger"
+            onClick={() => ask('terminate')}
+            disabled={busy}
+          >
+            {t(unresolved('terminate') ? 'user.charity.retryTerminate' : 'user.charity.terminate')}
           </button>
         ) : null}
       </div>
-      <ConfirmDialog
-        open={confirmation !== null}
-        title={t(
-          `user.charity.${confirmation === 'withdraw' ? 'withdrawTitle' : 'terminateTitle'}`,
-        )}
-        description={t(
-          `user.charity.${confirmation === 'withdraw' ? 'withdrawBody' : 'terminateBody'}`,
-        )}
-        confirmLabel={t(`user.charity.${confirmation === 'withdraw' ? 'withdraw' : 'terminate'}`)}
-        danger
-        busy={busy}
-        onCancel={() => setConfirmation(null)}
-        onConfirm={() => void confirm()}
-      />
-    </Card>
-  );
-}
-
-function matchesDonationOverviewFilter(key: DonationKey, filter: DonationOverviewFilter): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'available') return key.charityState === 'available';
-  if (filter === 'ended') return key.charityState === 'ended' || key.charityState === 'expired';
-  return (
-    key.charityState !== 'available' &&
-    key.charityState !== 'ended' &&
-    key.charityState !== 'expired'
-  );
-}
-
-export function DonationKeyOverview({
-  donations,
-  accountID,
-}: {
-  donations: readonly Donation[];
-  accountID?: string;
-}) {
-  const { t } = useTranslation();
-  const [filter, setFilter] = useState<DonationOverviewFilter>('all');
-  const totalKeys = donations.reduce((total, donation) => total + donation.keys.length, 0);
-  const groups = donations
-    .map((donation) => ({
-      donation,
-      keys: donation.keys.filter((key) => matchesDonationOverviewFilter(key, filter)),
-    }))
-    .filter((group) => filter === 'all' || group.keys.length > 0);
-  const visibleKeys = groups.reduce((total, group) => total + group.keys.length, 0);
-
-  return (
-    <section className="economy-donation-overview" aria-labelledby="donation-key-overview-title">
-      <div className="card-title-row economy-section-heading">
-        <div>
-          <h2 id="donation-key-overview-title">{t('user.charity.donationOverviewTitle')}</h2>
-          <p className="muted">
-            {t('user.charity.donationOverviewCount', { visible: visibleKeys, total: totalKeys })}
-          </p>
-        </div>
-        <FilterBar
-          activeCount={filter === 'all' ? 0 : 1}
-          search={
-            <Field label={t('user.charity.donationOverviewFilter')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={filter}
-                  onChange={(event) => setFilter(event.target.value as DonationOverviewFilter)}
-                  aria-label={t('user.charity.donationOverviewFilter')}
-                >
-                  <option value="all">{t('user.charity.donationOverviewFilters.all')}</option>
-                  <option value="available">
-                    {t('user.charity.donationOverviewFilters.available')}
-                  </option>
-                  <option value="blocked">
-                    {t('user.charity.donationOverviewFilters.blocked')}
-                  </option>
-                  <option value="ended">{t('user.charity.donationOverviewFilters.ended')}</option>
-                </select>
-              )}
-            </Field>
-          }
+      {confirmation && (
+        <DonationDecisionDialog
+          decision={confirmation}
+          retry={unresolved(confirmation.operation)}
+          changed={decisionChanged}
+          busy={pending}
+          disabled={busy}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={confirm}
         />
-      </div>
-      {groups.length === 0 ? (
-        <EmptyState
-          title={t('user.charity.donationOverviewNoMatches')}
-          body={t('user.charity.donationOverviewNoMatchesBody')}
-        />
-      ) : (
-        <div className="item-list economy-donation-overview-list">
-          {groups.map(({ donation, keys }) => (
-            <DonationCard
-              donation={donation}
-              visibleKeys={keys}
-              accountID={accountID}
-              key={donation.id}
-            />
-          ))}
-        </div>
       )}
-    </section>
-  );
-}
-
-export function DonationOverviewPartialError({ onRetry }: { onRetry: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="state-panel error-state nb-state nb-state--error" role="alert">
-      <div>
-        <h2>{t('user.charity.donationOverviewPartialTitle')}</h2>
-        <p>{t('user.charity.donationOverviewPartialBody')}</p>
-        <button type="button" className="nb-btn nb-btn--secondary" onClick={onRetry}>
-          {t('common.retry')}
-        </button>
-      </div>
-    </div>
+    </Card>
   );
 }
 

@@ -18,7 +18,7 @@ func TestExportUserTxUsesCallerSnapshotAndWrapper(t *testing.T) {
 	fixture.fundPool(welfarePool, 1000)
 	fixture.setActivityConfig(true, true, false, 0, 100)
 	if _, _, err := fixture.repository.ClaimWelfare(context.Background(), userID,
-		fixture.control(http.MethodPost, routeWelfareClaims, nil)); err != nil {
+		fixture.control(http.MethodPost, routeWelfareClaims, nil), ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -68,7 +68,7 @@ func TestExportUserTxRejectsLimitPlusOne(t *testing.T) {
 			fixture.fundGame(userID, -100)
 		}
 		if _, _, err := fixture.repository.ClaimWelfare(context.Background(), userID,
-			fixture.control(http.MethodPost, routeWelfareClaims, map[string]any{"day": day})); err != nil {
+			fixture.control(http.MethodPost, routeWelfareClaims, map[string]any{"day": day}), ""); err != nil {
 			t.Fatal(err)
 		}
 	}

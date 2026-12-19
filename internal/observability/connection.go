@@ -9,6 +9,16 @@ import (
 
 type connectionRootKey struct{}
 
+// RetentionWriterContext distinguishes actual connection holds from a full
+// retention pass. Terminal requests share the ledger pass. A more specific
+// measured transaction inside an adapter still supplies its own label.
+func RetentionWriterContext(ctx context.Context, domain string) context.Context {
+	if ctx == nil || (!lifecycleDomain(domain) && domain != "terminal_requests") {
+		return ctx
+	}
+	return context.WithValue(ctx, connectionRootKey{}, "retention."+domain)
+}
+
 // StartConnectionSpan observes actual writer occupancy independently of whether
 // the caller opted into a measured transaction. Phases overlap the hold span.
 // Only private, preclassified context values can produce a root label.

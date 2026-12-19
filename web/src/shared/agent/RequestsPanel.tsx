@@ -94,71 +94,71 @@ function UsagePanel({ account, active }: { account: string; active: boolean }) {
           { value: 'last_24_hours', label: t('common.agent.last24Hours') },
         ]}
       >
-        {query.isPending ? (
-          <LoadingState />
-        ) : query.error ? (
-          <AgentError error={query.error} onRetry={() => void query.refetch()} />
-        ) : (
-          <>
-            {rows.length ? (
-              <DataTable
-                caption={t('common.agent.usage')}
-                rows={rows.slice((current - 1) * pager.pageSize, current * pager.pageSize)}
-                rowKey={(row) => [row.actor_id, row.source, row.kind].join(':')}
-                columns={[
-                  {
-                    key: 'actor',
-                    header: t('common.agent.actor'),
-                    cell: 'title',
-                    render: (row) => <span>{row.actor_label || row.actor_id}</span>,
-                  },
-                  {
-                    key: 'source',
-                    header: t('common.agent.source'),
-                    cell: 'meta',
-                    render: (row) => (
-                      <span>
-                        {t(sourceLabels[row.source] ?? 'common.agent.sources.auto_review')} ·{' '}
-                        {t(
-                          row.kind === 'compaction'
-                            ? 'common.agent.compaction'
-                            : 'common.agent.modelRequest',
-                        )}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'count',
-                    header: t('common.agent.requests'),
-                    cell: 'meta',
-                    align: 'num',
-                    render: (row) => formatCount(row.requests).display,
-                  },
-                  {
-                    key: 'tokens',
-                    header: t('common.agent.usage'),
-                    cell: 'meta',
-                    render: (row) => <UsageTokens usage={row.usage} />,
-                  },
-                ]}
+        <div {...pager.results(t('common.agent.usage'))} className="nb-stack">
+          {query.isPending ? (
+            <LoadingState />
+          ) : query.error ? (
+            <AgentError error={query.error} onRetry={() => void query.refetch()} />
+          ) : (
+            <>
+              {rows.length ? (
+                <DataTable
+                  caption={t('common.agent.usage')}
+                  rows={rows.slice((current - 1) * pager.pageSize, current * pager.pageSize)}
+                  rowKey={(row) => [row.actor_id, row.source, row.kind].join(':')}
+                  columns={[
+                    {
+                      key: 'actor',
+                      header: t('common.agent.actor'),
+                      cell: 'title',
+                      render: (row) => <span>{row.actor_label || row.actor_id}</span>,
+                    },
+                    {
+                      key: 'source',
+                      header: t('common.agent.source'),
+                      cell: 'meta',
+                      render: (row) => (
+                        <span>
+                          {t(sourceLabels[row.source] ?? 'common.agent.sources.auto_review')} ·{' '}
+                          {t(
+                            row.kind === 'compaction'
+                              ? 'common.agent.compaction'
+                              : 'common.agent.modelRequest',
+                          )}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'count',
+                      header: t('common.agent.requests'),
+                      cell: 'meta',
+                      align: 'num',
+                      render: (row) => formatCount(row.requests).display,
+                    },
+                    {
+                      key: 'tokens',
+                      header: t('common.agent.usage'),
+                      cell: 'meta',
+                      render: (row) => <UsageTokens usage={row.usage} />,
+                    },
+                  ]}
+                />
+              ) : (
+                <AgentEmpty body={t('common.agent.usageEmpty')} />
+              )}
+              <PagePagination
+                metadata={{
+                  page: String(current),
+                  page_size: pager.pageSize,
+                  total_items: String(rows.length),
+                  total_pages: String(pages),
+                }}
+                {...pager.controls}
+                busy={query.isFetching}
               />
-            ) : (
-              <AgentEmpty body={t('common.agent.usageEmpty')} />
-            )}
-            <PagePagination
-              metadata={{
-                page: String(current),
-                page_size: pager.pageSize,
-                total_items: String(rows.length),
-                total_pages: String(pages),
-              }}
-              requestedPage={pager.page}
-              busy={query.isFetching}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          </>
-        )}
+            </>
+          )}
+        </div>
       </Tabs>
     </div>
   );
@@ -458,139 +458,139 @@ export function RequestsPanel({ account, active }: { account: string; active: bo
                 </>
               }
             />
-            {query.isPending ? (
-              <LoadingState />
-            ) : query.error ? (
-              <AgentError error={query.error} onRetry={() => void query.refetch()} />
-            ) : (
-              <>
-                {query.data.items.length ? (
-                  <DataTable
-                    caption={t('common.agent.requestHistory')}
-                    rows={query.data.items}
-                    rowKey={(row) => row.id}
-                    columns={[
-                      {
-                        key: 'selection',
-                        header: t('common.agent.select'),
-                        cell: 'select',
-                        render: (row) => (
-                          <TableCheckbox
-                            aria-label={t('common.agent.selectRequest', { id: row.id })}
-                            checked={selected.has(row.id)}
-                            disabled={locked || query.isPlaceholderData}
-                            onChange={(event) =>
-                              setSelected((previous) => {
-                                const next = new Set(previous);
-                                if (event.target.checked) next.add(row.id);
-                                else next.delete(row.id);
-                                return next;
-                              })
-                            }
-                          />
-                        ),
-                      },
-                      {
-                        key: 'actor',
-                        header: t('common.agent.actor'),
-                        cell: 'title',
-                        render: (row) => (
-                          <div className="nb-stack nb-stack--sm">
-                            <strong>{row.actor_label || row.actor_id}</strong>
-                            <span>
-                              {t(sourceLabels[row.source] ?? 'common.agent.sources.auto_review')}
-                            </span>
-                          </div>
-                        ),
-                      },
-                      {
-                        key: 'model',
-                        header: t('common.connections.model'),
-                        cell: 'meta',
-                        render: (row) => row.model || '—',
-                      },
-                      {
-                        key: 'usage',
-                        header: t('common.agent.usage'),
-                        cell: 'meta',
-                        render: ({ usage }) =>
-                          (['input_tokens', 'output_tokens'] as const)
-                            .map(
-                              (key) =>
-                                t(tokenLabels[key]) +
-                                ' ' +
-                                (usage.unknown && usage[key] === '0'
-                                  ? t('common.agent.unknownUsage')
-                                  : formatCount(usage[key]).display),
-                            )
-                            .join(' · '),
-                      },
-                      {
-                        key: 'state',
-                        header: t('common.agent.status'),
-                        cell: 'status',
-                        render: (row) => (
-                          <>
-                            <AgentState state={row.state} />
-                            {row.status_code > 0 ? <span> · HTTP {row.status_code}</span> : null}
-                            {row.error_code ? <span> · {row.error_code}</span> : null}
-                          </>
-                        ),
-                      },
-                      {
-                        key: 'time',
-                        header: t('common.agent.created'),
-                        cell: 'meta',
-                        render: (row) => <AgentTime value={row.created_at} />,
-                      },
-                      {
-                        key: 'actions',
-                        header: t('common.agent.actions'),
-                        cell: 'action',
-                        align: 'action',
-                        render: (row) => (
-                          <Button variant="secondary" onClick={() => select(row.id)}>
-                            {t('common.agent.open')}
-                          </Button>
-                        ),
-                      },
-                    ]}
+            <div {...pager.results(t('common.agent.requestHistory'))} className="nb-stack">
+              {query.isPending ? (
+                <LoadingState />
+              ) : query.error ? (
+                <AgentError error={query.error} onRetry={() => void query.refetch()} />
+              ) : (
+                <>
+                  {query.data.items.length ? (
+                    <DataTable
+                      caption={t('common.agent.requestHistory')}
+                      rows={query.data.items}
+                      rowKey={(row) => row.id}
+                      columns={[
+                        {
+                          key: 'selection',
+                          header: t('common.agent.select'),
+                          cell: 'select',
+                          render: (row) => (
+                            <TableCheckbox
+                              aria-label={t('common.agent.selectRequest', { id: row.id })}
+                              checked={selected.has(row.id)}
+                              disabled={locked || query.isPlaceholderData}
+                              onChange={(event) =>
+                                setSelected((previous) => {
+                                  const next = new Set(previous);
+                                  if (event.target.checked) next.add(row.id);
+                                  else next.delete(row.id);
+                                  return next;
+                                })
+                              }
+                            />
+                          ),
+                        },
+                        {
+                          key: 'actor',
+                          header: t('common.agent.actor'),
+                          cell: 'title',
+                          render: (row) => (
+                            <div className="nb-stack nb-stack--sm">
+                              <strong>{row.actor_label || row.actor_id}</strong>
+                              <span>
+                                {t(sourceLabels[row.source] ?? 'common.agent.sources.auto_review')}
+                              </span>
+                            </div>
+                          ),
+                        },
+                        {
+                          key: 'model',
+                          header: t('common.connections.model'),
+                          cell: 'meta',
+                          render: (row) => row.model || '—',
+                        },
+                        {
+                          key: 'usage',
+                          header: t('common.agent.usage'),
+                          cell: 'meta',
+                          render: ({ usage }) =>
+                            (['input_tokens', 'output_tokens'] as const)
+                              .map(
+                                (key) =>
+                                  t(tokenLabels[key]) +
+                                  ' ' +
+                                  (usage.unknown && usage[key] === '0'
+                                    ? t('common.agent.unknownUsage')
+                                    : formatCount(usage[key]).display),
+                              )
+                              .join(' · '),
+                        },
+                        {
+                          key: 'state',
+                          header: t('common.agent.status'),
+                          cell: 'status',
+                          render: (row) => (
+                            <>
+                              <AgentState state={row.state} />
+                              {row.status_code > 0 ? <span> · HTTP {row.status_code}</span> : null}
+                              {row.error_code ? <span> · {row.error_code}</span> : null}
+                            </>
+                          ),
+                        },
+                        {
+                          key: 'time',
+                          header: t('common.agent.created'),
+                          cell: 'meta',
+                          render: (row) => <AgentTime value={row.created_at} />,
+                        },
+                        {
+                          key: 'actions',
+                          header: t('common.agent.actions'),
+                          cell: 'action',
+                          align: 'action',
+                          render: (row) => (
+                            <Button variant="secondary" onClick={() => select(row.id)}>
+                              {t('common.agent.open')}
+                            </Button>
+                          ),
+                        },
+                      ]}
+                    />
+                  ) : (
+                    <AgentEmpty body={t('common.agent.requestsEmpty')} />
+                  )}
+                  <PagePagination
+                    metadata={pageMetadata(query.data)}
+                    {...pager.controls}
+                    busy={query.isFetching}
                   />
-                ) : (
-                  <AgentEmpty body={t('common.agent.requestsEmpty')} />
-                )}
-                <PagePagination
-                  metadata={pageMetadata(query.data)}
-                  requestedPage={pager.page}
-                  busy={query.isFetching}
-                  onPageChange={pager.setPage}
-                  onPageSizeChange={pager.setPageSize}
-                />
-                <div className="nb-actions">
-                  <Button
-                    variant="danger-outline"
-                    disabled={locked || query.isPlaceholderData || !selected.size}
-                    onClick={() => beginCleanup(true)}
-                  >
-                    {t('common.agent.cleanupSelected', {
-                      count: formatCount(selected.size).display,
-                    })}
-                  </Button>
-                  <Button
-                    variant="danger-outline"
-                    disabled={
-                      locked ||
-                      query.isPlaceholderData ||
-                      !query.data.cutoff_id ||
-                      query.data.cutoff_id === '0'
-                    }
-                    onClick={() => beginCleanup(false)}
-                  >
-                    {t('common.agent.cleanupMatching')}
-                  </Button>
-                </div>
-              </>
-            )}
+                  <div className="nb-actions">
+                    <Button
+                      variant="danger-outline"
+                      disabled={locked || query.isPlaceholderData || !selected.size}
+                      onClick={() => beginCleanup(true)}
+                    >
+                      {t('common.agent.cleanupSelected', {
+                        count: formatCount(selected.size).display,
+                      })}
+                    </Button>
+                    <Button
+                      variant="danger-outline"
+                      disabled={
+                        locked ||
+                        query.isPlaceholderData ||
+                        !query.data.cutoff_id ||
+                        query.data.cutoff_id === '0'
+                      }
+                      onClick={() => beginCleanup(false)}
+                    >
+                      {t('common.agent.cleanupMatching')}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
             {operation.isSuccess ? (
               <Note tone="ok">
                 {operation.data

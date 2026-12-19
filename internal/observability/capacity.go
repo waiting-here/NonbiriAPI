@@ -43,6 +43,12 @@ WHERE s.id=1`).Scan(&mib, &h.UsedBytes)
 	return &h, nil
 }
 
+// Starting at the expiry index reads every live payload row even when none
+// are missing. Only missing events need their current owners and dates checked.
+const currentMissingQuery = `SELECT COUNT(*)
+ FROM request_error_bodies e INDEXED BY idx_request_errors_missing` + diagnosticSubjects + `
+ WHERE e.save_state<>'saved' AND ` + diagnosticLive + " AND e.created_at>=?"
+
 // RawCapacityTx is a management-only projection of logical payload bytes. It
 // deliberately does not present SQLite pages, indices or WAL as blob usage.
 func RawCapacityTx(ctx context.Context, tx *sql.Tx, now int64) (RawCapacity, error) {
@@ -59,6 +65,7 @@ func RawCapacityTx(ctx context.Context, tx *sql.Tx, now int64) (RawCapacity, err
 	value.BudgetBytes = budget * (1 << 20)
 	value.Headers, err = HeaderCapacityTx(ctx, tx)
 	value.HeadersUnavailable = err != nil
-	err = tx.QueryRowContext(ctx, "SELECT COUNT(*)"+diagnosticJoins+" WHERE e.save_state<>'saved' AND "+diagnosticLive+" AND e.created_at>=?", now, now-RetentionSeconds, now-RetentionSeconds, now-RetentionSeconds, now-RetentionSeconds+1).Scan(&value.CurrentMissing)
+	cutoff := now - RetentionSeconds
+	err = tx.QueryRowContext(ctx, currentMissingQuery, now, cutoff, cutoff, cutoff, cutoff+1).Scan(&value.CurrentMissing)
 	return value, err
 }

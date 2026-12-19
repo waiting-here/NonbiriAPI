@@ -13,6 +13,7 @@ import {
   isHistoryAnchor,
   isHistoryAssetFilter,
   isHistoryPage,
+  isHistoryRequest,
   type HistoryFilter,
 } from './data';
 
@@ -23,6 +24,7 @@ const HISTORY_URL_PARAMS = [
   'page',
   'page_size',
   'anchor',
+  'request_id',
   'from',
   'to',
   'category',
@@ -45,6 +47,7 @@ export interface CreditHistoryUrlState {
   invalidPage: boolean;
   invalidPageSize: boolean;
   invalidAnchor: boolean;
+  invalidRequest: boolean;
   invalidFrom: boolean;
   invalidTo: boolean;
   invalidAsset: boolean;
@@ -56,6 +59,7 @@ export interface CreditHistoryUrlState {
 
 export interface CreditHistoryFilterDraft {
   asset_type?: HistoryFilter['asset_type'];
+  request_id?: string;
   category?: string;
   direction?: string;
   from?: number;
@@ -66,6 +70,8 @@ export interface CreditHistoryUrlController extends CreditHistoryUrlState {
   setPage: (page: string, anchor?: string | null) => void;
   setPageSize: (pageSize: PageSize, anchor?: string | null) => void;
   apply: (draft: CreditHistoryFilterDraft) => boolean;
+  blocked: boolean;
+  repair: () => void;
   reset: () => void;
   refresh: () => void;
 }
@@ -95,6 +101,7 @@ function serializeHistoryValues(values: {
   includePage: boolean;
   includePageSize: boolean;
   anchor?: string;
+  request_id?: string;
   from?: number;
   to?: number;
   category?: string;
@@ -105,6 +112,7 @@ function serializeHistoryValues(values: {
   if (values.includePage || values.page !== DEFAULT_PAGE) params.set('page', values.page);
   if (values.includePageSize) params.set('page_size', String(values.pageSize));
   if (values.anchor !== undefined) params.set('anchor', values.anchor);
+  if (values.request_id !== undefined) params.set('request_id', values.request_id);
   if (values.from !== undefined) params.set('from', String(values.from));
   if (values.to !== undefined) params.set('to', String(values.to));
   if (values.category !== undefined) params.set('category', values.category);
@@ -128,6 +136,7 @@ function valuesFromState(state: CreditHistoryUrlState) {
     includePage: state.filter.page !== DEFAULT_PAGE,
     includePageSize: true,
     anchor: state.filter.anchor,
+    request_id: state.filter.request_id,
     from: state.filter.from,
     to: state.filter.to,
     category: state.filter.category,
@@ -157,6 +166,8 @@ export function parseCreditHistorySearch(
   const anchorParam = singleValue(params, 'anchor');
   const anchor =
     !anchorParam.invalid && isHistoryAnchor(anchorParam.value) ? anchorParam.value : undefined;
+  const requestParam = singleValue(params, 'request_id');
+  const request_id = isHistoryRequest(requestParam.value) ? requestParam.value : undefined;
   const fromParam = singleValue(params, 'from');
   const toParam = singleValue(params, 'to');
   let from = !fromParam.invalid ? parseUnixSecond(fromParam) : undefined;
@@ -182,6 +193,7 @@ export function parseCreditHistorySearch(
     ...(asset_type !== undefined ? { asset_type } : {}),
     page,
     page_size: pageSize,
+    ...(request_id !== undefined ? { request_id } : {}),
     ...(anchor !== undefined ? { anchor } : {}),
     ...(from !== undefined ? { from } : {}),
     ...(to !== undefined ? { to } : {}),
@@ -195,6 +207,7 @@ export function parseCreditHistorySearch(
     includePage: pageParam.present,
     includePageSize: pageSizeParam.present,
     anchor,
+    request_id,
     from,
     to,
     category,
@@ -206,6 +219,7 @@ export function parseCreditHistorySearch(
     invalidPage: pageParam.present && !pageValid,
     invalidPageSize: pageSizeParam.present && (pageSizeParam.invalid || !parsedPageSize),
     invalidAnchor: anchorParam.present && (anchorParam.invalid || anchor === undefined),
+    invalidRequest: requestParam.present && request_id === undefined,
     invalidFrom:
       fromParam.present && (fromParam.invalid || parseUnixSecond(fromParam) === undefined),
     invalidTo: toParam.present && (toParam.invalid || parseUnixSecond(toParam) === undefined),
@@ -218,6 +232,7 @@ export function parseCreditHistorySearch(
 }
 
 function validDraft(draft: CreditHistoryFilterDraft): boolean {
+  if (draft.request_id !== undefined && !isHistoryRequest(draft.request_id)) return false;
   if (draft.asset_type !== undefined && !isHistoryAssetFilter(draft.asset_type)) return false;
   if (draft.category !== undefined && !validCategory(draft.category)) return false;
   if (draft.direction !== undefined && !validDirection(draft.direction)) return false;
@@ -257,10 +272,19 @@ export function useCreditHistoryUrl(scopeReset = false): CreditHistoryUrlControl
     };
   }, [pendingScopeReset, rawSearch]);
 
+  const blocked =
+    parsed.invalidRequest ||
+    parsed.invalidAsset ||
+    parsed.invalidCategory ||
+    parsed.invalidDirection ||
+    parsed.invalidFrom ||
+    parsed.invalidTo ||
+    parsed.invalidRange ||
+    parsed.invalidAnchor;
   useEffect(() => {
-    if (parsed.canonicalSearch === rawSearch) return;
+    if (blocked || parsed.canonicalSearch === rawSearch) return;
     setSearchParams(parsed.canonicalSearch, { replace: true });
-  }, [parsed.canonicalSearch, rawSearch, setSearchParams]);
+  }, [blocked, parsed.canonicalSearch, rawSearch, setSearchParams]);
 
   const updateSearch = useCallback(
     (
@@ -363,6 +387,8 @@ export function useCreditHistoryUrl(scopeReset = false): CreditHistoryUrlControl
     setPageSize,
     apply,
     reset,
+    repair: () => setSearchParams(parsed.canonicalSearch, { replace: true }),
+    blocked,
     refresh,
   };
 }

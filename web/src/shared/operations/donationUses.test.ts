@@ -7,6 +7,7 @@ import {
   addDonationUses,
   getDonationUses,
   mutateDonationUse,
+  checkDonationUse,
 } from './donationUses';
 import { readDonationDiscovery, startDonationDiscovery } from './donationDiscovery';
 const version = (number: string, status: string) => ({
@@ -83,6 +84,67 @@ describe('versioned donation uses', () => {
     expect(
       normalizeDonationUse({ ...use, rerank_path_override: null }).rerank_path_override,
     ).toBeNull();
+  });
+  it.each([
+    ['owner', 'patch', '/api/donations/3/uses/6/status'],
+    ['admin', 'patch', '/admin/api/donations/3/uses/6/status'],
+    ['steward', 'patch', '/api/steward/donations/3/uses/6/status'],
+    ['owner', 'withdraw', '/api/donations/3/uses/6/pending/status'],
+    ['steward', 'reset', '/api/steward/donations/3/uses/6/failure-streak-reset/status'],
+    ['admin', 'release_rate_limit', '/admin/api/donations/3/uses/6/rate-limit-release/status'],
+  ] as const)(
+    'checks the original %s %s receipt without calling its write route',
+    async (role, action, url) => {
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(response({ status: 'not_recorded' }));
+      vi.stubGlobal('fetch', request);
+      const key = 'Z'.repeat(22);
+      const input = {
+        expected_revision: '9',
+        ...(action === 'patch'
+          ? role === 'owner'
+            ? { enabled: false }
+            : { rerank_path_override: null }
+          : {}),
+      };
+      const signal = new AbortController().signal;
+      expect((await checkDonationUse(role, '3', '6', action, input, key, signal)).status).toBe(
+        'not_recorded',
+      );
+      expect(request).toHaveBeenCalledTimes(1);
+      const [path, options] = request.mock.calls[0]!;
+      expect(path).toBe(url);
+      expect(options?.method).toBe('POST');
+      expect(JSON.parse(String(options?.body))).toEqual(input);
+      expect(new Headers(options?.headers).get('Idempotency-Key')).toBe(key);
+    },
+  );
+
+  it('requires an exact reset receipt before returning a recovered result', async () => {
+    const details = {
+      use_id: '6',
+      native_service: 'responses',
+      status: 'reset',
+      failure_streak_before: '42',
+    };
+    const request = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', request);
+    const check = () =>
+      checkDonationUse('owner', '3', '6', 'reset', { expected_revision: '9' }, 'k'.repeat(22));
+    for (const value of [
+      { status: 'applied' },
+      { status: 'bad' },
+      null,
+      { status: 'applied', failure_reset: { ...details, use_id: '7' } },
+    ]) {
+      request.mockResolvedValueOnce(response(value));
+      await expect(check()).rejects.toMatchObject({ code: 'invalid_response' });
+    }
+    request.mockResolvedValueOnce(response({ status: 'applied', failure_reset: details }));
+    expect((await check()).failure_reset).toMatchObject(details);
+    request.mockResolvedValueOnce(response({ status: 'superseded', failure_reset: details }));
+    expect((await check()).failure_reset).toBeUndefined();
   });
   it('preserves optional service recovery details through reads and reset receipts', async () => {
     const details = {
@@ -187,6 +249,24 @@ describe('versioned donation uses', () => {
       '/api/donations/3/uses?page=1&page_size=20&donation_key_id=4',
     );
   });
+  it.each(['owner', 'admin', 'steward'] as const)(
+    'reads only the visible member group for %s',
+    async (role) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        response({
+          data: [],
+          next_cursor: null,
+          pagination: { page: '1', page_size: 100, total_items: '0', total_pages: '1' },
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      await getDonationUses(role, '3', '1', 100, '', undefined, ['7', '14', '9']);
+      const prefix = { owner: '/api', admin: '/admin/api', steward: '/api/steward' }[role];
+      expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+        prefix + '/donations/3/uses?page=1&page_size=100&donation_key_ids=7%2C14%2C9',
+      );
+    },
+  );
   it('pins discovery refresh and polling to one approved use without changing charity model scope', async () => {
     const checking = {
       state: 'checking',

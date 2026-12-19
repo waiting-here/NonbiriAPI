@@ -20,7 +20,7 @@ type Props = {
     | ((
         section: PictureBookSection,
         pending: 'dirty' | 'locked' | undefined,
-        review: () => void,
+        review: (target: PictureBookSection) => void,
       ) => ReactNode);
 };
 export function LimitedActivitiesPage({ children }: Props) {
@@ -211,9 +211,7 @@ function ActivityView({
               />
             )}
           </div>
-          {typeof children === 'function'
-            ? children(section, pending, () => setSection('exchange'))
-            : children}
+          {typeof children === 'function' ? children(section, pending, setSection) : children}
         </>
       )}
     </div>

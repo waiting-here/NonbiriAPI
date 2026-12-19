@@ -7,6 +7,7 @@ const coarse = outer.matchMedia('(pointer: coarse)');
 const direction = outer.matchMedia('(orientation: portrait)');
 const attribute = 'data-harbor-immersive';
 let request = 0;
+let pageOnly = false;
 
 export const viewport = {
   get mobile() {
@@ -36,20 +37,24 @@ export const viewport = {
     if (bounds.top < top || bounds.bottom > outer.innerHeight)
       surface.scrollIntoView({ block: 'center', behavior: 'instant' });
   },
-  enter() {
+  enter(mode: 'auto' | 'page' = 'auto') {
+    const current = ++request;
+    pageOnly = mode === 'page';
     surface.setAttribute(attribute, '');
-    if (this.mobile && !this.native && this.canFullscreen) {
-      const current = ++request;
-      // Invoke synchronously while the launch/resume tap still carries user activation.
-      void surface
-        .requestFullscreen()
-        .then(() => {
-          if (current !== request && !this.active && this.native) this.exitNative();
-        })
-        .catch(() => {
-          /* The fixed viewport remains available. */
-        });
+    if (!pageOnly && this.mobile && !this.native && this.canFullscreen) {
+      // Start the request while the launch or explicit fullscreen tap is active.
+      void this.requestNative(current);
     }
+  },
+  async requestNative(current: number) {
+    try {
+      await surface.requestFullscreen();
+    } catch {
+      // The fixed viewport remains available.
+      return;
+    }
+    // A previous tap may finish entering fullscreen after the player resumed in-page.
+    if (current !== request && (!this.active || pageOnly) && this.native) this.exitNative();
   },
   leave() {
     request++;
@@ -63,9 +68,19 @@ export const viewport = {
     if (this.native) await owner.exitFullscreen();
     else await surface.requestFullscreen();
   },
-  listen(orient: () => void, lost: () => void, fullscreen: () => void) {
+  listen(orient: () => void, lost: () => void, fullscreen: () => void, playing: () => boolean) {
     const events = new AbortController();
     const options = { signal: events.signal };
+    // WebKit can send a separate gesture to the game or to its embedding frame.
+    // Leave the lobby, pause sheets, and the rest of the station alone.
+    const guard = (event: Event) => {
+      if (event.cancelable && playing()) event.preventDefault();
+    };
+    for (const type of ['gesturestart', 'gesturechange']) {
+      document.addEventListener(type, guard, { ...options, passive: false });
+      if (window.frameElement)
+        surface.addEventListener(type, guard, { ...options, passive: false });
+    }
     direction.addEventListener('change', orient, options);
     coarse.addEventListener('change', orient, options);
     let wasNative = this.native;
@@ -74,7 +89,7 @@ export const viewport = {
       () => {
         const exited = wasNative && !this.native;
         wasNative = this.native;
-        if (exited && this.active) lost();
+        if (exited && this.active && !pageOnly) lost();
         fullscreen();
       },
       options,

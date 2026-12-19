@@ -5,6 +5,7 @@ import { queryPath } from '@shared/operations/api';
 import { ApiError, isApiError } from '@shared/query/http';
 import { normalizeRolePolicy, type RolePolicy } from '@shared/rolePolicy';
 import { normalizeTransportRule } from '@shared/transportRule';
+import { manualCreateError } from './catalogInput';
 import { validateAccountExportIdentity } from './accountExportValidation';
 import {
   canonicalBaseURLPreview,
@@ -16,6 +17,8 @@ import {
   normalizeCallerKeySecret,
   normalizeCatalogView,
   normalizeDiscoveryAccepted,
+  isEndpointDeletionScope,
+  normalizeEndpointDeletionReview,
   normalizeEndpoint,
   normalizeEndpointCreateOptions,
   normalizeEndpointKey,
@@ -27,6 +30,7 @@ import {
   normalizeHomeGameSummary,
   normalizeManualEntriesResponse,
   normalizeManualUpdateResponse,
+  normalizeManualUpdateReceipt,
   normalizeModel,
   normalizeModelPage,
   normalizeUserEnvelope,
@@ -421,6 +425,15 @@ export async function getEndpoint(endpointId: string, signal?: AbortSignal): Pro
   return endpoint;
 }
 
+export async function getEndpointDeletionReview(endpointId: string, signal?: AbortSignal) {
+  const response = await coreRequest(
+    `/api/endpoints/${pathID(endpointId, 'endpoint id')}?view=deletion`,
+    { signal },
+  );
+  expectedStatus(response.status, 200, 'endpoint deletion review');
+  return normalizeEndpointDeletionReview(response.payload, endpointId);
+}
+
 export async function getEndpointCreateOptions(
   signal?: AbortSignal,
   matchBaseURL?: string,
@@ -551,14 +564,17 @@ export async function patchEndpoint(
 export async function deleteEndpoint(
   endpointId: string,
   expectedRevision: string,
+  expectedScope: string,
   operation: OperationIdentity,
   signal?: AbortSignal,
 ): Promise<void> {
   validateRevisionInput(expectedRevision, 'endpoint revision', true);
+  if (!isEndpointDeletionScope(expectedScope))
+    throw new ApiError('invalid_request', 'Invalid endpoint deletion scope.', 400);
   const response = await coreRequest(`/api/endpoints/${pathID(endpointId, 'endpoint id')}`, {
     method: 'DELETE',
     headers: operationHeaders(operation),
-    json: { expected_revision: expectedRevision },
+    json: { expected_revision: expectedRevision, expected_scope: expectedScope },
     signal,
   });
   expectedStatus(response.status, 204, 'endpoint deletion');
@@ -830,7 +846,13 @@ export async function createManualEntries(
   });
   const response = await coreRequest(
     `/api/endpoints/${pathID(endpointId, 'endpoint id')}/keys/${pathID(keyId, 'endpoint key id')}/models/manual`,
-    { method: 'POST', headers: operationHeaders(operation), json: { entries: canonical }, signal },
+    {
+      method: 'POST',
+      headers: operationHeaders(operation),
+      json: { entries: canonical },
+      signal,
+      mapError: (error, headers) => manualCreateError(error, headers, canonical.length),
+    },
   );
   expectedStatus(response.status, 201, 'manual catalog creation');
   const result = normalizeManualEntriesResponse(response.payload);
@@ -862,16 +884,20 @@ export async function updateManualEntry(
     provider: string;
     expected_pair_revision: string;
     replacements: BindingReplacement[];
+    response?: 'receipt';
   },
   operation: OperationIdentity,
   signal?: AbortSignal,
-): Promise<ManualUpdateResponse> {
+): Promise<ManualUpdateResponse | ReturnType<typeof normalizeManualUpdateReceipt>> {
   const record = exactInput(
     input,
     ['upstream_model_id', 'provider', 'expected_pair_revision', 'replacements'],
-    [],
+    ['response'],
     'manual catalog update input',
   );
+  if (Object.hasOwn(record, 'response') && record.response !== 'receipt') {
+    throw new ApiError('invalid_request', 'Invalid manual update response mode.', 400);
+  }
   if (!Array.isArray(record.replacements) || record.replacements.length > 256) {
     throw new ApiError('invalid_request', 'Invalid binding replacements.', 400);
   }
@@ -904,6 +930,7 @@ export async function updateManualEntry(
       true,
     ),
     replacements: canonicalReplacements,
+    ...(record.response === 'receipt' ? { response: 'receipt' } : {}),
   };
   const response = await coreRequest(
     `/api/endpoints/${pathID(endpointId, 'endpoint id')}/keys/${pathID(keyId, 'endpoint key id')}/models/manual/${pathID(entryId, 'catalog entry id')}`,
@@ -915,7 +942,10 @@ export async function updateManualEntry(
     },
   );
   expectedStatus(response.status, 200, 'manual catalog update');
-  const result = normalizeManualUpdateResponse(response.payload);
+  const result =
+    record.response === 'receipt'
+      ? normalizeManualUpdateReceipt(response.payload, canonicalReplacements)
+      : normalizeManualUpdateResponse(response.payload);
   const entry = result.entries[0];
   if (
     !entry ||
@@ -930,6 +960,7 @@ export async function updateManualEntry(
       200,
     );
   }
+  if ('replacements' in result) return result;
   const projectedBindings = new Map<string, string>();
   for (const affected of result.affected_models) {
     for (const binding of affected.bindings) {
@@ -1204,14 +1235,19 @@ export async function patchModel(
 export async function deleteModel(
   modelId: string,
   expectedRevision: string,
+  expectedBindingRevision: string,
   operation: OperationIdentity,
   signal?: AbortSignal,
 ): Promise<void> {
   validateRevisionInput(expectedRevision, 'model revision', true);
+  validateRevisionInput(expectedBindingRevision, 'binding revision');
   const response = await coreRequest(`/api/models/${pathID(modelId, 'model id')}`, {
     method: 'DELETE',
     headers: operationHeaders(operation),
-    json: { expected_revision: expectedRevision },
+    json: {
+      expected_revision: expectedRevision,
+      expected_binding_revision: expectedBindingRevision,
+    },
     signal,
   });
   expectedStatus(response.status, 204, 'logical model deletion');

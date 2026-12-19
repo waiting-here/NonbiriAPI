@@ -25,6 +25,22 @@
 .endpoint-management-url {
   overflow-wrap: anywhere;
 }
+.endpoint-tag-result {
+  display: grid;
+  gap: var(--nb-space-2);
+  margin-block-start: var(--nb-space-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.endpoint-tag-result > button {
+  justify-self: start;
+}
+.endpoint-tag-cell [data-page-results] {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + 6rem);
+}
+.endpoint-tag-result code {
+  white-space: normal;
+}
 .endpoint-tag-badges {
   display: flex;
   flex-wrap: wrap;
@@ -56,8 +72,33 @@
   border-radius: var(--nb-radius-lg);
   background: var(--nb-color-surface-alt);
 }
-.endpoint-rule-editor h3 {
+.endpoint-rule-editor h3,
+.endpoint-rule-editor h4,
+.endpoint-rule-review p,
+.endpoint-rule-review dl,
+.endpoint-rule-review dd {
   margin: 0;
+}
+.endpoint-rule-editor h3 code,
+.endpoint-rule-review,
+.endpoint-rule-review code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.endpoint-rule-review {
+  border-block-start: 1px solid var(--nb-color-border);
+  padding-block-start: var(--nb-space-4);
+}
+.endpoint-rule-review dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--nb-space-3);
+}
+.endpoint-rule-review dt {
+  font-weight: var(--nb-font-weight-semibold);
+}
+.endpoint-rule-review dd {
+  margin-block-start: var(--nb-space-1);
 }
 .endpoint-rule-editor__fields,
 .endpoint-rule-tags {

@@ -3,12 +3,14 @@ import { apiFetch } from '@shared/query/http';
 import { isPublicLogoURL } from '@shared/query/publicConfig';
 import { record, string } from '@shared/operations/wire';
 
+export const adminBrandingKey = ['admin-public-branding'] as const;
+
 export function useAdminBranding() {
   return useQuery({
-    queryKey: ['admin-public-branding'],
-    queryFn: async () => {
+    queryKey: adminBrandingKey,
+    queryFn: async ({ signal }) => {
       const value = record(
-        await apiFetch<unknown>('/admin/api/branding'),
+        await apiFetch<unknown>('/admin/api/branding', { signal }),
         ['site_name', 'site_logo_url'],
         'public branding',
       );

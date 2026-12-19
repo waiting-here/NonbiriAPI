@@ -2,7 +2,7 @@ import type { InputHTMLAttributes } from 'react';
 
 type Props = Pick<
   InputHTMLAttributes<HTMLInputElement>,
-  'aria-label' | 'checked' | 'disabled' | 'onChange' | 'title'
+  'aria-label' | 'aria-describedby' | 'checked' | 'disabled' | 'onChange' | 'title'
 > & {
   indeterminate?: boolean;
   text?: string;

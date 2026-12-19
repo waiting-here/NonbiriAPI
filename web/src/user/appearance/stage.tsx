@@ -18,12 +18,25 @@ export function ArtworkStage({
   useLayoutEffect(() => {
     const stage = node.current!;
     const header = stage.parentElement?.querySelector(':scope > .nb-user-header');
+    let observer: ResizeObserver | undefined;
+    let resume: number | undefined;
     const measure = () => {
-      if (header)
-        stage.style.setProperty(
-          '--nb-art-header-height',
-          header.getBoundingClientRect().height + 'px',
-        );
+      if (header) {
+        const height = header.getBoundingClientRect().height + 'px';
+        if (height !== stage.style.getPropertyValue('--nb-art-header-height')) {
+          // Both elements are siblings. Resizing the stage during delivery of
+          // the header measurement would queue another same-depth notification.
+          // Read the new crop below before paint, then resume watching the stage.
+          if (observer && resume === undefined) {
+            observer.unobserve(stage);
+            resume = requestAnimationFrame(() => {
+              resume = undefined;
+              observer?.observe(stage);
+            });
+          }
+          stage.style.setProperty('--nb-art-header-height', height);
+        }
+      }
       const rect = stage.getBoundingClientRect();
       const w = rect.width || innerWidth,
         h = rect.height || innerHeight;
@@ -32,14 +45,13 @@ export function ArtworkStage({
     measure();
     // The viewer and the workspace share the same layers. Fit them to the new
     // stage before this paint, otherwise the old landscape crop leaves a gap.
-    const observer =
-      typeof ResizeObserver === 'undefined'
-        ? undefined
-        : new ResizeObserver(() => flushSync(measure));
+    if (typeof ResizeObserver !== 'undefined')
+      observer = new ResizeObserver(() => flushSync(measure));
     observer?.observe(stage);
     if (header) observer?.observe(header);
     if (!observer) window.addEventListener('resize', measure);
     return () => {
+      if (resume !== undefined) cancelAnimationFrame(resume);
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };

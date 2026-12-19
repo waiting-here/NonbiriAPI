@@ -18,13 +18,13 @@ func presetCandidatesQuery(donationID, now int64, q, state, channelID string, sc
  ON re.channel_id=c.id AND re.connector_type=rd.connector_type AND re.canonical_base_url=rd.canonical_base_url
  WHERE rd.donation_id=? AND rd.ended_at IS NULL AND (rd.expires_at IS NULL OR rd.expires_at>?))`
 	query := `SELECT ` + presetChannelColumns + `,` + recommended + ` AS recommended` + presetChannelFrom + `
- WHERE c.enabled=1 AND c.state='active' AND instr(lower(c.name),lower(?))>0
+ WHERE c.enabled=1 AND c.state='active' AND ` + presetChannelMatch + `
  AND (?='' OR c.id=?)
  AND EXISTS(SELECT 1 FROM channel_charity_binding_mappings pm WHERE pm.channel_id=c.id)
  AND EXISTS(SELECT 1 FROM donation_keys dk WHERE dk.donation_id=? AND dk.ended_at IS NULL
  AND (dk.expires_at IS NULL OR dk.expires_at>?) AND (dk.mainstream_channel_id IS NULL OR
  (dk.mainstream_channel_id=c.id AND dk.connector_type=e.connector_type AND dk.canonical_base_url=e.canonical_base_url)))`
-	args := []any{donationID, now, q, channelID, channelID, donationID, now}
+	args := []any{donationID, now, q, q, channelID, channelID, donationID, now}
 	if state != "all" {
 		query += ` AND c.state=?`
 		args = append(args, state)

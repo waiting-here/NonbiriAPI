@@ -17,16 +17,8 @@ import {
 import { GamesPage } from '../../src/admin/pages/GamesPage';
 import { SettingsPage } from '../../src/admin/pages/SettingsPage';
 import { UsersPage } from '../../src/admin/pages/UsersPage';
-import {
-  normalizeManagementCharityModel,
-  normalizeManagementDonation,
-  normalizeManagementDonationKey,
-} from '../../src/shared/charityManagement';
 import { positiveDecimalIDNumber } from '../../src/shared/query/normalize';
 import {
-  normalizeCharityModel,
-  normalizeDonation,
-  normalizeDonationKey,
   normalizeEndpointKey,
   normalizePlatformModel,
   normalizeUpstreamModel,
@@ -495,7 +487,7 @@ describe('authoritative site-config frontend', () => {
     let anthropicForm = anthropicInput.closest<HTMLElement>('.nb-setting');
     expect(anthropicForm).not.toBeNull();
     expect(anthropicInput).toBeDisabled();
-    await rendered.user.click(within(anthropicForm!).getByLabelText('Remove override'));
+    await rendered.user.click(within(anthropicForm!).getByLabelText('Use default'));
     expect(anthropicInput).toBeEnabled();
     for (const invalid of ['1e3', '0', '1.5', '01']) {
       fireEvent.change(anthropicInput, { target: { value: invalid } });
@@ -518,7 +510,7 @@ describe('authoritative site-config frontend', () => {
     );
     anthropicInput = await screen.findByLabelText('Default Anthropic max output tokens');
     anthropicForm = anthropicInput.closest<HTMLElement>('.nb-setting');
-    await rendered.user.click(within(anthropicForm!).getByLabelText('Remove override'));
+    await rendered.user.click(within(anthropicForm!).getByLabelText('Use default'));
     await rendered.user.click(screen.getByRole('button', { name: 'Save all changes' }));
     await waitFor(() => expect(server.patches.at(-1)?.value).toBeNull());
 
@@ -538,7 +530,7 @@ describe('authoritative site-config frontend', () => {
     expect(server.patches).toHaveLength(patchCount);
 
     fireEvent.change(timezoneInput, { target: { value: '-300' } });
-    await rendered.user.click(within(timezoneForm!).getByLabelText('Defaults and limits'));
+    await rendered.user.click(within(timezoneForm!).getByLabelText('Setting details'));
     expect(within(timezoneForm!).getByText('Preview: UTC-05:00')).toBeVisible();
     await rendered.user.click(screen.getByRole('button', { name: 'Save all changes' }));
     await waitFor(() => expect(server.patches.at(-1)?.value).toBe(-300));
@@ -634,7 +626,7 @@ describe('authoritative site-config frontend', () => {
     let textarea = screen.getByLabelText('Terms override (English)');
     let form = textarea.closest<HTMLElement>('.nb-setting');
     expect(form).not.toBeNull();
-    await rendered.user.click(within(form!).getByLabelText('Defaults and limits'));
+    await rendered.user.click(within(form!).getByLabelText('Setting details'));
     expect(within(form!).getByText('65536 / 65536 UTF-8 bytes')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Save all changes' })).not.toBeInTheDocument();
     expect(server.patches).toHaveLength(0);
@@ -646,7 +638,16 @@ describe('authoritative site-config frontend', () => {
     fireEvent.change(textarea, { target: { value: editedBrowserDocument } });
     const save = screen.getByRole('button', { name: 'Save all changes' });
     await rendered.user.click(save);
-    const confirmation = screen.getByRole('alertdialog', { name: 'Save settings requiring care?' });
+    const confirmation = screen.getByRole('alertdialog', { name: 'Save these settings?' });
+    expect(confirmation).toHaveAccessibleDescription(/terms and privacy policy/);
+    expect(confirmation).not.toHaveAccessibleDescription(/registration/);
+    expect(confirmation.querySelector('.agent-diff__add')?.textContent).toMatch(/y\s*$/);
+    await rendered.user.click(
+      within(confirmation).getByRole('button', { name: 'Show both texts in full' }),
+    );
+    const versions = confirmation.querySelectorAll('.agent-diff pre');
+    expect(versions[0]?.textContent === document).toBe(true);
+    expect(versions[1]?.textContent === editedDocument).toBe(true);
     await rendered.user.click(
       within(confirmation).getByRole('button', { name: 'Save all changes' }),
     );
@@ -700,8 +701,8 @@ describe('authoritative site-config frontend', () => {
     const durationDetails = screen
       .getByLabelText('RPM auto-ban duration')
       .closest<HTMLElement>('.nb-setting')!;
-    await rendered.user.click(within(amountDetails).getByLabelText('Defaults and limits'));
-    await rendered.user.click(within(durationDetails).getByLabelText('Defaults and limits'));
+    await rendered.user.click(within(amountDetails).getByLabelText('Setting details'));
+    await rendered.user.click(within(durationDetails).getByLabelText('Setting details'));
     expect(screen.getByLabelText('Check-in credit threshold')).toHaveValue('1234567.089');
     expect(
       within(amountDetails).getByText('credits', { selector: '.nb-affix__unit' }),
@@ -1212,11 +1213,11 @@ describe('standalone Admin Games feature', () => {
     };
     await update('8', '3.125');
     const worm = screen.getByLabelText('Worm bait');
-    await waitFor(() => expect(worm).toHaveValue(3.125));
+    await waitFor(() => expect(worm).toHaveValue('3.125'));
     fireEvent.change(worm, { target: { value: '4' } });
     await user.click(screen.getByRole('button', { name: /Discard edits made to/ }));
     await user.click(await showFishing());
-    expect(screen.getByLabelText('Worm bait')).toHaveValue(3.125);
+    expect(screen.getByLabelText('Worm bait')).toHaveValue('3.125');
 
     await user.click(screen.getByRole('switch', { name: 'Enable Blackjack' }));
     fireEvent.change(screen.getByLabelText('Worm bait'), { target: { value: '5' } });
@@ -1383,7 +1384,7 @@ describe('standalone Admin Games feature', () => {
       screen.queryByRole('button', { name: 'Save game configuration' }),
     ).not.toBeInTheDocument();
     await rendered.user.click(screen.getByRole('button', { name: 'Fishing Game settings' }));
-    expect(screen.getByLabelText('Worm bait')).toHaveValue(3);
+    expect(screen.getByLabelText('Worm bait')).toHaveValue('3');
     expect(screen.queryByText('1024')).not.toBeInTheDocument();
   });
 
@@ -1420,7 +1421,7 @@ describe('standalone Admin Games feature', () => {
     fireEvent.change(input, { target: { value: '100' } });
     await rendered.user.click(save);
     expect(await screen.findByText('Invalid fishing economy.')).toBeVisible();
-    expect(input).toHaveValue(100);
+    expect(input).toHaveValue('100');
     expect(server.state).toEqual(initialGameConfig);
     expect(server.patches).toHaveLength(1);
     await rendered.user.click(screen.getByText('Treasure multipliers', { exact: true }));
@@ -1476,7 +1477,7 @@ describe('standalone Admin Games feature', () => {
     expect(screen.getByLabelText('Games master switch')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'LinkLink Game settings' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Three-player RPS Game settings' })).toBeDisabled();
-    for (const input of within(fishing).getAllByRole('spinbutton')) expect(input).toBeDisabled();
+    for (const input of within(fishing).getAllByRole('textbox')) expect(input).toBeDisabled();
     expect(within(fishing).getByRole('button', { name: 'Close' })).toBeDisabled();
     expect(within(fishing).getByRole('button', { name: /Discard edits made to/ })).toBeDisabled();
     expect(within(fishing).getByRole('button', { name: 'Save all changes' })).toBeDisabled();
@@ -1500,7 +1501,7 @@ describe('standalone Admin Games feature', () => {
     expect(screen.getByRole('button', { name: 'Fishing Game settings' })).toBeEnabled();
     await rendered.user.click(screen.getByRole('button', { name: 'Fishing Game settings' }));
     expect(screen.getByLabelText('Worm bait')).toBeEnabled();
-    expect(screen.getByLabelText('Worm bait')).toHaveValue(3);
+    expect(screen.getByLabelText('Worm bait')).toHaveValue('3');
   });
 
   test('lists all occupied queues including both AI challenge modes', () => {
@@ -1566,26 +1567,6 @@ describe('standalone Admin Games feature', () => {
   });
 });
 
-function completePrices() {
-  return {
-    request_user_price_milli: '0',
-    request_donor_reward_milli: '0',
-    uncached_user_price_milli: '0',
-    cache_write_user_price_milli: '0',
-    cache_read_user_price_milli: '0',
-    output_user_price_milli: '0',
-    uncached_donor_reward_milli: '0',
-    cache_write_donor_reward_milli: '0',
-    cache_read_donor_reward_milli: '0',
-    output_donor_reward_milli: '0',
-    current_request_user_price_milli: '0',
-    current_uncached_user_price_milli: '0',
-    current_cache_write_user_price_milli: '0',
-    current_cache_read_user_price_milli: '0',
-    current_output_user_price_milli: '0',
-  };
-}
-
 function endpointKeyFixture(
   id: unknown,
   forceStoreFalse: unknown = false,
@@ -1620,28 +1601,6 @@ function platformModelFixture(id: unknown, overrides: Record<string, unknown> = 
     binding_count: 0,
     created_at: 1,
     updated_at: 2,
-    ...overrides,
-  };
-}
-
-function charityModelFixture(id: unknown, overrides: Record<string, unknown> = {}) {
-  return {
-    id,
-    provider: 'fixture-provider',
-    model: 'fixture-model',
-    full_name: 'Fixture model',
-    enabled: true,
-    transport_rule: 'passthrough',
-    cloudflare_proxy_enabled: false,
-    cloudflare_proxy_mode: 'direct',
-    flatten_tool_calls: false,
-    pricing_mode: 'per_request',
-    prices: completePrices(),
-    discount: { percent: 100, enabled: false },
-    success_samples: 0,
-    success_count: 0,
-    available: true,
-    availability_reason: 'ok',
     ...overrides,
   };
 }
@@ -1689,7 +1648,7 @@ describe('B1 and U3-U5 additive wire normalizers', () => {
     );
   });
 
-  test('projects policy ownership fields and preserves strict donation limits and amounts', () => {
+  test('projects store and tool-call policies and rejects non-booleans', () => {
     for (const connector of ['openai-compatible', 'openai-chat-completions']) {
       expect(normalizeEndpointKey(endpointKeyFixture(1, true), connector).force_store_false).toBe(
         true,
@@ -1699,75 +1658,15 @@ describe('B1 and U3-U5 additive wire normalizers', () => {
       normalizePlatformModel(platformModelFixture(2, { flatten_tool_calls: true }))
         .flatten_tool_calls,
     ).toBe(true);
-    const role_policy = { default_action: 'passthrough', rules: { developer: 'system' } };
-    const modelFixture = charityModelFixture(3, { flatten_tool_calls: true, role_policy });
-    expect(normalizeCharityModel(modelFixture).flatten_tool_calls).toBe(true);
-    expect(normalizeManagementCharityModel(modelFixture).flatten_tool_calls).toBe(true);
-    expect(normalizeManagementCharityModel(modelFixture).role_policy).toEqual(role_policy);
-    const keyFixture = {
-      id: 4,
-      max_concurrency: 100_000,
-      rpm_limit: 4_096,
-      credits_usage_cap_milli: '9007199254740993',
-      credits_used_milli: '0',
-      credits_reserved_milli: '0',
-      enabled: true,
-      force_store_false: true,
-    };
-    for (const connector of ['openai-compatible', 'openai-chat-completions']) {
-      expect(normalizeDonationKey(keyFixture, connector)).toMatchObject({
-        max_concurrency: 100_000,
-        rpm_limit: 4_096,
-        credits_usage_cap_milli: '9007199254740993',
-        force_store_false: true,
-      });
-    }
-    expect(normalizeManagementDonationKey(keyFixture).force_store_false).toBe(true);
     expect(() => normalizeEndpointKey(endpointKeyFixture(1, 1), 'openai-compatible')).toThrow(
       /store policy/i,
     );
     expect(() =>
       normalizePlatformModel(platformModelFixture(2, { flatten_tool_calls: 'true' })),
     ).toThrow(/tool-call policy/i);
-    expect(() =>
-      normalizeDonationKey({ ...keyFixture, rpm_limit: 4_097 }, 'openai-compatible'),
-    ).toThrow(/donation key RPM/i);
-    expect(() =>
-      normalizeManagementDonationKey({
-        ...keyFixture,
-        credits_usage_cap_milli: '01',
-      }),
-    ).toThrow(/amount/i);
   });
 
-  test('preserves Anthropic policy absence while rejecting malformed policy and connector fields', () => {
-    const keyFixture = {
-      id: 4,
-      max_concurrency: 1,
-      rpm_limit: 2,
-      credits_usage_cap_milli: '0',
-      credits_used_milli: '0',
-      credits_reserved_milli: '0',
-      enabled: true,
-    };
-    expect(normalizeDonationKey(keyFixture, 'anthropic-compatible').force_store_false).toBe(
-      'not_applicable',
-    );
-    expect(normalizeManagementDonationKey(keyFixture).force_store_false).toBe('not_applicable');
-    expect(
-      normalizeDonationKey({ ...keyFixture, force_store_false: false }, 'openai-compatible')
-        .force_store_false,
-    ).toBe(false);
-    expect(
-      normalizeDonationKey({ ...keyFixture, force_store_false: true }, 'openai-compatible')
-        .force_store_false,
-    ).toBe(true);
-    expect(() =>
-      normalizeDonationKey({ ...keyFixture, force_store_false: null }, 'openai-compatible'),
-    ).toThrow(/store policy/i);
-    expect(() =>
-      normalizeDonationKey({ ...keyFixture, force_store_false: 'false' }, 'openai-compatible'),
-    ).toThrow(/store policy/i);
+  test('rejects missing model policies and malformed connector fields', () => {
     expect(() =>
       normalizePlatformModel(platformModelFixture(2, { route_strategy: undefined })),
     ).toThrow(/route strategy/i);
@@ -1780,12 +1679,6 @@ describe('B1 and U3-U5 additive wire normalizers', () => {
     expect(() =>
       normalizePlatformModel(platformModelFixture(2, { route_strategy: 'invalid' })),
     ).toThrow(/route strategy/i);
-    expect(() =>
-      normalizeCharityModel(charityModelFixture(3, { flatten_tool_calls: undefined })),
-    ).toThrow(/tool-call policy/i);
-    expect(() =>
-      normalizeManagementCharityModel(charityModelFixture(3, { flatten_tool_calls: undefined })),
-    ).toThrow(/tool-call policy/i);
     expect(() => normalizeCoreEndpoint({ id: '1' })).toThrow(/invalid endpoint/i);
     expect(() =>
       normalizeCoreEndpoint({
@@ -1850,17 +1743,6 @@ describe('B1 and U3-U5 additive wire normalizers', () => {
       normalizeCoreEndpoint(validEndpoint),
     );
 
-    const missingCurrent = charityModelFixture(3);
-    delete (missingCurrent.prices as Record<string, unknown>).current_output_user_price_milli;
-    expect(() => normalizeCharityModel(missingCurrent)).toThrow(/current_output_user_price_milli/i);
-    expect(() =>
-      normalizeCharityModel(charityModelFixture(3, { availability_reason: 'unknown' })),
-    ).toThrow(/availability reason/i);
-    expect(() =>
-      normalizeCharityModel(
-        charityModelFixture(3, { available: false, availability_reason: 'ok' }),
-      ),
-    ).toThrow(/availability reason/i);
     expect(() =>
       normalizeUpstreamModel({
         upstream_model_id: 'gpt',
@@ -1885,50 +1767,6 @@ describe('B1 and U3-U5 additive wire normalizers', () => {
     }
   });
 
-  test('normalizes omitted reviews and Unix zero but rejects invalid timestamps', () => {
-    const donation = {
-      id: 1,
-      endpoint_id: 2,
-      endpoint_base_url: 'https://upstream.test/v1',
-      status: 'pending',
-      enabled: false,
-      description: '',
-      review_note: '',
-      created_at: 1,
-      updated_at: 2,
-      keys: [],
-    };
-    expect(normalizeDonation(donation, true, 'openai-compatible').reviews).toEqual([]);
-    expect(normalizeManagementDonation(donation, true).reviews).toEqual([]);
-    expect(() =>
-      normalizeDonation({ ...donation, reviews: {} }, true, 'openai-compatible'),
-    ).toThrow(/review list/i);
-    expect(() => normalizeManagementDonation({ ...donation, reviews: {} }, true)).toThrow(
-      /review list/i,
-    );
-    expect(
-      normalizeDonation({ ...donation, created_at: 0 }, true, 'openai-compatible').created_at,
-    ).toBe(0);
-    expect(
-      normalizeDonation({ ...donation, expires_at: 0 }, true, 'openai-compatible').expires_at,
-    ).toBe(0);
-    for (const invalid of [-1, 253402300800, 0.5]) {
-      expect(() =>
-        normalizeDonation({ ...donation, created_at: invalid }, true, 'openai-compatible'),
-      ).toThrow(/created timestamp/i);
-      expect(() =>
-        normalizeDonation({ ...donation, expires_at: invalid }, true, 'openai-compatible'),
-      ).toThrow(/expiry timestamp/i);
-    }
-    expect(() =>
-      normalizeDonation(
-        { ...donation, reviewed_at: '2026-08-23T00:00:00Z' },
-        true,
-        'openai-compatible',
-      ),
-    ).toThrow(/review timestamp/i);
-  });
-
   test('keeps resource IDs opaque and validates only legacy numeric payload boundaries', () => {
     const invalidIDs: unknown[] = [
       '',
@@ -1944,9 +1782,6 @@ describe('B1 and U3-U5 additive wire normalizers', () => {
         /endpoint key id/i,
       );
       expect(() => normalizePlatformModel(platformModelFixture(id))).toThrow(/model id/i);
-      expect(() => normalizeManagementCharityModel(charityModelFixture(id))).toThrow(
-        /charity model id/i,
-      );
     }
     expect(normalizeEndpointKey(endpointKeyFixture('model:2'), 'openai-compatible').id).toBe(
       'model:2',

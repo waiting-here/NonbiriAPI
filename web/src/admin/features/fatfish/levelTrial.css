@@ -1,0 +1,61 @@
+.fatfish-player .ff-transport {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) 1.65fr repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.32rem;
+  width: 100%;
+}
+.fatfish-player .ff-transport :is(select, button) {
+  width: 100%;
+  padding-inline: 0.25rem;
+  min-width: 0;
+}
+.fatfish-player .ff-transport select {
+  font-size: var(--nb-font-size-xs);
+}
+.fatfish-player .ff-transport button span {
+  display: none;
+}
+.ff-transport-exit {
+  grid-column: 1/-1;
+  margin-top: 0.25rem;
+}
+@media (height >= 49rem) and (width>56rem) {
+  .fatfish-player .ff-transport {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .fatfish-player .ff-transport button.ff-primary {
+    grid-column: span 2;
+  }
+  .fatfish-player .ff-transport button span {
+    display: inline;
+  }
+  .fatfish-player .ff-transport select {
+    grid-column: span 2;
+  }
+  .fatfish-player .ff-transport-exit {
+    grid-column: span 1;
+    font-size: var(--nb-font-size-xs);
+    margin-top: 0;
+  }
+}
+@media (height < 49rem), (width<=56rem) {
+  .fatfish-player .ff-transport .ff-transport-exit {
+    display: none;
+  }
+}
+.fatfish-player .ff-transport[data-finished='true'] {
+  grid-template-columns: 2.8rem repeat(2, minmax(0, 1fr));
+}
+.fatfish-player .ff-transport[data-finished='true'] button span {
+  display: inline;
+  overflow-wrap: anywhere;
+}
+.fatfish-player .ff-transport[data-finished='true'] .ff-transport-exit {
+  grid-column: 1/-1;
+}
+@media (width<=25rem) {
+  .fatfish-player .ff-transport[data-finished='true'] button:has(span) svg {
+    display: none;
+  }
+}

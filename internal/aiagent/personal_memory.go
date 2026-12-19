@@ -140,11 +140,12 @@ func (s *Service) PutPersonalMemory(ctx context.Context, actor Actor, owner int6
 	return value, managementlog.Commit(ctx, tx)
 }
 
-func (s *Service) MemoryOwners(ctx context.Context, actor Actor, query string, page, size int) (MemoryOwnerPage, error) {
+func (s *Service) MemoryOwners(ctx context.Context, actor Actor, query, scope string, page, size int) (MemoryOwnerPage, error) {
 	if actor.Role != "admin" || actor.Automatic {
 		return MemoryOwnerPage{}, ErrForbidden
 	}
-	if page < 1 || page > 1000000 || size < 1 || size > 100 || len(query) > 128 {
+	if page < 1 || page > 1000000 || size < 1 || size > 100 || len(query) > 128 ||
+		scope != "" && scope != "others" && scope != "stewards" {
 		return MemoryOwnerPage{}, ErrInvalid
 	}
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -155,20 +156,37 @@ func (s *Service) MemoryOwners(ctx context.Context, actor Actor, query string, p
 	if err = s.authorize(ctx, tx, actor, "ai.config"); err != nil {
 		return MemoryOwnerPage{}, err
 	}
-	// Live names take precedence, while saved memories survive account removal.
-	const owners = `WITH owners AS (
- SELECT u.id,CASE WHEN u.is_admin=1 THEN 'admin' ELSE 'level'||COALESCE(u.level,u.auto_level) END role,u.username label
- FROM users u WHERE (u.is_admin=1 OR COALESCE(u.level,u.auto_level) IN (5,6))
- UNION ALL SELECT m.actor_id,m.actor_role,m.actor_label FROM ai_agent_personal_memories m
- WHERE NOT EXISTS(SELECT 1 FROM users u WHERE u.id=m.actor_id AND (u.is_admin=1 OR COALESCE(u.level,u.auto_level) IN (5,6)))
- ) `
+	// Saved memories stay accessible when an operator leaves. A driver picker,
+	// however, must only count people who currently have a steward role.
+	const live = `SELECT u.id, CASE WHEN u.is_admin=1 THEN 'admin' ELSE 'level'||COALESCE(u.level,u.auto_level) END role, u.username label
+ FROM users u WHERE u.is_admin=1 OR COALESCE(u.level,u.auto_level) IN (5,6)`
+	const historical = ` UNION ALL SELECT m.actor_id,m.actor_role,m.actor_label FROM ai_agent_personal_memories m
+ WHERE NOT EXISTS(SELECT 1 FROM live WHERE live.id=m.actor_id)`
+	owners := `WITH live AS (` + live + `), owners AS (SELECT id,role,label FROM live`
 	query = strings.TrimSpace(query)
 	where := ` WHERE (?='' OR instr(lower(label),lower(?))>0 OR CAST(id AS TEXT)=?)`
+	args := []any{query, query, query}
+	if scope == "stewards" {
+		where += " AND role IN ('level5','level6')"
+	} else {
+		owners += historical
+		if scope == "others" {
+			where += " AND id<>?"
+			args = append(args, actor.ID)
+		}
+	}
+	owners += ") "
 	out := MemoryOwnerPage{Page: Page[MemoryOwner]{Items: []MemoryOwner{}, Page: page, PageSize: size}, CurrentOwnerID: actor.ID}
-	if err = tx.QueryRowContext(ctx, owners+`SELECT COUNT(*) FROM owners`+where, query, query, query).Scan(&out.Total); err != nil {
+	if err = tx.QueryRowContext(ctx, owners+`SELECT COUNT(*) FROM owners`+where, args...).Scan(&out.Total); err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, owners+`SELECT id,role,label FROM owners`+where+` ORDER BY label,id LIMIT ? OFFSET ?`, query, query, query, size, (page-1)*size)
+	if scope != "" && int64(page-1)*int64(size) >= out.Total {
+		// An operator can leave while the last page is open.
+		page = int(max(int64(1), (out.Total-1)/int64(size)+1))
+		out.Page.Page = page
+	}
+	args = append(args, size, (page-1)*size)
+	rows, err := tx.QueryContext(ctx, owners+`SELECT id,role,label FROM owners`+where+` ORDER BY label,id LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return out, err
 	}

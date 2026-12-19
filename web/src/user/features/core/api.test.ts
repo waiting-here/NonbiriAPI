@@ -486,20 +486,11 @@ describe('core API wire contract', () => {
   });
 
   it('requires a monotonic manual pair revision and every requested binding replacement', async () => {
-    const canonical = fixture('internal/resources/testdata/manual_update.json') as Record<
+    const accepted = fixture('internal/resources/testdata/manual_update.json') as Record<
       string,
       unknown
     >;
-    const entries = canonical.entries as Array<Record<string, unknown>>;
-    const affected = canonical.affected_models as Array<{ model: Record<string, unknown> }>;
-    const accepted = {
-      ...canonical,
-      affected_models: affected.map((entry) => ({
-        ...entry,
-        model: { ...entry.model, session_headers: [] },
-      })),
-      entries: [{ ...entries[0], pair_revision: '3' }],
-    };
+    const entries = accepted.entries as Array<Record<string, unknown>>;
     const missingReplacement = { ...accepted, affected_models: [] };
     const staleRevision = {
       ...accepted,
@@ -525,6 +516,51 @@ describe('core API wire contract', () => {
     await expect(updateManualEntry('11', '21', '31', input, operation)).rejects.toMatchObject({
       code: 'invalid_response',
     });
+  });
+
+  it('checks every target, order and revision of an opt-in manual update receipt', async () => {
+    const { entries } = fixture('internal/resources/testdata/manual_update.json') as {
+      entries: Record<string, unknown>[];
+    };
+    const replacements = [
+      { binding_id: '51', replacement_upstream_model_id: 'Vendor/New' },
+      { binding_id: '53', replacement_upstream_model_id: 'Other' },
+    ];
+    const input = {
+      upstream_model_id: 'Vendor/New',
+      provider: 'Vendor',
+      expected_pair_revision: '2',
+      replacements,
+      response: 'receipt' as const,
+    };
+    const receipt = { entries, replacements };
+    const request = () => updateManualEntry('11', '21', '31', input, operation);
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(receipt, 200));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(request()).resolves.toEqual(receipt);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual(input);
+    for (const wrong of [
+      { entries: [] },
+      { entries: [...entries, ...entries] },
+      { entries: [{ ...entries[0], pair_revision: '2' }] },
+      { entries: [{ ...entries[0], id: '32' }] },
+      { entries: [{ ...entries[0], upstream_model_id: 'Other' }] },
+      { replacements: null },
+      { replacements: replacements.slice(1) },
+      { replacements: [...replacements, replacements[0]] },
+      { replacements: [...replacements].reverse() },
+      { replacements: [null, replacements[1]] },
+      { replacements: [{ ...replacements[0], binding_id: '52' }, replacements[1]] },
+      {
+        replacements: [
+          replacements[0],
+          { ...replacements[1], replacement_upstream_model_id: 'Vendor/New' },
+        ],
+      },
+    ]) {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ ...receipt, ...wrong }, 200));
+      await expect(request()).rejects.toMatchObject({ code: 'invalid_response' });
+    }
   });
 
   it('rejects resource projections that do not match the requested path identity', async () => {

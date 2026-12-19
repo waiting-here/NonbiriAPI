@@ -44,10 +44,10 @@ func TestPoolTransferThursdayPeriodAndConfiguration(t *testing.T) {
 	must(t, err)
 	var rev int64
 	must(t, s.read.QueryRow("SELECT revision FROM config_revisions WHERE domain='activities'").Scan(&rev))
-	schedule := func(key string, when int64, literature string) activities.Period {
+	schedule := func(target, key string, when int64, literature string) activities.Period {
 		t.Helper()
 		input := activities.ThursdayNextMutation{
-			ExpectedRevision: rev, PeriodKey: key, OpensAt: when, Entry: "1", PerUserLimit: 1, Literature: literature,
+			ExpectedPeriodID: target, ExpectedRevision: rev, PeriodKey: key, OpensAt: when, Entry: "1", PerUserLimit: 1, Literature: literature,
 		}
 		body, err := idempotency.CanonicalJSON(input)
 		must(t, err)
@@ -60,13 +60,13 @@ func TestPoolTransferThursdayPeriodAndConfiguration(t *testing.T) {
 		must(t, err)
 		return period.Value
 	}
-	schedule("2027-03-25", opens+7*86400, "first")
+	created := schedule("", "2027-03-25", opens+7*86400, "first")
 	original := status(t, s, admin)
-	schedule("2027-03-25", opens+7*86400, "edited")
+	schedule(created.ID, "2027-03-25", opens+7*86400, "edited")
 	if status(t, s, admin).Thursday != original.Thursday {
 		t.Fatal("editing literature invalidated a transfer")
 	}
-	period := schedule("2027-03-18", opens, "edited")
+	period := schedule(created.ID, "2027-03-18", opens, "edited")
 	before := status(t, s, admin)
 	if before.Thursday.ID != period.CurrentPoolID || before.Thursday.PeriodDate != "2027-03-18" || !before.Thursday.CanOut {
 		t.Fatal(before)

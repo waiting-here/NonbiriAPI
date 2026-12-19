@@ -56,7 +56,7 @@
 }
 @media (width <= 48rem) {
   .account-workspace .core-card {
-    padding: var(--nb-space-4);
+    padding: var(--nb-space-4) var(--nb-page-gutter);
   }
   .account-preference-row {
     flex-wrap: wrap;
@@ -73,12 +73,6 @@
 
 .account-preference-row .nb-seg {
   width: auto;
-}
-.account-preference-row .nb-seg label {
-  min-width: max-content;
-}
-.account-preference-row .nb-seg span {
-  white-space: nowrap;
 }
 
 @media (width <= 48rem) {

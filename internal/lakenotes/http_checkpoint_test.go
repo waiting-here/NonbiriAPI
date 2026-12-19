@@ -2,17 +2,41 @@ package lakenotes
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 )
+
+func TestCheckpointContentNegotiation(t *testing.T) {
+	for _, test := range []struct {
+		offer []string
+		want  bool
+	}{
+		{nil, false}, {[]string{""}, false},
+		{[]string{"gzip, br"}, false}, {[]string{"*"}, false},
+		{[]string{"DEFLATE"}, true}, {[]string{"gzip", "br, Deflate ; q=0.6"}, true},
+		{[]string{"deflate;q=0, *;q=1"}, false},
+		{[]string{"deflate, br", "deflate;Q=0.000"}, false},
+		{[]string{"deflate;q=0.4, identity;q=0.9"}, false},
+		{[]string{"deflate;q=0.8, identity;q=0"}, true},
+		{[]string{"deflate; q=bad"}, false},
+		{[]string{"deflate2"}, false},
+	} {
+		h := http.Header{"Accept-Encoding": test.offer}
+		if got := acceptsCheckpointDeflate(h); got != test.want {
+			t.Errorf("offer %q: deflate = %v", test.offer, got)
+		}
+	}
+}
 
 func TestHTTPCheckpointPersistenceWithSystemClock(t *testing.T) {
 	t.Run("fresh", func(t *testing.T) { testHTTPCheckpointPersistence(t, false) })
@@ -44,6 +68,7 @@ func testHTTPCheckpointPersistence(t *testing.T, returning bool) {
 	defer server.Close()
 	client := server.Client()
 	client.Timeout = 5 * time.Second
+	seen := make(map[string]bool)
 	request := func(method, path string, input any, key string) CastResult {
 		t.Helper()
 		raw, err := json.Marshal(input)
@@ -60,6 +85,9 @@ func testHTTPCheckpointPersistence(t *testing.T, returning bool) {
 		if key != "" {
 			req.Header.Set("Idempotency-Key", key)
 		}
+		if returning {
+			req.Header.Set("Accept-Encoding", "gzip, deflate, br, zstd")
+		}
 		response, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -71,6 +99,23 @@ func testHTTPCheckpointPersistence(t *testing.T, returning bool) {
 		}
 		if response.StatusCode != http.StatusOK {
 			t.Fatalf("%s checkpoint request: status %d, error %s", method, response.StatusCode, body)
+		}
+		if returning && strings.HasSuffix(path, "/checkpoint") && !seen[key] {
+			seen[key] = true
+			if response.Header.Get("Content-Encoding") != "deflate" || response.Header.Get("Vary") != "Accept-Encoding" {
+				t.Fatalf("missing checkpoint encoding or negotiation: %v", response.Header)
+			}
+			reader, err := zlib.NewReader(bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wireSize := len(body)
+			body, err = io.ReadAll(reader)
+			if closeErr := reader.Close(); err != nil || closeErr != nil || len(body) <= wireSize {
+				t.Fatalf("checkpoint decoding: %v %v, wire=%d decoded=%d", err, closeErr, wireSize, len(body))
+			}
+		} else if encoding := response.Header.Get("Content-Encoding"); encoding != "" {
+			t.Fatalf("unexpected encoding on a replay, other action or legacy client: %q", encoding)
 		}
 		var result CastResult
 		if err = json.Unmarshal(body, &result); err != nil {

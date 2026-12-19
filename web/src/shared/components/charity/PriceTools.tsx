@@ -7,10 +7,7 @@ import {
   type CharityPriceConfig,
   type CharityRole,
 } from '@shared/operations/charity';
-import {
-  getManagedCharityModelsPage,
-  validManagementSearch,
-} from '@shared/operations/charityModelPages';
+import { getManagedCharityModelsPage } from '@shared/operations/charityModelPages';
 import {
   getPriceTemplates,
   type CharityPriceTemplate,
@@ -20,7 +17,7 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { EmptyState, ErrorState, LoadingState } from '../States';
-import { Button, DataTable, Field, FilterBar, Fold, Note } from '../ui';
+import { Button, DataTable, Field, TextFilterBar, Fold, Note } from '../ui';
 import { PriceConfigSummary } from './PriceConfigSummary';
 
 interface PriceToolsProps {
@@ -48,47 +45,6 @@ export function PriceTools(props: PriceToolsProps) {
         <ModelPriceReference {...props} />
       </Fold>
     </div>
-  );
-}
-
-function SearchForm({
-  draft,
-  setDraft,
-  onSubmit,
-  onReset,
-  placeholder,
-  activity,
-}: {
-  draft: string;
-  setDraft: (value: string) => void;
-  onSubmit: () => void;
-  onReset: () => void;
-  placeholder: string;
-  activity: { isFetching: boolean; data: unknown; isPlaceholderData?: boolean };
-}) {
-  const { t } = useTranslation();
-  return (
-    <FilterBar
-      query={activity}
-      activeCount={0}
-      onReset={onReset}
-      onSubmit={onSubmit}
-      search={
-        <>
-          <Field label={t('common.search')}>
-            {(props) => (
-              <input
-                {...props}
-                type="search"
-                value={draft}
-                placeholder={placeholder}
-                onChange={(event) => setDraft(event.target.value)}
-              />
-            )}
-          </Field>
-        </>
-      }
-    />
   );
 }
 
@@ -124,68 +80,70 @@ function ModelPriceReference({ role, onApply, onCapabilityLoss }: PriceToolsProp
   return (
     <div className="nb-form">
       <Note>{t('common.workflow.referenceHelp')}</Note>
-      <SearchForm
-        activity={query}
-        draft={draft}
-        setDraft={setDraft}
+      <TextFilterBar
+        appliedValue={q}
+        query={query}
+        activeCount={q ? 1 : 0}
+        label={t('common.search')}
+        value={draft}
+        onChange={setDraft}
+        trim
         onReset={() => {
           setDraft('');
           setQ('');
         }}
         placeholder={t('common.workflow.modelSearch')}
-        onSubmit={() => {
-          if (validManagementSearch(draft)) setQ(draft.trim());
-        }}
+        onSubmit={setQ}
       />
-      {query.isPending ? (
-        <LoadingState />
-      ) : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : (
-        <>
-          <DataTable
-            caption={t('common.workflow.reference')}
-            rowKey={(row) => row.id}
-            rows={query.data.data}
-            selectedKey={selected?.id}
-            columns={[
-              {
-                key: 'name',
-                header: t('common.workflow.model'),
-                cell: 'title',
-                render: (row) => <span className="mono nb-workflow-id">{row.full_name}</span>,
-              },
-              {
-                key: 'view',
-                header: t('common.workflow.actions'),
-                cell: 'action',
-                render: (row) => (
-                  <Button
-                    type="button"
-                    onClick={() => setSelected(row)}
-                    disabled={query.isFetching}
-                  >
-                    {t('common.workflow.viewPrice')}
-                  </Button>
-                ),
-              },
-            ]}
-          />
-          {query.data.data.length === 0 ? (
-            <EmptyState
-              title={t('common.workflow.noModels')}
-              body={t('common.workflow.trySearch')}
+      <div {...pager.results(t('common.workflow.reference'))} className="nb-stack">
+        {query.isPending ? (
+          <LoadingState />
+        ) : query.error ? (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : (
+          <>
+            <DataTable
+              caption={t('common.workflow.reference')}
+              rowKey={(row) => row.id}
+              rows={query.data.data}
+              selectedKey={selected?.id}
+              columns={[
+                {
+                  key: 'name',
+                  header: t('common.workflow.model'),
+                  cell: 'title',
+                  render: (row) => <span className="mono nb-workflow-id">{row.full_name}</span>,
+                },
+                {
+                  key: 'view',
+                  header: t('common.workflow.actions'),
+                  cell: 'action',
+                  render: (row) => (
+                    <Button
+                      type="button"
+                      onClick={() => setSelected(row)}
+                      disabled={query.isFetching}
+                    >
+                      {t('common.workflow.viewPrice')}
+                    </Button>
+                  ),
+                },
+              ]}
             />
-          ) : null}
-          <PagePagination
-            metadata={query.data.pagination}
-            requestedPage={pager.page}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-            busy={query.isFetching}
-          />
-        </>
-      )}
+            {query.data.data.length === 0 ? (
+              <EmptyState
+                title={t('common.workflow.noModels')}
+                body={t('common.workflow.trySearch')}
+              />
+            ) : null}
+            <PagePagination
+              metadata={query.data.pagination}
+              {...pager.controls}
+              busy={query.isFetching}
+            />
+          </>
+        )}
+      </div>
       {selected ? (
         <section aria-label={t('common.workflow.readOnlyPrice')} ref={preview} tabIndex={-1}>
           <h4 className="nb-workflow-id">{selected.full_name}</h4>
@@ -240,18 +198,20 @@ function PriceTemplates({
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <div className="nb-form">
-      <SearchForm
-        activity={query}
-        draft={draft}
-        setDraft={setDraft}
+      <TextFilterBar
+        appliedValue={q}
+        query={query}
+        activeCount={q ? 1 : 0}
+        label={t('common.search')}
+        value={draft}
+        onChange={setDraft}
+        trim
         onReset={() => {
           setDraft('');
           setQ('');
         }}
         placeholder={t('common.workflow.templateSearch')}
-        onSubmit={() => {
-          if (validManagementSearch(draft)) setQ(draft.trim());
-        }}
+        onSubmit={setQ}
       />
       {canManageTemplates ? (
         <Field label={t('common.workflow.templateState')}>
@@ -268,60 +228,60 @@ function PriceTemplates({
           )}
         </Field>
       ) : null}
-      {query.isPending ? (
-        <LoadingState />
-      ) : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : (
-        <>
-          <DataTable
-            caption={t('common.workflow.templates')}
-            rowKey={(row) => row.id}
-            rows={query.data.data}
-            selectedKey={selected?.id}
-            columns={[
-              {
-                key: 'name',
-                header: t('common.workflow.templateName'),
-                cell: 'title',
-                render: (row) => (
-                  <>
-                    <strong className="nb-template-name">{row.name}</strong>
-                    <span className="nb-sub nb-workflow-id">{row.description}</span>
-                  </>
-                ),
-              },
-              {
-                key: 'view',
-                header: t('common.workflow.actions'),
-                cell: 'action',
-                render: (row) => (
-                  <Button
-                    type="button"
-                    disabled={query.isFetching}
-                    onClick={() => setSelected(row)}
-                  >
-                    {t('common.workflow.viewPrice')}
-                  </Button>
-                ),
-              },
-            ]}
-          />
-          {query.data.data.length === 0 ? (
-            <EmptyState
-              title={t('common.workflow.noTemplates')}
-              body={t('common.workflow.trySearch')}
+      <div {...pager.results(t('common.workflow.templates'))} className="nb-stack">
+        {query.isPending ? (
+          <LoadingState />
+        ) : query.error ? (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : (
+          <>
+            <DataTable
+              caption={t('common.workflow.templates')}
+              rowKey={(row) => row.id}
+              rows={query.data.data}
+              selectedKey={selected?.id}
+              columns={[
+                {
+                  key: 'name',
+                  header: t('common.workflow.templateName'),
+                  cell: 'title',
+                  render: (row) => (
+                    <>
+                      <strong className="nb-template-name">{row.name}</strong>
+                      <span className="nb-sub nb-workflow-id">{row.description}</span>
+                    </>
+                  ),
+                },
+                {
+                  key: 'view',
+                  header: t('common.workflow.actions'),
+                  cell: 'action',
+                  render: (row) => (
+                    <Button
+                      type="button"
+                      disabled={query.isFetching}
+                      onClick={() => setSelected(row)}
+                    >
+                      {t('common.workflow.viewPrice')}
+                    </Button>
+                  ),
+                },
+              ]}
             />
-          ) : null}
-          <PagePagination
-            metadata={query.data.pagination}
-            requestedPage={pager.page}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-            busy={query.isFetching}
-          />
-        </>
-      )}
+            {query.data.data.length === 0 ? (
+              <EmptyState
+                title={t('common.workflow.noTemplates')}
+                body={t('common.workflow.trySearch')}
+              />
+            ) : null}
+            <PagePagination
+              metadata={query.data.pagination}
+              {...pager.controls}
+              busy={query.isFetching}
+            />
+          </>
+        )}
+      </div>
       {selected ? (
         <section aria-label={t('common.workflow.readOnlyPrice')} ref={preview} tabIndex={-1}>
           <h4 className="nb-workflow-id">

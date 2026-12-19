@@ -1168,6 +1168,42 @@ for (const station of ['admin', 'user'] as const) {
   );
 }
 
+test('an unavailable donation keeps the short retry action on one line and allows returning to the queue', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 390, 'zh');
+  const fixture = initialState();
+  await installManagementRoutes(page, 'user', fixture);
+  await page.route(
+    '**' + setup.root + '/donations/20',
+    (route) => {
+      return fulfillJSON(route, { error: { code: 'not_found', message: 'Unavailable.' } }, 404);
+    },
+    { times: 1 },
+  );
+  await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations&donation_id=20');
+  const state = page.locator('.nb-detail-target .empty-state');
+  await expect(state.getByRole('heading')).toHaveText('当前无法查看这笔捐赠');
+  const retry = state.getByRole('button', { name: '重试', exact: true });
+  await expect(retry).toBeVisible();
+  const lines = await retry.evaluate((button) => {
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    return range.getClientRects().length;
+  });
+  expect(lines).toEqual(1);
+  expect(fixture.detailReads).toHaveLength(0);
+  await retry.click();
+  await expect(state).toHaveCount(0);
+  expect(fixture.detailReads).toHaveLength(1);
+  await page.getByRole('button', { name: '返回列表', exact: true }).click();
+  await expect(page.locator('.nb-detail-target')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/donation_id=/);
+  await assertNoSensitiveBrowserPersistence(page, [setup.marker]);
+  setup.consoleGuard.assertSingleResourceError(404);
+});
+
 for (const station of ['admin', 'user'] as const) {
   test(
     station + ' opens a bound donation key and returns to its model configuration',
@@ -1240,19 +1276,30 @@ for (const station of ['admin', 'user'] as const) {
       await expect.poll(() => new URL(page.url()).searchParams.get('donation_key')).toBe('1020');
       const selectedKey = page.locator('section.nb-subcard.is-selected');
       await expect(
-        selectedKey.getByRole('heading', { name: 'Service key detail-head…21', exact: true }),
+        selectedKey.getByRole('heading', {
+          name: '#1020 · Service key detail-head…21',
+          exact: true,
+        }),
       ).toBeVisible();
       await expect(
         page.getByRole('heading', { name: 'Service key detail-head…1', exact: true }),
       ).toHaveCount(0);
-      await selectedKey.scrollIntoViewIfNeeded();
+      const keyHeading = selectedKey.getByRole('heading', {
+        name: '#1020 · Service key detail-head…21',
+        exact: true,
+      });
+      await expect(keyHeading).toBeInViewport();
+      await expect(keyHeading).toBeFocused();
       if (EVIDENCE_DIR) {
         await mkdir(EVIDENCE_DIR, { recursive: true });
         await page.screenshot({ path: resolve(EVIDENCE_DIR, station + '-bound-key.png') });
       }
       await page.reload();
       await expect(
-        selectedKey.getByRole('heading', { name: 'Service key detail-head…21', exact: true }),
+        selectedKey.getByRole('heading', {
+          name: '#1020 · Service key detail-head…21',
+          exact: true,
+        }),
       ).toBeVisible();
       await page
         .getByRole('button', { name: 'Return to model configuration', exact: true })
@@ -1268,7 +1315,10 @@ for (const station of ['admin', 'user'] as const) {
       expect(params.has('donation_id')).toBe(false);
       await page.goBack();
       await expect(
-        selectedKey.getByRole('heading', { name: 'Service key detail-head…21', exact: true }),
+        selectedKey.getByRole('heading', {
+          name: '#1020 · Service key detail-head…21',
+          exact: true,
+        }),
       ).toBeVisible();
       await assertStationClean(page, setup);
     },
@@ -1324,6 +1374,44 @@ for (const station of ['admin', 'user'] as const) {
       const state = initialState();
       await installManagementRoutes(page, station, state);
       await exerciseDonationNavigation(page, setup, state);
+    },
+  );
+
+  test(
+    station + ' shows the selected workspace tabs after resizing and enlarging text',
+    async ({ context, page }) => {
+      const setup = await prepareStation(context, page, station, 1280);
+      await installManagementRoutes(page, station, initialState());
+      const entry = station === 'admin' ? '/charity?' : '/steward?tab=charity&';
+      await page.goto(
+        setup.origin +
+          entry +
+          'charity_section=sources&source_scope=active&source_q=detail&sources_page=2&sources_page_size=10',
+      );
+      await expect(sourceListItem(page)).toBeVisible();
+      const selected = page.getByRole('tab', { selected: true });
+      await expect(selected).toHaveCount(station === 'admin' ? 1 : 2);
+      for (const width of [640, 744, 390, 1133]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.evaluate(async () => {
+          document.documentElement.style.fontSize = '32px';
+          await document.fonts.ready;
+        });
+        const hidden = await selected.evaluateAll((tabs) =>
+          tabs.flatMap((tab) => {
+            const list = tab.closest('[role="tablist"]');
+            if (!list) throw new Error('Selected tab has no tab list');
+            const box = list.getBoundingClientRect();
+            const rect = tab.getBoundingClientRect();
+            return rect.left < Math.max(0, box.left) - 1 ||
+              rect.right > Math.min(innerWidth, box.right) + 1
+              ? [tab.textContent]
+              : [];
+          }),
+        );
+        expect(hidden, 'Selected tabs outside the visible row at ' + width).toEqual([]);
+      }
+      await assertStationClean(page, setup);
     },
   );
 
@@ -1657,6 +1745,13 @@ for (const scenario of [
       await editor
         .getByLabel(locale === 'en' ? 'Pricing mode' : '计价模式')
         .selectOption('per_token');
+      await page
+        .getByRole('alertdialog')
+        .getByRole('button', {
+          name: locale === 'en' ? 'Switch and reset prices' : '切换并重置价格',
+          exact: true,
+        })
+        .click();
       for (const width of [1440, 1920, 2560, 3440, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 1000 });
         await expect(editor.locator('.charity-price-grid .nb-fields')).toHaveCount(2);

@@ -1,7 +1,9 @@
 import { CreditText } from './CreditText';
 import type { EffectiveDiscount, RecurringDiscount } from '@shared/operations/recurringDiscount';
 import { formatCount } from '@shared/utils/formatNumber';
-import { useEffect, useState } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
+import type { TFunction } from 'i18next';
+import { priceClock } from '@shared/operations/usePriceRefresh';
 import { useTranslation } from 'react-i18next';
 import { Amount, formatAmount } from '@shared/components/Amount';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
@@ -22,6 +24,9 @@ export interface CharityPriceTableProps {
   mode: 'per_request' | 'per_token' | 'per_search_unit';
   rows: CharityPriceRow[];
   serverNow: number;
+  readPriceTime?: () => number;
+  checking?: boolean;
+  onRefresh?: () => void;
   effectiveDiscount: EffectiveDiscount;
   recurringDiscount: RecurringDiscount;
   discount?: { percent: number; enabled: boolean; startAt?: number; endAt?: number };
@@ -29,29 +34,44 @@ export interface CharityPriceTableProps {
 
 const countdownListeners = new Set<() => void>();
 let countdownTimer: number | undefined;
+function notifyCountdown() {
+  for (const listener of countdownListeners) listener();
+}
+function syncCountdown() {
+  window.clearInterval(countdownTimer);
+  if (!document.hidden) countdownTimer = window.setInterval(notifyCountdown, 1000);
+  notifyCountdown();
+}
 function subscribeCountdown(update: () => void) {
   countdownListeners.add(update);
-  countdownTimer ??= window.setInterval(() => {
-    for (const listener of countdownListeners) listener();
-  }, 1000);
+  if (countdownListeners.size === 1) {
+    document.addEventListener('visibilitychange', syncCountdown);
+    window.addEventListener('pageshow', syncCountdown);
+    syncCountdown();
+  }
   return () => {
     countdownListeners.delete(update);
     if (!countdownListeners.size) {
       window.clearInterval(countdownTimer);
       countdownTimer = undefined;
+      document.removeEventListener('visibilitychange', syncCountdown);
+      window.removeEventListener('pageshow', syncCountdown);
     }
   };
 }
+function noCountdown() {
+  return () => {};
+}
 
-function formatCountdown(seconds: number): string {
+function formatCountdown(seconds: number, t: TFunction): string {
   const safe = Math.max(0, Math.floor(seconds));
   const days = Math.floor(safe / 86400);
   const hours = Math.floor((safe % 86400) / 3600);
   const minutes = Math.floor((safe % 3600) / 60);
   const remaining = safe % 60;
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m ${remaining}s`;
+  if (days > 0) return t('common.recurringDiscount.dayHour', { days, hours });
+  if (hours > 0) return t('common.recurringDiscount.hourMinute', { hours, minutes });
+  return t('common.recurringDiscount.minuteSecond', { minutes, seconds: remaining });
 }
 
 function ExactAmount({ value, label }: { value: string; label: string }) {
@@ -81,6 +101,9 @@ export function CharityPriceTable({
   mode,
   rows,
   serverNow,
+  readPriceTime,
+  checking,
+  onRefresh,
   discount,
   effectiveDiscount,
   recurringDiscount,
@@ -90,15 +113,40 @@ export function CharityPriceTable({
 }: CharityPriceTableProps) {
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
-  const [now, setNow] = useState(serverNow);
-  useEffect(() => {
-    const observedAt = window.performance.now();
-    const update = () =>
-      setNow(serverNow + Math.floor((window.performance.now() - observedAt) / 1000));
-    update();
-    if (compact || effectiveDiscount.next_change_at === null) return;
-    return subscribeCountdown(update);
-  }, [compact, effectiveDiscount.next_change_at, serverNow]);
+  const nextChange = effectiveDiscount.next_change_at;
+  const now = useMemo(() => readPriceTime ?? priceClock(serverNow), [readPriceTime, serverNow]);
+  // Compact rows only change when their price expires. Expanded details
+  // count down from the same read, including time spent collapsed.
+  const remaining = useSyncExternalStore(
+    nextChange === null ? noCountdown : subscribeCountdown,
+    () => {
+      if (nextChange === null) return null;
+      const seconds = Math.max(0, nextChange - now());
+      return compact && seconds > 0 ? null : seconds;
+    },
+  );
+  if (remaining === 0) {
+    return (
+      <div className={compact ? 'charity-prices-compact' : 'charity-price-wrap'}>
+        <p className="nb-sub">
+          {t(
+            checking
+              ? 'common.recurringDiscount.checkingPrice'
+              : 'common.recurringDiscount.priceUnavailable',
+          )}
+        </p>
+        {!checking && onRefresh ? (
+          <button
+            type="button"
+            className="nb-btn nb-btn--secondary charity-check-price"
+            onClick={onRefresh}
+          >
+            {t('common.recurringDiscount.refreshPrice')}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
 
   const active = effectiveDiscount.percent < 100;
   const discountLabel = active
@@ -107,11 +155,8 @@ export function CharityPriceTable({
       : t('user.charity.discountPercent', {
           percent: (10000 - Math.round(effectiveDiscount.percent * 100)) / 100,
         })
-    : t('common.recurringDiscount.currentPercent', {
-        percent: effectiveDiscount.percent,
-      });
-  const nextChange = effectiveDiscount.next_change_at;
-  const countdown = nextChange === null ? null : formatCountdown(nextChange - now);
+    : t('common.recurringDiscount.fullPrice');
+  const countdown = remaining === null ? null : formatCountdown(remaining, t);
   const showRewards = rows.length > 0 && rows.every((row) => row.rewardMilli !== undefined);
   const deadline =
     nextChange !== null ? (
@@ -146,7 +191,7 @@ export function CharityPriceTable({
       <div className="charity-prices-compact">
         {active && <strong className="charity-discount">{discountLabel}</strong>}
         <dl>
-          {(compact ? rows.slice(0, 4) : rows).map((row) => (
+          {rows.slice(0, 4).map((row) => (
             <div key={row.label}>
               <dt>{row.compactLabel ?? row.label}</dt>
               <dd>
@@ -176,15 +221,17 @@ export function CharityPriceTable({
 
   return (
     <div className="charity-price-wrap">
-      {effectiveDiscount.source !== 'none' ? (
-        <p className="charity-discount" role="status">
-          <strong>{discountLabel}</strong>
+      {active || nextChange !== null ? (
+        <p className="charity-discount">
+          <strong role="status">{discountLabel}</strong>
           {effectiveDiscount.source === 'fixed' &&
           effectiveDiscount.percent === 100 &&
           nextChange !== null ? (
             <span>
               {t('user.charity.discountUpcoming')} ·{' '}
-              {t('user.charity.discountPercent', { percent: 100 - (discount?.percent ?? 100) })}
+              {discount?.percent === 0
+                ? t('user.charity.discountFree')
+                : t('user.charity.discountPercent', { percent: 100 - (discount?.percent ?? 100) })}
             </span>
           ) : null}
           {deadline}

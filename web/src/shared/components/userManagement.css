@@ -17,7 +17,7 @@
     container: nb-card-table / inline-size;
   }
 }
-.user-management .nb-table {
+.user-management .user-list-table {
   table-layout: fixed;
 }
 .user-management .nb-table th:has(.user-list-selection-heading) {
@@ -115,6 +115,29 @@
 .user-authority .user-identity {
   margin-bottom: 0;
 }
+.user-action-identity {
+  display: block;
+  color: var(--nb-color-text);
+  overflow-wrap: anywhere;
+  margin-block-end: var(--nb-space-2);
+}
+
+.user-resource-editor {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 4rem) + var(--nb-space-4));
+}
+
+.user-resource-amount {
+  display: block;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.user-action-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .user-save-result {
   margin-top: var(--nb-space-4);
 }
@@ -127,6 +150,7 @@
 }
 .user-danger-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--nb-space-4);
@@ -136,12 +160,20 @@
   border-top: 1px solid var(--nb-color-border);
 }
 .user-danger-row p {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
 }
-.user-danger-row .nb-btn {
-  flex-shrink: 0;
+.user-danger-row .nb-btn,
+.user-authority .nb-actions > .nb-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .user-detail-back {
   margin-bottom: var(--nb-space-3);
@@ -150,7 +182,7 @@
   .user-danger-row {
     align-items: start;
   }
-  .user-management .nb-table {
+  .user-management .user-list-table {
     table-layout: auto;
   }
 }
@@ -172,8 +204,10 @@
   white-space: nowrap;
 }
 @container nb-card-table (width >= 0rem) {
-  .user-list-selection-heading .nb-table-check {
-    display: none;
+  .user-management .nb-table th:has(.user-list-selection-heading) {
+    width: 100%;
+    text-align: start;
+    white-space: normal;
   }
   .user-management .nb-table td:has(.user-list-selection) {
     grid-column: 2;
@@ -212,11 +246,53 @@
   }
 }
 
+.user-limit-batch .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .user-limit-batch-fields {
   margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
+}
+
+.user-limit-report {
+  overflow-wrap: anywhere;
+}
+
+.user-limit-report p {
+  margin-block: 0;
+}
+
+.user-limit-report ul {
+  margin-block: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.user-limit-report li + li {
+  margin-block-start: var(--nb-space-2);
+}
+
+.user-limit-values {
+  display: grid;
+  gap: var(--nb-space-1);
+  margin: 0;
+}
+
+.user-limit-values > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--nb-space-2);
+  align-items: baseline;
+}
+
+.user-limit-values dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .user-list-level .user-list-grants {

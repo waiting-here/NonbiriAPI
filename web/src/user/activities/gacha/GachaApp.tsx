@@ -1,3 +1,4 @@
+import { imageUrl } from '../../imageUrl';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { artSourceSet } from './art-resolution';
 import { ArtworkImage, ArtworkBadge, ArtworkUnavailable } from '@shared/artwork/ArtworkImage';
@@ -83,6 +84,19 @@ const errorCopy: Record<string, [string, string]> = {
     'Prices changed. Review the current price and try again.',
   ],
 };
+
+// Never trim a quantity to a prefix, clamp it or round a fraction to a
+// whole ticket. Accept leading zeroes and exact whole-number decimals.
+function ticketPayment(input: string, unitPrice: string, spendableGame: bigint) {
+  const value = input.trim();
+  if (!/^[0-9]+(?:\.0+)?$/.test(value)) return null;
+  const quantity = Number(value);
+  if (quantity < 1 || quantity > 100) return null;
+  const total = creditsToMilli(unitPrice) * BigInt(quantity);
+  const game = spendableGame < total ? spendableGame : total;
+  return { quantity, total, game, general: total - game };
+}
+
 export function GachaApp({
   port,
   english = false,
@@ -120,6 +134,8 @@ export function GachaApp({
   const [draw, setDraw] = useState<DrawReceipt | null>(null),
     [history, setHistory] = useState<DrawReceipt[]>([]);
   const [replay, setReplay] = useState<DrawReceipt | null>(null);
+  const [shopStale, setShopStale] = useState(false);
+  const [openAttempt, setOpenAttempt] = useState(0);
   const [working, setBusy] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
@@ -167,6 +183,7 @@ export function GachaApp({
   function accept(snapshot: Snapshot) {
     setReceivedAt(Date.now());
     setState(snapshot);
+    setShopStale(false);
   }
   function remember(value: PendingAction | null) {
     pending.current = value;
@@ -232,7 +249,7 @@ export function GachaApp({
     };
     // Language changes only affect presentation, never the entry operation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [port]);
+  }, [port, openAttempt]);
   useEffect(() => {
     try {
       localStorage.setItem('nb.gacha.preferences', JSON.stringify(preferences));
@@ -253,8 +270,34 @@ export function GachaApp({
     const timer = window.setTimeout(() => setNotice(''), 4500);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  async function refreshAfterRejection(priceChanged: boolean) {
+    if (priceChanged) {
+      setShopStale(true);
+      setError('');
+    }
+    try {
+      const fresh = await port.load();
+      if (!mounted.current) return;
+      accept(fresh);
+      if (priceChanged) setError(t(...errorCopy['price-changed']));
+    } catch {
+      // A rejected price must stay unavailable until we get a new snapshot.
+    }
+  }
+  async function reloadPrices() {
+    if (inFlight.current || pending.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await refreshAfterRejection(true);
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
   async function act(input: Action, message = '') {
     if (inFlight.current) return;
+    if (shopStale && (input.action === 'buy' || input.action === 'redeem')) return;
     if (pending.current && JSON.stringify(pending.current.input) !== JSON.stringify(input)) return;
     const operation = pending.current ?? {
       input,
@@ -288,7 +331,9 @@ export function GachaApp({
                 '上次已经抽过了。明细只保留 180 天，这次没有再扣券。',
                 'The original draw went through. Details expire after 180 days. No more tickets were spent.',
               )
-            : operation.message || t('已完成', 'Done'),
+            : input.action === 'buy'
+              ? t('抽奖券已到账', 'Tickets added')
+              : operation.message || t('已完成', 'Done'),
         );
         if (input.action === 'claim') audio.cue('theme', preferences.sound);
         if (input.action === 'buy') setDialog(null);
@@ -309,16 +354,7 @@ export function GachaApp({
                 'This action was not completed. Refresh and try again.',
               ),
         );
-        try {
-          const fresh = await port.load();
-          if (mounted.current) accept(fresh);
-        } catch {
-          /* Retain the last visible snapshot. */
-        }
-      } else {
-        setError(
-          t('还没收到结果。请重试，核对上一笔。', 'No result yet. Retry to check this request.'),
-        );
+        await refreshAfterRejection(code === 'price-changed');
       }
     } finally {
       inFlight.current = false;
@@ -351,11 +387,12 @@ export function GachaApp({
         <p>{error || t('正在打开星光收藏册…', 'Opening your book of starlight…')}</p>
         {error && (
           <Button
-            onClick={() =>
-              void act(pendingState?.input ?? { action: 'enter' }, pendingState?.message)
-            }
+            onClick={() => {
+              setError('');
+              setOpenAttempt((n) => n + 1);
+            }}
           >
-            {t('重试', 'Retry')}
+            {pendingState ? t('重新读取', 'Reload activity') : t('重试', 'Retry')}
           </Button>
         )}
       </div>
@@ -376,9 +413,7 @@ export function GachaApp({
       !state.claimed.includes(theme.id) &&
       cards.filter((c) => c.theme === theme.id).every((c) => !!state.owned[c.id]),
   ).length;
-  const quantityValue = Math.max(1, Math.min(100, Number.parseInt(quantity) || 1));
   const unitPrice = state.shop[ticket === 'permanent' ? 'permanent_price' : 'limited_price'];
-  const totalMilli = creditsToMilli(unitPrice) * BigInt(quantityValue);
   const pointText = (milli: bigint) => {
     const integer = milli / 1000n,
       fraction = (milli % 1000n).toString().padStart(3, '0').replace(/0+$/, '');
@@ -399,13 +434,29 @@ export function GachaApp({
     repeatPool &&
     poolOpen(repeatPool, currentTime) &&
     state.tickets[repeatPool.kind] >= repeatQuantity;
+  const previous = pendingState?.input;
+  const originalPurchase = previous?.action === 'buy' ? previous : null;
   const recovery =
     pendingState && !working ? (
       <Note tone="warn">
+        {originalPurchase ? (
+          <p>
+            <strong>
+              {t(
+                `兑换 ${originalPurchase.quantity} 张${originalPurchase.ticket === 'limited' ? '限定' : '常驻'}抽奖券`,
+                `Exchange for ${originalPurchase.quantity} ${originalPurchase.ticket === 'limited' ? 'limited' : 'standard'} ${originalPurchase.quantity === 1 ? 'ticket' : 'tickets'}`,
+              )}
+            </strong>
+          </p>
+        ) : previous?.action === 'draw' ? (
+          <p>
+            <strong>{t(`召唤 ${previous.quantity} 次`, `Draw ×${previous.quantity}`)}</strong>
+          </p>
+        ) : null}
         <p>
           {t(
-            '先核对上一笔。重试会沿用原来的记录，已经扣过的不会再扣。',
-            'Check the previous request before continuing. Retrying reuses its record and won’t charge you twice.',
+            '还没收到结果。重试时，已完成的操作不会再扣费，未完成的会按原请求继续。',
+            'No result yet. Retrying completes the original request if needed. You won’t be charged twice.',
           )}
         </p>
         <Button onClick={() => void act(pendingState.input, pendingState.message)}>
@@ -413,9 +464,24 @@ export function GachaApp({
         </Button>
       </Note>
     ) : null;
-  const gameSpend =
-    ticket === 'permanent' ? (availableGame < totalMilli ? availableGame : totalMilli) : 0n;
-  const generalSpend = totalMilli - gameSpend;
+  const priceNotice = shopStale ? (
+    <Note tone="warn">
+      {working ? (
+        <p role="status">{t('正在刷新价格…', 'Reloading prices…')}</p>
+      ) : (
+        <>
+          <p>
+            {t(
+              '价格变了，本次没有兑换。请刷新价格后再确认。',
+              'Prices changed. Nothing was exchanged. Reload prices before confirming.',
+            )}
+          </p>
+          <Button onClick={() => void reloadPrices()}>{t('刷新价格', 'Reload prices')}</Button>
+        </>
+      )}
+    </Note>
+  ) : null;
+  const payment = ticketPayment(quantity, unitPrice, ticket === 'permanent' ? availableGame : 0n);
   return (
     <div className={'gacha-app' + (preferences.reduced ? ' gacha-static' : '')}>
       <PageHeader
@@ -496,6 +562,7 @@ export function GachaApp({
           <div className="gacha-wallet">
             <Button
               variant="ghost"
+              disabled={busy}
               onClick={() => {
                 setTicket('permanent');
                 setDialog('buy');
@@ -511,6 +578,7 @@ export function GachaApp({
             </Button>
             <Button
               variant="ghost"
+              disabled={busy}
               onClick={() => {
                 setTicket('limited');
                 setDialog('buy');
@@ -534,7 +602,7 @@ export function GachaApp({
           tabIndex={0}
         >
           {error && <Note tone="bad">{error}</Note>}
-          {recovery}
+          {dialog !== 'buy' && (recovery ?? priceNotice)}
           {page === 'pools' && (
             <>
               <div className="gacha-pool-nav">
@@ -624,9 +692,9 @@ export function GachaApp({
                 >
                   <ArtworkImage
                     artworkKey={'cover:' + pool.cover}
-                    fallbackSrc="/assets/gacha/covers/permanent.webp"
+                    fallbackSrc={imageUrl('/assets/gacha/covers/permanent.webp')}
                     className="gacha-banner__back"
-                    src={'/assets/gacha/covers/' + pool.cover + '.webp'}
+                    src={imageUrl('/assets/gacha/covers/' + pool.cover + '.webp')}
                     srcSet={artSourceSet(
                       '/assets/gacha/covers/' + pool.cover + '.webp',
                       ['l', 'm'].includes(pool.cover) ? 1600 : 1672,
@@ -725,7 +793,7 @@ export function GachaApp({
                         >
                           <ArtworkImage
                             artworkKey={'card:' + c.id}
-                            src={c.thumb}
+                            src={imageUrl(c.thumb)}
                             alt={c.character}
                           />
                           <ArtworkBadge artworkKey={'card:' + c.id} />
@@ -880,7 +948,7 @@ export function GachaApp({
               viewGroup={setGroup}
             />
           )}
-          {page === 'shop' && (
+          {page === 'shop' && !shopStale && (
             <Shop
               state={currentState}
               english={english}
@@ -1039,91 +1107,138 @@ export function GachaApp({
       {dialog === 'buy' && (
         <GachaDialog
           title={t('兑换抽奖券', 'Exchange credits for tickets')}
-          onClose={() => !busy && setDialog(null)}
+          onClose={() => setDialog(null)}
+          closeDisabled={working}
           closeLabel={t('关闭', 'Close')}
         >
-          <Tabs
-            label={t('票券类型', 'Ticket type')}
-            value={ticket}
-            onChange={setTicket}
-            tabs={[
-              { value: 'permanent', label: t('常驻抽奖券', 'Standard tickets') },
-              { value: 'limited', label: t('限定抽奖券', 'Limited tickets') },
-            ]}
-          >
-            <div className="gacha-buy-icon">
-              <TicketIcon limited={ticket === 'limited'} />
-            </div>
-            <p>
-              <CreditNumber value={formatCredits(unitPrice)} /> {t('积分 / 张', 'credits / ticket')}
-            </p>
-            <Field
-              label={t('兑换数量', 'Quantity')}
-              help={t('每次 1–100 张', '1–100 tickets per exchange')}
+          {originalPurchase ? (
+            working ? (
+              <p role="status">{t('正在兑换抽奖券…', 'Exchanging tickets…')}</p>
+            ) : (
+              recovery
+            )
+          ) : priceNotice ? (
+            priceNotice
+          ) : (
+            <Tabs
+              label={t('票券类型', 'Ticket type')}
+              value={ticket}
+              onChange={setTicket}
+              tabs={[
+                { value: 'permanent', label: t('常驻抽奖券', 'Standard tickets') },
+                { value: 'limited', label: t('限定抽奖券', 'Limited tickets') },
+              ]}
             >
-              {(props) => (
-                <input
-                  {...props}
-                  type="number"
-                  min="1"
-                  max="100"
-                  value={quantity}
-                  onChange={(e) => setQuantity(e.target.value)}
-                  onBlur={() => setQuantity(String(quantityValue))}
-                />
-              )}
-            </Field>
-            <dl className="gacha-buy-summary">
-              <dt>{t('游戏积分余额', 'Game credits')}</dt>
-              <dd>
-                <CreditNumber value={formatCredits(state.credits.game)} /> {t('积分', 'credits')}
-              </dd>
-              <dt>{t('通用积分余额', 'General credits')}</dt>
-              <dd>
-                <CreditNumber value={formatCredits(state.credits.general)} /> {t('积分', 'credits')}
-              </dd>
-              <dt>{t('本次花费', 'Total cost')}</dt>
-              <dd>
-                <CreditNumber value={pointText(totalMilli)} /> {t('积分', 'credits')}
-              </dd>
-            </dl>
-            <p>
-              {ticket === 'permanent' ? (
-                <>
-                  {t('优先消耗游戏积分：', 'Game credits first: ')}
-                  <CreditNumber value={pointText(gameSpend)} />
-                  {t(' 游戏积分 + ', ' game + ')}
-                  <CreditNumber value={pointText(generalSpend)} />
-                  {t(' 通用积分', ' general')}
-                </>
-              ) : (
-                t('仅消耗通用积分。', 'Uses general credits only.')
-              )}
-            </p>
-            <p>
-              {t(
-                '票券永久有效，兑换后不能换回积分。',
-                'Tickets never expire and cannot be exchanged back for credits.',
-              )}
-            </p>
-            {error && <Note tone="bad">{error}</Note>}
-            {recovery}
-            <Button
-              variant="primary"
-              block
-              disabled={busy || !quantity || generalSpend > availableGeneral}
-              onClick={() =>
-                void act(
-                  { action: 'buy', ticket, quantity: quantityValue, revision: state.shop.revision },
-                  t('抽奖券已到账', 'Tickets added'),
-                )
-              }
-            >
-              {generalSpend > availableGeneral
-                ? t('积分不足', 'Not enough credits')
-                : t('兑换 ', 'Exchange for ') + quantityValue + t(' 张', ' tickets')}
-            </Button>
-          </Tabs>
+              <div className="gacha-buy-icon">
+                <TicketIcon limited={ticket === 'limited'} />
+              </div>
+              <p>
+                <CreditNumber value={formatCredits(unitPrice)} />{' '}
+                {t('积分 / 张', 'credits / ticket')}
+              </p>
+              <Field
+                label={t('兑换数量', 'Quantity')}
+                help={payment ? t('每次 1–100 张', '1–100 tickets per exchange') : undefined}
+                error={
+                  payment
+                    ? undefined
+                    : t(
+                        '请填写 1 到 100 的整数，例如 10。',
+                        'Enter a whole number from 1 to 100, such as 10.',
+                      )
+                }
+              >
+                {(props) => (
+                  <input
+                    {...props}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    required
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
+                    onPaste={(event) => {
+                      // Browsers strip line breaks, turning two rows into one larger count.
+                      const text = event.clipboardData.getData('text');
+                      if (!/[\r\n]/.test(text)) return;
+                      event.preventDefault();
+                      const field = event.currentTarget;
+                      field.setRangeText(
+                        text.trim().replace(/[\r\n]+/g, ' '),
+                        field.selectionStart ?? 0,
+                        field.selectionEnd ?? 0,
+                        'end',
+                      );
+                      setQuantity(field.value);
+                    }}
+                  />
+                )}
+              </Field>
+              <dl className="gacha-buy-summary">
+                <dt>{t('游戏积分余额', 'Game credits')}</dt>
+                <dd>
+                  <CreditNumber value={formatCredits(state.credits.game)} /> {t('积分', 'credits')}
+                </dd>
+                <dt>{t('通用积分余额', 'General credits')}</dt>
+                <dd>
+                  <CreditNumber value={formatCredits(state.credits.general)} />{' '}
+                  {t('积分', 'credits')}
+                </dd>
+                {payment ? (
+                  <>
+                    <dt>{t('本次花费', 'Total cost')}</dt>
+                    <dd>
+                      <CreditNumber value={pointText(payment.total)} /> {t('积分', 'credits')}
+                    </dd>
+                  </>
+                ) : null}
+              </dl>
+              {payment ? (
+                <p>
+                  {ticket === 'permanent' ? (
+                    <>
+                      {t('优先消耗游戏积分：', 'Game credits first: ')}
+                      <CreditNumber value={pointText(payment.game)} />
+                      {t(' 游戏积分 + ', ' game + ')}
+                      <CreditNumber value={pointText(payment.general)} />
+                      {t(' 通用积分', ' general')}
+                    </>
+                  ) : (
+                    t('仅消耗通用积分。', 'Uses general credits only.')
+                  )}
+                </p>
+              ) : null}
+              <p>
+                {t(
+                  '票券永久有效，兑换后不能换回积分。',
+                  'Tickets never expire and cannot be exchanged back for credits.',
+                )}
+              </p>
+              {error && <Note tone="bad">{error}</Note>}
+              <Button
+                variant="primary"
+                block
+                disabled={busy || !payment || payment.general > availableGeneral}
+                onClick={() => {
+                  if (!payment || payment.general > availableGeneral) return;
+                  void act({
+                    action: 'buy',
+                    ticket,
+                    quantity: payment.quantity,
+                    revision: state.shop.revision,
+                  });
+                }}
+              >
+                {!payment
+                  ? t('请检查张数', 'Check quantity')
+                  : payment.general > availableGeneral
+                    ? t('积分不足', 'Not enough credits')
+                    : t('兑换 ', 'Exchange for ') +
+                      payment.quantity +
+                      t(' 张', payment.quantity === 1 ? ' ticket' : ' tickets')}
+              </Button>
+            </Tabs>
+          )}
         </GachaDialog>
       )}
       {dialog === 'settings' && (

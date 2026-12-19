@@ -212,7 +212,16 @@ func (s *Service) keysPage(ctx context.Context, role reviewerRole, userID, donat
 		return empty, err
 	}
 	query, args := `SELECT dk.id FROM donation_keys dk JOIN donations d ON d.id=dk.donation_id WHERE dk.donation_id=?`, []any{donationID}
+	var refreshAt int64
 	if view == "current" || view == "ended" {
+		// A key outside the requested page can enter the ended view or
+		// shift the current page. Include it even when this page is empty.
+		if header.Status == "pending" || header.Status == "approved" {
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(CASE WHEN expires_at>? THEN expires_at END),0)
+FROM donation_keys WHERE donation_id=? AND ended_at IS NULL`, now, donationID).Scan(&refreshAt); err != nil {
+				return empty, fmt.Errorf("donation: read next key view change: %w", err)
+			}
+		}
 		active := `(d.status IN ('pending','approved') AND dk.ended_at IS NULL AND (dk.expires_at IS NULL OR dk.expires_at>?))`
 		if view == "current" {
 			query += ` AND ` + active
@@ -238,7 +247,7 @@ func (s *Service) keysPage(ctx context.Context, role reviewerRole, userID, donat
 	if err != nil {
 		return empty, err
 	}
-	result := Page[ManagedKeySummary]{Data: make([]ManagedKeySummary, 0, len(keys)), Pagination: &metadata}
+	result := Page[ManagedKeySummary]{Data: make([]ManagedKeySummary, 0, len(keys)), Pagination: &metadata, RefreshAt: refreshAt}
 	for _, key := range keys {
 		id, err := strconv.ParseInt(key.ID, 10, 64)
 		if err != nil {
@@ -277,9 +286,22 @@ func (s *Service) KeysOwnerPage(ctx context.Context, userID, donationID int64, p
 	if err != nil {
 		return Page[OwnerKeySummary]{}, err
 	}
-	out := Page[OwnerKeySummary]{Data: make([]OwnerKeySummary, 0, len(result.Data)), Pagination: result.Pagination}
+	out := Page[OwnerKeySummary]{Data: make([]OwnerKeySummary, 0, len(result.Data)), Pagination: result.Pagination, RefreshAt: result.RefreshAt}
 	for _, key := range result.Data {
-		out.Data = append(out.Data, OwnerKeySummary{DonationKey: key.DonationKey, RecurringReceipt: key.RecurringReceipt, RecurringSummary: key.RecurringSummary})
+		row := OwnerKeySummary{DonationKey: key.DonationKey, RecurringReceipt: key.RecurringReceipt, RecurringSummary: key.RecurringSummary}
+		// EndpointID is only present when the endpoint still belongs to the
+		// donor. A missing key must not look like a key with unlimited rates.
+		if key.EndpointID != nil && key.EndpointKeyID != nil &&
+			key.MaxConcurrency != nil && key.MaxRPM != nil &&
+			key.ConcurrencyOverflow != nil && key.RPMOverflow != nil &&
+			key.ConcurrencyQueueLimit != nil && key.RPMQueueLimit != nil {
+			row.ServiceLimits = &OwnerServiceLimits{
+				MaxConcurrency: *key.MaxConcurrency, MaxRPM: *key.MaxRPM,
+				ConcurrencyOverflow: *key.ConcurrencyOverflow, RPMOverflow: *key.RPMOverflow,
+				ConcurrencyQueueLimit: *key.ConcurrencyQueueLimit, RPMQueueLimit: *key.RPMQueueLimit,
+			}
+		}
+		out.Data = append(out.Data, row)
 	}
 	return out, nil
 }

@@ -191,9 +191,11 @@ func TestRerankPathSnapshotsManagementIsolationAndCAS(t *testing.T) {
 	if status := call("/api/steward/donations/"+d.ID+"/uses/"+use.ID, body, true); status != 403 {
 		t.Fatal("CallerKey accepted session-only path edit", status)
 	}
+	expectServiceStatus(t, mux, adminPath, body, "rerank-http-request-key-1234567890", "not_recorded")
 	if status := call(adminPath, body, false); status != 200 {
 		t.Fatal("admin clear", status)
 	}
+	expectServiceStatus(t, mux, adminPath, body, "rerank-http-request-key-1234567890", "applied")
 
 	if _, err = e.store.DB().Exec("UPDATE donation_use_revisions SET rerank_path='/changed' WHERE id=(SELECT current_approved_revision_id FROM donation_uses WHERE id=?)", useID); err == nil {
 		t.Fatal("approved path snapshot was mutable")

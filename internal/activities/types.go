@@ -71,6 +71,7 @@ type SettlementView struct {
 	FrozenPool                string `json:"frozen_pool"`
 	ContributionCount         string `json:"contribution_count"`
 	EligibleContributionCount string `json:"eligible_contribution_count"`
+	ParticipantCount          string `json:"participant_count,omitempty"`
 	ProcessedCount            string `json:"processed_count"`
 	PayoutTotal               string `json:"payout_total"`
 	Rollover                  string `json:"rollover"`
@@ -157,10 +158,11 @@ type WelfareView struct {
 }
 
 type ActivitiesSnapshot struct {
-	Master   MasterView   `json:"master"`
-	Welfare  WelfareView  `json:"welfare"`
-	Thursday ThursdayView `json:"thursday"`
-	Loan     LoanView     `json:"loan"`
+	RefreshAt int64        `json:"refresh_at,omitempty"`
+	Master    MasterView   `json:"master"`
+	Welfare   WelfareView  `json:"welfare"`
+	Thursday  ThursdayView `json:"thursday"`
+	Loan      LoanView     `json:"loan"`
 }
 
 type WelfareConfig struct {
@@ -203,6 +205,7 @@ type ActivitiesConfigPatch struct {
 }
 
 type ThursdayNextMutation struct {
+	ExpectedPeriodID string
 	ExpectedRevision int64
 	PeriodKey        string
 	OpensAt          int64

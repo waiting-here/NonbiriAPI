@@ -95,25 +95,33 @@ func (wire appendUsesWire) input() (AppendUsesInput, map[string]any, error) {
 	return input, canonical, nil
 }
 
-func (api *httpAPI) appendUses(w http.ResponseWriter, r *http.Request, p UserPrincipal) {
+func readAppendUses(w http.ResponseWriter, r *http.Request) *donationCommand[AppendUsesInput] {
 	donationID, ok := parsePathID(w, r, "id")
 	if !ok || !requireEmptyQuery(w, r) {
-		return
+		return nil
 	}
 	var wire appendUsesWire
 	if !decodeStrictObject(w, r, &wire) {
-		return
+		return nil
 	}
 	input, canonical, err := wire.input()
 	if err != nil {
 		writeDonationError(w, err)
-		return
+		return nil
 	}
 	mutation, ok := mutationFor(w, r, routeOwnerUses, []int64{donationID}, canonical)
 	if !ok {
+		return nil
+	}
+	return &donationCommand[AppendUsesInput]{donationID: donationID, input: input, mutation: mutation}
+}
+
+func (api *httpAPI) appendUses(w http.ResponseWriter, r *http.Request, p UserPrincipal) {
+	cmd := readAppendUses(w, r)
+	if cmd == nil {
 		return
 	}
-	result, err := api.service.AppendUses(r.Context(), p.UserID, donationID, input, mutation)
+	result, err := api.service.AppendUses(r.Context(), p.UserID, cmd.donationID, cmd.input, cmd.mutation)
 	if err != nil {
 		writeDonationError(w, err)
 		return

@@ -173,6 +173,10 @@
   padding: 0.9rem;
 }
 
+.recurring-limits__rule-body input[type='datetime-local'] {
+  min-inline-size: 0;
+}
+
 .recurring-limits__metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));

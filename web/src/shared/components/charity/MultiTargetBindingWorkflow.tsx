@@ -8,10 +8,7 @@ import {
   suggestedBindingServices,
   type CharityRole,
 } from '@shared/operations/charity';
-import {
-  getManagedCharityModel,
-  validManagementSearch,
-} from '@shared/operations/charityModelPages';
+import { getManagedCharityModel } from '@shared/operations/charityModelPages';
 import {
   addKeyBindings,
   MAX_MANUAL_BINDINGS,
@@ -39,7 +36,7 @@ import { DonationKeyModels } from '../DonationKeyModels';
 import { DraftLeaveGuard } from './DraftLeaveScope';
 import { CharityModelScope } from '../CharityModelScope';
 import { EmptyState, ErrorState, LoadingState, SectionHead } from '../States';
-import { Button, DataTable, Field, FilterBar, Note, OutcomeNote, StatusBadge } from '../ui';
+import { Button, DataTable, Field, TextFilterBar, Note, OutcomeNote, StatusBadge } from '../ui';
 import { BindingBatchResults, type BindingResultLabel } from './BindingBatchResults';
 
 interface Selection extends BindingResultLabel {
@@ -524,31 +521,21 @@ export function MultiTargetBindingWorkflow({
         </div>
       ) : (
         <>
-          <FilterBar
+          <TextFilterBar
+            appliedValue={q}
             query={models}
             activeCount={q ? 1 : 0}
             onReset={() => {
               setDraft('');
               changeSearch('');
             }}
-            onSubmit={() => {
-              if (validManagementSearch(draft)) changeSearch(draft.trim());
-            }}
-            search={
-              <>
-                <Field label={t('common.operations.charity.searchModels')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="search"
-                      placeholder={t('common.workflow.modelSearch')}
-                      value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
-                    />
-                  )}
-                </Field>
-              </>
-            }
+            onSubmit={changeSearch}
+            label={t('common.operations.charity.searchModels')}
+            placeholder={t('common.workflow.modelSearch')}
+            value={draft}
+            onChange={setDraft}
+            trim
+            limit={512}
           />
           <Button
             type="button"
@@ -613,72 +600,74 @@ export function MultiTargetBindingWorkflow({
               </Button>
             </fieldset>
           )}
-          {models.isPending ? (
-            <LoadingState />
-          ) : models.error ? (
-            <ErrorState error={models.error} onRetry={() => void models.refetch()} />
-          ) : (
-            <>
-              {models.data.data.length ? (
-                <DataTable
-                  caption={t('common.workflow.chooseTarget')}
-                  rows={models.data.data}
-                  rowKey={(row) => row.charity_model_id}
-                  columns={[
-                    {
-                      key: 'model',
-                      header: t('common.workflow.model'),
-                      mobileLabel: t('common.workflow.model'),
-                      cell: 'title',
-                      render: (row) => <strong className="nb-workflow-id">{row.full_name}</strong>,
-                    },
-                    {
-                      key: 'state',
-                      header: t('common.operations.charity.state'),
-                      mobileLabel: t('common.operations.charity.state'),
-                      cell: 'status',
-                      render: (row) => (
-                        <StatusBadge tone={row.enabled ? 'ok' : 'neutral'}>
-                          {t(row.enabled ? 'common.enabled' : 'common.disabled')}
-                        </StatusBadge>
-                      ),
-                    },
-                    {
-                      key: 'select',
-                      header: t('common.workflow.actions'),
-                      mobileLabel: t('common.workflow.actions'),
-                      cell: 'action',
-                      align: 'action',
-                      render: (row) => (
-                        <Button
-                          type="button"
-                          disabled={locked || models.isFetching}
-                          onClick={() => {
-                            remember();
-                            setTarget(row);
-                          }}
-                        >
-                          {t('common.bindingBatch.chooseUpstream')}
-                        </Button>
-                      ),
-                    },
-                  ]}
+          <div {...pager.results(t('common.workflow.chooseTarget'))} className="nb-stack">
+            {models.isPending ? (
+              <LoadingState />
+            ) : models.error ? (
+              <ErrorState error={models.error} onRetry={() => void models.refetch()} />
+            ) : (
+              <>
+                {models.data.data.length ? (
+                  <DataTable
+                    caption={t('common.workflow.chooseTarget')}
+                    rows={models.data.data}
+                    rowKey={(row) => row.charity_model_id}
+                    columns={[
+                      {
+                        key: 'model',
+                        header: t('common.workflow.model'),
+                        mobileLabel: t('common.workflow.model'),
+                        cell: 'title',
+                        render: (row) => (
+                          <strong className="nb-workflow-id">{row.full_name}</strong>
+                        ),
+                      },
+                      {
+                        key: 'state',
+                        header: t('common.operations.charity.state'),
+                        mobileLabel: t('common.operations.charity.state'),
+                        cell: 'status',
+                        render: (row) => (
+                          <StatusBadge tone={row.enabled ? 'ok' : 'neutral'}>
+                            {t(row.enabled ? 'common.enabled' : 'common.disabled')}
+                          </StatusBadge>
+                        ),
+                      },
+                      {
+                        key: 'select',
+                        header: t('common.workflow.actions'),
+                        mobileLabel: t('common.workflow.actions'),
+                        cell: 'action',
+                        align: 'action',
+                        render: (row) => (
+                          <Button
+                            type="button"
+                            disabled={locked || models.isFetching}
+                            onClick={() => {
+                              remember();
+                              setTarget(row);
+                            }}
+                          >
+                            {t('common.bindingBatch.chooseUpstream')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                ) : (
+                  <EmptyState
+                    title={t('common.workflow.noModels')}
+                    body={t('common.workflow.trySearch')}
+                  />
+                )}
+                <PagePagination
+                  metadata={models.data.pagination}
+                  {...pager.controls}
+                  busy={models.isFetching || locked}
                 />
-              ) : (
-                <EmptyState
-                  title={t('common.workflow.noModels')}
-                  body={t('common.workflow.trySearch')}
-                />
-              )}
-              <PagePagination
-                metadata={models.data.pagination}
-                requestedPage={pager.page}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
-                busy={models.isFetching || locked}
-              />
-            </>
-          )}
+              </>
+            )}
+          </div>
         </>
       )}
       {entries.length ? (
@@ -704,84 +693,86 @@ export function MultiTargetBindingWorkflow({
           </Field>
           {filteredEntries.length ? (
             <>
-              <DataTable
-                caption={t('common.bindingBatch.selected')}
-                rows={filteredEntries.slice(
-                  (basketPage - 1) * basketPager.pageSize,
-                  basketPage * basketPager.pageSize,
-                )}
-                rowKey={([id]) => id}
-                columns={[
-                  {
-                    key: 'target',
-                    header: t('common.workflow.model'),
-                    mobileLabel: t('common.workflow.model'),
-                    cell: 'title',
-                    render: ([, row]) => (
-                      <span className="nb-workflow-id">
-                        {row.full_name}
-                        {row.unavailable ? ` · ${t('common.bindingPresets.deletedTarget')}` : ''}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'upstream',
-                    header: t('common.bindingBatch.upstream'),
-                    mobileLabel: t('common.bindingBatch.upstream'),
-                    cell: 'meta',
-                    render: ([id, row]) => (
-                      <div className="nb-stack nb-stack--sm">
-                        <span className="mono nb-workflow-id">{row.upstream_model_id}</span>
-                        <BindingServiceEditor
-                          guide={row.candidate.binding_guide}
-                          source={row.candidate}
-                          options={row.candidate.native_services}
-                          value={row.candidate.selected_native_services ?? []}
-                          disabled={locked || add.outcome === 'conflict'}
-                          onChange={(services) => {
-                            setBasket((previous) => ({
-                              ...previous,
-                              [id]: {
-                                ...row,
-                                candidate: {
-                                  ...row.candidate,
-                                  selected_native_services: services,
+              <div {...basketPager.results(t('common.bindingBatch.selected'))}>
+                <DataTable
+                  caption={t('common.bindingBatch.selected')}
+                  rows={filteredEntries.slice(
+                    (basketPage - 1) * basketPager.pageSize,
+                    basketPage * basketPager.pageSize,
+                  )}
+                  rowKey={([id]) => id}
+                  columns={[
+                    {
+                      key: 'target',
+                      header: t('common.workflow.model'),
+                      mobileLabel: t('common.workflow.model'),
+                      cell: 'title',
+                      render: ([, row]) => (
+                        <span className="nb-workflow-id">
+                          {row.full_name}
+                          {row.unavailable ? ` · ${t('common.bindingPresets.deletedTarget')}` : ''}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'upstream',
+                      header: t('common.bindingBatch.upstream'),
+                      mobileLabel: t('common.bindingBatch.upstream'),
+                      cell: 'meta',
+                      render: ([id, row]) => (
+                        <div className="nb-stack nb-stack--sm">
+                          <span className="mono nb-workflow-id">{row.upstream_model_id}</span>
+                          <BindingServiceEditor
+                            guide={row.candidate.binding_guide}
+                            source={row.candidate}
+                            options={row.candidate.native_services}
+                            value={row.candidate.selected_native_services ?? []}
+                            disabled={locked || add.outcome === 'conflict'}
+                            onChange={(services) => {
+                              setBasket((previous) => ({
+                                ...previous,
+                                [id]: {
+                                  ...row,
+                                  candidate: {
+                                    ...row.candidate,
+                                    selected_native_services: services,
+                                  },
                                 },
-                              },
-                            }));
-                            add.reset();
+                              }));
+                              add.reset();
+                            }}
+                          />
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'remove',
+                      header: t('common.workflow.actions'),
+                      mobileLabel: t('common.workflow.actions'),
+                      cell: 'action',
+                      render: ([id, row]) => (
+                        <Button
+                          type="button"
+                          aria-label={t('common.workflow.removeSelection', {
+                            id: `${row.full_name}: ${row.upstream_model_id}`,
+                          })}
+                          disabled={locked || add.outcome === 'conflict'}
+                          onClick={() => {
+                            setBasket((previous) =>
+                              Object.fromEntries(
+                                Object.entries(previous).filter(([key]) => key !== id),
+                              ),
+                            );
+                            basketSearchInput.current?.focus();
                           }}
-                        />
-                      </div>
-                    ),
-                  },
-                  {
-                    key: 'remove',
-                    header: t('common.workflow.actions'),
-                    mobileLabel: t('common.workflow.actions'),
-                    cell: 'action',
-                    render: ([id, row]) => (
-                      <Button
-                        type="button"
-                        aria-label={t('common.workflow.removeSelection', {
-                          id: `${row.full_name}: ${row.upstream_model_id}`,
-                        })}
-                        disabled={locked || add.outcome === 'conflict'}
-                        onClick={() => {
-                          setBasket((previous) =>
-                            Object.fromEntries(
-                              Object.entries(previous).filter(([key]) => key !== id),
-                            ),
-                          );
-                          basketSearchInput.current?.focus();
-                        }}
-                      >
-                        {t('common.operations.charity.remove')}
-                      </Button>
-                    ),
-                  },
-                ]}
-              />
+                        >
+                          {t('common.operations.charity.remove')}
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+              </div>
               <PagePagination
                 metadata={{
                   page: String(basketPage),
@@ -789,9 +780,7 @@ export function MultiTargetBindingWorkflow({
                   total_items: String(filteredEntries.length),
                   total_pages: String(basketPages),
                 }}
-                requestedPage={basketPager.page}
-                onPageChange={basketPager.setPage}
-                onPageSizeChange={basketPager.setPageSize}
+                {...basketPager.controls}
                 busy={locked}
               />
             </>

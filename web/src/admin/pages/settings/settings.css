@@ -152,34 +152,23 @@
 .settings-content .nb-setting .nb-seg {
   flex-wrap: wrap;
 }
-.nb-setting__metadata,
-.setting-meta-line {
+.nb-setting__metadata {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--nb-space-1) var(--nb-space-2);
-}
-.nb-setting__metadata {
+  overflow-wrap: anywhere;
   margin-top: var(--nb-space-1);
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
 }
-.setting-meta-line {
-  flex: 1 1 auto;
-}
-.nb-setting__meta {
+.nb-setting__meta,
+.nb-setting__metadata > p {
   margin: 0;
 }
-.settings-content .nb-fold.setting-info {
-  min-width: 0;
-}
-.settings-content .nb-fold.setting-info[open] {
+.nb-setting__note {
   flex-basis: 100%;
-}
-.settings-content .nb-fold.setting-info > summary {
-  min-height: 2.25rem;
-  padding: var(--nb-space-1) var(--nb-space-2);
-  cursor: pointer;
+  line-height: 1.55;
 }
 .setting-info__trigger {
   display: inline-flex;
@@ -187,10 +176,17 @@
   gap: var(--nb-space-1);
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-muted);
-  white-space: nowrap;
+}
+.settings-content .nb-fold.setting-info > summary {
+  padding-inline: var(--nb-space-1);
+}
+.settings-content .nb-fold.setting-info .nb-fold__body {
+  /* This read-only explanation follows the settings actions on its own line. */
+  order: 1;
+  gap: var(--nb-space-1);
 }
 .settings-content .nb-fold.setting-info p {
-  margin: var(--nb-space-2) 0;
+  margin: 0;
 }
 .settings-content .nb-setting__metadata > .nb-btn {
   max-width: 100%;
@@ -231,6 +227,46 @@
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-surface-alt);
 }
+.settings-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-2);
+}
+.settings-pick__summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-1);
+  padding-block: var(--nb-space-1);
+  background: var(--nb-color-surface-raised);
+  font-size: var(--nb-font-size-sm);
+  overflow-wrap: anywhere;
+}
+.settings-pick__summary .field-error {
+  flex-basis: 100%;
+}
+.settings-pick .nb-choice-row {
+  scroll-margin-block-start: 7rem;
+}
+.settings-pick__effect {
+  display: block;
+}
+.settings-pick__kept {
+  display: block;
+  margin-block-end: var(--nb-space-2);
+}
+@media (height <= 45rem), (width <= 26rem) {
+  .settings-pick__summary {
+    position: static;
+  }
+  .settings-pick .nb-choice-row {
+    scroll-margin-block-start: var(--nb-space-2);
+  }
+}
 .settings-confirm-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -250,6 +286,9 @@
   padding-bottom: 0;
   border-bottom: 0;
 }
+.settings-confirm-item .nb-fold > summary {
+  gap: var(--nb-space-2);
+}
 .settings-confirm-item dt {
   font-weight: var(--nb-font-weight-semibold);
   overflow-wrap: anywhere;
@@ -264,6 +303,67 @@
   font-size: var(--nb-font-size-sm);
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+.settings-page .nb-setting {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
+}
+.settings-conflict {
+  display: grid;
+  gap: var(--nb-space-2);
+  min-width: 0;
+  padding: var(--nb-space-3);
+  border-radius: var(--nb-radius-md);
+  background: var(--nb-color-warning-soft);
+  color: var(--nb-color-text);
+  font-size: var(--nb-font-size-sm);
+}
+.settings-conflict dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--nb-space-3);
+}
+.settings-conflict dt {
+  font-weight: var(--nb-font-weight-semibold);
+}
+.settings-conflict dd {
+  margin: var(--nb-space-1) 0 0;
+  max-height: min(30dvh, 18rem);
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.settings-conflict__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nb-space-2);
+}
+.settings-conflict .nb-btn,
+.settings-page > .nb-savebar .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.settings-page > .nb-savebar .nb-savebar__state {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-page > .nb-savebar > p {
+  margin: 0;
+  flex: 1 1 20rem;
+  font-size: var(--nb-font-size-sm);
+}
+@media (width <= 40rem) {
+  .settings-page > .nb-savebar {
+    padding: var(--nb-space-2);
+    gap: var(--nb-space-2);
+  }
+  .settings-page > .nb-savebar .nb-savebar__actions .nb-btn {
+    flex: 1 1 8em;
+    padding-inline: var(--nb-space-2);
+    font-size: var(--nb-font-size-sm);
+    text-wrap: balance;
+  }
 }
 .settings-save-warning {
   display: block;

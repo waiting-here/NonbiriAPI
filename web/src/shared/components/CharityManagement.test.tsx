@@ -313,7 +313,7 @@ function pendingDonation(): AdminDonation {
   };
 }
 
-function installDonationFetch(initial: AdminDonation) {
+function installDonationFetch(initial: AdminDonation, offset: number | null = 0) {
   let current = initial;
   const keyBodies: Record<string, unknown>[] = [];
   const reviewBodies: Record<string, unknown>[] = [];
@@ -325,7 +325,7 @@ function installDonationFetch(initial: AdminDonation) {
     if (method === 'GET' && path === '/api/session') return jsonResponse(stewardSession);
     if (method === 'GET' && path === '/admin/api/session') return jsonResponse(adminSession);
     if (method === 'GET' && path === '/admin/api/time-context')
-      return jsonResponse(siteTimeContext);
+      return jsonResponse({ mode: 'site', offset_minutes: offset });
     if (method === 'GET' && (path === '/admin/api/time-zones' || path === '/api/time-zones'))
       return jsonResponse({
         version: 'go1.26.6-zoneinfo',
@@ -386,24 +386,92 @@ function installDonationFetch(initial: AdminDonation) {
     throw new Error(`Unexpected request: ${method} ${path}`);
   });
   vi.stubGlobal('fetch', fetchMock);
-  return { keyBodies, reviewBodies, idempotencyKeys };
+  return { keyBodies, reviewBodies, idempotencyKeys, fetchMock };
 }
 
 const operationKeyPattern = /^[A-Za-z0-9_-]{22,128}$/;
 
 describe('donation review result copy', () => {
   it.each([
-    ['admin', 'en', 'approve', 'Approve'],
-    ['admin', 'en', 'reject', 'Reject'],
+    ['admin', 'en', 'auto', 'First approved automatically', 'Approved'],
+    ['steward', 'zh', 'manual', '首次由人工批准', '已批准'],
+    ['steward', 'en', 'unknown', 'First approval origin is unknown', 'Approved'],
+  ] as const)(
+    'keeps %s %s approval facts when the reviewer is absent (%s)',
+    async (frame, locale, first_approval_origin, origin, result) => {
+      installDonationFetch({
+        ...approvedDonation(),
+        first_approval_origin,
+        reviewer: null,
+        owner: null,
+        review_result: { decision: 'approve', reason: '  ', reviewed_at: 10 },
+      });
+      await renderWithProviders(<SessionBackedManagement frame={frame} />, {
+        station: frame === 'admin' ? 'admin' : 'user',
+        role: frame === 'admin' ? 'admin' : 'level6',
+        locale,
+        route: '/?charity_section=donations&donation_id=1',
+      });
+      const label = await screen.findByText(locale === 'zh' ? '审核结果' : 'Review', {
+        selector: 'dt',
+      });
+      expect(label.nextElementSibling).toHaveTextContent(
+        new RegExp(`^${result} · [^·]*(1969|1970)[^·]*$`),
+      );
+      expect(screen.getByText(origin)).toBeVisible();
+      expect(
+        screen.queryByText(/Not reviewed|尚未审核|Deidentified|已去标识/),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(locale === 'zh' ? '审核人' : 'Reviewer', { selector: 'dt' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getAllByText(locale === 'zh' ? '未显示身份' : 'Identity unavailable').length,
+      ).toBeGreaterThan(0);
+    },
+  );
+
+  it('distinguishes a declined replacement from an existing approval', async () => {
+    installDonationFetch({
+      ...approvedDonation(),
+      first_approval_origin: 'auto',
+      review_result: { decision: 'reject', reason: 'Please revise', reviewed_at: 11 },
+      reviewer: { user_id: null, role: 'steward' },
+    });
+    await renderWithProviders(<SessionBackedManagement frame="admin" />, {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route: '/?charity_section=donations&donation_id=1',
+    });
+    const label = await screen.findByText('Review', { selector: 'dt' });
+    expect(label.nextElementSibling).toHaveTextContent(
+      'Update rejected. The previous approval still applies',
+    );
+    expect(label.nextElementSibling).toHaveTextContent('Please revise');
+    expect(screen.getByText('First approved automatically')).toBeVisible();
+    const row = screen.getByRole('row', { name: /Prior approval kept/ });
+    expect(within(row).getByText('Prior approval kept')).toBeVisible();
+    expect(within(row).getByText('Update rejected')).toBeVisible();
+    expect(within(row).queryByText('All approved')).toBeNull();
+    expect(screen.getByText('Reviewer', { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+      /^Steward$/,
+    );
+    expect(screen.queryByText(/Discord detached/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['admin', 'en', 'approve', 'Approved'],
+    ['admin', 'en', 'reject', 'Rejected'],
     ['admin', 'en', 'force_reject', 'Forcibly rejected'],
-    ['admin', 'zh', 'approve', '批准'],
-    ['admin', 'zh', 'reject', '驳回'],
+    ['admin', 'zh', 'approve', '已批准'],
+    ['admin', 'zh', 'reject', '已驳回'],
     ['admin', 'zh', 'force_reject', '强制驳回'],
-    ['steward', 'en', 'approve', 'Approve'],
-    ['steward', 'en', 'reject', 'Reject'],
+    ['steward', 'en', 'approve', 'Approved'],
+    ['steward', 'en', 'reject', 'Rejected'],
     ['steward', 'en', 'force_reject', 'Forcibly rejected'],
-    ['steward', 'zh', 'approve', '批准'],
-    ['steward', 'zh', 'reject', '驳回'],
+    ['steward', 'zh', 'approve', '已批准'],
+    ['steward', 'zh', 'reject', '已驳回'],
     ['steward', 'zh', 'force_reject', '强制驳回'],
   ] as const)('shows %s %s %s with the reason', async (frame, locale, decision, expected) => {
     installDonationFetch({
@@ -425,7 +493,8 @@ describe('donation review result copy', () => {
     const label = await screen.findByText(locale === 'zh' ? '审核结果' : 'Review', {
       selector: 'dt',
     });
-    expect(label.nextElementSibling).toHaveTextContent(`${expected} · Review finding ·`);
+    expect(label.nextElementSibling).toHaveTextContent(`${expected} ·`);
+    expect(label.nextElementSibling).toHaveTextContent('Review finding');
   });
 });
 
@@ -892,6 +961,66 @@ describe('CharityManagement corrective controls', () => {
     ).not.toBeInTheDocument();
   });
   it.each(['admin', 'steward'] as const)(
+    'keeps the %s shared limit draft read-only during a failed detail refresh',
+    async (frame) => {
+      const { keyBodies, fetchMock } = installDonationFetch(approvedDonation());
+      const handler = fetchMock.getMockImplementation()!;
+      const view = await renderWithProviders(<SessionBackedManagement frame={frame} />, {
+        station: frame === 'admin' ? 'admin' : 'user',
+        role: frame === 'admin' ? 'admin' : 'user',
+      });
+      await view.user.click(await screen.findByRole('button', { name: 'Review' }));
+      const input = await screen.findByLabelText('Maximum concurrency');
+      fireEvent.change(input, { target: { value: '26' } });
+      let status = 503;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (
+          new URL(String(input), 'https://example.test').pathname.endsWith('/donations/1') &&
+          status
+        )
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: status === 503 ? 'service_unavailable' : 'not_found',
+                message: 'Read unavailable.',
+              },
+            }),
+            { status, headers: { 'Content-Type': 'application/json' } },
+          );
+        return handler(input, init);
+      });
+      const refresh = () => screen.getByRole('button', { name: 'Refresh and keep input' });
+      fetchMock.mockClear();
+      await view.user.click(refresh());
+      const retries = await screen.findAllByRole('button', { name: 'Retry' });
+      const latestReads = () =>
+        fetchMock.mock.calls
+          .map(([url]) =>
+            new URL(String(url), 'https://example.test').pathname.replace(
+              /^.*\/donations/,
+              'donations',
+            ),
+          )
+          .sort();
+      expect(latestReads()).toEqual(['donations/1', 'donations/1/keys']);
+      const retry = retries.filter((button) => !button.matches(':disabled'));
+      expect(retry).toHaveLength(1);
+      expect(screen.getByLabelText('Maximum concurrency')).toBeDisabled();
+      expect(screen.getByLabelText('Maximum concurrency')).toHaveValue('26');
+      expect(screen.getByRole('button', { name: 'Save shared limits' })).toBeDisabled();
+      status = 0;
+      await view.user.click(retry[0]!);
+      await waitFor(() => expect(screen.getByLabelText('Maximum concurrency')).toBeEnabled());
+      expect(screen.getByLabelText('Maximum concurrency')).toHaveValue('26');
+      expect(latestReads()).toEqual(['donations/1', 'donations/1', 'donations/1/keys']);
+      expect(screen.queryByText('Read unavailable.')).not.toBeInTheDocument();
+      status = 404;
+      await view.user.click(refresh());
+      await waitFor(() => expect(screen.queryByLabelText('Maximum concurrency')).toBeNull());
+      expect(keyBodies).toHaveLength(0);
+    },
+  );
+  it.each(['admin', 'steward'] as const)(
     'links %s donation details to the exact physical key',
     async (frame) => {
       installDonationFetch(approvedDonation());
@@ -1101,6 +1230,122 @@ describe('CharityManagement corrective controls', () => {
       ],
     });
   });
+  it('keeps the exact approved expiry when editing a reserve without a site offset', async () => {
+    const expiry = 2044444444;
+    const requests = installDonationFetch(
+      approvedDonation(managedKey({ expires_at: expiry, authorized_expires_at: expiry })),
+      null,
+    );
+    const view = await renderWithProviders(<SessionBackedManagement frame="admin" />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    await view.user.click(await screen.findByRole('button', { name: 'Review' }));
+    await view.user.click(
+      await screen.findByText('Quota and reserve', { selector: 'summary strong' }),
+    );
+    expect(screen.getByLabelText('Effective expiry')).toBeDisabled();
+    expect(await screen.findByText(/The donor set an end date/)).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'No expiry' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Token reserve', { exact: true }), {
+      target: { value: '64' },
+    });
+    const submit = screen.getByRole('button', { name: 'Save key limits' });
+    expect(submit).toBeEnabled();
+    await view.user.click(submit);
+    await waitFor(() => expect(requests.keyBodies).toHaveLength(1));
+    expect(requests.keyBodies[0]).toMatchObject({ token_reserve: 64, expires_at: expiry });
+  });
+
+  it.each(['pending', 'approved'] as const)(
+    'keeps partial token reserves distinct from an explicit zero on a %s donation',
+    async (status) => {
+      const pending = status === 'pending';
+      const requests = installDonationFetch(pending ? pendingDonation() : approvedDonation());
+      const view = await renderWithProviders(<SessionBackedManagement frame="admin" />, {
+        station: 'admin',
+        role: 'admin',
+      });
+      await view.user.click(await screen.findByRole('button', { name: 'Review' }));
+      if (pending)
+        await view.user.type(
+          await screen.findByLabelText('Reason'),
+          'Read the complete submission',
+        );
+      await view.user.click(
+        await screen.findByText('Quota and reserve', { selector: 'summary strong' }),
+      );
+      const field = screen.getByLabelText('Token reserve', { exact: true });
+      const submit = screen.getByRole('button', {
+        name: pending ? 'Approve donation' : 'Save key limits',
+      });
+      expect(field).toHaveValue('32');
+      for (const raw of ['', '1e', '+', '-', '4.5', '2147483648']) {
+        fireEvent.change(field, { target: { value: raw } });
+        expect(field).toHaveValue(raw);
+        expect(field).toHaveAttribute('aria-invalid', 'true');
+        expect(submit).toBeDisabled();
+      }
+      fireEvent.change(field, { target: { value: '2147483647' } });
+      expect(submit).toBeEnabled();
+      const split = screen.getByRole('checkbox', {
+        name: 'Reserve input and output tokens separately',
+      });
+      await view.user.click(split);
+      const changeSplit = (input: string, output: string) => {
+        fireEvent.change(screen.getByLabelText('Input token reservation'), {
+          target: { value: input },
+        });
+        fireEvent.change(screen.getByLabelText('Output token reservation'), {
+          target: { value: output },
+        });
+      };
+      for (const [input, output] of [
+        ['0', '0'],
+        ['1', ''],
+        ['01', '1'],
+        ['9223372036854775807', '1'],
+      ]) {
+        changeSplit(input, output);
+        expect(submit).toBeDisabled();
+        expect(screen.getByText(/input and output reservations/i)).toBeVisible();
+      }
+      changeSplit('9223372036854775807', '0');
+      expect(submit).toBeEnabled();
+      expect(field).toHaveAccessibleDescription(/9223372036854775807/);
+      fireEvent.change(screen.getByLabelText('Input token reservation'), {
+        target: { value: '80' },
+      });
+      fireEvent.change(screen.getByLabelText('Output token reservation'), {
+        target: { value: '20' },
+      });
+      fireEvent.change(field, { target: { value: '000' } });
+      expect(field).toHaveAccessibleDescription(/100 tokens/);
+      const noLimit = screen.getByRole('checkbox', { name: 'Input token limit · No limit' });
+      await view.user.click(noLimit);
+      const limit = screen.getByLabelText('Input token limit', { exact: true });
+      fireEvent.change(limit, { target: { value: '9223372036854775808' } });
+      expect(screen.getByText(/For each input or output token limit/)).toBeVisible();
+      expect(submit).toBeDisabled();
+      fireEvent.change(limit, { target: { value: '9223372036854775807' } });
+      expect(submit).toBeEnabled();
+      expect(split).toBeDisabled();
+      await view.user.click(noLimit);
+      expect(submit).toBeEnabled();
+      await view.user.click(submit);
+      const writes = pending ? requests.reviewBodies : requests.keyBodies;
+      await waitFor(() => expect(writes).toHaveLength(1));
+      const settings = {
+        token_reserve: 0,
+        input_token_reserve: '80',
+        output_token_reserve: '20',
+        calls_limit: null,
+        expires_at: null,
+      };
+      expect(writes[0]).toMatchObject(pending ? { key_settings: [settings] } : settings);
+    },
+  );
+
   it('restores edited quotas and paired token reservations when a reviewer changes their mind', async () => {
     installDonationFetch(approvedDonation(managedKey()));
     const view = await renderWithProviders(<SessionBackedManagement frame="admin" />, {
@@ -1305,6 +1550,7 @@ describe('CharityManagement corrective controls', () => {
       await view.user.click(action);
       expect(requests.reviewBodies).toHaveLength(0);
       const dialog = await screen.findByRole('alertdialog');
+      expect(dialog).toHaveTextContent('Donation #1 · Donor · Donation description');
       expect(within(dialog).getByText(/Dispatched calls settle normally/)).toBeVisible();
       expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
       await view.user.click(within(dialog).getByRole('button', { name: 'Force reject donation' }));
@@ -1374,7 +1620,7 @@ describe('CharityManagement corrective controls', () => {
       await view.user.click(await screen.findByRole('button', { name: 'Review' }));
       await view.user.type(await screen.findByLabelText('Reason'), 'Reviewed source');
       await view.user.click(await screen.findByRole('button', { name: 'Approve donation' }));
-      const receipt = await screen.findByText(/Review saved:/);
+      const receipt = await screen.findByText('Review saved for donation #1. Approved.');
       expect(receipt.closest('.nb-detail-target')).not.toBeNull();
       const panes = view.container.querySelector('.charity-donations__panes.nb-md');
       expect(panes?.children).toHaveLength(2);
@@ -1499,7 +1745,7 @@ describe('CharityManagement corrective controls', () => {
       editor.getByRole('combobox', { name: /Routing strategy/ }),
       'cache_balanced',
     );
-    fireEvent.change(editor.getByRole('spinbutton', { name: /Association duration/ }), {
+    fireEvent.change(editor.getByLabelText(/Association duration/), {
       target: { value: '86400' },
     });
 
@@ -1523,7 +1769,7 @@ describe('CharityManagement corrective controls', () => {
     await view.user.click(editor.getByRole('button', { name: 'Add managed header' }));
     expect(patchBodies).toHaveLength(0);
     fireEvent.change(editor.getByLabelText('Header 1 name'), { target: { value: 'X-Session-ID' } });
-    expect(editor.getByLabelText('Idle expiry (seconds)')).toHaveValue(300);
+    expect(editor.getByLabelText('Idle expiry (seconds)')).toHaveValue('300');
     await view.user.selectOptions(editor.getByLabelText('Random value format'), 'hex_32');
 
     await view.user.click(editor.getByRole('button', { name: /^Save model / }));
@@ -1686,6 +1932,15 @@ describe('CharityManagement corrective controls', () => {
         editor.getByRole('combobox', { name: fixture.pricingLabel }),
         'per_request',
       );
+      await view.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: fixture.locale === 'zh' ? '切换并重置价格' : 'Switch and reset prices',
+        }),
+      );
+      expect(editor.getByRole('combobox', { name: fixture.pricingLabel })).toHaveValue(
+        'per_request',
+      );
+      expect(patchBodies).toHaveLength(0);
       expect(editor.getByLabelText(fixture.reserveLabel)).toHaveValue('0');
       expect(editor.getByRole('button', { name: /Save model|保存模型/ })).toBeDisabled();
       fireEvent.change(reserve, { target: { value: '2.345' } });
@@ -1713,6 +1968,14 @@ describe('CharityManagement corrective controls', () => {
       await view.user.click(editor.getByRole('button', { name: /Save model|保存模型/ }));
       await waitFor(() => expect(patchBodies).toHaveLength(2));
       expect(patchBodies[1]).toHaveProperty('token_reserve_credits', '0.001');
+      expect(patchBodies[1]).toMatchObject({
+        expected_revision: '2',
+        pricing: {
+          mode: 'per_token',
+          user_prices: { uncached_input: '0', output: '0' },
+          donor_rewards: { output: '0' },
+        },
+      });
 
       fireEvent.change(reserveAgain, { target: { value: '' } });
       await view.user.click(editor.getByRole('button', { name: /Save model|保存模型/ }));
@@ -1797,6 +2060,17 @@ describe('CharityManagement corrective controls', () => {
 
     const pricing = screen.getByRole('combobox', { name: 'Pricing mode' });
     await view.user.selectOptions(pricing, 'per_token');
+    const switchMode = screen.getByRole('alertdialog', { name: 'Switch to “Per token”?' });
+    await view.user.click(within(switchMode).getByRole('button', { name: 'Cancel' }));
+    expect(price).toHaveValue('1');
+    expect(reward).toHaveValue('0.5');
+    await view.user.selectOptions(pricing, 'per_token');
+    await view.user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Switch and reset prices',
+      }),
+    );
+    expect(createBodies).toHaveLength(0);
     const hiddenReserve = screen.getByLabelText('Usage reserve (credits)');
     fireEvent.change(hiddenReserve, { target: { value: '0' } });
     expect(screen.getByRole('button', { name: 'Add charity model' })).toBeDisabled();
@@ -2249,7 +2523,9 @@ describe('level-5 pending review queue', () => {
           name: decision === 'approve' ? 'Approve donation' : 'Reject donation',
         }),
       );
-      await screen.findByText(/Review saved:/);
+      await screen.findByText(
+        `Review saved for donation #1. ${decision === 'approve' ? 'Approved' : 'Rejected'}.`,
+      );
       await screen.findByRole('heading', { name: 'No donations' });
       expect(submitted).toMatchObject({
         decision,

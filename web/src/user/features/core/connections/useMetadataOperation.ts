@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { isNotFoundError } from '@shared/query/http';
-import { coreKeys, storeConfirmedResource } from '../queries';
+import { coreKeys, invalidateConnectionResources, storeConfirmedResource } from '../queries';
 import { invalidResponse } from '@shared/operations/wire';
 import { isOutcomeUnknown } from '../request';
 import { connectionWrite } from './api';
@@ -22,7 +22,7 @@ export function useMetadataOperation<T extends object>(
   const client = useQueryClient();
   const cacheKey = projection?.key;
   const isDeletion = method === 'DELETE' || path.endsWith('/purge');
-  return useRetainedOperation<Record<string, unknown>, void>(
+  const operation = useRetainedOperation<Record<string, unknown>, void>(
     async (input, key, context) => {
       const saved = await connectionWrite(
         path,
@@ -83,15 +83,12 @@ export function useMetadataOperation<T extends object>(
           onSaved();
         });
       }
-      void client.invalidateQueries({
-        queryKey: coreKeys.account(accountId),
-        predicate: (query) => query !== confirmedDetail,
-      });
-      void client.invalidateQueries({
-        queryKey: ['user', 'economy', 'endpoint-choices', accountId],
-      });
+      void invalidateConnectionResources(client, accountId, { confirmedDetail });
       if (confirmed && error) return { operationConfirmed: true };
     },
     coreKeys.all,
   );
+  // These writes are recovered by replaying the original request. Other
+  // connection actions can read their receipt without resubmitting.
+  return { ...operation, repeatsRequest: true };
 }

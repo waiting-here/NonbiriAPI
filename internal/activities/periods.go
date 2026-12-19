@@ -171,6 +171,11 @@ func readPeriodRecordTx(ctx context.Context, tx *sql.Tx, periodID string) (perio
 	return record, nil
 }
 
+// Each participant has one row, even after deletion or multiple contributions.
+// The settlement flag is constrained to 0 or 1.
+const thursdayProgressSQL = `SELECT COUNT(*), COALESCE(SUM(settled),0)
+FROM thursday_participants WHERE period_id=?`
+
 func projectPeriodTx(ctx context.Context, tx *sql.Tx, record periodRecord) (Period, error) {
 	period := Period{
 		ID: record.id, PeriodKey: record.periodKey, State: record.state,
@@ -186,14 +191,15 @@ func projectPeriodTx(ctx context.Context, tx *sql.Tx, record periodRecord) (Peri
 		period.TerminalAt = &value
 	}
 	if record.state == PeriodStateSettling || record.state == PeriodStateSettled {
-		var processed int64
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM thursday_participants WHERE period_id=? AND settled=1`, record.id).Scan(&processed); err != nil {
-			return Period{}, classifyDatabaseError("count settled Thursday participants", err)
+		var participants, processed int64
+		if err := tx.QueryRowContext(ctx, thursdayProgressSQL, record.id).Scan(&participants, &processed); err != nil {
+			return Period{}, classifyDatabaseError("count Thursday participants", err)
 		}
 		period.Settlement = &SettlementView{
 			FrozenPool:                formatMilliPoints(record.frozenPool.Big()),
 			ContributionCount:         record.frozenContributionCount.Decimal(),
 			EligibleContributionCount: record.eligibleContributionCount.Decimal(),
+			ParticipantCount:          strconv.FormatInt(participants, 10),
 			ProcessedCount:            strconv.FormatInt(processed, 10),
 			PayoutTotal:               formatMilliPoints(record.payoutTotal.Big()),
 			Rollover:                  formatMilliPoints(record.rollover.Big()),
@@ -274,7 +280,8 @@ ORDER BY opens_at DESC,id DESC LIMIT 1`))
 }
 
 func validThursdayNextInput(input ThursdayNextMutation) (ledger.Amount, error) {
-	if input.ExpectedRevision < 1 || !validLiterature(input.Literature) || input.PerUserLimit < 1 || input.PerUserLimit > 1000 ||
+	if (input.ExpectedPeriodID != "" && !db.ValidateOpaqueID(input.ExpectedPeriodID, "thu_")) ||
+		input.ExpectedRevision < 1 || !validLiterature(input.Literature) || input.PerUserLimit < 1 || input.PerUserLimit > 1000 ||
 		input.PumpsBP.Platform < 0 || input.PumpsBP.Platform > 9999 ||
 		input.PumpsBP.Welfare < 0 || input.PumpsBP.Welfare > 9999 ||
 		input.PumpsBP.NextPool < 0 || input.PumpsBP.NextPool > 9999 ||
@@ -332,7 +339,9 @@ func (r *Repository) PutThursdayNext(ctx context.Context, adminID int64, mutatio
 	}
 	var record periodRecord
 	if found {
-		if configured.revision != input.ExpectedRevision || configured.state != PeriodStateConfigured {
+		// The first period and its configuration can both be at revision one.
+		// Only an editor that observed this particular period may replace it.
+		if configured.id != input.ExpectedPeriodID || configured.revision != input.ExpectedRevision || configured.state != PeriodStateConfigured {
 			return MutationResult[Period]{}, PublishFacts{}, ErrConflict
 		}
 		nextRevision, err := checkedNextRevision(configured.revision)
@@ -371,6 +380,9 @@ WHERE id=? AND period_id=? AND pool_type='thursday' AND state='open' AND revisio
 			return MutationResult[Period]{}, PublishFacts{}, err
 		}
 	} else {
+		if input.ExpectedPeriodID != "" {
+			return MutationResult[Period]{}, PublishFacts{}, ErrConflict
+		}
 		config, err := readActivityConfigTx(ctx, tx)
 		if err != nil {
 			return MutationResult[Period]{}, PublishFacts{}, err

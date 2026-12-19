@@ -7,7 +7,7 @@ import type { LogUrlState } from './useLogUrlState';
 
 const nativeOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
 const fields: readonly LogFilterField[] = [
-  { name: 'model', label: 'Model', ariaLabel: 'Model', maxLength: 133 },
+  { name: 'model', label: 'Model', ariaLabel: 'Model' },
   { name: 'status', label: 'Status', ariaLabel: 'Status', inputMode: 'numeric' },
   {
     name: 'category',

@@ -1,18 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import {
-  Button,
-  DataTable,
-  Field,
-  FilterBar,
-  Note,
-  Panel,
-  PanelBody,
-  PanelHead,
-} from '@shared/components/ui';
+import { Button, DataTable, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
 import { EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { useSearchState } from '@shared/operations/useSearchState';
+import { revealPageResults } from '@shared/operations/usePageResults';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { formatCount } from '@shared/utils/formatNumber';
@@ -20,7 +12,8 @@ import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { listPoolCardStatistics, listPoolStatistics, poolStatisticsExportURL } from './api';
 import { ButtonAnchor } from '../operations/ButtonLink';
 import { GachaStatisticsChart } from './GachaStatisticsChart';
-import { StatisticsCount as Count } from './StatisticsControls';
+import { StatisticsCount as Count, StatisticsFilters } from './StatisticsControls';
+import { useStatisticsSearch } from './useStatisticsSearch';
 import type { CardSort, PoolSort, PoolStatistics } from './types';
 import './gacha-statistics.css';
 
@@ -29,24 +22,15 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
   const dateTime = useDateTimeFormatter();
   const [params, setParams] = useSearchState();
   const detailRef = useRef<HTMLDivElement>(null);
-  const poolQuery = params.get('stats_pool_q') ?? '';
-  const cardQuery = params.get('stats_card_q') ?? '';
-  const [poolDraft, setPoolDraft] = useState(poolQuery);
-  const [seededPool, setSeededPool] = useState(poolQuery);
-  if (seededPool !== poolQuery) {
-    setSeededPool(poolQuery);
-    setPoolDraft(poolQuery);
-  }
-  const [cardDraft, setCardDraft] = useState(cardQuery);
-  const [seededCard, setSeededCard] = useState(cardQuery);
-  if (seededCard !== cardQuery) {
-    setSeededCard(cardQuery);
-    setCardDraft(cardQuery);
-  }
+  const selectedButton = useRef<HTMLButtonElement>(null);
   const poolSort: PoolSort = params.get('stats_pool_sort') === 'draws' ? 'draws' : 'recent';
   const rawCardSort = params.get('stats_card_sort');
   const cardSort: CardSort =
     rawCardSort === 'rarity' || rawCardSort === 'name' ? rawCardSort : 'count';
+  const poolSearch = useStatisticsSearch('pool', poolSort);
+  const cardSearch = useStatisticsSearch('card', cardSort);
+  const { applied: poolQuery, valid: poolsValid } = poolSearch;
+  const { applied: cardQuery, valid: cardsValid } = cardSearch;
   const poolPager = useUrlPagePager({
     station: 'admin',
     listType: 'gacha-pool-statistics',
@@ -74,11 +58,10 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
         poolSort,
         signal,
       ),
-    enabled: Boolean(accountKey),
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[3] === accountKey ? previous : undefined,
+    enabled: Boolean(accountKey) && poolsValid,
   });
-  const selectedId = params.get('stats_pool') ?? pools.data?.items[0]?.id;
+  const selectedId =
+    params.get('stats_pool') || (poolsValid ? pools.data?.items[0]?.id : undefined);
   const cardPager = useUrlPagePager({
     station: 'admin',
     listType: 'gacha-pool-card-statistics',
@@ -109,7 +92,7 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
         cardSort,
         signal,
       ),
-    enabled: Boolean(accountKey && selectedId),
+    enabled: Boolean(accountKey && selectedId) && cardsValid,
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[3] === accountKey && previousQuery.queryKey[5] === selectedId
         ? previous
@@ -126,13 +109,6 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
       : (row.starts_at ? dateTime(row.starts_at) : '—') +
         ' → ' +
         (row.ends_at ? dateTime(row.ends_at) : '—');
-  const change = (key: string, value: string) =>
-    setParams((previous) => {
-      const next = new URLSearchParams(previous);
-      if (value) next.set(key, value);
-      else next.delete(key);
-      return next;
-    });
   const rarityRows = useMemo(
     () =>
       (cards.data?.rarity_totals ?? []).map((row) => ({
@@ -180,189 +156,174 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
           actions={
             <Button
               onClick={() => {
-                void pools.refetch();
-                if (selectedId) void cards.refetch();
+                if (poolsValid) void pools.refetch();
+                if (selectedId && cardsValid) void cards.refetch();
               }}
-              disabled={pools.isFetching || cards.isFetching}
+              disabled={
+                pools.isFetching ||
+                cards.isFetching ||
+                (!poolsValid && (!selectedId || !cardsValid))
+              }
             >
               {t('admin.gachaStats.refresh')}
             </Button>
           }
         />
         <PanelBody>
-          <FilterBar
-            query={pools}
-            ariaLabel={t('admin.gachaStats.poolFilters')}
-            activeCount={Number(Boolean(poolQuery)) + Number(poolSort !== 'recent')}
-            secondaryAlwaysVisible
-            onSubmit={() => change('stats_pool_q', poolDraft.trim())}
-            onReset={() => {
-              change('stats_pool_q', '');
-              change('stats_pool_sort', '');
-            }}
-            search={
-              <Field label={t('admin.gachaStats.searchPools')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    type="search"
-                    placeholder={t('admin.gachaStats.searchPoolsPlaceholder')}
-                    value={poolDraft}
-                    onChange={(event) => setPoolDraft(event.target.value)}
+          <StatisticsFilters filters={poolSearch} query={pools} />
+          <div {...poolPager.results(t('admin.gachaStats.poolsTitle'))} className="nb-stack">
+            {poolsValid && pools.error ? (
+              <ErrorState error={pools.error} onRetry={() => void pools.refetch()} />
+            ) : null}
+            {!poolsValid ? null : pools.isPending ? (
+              <LoadingState />
+            ) : pools.data ? (
+              <>
+                {pools.data.items.length ? (
+                  <DataTable
+                    caption={t('admin.gachaStats.poolsTitle')}
+                    rows={pools.data.items}
+                    rowKey={(row) => row.id}
+                    selectedKey={selectedId}
+                    columns={[
+                      {
+                        key: 'name',
+                        header: t('admin.gachaStats.pool'),
+                        cell: 'title',
+                        render: (row) => (
+                          <div className="nb-stack nb-stack--sm">
+                            <strong className="gacha-stats-name" title={poolName(row)}>
+                              {poolName(row)}
+                            </strong>
+                            <small className="nb-muted mono gacha-stats-name">{row.id}</small>
+                            {!row.available ? (
+                              <span className="nb-badge">
+                                {t('admin.gachaStats.configurationRemoved')}
+                              </span>
+                            ) : null}
+                          </div>
+                        ),
+                      },
+                      {
+                        key: 'period',
+                        header: t('admin.gachaStats.period'),
+                        cell: 'meta',
+                        mobileLabel: t('admin.gachaStats.period'),
+                        render: (row) => <span className="gacha-stats-period">{period(row)}</span>,
+                      },
+                      {
+                        key: 'draws',
+                        header: t('admin.gachaStats.totalDraws'),
+                        cell: 'meta',
+                        mobileLabel: t('admin.gachaStats.totalDraws'),
+                        align: 'num',
+                        render: (row) => <Count value={row.total_draws} />,
+                      },
+                      {
+                        key: 'participants',
+                        header: t('admin.gachaStats.participants'),
+                        cell: 'meta',
+                        mobileLabel: t('admin.gachaStats.participants'),
+                        align: 'num',
+                        render: (row) => <Count value={row.participant_count} />,
+                      },
+                      {
+                        key: 'select',
+                        header: t('admin.gachaStats.actions'),
+                        cell: 'action',
+                        render: (row) => (
+                          <Button
+                            ref={row.id === selectedId ? selectedButton : undefined}
+                            aria-pressed={row.id === selectedId}
+                            onClick={() => {
+                              const target = detailRef.current;
+                              target?.focus({ preventScroll: true });
+                              target?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+                              if (params.get('stats_pool') === row.id) return;
+                              setParams((previous) => {
+                                const next = new URLSearchParams(previous);
+                                next.set('stats_pool', row.id);
+                                if (row.id !== selectedId) next.delete('stats_cards_page');
+                                return next;
+                              });
+                            }}
+                          >
+                            {row.id === selectedId
+                              ? t('admin.gachaStats.selected')
+                              : t('admin.gachaStats.viewCards')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                ) : (
+                  <EmptyState
+                    title={t('admin.gachaStats.noPoolsTitle')}
+                    body={t(
+                      poolQuery ? 'admin.gachaStats.noMatches' : 'admin.gachaStats.noPoolsBody',
+                    )}
                   />
                 )}
-              </Field>
-            }
-            secondary={
-              <Field label={t('admin.gachaStats.poolOrder')}>
-                {(props) => (
-                  <select
-                    {...props}
-                    value={poolSort}
-                    onChange={(event) => change('stats_pool_sort', event.target.value)}
-                  >
-                    <option value="recent">{t('admin.gachaStats.recentFirst')}</option>
-                    <option value="draws">{t('admin.gachaStats.mostDraws')}</option>
-                  </select>
-                )}
-              </Field>
-            }
-          />
-          {pools.error ? (
-            <ErrorState error={pools.error} onRetry={() => void pools.refetch()} />
-          ) : null}
-          {pools.isPending ? (
-            <LoadingState />
-          ) : pools.data ? (
-            <>
-              {pools.data.items.length ? (
-                <DataTable
-                  caption={t('admin.gachaStats.poolsTitle')}
-                  rows={pools.data.items}
-                  rowKey={(row) => row.id}
-                  selectedKey={selectedId}
-                  columns={[
-                    {
-                      key: 'name',
-                      header: t('admin.gachaStats.pool'),
-                      cell: 'title',
-                      render: (row) => (
-                        <div className="nb-stack nb-stack--sm">
-                          <strong className="gacha-stats-name" title={poolName(row)}>
-                            {poolName(row)}
-                          </strong>
-                          <small className="nb-muted mono gacha-stats-name">{row.id}</small>
-                          {!row.available ? (
-                            <span className="nb-badge">
-                              {t('admin.gachaStats.configurationRemoved')}
-                            </span>
-                          ) : null}
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'period',
-                      header: t('admin.gachaStats.period'),
-                      cell: 'meta',
-                      mobileLabel: t('admin.gachaStats.period'),
-                      render: (row) => <span className="gacha-stats-period">{period(row)}</span>,
-                    },
-                    {
-                      key: 'draws',
-                      header: t('admin.gachaStats.totalDraws'),
-                      cell: 'meta',
-                      mobileLabel: t('admin.gachaStats.totalDraws'),
-                      align: 'num',
-                      render: (row) => <Count value={row.total_draws} />,
-                    },
-                    {
-                      key: 'participants',
-                      header: t('admin.gachaStats.participants'),
-                      cell: 'meta',
-                      mobileLabel: t('admin.gachaStats.participants'),
-                      align: 'num',
-                      render: (row) => <Count value={row.participant_count} />,
-                    },
-                    {
-                      key: 'select',
-                      header: t('admin.gachaStats.actions'),
-                      cell: 'action',
-                      render: (row) => (
-                        <Button
-                          aria-pressed={row.id === selectedId}
-                          onClick={() => {
-                            requestAnimationFrame(() =>
-                              detailRef.current?.scrollIntoView?.({ block: 'start' }),
-                            );
-                            setParams((previous) => {
-                              const next = new URLSearchParams(previous);
-                              next.set('stats_pool', row.id);
-                              next.delete('stats_cards_page');
-                              return next;
-                            });
-                          }}
-                        >
-                          {row.id === selectedId
-                            ? t('admin.gachaStats.selected')
-                            : t('admin.gachaStats.viewCards')}
-                        </Button>
-                      ),
-                    },
-                  ]}
+                <PagePagination
+                  metadata={pools.data.pagination}
+                  {...poolPager.controls}
+                  busy={pools.isFetching}
                 />
-              ) : (
-                <EmptyState
-                  title={t('admin.gachaStats.noPoolsTitle')}
-                  body={t(
-                    poolQuery ? 'admin.gachaStats.noMatches' : 'admin.gachaStats.noPoolsBody',
-                  )}
-                />
-              )}
-              <PagePagination
-                metadata={pools.data.pagination}
-                requestedPage={poolPager.page}
-                busy={pools.isFetching}
-                onPageChange={poolPager.setPage}
-                onPageSizeChange={poolPager.setPageSize}
-              />
-            </>
-          ) : null}
+              </>
+            ) : null}
+          </div>
         </PanelBody>
       </Panel>
       {selectedId ? (
-        <div ref={detailRef} className="gacha-stats-detail">
-          <Panel aria-label={t('admin.gachaStats.selectedPoolStatistics')}>
+        <div
+          ref={detailRef}
+          tabIndex={-1}
+          role="region"
+          aria-label={t('admin.gachaStats.selectedPoolStatistics')}
+          className="gacha-stats-detail"
+        >
+          <Panel>
             <PanelHead
               title={pool ? poolName(pool) : t('admin.gachaStats.cardsTitle')}
               description={pool ? period(pool) : undefined}
               actions={
-                pool ? (
-                  <div className="nb-actions">
-                    <ButtonAnchor
-                      variant="secondary"
-                      href={poolStatisticsExportURL(pool.id, 'csv')}
-                      download
-                    >
-                      {t('admin.gachaStats.downloadCSV')}
-                    </ButtonAnchor>
-                    <ButtonAnchor
-                      variant="secondary"
-                      href={poolStatisticsExportURL(pool.id, 'json')}
-                      download
-                    >
-                      {t('admin.gachaStats.downloadJSON')}
-                    </ButtonAnchor>
-                  </div>
-                ) : undefined
+                <div className="nb-actions gacha-stats-links">
+                  <Button
+                    onClick={() => {
+                      const trigger = selectedButton.current;
+                      if (!trigger) {
+                        revealPageResults(poolPager.controls.resultsId);
+                        return;
+                      }
+                      trigger.focus({ preventScroll: true });
+                      trigger.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+                    }}
+                  >
+                    {t('admin.gachaStats.backToPools')}
+                  </Button>
+                  {pool && (
+                    <>
+                      <ButtonAnchor
+                        variant="secondary"
+                        href={poolStatisticsExportURL(pool.id, 'csv')}
+                        download
+                      >
+                        {t('admin.gachaStats.downloadCSV')}
+                      </ButtonAnchor>
+                      <ButtonAnchor
+                        variant="secondary"
+                        href={poolStatisticsExportURL(pool.id, 'json')}
+                        download
+                      >
+                        {t('admin.gachaStats.downloadJSON')}
+                      </ButtonAnchor>
+                    </>
+                  )}
+                </div>
               }
             />
             <PanelBody>
-              {cards.error ? (
-                <ErrorState error={cards.error} onRetry={() => void cards.refetch()} />
-              ) : null}
-              {cards.isPending ? (
-                <LoadingState />
-              ) : cards.data ? (
+              {cards.data && (
                 <>
                   {!cards.data.pool.available ? (
                     <p className="nb-small nb-muted">
@@ -410,123 +371,94 @@ export function GachaPoolStatistics({ accountKey }: { accountKey: string }) {
                       filename={'gacha-' + encodeURIComponent(selectedId) + '-cards'}
                     />
                   </div>
-                  <h3>{t('admin.gachaStats.cardsTitle')}</h3>
-                  <FilterBar
-                    query={cards}
-                    ariaLabel={t('admin.gachaStats.cardFilters')}
-                    activeCount={Number(Boolean(cardQuery)) + Number(cardSort !== 'count')}
-                    secondaryAlwaysVisible
-                    onSubmit={() => change('stats_card_q', cardDraft.trim())}
-                    onReset={() => {
-                      change('stats_card_q', '');
-                      change('stats_card_sort', '');
-                    }}
-                    search={
-                      <Field label={t('admin.gachaStats.searchCards')}>
-                        {(props) => (
-                          <input
-                            {...props}
-                            type="search"
-                            placeholder={t('admin.gachaStats.searchCardsPlaceholder')}
-                            value={cardDraft}
-                            onChange={(event) => setCardDraft(event.target.value)}
-                          />
-                        )}
-                      </Field>
-                    }
-                    secondary={
-                      <Field label={t('admin.gachaStats.cardOrder')}>
-                        {(props) => (
-                          <select
-                            {...props}
-                            value={cardSort}
-                            onChange={(event) => change('stats_card_sort', event.target.value)}
-                          >
-                            <option value="count">{t('admin.gachaStats.mostAcquired')}</option>
-                            <option value="rarity">{t('admin.gachaStats.rarityOrder')}</option>
-                            <option value="name">{t('admin.gachaStats.nameOrder')}</option>
-                          </select>
-                        )}
-                      </Field>
-                    }
-                  />
-                  {cards.data.items.length ? (
-                    <DataTable
-                      caption={t('admin.gachaStats.cardsTitle')}
-                      rows={cards.data.items}
-                      rowKey={(row) => row.card_id}
-                      columns={[
-                        {
-                          key: 'name',
-                          header: t('admin.gachaStats.card'),
-                          cell: 'title',
-                          render: (row) => (
-                            <div className="nb-stack nb-stack--sm">
-                              <strong className="gacha-stats-name" title={name(row, row.card_id)}>
-                                {name(row, row.card_id)}
-                              </strong>
-                              <small className="nb-muted mono gacha-stats-name">
-                                {row.card_id}
-                              </small>
-                            </div>
-                          ),
-                        },
-                        {
-                          key: 'rarity',
-                          header: t('admin.gachaStats.rarity'),
-                          cell: 'status',
-                          render: (row) => (
-                            <span
-                              className="nb-badge nb-badge--plain gacha-stats-rarity"
-                              data-rarity={row.rarity}
-                            >
-                              {row.rarity ?? t('admin.gachaStats.unspecifiedRarity')}
-                            </span>
-                          ),
-                        },
-                        {
-                          key: 'count',
-                          header: t('admin.gachaStats.acquisitions'),
-                          cell: 'meta',
-                          mobileLabel: t('admin.gachaStats.acquisitions'),
-                          align: 'num',
-                          render: (row) => <Count value={row.count} />,
-                        },
-                        {
-                          key: 'participants',
-                          header: t('admin.gachaStats.cardParticipants'),
-                          cell: 'meta',
-                          mobileLabel: t('admin.gachaStats.cardParticipants'),
-                          align: 'num',
-                          render: (row) => <Count value={row.participant_count} />,
-                        },
-                        {
-                          key: 'first',
-                          header: t('admin.gachaStats.firstOwners'),
-                          cell: 'meta',
-                          mobileLabel: t('admin.gachaStats.firstOwners'),
-                          align: 'num',
-                          render: (row) => <Count value={row.first_acquisition_count} />,
-                        },
-                      ]}
-                    />
-                  ) : (
-                    <EmptyState
-                      title={t('admin.gachaStats.noCardsTitle')}
-                      body={t(
-                        cardQuery ? 'admin.gachaStats.noMatches' : 'admin.gachaStats.noCardsBody',
-                      )}
-                    />
-                  )}
-                  <PagePagination
-                    metadata={cards.data.pagination}
-                    requestedPage={cardPager.page}
-                    busy={cards.isFetching}
-                    onPageChange={cardPager.setPage}
-                    onPageSizeChange={cardPager.setPageSize}
-                  />
                 </>
-              ) : null}
+              )}
+              <h3>{t('admin.gachaStats.cardsTitle')}</h3>
+              <StatisticsFilters filters={cardSearch} query={cards} />
+              <div {...cardPager.results(t('admin.gachaStats.cardsTitle'))} className="nb-stack">
+                {cardsValid && cards.error ? (
+                  <ErrorState error={cards.error} onRetry={() => void cards.refetch()} />
+                ) : null}
+                {!cardsValid || cards.isPlaceholderData ? null : cards.isPending ? (
+                  <LoadingState />
+                ) : cards.data ? (
+                  <>
+                    {cards.data.items.length ? (
+                      <DataTable
+                        caption={t('admin.gachaStats.cardsTitle')}
+                        rows={cards.data.items}
+                        rowKey={(row) => row.card_id}
+                        columns={[
+                          {
+                            key: 'name',
+                            header: t('admin.gachaStats.card'),
+                            cell: 'title',
+                            render: (row) => (
+                              <div className="nb-stack nb-stack--sm">
+                                <strong className="gacha-stats-name" title={name(row, row.card_id)}>
+                                  {name(row, row.card_id)}
+                                </strong>
+                                <small className="nb-muted mono gacha-stats-name">
+                                  {row.card_id}
+                                </small>
+                              </div>
+                            ),
+                          },
+                          {
+                            key: 'rarity',
+                            header: t('admin.gachaStats.rarity'),
+                            cell: 'status',
+                            render: (row) => (
+                              <span
+                                className="nb-badge nb-badge--plain gacha-stats-rarity"
+                                data-rarity={row.rarity}
+                              >
+                                {row.rarity ?? t('admin.gachaStats.unspecifiedRarity')}
+                              </span>
+                            ),
+                          },
+                          {
+                            key: 'count',
+                            header: t('admin.gachaStats.acquisitions'),
+                            cell: 'meta',
+                            mobileLabel: t('admin.gachaStats.acquisitions'),
+                            align: 'num',
+                            render: (row) => <Count value={row.count} />,
+                          },
+                          {
+                            key: 'participants',
+                            header: t('admin.gachaStats.cardParticipants'),
+                            cell: 'meta',
+                            mobileLabel: t('admin.gachaStats.cardParticipants'),
+                            align: 'num',
+                            render: (row) => <Count value={row.participant_count} />,
+                          },
+                          {
+                            key: 'first',
+                            header: t('admin.gachaStats.firstOwners'),
+                            cell: 'meta',
+                            mobileLabel: t('admin.gachaStats.firstOwners'),
+                            align: 'num',
+                            render: (row) => <Count value={row.first_acquisition_count} />,
+                          },
+                        ]}
+                      />
+                    ) : (
+                      <EmptyState
+                        title={t('admin.gachaStats.noCardsTitle')}
+                        body={t(
+                          cardQuery ? 'admin.gachaStats.noMatches' : 'admin.gachaStats.noCardsBody',
+                        )}
+                      />
+                    )}
+                    <PagePagination
+                      metadata={cards.data.pagination}
+                      {...cardPager.controls}
+                      busy={cards.isFetching}
+                    />
+                  </>
+                ) : null}
+              </div>
             </PanelBody>
           </Panel>
         </div>

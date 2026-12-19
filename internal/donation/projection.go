@@ -439,7 +439,7 @@ d.user_id,u.discord_id,COALESCE(u.username,''),COALESCE(u.guild_nick,''),d.disco
  OR EXISTS(SELECT 1 FROM donation_keys dk JOIN donation_uses u ON u.donation_key_id=dk.id
  JOIN donation_use_revisions ur ON ur.use_id=u.id AND (ur.id=u.current_approved_revision_id OR ur.id=u.current_pending_revision_id)
  WHERE dk.donation_id=d.id AND ur.key_body_review_hmac IS NULL)),` + manageableDonationSQL + `,
-COALESCE((SELECT action FROM donation_reviews dr WHERE dr.donation_id=d.id ORDER BY dr.id DESC LIMIT 1),'')
+` + donationstate.RecordedDecisionSQL + `
 FROM donations d LEFT JOIN users u ON u.id=d.user_id`
 
 func getDonationHeaderTx(ctx context.Context, tx *sql.Tx, donationID, now int64) (AdminDonation, error) {
@@ -466,10 +466,10 @@ func scanDonationHeader(row donationHeaderScanner) (AdminDonation, error) {
 	var reviewRole, reviewNote string
 	var thanks sql.NullBool
 	var unknown, approved bool
-	var lastAction string
+	var decision string
 	err := row.Scan(
 		&id, &out.Status, &revision, &out.Description, &reviewNote, &reviewedBy, &reviewRole,
-		&reviewedAt, &out.CreatedAt, &out.UpdatedAt, &userID, &discordID, &username, &guildNick, &thanks, &out.FirstApprovalOrigin, &unknown, &approved, &lastAction)
+		&reviewedAt, &out.CreatedAt, &out.UpdatedAt, &userID, &discordID, &username, &guildNick, &thanks, &out.FirstApprovalOrigin, &unknown, &approved, &decision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AdminDonation{}, ErrNotFound
 	}
@@ -478,7 +478,7 @@ func scanDonationHeader(row donationHeaderScanner) (AdminDonation, error) {
 	}
 	out.ID = strconv.FormatInt(id, 10)
 	// Rejecting a pending replacement does not erase the original approval.
-	if out.FirstApprovalOrigin == "unknown" && !approved && (out.Status == "pending" || lastAction == "reject") {
+	if out.FirstApprovalOrigin == "unknown" && !approved && (out.Status == "pending" || out.Status == "rejected" && decision == "reject") {
 		out.FirstApprovalOrigin = "none"
 	}
 	out.CanForceReject = approved && !unknown
@@ -494,11 +494,11 @@ func scanDonationHeader(row donationHeaderScanner) (AdminDonation, error) {
 	}
 	out.Revision = strconv.FormatInt(revision, 10)
 	if reviewedAt.Valid && (out.Status == "approved" || out.Status == "rejected" || out.Status == "expired" || out.Status == "deleted") {
-		decision := "approve"
-		if out.Status == "rejected" {
-			decision = "reject"
-			if lastAction == "force_reject" {
-				decision = lastAction
+		// Older headers may not have a corresponding decision in the journal.
+		if decision == "" {
+			decision = "approve"
+			if out.Status == "rejected" {
+				decision = "reject"
 			}
 		}
 		out.ReviewResult = &ReviewResult{Decision: decision, Reason: reviewNote, ReviewedAt: reviewedAt.Int64}

@@ -14,6 +14,22 @@
   overflow: hidden;
 }
 
+/* The action is conditional on wrapping. If it contributes to an auto-sized
+   column's intrinsic width, inserting it can undo the wrapping it depends on. */
+.nb-text-summary-action {
+  contain: inline-size;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.nb-text-summary-action > .nb-btn {
+  max-inline-size: 100%;
+  min-block-size: 2rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
 .nb-text-summary-more.nb-fold {
   margin-block: 0;
 }

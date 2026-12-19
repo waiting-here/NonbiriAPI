@@ -14,7 +14,7 @@ import '@shared/operations/operations.css';
 import { useSearchState } from '@shared/operations/useSearchState';
 import '@shared/styles/charity-management.css';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DonationsPanel } from './charity/CharityDonationsWorkbench';
 import { PickerKeyManager, ScopedKeyBrowser } from './charity/CharityKeyOperations';
@@ -185,22 +185,6 @@ function CharityManagementAccount({
   if (section === 'models' && !modelsVisited) setModelsVisited(true);
   const keepModelDraft =
     has('charity.price_templates.manage') && section === 'templates' && modelsVisited;
-  const workspace = useRef<HTMLDivElement>(null);
-  const revealSelectedTab = useCallback(() => {
-    const tab = workspace.current?.querySelector<HTMLElement>(`#charity-tab-${section}`);
-    const row = tab?.parentElement;
-    if (!tab || !row) return;
-    const selected = tab.getBoundingClientRect();
-    const viewport = row.getBoundingClientRect();
-    const offset =
-      selected.left < viewport.left
-        ? selected.left - viewport.left
-        : selected.right > viewport.right
-          ? selected.right - viewport.right
-          : 0;
-    if (offset) row.scrollBy({ left: offset, behavior: 'instant' });
-  }, [section]);
-  useEffect(revealSelectedTab, [revealSelectedTab]);
   const [capabilityLost, setCapabilityLost] = useState(false);
   const clearCapability = useCallback(() => {
     setCapabilityLost(true);
@@ -215,9 +199,10 @@ function CharityManagementAccount({
       </Card>
     );
   const workspaceContent = (
-    <DraftLeaveScope onStay={() => requestAnimationFrame(revealSelectedTab)}>
-      <div className="nb-stack charity-management" ref={workspace}>
+    <DraftLeaveScope>
+      <div className="nb-stack charity-management">
         <Tabs
+          className="nb-tabs nb-tabs--wrap"
           label={t('common.operations.charity.sectionsLabel')}
           value={section}
           onChange={setSection}

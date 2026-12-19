@@ -48,7 +48,10 @@ it('shows direct-enable unknown recovery in its row and replays the same intent 
     user: { id: '1', username: 'owner', effective_level: 1 },
   });
   await view.user.click(await screen.findByRole('button', { name: 'Enable' }));
-  const check = await screen.findByRole('button', { name: 'Check saved result' });
+  const retryRequest = await screen.findByRole('button', { name: 'Retry the original action' });
+  expect(screen.queryByRole('button', { name: 'Check saved result' })).toBeNull();
+  expect(writes).toHaveLength(2);
+  const check = retryRequest;
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(screen.getByRole('button', { name: 'Enable' })).toBeDisabled();
   await view.user.click(check);

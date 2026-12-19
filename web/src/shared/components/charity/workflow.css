@@ -139,6 +139,10 @@
     flex-wrap: wrap;
   }
 
+  .nb-price-config-fields .nb-fold:not(.nb-fold--plain) > :is(summary, .nb-fold__body) {
+    padding-inline: var(--nb-space-2);
+  }
+
   .nb-workflow-prices > div {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -147,6 +151,7 @@
 .nb-price-fields-section,
 .charity-management .nb-price-fields-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
   min-width: 0;
   border: 0;
@@ -187,7 +192,7 @@
   flex-wrap: wrap;
 }
 
-.nb-template-editor .nb-savebar__actions .nb-btn {
+.nb-template-editor .nb-btn {
   min-width: 0;
   max-width: 100%;
   white-space: normal;
@@ -224,4 +229,39 @@
 .nb-recurring-discount input {
   min-width: 0;
   max-width: 100%;
+}
+
+.nb-price-review {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 4rem) + var(--nb-space-3));
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--nb-space-3);
+  border: 1px solid var(--nb-color-border);
+  border-radius: var(--nb-radius-md);
+}
+.nb-price-review > summary {
+  cursor: pointer;
+}
+.nb-price-review__values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--nb-space-3);
+  margin-block: var(--nb-space-3);
+}
+.nb-price-review__values > div {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.nb-price-review__values > div > strong {
+  display: block;
+  margin-block-end: var(--nb-space-2);
+}
+.nb-price-review .nb-workflow-prices > div {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-1);
+}
+.nb-price-review .nb-btn {
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }

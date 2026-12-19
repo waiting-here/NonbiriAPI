@@ -1,3 +1,4 @@
+import { imageUrl } from '../../../imageUrl';
 import type {
   CodexPetManifest,
   CodexPetStateId,
@@ -46,7 +47,7 @@ async function sheet(
   layout: PetHighFpsLayout,
 ): Promise<LoadedPetSheet> {
   const image = new Image();
-  image.src = base + '/' + slice.sheet;
+  image.src = imageUrl(base + '/' + slice.sheet);
   await image.decode();
   return {
     image,

@@ -1,5 +1,12 @@
 import { apiFetch } from '@shared/query/http';
-import type { PageMetadata, PageSize } from '@shared/operations/pageNumbers';
+import {
+  normalizePageMetadata,
+  validatePageResponse,
+  type PageMetadata,
+  type PageSize,
+} from '@shared/operations/pageNumbers';
+import { invalidResponse } from '@shared/operations/wire';
+import { matchesPolicy } from './policyDraft';
 
 export interface AssetRule {
   mode: 'percent' | 'fixed';
@@ -80,38 +87,78 @@ export interface Audits {
   pagination: PageMetadata;
 }
 const root = '/admin/api/inactivity-policy';
-export const getPolicy = (signal?: AbortSignal) => apiFetch<Configuration>(root, { signal });
+function savedConfiguration(value: Configuration) {
+  const validDays = (n: number | null) =>
+    n === null || (Number.isInteger(n) && n >= 1 && n <= 36500);
+  const validRule = (r: AssetRule | null) =>
+    r === null ||
+    (r &&
+      (r.mode === 'fixed' || r.mode === 'percent') &&
+      [r.floor, r.value].every(
+        (amount) => typeof amount === 'string' && /^(0|[1-9][0-9]{0,38})$/.test(amount),
+      ));
+  if (
+    !value ||
+    typeof value.revision !== 'string' ||
+    !/^[1-9][0-9]{0,18}$/.test(value.revision) ||
+    typeof value.enabled !== 'boolean' ||
+    typeof value.decay?.enabled !== 'boolean' ||
+    typeof value.protection?.enabled !== 'boolean' ||
+    (value.execution_time !== undefined &&
+      value.execution_time !== '' &&
+      (typeof value.execution_time !== 'string' ||
+        !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(value.execution_time))) ||
+    !validDays(value.decay.inactive_days) ||
+    !validDays(value.decay.interval_days) ||
+    !validDays(value.protection.inactive_days) ||
+    !validRule(value.decay.assets?.general) ||
+    !validRule(value.decay.assets?.game)
+  )
+    invalidResponse('inactivity policy');
+  return value;
+}
+export const getPolicy = async (signal?: AbortSignal) =>
+  savedConfiguration(await apiFetch<Configuration>(root, { signal }));
 export const getStatus = (signal?: AbortSignal) =>
   apiFetch<Status>('/api/inactivity-policy/status', { signal });
-export const putPolicy = (revision: string, policy: Policy, key: string) =>
-  apiFetch<Configuration>(root, {
-    method: 'PUT',
-    headers: { 'Idempotency-Key': key },
-    json: { expected_revision: revision, policy },
-  });
-export const previewPolicy = (
+export async function putPolicy(revision: string, policy: Policy, key: string) {
+  const updated = savedConfiguration(
+    await apiFetch<Configuration>(root, {
+      method: 'PUT',
+      headers: { 'Idempotency-Key': key },
+      json: { expected_revision: revision, policy },
+    }),
+  );
+  if (BigInt(updated.revision) !== BigInt(revision) + 1n || !matchesPolicy(policy, updated))
+    invalidResponse('saved inactivity policy');
+  return updated;
+}
+export async function previewPolicy(
   revision: string,
   policy: Policy,
   page = '1',
   pageSize: PageSize = 20,
-) =>
-  apiFetch<Preview>(`${root}/preview`, {
+) {
+  const result = await apiFetch<Preview>(`${root}/preview`, {
     method: 'POST',
     json: { expected_revision: revision, policy, page, page_size: pageSize },
   });
+  if (
+    !Array.isArray(result?.data) ||
+    result.data.some((item) => !item || typeof item.user_id !== 'string') ||
+    savedConfiguration(result.configuration).revision !== revision ||
+    !matchesPolicy(policy, result.configuration)
+  )
+    invalidResponse('inactivity preview');
+  const pagination = normalizePageMetadata(result.pagination);
+  validatePageResponse(pagination, page, pageSize);
+  return { ...result, pagination };
+}
 export const getRuns = (page = '1', pageSize: PageSize = 20, signal?: AbortSignal) =>
   apiFetch<Runs>(`${root}/runs?page=${page}&page_size=${pageSize}`, {
     signal,
   });
 
-export function policyOnly(config: Configuration): Policy {
-  return {
-    enabled: config.enabled,
-    ...(config.execution_time ? { execution_time: config.execution_time } : {}),
-    decay: structuredClone(config.decay),
-    protection: structuredClone(config.protection),
-  };
-}
 export const getAudits = (page = '1', pageSize: PageSize = 20, signal?: AbortSignal) =>
   apiFetch<Audits>(`${root}/audits?page=${page}&page_size=${pageSize}`, {
     signal,

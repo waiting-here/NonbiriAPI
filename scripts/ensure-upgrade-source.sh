@@ -9,6 +9,7 @@ sources=(
   [59]=e8df00e5c40fa60b0b06b2463d1a0cfadd182e2e
   [62]=6ec2ebffc03e67200bc79dff68ad2a31944413cd
   [63]=ec7af69af9f9c4ab428fbb65b4adccd403c21bb6
+  [64]=d9296f0d178d28807fb388356b714fc8f94007eb
 )
 source_commit=
 for schema in "${!sources[@]}"; do

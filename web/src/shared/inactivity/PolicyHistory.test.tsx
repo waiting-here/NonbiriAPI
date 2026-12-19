@@ -66,8 +66,10 @@ it('keeps independent URL pages, enables navigation after failure, retries and r
   await audits.findByText('row-1');
   fireEvent.click(audits.getByRole('button', { name: 'common.next' }));
   await audits.findByText('row-2');
+  expect(audits.getByRole('group', { name: 'Audits · Current page' })).toHaveFocus();
   fireEvent.click(runs.getByRole('button', { name: 'common.next' }));
   await runs.findByRole('button', { name: 'common.retry' });
+  expect(runs.getByRole('group', { name: 'Runs · Current page' })).toHaveFocus();
   expect(runs.queryByText('row-1')).not.toBeInTheDocument();
   expect(runs.getByRole('button', { name: 'common.next' })).toBeEnabled();
   expect(screen.getByTestId('location')).toHaveTextContent('audits_page=2');

@@ -290,27 +290,28 @@ describe('numbered role log panel', () => {
     ).toEqual([]);
   });
 
-  it('does not send malformed restored identifiers or times to the API', async () => {
-    const fetchMock = installJsonFetchFixtures([
-      timeZoneFixture('/admin/api/time-zones'),
-      {
-        method: 'GET',
-        path: '/admin/api/logs?page=1&page_size=20',
-        body: listBody([], pagination('1', 20, 0, 1)),
-      },
-    ]);
+  it('blocks malformed restored filters without fetching or exporting unfiltered logs', async () => {
+    const fetchMock = installJsonFetchFixtures([timeZoneFixture('/admin/api/time-zones')]);
     await renderWithProviders(<RoleLogPanel accountId="viewer" role="admin" />, {
       station: 'admin',
       role: 'admin',
       route:
         '/logs?user_id=9223372036854775808&from=253402300800&to=1e3&status=999&endpoint_base_url=%00',
     });
-    await screen.findByText('No log records', { exact: true });
-    expect(
-      fetchMock.mock.calls
-        .map(([path]) => String(path))
-        .filter((path) => path.startsWith('/admin/api/logs?')),
-    ).toEqual(['/admin/api/logs?page=1&page_size=20']);
+    const form = screen.getByTestId('log-filters');
+    for (const name of ['user_id', 'from', 'to', 'status', 'endpoint_base_url']) {
+      await waitFor(() =>
+        expect(form.querySelector('input[name="' + name + '"]')).toHaveAttribute(
+          'aria-invalid',
+          'true',
+        ),
+      );
+    }
+    expect(screen.getByLabelText('User ID')).toHaveValue('9223372036854775808');
+    expect(screen.queryByText('Export ▾')).toBeNull();
+    expect(fetchMock.mock.calls.some(([path]) => String(path).startsWith('/admin/api/logs?'))).toBe(
+      false,
+    );
   });
   it('restores outer URL state, handles POP, clamps, and returns from detail with actual page', async () => {
     const firstPage = Array.from({ length: 20 }, (_, index) => adminRow(index));

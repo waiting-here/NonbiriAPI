@@ -114,7 +114,10 @@ describe('metadata unknown-result recovery', () => {
     const candidates = ['user', 'economy', 'endpoint-choices', '1', 'keys', '11'];
     view.queryClient.setQueryData(candidates, { data: [] });
     await view.user.click(screen.getByRole('button', { name: 'Save' }));
-    await view.user.click(await screen.findByRole('button', { name: 'Check saved result' }));
+    const retryRequest = await screen.findByRole('button', { name: 'Retry the original action' });
+    expect(screen.queryByRole('button', { name: 'Check saved result' })).toBeNull();
+    expect(writes).toHaveLength(2);
+    await view.user.click(retryRequest);
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(writes).toHaveLength(3);
     expect(

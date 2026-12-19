@@ -16,7 +16,7 @@ import (
 // positive, transfers the award and consumes the user's one successful claim
 // for the frozen site day. A zero award is a successful no-op and does not
 // create a welfare_claims row.
-func (r *Repository) ClaimWelfare(ctx context.Context, userID int64, mutation ControlMutation) (MutationResult[WelfareClaimResult], PublishFacts, error) {
+func (r *Repository) ClaimWelfare(ctx context.Context, userID int64, mutation ControlMutation, expectedSiteDay string) (MutationResult[WelfareClaimResult], PublishFacts, error) {
 	if r == nil || ctx == nil || userID <= 0 {
 		return MutationResult[WelfareClaimResult]{}, PublishFacts{}, ErrInvalidRequest
 	}
@@ -58,6 +58,11 @@ func (r *Repository) ClaimWelfare(ctx context.Context, userID int64, mutation Co
 	day, err := siteDay(now, config.timezoneMinutes)
 	if err != nil {
 		return MutationResult[WelfareClaimResult]{}, PublishFacts{}, err
+	}
+	// Replays above retain their original day. A new claim must not use the
+	// next day's eligibility merely because the page was still open.
+	if expectedSiteDay != "" && expectedSiteDay != day {
+		return MutationResult[WelfareClaimResult]{}, PublishFacts{}, ErrConflict
 	}
 	claimed, err := readWelfareClaimTx(ctx, tx, userID, day, now)
 	if err != nil {

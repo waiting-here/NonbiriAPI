@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -57,7 +58,7 @@ var stewardDefaults = map[string]bool{
 	"logs.read": true, "logs.unredacted": false, "diagnostics.read": true, "pressure.read": true,
 	"access_events.read": false, "risk.read": false, "risk.manage": false, "risk.configure": false,
 	"announcements.read": false, "announcements.manage": false, "maintenance.read": false,
-	"maintenance.enable": false, "egress.read": false, "automation": false,
+	"maintenance.enable": false, "automation": false,
 	"ai.chat": true, "ai.review.read": false, "ai.memory.edit": false,
 }
 
@@ -124,6 +125,16 @@ func ValidateStewardPermissions(p StewardPermissions) error {
 	return nil
 }
 
+// Schema 64 stores a route inspection slot. Keep that shape on explicit
+// replacements without reviving the grant or rewriting older rows on read.
+const retiredRouteGrant = "egress.read"
+
+func (p StewardPermissions) StorageGrants() map[string]bool {
+	flags := maps.Clone(p.Permissions)
+	flags[retiredRouteGrant] = false
+	return flags
+}
+
 // DecodeStewardPermissions is also used by the session projection's existing user query.
 func DecodeStewardPermissions(level int, revision int64, permissions, limits, donationScope string) (StewardPermissions, error) {
 	p := DefaultStewardPermissions(level)
@@ -143,7 +154,9 @@ func DecodeStewardPermissions(level int, revision int64, permissions, limits, do
 		if value == nil {
 			return StewardPermissions{}, ErrInvalidRequirement
 		}
-		p.Permissions[key] = *value
+		if key != retiredRouteGrant {
+			p.Permissions[key] = *value
+		}
 	}
 	p.Revision = strconv.FormatInt(revision, 10)
 	p.DonationScope = DonationScope(donationScope)
@@ -295,6 +308,8 @@ func StewardRoutePermission(method, path string) string {
 			return "users.loans.read"
 		case strings.Contains(p, "/penalties"):
 			return "users.penalties.read"
+		case method == "POST" && strings.HasSuffix(p, "/resources/status"):
+			return "users.resources"
 		case strings.HasSuffix(p, "/resources"):
 			if read {
 				return "users.read"
@@ -353,8 +368,6 @@ func StewardRoutePermission(method, path string) string {
 			return "maintenance.read"
 		}
 		return "maintenance.enable"
-	case strings.HasPrefix(p, "egress/"):
-		return "egress.read"
 	case strings.Contains(p, "binding-preset"), strings.HasSuffix(p, "/bindings/apply-preset"):
 		return "charity.presets"
 	case strings.Contains(p, "binding-options"), strings.HasPrefix(p, "donations/") && strings.HasSuffix(p, "/bindings/batch"):
@@ -445,13 +458,14 @@ func (p StewardPermissions) AllowsOperation(key string) bool {
 	case "donations.browse":
 		return p.Permissions["donations.review"] || p.Permissions["donations.manage_keys"] || p.Permissions["donations.handle"] || p.Permissions["donations.discover"] || p.Permissions["donations.recurring"]
 	case "any":
-		for _, enabled := range p.Permissions {
-			if enabled {
+		for grant := range stewardDefaults {
+			if p.Permissions[grant] {
 				return true
 			}
 		}
 		return false
 	default:
-		return p.Permissions[key]
+		_, active := stewardDefaults[key]
+		return active && p.Permissions[key]
 	}
 }

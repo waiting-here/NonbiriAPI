@@ -46,6 +46,10 @@ function TermsTemplate() {
         <LegalParagraphs>{t('user.legal.terms.availabilityBody')}</LegalParagraphs>
       </section>
       <section>
+        <h2 data-legal-anchor="terms-billing">{t('user.legal.terms.billingTitle')}</h2>
+        <LegalParagraphs>{t('user.legal.terms.billingBody')}</LegalParagraphs>
+      </section>
+      <section>
         <h2>{t('user.legal.terms.donationTitle')}</h2>
         <LegalParagraphs>{t('user.legal.terms.donationBody')}</LegalParagraphs>
         <LegalParagraphs>{t('user.legal.terms.donationReviewBody')}</LegalParagraphs>
@@ -57,6 +61,10 @@ function TermsTemplate() {
       <section>
         <h2>{t('user.legal.terms.fatFishTitle')}</h2>
         <LegalParagraphs>{t('user.legal.terms.fatFishBody')}</LegalParagraphs>
+      </section>
+      <section>
+        <h2 data-legal-anchor="terms-games">{t('user.legal.terms.gamesTitle')}</h2>
+        <LegalParagraphs>{t('user.legal.terms.gamesBody')}</LegalParagraphs>
       </section>
       <section>
         <h2>{t('user.legal.terms.gachaTitle')}</h2>

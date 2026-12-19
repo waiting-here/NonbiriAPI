@@ -42,6 +42,7 @@ describe('key failure policy', () => {
         keyID: '2',
         revision: '7',
         threshold: '10',
+        refresh: async () => '8',
       };
       const view = await renderWithProviders(<FailurePolicyControl {...props} />, {
         station: role === 'admin' ? 'admin' : 'user',
@@ -76,6 +77,155 @@ describe('key failure policy', () => {
       expect(screen.getByText(/Never disable automatically for errors/)).toBeInTheDocument();
     });
   }
+  const policy = {
+    role: 'owner' as const,
+    donationID: '1',
+    keyID: '2',
+    revision: '7',
+    threshold: '10',
+    refresh: async () => '8',
+  };
+  const input = () =>
+    screen.getByRole('textbox', { name: 'Consecutive failure disable threshold' });
+  const button = (name: string) => screen.getByRole('button', { name });
+  const saveButton = () => button('Save failure policy');
+  const setup = async (props: React.ComponentProps<typeof FailurePolicyControl>) => {
+    const view = await renderWithProviders(<FailurePolicyControl {...props} />, {
+      station: 'user',
+      locale: 'en',
+    });
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '3', username: 'fixture', effective_level: 1 },
+    });
+    const put = async (value: string) => {
+      await view.user.clear(input());
+      if (value) await view.user.type(input(), value);
+    };
+    return { ...view, put };
+  };
+  it('keeps the recorded threshold and last input distinct when sharing ends', async () => {
+    const { put, rerender } = await setup(policy);
+    await put('23');
+    rerender(<FailurePolicyControl {...policy} ended threshold="0" revision="8" />);
+    expect(screen.getByText('The disable threshold was 0 when sharing ended.')).toBeVisible();
+    expect(screen.getByText('Automatic disabling after repeated errors was off.')).toBeVisible();
+    expect(screen.getByText('Sharing ended. Your last entry was 23.')).toBeVisible();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(<FailurePolicyControl {...policy} keyID="6" />);
+    expect(input()).toHaveValue('10');
+    expect(screen.queryByText(/last entry/)).toBeNull();
+  });
+
+  it('follows a fresh read until edited and drops a matching draft before the next read', async () => {
+    const { put, rerender } = await setup(policy);
+    const update = (revision: string, threshold: string) =>
+      rerender(<FailurePolicyControl {...policy} threshold={threshold} revision={revision} />);
+    update('8', '16');
+    expect(input()).toHaveValue('16');
+    expect(saveButton()).toBeDisabled();
+    await put('13');
+    update('9', '16');
+    expect(input()).toHaveValue('13');
+    expect(saveButton()).toBeEnabled();
+    update('10', '13');
+    expect(saveButton()).toBeDisabled();
+    update('11', '0');
+    expect(input()).toHaveValue('0');
+    expect(saveButton()).toBeDisabled();
+    await put('33');
+    rerender(<FailurePolicyControl {...policy} keyID="5" threshold="17" />);
+    expect(input()).toHaveValue('17');
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('requires a fresh choice each time the same threshold changes and sends only the reviewed edit', async () => {
+    const calls: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_path, options) => {
+        calls.push(JSON.parse(String(options.body)));
+        return new Response(
+          JSON.stringify({
+            donation_id: '1',
+            donation_key_id: '2',
+            failure_disable_threshold: '12',
+            smart_backoff: null,
+            failure_streak: '2',
+            failure_disabled: false,
+            revision: '10',
+          }),
+          { headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+    const props = { ...policy, refresh: async () => '10' };
+    const { put, rerender, user } = await setup(props);
+    await put('12');
+    rerender(<FailurePolicyControl {...props} revision="8" threshold="0" />);
+    expect(input()).toHaveValue('12');
+    expect(saveButton()).toBeDisabled();
+    for (const v of ['10', '0', '12'])
+      expect(screen.getByText(v, { selector: 'dd' })).toBeVisible();
+    await user.click(button('Keep my edits'));
+    expect(input()).toHaveFocus();
+    expect(saveButton()).toBeEnabled();
+    rerender(<FailurePolicyControl {...props} revision="9" threshold="17" />);
+    expect(saveButton()).toBeDisabled();
+    await user.click(button('Use saved value'));
+    expect(input()).toHaveValue('17');
+    expect(saveButton()).toBeDisabled();
+    expect(calls).toEqual([]);
+    await put('12');
+    await user.click(saveButton());
+    await screen.findByText('Failure policy saved and recalculated.');
+    expect(calls).toEqual([{ expected_revision: '9', failure_disable_threshold: '12' }]);
+    rerender(<FailurePolicyControl {...props} revision="11" threshold="19" />);
+    expect(input()).toHaveValue('19');
+    expect(saveButton()).toBeDisabled();
+    expect(screen.queryByText('Failure policy saved and recalculated.')).toBeNull();
+  });
+
+  it('never retries over an intervening write, even when the lost response left the requested value', async () => {
+    const refresh = vi.fn().mockResolvedValueOnce('7').mockResolvedValue('8');
+    const request = vi.fn(async () => {
+      throw new TypeError('lost');
+    });
+    vi.stubGlobal('fetch', request);
+    const { put, user, rerender } = await setup({ ...policy, refresh });
+    await put('21');
+    await user.click(saveButton());
+    const retry = await screen.findByRole('button', { name: 'Retry this save' });
+    await user.click(retry);
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    rerender(<FailurePolicyControl {...policy} refresh={refresh} threshold="21" revision="8" />);
+    await screen.findByText('Your input matches the latest settings. Nothing to save.');
+    expect(saveButton()).toBeDisabled();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('keeps the exact intent over a failed comparison and only retries after a fresh read', async () => {
+    const refresh = vi
+      .fn()
+      .mockResolvedValueOnce('7')
+      .mockRejectedValueOnce(new Error('read failed'))
+      .mockResolvedValue('7');
+    const request = vi.fn(async () => {
+      throw new TypeError('lost');
+    });
+    vi.stubGlobal('fetch', request);
+    const { put, user } = await setup({ ...policy, refresh });
+    await put('21');
+    await user.click(saveButton());
+    await user.click(await screen.findByRole('button', { name: 'Retry this save' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    expect(input()).toBeDisabled();
+    expect(request).toHaveBeenCalledTimes(1);
+    await user.click(button('Check again'));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(3));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(input()).toHaveValue('21');
+  });
+
   it('retries an unknown threshold save with the same request and idempotency key', async () => {
     const requests: { body: unknown; key: string | null }[] = [];
     vi.stubGlobal(
@@ -105,7 +255,7 @@ describe('key failure policy', () => {
         keyID="2"
         revision="7"
         threshold="10"
-        refresh={async () => undefined}
+        refresh={async () => (requests.length === 1 ? '7' : '8')}
       />,
       { station: 'user', locale: 'en' },
     );
@@ -117,7 +267,7 @@ describe('key failure policy', () => {
     await view.user.type(threshold, '11');
     await view.user.click(screen.getByRole('button', { name: 'Save failure policy' }));
     await waitFor(() => expect(threshold).toBeDisabled());
-    await view.user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Retry this save' }));
     await screen.findByText('Failure policy saved and recalculated.');
     expect(requests).toHaveLength(2);
     expect(requests[1]).toEqual(requests[0]);
@@ -132,7 +282,7 @@ describe('key failure policy', () => {
     const refresh = vi
       .fn()
       .mockRejectedValueOnce(new Error('read unavailable'))
-      .mockResolvedValue(undefined);
+      .mockResolvedValue('8');
     const fetchMock = vi.fn(
       async () =>
         new Response(

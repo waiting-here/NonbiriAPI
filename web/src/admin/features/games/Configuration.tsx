@@ -43,7 +43,6 @@ export function DuelConfiguration({
                   unit={text('积分', 'credits')}
                   type="text"
                   inputMode="decimal"
-                  maxLength={20}
                   name={game + '.' + mode + '.ticket'}
                   value={current.ticket}
                   onChange={(event) => update({ ticket: event.target.value })}

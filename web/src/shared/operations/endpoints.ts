@@ -1,5 +1,5 @@
 import { apiFetch } from '@shared/query/http';
-import { decoded, queryPath, idempotentOptions, operationKey } from './api';
+import { decoded, queryPath, idempotentOptions } from './api';
 import {
   normalizeNumberedPage as normalizePage,
   validateWindow,
@@ -246,10 +246,13 @@ export async function setEndpointTags(
   baseURLs: string[],
   tag: string,
   add: boolean,
+  key: string,
+  signal: AbortSignal,
 ): Promise<void> {
   await apiFetch(
     endpointPath(role) + '/tags',
-    idempotentOptions(operationKey(), {
+    idempotentOptions(key, {
+      signal,
       method: 'PATCH',
       json: { base_urls: baseURLs, tag, add },
     }),
@@ -263,6 +266,8 @@ export async function getEndpointTagRulesPage(
   pageSize: PageSize,
   signal?: AbortSignal,
 ): Promise<NumberedPage<EndpointTagRule>> {
+  validateWindow(page, pageSize);
+  validateText(query, 512, true);
   return decoded(
     queryPath(endpointPath(role) + '/tag-rules', { q: query, page, page_size: pageSize }),
     (value) =>
@@ -278,24 +283,59 @@ export async function getEndpointTagRulesPage(
   );
 }
 
+export async function getEndpointTagRule(
+  role: ManagementRole,
+  pattern: string,
+  signal?: AbortSignal,
+): Promise<EndpointTagRule | null> {
+  return decoded(
+    queryPath(endpointPath(role) + '/tag-rules', { pattern, page: '1', page_size: 20 }),
+    (value) => {
+      const page = normalizePage(
+        value,
+        'endpoint tag rules',
+        normalizeEndpointTagRule,
+        '1',
+        20,
+        (rule) => rule.pattern,
+      );
+      const rule = page.data[0];
+      if (
+        page.data.length > 1 ||
+        (rule && rule.pattern !== pattern.toLowerCase().replace(/\.+$/, ''))
+      )
+        invalidResponse('endpoint tag rule');
+      return rule ?? null;
+    },
+    { signal },
+  );
+}
+
 export async function saveEndpointTagRule(
   role: ManagementRole,
   rule: EndpointTagRule,
+  expected: EndpointTagRule | null,
   key: string,
+  signal: AbortSignal,
 ): Promise<void> {
   await apiFetch(
     endpointPath(role) + '/tag-rules',
-    idempotentOptions(key, { method: 'PUT', json: rule }),
+    idempotentOptions(key, { method: 'PUT', json: { ...rule, expected_rule: expected }, signal }),
   );
 }
 
 export async function deleteEndpointTagRule(
   role: ManagementRole,
-  pattern: string,
+  rule: EndpointTagRule,
   key: string,
+  signal: AbortSignal,
 ): Promise<void> {
   await apiFetch(
     endpointPath(role) + '/tag-rules',
-    idempotentOptions(key, { method: 'DELETE', json: { pattern } }),
+    idempotentOptions(key, {
+      method: 'DELETE',
+      json: { pattern: rule.pattern, expected_rule: rule },
+      signal,
+    }),
   );
 }

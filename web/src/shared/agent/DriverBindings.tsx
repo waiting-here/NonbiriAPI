@@ -1,22 +1,28 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { keepsSettingsEditor } from './settingsNavigation';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Field, Fields, FilterBar, FormActions, Fold, Note } from '@shared/components/ui';
-import { LoadingState } from '@shared/components/States';
-import { PagePagination } from '@shared/operations/PagePagination';
+import { Button, Field, Fields, FormActions, Fold, Note } from '@shared/components/ui';
+import { EditVersions } from '@shared/components/EditVersions';
+import { usePageBindings } from '@shared/operations/usePagePager';
 import type { PageSize } from '@shared/operations/pageNumbers';
 import { useOperation } from '@shared/operations/useOperation';
-import { agentRoot, getMemoryOwners, pageMetadata, type MemoryOwner } from './api';
+import { agentRoot } from './api';
+import { OperatorPicker } from './OperatorPicker';
+import { useRetainedEditors } from './useRetainedEditors';
 import { AgentError } from './AgentParts';
 import {
   effectiveBinding,
-  getDrivers,
+  driverLabel,
   saveBinding,
   type BindingUpdate,
   type DriverBinding,
   type DriverConfiguration,
   type DriverScope,
 } from './driversApi';
+import type { ReloadDrivers } from './DriverPanel';
+
+const bindingVersion = (value?: DriverBinding) => value && value.revision + '/' + value.driver_id;
 
 export function BindingEditor({
   config,
@@ -24,14 +30,16 @@ export function BindingEditor({
   actor = '0',
   label,
   account,
-  onConfiguration,
+  reload,
+  onRetain,
 }: {
   config: DriverConfiguration;
   scope: DriverScope;
   actor?: string;
   label: string;
   account: string;
-  onConfiguration: (value: DriverConfiguration) => void;
+  reload: ReloadDrivers;
+  onRetain?: (id: string, keep: boolean) => void;
 }) {
   const { t } = useTranslation();
   const saved = config.bindings.find(
@@ -40,27 +48,41 @@ export function BindingEditor({
   const [base, setBase] = useState<DriverBinding | undefined>(saved);
   const [value, setValue] = useState(saved?.driver_id ?? '');
   const [current, setCurrent] = useState<{ binding?: DriverBinding } | null>(null);
-  const [observed, setObserved] = useState(saved?.revision);
-  if (observed !== saved?.revision) {
-    setObserved(saved?.revision);
-    if (value === (base?.driver_id ?? '')) {
+  const version = bindingVersion(saved);
+  const [observed, setObserved] = useState(version);
+  if (observed !== version) {
+    setObserved(version);
+    if (!current && value === (base?.driver_id ?? '')) {
       setBase(saved);
       setValue(saved?.driver_id ?? '');
       setCurrent(null);
-    } else if (base?.revision !== saved?.revision) setCurrent({ binding: saved });
+    } else if (current || bindingVersion(base) !== version) setCurrent({ binding: saved });
   }
   const effective = effectiveBinding(config, scope, actor);
-  const name =
-    config.profiles.find((profile) => profile.id === effective.driver_id)?.name ??
-    effective.driver_id;
+  const inherit = t(
+    scope === 'default' ? 'common.agent.drivers.useDefaultDriver' : 'common.agent.drivers.inherit',
+  );
+  const options = config.profiles.filter(
+    (profile) =>
+      profile.settings.provider !== 'codex' ||
+      scope === 'admin_chat' ||
+      (scope === 'steward_chat' && actor !== '0'),
+  );
+  const missing = value !== '' && !options.some((profile) => profile.id === value);
+  const summary = (id?: string) => {
+    if (!id) return inherit;
+    if (id === '0') return t('common.agent.drivers.defaultDriver');
+    const profile = config.profiles.find((item) => item.id === id);
+    return profile ? driverLabel(profile) : '#' + id;
+  };
   const effectiveSource =
     effective.scope === 'legacy'
       ? t('common.agent.drivers.unassigned')
       : t('common.agent.drivers.effective', {
-          name: effective.driver_id === '0' ? t('common.agent.drivers.defaultDriver') : name,
+          name: summary(effective.driver_id),
           source:
             effective.actor_id !== '0'
-              ? t('common.agent.drivers.individual')
+              ? t('common.agent.drivers.individualOrigin')
               : t(`common.agent.drivers.scopes.${effective.scope}`),
         });
   const operation = useOperation<BindingUpdate, never, DriverBinding>({
@@ -74,126 +96,134 @@ export function BindingEditor({
       return result;
     },
     reconcile: async (input, failure, context) => {
-      const latest = await getDrivers(context.signal);
+      const latest = await reload(context);
       const binding = latest.bindings.find(
         (item) => item.scope === input.scope && item.actor_id === input.actor_id,
       );
-      context.commit(() => {
-        onConfiguration(latest);
-        if (failure) setCurrent({ binding });
-      });
+      if (failure) context.commit(() => setCurrent({ binding }));
     },
   });
   const unresolved = operation.outcome === 'unknown' || operation.outcome === 'conflict';
+  const busy = operation.isPending || operation.isChecking;
+  const dirty = value !== (base?.driver_id ?? '');
+  const keep = dirty || busy || unresolved || Boolean(current || operation.refreshError);
+  useEffect(() => onRetain?.(actor, keep), [actor, keep, onRetain]);
+  const canSave = !busy && !missing && !current && !unresolved && !operation.refreshError && dirty;
   return (
     <form
       className="nb-stack"
       onSubmit={(event) => {
         event.preventDefault();
-        if (current || unresolved || operation.isPending || value === (base?.driver_id ?? ''))
-          return;
+        if (!canSave) return;
         void operation
           .run({
             scope,
             actor_id: actor,
             driver_id: value || null,
             expected_revision: base?.revision ?? '0',
+            ...(base ? { expected_driver_id: base.driver_id } : {}),
           })
           .catch(() => undefined);
       }}
     >
+      <DraftLeaveGuard
+        dirty={dirty || busy || unresolved || !!current}
+        allowNavigation={keepsSettingsEditor}
+      />
       <Fields>
-        <Field label={label} help={effectiveSource}>
+        <Field
+          label={label}
+          help={effectiveSource}
+          error={missing ? t('common.agent.drivers.chooseAnother') : undefined}
+        >
           {(props) => (
             <select
               {...props}
               value={value}
-              disabled={operation.isPending}
+              disabled={busy}
               onChange={(event) => setValue(event.target.value)}
             >
-              <option value="">
-                {t(
-                  scope === 'default'
-                    ? 'common.agent.drivers.useDefaultDriver'
-                    : 'common.agent.drivers.inherit',
-                )}
-              </option>
-              {config.profiles
-                .filter(
-                  (profile) =>
-                    profile.settings.provider !== 'codex' ||
-                    scope === 'admin_chat' ||
-                    (scope === 'steward_chat' && actor !== '0'),
-                )
-                .map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.id === '0' ? t('common.agent.drivers.defaultDriver') : profile.name}
-                  </option>
-                ))}
+              <option value="">{inherit}</option>
+              {missing && (
+                <option value={value} disabled>
+                  {t('common.agent.drivers.unavailable', { id: value })}
+                </option>
+              )}
+              {options.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.id === '0'
+                    ? t('common.agent.drivers.defaultDriver')
+                    : driverLabel(profile)}
+                </option>
+              ))}
             </select>
           )}
         </Field>
       </Fields>
       <FormActions>
-        <Button
-          type="submit"
-          variant="primary"
-          size="sm"
-          disabled={
-            operation.isPending ||
-            unresolved ||
-            Boolean(current) ||
-            value === (base?.driver_id ?? '')
-          }
-        >
+        <Button type="submit" variant="primary" size="sm" disabled={!canSave}>
           {t('common.save')}
         </Button>
-        {unresolved ? (
-          <Button
-            type="button"
-            size="sm"
-            disabled={operation.isPending}
-            onClick={() => void operation.check()}
-          >
+        {unresolved && !operation.refreshError ? (
+          <Button type="button" size="sm" disabled={busy} onClick={() => void operation.check()}>
             {t('common.agent.drivers.checkStatus')}
           </Button>
         ) : null}
       </FormActions>
-      {operation.error ? <AgentError error={operation.error} /> : null}
+      {operation.error && !current ? <AgentError error={operation.error} /> : null}
       {operation.refreshError ? (
-        <AgentError error={operation.refreshError} onRetry={() => void operation.check()} />
+        <AgentError
+          error={operation.refreshError}
+          retryLabel={t(
+            unresolved ? 'common.agent.drivers.checkStatus' : 'common.agent.drivers.reloadList',
+          )}
+          onRetry={() => void (unresolved ? operation.check() : operation.refresh())}
+        />
       ) : null}
       {current ? (
-        <Note>
-          <p>{t('common.agent.configRecovery')}</p>
-          <div className="nb-actions">
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setBase(current.binding);
-                setCurrent(null);
-                operation.reset();
-              }}
-            >
-              {t('common.agent.keepDraft')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setBase(current.binding);
-                setValue(current.binding?.driver_id ?? '');
-                setCurrent(null);
-                operation.reset();
-              }}
-            >
-              {t('common.agent.restoreSaved')}
-            </Button>
+        <Note tone="warn">
+          <div className="nb-stack agent-revision">
+            <p>{t('common.agent.drivers.compareBinding')}</p>
+            <EditVersions
+              values={[
+                summary(base?.driver_id),
+                summary(current.binding?.driver_id),
+                summary(value),
+              ]}
+            />
+            <div className="nb-actions">
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy || missing}
+                onClick={() => {
+                  setBase(current.binding);
+                  setCurrent(null);
+                  operation.reset();
+                }}
+              >
+                {t('common.keyLimits.keepMine')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setBase(current.binding);
+                  setValue(current.binding?.driver_id ?? '');
+                  setCurrent(null);
+                  operation.reset();
+                }}
+              >
+                {t('common.keyLimits.useSaved')}
+              </Button>
+            </div>
           </div>
         </Note>
       ) : null}
-      {operation.isSuccess ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
+      {operation.isSuccess && !dirty && !current ? (
+        <Note tone="ok">{t('common.outcome.saved')}</Note>
+      ) : null}
     </form>
   );
 }
@@ -201,35 +231,41 @@ export function BindingEditor({
 export function DriverBindings({
   config,
   account,
-  onConfiguration,
+  reload,
 }: {
   config: DriverConfiguration;
   account: string;
-  onConfiguration: (value: DriverConfiguration) => void;
+  reload: ReloadDrivers;
 }) {
   const { t } = useTranslation();
-  const [query, setQuery] = useState('');
   const [page, setPage] = useState('1');
   const [size, setSize] = useState<PageSize>(10);
   const [expanded, setExpanded] = useState(false);
-  const [owner, setOwner] = useState<MemoryOwner | null>(null);
-  const [labels, setLabels] = useState<Record<string, string>>({});
-  const users = useQuery({
-    queryKey: [...agentRoot('admin', account), 'driver-stewards', query, page, size],
-    queryFn: ({ signal }) => getMemoryOwners(query, page, size, signal),
-    enabled: expanded,
-    retry: false,
+  const [owner, setOwner] = useState('');
+  const { editors, retainEditor } = useRetainedEditors(owner);
+  const editor = useRef<HTMLDivElement>(null);
+  const focusAfterShortcut = useRef('');
+  useLayoutEffect(() => {
+    if (!owner || focusAfterShortcut.current !== owner) return;
+    focusAfterShortcut.current = '';
+    const target = editor.current;
+    (target?.querySelector<HTMLSelectElement>('select:enabled') ?? target)?.focus();
+  }, [owner]);
+  const reset = () => setPage('1');
+  const pager = usePageBindings({
+    page,
+    pageSize: size,
+    setPage,
+    reset,
+    setPageSize: (next) => {
+      setSize(next);
+      reset();
+    },
   });
-  const select = (id: string) => {
-    const item = users.data?.items.find((user) => user.id === id);
-    if (item) {
-      setOwner(item);
-      setLabels((previous) => ({ ...previous, [id]: item.label }));
-    } else
-      setOwner(
-        id ? { id, label: labels[id] || t('common.agent.targetUser', { id }), role: '' } : null,
-      );
-  };
+  const existing = config.bindings
+    .filter((binding) => binding.scope === 'steward_chat' && binding.actor_id !== '0')
+    .map((binding) => binding.actor_id);
+  const otherDrafts = editors.filter((id) => id !== owner);
   return (
     <div className="nb-stack">
       <p className="nb-small nb-muted">{t('common.agent.drivers.bindingHelp')}</p>
@@ -240,7 +276,7 @@ export function DriverBindings({
           scope={scope}
           label={t(`common.agent.drivers.scopes.${scope}`)}
           account={account}
-          onConfiguration={onConfiguration}
+          reload={reload}
         />
       ))}
       <Fold
@@ -249,103 +285,63 @@ export function DriverBindings({
         onOpenChange={setExpanded}
         lazy
       >
-        <div className="nb-stack">
-          <FilterBar
-            query={users}
-            activeCount={query ? 1 : 0}
-            onSubmit={() => setPage('1')}
-            onReset={() => {
-              setQuery('');
-              setPage('1');
-            }}
-            search={
-              <Field label={t('common.agent.drivers.stewardSearch')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    type="search"
-                    placeholder={t('common.agent.drivers.stewardSearch')}
-                    value={query}
-                    onChange={(event) => {
-                      setQuery(event.target.value);
-                      setPage('1');
-                    }}
-                  />
-                )}
-              </Field>
-            }
-          />
-          <Fields>
-            <Field label={t('common.agent.drivers.steward')}>
-              {(props) => (
-                <select
-                  {...props}
-                  value={owner?.id ?? ''}
-                  onChange={(event) => select(event.target.value)}
-                >
-                  <option value="">{t('common.agent.drivers.chooseSteward')}</option>
-                  {owner &&
-                  !users.data?.items.some(
-                    (user) => user.id === owner.id && ['level5', 'level6'].includes(user.role),
-                  ) ? (
-                    <option value={owner.id}>{owner.label}</option>
-                  ) : null}
-                  {users.data?.items
-                    .filter((user) => ['level5', 'level6'].includes(user.role))
-                    .map((user) => (
-                      <option key={user.id} value={user.id}>
-                        {user.label || user.id} · {user.id}
-                      </option>
+        <OperatorPicker
+          pager={pager}
+          account={account}
+          active={expanded}
+          scope="stewards"
+          owner={owner}
+          onSelect={setOwner}
+        >
+          {(label, select) => (
+            <>
+              {[
+                { title: t('common.agent.drivers.resumeOverrides'), ids: otherDrafts },
+                {
+                  title: t('common.agent.drivers.existingOverrides'),
+                  ids: existing.filter((id) => !editors.includes(id)),
+                },
+              ].map(({ title, ids }) =>
+                ids.length ? (
+                  <div className="nb-actions" role="group" aria-label={title} key={title}>
+                    <span className="nb-small nb-muted">{title}</span>
+                    {ids.map((id) => (
+                      <Button
+                        type="button"
+                        size="sm"
+                        key={id}
+                        onClick={() => {
+                          focusAfterShortcut.current = id;
+                          select(id);
+                        }}
+                      >
+                        {label(id)}
+                      </Button>
                     ))}
-                </select>
+                  </div>
+                ) : null,
               )}
-            </Field>
-          </Fields>
-          {users.error ? (
-            <AgentError error={users.error} onRetry={() => void users.refetch()} />
-          ) : users.data ? (
-            <PagePagination
-              metadata={pageMetadata(users.data)}
-              requestedPage={page}
-              onPageChange={setPage}
-              onPageSizeChange={(value) => {
-                setSize(value);
-                setPage('1');
-              }}
-              busy={users.isFetching}
-            />
-          ) : (
-            <LoadingState />
+              {editors.map((id) => (
+                <div
+                  key={id}
+                  ref={id === owner ? editor : undefined}
+                  hidden={id !== owner}
+                  tabIndex={-1}
+                >
+                  <BindingEditor
+                    config={config}
+                    scope="steward_chat"
+                    actor={id}
+                    label={t('common.agent.drivers.forSteward', { name: label(id) })}
+                    account={account}
+                    reload={reload}
+                    onRetain={retainEditor}
+                  />
+                </div>
+              ))}
+            </>
           )}
-          {config.bindings.some((binding) => binding.actor_id !== '0') ? (
-            <div className="nb-actions" aria-label={t('common.agent.drivers.existingOverrides')}>
-              {config.bindings
-                .filter((binding) => binding.scope === 'steward_chat' && binding.actor_id !== '0')
-                .map((binding) => (
-                  <Button
-                    type="button"
-                    size="sm"
-                    key={binding.actor_id}
-                    onClick={() => select(binding.actor_id)}
-                  >
-                    {labels[binding.actor_id] ||
-                      t('common.agent.targetUser', { id: binding.actor_id })}
-                  </Button>
-                ))}
-            </div>
-          ) : null}
-          {owner ? (
-            <BindingEditor
-              key={owner.id}
-              config={config}
-              scope="steward_chat"
-              actor={owner.id}
-              label={t('common.agent.drivers.forSteward', { name: owner.label || owner.id })}
-              account={account}
-              onConfiguration={onConfiguration}
-            />
-          ) : null}
-        </div>
+        </OperatorPicker>
       </Fold>
     </div>
   );

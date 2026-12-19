@@ -15,14 +15,17 @@ import {
   isStationSessionChanged,
   noteManagementSessionSuccess,
   stationSessionWrite,
-  useCreateManagedModel,
-  useManagementBindings,
   useManagementCapability,
 } from '../../src/shared/charityManagement';
 import { CharityManagement } from '../../src/shared/components/CharityManagement';
 import { roleLogKeys } from '../../src/shared/components/log/data';
 import { charityKeys, type AdminDonation } from '../../src/shared/operations/charity';
 import { ApiError } from '../../src/shared/query/http';
+import {
+  charityCatalogKeys,
+  DEFAULT_CHARITY_CATALOG_FILTERS,
+} from '../../src/user/features/economy/catalog';
+import { economyKeys } from '../../src/user/features/economy/queryKeys';
 import { userKeys, useUserSession } from '../../src/user/data';
 import { coreKeys } from '../../src/user/features/core/queries';
 import { operationsKeys, useUserAuthority } from '../../src/user/features/operations/data';
@@ -145,6 +148,16 @@ const coreEndpoint = {
   updated_at: 1_700_000_001,
 };
 
+const coreEndpointReview = {
+  endpoint_id: '1',
+  revision: '1',
+  key_count: '1',
+  manual_count: '1',
+  model_count: '0',
+  donation_count: '0',
+  scope: 'a'.repeat(64),
+};
+
 const coreEndpointKey = {
   ...credentialGrant,
   id: '2',
@@ -265,39 +278,6 @@ function requestPath(input: string | URL | Request): string {
   const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
   return `${url.pathname}${url.search}`;
 }
-
-const managedModel = {
-  id: 7,
-  provider: 'provider',
-  model: 'charity-model',
-  full_name: 'provider/charity-model',
-  enabled: true,
-  transport_rule: 'passthrough',
-  cloudflare_proxy_enabled: false,
-  cloudflare_proxy_mode: 'direct',
-  flatten_tool_calls: false,
-  pricing_mode: 'per_request',
-  prices: {
-    request_user_price_milli: '0',
-    request_donor_reward_milli: '0',
-    uncached_user_price_milli: '0',
-    cache_write_user_price_milli: '0',
-    cache_read_user_price_milli: '0',
-    output_user_price_milli: '0',
-    uncached_donor_reward_milli: '0',
-    cache_write_donor_reward_milli: '0',
-    cache_read_donor_reward_milli: '0',
-    output_donor_reward_milli: '0',
-    current_request_user_price_milli: '0',
-    current_uncached_user_price_milli: '0',
-    current_cache_write_user_price_milli: '0',
-    current_cache_read_user_price_milli: '0',
-    current_output_user_price_milli: '0',
-  },
-  discount: { percent: 100, enabled: false, start_at: null, end_at: null },
-  success_samples: 0,
-  success_count: 0,
-};
 
 const managedModelFixture = {
   recurring_discount: { enabled: false, time_zone: 'UTC', default_percent: 100, periods: [] },
@@ -516,52 +496,6 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function ManagementBindingsProbe() {
-  const query = useManagementBindings('admin', '7');
-  return (
-    <output data-testid="management-bindings-state">
-      {query.isPending
-        ? 'pending'
-        : query.error instanceof Error
-          ? query.error.message
-          : JSON.stringify(query.data)}
-    </output>
-  );
-}
-
-function ManagedModelMutationProbe() {
-  const mutation = useCreateManagedModel('admin');
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() =>
-          mutation.mutate({
-            provider: 'provider',
-            model: 'charity-model',
-            pricing_mode: 'per_request',
-            transport_rule: 'passthrough',
-            flatten_tool_calls: false,
-            prices: managedModel.prices,
-            discount: { percent: 100, enabled: false, start_at: null, end_at: null },
-          })
-        }
-      >
-        run mutation
-      </button>
-      <output data-testid="management-mutation-state">
-        {mutation.isPending
-          ? 'pending'
-          : mutation.data
-            ? mutation.data.full_name
-            : mutation.error instanceof Error
-              ? mutation.error.message
-              : 'idle'}
-      </output>
-    </>
-  );
-}
-
 function ManagementCapabilityProbe({ frame }: { frame: 'admin' | 'steward' }) {
   const capability = useManagementCapability(frame);
   return (
@@ -619,8 +553,8 @@ function ManagementSessionGate({
   children: ReactNode;
 }) {
   const client = useQueryClient();
-  const ready = useQuery({
-    queryKey: ['management-session-test-seed', frame],
+  const capability = useQuery({
+    queryKey: charityManagementKeys.capability(frame),
     queryFn: () => true,
     enabled: false,
   });
@@ -631,9 +565,9 @@ function ManagementSessionGate({
         ? { admin: { username: 'fixture-admin' } }
         : { user: { id: '1', username: 'fixture-user', effective_level: 6 } };
     if (!noteManagementSessionSuccess(client, frame, value, generation)) return;
-    client.setQueryData(['management-session-test-seed', frame], true);
+    client.setQueryData([frame === 'admin' ? 'admin' : 'user', 'session'], value);
   }, [client, frame]);
-  return ready.data ? <>{children}</> : null;
+  return capability.data === false ? <>{children}</> : null;
 }
 
 describe('experimental policy and charity controls', () => {
@@ -752,7 +686,6 @@ describe('experimental policy and charity controls', () => {
     await rendered.user.click(within(limitsForm).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(lastBody(fetchMock, 'PATCH', '/api/endpoints/1/keys/2')).toEqual({
-        note: coreEndpointKey.note,
         max_concurrency: 3,
         max_rpm: 50,
         concurrency_overflow: 'queue',
@@ -767,25 +700,16 @@ describe('experimental policy and charity controls', () => {
     await within(keyCard).findByText('Wait in queue · Queue limit: 7');
 
     await rendered.user.click(screen.getByRole('button', { name: '＋ Add key' }));
-    await rendered.user.type(screen.getByLabelText('Key'), marker);
-    await rendered.user.type(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Key note'),
-      'created key',
-    );
-    await rendered.user.clear(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Maximum concurrency'),
-    );
-    await rendered.user.type(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Maximum concurrency'),
-      '2',
-    );
-    await rendered.user.clear(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Maximum RPM'),
-    );
-    await rendered.user.type(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Maximum RPM'),
-      '30',
-    );
+    const secret = screen.getByLabelText('Key');
+    expect(secret).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('group', { name: 'Keys for primary' })).not.toContainElement(secret);
+    const creation = within(secret.closest('form')!);
+    await rendered.user.type(secret, marker);
+    await rendered.user.type(creation.getByLabelText('Key note'), 'created key');
+    await rendered.user.clear(creation.getByLabelText('Maximum concurrency'));
+    await rendered.user.type(creation.getByLabelText('Maximum concurrency'), '2');
+    await rendered.user.clear(creation.getByLabelText('Maximum RPM'));
+    await rendered.user.type(creation.getByLabelText('Maximum RPM'), '30');
     await rendered.user.click(screen.getByLabelText(/I own this credential/));
     await rendered.user.click(screen.getByLabelText('Ask the provider not to store chats'));
     await rendered.user.click(screen.getByRole('button', { name: 'Add key' }));
@@ -893,6 +817,8 @@ describe('experimental policy and charity controls', () => {
       name: 'Update entry',
     });
     expect(deleteButton).toBeDisabled();
+    expect(updateButton).toBeDisabled();
+    await rendered.user.type(within(entryRow).getByLabelText('Note (optional)'), ' updated');
     expect(updateButton).toBeEnabled();
 
     await rendered.user.clear(within(entryRow).getByLabelText('Provider model name'));
@@ -1133,7 +1059,7 @@ describe('experimental policy and charity controls', () => {
     await rendered.user.click(screen.getByRole('button', { name: 'Save' }));
     await expect(screen.findByText(/Could not confirm the result/)).resolves.toBeVisible();
     expect(modelReads).toBeGreaterThan(1);
-    const check = screen.getByRole('button', { name: 'Check result' });
+    const check = screen.getByRole('button', { name: 'Retry the original action' });
     expect(check).toBeVisible();
     expect(rendered.queryClient.getQueryData(coreKeys.model('1', '3'))).toMatchObject({
       transport_rule: 'passthrough',
@@ -1219,11 +1145,12 @@ describe('experimental policy and charity controls', () => {
     });
     await screen.findByText('sk-a…tail');
     await rendered.user.click(screen.getByRole('button', { name: '＋ Add key' }));
-    await rendered.user.type(screen.getByLabelText('Key'), marker);
-    await rendered.user.type(
-      within(screen.getByLabelText('Key').closest('form')!).getByLabelText('Key note'),
-      'created key',
-    );
+    const secret = screen.getByLabelText('Key');
+    expect(secret).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('group', { name: 'Keys for primary' })).not.toContainElement(secret);
+    const creation = within(secret.closest('form')!);
+    await rendered.user.type(secret, marker);
+    await rendered.user.type(creation.getByLabelText('Key note'), 'created key');
     await rendered.user.click(screen.getByLabelText(/I own this credential/));
     await rendered.user.click(screen.getByRole('button', { name: 'Add key' }));
     await waitFor(() => expect(keyReads).toBeGreaterThan(1));
@@ -1292,15 +1219,23 @@ describe('experimental policy and charity controls', () => {
     const createForm = within(screen.getByLabelText('Model name').closest('form')!);
     const providerInput = createForm.getByLabelText('Prefix') as HTMLInputElement;
     const nameInput = createForm.getByLabelText('Model name') as HTMLInputElement;
-    expect(providerInput.maxLength).toBeGreaterThanOrEqual(provider.length);
-    expect(nameInput.maxLength).toBeGreaterThanOrEqual(name.length);
-    await rendered.user.click(providerInput);
-    await rendered.user.paste(provider);
-    await rendered.user.click(nameInput);
-    await rendered.user.paste(name);
-    expect(providerInput).toHaveValue(provider);
-    expect(nameInput).toHaveValue(name);
-    await rendered.user.click(screen.getByRole('button', { name: 'Save' }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    for (const [input, value] of [
+      [providerInput, provider],
+      [nameInput, name],
+    ] as const) {
+      await rendered.user.click(input);
+      await rendered.user.paste(value + 'Z');
+      expect(input).toHaveValue(value + 'Z');
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(save).toBeDisabled();
+      await rendered.user.keyboard('{Backspace}');
+      expect(input).toHaveValue(value);
+      expect(input).not.toHaveAttribute('aria-invalid', 'true');
+    }
+    expect(modelPosts).toBe(0);
+    expect(save).toBeEnabled();
+    await rendered.user.click(save);
     await screen.findAllByText(`${provider}/${name}`);
     await waitFor(() => expect(modelReads).toBeGreaterThan(1));
     await waitFor(() =>
@@ -1495,71 +1430,92 @@ describe('experimental policy and charity controls', () => {
     );
   });
 
-  test('keeps authoritative binding deletion available when the candidate endpoint page is empty', async () => {
-    const binding = coreBinding('10', 'gpt-a', 0);
-    const oneBindingModel = { ...coreModel, binding_count: '1' };
-    let deleted = false;
-    const fallback = installJsonFetchFixtures([
-      { method: 'GET', path: '/api/session', body: coreSession },
-      {
-        method: 'GET',
-        path: '/api/models?page=1&page_size=20',
-        body: coreNumberedPage([oneBindingModel]),
-      },
-      { method: 'GET', path: '/api/models/3', body: oneBindingModel },
-      {
-        method: 'GET',
-        path: '/api/models/3/bindings',
-        body: { bindings: [binding], binding_revision: '2' },
-      },
-      {
-        method: 'GET',
-        path: '/api/endpoints?page=1&page_size=20',
-        body: coreNumberedPage([]),
-      },
-      {
-        method: 'DELETE',
-        path: '/api/models/3/bindings/10',
-        body: { binding_revision: '3' },
-      },
-    ]);
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const path = requestPath(input);
-      const method = (
-        init?.method ?? (input instanceof Request ? input.method : 'GET')
-      ).toUpperCase();
-      if (method === 'DELETE' && path === '/api/models/3/bindings/10') {
-        deleted = true;
-        return jsonResponse({ binding_revision: '3' });
+  test.each([false, true])(
+    'checks the displayed binding before removal with no endpoint candidates (updated: %s)',
+    async (updated) => {
+      const binding = coreBinding('10', 'gpt-a', 0);
+      const oneBindingModel = { ...coreModel, binding_count: '1' };
+      let deleted = false;
+      const fallback = installJsonFetchFixtures([
+        { method: 'GET', path: '/api/session', body: coreSession },
+        {
+          method: 'GET',
+          path: '/api/models?page=1&page_size=20',
+          body: coreNumberedPage([oneBindingModel]),
+        },
+        { method: 'GET', path: '/api/models/3', body: oneBindingModel },
+        {
+          method: 'GET',
+          path: '/api/models/3/bindings',
+          body: { bindings: [binding], binding_revision: '2' },
+        },
+        {
+          method: 'GET',
+          path: '/api/endpoints?page=1&page_size=20',
+          body: coreNumberedPage([]),
+        },
+        {
+          method: 'DELETE',
+          path: '/api/models/3/bindings/10',
+          body: { binding_revision: '3' },
+        },
+      ]);
+      const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const path = requestPath(input);
+        const method = (
+          init?.method ?? (input instanceof Request ? input.method : 'GET')
+        ).toUpperCase();
+        if (method === 'DELETE' && path === '/api/models/3/bindings/10') {
+          deleted = true;
+          return jsonResponse({ binding_revision: '3' });
+        }
+        if (method === 'GET' && path === '/api/models/3/bindings')
+          return jsonResponse(
+            deleted
+              ? { bindings: [], binding_revision: '3' }
+              : { bindings: [binding], binding_revision: '2' },
+          );
+        return fallback(input, init);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
+      await screen.findByRole('heading', { name: 'My models' });
+      await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
+      await rendered.user.click(
+        await screen.findByRole('button', { name: 'Source actions for gpt-a' }),
+      );
+      const remove = await screen.findByRole('menuitem', { name: 'Remove source' });
+      expect(remove).toBeEnabled();
+      await rendered.user.click(remove);
+      const dialog = screen.getByRole('alertdialog');
+      expect(within(dialog).getByText('gpt-a')).toBeVisible();
+      expect(within(dialog).getByText(/provider\/model/)).toBeVisible();
+      const confirm = within(dialog).getByRole('button', { name: 'Remove source' });
+      if (updated) {
+        const key = coreKeys.bindings('1', '3');
+        const previous = rendered.queryClient.getQueryData<{ binding_revision: string }>(key);
+        expect(previous?.binding_revision).toBe('2');
+        act(() => {
+          rendered.queryClient.setQueryData(key, { ...previous, binding_revision: '3' });
+        });
+        await waitFor(() => expect(confirm).toBeDisabled());
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('This item changed');
+        await rendered.user.click(confirm);
+        expect(deleted).toBe(false);
+        await rendered.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        return;
       }
-      if (method === 'GET' && path === '/api/models/3/bindings')
-        return jsonResponse(
-          deleted
-            ? { bindings: [], binding_revision: '3' }
-            : { bindings: [binding], binding_revision: '2' },
-        );
-      return fallback(input, init);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
-    await screen.findByRole('heading', { name: 'My models' });
-    await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    await rendered.user.click(
-      await screen.findByRole('button', { name: 'Source actions for gpt-a' }),
-    );
-    const remove = await screen.findByRole('menuitem', { name: 'Remove source' });
-    expect(remove).toBeEnabled();
-    await rendered.user.click(remove);
-    const dialog = screen.getByRole('alertdialog');
-    await rendered.user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
-    await waitFor(() =>
-      expect(lastBody(fetchMock, 'DELETE', '/api/models/3/bindings/10')).toEqual({
-        expected_binding_revision: '2',
-        response: 'receipt',
-      }),
-    );
-    await waitFor(() => expect(screen.queryByText('gpt-a')).toBeNull());
-  });
+      await rendered.user.click(confirm);
+      await waitFor(() =>
+        expect(lastBody(fetchMock, 'DELETE', '/api/models/3/bindings/10')).toEqual({
+          expected_binding_revision: '2',
+          response: 'receipt',
+        }),
+      );
+      await waitFor(() => expect(screen.queryByText('gpt-a')).toBeNull());
+    },
+  );
 
   test('submits an existing owned key with all protocol services and exact credential authorization', async () => {
     const capability = {
@@ -2157,8 +2113,13 @@ describe('experimental policy and charity controls', () => {
         return jsonResponse(donation);
       }
       if (path === '/admin/api/donations/9/uses') {
+        const keyId = url.searchParams.get('donation_key_id');
         const page = managementNumberedPage(
-          uses().filter((row) => url.searchParams.get('state') !== 'pending' || row.pending),
+          uses().filter(
+            (row) =>
+              (url.searchParams.get('state') !== 'pending' || row.pending) &&
+              (!keyId || row.donation_key_id === keyId),
+          ),
         );
         return jsonResponse({
           ...page,
@@ -2219,7 +2180,21 @@ describe('experimental policy and charity controls', () => {
       rejected: '1',
     });
     const keyCard = manage.closest('section')!;
-    const note = within(keyCard).getByLabelText('Review note');
+    expect(within(keyCard).queryByLabelText('Review note')).toBeNull();
+    await view.user.click(within(keyCard).getByText('Quotas, settings and details'));
+    const note = await within(keyCard).findByLabelText('Review note');
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) => {
+          const url = new URL(String(input), 'https://app.example');
+          return (
+            url.pathname === '/admin/api/donations/9/uses' &&
+            url.searchParams.get('donation_key_id') === '6'
+          );
+        }),
+      ).toBe(true),
+    );
+    expect(within(keyCard).queryByRole('alert')).toBeNull();
     await view.user.clear(note);
     await view.user.type(note, 'Reviewed use');
     await view.user.click(within(keyCard).getByRole('button', { name: 'Save key limits' }));
@@ -2724,7 +2699,16 @@ describe('experimental policy and charity controls', () => {
         </output>
       );
     }
-    const rendered = await renderWithProviders(<SessionViews />, { station: 'user', role: 'user' });
+    const rendered = await renderWithProviders(
+      <>
+        <SessionViews />
+        <ManagementCapabilityProbe frame="steward" />
+      </>,
+      { station: 'user', role: 'user' },
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('steward-capability-state')).toHaveTextContent('ready'),
+    );
     await waitFor(() => expect(screen.getByTestId('shared-session')).toHaveTextContent('6:6'));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     level = 5;
@@ -2732,6 +2716,9 @@ describe('experimental policy and charity controls', () => {
       await rendered.queryClient.invalidateQueries({ queryKey: operationsKeys.session });
     });
     await waitFor(() => expect(screen.getByTestId('shared-session')).toHaveTextContent('5:5'));
+    await waitFor(() =>
+      expect(screen.getByTestId('steward-capability-state')).toHaveTextContent('ready'),
+    );
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -3107,220 +3094,6 @@ describe('experimental policy and charity controls', () => {
     expect(client.getQueryData(charityManagementKeys.capability('admin'))).toBe(false);
   });
 
-  test('keeps only binding data when its response envelope has extra fields', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ data: [], extra: true }));
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(
-      <ManagementSessionGate frame="admin">
-        <ManagementBindingsProbe />
-      </ManagementSessionGate>,
-      { station: 'admin', role: 'admin' },
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId('management-bindings-state')).toHaveTextContent('[]'),
-    );
-    expect(rendered.queryClient.getQueryData(charityManagementKeys.bindings('admin', '7'))).toEqual(
-      [],
-    );
-  });
-
-  test.each([{}, { data: null }, { data: 'wrong' }])(
-    'rejects an unusable bindings envelope: %j',
-    async (payload) => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => jsonResponse(payload)),
-      );
-      const rendered = await renderWithProviders(
-        <ManagementSessionGate frame="admin">
-          <ManagementBindingsProbe />
-        </ManagementSessionGate>,
-        { station: 'admin', role: 'admin' },
-      );
-      await expect(screen.findByText(/invalid charity bindings list data/i)).resolves.toBeVisible();
-      expect(
-        rendered.queryClient.getQueryData(charityManagementKeys.bindings('admin', '7')),
-      ).toBeUndefined();
-    },
-  );
-
-  test('drops a management read that returns after the session generation changes', async () => {
-    let release!: () => void;
-    const responseGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      const requestURL = new URL(
-        input instanceof Request ? input.url : String(input),
-        window.location.origin,
-      );
-      if (requestURL.pathname === '/admin/api/charity-models/7/bindings') {
-        await responseGate;
-        return jsonResponse({ data: [] });
-      }
-      throw new Error(`Unexpected fixture request: ${requestURL.pathname}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(
-      <ManagementSessionGate frame="admin">
-        <ManagementBindingsProbe />
-      </ManagementSessionGate>,
-      { station: 'admin', role: 'admin' },
-    );
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
-    const nextGeneration = beginManagementSessionRequest(rendered.queryClient, 'admin');
-    expect(nextGeneration).toBe(2);
-    noteManagementSessionSuccess(
-      rendered.queryClient,
-      'admin',
-      { admin: { username: 'other-admin' } },
-      nextGeneration,
-    );
-    await act(async () => {
-      release();
-      await responseGate;
-    });
-    expect(screen.queryByText(/old administrator/)).not.toBeInTheDocument();
-    expect(
-      rendered.queryClient.getQueryState(charityManagementKeys.bindings('admin', '7'))?.data,
-    ).toBeUndefined();
-    expect(rendered.queryClient.getQueryData(charityManagementKeys.capability('admin'))).not.toBe(
-      true,
-    );
-  });
-
-  test('does not cache or reconcile a management mutation response from an old subject', async () => {
-    let release!: () => void;
-    const responseGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const requestURL = new URL(
-        input instanceof Request ? input.url : String(input),
-        window.location.origin,
-      );
-      if (requestURL.pathname === '/admin/api/charity-models' && init?.method === 'POST') {
-        await responseGate;
-        return jsonResponse(managedModel);
-      }
-      throw new Error(
-        `Unexpected fixture request: ${init?.method ?? 'GET'} ${requestURL.pathname}`,
-      );
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(
-      <ManagementSessionGate frame="admin">
-        <ManagedModelMutationProbe />
-      </ManagementSessionGate>,
-      { station: 'admin', role: 'admin' },
-    );
-    await screen.findByRole('button', { name: 'run mutation' });
-    await rendered.user.click(screen.getByRole('button', { name: 'run mutation' }));
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(1));
-    const nextGeneration = beginManagementSessionRequest(rendered.queryClient, 'admin');
-    expect(
-      noteManagementSessionSuccess(
-        rendered.queryClient,
-        'admin',
-        { admin: { username: 'other-admin' } },
-        nextGeneration,
-      ),
-    ).toBe(true);
-    release();
-    await expect(screen.findByText(/management session changed/i)).resolves.toBeVisible();
-    const mutations = rendered.queryClient.getMutationCache().getAll();
-    expect(mutations.at(-1)?.state.data).toBeUndefined();
-    expect(fetchMock.mock.calls).toHaveLength(1);
-    expect(rendered.queryClient.getQueryData(charityManagementKeys.capability('admin'))).not.toBe(
-      true,
-    );
-  });
-
-  test('does not revoke a current administrator after an old management read returns 403', async () => {
-    let release!: () => void;
-    const responseGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      const requestURL = new URL(
-        input instanceof Request ? input.url : String(input),
-        window.location.origin,
-      );
-      if (requestURL.pathname === '/admin/api/charity-models/7/bindings') {
-        await responseGate;
-        return jsonResponse({ error: { code: 'forbidden', message: 'old administrator' } }, 403);
-      }
-      throw new Error(`Unexpected fixture request: ${requestURL.pathname}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(
-      <ManagementSessionGate frame="admin">
-        <ManagementBindingsProbe />
-      </ManagementSessionGate>,
-      { station: 'admin', role: 'admin' },
-    );
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(1));
-    const request = beginManagementSessionRequest(rendered.queryClient, 'admin');
-    noteManagementSessionSuccess(
-      rendered.queryClient,
-      'admin',
-      { admin: { username: 'other-admin' } },
-      request,
-    );
-    await act(async () => {
-      release();
-      await responseGate;
-    });
-    expect(screen.queryByText(/old administrator/)).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls).toHaveLength(1);
-    expect(rendered.queryClient.getQueryData(charityManagementKeys.capability('admin'))).not.toBe(
-      true,
-    );
-  });
-
-  test('does not revoke or reconcile a current administrator after an old mutation returns 401', async () => {
-    let release!: () => void;
-    const responseGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const requestURL = new URL(
-        input instanceof Request ? input.url : String(input),
-        window.location.origin,
-      );
-      if (requestURL.pathname === '/admin/api/charity-models' && init?.method === 'POST') {
-        await responseGate;
-        return jsonResponse({ error: { code: 'unauthorized', message: 'old administrator' } }, 401);
-      }
-      throw new Error(
-        `Unexpected fixture request: ${init?.method ?? 'GET'} ${requestURL.pathname}`,
-      );
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(
-      <ManagementSessionGate frame="admin">
-        <ManagedModelMutationProbe />
-      </ManagementSessionGate>,
-      { station: 'admin', role: 'admin' },
-    );
-    await screen.findByRole('button', { name: 'run mutation' });
-    await rendered.user.click(screen.getByRole('button', { name: 'run mutation' }));
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(1));
-    const request = beginManagementSessionRequest(rendered.queryClient, 'admin');
-    noteManagementSessionSuccess(
-      rendered.queryClient,
-      'admin',
-      { admin: { username: 'other-admin' } },
-      request,
-    );
-    release();
-    await expect(screen.findByText(/management session changed/i)).resolves.toBeVisible();
-    expect(fetchMock.mock.calls).toHaveLength(1);
-    expect(rendered.queryClient.getQueryData(charityManagementKeys.capability('admin'))).not.toBe(
-      true,
-    );
-  });
-
   test('evicts every user-station projection on a same-level account switch', async () => {
     const rendered = await renderWithProviders(<span>session fixture</span>, {
       station: 'user',
@@ -3344,9 +3117,17 @@ describe('experimental policy and charity controls', () => {
     client.setQueryData(userKeys.models, [{ id: 'model-a' }]);
     client.setQueryData(userKeys.logsRoot, [{ id: 'log-a' }]);
     client.setQueryData(userKeys.callerKey, { id: 'caller-a' });
-    client.setQueryData(userKeys.charityModels, [{ id: 'charity-a' }]);
-    client.setQueryData(userKeys.donations, [{ id: 'donation-a' }]);
-    client.setQueryData(charityManagementKeys.models('steward'), [{ id: 'managed-a' }]);
+    const accountQueries = [
+      charityCatalogKeys.page('1', { ...DEFAULT_CHARITY_CATALOG_FILTERS, page: '1', pageSize: 20 }),
+      economyKeys.donation('1', '3'),
+      [...economyKeys.uses('1'), '3', 'owner', ['4']],
+      [...economyKeys.uses('1'), '3', 'steward', ['4']],
+      [...economyKeys.grants('1'), '7', '9'],
+      charityKeys.models('steward', '', '', null),
+      ['risk', 'steward', '1:6:0', 'config'],
+      ['steward', 'global-pressure', '1'],
+    ];
+    for (const key of accountQueries) client.setQueryData(key, { label: 'account-a' });
 
     const secondGeneration = beginManagementSessionRequest(client, 'steward');
     expect(
@@ -3366,9 +3147,7 @@ describe('experimental policy and charity controls', () => {
       userKeys.models,
       userKeys.logsRoot,
       userKeys.callerKey,
-      userKeys.charityModels,
-      userKeys.donations,
-      charityManagementKeys.models('steward'),
+      ...accountQueries,
     ]) {
       expect(client.getQueryData(key)).toBeUndefined();
     }
@@ -3540,7 +3319,9 @@ describe('experimental policy and charity controls', () => {
     await waitFor(() =>
       expect(screen.getByTestId('steward-capability-state')).toHaveTextContent('ready'),
     );
-    rendered.queryClient.setQueryData(charityManagementKeys.models('steward'), [managedModel]);
+    rendered.queryClient.setQueryData(charityKeys.models('steward', '', '', null), [
+      managedModelFixture,
+    ]);
     healthy = false;
     await rendered.queryClient.refetchQueries({
       queryKey: userKeys.session,
@@ -3552,7 +3333,7 @@ describe('experimental policy and charity controls', () => {
     );
     expect(screen.getByTestId('steward-capability-state')).toHaveTextContent('closed');
     expect(
-      rendered.queryClient.getQueryData(charityManagementKeys.models('steward')),
+      rendered.queryClient.getQueryData(charityKeys.models('steward', '', '', null)),
     ).toBeUndefined();
   });
 
@@ -3583,7 +3364,9 @@ describe('experimental policy and charity controls', () => {
     await waitFor(() =>
       expect(screen.getByTestId('admin-capability-state')).toHaveTextContent('ready'),
     );
-    rendered.queryClient.setQueryData(charityManagementKeys.models('admin'), [managedModel]);
+    rendered.queryClient.setQueryData(charityKeys.models('admin', '', '', null), [
+      managedModelFixture,
+    ]);
     healthy = false;
     await rendered.queryClient.refetchQueries({
       queryKey: ['admin', 'session'],
@@ -3595,7 +3378,7 @@ describe('experimental policy and charity controls', () => {
     );
     expect(screen.getByTestId('admin-capability-state')).toHaveTextContent('closed');
     expect(
-      rendered.queryClient.getQueryData(charityManagementKeys.models('admin')),
+      rendered.queryClient.getQueryData(charityKeys.models('admin', '', '', null)),
     ).toBeUndefined();
   });
 
@@ -3616,10 +3399,12 @@ describe('experimental policy and charity controls', () => {
       ),
     ).toBe(true);
     client.setQueryData(charityManagementKeys.capability('admin'), false);
-    client.setQueryData(charityManagementKeys.models('admin'), [managedModel]);
+    client.setQueryData(charityKeys.models('admin', '', '', null), [managedModelFixture]);
     expect(failManagementSessionRequest(client, 'admin', staleGeneration)).toBe(false);
     expect(client.getQueryData(charityManagementKeys.capability('admin'))).toBe(false);
-    expect(client.getQueryData(charityManagementKeys.models('admin'))).toEqual([managedModel]);
+    expect(client.getQueryData(charityKeys.models('admin', '', '', null))).toEqual([
+      managedModelFixture,
+    ]);
   });
 
   test('keeps explicit logout closed until a new authoritative steward session succeeds', async () => {
@@ -3640,11 +3425,11 @@ describe('experimental policy and charity controls', () => {
       ),
     ).toBe(true);
     client.setQueryData(charityManagementKeys.capability('steward'), false);
-    client.setQueryData(charityManagementKeys.models('steward'), [managedModel]);
+    client.setQueryData(charityKeys.models('steward', '', '', null), [managedModelFixture]);
     const staleGeneration = beginManagementSessionRequest(client, 'steward');
     clearManagementSession(client, 'steward');
     expect(client.getQueryData(charityManagementKeys.capability('steward'))).toBe(true);
-    expect(client.getQueryData(charityManagementKeys.models('steward'))).toBeUndefined();
+    expect(client.getQueryData(charityKeys.models('steward', '', '', null))).toBeUndefined();
     expect(
       noteManagementSessionSuccess(
         client,
@@ -3896,6 +3681,8 @@ describe('experimental policy and charity controls', () => {
       ).toUpperCase();
       if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
       if (method === 'GET' && path === '/api/endpoints/1') return jsonResponse(coreEndpoint);
+      if (method === 'GET' && path === '/api/endpoints/1?view=deletion')
+        return jsonResponse(coreEndpointReview);
       if (method === 'GET' && path === '/api/endpoints/1/keys?page=1&page_size=20') {
         return jsonResponse(coreNumberedPage([]));
       }
@@ -3925,6 +3712,11 @@ describe('experimental policy and charity controls', () => {
 
     await screen.findByRole('heading', { name: 'primary' });
     await rendered.user.click(screen.getByRole('button', { name: 'Delete endpoint' }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete endpoint' }),
+      ).toBeEnabled(),
+    );
     await rendered.user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete endpoint' }),
     );
@@ -3935,6 +3727,7 @@ describe('experimental policy and charity controls', () => {
     });
     expect(lastBody(fetchMock, 'DELETE', '/api/endpoints/1')).toEqual({
       expected_revision: '1',
+      expected_scope: coreEndpointReview.scope,
     });
   });
 
@@ -3947,9 +3740,10 @@ describe('experimental policy and charity controls', () => {
         init?.method ?? (input instanceof Request ? input.method : 'GET')
       ).toUpperCase();
       if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
-      if (method === 'GET' && path === '/api/endpoints/1') {
+      if (method === 'GET' && path === '/api/endpoints/1') return jsonResponse(coreEndpoint);
+      if (method === 'GET' && path === '/api/endpoints/1?view=deletion') {
         detailReads += 1;
-        if (detailReads === 1) return jsonResponse(coreEndpoint);
+        if (detailReads === 1) return jsonResponse(coreEndpointReview);
         if (detailReads === 2) {
           return jsonResponse(
             { error: { code: 'internal', message: 'authority unavailable' } },
@@ -3986,11 +3780,19 @@ describe('experimental policy and charity controls', () => {
 
     await screen.findByRole('heading', { name: 'primary' });
     await rendered.user.click(screen.getByRole('button', { name: 'Delete endpoint' }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete endpoint' }),
+      ).toBeEnabled(),
+    );
     await rendered.user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete endpoint' }),
     );
 
-    expect(await screen.findByText(/Could not confirm the result/)).toBeVisible();
+    expect(
+      await within(screen.getByRole('alertdialog')).findByText(/Could not confirm the result/),
+    ).toBeVisible();
+    expect(screen.getAllByText(/Could not confirm the result/)).toHaveLength(1);
     await rendered.user.click(screen.getByRole('button', { name: 'Cancel' }));
     await rendered.user.click(
       within(screen.getByText(/Could not confirm the result/).closest('[role="alert"]')!).getByRole(
@@ -4043,7 +3845,10 @@ describe('experimental policy and charity controls', () => {
     const dialog = screen.getByRole('alertdialog');
     await rendered.user.click(within(dialog).getByRole('button', { name: 'Delete model' }));
     await screen.findByText('No models');
-    expect(lastBody(fetchMock, 'DELETE', '/api/models/3')).toEqual({ expected_revision: '1' });
+    expect(lastBody(fetchMock, 'DELETE', '/api/models/3')).toEqual({
+      expected_revision: '1',
+      expected_binding_revision: '2',
+    });
   });
 
   test('invalidates the model list when a lost delete response reconciles directly to 404', async () => {
@@ -4099,70 +3904,200 @@ describe('experimental policy and charity controls', () => {
     expect(detailReads).toBe(2);
   });
 
-  test('invalidates the model list when manual deletion reconciliation later confirms 404', async () => {
-    let detailReads = 0;
-    let deleteCalls = 0;
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const path = requestPath(input);
-      const method = (
-        init?.method ?? (input instanceof Request ? input.method : 'GET')
-      ).toUpperCase();
-      if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
-      if (method === 'GET' && path === '/api/models?page=1&page_size=20') {
-        return jsonResponse(coreNumberedPage(detailReads >= 3 ? [] : [coreModel]));
-      }
-      if (method === 'GET' && path === '/api/models/3') {
-        detailReads += 1;
-        if (detailReads === 1) return jsonResponse(coreModel);
-        if (detailReads === 2) {
+  test.each([
+    'deleted',
+    'read failed',
+    'renamed',
+    'reread changed',
+    'sources changed',
+    'list changed',
+    'retry',
+  ] as const)(
+    'checks the most recent result before repeating a model deletion (%s)',
+    async (result) => {
+      let detailReads = 0;
+      let deleteCalls = 0;
+      const sent: { revision: string; bindings: string; key: string | null }[] = [];
+      const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const path = requestPath(input);
+        const method = (
+          init?.method ?? (input instanceof Request ? input.method : 'GET')
+        ).toUpperCase();
+        if (method === 'GET' && path === '/api/session') return jsonResponse(coreSession);
+        if (method === 'GET' && path === '/api/models?page=1&page_size=20') {
           return jsonResponse(
-            { error: { code: 'internal', message: 'authority unavailable' } },
-            503,
+            coreNumberedPage(
+              (result === 'deleted' && detailReads >= 3) ||
+                (result === 'retry' && deleteCalls === 2)
+                ? []
+                : [coreModel],
+            ),
           );
         }
-        return jsonResponse({ error: { code: 'not_found', message: 'already deleted' } }, 404);
-      }
-      if (method === 'GET' && path === '/api/models/3/bindings') {
-        return jsonResponse({ bindings: [], binding_revision: '2' });
-      }
-      if (method === 'GET' && path === '/api/endpoints?page=1&page_size=20') {
-        return jsonResponse(coreNumberedPage([]));
-      }
-      if (method === 'DELETE' && path === '/api/models/3') {
-        deleteCalls += 1;
-        throw new TypeError('connection reset before authority was readable');
-      }
-      if (method === 'GET' && path.startsWith('/api/models/3/binding-candidates?'))
-        return jsonResponse({
-          ...coreNumberedPage([]),
-          pagination: { page: '1', page_size: 10, total_items: '0', total_pages: '1' },
+        if (method === 'GET' && path === '/api/models/3') {
+          detailReads += 1;
+          if (
+            detailReads === 1 ||
+            (result === 'read failed' && detailReads === 2) ||
+            result === 'retry'
+          )
+            return jsonResponse(coreModel);
+          if (result === 'sources changed')
+            return jsonResponse({ ...coreModel, binding_revision: '3', binding_count: '0' });
+          if (result === 'reread changed')
+            return jsonResponse({
+              ...coreModel,
+              model: 'new',
+              full_name: 'provider/new',
+              revision: '2',
+            });
+          if (detailReads === 2 || result === 'read failed') {
+            return jsonResponse(
+              { error: { code: 'internal', message: 'authority unavailable' } },
+              503,
+            );
+          }
+          return jsonResponse({ error: { code: 'not_found', message: 'already deleted' } }, 404);
+        }
+        if (method === 'GET' && path === '/api/models/3/bindings') {
+          return jsonResponse({
+            bindings: [],
+            binding_revision: result === 'sources changed' && deleteCalls ? '3' : '2',
+          });
+        }
+        if (method === 'GET' && path === '/api/endpoints?page=1&page_size=20') {
+          return jsonResponse(coreNumberedPage([]));
+        }
+        if (method === 'DELETE' && path === '/api/models/3') {
+          deleteCalls += 1;
+          sent.push({
+            revision: JSON.parse(String(init?.body)).expected_revision,
+            bindings: JSON.parse(String(init?.body)).expected_binding_revision,
+            key: new Headers(init?.headers).get('Idempotency-Key'),
+          });
+          if (result === 'retry' && deleteCalls === 2) return new Response(null, { status: 204 });
+          throw new TypeError('connection reset before authority was readable');
+        }
+        if (method === 'GET' && path.startsWith('/api/models/3/binding-candidates?'))
+          return jsonResponse({
+            ...coreNumberedPage([]),
+            pagination: { page: '1', page_size: 10, total_items: '0', total_pages: '1' },
+          });
+        throw new Error(`Unexpected fixture request: ${method} ${path}`);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
+      rendered.queryClient.setQueryDefaults(coreKeys.modelsRoot('1'), { staleTime: Infinity });
+      await screen.findByRole('heading', { name: 'My models' });
+      await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
+      await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
+      await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
+      const review = within(screen.getByRole('alertdialog'));
+      expect(screen.getByRole('alertdialog')).toHaveTextContent('provider/model');
+      expect(screen.getByRole('alertdialog')).toHaveTextContent('Linked sources to remove (2)');
+      if (result === 'list changed') {
+        act(() => {
+          rendered.queryClient.setQueryData(coreKeys.bindings('1', '3'), {
+            bindings: [],
+            binding_revision: '3',
+          });
         });
-      throw new Error(`Unexpected fixture request: ${method} ${path}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const rendered = await renderWithProviders(<ModelsPage />, { station: 'user', role: 'user' });
-    rendered.queryClient.setQueryDefaults(coreKeys.modelsRoot('1'), { staleTime: Infinity });
-    await screen.findByRole('heading', { name: 'My models' });
-    await rendered.user.click(await screen.findByRole('button', { name: 'provider/model' }));
-    await rendered.user.click(await screen.findByRole('button', { name: 'More model actions' }));
-    await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
-    await rendered.user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', {
-        name: 'Delete model',
-      }),
-    );
+        await waitFor(() =>
+          expect(review.getByRole('button', { name: 'Delete model' })).toBeDisabled(),
+        );
+        expect(review.getByText(/This item changed/)).toBeVisible();
+        expect(deleteCalls).toBe(0);
+        return;
+      }
+      if (result === 'renamed') {
+        act(() => {
+          rendered.queryClient.setQueryData(coreKeys.model('1', '3'), {
+            ...coreModel,
+            revision: '2',
+            model: 'new',
+            full_name: 'provider/new',
+          });
+        });
+        await waitFor(() =>
+          expect(review.getByRole('button', { name: 'Delete model' })).toBeDisabled(),
+        );
+        expect(review.getByText(/This item changed/)).toBeVisible();
+        expect(screen.getByRole('alertdialog')).toHaveTextContent('provider/model');
+        expect(deleteCalls).toBe(0);
+        await rendered.user.click(review.getByRole('button', { name: 'Cancel' }));
+        await rendered.user.click(
+          await screen.findByRole('button', { name: 'More model actions' }),
+        );
+        await rendered.user.click(await screen.findByRole('menuitem', { name: 'Delete model' }));
+        expect(screen.getByRole('alertdialog')).toHaveTextContent('provider/new');
+        expect(
+          within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete model' }),
+        ).toBeEnabled();
+        return;
+      }
+      await rendered.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'Delete model',
+        }),
+      );
 
-    expect(await screen.findByText(/Could not confirm the result/)).toBeVisible();
-    await rendered.user.click(screen.getByRole('button', { name: 'Cancel' }));
-    await rendered.user.click(
-      within(screen.getByText(/Could not confirm the result/).closest('[role="alert"]')!).getByRole(
-        'button',
-        { name: 'Check again' },
-      ),
-    );
+      if (result === 'reread changed' || result === 'sources changed') {
+        await review.findByText(/This item changed/);
+        expect(review.getByRole('button', { name: 'Retry the original action' })).toBeDisabled();
+        await waitFor(() => expect(review.getByRole('button', { name: 'Cancel' })).toBeEnabled());
+        await rendered.user.click(review.getByRole('button', { name: 'Cancel' }));
+        await screen.findByRole('heading', {
+          name: result === 'sources changed' ? 'provider/model' : 'provider/new',
+        });
+        expect(deleteCalls).toBe(1);
+        expect(screen.queryByRole('button', { name: 'Retry the original action' })).toBeNull();
+        return;
+      }
+      expect(await review.findByText(/Could not confirm the result/)).toBeVisible();
+      const readOnly = review.getByRole('button', { name: 'Check again' });
+      await waitFor(() => expect(readOnly).toBeEnabled());
+      expect(screen.getAllByText(/Could not confirm the result/)).toHaveLength(1);
+      if (result === 'retry') {
+        await rendered.user.click(readOnly);
+        await waitFor(() => expect(readOnly).toBeEnabled());
+        expect(detailReads).toBe(3);
+        await rendered.user.click(review.getByRole('button', { name: 'Cancel' }));
+        await rendered.user.click(screen.getByRole('button', { name: 'Delete model' }));
+        expect(deleteCalls).toBe(1);
+        await rendered.user.click(
+          within(screen.getByRole('alertdialog')).getByRole('button', {
+            name: 'Retry the original action',
+          }),
+        );
+        await screen.findByText('No models');
+        expect(detailReads).toBe(4);
+        expect(sent[0]?.key).toBeTruthy();
+        expect(sent).toEqual([{ revision: '1', bindings: '2', key: sent[0]?.key }, sent[0]]);
+        return;
+      }
+      if (result === 'read failed') {
+        const dialog = within(screen.getByRole('alertdialog'));
+        const retry = dialog.getByRole('button', { name: 'Retry the original action' });
+        await waitFor(() => expect(retry).toBeEnabled());
+        expect(deleteCalls).toBe(1);
+        expect(detailReads).toBe(2);
+        await rendered.user.click(retry);
+        await waitFor(() => expect(detailReads).toBeGreaterThanOrEqual(3));
+        await waitFor(() => expect(retry).toBeEnabled());
+        expect(dialog.getByText(/Nothing was resubmitted/)).toBeVisible();
+        expect(deleteCalls).toBe(1);
+        return;
+      }
+      await rendered.user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await rendered.user.click(
+        within(
+          screen.getByText(/Could not confirm the result/).closest('[role="alert"]')!,
+        ).getByRole('button', { name: 'Check again' }),
+      );
 
-    expect(await screen.findByText('No models')).toBeVisible();
-    expect(deleteCalls).toBe(1);
-    expect(detailReads).toBe(3);
-  });
+      expect(await screen.findByText('No models')).toBeVisible();
+      expect(deleteCalls).toBe(1);
+      expect(detailReads).toBe(3);
+    },
+  );
 });

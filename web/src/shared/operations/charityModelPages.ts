@@ -1,4 +1,5 @@
 import { ApiError } from '@shared/query/http';
+import { validResourceID as managementResourceID } from '@shared/utils/identifiers';
 import { validManagementSearch } from '@shared/utils/textLimits';
 export { validManagementSearch } from '@shared/utils/textLimits';
 import { decoded, queryPath } from './api';
@@ -17,9 +18,7 @@ import {
   type PageSize,
 } from './pageNumbers';
 
-export function managementResourceID(value: string): boolean {
-  return /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9_223_372_036_854_775_807n;
-}
+export { managementResourceID };
 
 function base(role: CharityRole): string {
   if (role !== 'admin' && role !== 'steward')

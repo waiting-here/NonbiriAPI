@@ -1,6 +1,7 @@
 .nb-sheet-backdrop {
   position: fixed;
   inset: 0;
+  container: sheet-space / size;
   z-index: var(--nb-z-overlay);
   display: flex;
   justify-content: flex-end;
@@ -10,7 +11,10 @@
 
 .nb-sheet {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(min(40dvh, 11rem), 1fr) auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   width: min(40rem, 100vw);
   height: 100dvh;
   border-left: 1px solid var(--nb-color-border);
@@ -52,6 +56,7 @@
 
 .nb-sheet__description {
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
 }
@@ -66,12 +71,12 @@
 .nb-sheet__body {
   display: grid;
   scrollbar-gutter: stable;
+  grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
   align-content: start;
   gap: var(--nb-space-5);
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
   padding: var(--nb-space-5) var(--nb-space-6) var(--nb-space-8);
 }
 
@@ -84,6 +89,19 @@
   border-top: 1px solid color-mix(in srgb, var(--nb-color-border) 70%, transparent);
   background: var(--nb-color-surface-alt);
   border-end-start-radius: var(--nb-radius-2xl);
+}
+
+.nb-sheet__foot > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.nb-sheet__body .nb-actions > .nb-btn,
+.nb-sheet__foot .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 @media (width < 40rem) {
@@ -102,6 +120,39 @@
 
   .nb-sheet__foot {
     border-radius: 0;
+  }
+}
+
+/* When enlarged controls would consume the viewport, let the whole task scroll. */
+@container sheet-space (height < 24rem) {
+  .nb-sheet {
+    display: block;
+  }
+
+  .nb-sheet__body {
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
+
+  .nb-sheet__head,
+  .nb-sheet__body,
+  .nb-sheet__foot {
+    padding: min(3dvh, var(--nb-space-3)) min(4dvw, var(--nb-space-4));
+  }
+
+  .nb-sheet__foot {
+    padding-bottom: calc(min(3dvh, var(--nb-space-3)) + env(safe-area-inset-bottom));
+  }
+}
+
+@container sheet-space (width < 13rem) {
+  .nb-sheet__head {
+    gap: 2dvw;
+    padding-inline: 3dvw;
+  }
+
+  .nb-sheet__close {
+    width: clamp(44px, 15dvw, 2.5rem);
   }
 }
 

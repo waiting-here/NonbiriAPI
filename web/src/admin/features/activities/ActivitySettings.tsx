@@ -14,13 +14,16 @@ import {
   PanelHead,
   Toggle,
 } from '@shared/components/ui';
-import { loanMilli, validLoanConfig } from '@shared/operations/loans';
+import { loanMilli } from '@shared/operations/loans';
+import { formatCredits } from '@shared/utils/formatNumber';
 import type { ActivitiesConfig } from '../operations/economy';
 import {
   activityAmount,
   changedSettings,
+  checkLoanDraft,
   configValues,
   normalizedConfig,
+  tierFields,
   type ConfigKey,
 } from './configuration';
 
@@ -28,22 +31,26 @@ export function SettingsChanges({
   current,
   draft,
   base,
+  submitted,
   onReview,
   disabled,
 }: {
   current: ActivitiesConfig;
   draft: ActivitiesConfig;
   base: ActivitiesConfig;
+  submitted: boolean;
   onReview: () => void;
   disabled: boolean;
 }) {
   const text = useLoanText();
   const { t } = useTranslation();
-  const keys = changedSettings(base, draft);
-  const stale = current.revision !== draft.revision;
-  if (!keys.length && !stale) return null;
-  const before = configValues(current);
+  const stale = !submitted && current.revision !== draft.revision;
+  const original = configValues(base);
+  const before = submitted ? original : configValues(current);
   const after = configValues(draft);
+  const keys = changedSettings(base, draft).filter((key) => before[key] !== after[key]);
+  if (!keys.length && !stale) return null;
+  const { issues } = checkLoanDraft(draft);
   const label: Record<ConfigKey, string> = {
     master: text('活动总开关', 'Activities'),
     thursday: text('疯狂星期四', 'Thursday event'),
@@ -70,17 +77,43 @@ export function SettingsChanges({
   }
   return (
     <div className="activity-review">
-      <strong>{text('当前设置 → 保存后', 'Current → after saving')}</strong>
-      <ul>
-        {keys.map((key) => (
-          <li key={key}>
-            <span>{label[key]}</span>
-            <span>
-              {display(key, before[key])} → <b>{display(key, after[key])}</b>
-            </span>
-          </li>
-        ))}
-      </ul>
+      {stale && (
+        <>
+          <strong>{text('编辑期间已变更', 'Changed since you started editing')}</strong>
+          <ul>
+            {changedSettings(base, current).map((key) => (
+              <li key={key}>
+                <span>{label[key]}</span>
+                <span>
+                  {display(key, original[key])} → <b>{display(key, before[key])}</b>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {keys.length > 0 && (
+        <>
+          <strong>
+            {submitted
+              ? text('原设置 → 已提交的值', 'Original settings → submitted values')
+              : stale
+                ? text('当前设置 → 你的草稿', 'Current settings → your draft')
+                : text('当前设置 → 保存后', 'Current → after saving')}
+          </strong>
+          <ul>
+            {keys.map((key) => (
+              <li key={key}>
+                <span>{label[key]}</span>
+                <span>
+                  {display(key, before[key])} →{' '}
+                  <b>{issues[key] ? text('待修正', 'Check value') : display(key, after[key])}</b>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {stale && (
         <Note
           tone="warn"
@@ -90,10 +123,15 @@ export function SettingsChanges({
             </Button>
           }
         >
-          {text(
-            '设置已经更新。箭头前是当前值。核对后只保留你改过的项，确认无误再保存。',
-            'The settings changed. Each arrow starts with the current value. Review keeps only your edits. Save when ready.',
-          )}
+          {keys.length
+            ? text(
+                '核对后保留你改过的项，其余采用最新设置。试算会重新计算，确认后再保存。',
+                'Review keeps your edits and updates the other fields. Check the new estimates before saving.',
+              )
+            : text(
+                '最新设置已包含你的修改。核对后即可清除相同的草稿。',
+                'Your edits already match the latest settings. Review to clear the draft.',
+              )}
         </Note>
       )}
     </div>
@@ -102,12 +140,14 @@ export function SettingsChanges({
 
 export function ActivitySettings({
   config,
+  needsReview,
   disabled,
   onChange,
   welfareBalance,
   needsPeriod,
 }: {
   config: ActivitiesConfig;
+  needsReview: boolean;
   disabled: boolean;
   onChange: (value: ActivitiesConfig) => void;
   welfareBalance?: bigint;
@@ -116,7 +156,33 @@ export function ActivitySettings({
   const text = useLoanText();
   const { t } = useTranslation();
   const normalized = normalizedConfig(config);
-  const validLoan = validLoanConfig(normalized);
+  const { valid: validLoan, issues, limit } = checkLoanDraft(config);
+  const receiveHint = text(
+    '大于 0、小于 1，最多三位小数。',
+    'Between 0 and 1, with up to three decimal places.',
+  );
+  const repayHint = text(
+    '大于 1，最多三位小数。',
+    'Greater than 1, with up to three decimal places.',
+  );
+  function tierError(index: number) {
+    switch (issues[tierFields[index]]) {
+      case 'amount':
+        return text(
+          '请输入 1 到 9,000,000,000,000 之间的整数，开头不加零。',
+          'Enter a whole number from 1 to 9,000,000,000,000 without leading zeros.',
+        );
+      case 'order':
+        return text(`须高于第 ${index} 档。`, `Enter an amount greater than tier ${index}.`);
+      case 'limit': {
+        const maximum = formatCredits(String(limit));
+        return text(
+          `按当前还款比例，最多可填 ${maximum}。也可以调低还款比例。`,
+          `This repayment ratio allows up to ${maximum}. You can also lower the ratio.`,
+        );
+      }
+    }
+  }
   const gameCredits = text('游戏积分', 'game credits');
   const cap = activityAmount(config.welfare.cap);
   const share = welfareBalance !== undefined ? welfareBalance / 10n : null;
@@ -218,7 +284,7 @@ export function ActivitySettings({
                   {text('低保池余额', 'Welfare pool')} <Amount value={welfareBalance} /> ·{' '}
                 </>
               )}
-              {share !== null && cap !== null && (
+              {!needsReview && share !== null && cap !== null && (
                 <>
                   {text('单次金额试算', 'Estimated payout per claim')}{' '}
                   <Amount
@@ -268,12 +334,17 @@ export function ActivitySettings({
                 'The platform pays game credits and collects general credits at confirmation. The platform’s game balance and the borrower’s general balance may go below zero.',
               )}
               meta={
-                validLoan
-                  ? text('到账 × ', 'Receive × ') +
-                    normalized.loan_a +
-                    text(' · 还款 × ', ' · Repay × ') +
-                    normalized.loan_b
-                  : undefined
+                needsReview
+                  ? text(
+                      '按最新设置核对后重新试算',
+                      'Review the latest settings to update the estimates',
+                    )
+                  : validLoan
+                    ? text('到账 × ', 'Receive × ') +
+                      normalized.loan_a +
+                      text(' · 还款 × ', ' · Repay × ') +
+                      normalized.loan_b
+                    : text('请检查额度与比例', 'Check amounts and ratios')
               }
             >
               <fieldset className="nb-fieldset" disabled={disabled}>
@@ -281,17 +352,14 @@ export function ActivitySettings({
                   <Field
                     size="short"
                     label={text('到账比例', 'Disbursement ratio')}
-                    help={text(
-                      '大于 0、小于 1，最多三位小数。',
-                      'Between 0 and 1, with up to three decimal places.',
-                    )}
+                    error={issues.disbursement ? receiveHint : undefined}
+                    help={issues.disbursement ? undefined : receiveHint}
                   >
                     {(props) => (
                       <Affix
                         {...props}
                         unit={text('× 额度', '× amount')}
                         inputMode="decimal"
-                        maxLength={17}
                         value={config.loan_a}
                         onChange={(event) => onChange({ ...config, loan_a: event.target.value })}
                       />
@@ -300,17 +368,23 @@ export function ActivitySettings({
                   <Field
                     size="short"
                     label={text('还款比例', 'Repayment ratio')}
-                    help={text(
-                      '大于 1，最多三位小数。',
-                      'Greater than 1, with up to three decimal places.',
-                    )}
+                    error={
+                      issues.repayment === 'limit'
+                        ? text(
+                            '按这个比例，连 1、2、3 三档也会超出还款上限。请调低比例。',
+                            'Even tiers of 1, 2 and 3 would exceed the repayment limit. Lower the ratio.',
+                          )
+                        : issues.repayment
+                          ? repayHint
+                          : undefined
+                    }
+                    help={issues.repayment ? undefined : repayHint}
                   >
                     {(props) => (
                       <Affix
                         {...props}
                         unit={text('× 额度', '× amount')}
                         inputMode="decimal"
-                        maxLength={17}
                         value={config.loan_b}
                         onChange={(event) => onChange({ ...config, loan_b: event.target.value })}
                       />
@@ -325,8 +399,9 @@ export function ActivitySettings({
                     <Field
                       size="short"
                       key={index}
+                      error={tierError(index)}
                       help={
-                        validLoan ? (
+                        validLoan && !needsReview ? (
                           <>
                             {text('到账', 'Receive')}{' '}
                             <Amount
@@ -349,7 +424,6 @@ export function ActivitySettings({
                           {...props}
                           unit={t('admin.activities.units.credits')}
                           inputMode="numeric"
-                          maxLength={13}
                           value={value}
                           onChange={(event) => {
                             const loan_tiers: [string, string, string] = [...config.loan_tiers];
@@ -363,14 +437,6 @@ export function ActivitySettings({
                 </Fields>
               </fieldset>
             </Fold>
-            {!validLoan && (
-              <Note tone="bad">
-                {text(
-                  '三档额度须为递增的正整数。请检查比例，最高还款额不能超过 9,000,000,000,000 通用积分。',
-                  'Enter three increasing whole amounts above zero. Check the ratios and keep the largest repayment within 9,000,000,000,000 general credits.',
-                )}
-              </Note>
-            )}
           </div>
         </div>
       </PanelBody>

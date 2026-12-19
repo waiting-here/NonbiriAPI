@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { DonationUsesPanel } from '@shared/components/DonationUsesPanel';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
 import { OwnerUseAddition } from './OwnerUseAddition';
@@ -99,10 +100,10 @@ const row = (id: string, service: string, status: 'approved' | 'rejected' | 'pen
 });
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
-const page = (data: unknown[]) => ({
+const page = (data: unknown[], size: number) => ({
   data,
   next_cursor: null,
-  pagination: { page: '1', page_size: 20, total_items: String(data.length), total_pages: '1' },
+  pagination: { page: '1', page_size: size, total_items: String(data.length), total_pages: '1' },
 });
 beforeEach(() => {
   mocks.read.mockReset();
@@ -110,8 +111,11 @@ beforeEach(() => {
 });
 
 describe('owner protocol resubmission', () => {
-  async function setup(lost = false) {
+  async function setup(lost = false, showControls = false) {
     const writes: { body: unknown; key: string | null }[] = [];
+    const reads: string[] = [];
+    const checks: typeof writes = [];
+    let withdrawn = false;
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(async (input, init) => {
@@ -130,6 +134,13 @@ describe('owner protocol resubmission', () => {
               },
             ],
           });
+        if (url.pathname === '/api/donations/3/uses/status' && init?.method === 'POST') {
+          checks.push({
+            body: JSON.parse(String(init.body)),
+            key: new Headers(init.headers).get('Idempotency-Key'),
+          });
+          return json({ status: 'applied' });
+        }
         if (url.pathname === '/api/donations/3/uses' && init?.method === 'POST') {
           writes.push({
             body: JSON.parse(String(init.body)),
@@ -148,15 +159,39 @@ describe('owner protocol resubmission', () => {
             201,
           );
         }
-        if (url.pathname === '/api/donations/3/uses')
+        if (url.pathname === '/api/donations/3/uses/6/pending' && init?.method === 'DELETE') {
+          withdrawn = true;
+          return json({});
+        }
+        if (url.pathname === '/api/donations/3/uses') {
+          reads.push(url.search);
+          const use = row('6', 'responses', 'pending');
+          use.capabilities.can_manage = true;
+          const current = withdrawn
+            ? {
+                ...use,
+                revision: '10',
+                pending: null,
+                latest: { ...use.latest, status: 'withdrawn' },
+              }
+            : use;
           return json(
-            page([row('2', 'chat_completions', 'approved'), row('6', 'responses', 'pending')]),
+            page(
+              [row('2', 'chat_completions', 'approved'), current],
+              Number(url.searchParams.get('page_size')),
+            ),
           );
+        }
         throw Error('Unexpected ' + url.pathname);
       }),
     );
     const view = await renderWithProviders(
-      <OwnerUseAddition accountId="1" donationId="3" donationRevision="2" donationKey={member} />,
+      <>
+        <OwnerUseAddition accountId="1" donationId="3" donationRevision="2" donationKey={member} />
+        {showControls && (
+          <DonationUsesPanel role="owner" accountId="1" donationId="3" donationKeyId="4" />
+        )}
+      </>,
       { station: 'user', role: 'user' },
     );
     view.queryClient.setQueryData(['user', 'session'], {
@@ -165,8 +200,26 @@ describe('owner protocol resubmission', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Submit update' })).toBeEnabled(),
     );
-    return { ...view, writes };
+    return { ...view, writes, reads, checks };
   }
+  it('uses the newly withdrawn revision in a sharing form that was already open', async () => {
+    const view = await setup(false, true);
+    const withdraw = { name: 'Withdraw pending content' };
+    await view.user.click(await screen.findByRole('button', withdraw));
+    const dialog = await screen.findByRole('alertdialog');
+    await view.user.click(within(dialog).getByRole('button', withdraw));
+    await waitFor(() => expect(screen.queryByRole('button', withdraw)).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Submit update' })).toBeEnabled(),
+    );
+    const reads = view.reads.length;
+    await view.user.click(screen.getByRole('button', { name: 'Submit update' }));
+    await screen.findByText('Update submitted for review.');
+    expect(view.writes[0]?.body).toMatchObject({
+      items: expect.arrayContaining([{ native_service: 'responses', expected_revision: '10' }]),
+    });
+    expect(reads).toBe(2);
+  });
   it('submits all protocol services including approved and already pending services without selection', async () => {
     const view = await setup();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
@@ -188,12 +241,12 @@ describe('owner protocol resubmission', () => {
       discovery_source_revision: null,
     });
   });
-  it('replays an uncertain resubmission with its original complete body and operation key', async () => {
+  it('checks an uncertain resubmission with its original complete body and operation key', async () => {
     const view = await setup(true);
     await view.user.click(screen.getByRole('button', { name: 'Submit update' }));
     await screen.findByText('Update submitted for review.');
-    expect(view.writes).toHaveLength(2);
-    expect(view.writes[0]).toEqual(view.writes[1]);
+    expect(view.writes).toHaveLength(1);
+    expect(view.checks).toEqual(view.writes);
     expect(view.writes[0]?.key).toBeTruthy();
   });
 });

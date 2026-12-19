@@ -117,6 +117,35 @@ async function open(
 }
 afterEach(() => vi.unstubAllGlobals());
 describe('endpoint policy management', () => {
+  it('explains rejected searches and counts the actual query before applying it', async () => {
+    const data = fixture();
+    const { user } = await open();
+    const search = await screen.findByRole('searchbox', { name: 'Search endpoints' });
+    const submit = screen.getByRole('button', { name: 'Search' });
+    await screen.findByText(identity.base_url);
+    const before = data.requests.length;
+    const long = 'https://north.example/' + 'a'.repeat(112);
+    fireEvent.change(search, { target: { value: long } });
+    expect(search).toHaveValue(long);
+    expect(search).toHaveAccessibleDescription(/128/);
+    expect(submit).toBeDisabled();
+    await user.click(search);
+    await user.keyboard('{Enter}');
+    expect(data.requests).toHaveLength(before);
+    fireEvent.change(search, { target: { value: 'a\u0001b' } });
+    expect(search).toHaveAccessibleDescription(/control/i);
+    const exact = '🌊'.repeat(128);
+    fireEvent.change(search, { target: { value: ' ' + exact + ' ' } });
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    await waitFor(() => expect(data.requests).toHaveLength(before + 1));
+    const applied = new URL(data.requests.at(-1)!, 'https://example.test').searchParams;
+    expect(applied.get('q')).toBe(exact);
+    expect(applied.get('page')).toBe('1');
+    expect(applied.get('page_size')).toBe('10');
+    expect(search).toHaveValue(exact);
+  });
+
   it('restores the private outbound route filter and its page on browser back', async () => {
     const data = fixture();
     data.routeCount(21);
@@ -158,39 +187,42 @@ describe('endpoint policy management', () => {
     expect(panel.getByRole('textbox', { name: 'Go to page' })).toHaveValue('2');
     expect(panel.getByText('https://provider-20.example/v1')).toBeVisible();
   });
-  it.each(['charity.backoff', 'egress.read'] as const)(
-    'loads only the separately granted %s section',
-    async (grant) => {
-      const data = fixture();
-      const view = await renderWithProviders(<EndpointPolicies role="steward" accountId="7" />, {
-        station: 'user',
-        route: '/endpoint-policies',
-      });
-      expect(view.queryClient.getQueryState(['user', 'session'])).toBeUndefined();
-      const policy = defaultStewardPermissions(0);
-      policy.permissions[grant] = true;
-      act(() =>
-        view.queryClient.setQueryData(['user', 'session'], {
-          user: { id: '7', effective_level: 5, steward_permissions: policy },
-        }),
+  it.each([5, 6])('opens an old routes bookmark as rules only for level %i', async (level) => {
+    const data = fixture();
+    const view = await renderWithProviders(<EndpointPolicies role="steward" accountId="7" />, {
+      station: 'user',
+      route: '/endpoint-policies?view=routes&routes_page=2&q=provider',
+    });
+    const policy = defaultStewardPermissions(level);
+    policy.permissions['charity.backoff'] = true;
+    act(() => {
+      view.queryClient.setQueryData(
+        ['user', 'operations', 'steward', 'endpoint-policies', 'routes', '7:' + level + ':0'],
+        {
+          enabled: false,
+          mode: 'worker',
+          worker_origin: 'https://old-worker.example',
+          routes: [],
+        },
       );
-      if (grant === 'egress.read') {
-        await screen.findByText('https://gateway.example');
-        expect(data.requests.some((path) => path.includes('backoff'))).toBe(false);
-        await view.user.click(screen.getByRole('tab', { name: 'Extra backoff rules' }));
-      } else {
-        await screen.findByRole('button', { name: 'Edit rules' });
-        expect(data.requests.some((path) => path.includes('cloudflare-routes'))).toBe(false);
-        await view.user.click(screen.getByRole('tab', { name: 'Outbound routes' }));
-      }
-      expect(await screen.findByText(permissionCopy.management.permissions.denied)).toBeVisible();
-      expect(
-        data.requests.every((path) =>
-          grant === 'egress.read' ? !path.includes('backoff') : !path.includes('cloudflare-routes'),
-        ),
-      ).toBe(true);
-    },
-  );
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '7', effective_level: level, steward_permissions: policy },
+      });
+    });
+    expect(await screen.findByRole('button', { name: 'Edit rules' })).toBeVisible();
+    expect(screen.getByRole('searchbox', { name: 'Search endpoints' })).toHaveValue('provider');
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByText(/outbound routes|old-worker.example/i)).toBeNull();
+    expect(data.requests.some((path) => path.includes('cloudflare-routes'))).toBe(false);
+    expect(data.requests.some((path) => path.includes('endpoint-backoff-policies'))).toBe(true);
+    act(() =>
+      view.queryClient.setQueryData(['user', 'session'], {
+        user: { id: '8', effective_level: 5, steward_permissions: defaultStewardPermissions(5) },
+      }),
+    );
+    expect(await screen.findByText(permissionCopy.management.permissions.denied)).toBeVisible();
+    expect(screen.queryByText('https://provider.example/v1')).toBeNull();
+  });
 
   it('retains list filters, page and draft while switching tabs and returning', async () => {
     const data = fixture();

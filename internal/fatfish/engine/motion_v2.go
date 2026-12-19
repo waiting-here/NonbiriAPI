@@ -67,7 +67,7 @@ func (engine *Engine) moveSubstepV2(fish *FishState, start Point, distance int64
 		return
 	}
 	denominator := int64(5000)
-	if engine.level.EngineVersion == EngineVersion {
+	if engine.level.EngineVersion == engineV3 {
 		denominator = turnDenominatorV3
 		if base == 138 {
 			base = frontTurnNumeratorV3
@@ -75,6 +75,10 @@ func (engine *Engine) moveSubstepV2(fish *FishState, start Point, distance int64
 			base = sideTurnNumeratorV3
 		}
 	}
+	applyMotionTurn(fish, base, denominator)
+}
+
+func applyMotionTurn(fish *FishState, base, denominator int64) {
 	accumulated := fish.Motion.TurnRemainder + base*turnFactor(NextTurnWord(&fish.RNG))
 	fish.Motion.TurnRemainder = accumulated % denominator
 	fish.Heading = positiveMod(fish.Heading+fish.TurnDir*int(accumulated/denominator), 4096)

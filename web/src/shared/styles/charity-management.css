@@ -10,6 +10,16 @@
 .charity-management :is(.charity-model-editor, .donation-key-editor) {
   width: 100%;
 }
+/* A short table action must keep its intrinsic width in the 1% action column. */
+.charity-donations .nb-btn:not(.nb-row-action),
+.economy-donation-card .nb-btn,
+.charity-management .donation-key-editor .nb-btn {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
 .charity-management .donation-key-editor h5 {
   font-size: 1rem;
   margin-block: 1rem 0.5rem;
@@ -120,6 +130,62 @@
 }
 .charity-donations__list {
   container: donations-list / inline-size;
+}
+
+/* The owner and station views nest the same controls inside different cards. */
+.charity-donations__panes > .nb-detail-target,
+.economy-donation-card {
+  container: donation-detail / inline-size;
+}
+.charity-donations__panes > .nb-detail-target .card,
+.economy-donation-card.card {
+  padding-inline: min(var(--nb-space-4), 4%);
+  overflow-wrap: anywhere;
+}
+.charity-donations__panes .nb-detail-target .nb-subcard:not(.nb-unframed) {
+  padding-inline: min(var(--nb-space-3), 3%);
+}
+.charity-donations__panes .nb-detail-target :is(.nb-fold__body, .nb-fold > summary) {
+  padding-inline: min(var(--nb-space-4), 4%);
+}
+.charity-donations .nb-badge,
+.economy-donation-card .nb-badge {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container donation-detail (width < 28rem) {
+  /* Keep space for native date fields with seconds, with or without the per-key fold. */
+  .charity-donations__panes
+    .nb-detail-target
+    :is(.donation-key-details, .recurring-limits-disclosure)
+    > .nb-fold__body,
+  .economy-donation-card .recurring-limits-disclosure > .nb-fold__body {
+    padding-inline: 0;
+  }
+  .nb-fold.recurring-limits-disclosure {
+    border: 0;
+  }
+  .recurring-limits-disclosure .recurring-limits__rule-body {
+    padding-inline: min(0.5rem, 2%);
+  }
+  .recurring-limits-disclosure .recurring-limits__rule-body input[type='datetime-local'] {
+    padding-inline: 0.375rem;
+  }
+  :is(.nb-detail-target, .economy-donation-card) :is(.nb-btn, .nb-input) {
+    padding-inline: min(var(--nb-space-3), 5%);
+  }
+  :is(.nb-detail-target, .economy-donation-card) .nb-note {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-2);
+    padding-inline: min(var(--nb-space-3), 4%);
+  }
+  :is(.nb-detail-target, .economy-donation-card) .nb-note > :last-child:not(:empty) {
+    grid-column: 1;
+  }
+  :is(.nb-detail-target, .economy-donation-card) .nb-note > :last-child:empty {
+    display: none;
+  }
 }
 @container donations-list (width < 52rem) {
   .charity-donations__list .nb-table-wrap {

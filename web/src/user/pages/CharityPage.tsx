@@ -4,6 +4,7 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { Tabs } from '@shared/components/ui';
 import { isNotFoundError } from '@shared/query/http';
+import { DonationDetailState } from '@shared/components/charity/DonationDetailState';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { UserPageGate } from '../components/UserPageGate';
@@ -35,7 +36,7 @@ function DonationDetailContent({ donationID }: { donationID: string }) {
   const listReturn = listReturnPath(location.state, '/charity');
   const returnTo = listReturn === '/charity' ? '/charity?tab=donations' : listReturn;
   const valid = validDonationID(donationID);
-  const donation = useDonation(valid ? donationID : undefined, valid);
+  const donation = useDonation(accountID, valid ? donationID : undefined);
   return (
     <div className="page page--detail economy-page economy-charity-page">
       <PageHeader
@@ -43,7 +44,7 @@ function DonationDetailContent({ donationID }: { donationID: string }) {
         description={t('user.charity.donationDetailDescription')}
         back={<Link to={returnTo}>{t('user.charity.backToDonations')}</Link>}
       />
-      {!valid ? (
+      {!valid || isNotFoundError(donation.error) ? (
         <EmptyState
           title={t('user.charity.donationNotFound')}
           body={t('user.charity.donationNotFoundBody')}
@@ -53,45 +54,33 @@ function DonationDetailContent({ donationID }: { donationID: string }) {
             </Link>
           }
         />
-      ) : donation.isPending ? (
-        <LoadingState />
-      ) : donation.error && isNotFoundError(donation.error) ? (
-        <EmptyState
-          title={t('user.charity.donationNotFound')}
-          body={t('user.charity.donationNotFoundBody')}
-          action={
-            <Link className="nb-btn nb-btn--secondary" to={returnTo}>
-              {t('user.charity.backToDonations')}
-            </Link>
-          }
-        />
-      ) : donation.error ? (
-        <ErrorState error={donation.error} onRetry={() => void donation.refetch()} />
       ) : (
-        <>
-          <CharitySafetyNotice />
-          <DonationCard
-            key={accountID}
-            donation={donation.data}
-            accountID={accountID}
-            showDetailLink={false}
-            disabled={donation.isFetching}
-            keysContent={
-              accountID ? (
-                <OwnerDonationKeys
-                  key={`${accountID}:${donationID}`}
-                  accountID={accountID}
-                  donationID={donationID}
-                  status={donation.data.status}
-                  summary={donation.data.useSummary}
-                  singleKey={donation.data.keys.length === 1}
-                />
-              ) : (
-                <LoadingState />
-              )
-            }
-          />
-        </>
+        <DonationDetailState query={donation}>
+          {(data) => (
+            <>
+              <CharitySafetyNotice />
+              <DonationCard
+                key={`${accountID}:${donationID}`}
+                donation={data}
+                readAt={donation.dataUpdatedAt}
+                disabled={donation.isFetching || Boolean(donation.error)}
+                keysContent={
+                  accountID ? (
+                    <OwnerDonationKeys
+                      key={`${accountID}:${donationID}`}
+                      accountID={accountID}
+                      donationID={donationID}
+                      status={data.status}
+                      directory={data.keys}
+                    />
+                  ) : (
+                    <LoadingState />
+                  )
+                }
+              />
+            </>
+          )}
+        </DonationDetailState>
       )}
     </div>
   );

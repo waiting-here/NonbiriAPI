@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/auth"
@@ -34,6 +35,33 @@ func acceptsAsyncSearch(request *http.Request) bool {
 	return false
 }
 
+// Resolve a rolling period once, before a slow list can hand off to a background
+// search. Later pages and exports use the exact [from,to) returned by the first
+// response, including the current second.
+func parseNumberedLogPeriod(raw, role string, now int64) (ListFilter, string, error) {
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return ListFilter{}, "", ErrInvalid
+	}
+	lookback := values["lookback_seconds"]
+	values.Del("lookback_seconds")
+	filter, err := parseListValues(values, role, false)
+	if err != nil || len(lookback) == 0 {
+		return filter, "", err
+	}
+	if len(lookback) != 1 || filter.Page == nil || filter.From != nil || filter.To != nil || now < 0 || now >= maxUnixSecond {
+		return ListFilter{}, "", ErrInvalid
+	}
+	seconds, ok := parseCanonicalInt64(lookback[0], 1, requestLogRetentionSeconds)
+	if !ok {
+		return ListFilter{}, "", ErrInvalid
+	}
+	to := now + 1
+	from := max(0, to-seconds)
+	filter.From, filter.To = &from, &to
+	return filter, strconv.FormatInt(from, 10) + "," + strconv.FormatInt(to, 10), nil
+}
+
 func (api *HTTPAPI) listLogs(w http.ResponseWriter, request *http.Request, scope logSearchScope) {
 	ctx := request.Context()
 	async := acceptsAsyncSearch(request)
@@ -53,7 +81,7 @@ func (api *HTTPAPI) listLogs(w http.ResponseWriter, request *http.Request, scope
 	if !requireNoBody(w, request) {
 		return
 	}
-	filter, parseErr := parseListFilter(request.URL.RawQuery, scope.role, false)
+	filter, period, parseErr := parseNumberedLogPeriod(request.URL.RawQuery, scope.role, api.repository.now().Unix())
 	if parseErr != nil {
 		writeLogError(w, parseErr)
 		return
@@ -70,6 +98,9 @@ func (api *HTTPAPI) listLogs(w http.ResponseWriter, request *http.Request, scope
 		}
 	}
 	if err == nil {
+		if period != "" {
+			w.Header().Set("X-Nonbiri-Log-Window", period)
+		}
 		writeSearchPage(w, scope, page)
 		return
 	}
@@ -84,6 +115,9 @@ func (api *HTTPAPI) listLogs(w http.ResponseWriter, request *http.Request, scope
 	if err != nil {
 		writeSearchError(w, err)
 		return
+	}
+	if period != "" {
+		w.Header().Set("X-Nonbiri-Log-Window", period)
 	}
 	w.Header().Set("Preference-Applied", "respond-async")
 	writePendingSearch(w, id)

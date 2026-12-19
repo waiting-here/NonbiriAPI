@@ -47,15 +47,6 @@ function anchorFor(key, defaultAnchor) {
   if (key.includes('.capabilityBody.'))
     return 't(`user.charity.capabilityBody.${capability.state}`)';
   if (key.includes('.intakeBody.')) return 't(`user.charity.intakeBody.${state}`)';
-  if (key.endsWith('.withdraw') || key.endsWith('.terminate')) {
-    return "t(`user.charity.${confirmation === 'withdraw' ? 'withdraw' : 'terminate'}`)";
-  }
-  if (key.endsWith('.withdrawTitle') || key.endsWith('.terminateTitle')) {
-    return "user.charity.${confirmation === 'withdraw' ? 'withdrawTitle' : 'terminateTitle'}";
-  }
-  if (key.endsWith('.withdrawBody') || key.endsWith('.terminateBody')) {
-    return "user.charity.${confirmation === 'withdraw' ? 'withdrawBody' : 'terminateBody'}";
-  }
   if (key.includes('.welfare.body.')) return 't(`user.activities.welfare.body.${welfare.state}`)';
   if (key.includes('.thursday.body.'))
     return 't(`user.activities.thursday.body.${thursday.state}`)';
@@ -121,13 +112,13 @@ const dynamicCopyKeys = [
       'The directory format selector uses the explicit supported formats.',
     ),
   ),
-  ...['pending', 'disabled', 'suspended', 'exhausted', 'expired', 'ended'].map((state) =>
+  ...['pending', 'disabled', 'suspended', 'ended'].map((state) =>
     entry(
       'common',
       `common.operations.charity.sourceBrowser.stateReason.${state}`,
       'src/shared/components/CharitySourceBrowser.tsx',
       't(`common.operations.charity.sourceBrowser.stateReason.${key.charity_state}`)',
-      'The normalized donation key state is closed; available returns no blocking reason.',
+      'Available has no restriction. Quota and rate limits have dedicated explanations.',
     ),
   ),
   // Common charity state/decision/validation domains are finite typed unions.
@@ -163,6 +154,8 @@ const dynamicCopyKeys = [
     'common.operations.charity.validation.priceLimit',
     'common.operations.charity.validation.countLimits',
     'common.operations.charity.validation.tokenReserve',
+    'common.operations.charity.validation.splitTokenLimit',
+    'common.operations.charity.validation.splitTokenReserve',
     'common.operations.charity.validation.safeNote',
     'common.operations.charity.validation.reviewReason',
     'common.operations.charity.validation.expiry',
@@ -189,22 +182,6 @@ const dynamicCopyKeys = [
       charityModels,
       't(`common.operations.charity.validation.${validationError}`)',
       'Model validation returns this finite configuration error code.',
-    ),
-  ),
-  // Common donation-key terminal reasons are mapped from a closed wire union.
-  ...[
-    'common.operations.charity.endedReasonValue.withdrawn',
-    'common.operations.charity.endedReasonValue.terminated',
-    'common.operations.charity.endedReasonValue.expired',
-    'common.operations.charity.endedReasonValue.memberRemoved',
-    'common.operations.charity.endedReasonValue.accountDeleted',
-  ].map((key) =>
-    entry(
-      'common',
-      key,
-      charityKeyOps,
-      '`common.operations.charity.endedReasonValue.${endedReasonKey[item.ended_reason]}`',
-      'The ended-reason lookup maps the five-value DonationEndedReason union to this exact leaf.',
     ),
   ),
   // Common charity pricing side labels are selected from a two-value tuple.
@@ -328,37 +305,6 @@ const dynamicCopyKeys = [
       'The review action is constrained to the explicit approve/reject pair for the steward role.',
     ),
   ),
-  // Shared charity management statuses use the closed donation-status union.
-  ...[
-    'admin.charity.status.pending',
-    'admin.charity.status.approved',
-    'admin.charity.status.rejected',
-    'admin.charity.status.deleted',
-    'admin.charity.status.expired',
-  ].map((key) =>
-    entry(
-      'admin',
-      key,
-      charityDonations,
-      "t(charityStatusKey(role, review.data?.status ?? 'pending'))",
-      'charityStatusKey receives the finite pending/approved/rejected/deleted/expired status union.',
-    ),
-  ),
-  ...[
-    'user.steward.status.pending',
-    'user.steward.status.approved',
-    'user.steward.status.rejected',
-    'user.steward.status.deleted',
-    'user.steward.status.expired',
-  ].map((key) =>
-    entry(
-      'user',
-      key,
-      charityDonations,
-      "t(charityStatusKey(role, review.data?.status ?? 'pending'))",
-      'charityStatusKey receives the finite pending/approved/rejected/deleted/expired status union.',
-    ),
-  ),
   // Shared charity management token-price labels use the closed field/side product.
   ...[
     'admin.charity.uncached_user_price_milli',
@@ -397,25 +343,6 @@ const dynamicCopyKeys = [
     ),
   ),
 
-  // User charity capability state/body domains are finite normalized unions.
-  ...[
-    'user.charity.capabilityState.feature_disabled',
-    'user.charity.capabilityState.no_models',
-    'user.charity.capabilityState.no_candidates',
-    'user.charity.capabilityState.available',
-    'user.charity.capabilityBody.feature_disabled',
-    'user.charity.capabilityBody.no_models',
-    'user.charity.capabilityBody.no_candidates',
-    'user.charity.capabilityBody.available',
-  ].map((key) =>
-    entry(
-      'user',
-      key,
-      charityPanels,
-      anchorFor(key, 't(`user.charity.capabilityState.${capability.state}`)'),
-      'The normalized capability state is a four-value closed union.',
-    ),
-  ),
   // User charity intake state/body domains are finite.
   ...[
     'user.charity.intakeState.open',
@@ -462,17 +389,12 @@ const dynamicCopyKeys = [
       'Donation status is normalized to the five-value pending/approved/rejected/deleted/expired union.',
     ),
   ),
-  // User charity key state labels are finite outputs of keyStateKeys.
+  // User charity key state labels mirror the server decision.
   ...[
     'user.charity.keyState.pending',
     'user.charity.keyState.disabled',
-    'user.charity.keyState.physical_disabled',
     'user.charity.keyState.suspended',
-    'user.charity.keyState.failure_disabled',
-    'user.charity.keyState.charity_paused',
-    'user.charity.keyState.price_exhausted',
-    'user.charity.keyState.calls_exhausted',
-    'user.charity.keyState.tokens_exhausted',
+    'user.charity.keyState.rate_limited',
     'user.charity.keyState.exhausted',
     'user.charity.keyState.expired',
     'user.charity.keyState.ended',
@@ -482,44 +404,8 @@ const dynamicCopyKeys = [
       'user',
       key,
       charityPanels,
-      't(`user.charity.keyState.${state}`)',
-      'keyStateKeys emits only this explicitly reviewed set of terminal, blocking, quota, and available states.',
-    ),
-  ),
-  // User charity ended-reason labels use the finite normalized union.
-  ...[
-    'user.charity.endedReasonValue.member_removed',
-    'user.charity.endedReasonValue.withdrawn',
-    'user.charity.endedReasonValue.terminated',
-    'user.charity.endedReasonValue.expired',
-    'user.charity.endedReasonValue.account_deleted',
-  ].map((key) =>
-    entry(
-      'user',
-      key,
-      charityPanels,
-      't(`user.charity.endedReasonValue.${donationKey.endedReason}`)',
-      'Ended reason is normalized to the five-value member_removed/withdrawn/terminated/expired/account_deleted union.',
-    ),
-  ),
-  // User charity confirmation copy is selected from a closed action pair.
-  ...[
-    'user.charity.withdraw',
-    'user.charity.terminate',
-    'user.charity.withdrawTitle',
-    'user.charity.withdrawBody',
-    'user.charity.terminateTitle',
-    'user.charity.terminateBody',
-  ].map((key) =>
-    entry(
-      'user',
-      key,
-      charityPanels,
-      anchorFor(
-        key,
-        "user.charity.${confirmation === 'withdraw' ? 'withdrawTitle' : 'terminateTitle'}",
-      ),
-      'Confirmation is constrained to withdraw or terminate and selects this exact title/body/action leaf.',
+      't(`user.charity.keyState.${donationKey.charityState}`)',
+      'The donation key reader only accepts these eight states.',
     ),
   ),
   // Legal pages resolve the authoritative locale through a finite locale union.

@@ -1,6 +1,6 @@
 .gacha-stats-detail {
   min-inline-size: 0;
-  scroll-margin-block-start: var(--nb-space-16);
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
 }
 .gacha-pool-statistics,
 .gacha-shop-statistics,
@@ -108,6 +108,16 @@
   }
 }
 @media (width < 40rem) {
+  .gacha-stats-detail .nb-panel__head > .nb-inline,
+  .gacha-stats-links {
+    inline-size: 100%;
+  }
+  .gacha-stats-links > button {
+    flex-basis: 100%;
+  }
+  .gacha-stats-links > a {
+    flex: 1 1 auto;
+  }
   .gacha-stats-summary {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -9,6 +9,67 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/routing"
 )
 
+func TestManualRenameRejectsStaleEditAndDelete(t *testing.T) {
+	ctx := t.Context()
+	env := newResourceTestEnvironment(t)
+	user := env.seedUser(t, "manual-rename-owner")
+	endpointID := resourceTestID(t, env.createEndpoint(t, user, resourceTestKey('a')).ID)
+	keyID := resourceTestID(t, env.createEndpointKey(t, user, endpointID, resourceTestKey('b')).ID)
+	input := []ManualCatalogInput{{UpstreamModelID: "first", Provider: "Day"}}
+	create := resourceTestMutation(t, resourceTestKey('c'), "POST", routeManualCatalog, []int64{endpointID, keyID}, createManualCanonical{Entries: input})
+	added, err := env.repository.CreateManualEntries(ctx, user, endpointID, keyID, create, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entryID := resourceTestID(t, added.Value.Entries[0].ID)
+	path := []int64{endpointID, keyID, entryID}
+	edit := func(key byte, name, note, revision string) (MutationResult[ManualUpdateResponse], error) {
+		mutation := resourceTestMutation(t, resourceTestKey(key), "PATCH", routeManualEntry, path, updateManualCanonical{
+			UpstreamModelID: name, Provider: note, ExpectedPairRevision: revision, Replacements: []bindingReplacementCanonical{},
+		})
+		return env.repository.UpdateManualEntry(ctx, user, endpointID, keyID, entryID, mutation, UpdateManualInput{
+			UpstreamModelID: name, Provider: note, ExpectedPairRevision: resourceTestID(t, revision),
+		})
+	}
+	renamed, err := edit('d', "second", "Corrected", "1")
+	if err != nil || len(renamed.Value.Entries) != 1 {
+		t.Fatalf("rename: %v", err)
+	}
+	if _, err := edit('e', "first", "Late draft", "1"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale note on a renamed entry: %v", err)
+	}
+	remove := resourceTestMutation(t, resourceTestKey('f'), "DELETE", routeManualEntry, path, deleteManualCanonical{
+		ExpectedPairRevision: "1", Replacements: []bindingReplacementCanonical{},
+	})
+	if _, err := env.repository.DeleteManualEntry(ctx, user, endpointID, keyID, entryID, remove, DeleteManualInput{ExpectedPairRevision: 1}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale delete on a renamed entry: %v", err)
+	}
+
+	// Reusing the original name or moving to a pair that already has a higher
+	// revision must not make a previous edit valid again.
+	if _, err := env.store.DB().Exec(`INSERT INTO model_pair_catalog(endpoint_key_id,normalized_model_id,pair_revision,updated_at) VALUES(?,'existing',7,?)`, keyID, resourceTestNow); err != nil {
+		t.Fatal(err)
+	}
+	for i, step := range [][3]string{{"first", "2", "3"}, {"existing", "3", "8"}, {"final", "8", "9"}} {
+		result, err := edit('g'+byte(i), step[0], "Corrected", step[1])
+		if err != nil || len(result.Value.Entries) != 1 {
+			t.Fatalf("rename to %s: %v", step[0], err)
+		}
+		entry := result.Value.Entries[0]
+		if entry.ID != added.Value.Entries[0].ID || entry.PairRevision != step[2] || entry.SourceRevision != step[2] || entry.UpstreamModelID != step[0] {
+			t.Fatalf("unexpected renamed entry: %+v", entry)
+		}
+	}
+	replayed, err := edit('d', "second", "Corrected", "1")
+	if err != nil || !replayed.Replayed || !reflect.DeepEqual(replayed.Body, renamed.Body) {
+		t.Fatalf("replay after later edits: %v", err)
+	}
+	view, err := env.repository.GetCatalog(ctx, user, endpointID, keyID, 100, "")
+	if err != nil || len(view.ManualEntries) != 1 || view.ManualEntries[0].UpstreamModelID != "final" || view.ManualEntries[0].Provider != "Corrected" {
+		t.Fatalf("catalog after replay: %+v, %v", view, err)
+	}
+}
+
 func TestManualPairRevisionsAtomicReplacementBindingOrderAndRoutingSnapshot(t *testing.T) {
 	environment := newResourceTestEnvironment(t)
 	userID := environment.seedUser(t, "catalog-model-owner")
@@ -53,12 +114,14 @@ func TestManualPairRevisionsAtomicReplacementBindingOrderAndRoutingSnapshot(t *t
 	})
 	updated, err := environment.repository.UpdateManualEntry(context.Background(), userID, endpointID, keyID, entryAID, updateManual, updateInput)
 	if err != nil || len(updated.Value.Entries) != 1 || updated.Value.Entries[0].UpstreamModelID != "vendor/C" ||
-		updated.Value.Entries[0].PairRevision != "1" || len(updated.Value.AffectedModels) != 1 ||
+		updated.Value.Entries[0].PairRevision != "2" || len(updated.Value.AffectedModels) != 1 ||
 		updated.Value.AffectedModels[0].Model.BindingRevision != "2" || len(updated.Value.AffectedModels[0].Bindings) != 1 ||
 		updated.Value.AffectedModels[0].Bindings[0].UpstreamModelID != "vendor/C" {
 		t.Fatalf("UpdateManualEntry replacement = %#v, %v", updated, err)
 	}
 
+	change := &ResourceOperationResult{EndpointID: endpoint.ID, EndpointKeyID: key.ID, CatalogEntryIDs: []string{created.Value.Entries[0].ID}, BindingIDs: []string{bindings.Value.Bindings[0].ID}}
+	assertOperationStatus(t, environment, userID, resourceTestKey('f'), "recorded", "catalog_manual", change)
 	providerOnly := resourceTestMutation(t, resourceTestKey('g'), "PATCH", routeManualEntry, []int64{endpointID, keyID, entryBID}, updateManualCanonical{
 		UpstreamModelID: "vendor/B", Provider: "Provider B", ExpectedPairRevision: "1", Replacements: []bindingReplacementCanonical{},
 	})
@@ -69,10 +132,11 @@ func TestManualPairRevisionsAtomicReplacementBindingOrderAndRoutingSnapshot(t *t
 		t.Fatalf("provider-only manual update = %#v, %v", providerUpdated, err)
 	}
 
+	assertOperationStatus(t, environment, userID, resourceTestKey('g'), "recorded", "catalog_manual", &ResourceOperationResult{EndpointID: endpoint.ID, EndpointKeyID: key.ID, CatalogEntryIDs: []string{created.Value.Entries[1].ID}})
 	deleteWithoutReplacement := resourceTestMutation(t, resourceTestKey('h'), "DELETE", routeManualEntry, []int64{endpointID, keyID, entryAID}, deleteManualCanonical{
-		ExpectedPairRevision: "1", Replacements: []bindingReplacementCanonical{},
+		ExpectedPairRevision: "2", Replacements: []bindingReplacementCanonical{},
 	})
-	if _, err := environment.repository.DeleteManualEntry(context.Background(), userID, endpointID, keyID, entryAID, deleteWithoutReplacement, DeleteManualInput{ExpectedPairRevision: 1}); !errors.Is(err, ErrConflict) {
+	if _, err := environment.repository.DeleteManualEntry(context.Background(), userID, endpointID, keyID, entryAID, deleteWithoutReplacement, DeleteManualInput{ExpectedPairRevision: 2}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("delete without required replacement error = %v, want conflict", err)
 	}
 	view, err := environment.repository.GetCatalog(context.Background(), userID, endpointID, keyID, 100, "")
@@ -80,15 +144,17 @@ func TestManualPairRevisionsAtomicReplacementBindingOrderAndRoutingSnapshot(t *t
 		t.Fatalf("catalog changed after failed delete: %#v, %v", view, err)
 	}
 
+	assertOperationStatus(t, environment, userID, resourceTestKey('h'), "not_recorded", "", nil)
 	deleteWithReplacement := resourceTestMutation(t, resourceTestKey('i'), "DELETE", routeManualEntry, []int64{endpointID, keyID, entryAID}, deleteManualCanonical{
-		ExpectedPairRevision: "1", Replacements: []bindingReplacementCanonical{{BindingID: bindings.Value.Bindings[0].ID, ReplacementUpstreamModelID: "vendor/B"}},
+		ExpectedPairRevision: "2", Replacements: []bindingReplacementCanonical{{BindingID: bindings.Value.Bindings[0].ID, ReplacementUpstreamModelID: "vendor/B"}},
 	})
 	deleted, err := environment.repository.DeleteManualEntry(context.Background(), userID, endpointID, keyID, entryAID, deleteWithReplacement, DeleteManualInput{
-		ExpectedPairRevision: 1, Replacements: []BindingReplacement{{BindingID: bindingAID, ReplacementUpstreamModelID: "vendor/B"}},
+		ExpectedPairRevision: 2, Replacements: []BindingReplacement{{BindingID: bindingAID, ReplacementUpstreamModelID: "vendor/B"}},
 	})
 	if err != nil || deleted.Status != 204 {
 		t.Fatalf("DeleteManualEntry with replacement = %#v, %v", deleted, err)
 	}
+	assertOperationStatus(t, environment, userID, resourceTestKey('i'), "recorded", "catalog_manual", change)
 	authoritative, err := environment.repository.ListBindings(context.Background(), userID, modelID)
 	if err != nil || authoritative.BindingRevision != "3" || len(authoritative.Bindings) != 1 || authoritative.Bindings[0].UpstreamModelID != "vendor/B" {
 		t.Fatalf("bindings after manual delete = %#v, %v", authoritative, err)

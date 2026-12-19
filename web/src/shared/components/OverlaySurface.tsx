@@ -24,6 +24,7 @@ import {
   usePopover,
 } from 'react-aria';
 import { OverlayPortal } from './OverlayPortal';
+import { focusPanelStart, overlayState } from './overlayBehavior';
 
 // React Aria marks siblings of the open surface inert. Moving its portal into
 // or out of fullscreen changes those siblings while preserving the form DOM.
@@ -43,22 +44,6 @@ function useFullscreenIsolationRef(ref: RefObject<HTMLElement | null>, open: boo
   return isolationRef;
 }
 
-function overlayState(open: boolean, onClose: () => void) {
-  return {
-    point: null,
-    setPoint: () => undefined,
-    isOpen: open,
-    setOpen: (next: boolean) => {
-      if (!next) onClose();
-    },
-    open: () => undefined,
-    close: onClose,
-    toggle: () => {
-      if (open) onClose();
-    },
-  };
-}
-
 export function ModalSurface({
   open,
   onClose,
@@ -66,6 +51,7 @@ export function ModalSurface({
   dismissable = true,
   backdropClassName = 'dialog-backdrop nb-dialog-backdrop',
   initialFocusRef,
+  returnFocusRef,
   children,
   ...props
 }: Omit<DialogProps, 'children'> & {
@@ -75,6 +61,7 @@ export function ModalSurface({
   dismissable?: boolean;
   backdropClassName?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -108,10 +95,11 @@ export function ModalSurface({
         if (restore.version !== version) return;
         const target = restore.target;
         restore.target = null;
-        if (target?.isConnected) target.focus({ preventScroll: true });
+        if (!focusPanelStart(returnFocusRef) && target?.isConnected)
+          target.focus({ preventScroll: true });
       });
     };
-  }, [open]);
+  }, [open, returnFocusRef]);
   useEffect(() => {
     if (open) (initialFocusRef?.current ?? ref.current)?.focus({ preventScroll: true });
   }, [open, initialFocusRef]);
@@ -263,23 +251,6 @@ export function SuggestionSurface({
       </FocusScope>
     </OverlayPortal>
   );
-}
-
-export function useDrawerOverlay(
-  open: boolean,
-  onClose: () => void,
-  ref: RefObject<HTMLElement | null>,
-) {
-  const { modalProps } = useModalOverlay({ isDismissable: true }, overlayState(open, onClose), ref);
-  useEffect(() => {
-    if (!open) return;
-    const node = ref.current;
-    if (node) node.scrollTop = 0;
-    node
-      ?.querySelector<HTMLElement>('a[href], button:not(:disabled), select:not(:disabled)')
-      ?.focus({ preventScroll: true });
-  }, [open, ref]);
-  return open ? modalProps : {};
 }
 
 function ModalKeyboard({ children }: { children: ReactNode }) {

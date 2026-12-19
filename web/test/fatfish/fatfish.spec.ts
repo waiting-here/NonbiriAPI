@@ -26,6 +26,8 @@ interface Fixture {
 interface Example {
   id: string;
   title: string;
+  title_en: string;
+  hint: { en: string };
   url: string;
   content_hash: string;
 }
@@ -47,7 +49,7 @@ const examples = (
   JSON.parse(readFileSync('public/examples/fatfish/manifest.json', 'utf8')) as {
     examples: Example[];
   }
-).examples;
+).examples.map((example) => ({ ...example, title: example.title_en }));
 
 async function capture(page: Page, name: string) {
   const directory = process.env.NONBIRI_FISH_PREVIEW_DIR;
@@ -166,31 +168,42 @@ async function boardPoint(player: Locator, x: number, y: number) {
   return { x: box.x + ((x + 128) * box.width) / 736, y: box.y + ((y + 128) * box.height) / 816 };
 }
 async function returnPreplacedTool(player: Locator, toolID: number) {
-  // Select during the countdown so scrolling and pointer targeting do not
-  // delay the first move until after nearby fish meet the obstacle.
-  await player
-    .getByRole('combobox', { name: /^Choose a piece \(or drag it directly\)/ })
-    .selectOption(String(toolID));
+  const piece = player.locator('[data-piece-id="' + toolID + '"]');
+  if (await piece.isVisible()) {
+    if ((await piece.getAttribute('aria-pressed')) !== 'true') await piece.click();
+  } else {
+    await player
+      .getByRole('combobox', { name: /^Choose a piece \(or drag it directly\)/ })
+      .selectOption(String(toolID));
+  }
   await player.getByRole('button', { name: 'Return tool', exact: true }).click();
 }
 async function submitCurrentResult(player: Locator, automatic = false) {
   const finish = player.getByRole('button', { name: 'Finish', exact: true });
   const submit = player.getByRole('button', { name: 'Submit for verification', exact: true });
-  if (await finish.isEnabled()) {
+  if ((await finish.isVisible()) && (await finish.isEnabled())) {
     try {
       await finish.click({ timeout: 2000 });
     } catch (error) {
       // Play can end while the click scrolls into view. The result assertion
       // below waits for asynchronous verification after that transition.
-      if (await finish.isEnabled()) throw error;
+      if ((await finish.isVisible()) && (await finish.isEnabled())) throw error;
     }
     const confirmation = player.page().getByRole('alertdialog', { name: 'Finish', exact: true });
     if (await confirmation.isVisible()) {
       await confirmation.getByRole('button', { name: 'Finish', exact: true }).click();
     }
   }
-  if (automatic) await expect(player.getByText(/^Verified · /)).toBeVisible();
-  else await submit.click();
+  if (!automatic) await submit.click();
+  await expect(player.getByText(/^Verified · /)).toBeVisible({ timeout: 20_000 });
+  if (!automatic) {
+    await expect(player.locator('.ff-receipt')).toContainText('Ticket charged');
+    await expect(player.locator('.ff-receipt')).toContainText('Rewards');
+    await capture(player.page(), '12a-receipt');
+  }
+  await player
+    .getByRole('button', { name: automatic ? 'Back to editor' : 'Back to levels', exact: true })
+    .click();
 }
 async function recordedInputs(page: Page, hash: string): Promise<InputTuple[]> {
   return page.evaluate(
@@ -198,7 +211,7 @@ async function recordedInputs(page: Page, hash: string): Promise<InputTuple[]> {
       indexedDB.databases().then((databases) => {
         if (!databases.some((database) => database.name === 'nonbiri-fatfish-inputs-v1')) return [];
         return new Promise<InputTuple[]>((resolve, reject) => {
-          const request = indexedDB.open('nonbiri-fatfish-inputs-v1', 1);
+          const request = indexedDB.open('nonbiri-fatfish-inputs-v1');
           request.onerror = () => reject(request.error);
           request.onsuccess = () => {
             const db = request.result;
@@ -207,14 +220,22 @@ async function recordedInputs(page: Page, hash: string): Promise<InputTuple[]> {
               reject(new Error('The durable input store is missing.'));
               return;
             }
-            const transaction = db.transaction('sessions', 'readonly');
+            const transaction = db.transaction(['sessions', 'input-batches'], 'readonly');
             const records = transaction.objectStore('sessions').getAll();
             let inputs: InputTuple[] = [];
             records.onsuccess = () => {
               const match = (
-                records.result as { content_hash: string; inputs: InputTuple[] }[]
+                records.result as { id: string; content_hash: string; inputs: InputTuple[] }[]
               ).find((record) => record.content_hash === expectedHash);
-              inputs = match?.inputs ?? [];
+              if (!match) return;
+              const prefix = transaction
+                .objectStore('input-batches')
+                .getAll(IDBKeyRange.bound([match.id, 0], [match.id, 72000]));
+              prefix.onsuccess = () => {
+                inputs = (prefix.result as { inputs: InputTuple[] }[])
+                  .flatMap((b) => b.inputs)
+                  .concat(match.inputs);
+              };
             };
             transaction.oncomplete = () => {
               db.close();
@@ -252,15 +273,7 @@ async function selectImmutableVersion(
 }
 
 async function editorAction(page: Page, name: string) {
-  const direct = page.getByRole('button', { name, exact: true });
-  if (await direct.isVisible()) {
-    await direct.click();
-    return;
-  }
-  const file = page.getByRole('button', { name: 'File', exact: true });
-  await (
-    (await file.isVisible()) ? file : page.getByRole('button', { name: 'More', exact: true })
-  ).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
@@ -272,6 +285,7 @@ async function importedVersion(page: Page, example: Example) {
   await page.getByLabel('Example level', { exact: true }).selectOption(example.id);
   await page.getByRole('button', { name: 'Load into draft', exact: true }).click();
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(example.title);
+  await expect(page.getByLabel('Description', { exact: true })).toHaveValue(example.hint.en);
   if (example.id === examples[0].id) await capture(page, '01-level-editor');
   const downloadPromise = page.waitForEvent('download');
   await editorAction(page, 'Export draft');
@@ -301,7 +315,7 @@ async function importedVersion(page: Page, example: Example) {
       response.url().endsWith('/versions') &&
       response.request().method() === 'POST',
   );
-  await editorAction(page, 'Publish version');
+  await page.getByRole('button', { name: 'Publish version', exact: true }).click();
   const published = await publishedResponse;
   expect(published.status()).toBe(200);
   const version = (await published.json()) as {
@@ -322,20 +336,61 @@ async function playExample(page: Page, example: Example) {
   await page.getByRole('button', { name: 'Start playtest', exact: true }).click();
   const player = page.getByRole('region', { name: 'Fat fish play', exact: true });
   const level = parseLevel(readFileSync('public' + example.url, 'utf8'));
-  if (level.tools.some((tool) => tool.id === 100)) {
-    const tool = level.tools.find((item) => item.id === 100)!;
-    await returnPreplacedTool(player, tool.id);
+  await started(player);
+  const move = async (fromX: number, fromY: number, toX: number, toY: number) => {
+    const from = await boardPoint(player, fromX, fromY);
+    const to = await boardPoint(player, toX, toY);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await expect(player).toHaveAttribute('data-dragging', 'true');
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+    await expect(player).toHaveAttribute('data-dragging', 'false');
+  };
+  const waitForDiners = (count: number) =>
+    expect(player.locator('[data-fish-fed]')).toHaveAttribute('data-fish-fed', String(count), {
+      timeout: 30_000,
+    });
+  switch (example.id) {
+    case '01-first-rice':
+      await returnPreplacedTool(player, 100);
+      break;
+    case '02-buffer-pool':
+      await move(544, 280, 218, 280);
+      await returnPreplacedTool(player, 101);
+      break;
+    case '03-narrow-bridge':
+    case '04-two-turns':
+    case '06-power-button':
+      await returnPreplacedTool(player, 101);
+      await returnPreplacedTool(player, 100);
+      break;
+    case '05-last-barrier':
+      await move(235, 624, 240, 280);
+      await returnPreplacedTool(player, 101);
+      await returnPreplacedTool(player, 102);
+      break;
+    case '07-one-way-stream':
+      await move(262, 624, 269, 119);
+      await returnPreplacedTool(player, 100);
+      await waitForDiners(8);
+      await returnPreplacedTool(player, 101);
+      break;
+    case '08-rice-buffet':
+      await move(117, 94, 202, 94);
+      await move(117, 466, 202, 466);
+      await waitForDiners(8);
+      await returnPreplacedTool(player, 101);
+      await returnPreplacedTool(player, 100);
+      break;
+    default:
+      throw new Error('Missing playthrough for ' + example.id);
   }
   if (example.id === examples[0].id) {
     await verifyLocalMusic(page, player);
     await capture(page, '03-administrator-play');
   }
-  await expect
-    .poll(
-      async () => Number(await player.locator('[data-fish-fed]').getAttribute('data-fish-fed')),
-      { timeout: 45_000, message: example.id + ' reaches one-star rescue threshold' },
-    )
-    .toBeGreaterThanOrEqual(level.thresholds[0]);
+  await waitForDiners(level.fish.length);
   await submitCurrentResult(player, true);
   await expect(
     page
@@ -348,7 +403,7 @@ async function playExample(page: Page, example: Example) {
   const proofs = (await response.json()) as Proof[];
   expect(proofs).toHaveLength(1);
   expect(proofs[0].passed).toBe(true);
-  expect(proofs[0].stars).toBeGreaterThanOrEqual(1);
+  expect(proofs[0].stars).toBe(3);
   expect(proofs[0].result.content_hash).toBe(example.content_hash);
   expect(proofs[0].result.commitment_verified).toBe(true);
   expect(proofs[0].result.ticket_charge).toBe('0');
@@ -382,6 +437,211 @@ test('eight examples import, roundtrip and pass actual administrator play with s
     expect(after.periods).toBe(0);
     expect(after.progress).toBe(0);
     expect(after.default_closed).toBe(1);
+  } finally {
+    await context.close();
+  }
+});
+
+test('two level editors combine independent edits and preserve incompatible boards as separate drafts', async ({
+  browser,
+}) => {
+  const context = await session(browser, 'admin');
+  try {
+    const a = await context.newPage(),
+      b = await context.newPage();
+    const errors: string[] = [];
+    for (const page of [a, b]) page.on('pageerror', (error) => errors.push(error.message));
+    const entry = fixture().admin_url + '/limited-activities/fat-fish';
+    const name = 'Folding estuary',
+      note = 'Start by opening the left passage.';
+    const title = (page: Page) => page.getByLabel('Title', { exact: true });
+    const hint = (page: Page) => page.getByLabel('Description', { exact: true });
+    const duration = (page: Page) => page.getByLabel('Duration (seconds)', { exact: true });
+    const write = (page: Page, id?: string) =>
+      page.waitForResponse(
+        (r) =>
+          r.url().endsWith(base + '/levels' + (id ? '/' + id : '')) &&
+          r.request().method() === (id ? 'PUT' : 'POST'),
+      );
+    const save = (page: Page) => page.getByRole('button', { name: 'Save draft', exact: true });
+    const commit = async (page: Page, id?: string) => {
+      const next = write(page, id);
+      await save(page).click();
+      const result = await next;
+      expect(result.status()).toBe(200);
+      return result.json() as Promise<{ id: string; revision: string }>;
+    };
+    const read = async (id: string) => (await adminAPI(context, '/levels/' + id)).json();
+    await a.goto(entry);
+    await title(a).fill(name);
+    const level = await commit(a);
+    await b.setViewportSize({ width: 390, height: 844 });
+    await b.goto(entry);
+    await b.getByRole('button', { name, exact: true }).click();
+    await expect(title(b)).toHaveValue(name);
+    await hint(b).fill(note);
+    await duration(a).fill('100');
+    await duration(a).press('Tab');
+    const first = await commit(a, level.id);
+    const merge = b.getByRole('button', { name: 'Combine edits for review', exact: true });
+    if (!(await merge.isVisible())) await save(b).click();
+    await expect(merge).toBeVisible();
+    await expect(save(b)).toBeDisabled();
+    await merge.click();
+    await expect(hint(b)).toHaveValue(note);
+    await expect(duration(b)).toHaveValue('100');
+    expect(await read(level.id)).toMatchObject({
+      revision: first.revision,
+      description: '',
+      draft: { duration_seconds: 100 },
+    });
+    await commit(b, level.id);
+    await duration(b).fill('110');
+    await duration(b).press('Tab');
+    await duration(a).fill('120');
+    await duration(a).press('Tab');
+    const review = a.locator('.ff-level-review');
+    if (!(await review.isVisible())) await save(a).click();
+    await expect(review.getByText(/This level changed elsewhere/)).toBeVisible();
+    await review.getByRole('button', { name: 'Combine edits for review' }).click();
+    await expect(hint(a)).toHaveValue(note);
+    await expect(duration(a)).toHaveValue('120');
+    const latest = await commit(a, level.id);
+    const overlap = b.getByText(/Both drafts changed layout and rules/);
+    if (!(await overlap.isVisible())) await save(b).click();
+    await expect(overlap).toBeVisible();
+    await expect(merge).toHaveCount(0);
+    await b.getByText('View latest layout and description', { exact: true }).click();
+    await capture(b, '16-conflicting-level');
+    await b.locator('.ff-level-review').getByRole('button', { name: 'Save as new level' }).click();
+    const dialog = b.getByRole('alertdialog');
+    await expect(dialog.getByLabel('New level title')).toHaveValue(name + ' (copy)');
+    const created = write(b);
+    await dialog.getByRole('button', { name: 'Save as new level' }).click();
+    const copy = (await (await created).json()) as { id: string };
+    expect(copy.id).not.toBe(level.id);
+    await expect(title(b)).toHaveValue(name + ' (copy)');
+    await expect(duration(b)).toHaveValue('110');
+    await expect(b.locator('.ff-level-review')).toHaveCount(0);
+    expect(await read(copy.id)).toMatchObject({
+      title: name + ' (copy)',
+      description: note,
+      draft: { duration_seconds: 110 },
+    });
+    expect(await read(level.id)).toMatchObject({
+      title: name,
+      revision: latest.revision,
+      description: note,
+      draft: { duration_seconds: 120 },
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('expanded editor preserves palette drops, linked pieces and a shoal as single edits', async ({
+  browser,
+}) => {
+  const context = await session(browser, 'admin');
+  const page = await context.newPage();
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() !== 'GET' && new URL(req.url()).pathname.startsWith(base))
+      writes.push(new URL(req.url()).pathname);
+  });
+  try {
+    await page.goto(fixture().admin_url + '/limited-activities/fat-fish');
+    await field('Title').fill('Workbench direct edits');
+    await button('Expand editor').click();
+    await expect(page.getByRole('dialog', { name: 'Edit level draft' })).toBeVisible();
+    const canvas = field('Level canvas');
+    const screenPoint = async (x: number, y: number) => {
+      const rect = await canvas.boundingBox();
+      if (!rect) throw new Error('Missing board');
+      return {
+        x: rect.x + ((x + 128) * rect.width) / 736,
+        y: rect.y + ((y + 128) * rect.height) / 816,
+      };
+    };
+    const start = await button('Add Fixed obstacle').boundingBox();
+    if (!start) throw new Error('Missing fixed obstacle');
+    const drop = await screenPoint(136, 144);
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(drop.x, drop.y, { steps: 8 });
+    await expect(canvas.locator('.fatfish-placement-ghost')).toBeVisible();
+    await page.mouse.up();
+    await expect(field('Center X')).toHaveValue('136');
+    await expect(field('Center Y')).toHaveValue('144');
+    const grip = canvas.locator('[data-transform=resize] rect');
+    const handle = await grip.boundingBox();
+    if (!handle) throw new Error('Missing resize handle');
+    const end = await screenPoint(184, 160);
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      handle.x + handle.width / 2 + end.x - drop.x,
+      handle.y + handle.height / 2 + end.y - drop.y,
+      { steps: 6 },
+    );
+    await page.mouse.up();
+    // The first key after pointerup must see a finished resize.
+    await canvas.press('r');
+    await expect(field('Width')).toHaveValue('56');
+    await expect(field('Height')).toHaveValue('96');
+    await canvas.press('Control+z');
+    await expect(field('Width')).toHaveValue('96');
+    await expect(field('Height')).toHaveValue('56');
+    await canvas.press('Control+Shift+z');
+    await expect(field('Width')).toHaveValue('56');
+    await expect(field('Height')).toHaveValue('96');
+    await canvas.press('Control+d');
+    await expect(field('Select object').locator('option')).toHaveCount(5);
+    await canvas.press('Control+z');
+    await expect(field('Select object').locator('option')).toHaveCount(4);
+    await button('Add Gate').click();
+    await button('Add and link a switch').click();
+    await expect(canvas.locator('.fatfish-control-link')).toHaveCount(1);
+    await button('Add Fish').click();
+    await page.getByRole('combobox', { name: 'Fish per tap', exact: true }).selectOption('4');
+    const shoal = await screenPoint(312, 400);
+    await page.mouse.click(shoal.x, shoal.y);
+    await button('Done placing').click();
+    await expect(field('Select object').locator('option')).toHaveCount(10);
+    await button('Undo').click();
+    await expect(field('Select object').locator('option')).toHaveCount(6);
+    await button('Redo').click();
+    await expect(field('Select object').locator('option')).toHaveCount(10);
+    await button('Zoom in').click();
+    await button('Exit expanded view').click();
+    await expect(field('Title')).toHaveValue('Workbench direct edits');
+    await expect(button('Fit screen')).toHaveText('125%');
+    await button('Expand editor').click();
+    await button('Local preview').click();
+    const trial = page.locator('.ff-window:visible');
+    await trial.getByRole('button', { name: 'Step one frame', exact: true }).click();
+    await trial.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(trial).toHaveCount(0);
+    await expect(button('Exit expanded view')).toBeVisible();
+    expect(writes).toEqual([]);
+    const saved = page.waitForResponse(
+      (res) => res.url().endsWith(base + '/levels') && res.request().method() === 'POST',
+    );
+    await button('Save draft').click();
+    const response = await saved;
+    expect(response.status()).toBe(200);
+    const detail = await adminAPI(context, '/levels/' + (await response.json()).id);
+    const { draft } = await detail.json();
+    expect(draft.solids).toHaveLength(1);
+    expect(draft.gates[0].switch_ids).toEqual([draft.switches[0].id]);
+    expect(draft.fish).toHaveLength(5);
+    expect(draft.bowls[0].capacity).toBe(5);
+    expect(draft.fish.slice(1).map((fish: { y: number }) => fish.y / 64)).toEqual([
+      352, 384, 416, 448,
+    ]);
   } finally {
     await context.close();
   }
@@ -467,7 +727,7 @@ test('workbench edits survive save and reload, and library deletion preserves pu
     const published = page.waitForResponse(
       (result) => result.url().endsWith('/versions') && result.request().method() === 'POST',
     );
-    await editorAction(page, 'Publish version');
+    await page.getByRole('button', { name: 'Publish version', exact: true }).click();
     const versionResponse = await published;
     expect(versionResponse.status()).toBe(200);
     const version = (await versionResponse.json()) as { id: string };
@@ -814,7 +1074,9 @@ test('a local season publishes explicitly and the original user tab resumes, set
       await nodeEditor.getByLabel('Description', { exact: true }).fill(nodeInput.description);
       await nodeEditor.getByLabel('Map X', { exact: true }).fill(String(nodeInput.map_x));
       await nodeEditor.getByLabel('Map Y', { exact: true }).fill(String(nodeInput.map_y));
-      await nodeEditor.getByLabel('Order', { exact: true }).fill(String(index));
+      await nodeEditor
+        .getByRole('spinbutton', { name: 'Sort order', exact: true })
+        .fill(String(index));
       await nodeEditor.getByRole('combobox', { name: /^Level/ }).selectOption(level.id);
       await nodeEditor
         .getByRole('combobox', { name: /^Published version/ })
@@ -865,6 +1127,90 @@ test('a local season publishes explicitly and the original user tab resumes, set
     await adminPage.getByRole('button', { name: /^2\. The connected pond/ }).click();
     await expect(adminPage.getByRole('heading', { name: 'Edit node', exact: true })).toBeVisible();
     await capture(adminPage, '05-period-layout-and-conditions');
+    await test.step('link stages on a narrow map without duplicating an existing condition', async () => {
+      const previous = adminPage.viewportSize();
+      await adminPage.setViewportSize({ width: 390, height: 844 });
+      const map = periodEditor.locator('.fatfish-node-map');
+      const markers = map.locator('svg > g');
+      await expect(markers).toHaveCount(3);
+      await expect
+        .poll(async () =>
+          markers
+            .first()
+            .locator('circle')
+            .first()
+            .evaluate((circle) => circle.getBoundingClientRect().width),
+        )
+        .toBeGreaterThanOrEqual(44);
+      await map.getByRole('button', { name: 'Link stages' }).click();
+      await markers.first().click();
+      await expect(map.getByText(/Choose a target.*Rice introduction/)).toBeVisible();
+      await markers.nth(1).click();
+      await expect(periodEditor.getByText('That clear is already required.')).toHaveCount(1);
+      await expect(map.getByText('That clear is already required.')).toBeVisible();
+      await expect(map.locator('line')).toHaveCount(2);
+      if (previous) await adminPage.setViewportSize(previous);
+    });
+    await test.step('two admin tabs keep different node edits and independent layout revisions', async () => {
+      const peer = await administrator.newPage();
+      await peer.goto(fixture().admin_url + '/limited-activities/fat-fish?tab=periods');
+      await peer.getByRole('button', { name: 'Rice garden season · draft', exact: true }).click();
+      await peer.getByRole('button', { name: /^2\. The connected pond/ }).click();
+      const mine = adminPage.locator('.fatfish-node-editor'),
+        theirs = peer.locator('.fatfish-node-editor');
+      await expect(theirs.getByLabel('Title', { exact: true })).toHaveValue('The connected pond');
+      const hint = 'Stop the fish going astray before guiding them to rice.';
+      await mine.getByLabel('Description', { exact: true }).fill(hint);
+      await theirs.getByLabel('2★ reward', { exact: true }).fill('1.200');
+      const put = (tab: Page) =>
+        tab.waitForResponse(
+          (response) =>
+            response.request().method() === 'PUT' &&
+            response.url().endsWith('/nodes/' + nodes[1].id),
+        );
+      const saved = put(peer);
+      await theirs.getByRole('button', { name: 'Save node', exact: true }).click();
+      expect((await saved).status()).toBe(200);
+      await expect(theirs.getByLabel('2★ reward', { exact: true })).toHaveValue('1.2');
+      const keep = mine.getByRole('button', { name: 'Keep my changes and review', exact: true });
+      if (!(await keep.isVisible()))
+        await mine.getByRole('button', { name: 'Save node', exact: true }).click();
+      await expect(keep).toBeVisible();
+      await expect(mine.getByLabel('Description', { exact: true })).toHaveValue(hint);
+      await capture(adminPage, '05-conflicting-node');
+      await keep.click();
+      await expect(mine.getByLabel('2★ reward', { exact: true })).toHaveValue('1.2');
+      const confirmed = put(adminPage);
+      await mine.getByRole('button', { name: 'Save node', exact: true }).click();
+      expect((await confirmed).status()).toBe(200);
+      await expect(mine.getByText('Saved “The connected pond”', { exact: true })).toBeVisible();
+      await expect(
+        periodEditor.getByText('Saved “The connected pond”', { exact: true }),
+      ).toHaveCount(1);
+      await expect(periodEditor.getByText('That clear is already required.')).toHaveCount(0);
+      const latest = await (
+        await adminAPI(administrator, '/periods/' + period.id + '/nodes/' + nodes[1].id)
+      ).json();
+      expect(latest).toMatchObject({
+        description: hint,
+        amounts: { star_rewards: ['1', '1.2', '1'] },
+      });
+      await peer.close();
+      const layoutPath = '/periods/' + period.id + '/layout';
+      const readLayout = async () => (await adminAPI(administrator, layoutPath)).json();
+      const first = await readLayout();
+      await adminPage.getByRole('button', { name: 'Preview tidy layout', exact: true }).click();
+      await capture(adminPage, '05-arrange-preview');
+      await adminPage.getByRole('button', { name: 'Cancel layout', exact: true }).click();
+      expect(await readLayout()).toEqual(first);
+      await adminPage.getByRole('button', { name: 'Preview tidy layout', exact: true }).click();
+      await adminPage.getByRole('button', { name: 'Save layout', exact: true }).click();
+      await adminPage.getByRole('button', { name: 'Undo layout change', exact: true }).click();
+      await expect
+        .poll(async () => await readLayout())
+        .toEqual({ revision: '2', nodes: first.nodes });
+      await expect(mine.getByLabel('Description', { exact: true })).toHaveValue(hint);
+    });
     await adminPage.getByRole('button', { name: 'Preview publishing checks', exact: true }).click();
     await capture(adminPage, '06-publication-check');
     const publishing = adminPage.waitForResponse((response) =>
@@ -920,6 +1266,50 @@ test('a local season publishes explicitly and the original user tab resumes, set
         expect(response.status(), suffix).toBe(200);
       }
     });
+    await test.step('phone navigation reaches a prerequisite without a charge and keeps the map optional', async () => {
+      const initial = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      const writes: string[] = [];
+      const mutation = (request: import('@playwright/test').Request) => {
+        if (
+          request.method() === 'POST' &&
+          request.url().includes('/api/limited-activities/fat-fish')
+        )
+          writes.push(request.url());
+      };
+      page.on('request', mutation);
+      await page.locator('a[href="/activities/fat-fish"]').click();
+      await page.getByRole('button', { name: /Rice garden season/ }).click();
+      const map = page.locator('.fatfish-map-viewport');
+      await expect(map).toBeHidden();
+      await page.getByRole('button', { name: 'Show map', exact: true }).click();
+      await expect(map).toBeVisible();
+      await page
+        .locator('.fatfish-node-list')
+        .getByRole('button', { name: /The connected pond/ })
+        .click();
+      const details = page.locator('.fatfish-node-detail');
+      await expect(details).toBeFocused();
+      await expect(details).not.toContainText('ffn_');
+      await expect(details.getByRole('button', { name: 'Unlock stage' })).toHaveCount(0);
+      await capture(page, '08-stage-prerequisite');
+      await details.getByRole('button', { name: 'Rice introduction', exact: true }).click();
+      await expect(
+        details.getByRole('heading', { name: 'Rice introduction', exact: true }),
+      ).toBeVisible();
+      await expect(details).toBeFocused();
+      await expect(
+        details.getByRole('button', { name: 'Unlock stage', exact: true }),
+      ).toBeInViewport();
+      await details.getByRole('button', { name: 'Back to stages', exact: true }).click();
+      await expect(page.locator('.ff-route')).toBeFocused();
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+        .toBeLessThanOrEqual(0);
+      expect(writes).toEqual([]);
+      page.off('request', mutation);
+      if (initial) await page.setViewportSize(initial);
+    });
     await test.step('the participant opens the published node', async () => {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -927,19 +1317,19 @@ test('a local season publishes explicitly and the original user tab resumes, set
         waitUntil: 'domcontentloaded',
         timeout: 30_000,
       });
-      await expect(page.getByRole('button', { name: 'Unlock node', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Unlock stage', exact: true })).toBeVisible();
       expect(errors).toEqual([]);
     });
     await capture(page, '09-user-map-and-unlock');
-    await page.getByRole('button', { name: 'Unlock node', exact: true }).click();
-    const unlock = page.getByRole('alertdialog', { name: 'Unlock node', exact: true });
-    await expect(unlock).toContainText('general credits');
+    await page.getByRole('button', { name: 'Unlock stage', exact: true }).click();
+    const unlock = page.getByRole('alertdialog', { name: 'Unlock stage', exact: true });
+    await expect(unlock).toContainText('1 general credit?');
     const unlocking = page.waitForResponse(
       (response) =>
         response.url().endsWith('/nodes/' + nodes[0].id + '/unlock') &&
         response.request().method() === 'POST',
     );
-    await unlock.getByRole('button', { name: 'Unlock node', exact: true }).click();
+    await unlock.getByRole('button', { name: 'Unlock stage', exact: true }).click();
     expect((await unlocking).status()).toBe(200);
     await page.getByRole('button', { name: 'Prepare challenge (free)', exact: true }).click();
     await expect(
@@ -956,6 +1346,7 @@ test('a local season publishes explicitly and the original user tab resumes, set
       .click();
     expect((await starting).status()).toBe(200);
     let player = page.getByRole('region', { name: 'Fat fish play', exact: true });
+    await started(player);
     await returnPreplacedTool(player, 100);
     await verifyLocalMusic(page, player);
     await expect
@@ -983,6 +1374,8 @@ test('a local season publishes explicitly and the original user tab resumes, set
           { exact: true },
         ),
       ).toBeVisible();
+      await copy.getByRole('button', { name: 'Retry recovery here' }).click();
+      await expect(copy.getByRole('button', { name: 'Retry recovery here' })).toBeVisible();
       await expect(copy.locator('[data-tool-id]')).toHaveCount(0);
       await expect(copy.locator('[data-fish-board]')).toHaveCount(0);
       await copy.close();
@@ -1020,7 +1413,7 @@ test('a local season publishes explicitly and the original user tab resumes, set
     await capture(page, '13-results-ranking-and-history');
     await expect(page.locator('.fatfish-board')).toContainText('#1');
     expect(await page.locator('.fatfish-history').innerText()).toContain(
-      'Ticket: 1 credits · Refund: 0 credits · Rewards:',
+      'Ticket: 1 credit · Refund: 0 credits · Rewards:',
     );
     const response = await participant.request.get(
       fixture().user_url +

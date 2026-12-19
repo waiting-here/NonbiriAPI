@@ -31,6 +31,55 @@ type BlacklistEvent struct {
 	CreatedAt   int64    `json:"created_at"`
 }
 
+const blacklistOrder = " ORDER BY b.created_at DESC,b.discord_id DESC"
+
+// Apply all filters before counting or paginating. Do not read the event
+// history, reasons or actor profiles for every row while sorting IDs.
+func blacklistSelection(role managementRole, query BlacklistQuery, afterTime int64, afterID string) (string, []any) {
+	selection := `SELECT b.discord_id FROM discord_blacklist b`
+	if query.ActorKind != "" || query.ActorUserID != 0 {
+		selection += ` LEFT JOIN discord_blacklist_origins o ON o.discord_id=b.discord_id`
+	}
+	selection += ` WHERE 1`
+	var args []any
+	if query.DiscordID != "" {
+		selection += ` AND b.discord_id=?`
+		args = append(args, query.DiscordID)
+	}
+	if query.ActorKind != "" {
+		selection += ` AND COALESCE(o.first_actor_kind,'unknown')=?`
+		args = append(args, query.ActorKind)
+	}
+	if query.ActorUserID != 0 {
+		selection += ` AND o.first_actor_user_id=?`
+		args = append(args, query.ActorUserID)
+	}
+	if query.Q != "" {
+		selection += ` AND (instr(b.discord_id,?)>0 OR instr(b.reason,?)>0)`
+		args = append(args, query.Q, query.Q)
+	}
+	if afterID != "" {
+		selection += ` AND (b.created_at<? OR (b.created_at=? AND b.discord_id<?))`
+		args = append(args, afterTime, afterTime, afterID)
+	}
+	if role == roleSteward {
+		selection += ` AND NOT EXISTS (SELECT 1 FROM users u WHERE u.discord_id=b.discord_id AND u.is_admin=1)`
+	}
+	return selection, args
+}
+
+func blacklistPage(statement string, role managementRole) string {
+	columns := "0,''"
+	if role == roleAdmin {
+		columns = blacklistVersionColumns
+	}
+	return `WITH query_page AS MATERIALIZED (` + statement + `)
+SELECT b.discord_id,b.reason,b.created_at,u.id,COALESCE(o.first_actor_kind,'unknown'),o.first_actor_user_id,` + columns + `
+FROM query_page p JOIN discord_blacklist b ON b.discord_id=p.discord_id
+LEFT JOIN discord_blacklist_origins o ON o.discord_id=b.discord_id
+LEFT JOIN users u ON u.discord_id=b.discord_id` + blacklistOrder
+}
+
 func (s *Service) listBlacklistFiltered(ctx context.Context, actorID int64, role managementRole, query BlacklistQuery) (Page[BlacklistEntry], error) {
 	empty := Page[BlacklistEntry]{Data: []BlacklistEntry{}}
 	limit := normalizePageLimit(query.Page, query.Cursor, query.Limit)
@@ -55,21 +104,12 @@ func (s *Service) listBlacklistFiltered(ctx context.Context, actorID int64, role
 		return empty, err
 	}
 	defer tx.Rollback()
-	selection := `SELECT b.discord_id,b.reason,b.created_at,u.id,COALESCE(o.first_actor_kind,'unknown'),o.first_actor_user_id
-FROM discord_blacklist b LEFT JOIN discord_blacklist_origins o ON o.discord_id=b.discord_id
-LEFT JOIN users u ON u.discord_id=b.discord_id
-WHERE (?='' OR COALESCE(o.first_actor_kind,'unknown')=?)
-AND (?=0 OR o.first_actor_user_id=?) AND (?='' OR b.discord_id=?)
-AND (?='' OR instr(b.discord_id,?)>0 OR instr(b.reason,?)>0)
-AND (?='' OR b.created_at<? OR (b.created_at=? AND b.discord_id<?))`
-	args := []any{query.ActorKind, query.ActorKind, query.ActorUserID, query.ActorUserID, query.DiscordID, query.DiscordID, query.Q, query.Q, query.Q, afterID, afterTime, afterTime, afterID}
-	if role == roleSteward {
-		selection += ` AND (u.id IS NULL OR u.is_admin=0)`
-	}
-	statement, args, meta, err := listPageQuery(ctx, tx, selection, ` ORDER BY b.created_at DESC,b.discord_id DESC`, ` ORDER BY created_at DESC,discord_id DESC`, args, query.Page, limit)
+	selection, args := blacklistSelection(role, query, afterTime, afterID)
+	statement, args, meta, err := listPageQuery(ctx, tx, selection, blacklistOrder, "", args, query.Page, limit)
 	if err != nil {
 		return empty, err
 	}
+	statement = blacklistPage(statement, role)
 	rows, err := tx.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return empty, classifyDatabaseError("list blacklist", err)
@@ -78,13 +118,18 @@ AND (?='' OR b.created_at<? OR (b.created_at=? AND b.discord_id<?))`
 	for rows.Next() {
 		var item BlacklistEntry
 		var userID, firstActor sql.NullInt64
-		if err = rows.Scan(&item.DiscordID, &item.Reason, &item.CreatedAt, &userID, &item.FirstActorKind, &firstActor); err != nil {
+		var count int64
+		var last string
+		if err = rows.Scan(&item.DiscordID, &item.Reason, &item.CreatedAt, &userID, &item.FirstActorKind, &firstActor, &count, &last); err != nil {
 			rows.Close()
 			return empty, classifyDatabaseError("scan blacklist", err)
 		}
 		if userID.Valid {
 			value := strconv.FormatInt(userID.Int64, 10)
 			item.UserID = &value
+		}
+		if role == roleAdmin {
+			item.setRemovalVersion(count, last)
 		}
 		if firstActor.Valid {
 			value := strconv.FormatInt(firstActor.Int64, 10)

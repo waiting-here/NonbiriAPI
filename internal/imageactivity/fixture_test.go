@@ -400,7 +400,7 @@ func (f *fixture) configure(t *testing.T) {
 			}
 		})
 		for _, asset := range []ledger.Asset{ledger.SketchPaper, ledger.SketchBrush} {
-			if _, err = f.limited.Exchange(f.ctx(user), user, f.key(), limitedactivities.ExchangeInput{Asset: asset, Quantity: "100"}); err != nil {
+			if _, err = f.limited.Exchange(f.ctx(user), user, f.key(), limitedactivities.ExchangeInput{Asset: asset, Quantity: "100", ExpectedUnitPrice: "1"}); err != nil {
 				t.Fatal(err)
 			}
 		}

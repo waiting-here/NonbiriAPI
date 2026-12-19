@@ -131,10 +131,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback((toast: Omit<ToastMessage, 'id'>) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     setToasts((current) => {
-      const messages = [...current, { ...toast, id }];
-      if (messages.length <= 4) return messages;
-      const oldestTransient = messages.findIndex((entry) => durationFor(entry) !== null);
-      if (oldestTransient >= 0) messages.splice(oldestTransient, 1);
+      const messages = [{ ...toast, id }, ...current];
+      // Cap older feedback without dropping the newest receipt or a persistent error.
+      if (messages.length > 4) {
+        for (let i = messages.length - 1; i > 0; i--) {
+          if (durationFor(messages[i]) === null) continue;
+          messages.splice(i, 1);
+          break;
+        }
+      }
       return messages;
     });
     return id;

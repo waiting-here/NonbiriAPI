@@ -201,6 +201,6 @@ export function normalizeCloudflareRoutes(value: unknown): CloudflareRoutes {
     }),
   };
 }
-export function getCloudflareRoutes(role: CharityRole, signal?: AbortSignal) {
-  return decoded(`${base(role)}/egress/cloudflare-routes`, normalizeCloudflareRoutes, { signal });
+export function getCloudflareRoutes(signal?: AbortSignal) {
+  return decoded('/admin/api/egress/cloudflare-routes', normalizeCloudflareRoutes, { signal });
 }

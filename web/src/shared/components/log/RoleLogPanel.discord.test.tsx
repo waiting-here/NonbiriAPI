@@ -25,7 +25,13 @@ function installEmptyLogs() {
           };
     return new Response(JSON.stringify(body), {
       status: 200,
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(url.searchParams.has('lookback_seconds') && {
+          'X-Nonbiri-Log-Window':
+            1800000000 - Number(url.searchParams.get('lookback_seconds')) + ',1800000000',
+        }),
+      },
     });
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -47,6 +53,148 @@ function HistoryProbe() {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it.each(scenarios)(
+  'repairs a private filter and user ID without losing either during $accountRole edits',
+  async ({ role, station, accountRole, root }) => {
+    const fetchMock = installEmptyLogs();
+    const original = 'a'.repeat(2049);
+    const view = await renderWithProviders(
+      <>
+        <RoleLogPanel accountId="viewer" role={role} />
+        <HistoryProbe />
+      </>,
+      {
+        station,
+        role: accountRole,
+        route:
+          '/logs?user_id=7&user_id=8&upstream_model=' +
+          original +
+          '&operation=bad&usage_total_mismatch=false',
+      },
+    );
+    const list = () =>
+      fetchMock.mock.calls
+        .map(([path]) => String(path))
+        .filter((path) => path.startsWith(root + '?'));
+    const form = screen.getByTestId('log-filters');
+    const model = within(form).getByLabelText('Model used');
+    const id = within(form).getByLabelText('User ID');
+    const op = form.querySelector<HTMLSelectElement>('select[name="operation"]')!;
+    await waitFor(() =>
+      expect(screen.getByTestId('query')).not.toHaveTextContent('upstream_model'),
+    );
+    expect(id).toHaveValue('');
+    expect(model).toBeVisible();
+    expect(model).toHaveValue(original);
+    expect(model).toHaveAccessibleDescription(/2048 bytes/);
+    expect(op).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(id, { target: { value: ' 8 ' } });
+    fireEvent.change(op, { target: { value: 'chat_completions' } });
+    await waitFor(() =>
+      expect(screen.getByTestId('query')).toHaveTextContent('operation=chat_completions'),
+    );
+    expect(id).toHaveValue(' 8 ');
+    expect(model).toHaveValue(original);
+    expect(screen.queryByText('Export ▾')).toBeNull();
+    expect(list()).toEqual([]);
+    const replacement = '🐳'.repeat(150);
+    fireEvent.change(model, { target: { value: ' ' + replacement + ' ' } });
+    fireEvent.submit(form);
+    const applied =
+      'operation=chat_completions&user_id=8&upstream_model=' +
+      encodeURIComponent(replacement) +
+      '&usage_total_mismatch=false';
+    await waitFor(() => expect(list()).toEqual([root + '?' + applied + '&page=1&page_size=20']));
+    await view.user.click(screen.getByText('Export ▾'));
+    expect(screen.getByRole('link', { name: 'Export CSV (spreadsheets)' })).toHaveAttribute(
+      'href',
+      root + '/export.csv?' + applied,
+    );
+    expect(screen.getByTestId('query')).not.toHaveTextContent('upstream_model');
+    await view.user.click(screen.getByRole('button', { name: 'Previous view' }));
+    await waitFor(() => expect(model).toHaveValue(original));
+    expect(screen.queryByText('Export ▾')).toBeNull();
+    expect(id).toHaveAttribute('aria-invalid', 'true');
+    expect(list()).toHaveLength(1);
+    await view.user.click(screen.getByRole('button', { name: 'Next view' }));
+    await waitFor(() => expect(model).toHaveValue(replacement));
+    expect(id).toHaveValue('8');
+  },
+);
+
+it('does not broaden a reversed time on unrelated edits and repairs it with a quick range', async () => {
+  const fetchMock = installEmptyLogs();
+  const view = await renderWithProviders(
+    <>
+      <RoleLogPanel accountId="viewer" role="admin" />
+      <HistoryProbe />
+    </>,
+    { station: 'admin', role: 'admin', route: '/logs?from=3600&to=123&error_code=INVALID' },
+  );
+  const form = screen.getByTestId('log-filters');
+  const end = form.querySelector('input[name=to]')!;
+  const code = form.querySelector('input[name=error_code]')!;
+  await waitFor(() =>
+    expect(end).toHaveAccessibleDescription('Choose an end time later than the start time.'),
+  );
+  expect(code).toHaveValue('INVALID');
+  expect(code).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(form.querySelector('select[name=operation]')!, {
+    target: { value: 'model_discovery' },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId('query')).toHaveTextContent('operation=model_discovery'),
+  );
+  expect(screen.getByTestId('query')).toHaveTextContent('from=3600&to=123');
+  await view.user.click(screen.getByRole('button', { name: 'Last hour' }));
+  await waitFor(() => expect(screen.getByTestId('query')).toHaveTextContent('range=1h'));
+  expect(end).not.toHaveAttribute('aria-invalid', 'true');
+  expect(code).toHaveValue('INVALID');
+  expect(fetchMock.mock.calls.some(([p]) => String(p).includes('/admin/api/logs?'))).toBe(false);
+  fireEvent.change(code, { target: { value: 'upstream_error' } });
+  fireEvent.submit(form);
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.some(([p]) =>
+        String(p).includes('/logs?operation=model_discovery&error_code=upstream_error&'),
+      ),
+    ).toBe(true),
+  );
+});
+
+it('keeps a long personal model intact and focuses a byte error instead of searching its prefix', async () => {
+  const fetchMock = installEmptyLogs();
+  const view = await renderWithProviders(
+    <>
+      <RoleLogPanel accountId="viewer" role="user" />
+      <HistoryProbe />
+    </>,
+    { station: 'user', role: 'user', route: '/logs?status=200' },
+  );
+  const form = screen.getByTestId('log-filters');
+  const model = within(form).getByLabelText('Model');
+  const text = '🐳'.repeat(128);
+  await view.user.click(model);
+  await view.user.paste(text + 'a');
+  await view.user.keyboard('{Enter}');
+  expect(model).toHaveValue(text + 'a');
+  expect(model).toHaveFocus();
+  expect(model).toHaveAccessibleDescription(/512 bytes/);
+  expect(fetchMock.mock.calls.some(([p]) => String(p).includes('model='))).toBe(false);
+  fireEvent.change(model, { target: { value: text } });
+  fireEvent.submit(form);
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.some(
+        ([p]) =>
+          String(p) ===
+          '/api/logs?model=' + encodeURIComponent(text) + '&status=200&page=1&page_size=20',
+      ),
+    ).toBe(true),
+  );
+  expect(screen.getByTestId('query')).not.toHaveTextContent('model=');
 });
 
 it.each(scenarios)(
@@ -175,8 +323,10 @@ it('keeps a repeated key ID in the URL until it is corrected, including across q
   await view.user.type(key, '8{Enter}');
   await waitFor(() =>
     expect(
-      fetchMock.mock.calls.some(([path]) =>
-        String(path).includes('/admin/api/logs?endpoint_key_id=8&from='),
+      fetchMock.mock.calls.some(
+        ([path]) =>
+          String(path).includes('/admin/api/logs?endpoint_key_id=8&') &&
+          String(path).includes('lookback_seconds=3600'),
       ),
     ).toBe(true),
   );
@@ -213,7 +363,9 @@ it('keeps a pasted endpoint key ID whole and correctable before updating the URL
   await view.user.keyboard('{Enter}');
   expect(key).toHaveValue('12345678901234567890');
   expect(key).toHaveFocus();
-  expect(key).toHaveAccessibleDescription('Enter a whole-number ID from 1 to 9223372036854775807.');
+  expect(key).toHaveAccessibleDescription(
+    'Check the numeric ID. Use up to 19 digits with no leading zero.',
+  );
   expect(fetchMock.mock.calls.some(([path]) => String(path).includes('endpoint_key_id='))).toBe(
     false,
   );

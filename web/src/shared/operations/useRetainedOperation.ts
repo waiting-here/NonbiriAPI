@@ -9,7 +9,12 @@ import {
   type CharityManagementFrame,
   type StationSessionSnapshot,
 } from '@shared/charityManagement';
-import { ApiError, isForbidden, isStewardPermissionDenied, isUnauthorized } from '@shared/query/http';
+import {
+  ApiError,
+  isForbidden,
+  isStewardPermissionDenied,
+  isUnauthorized,
+} from '@shared/query/http';
 import { conflictOrUnknown, operationKey, responseOutcomeUnknown } from './api';
 
 export interface OperationContext {
@@ -24,7 +29,10 @@ export interface OperationContext {
 export type OperationOutcome =
   'idle' | 'pending' | 'confirmed' | 'unknown' | 'conflict' | 'failed' | 'refresh-failed';
 export interface RetainedOperationOptions {
-  clearSecrets?: () => void;
+  /** An ordinary rejection can also mean that the displayed state is stale. */
+  reconcileRejected?: boolean;
+  /** Always discard sensitive values. Effect cleanup can also run on a fresh mount. */
+  clearSecrets?: (reason: 'authority-lost' | 'cancel' | 'cleanup') => void;
 }
 interface PreparedOperation<T> {
   variables: T;
@@ -63,6 +71,8 @@ export function useRetainedOperation<TVariables, TResult>(
     clearSecrets.current = options.clearSecrets;
   }, [options.clearSecrets]);
   const active = useRef(new Set<PreparedOperation<TVariables>>());
+  const checking = useRef<PreparedOperation<TVariables> | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
   const identities = useRef(new Map<string, string>());
   const identitySubject = useRef<string | undefined>(undefined);
   const confirmed = useRef<PreparedOperation<TVariables> | null>(null);
@@ -158,7 +168,7 @@ export function useRetainedOperation<TVariables, TResult>(
       if (changed) {
         inFlight.current = null;
         setIsRunning(false);
-        clearSecrets.current?.();
+        clearSecrets.current?.('authority-lost');
         setOutcome('idle');
         setRefreshError(null);
       }
@@ -171,7 +181,7 @@ export function useRetainedOperation<TVariables, TResult>(
       inFlight.current?.input.controller.abort();
       setIsRunning(false);
       confirmed.current = null;
-      clearSecrets.current?.();
+      clearSecrets.current?.('cleanup');
     };
     // Account authority is checked from the live QueryClient, not render data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -183,6 +193,21 @@ export function useRetainedOperation<TVariables, TResult>(
       const result = await reconcile(input.variables, error, context);
       context.assertCurrent();
       if (result instanceof Error) throw result;
+      if (
+        error !== null &&
+        result &&
+        typeof result === 'object' &&
+        'operationSuperseded' in result &&
+        result.operationSuperseded === true
+      ) {
+        // A newer revision prevents the original write. This is neither a
+        // confirmation nor an invitation to reuse its identity for the edit.
+        identities.current.delete(signature(input));
+        confirmed.current = null;
+        setOutcome('conflict');
+        setRefreshError(null);
+        return false;
+      }
       if (
         result &&
         typeof result === 'object' &&
@@ -196,10 +221,51 @@ export function useRetainedOperation<TVariables, TResult>(
       }
       setRefreshError(null);
       if (error === null) setOutcome('confirmed');
+      return Boolean(
+        result &&
+        typeof result === 'object' &&
+        'retryAllowed' in result &&
+        result.retryAllowed === true,
+      );
     } catch (failure) {
       if (!current(input)) return;
       setRefreshError(failure);
       if (error === null) setOutcome('refresh-failed');
+    }
+  };
+  // A retry decision belongs to this read only. Even a positive decision
+  // cannot authorize a write after confirmation, cancellation, or a new intent.
+  const checkPending = async (): Promise<boolean> => {
+    const previous = latest.current;
+    if (
+      !mounted.current ||
+      !previous ||
+      !sameActor(previous) ||
+      inFlight.current ||
+      checking.current
+    )
+      return false;
+    const input = prepare(previous.variables);
+    input.operationKey = previous.operationKey;
+    active.current.add(input);
+    checking.current = input;
+    setIsChecking(true);
+    try {
+      const allowed = await refresh(
+        input,
+        new ApiError('result_unknown', 'Check the original action result.', 0),
+      );
+      return (
+        allowed === true &&
+        current(input) &&
+        latest.current === previous &&
+        Boolean(input.operationKey) &&
+        identities.current.get(signature(input)) === input.operationKey
+      );
+    } finally {
+      active.current.delete(input);
+      checking.current = null;
+      if (mounted.current) setIsChecking(false);
     }
   };
   const mutation = useMutation<TResult, Error, PreparedOperation<TVariables>>({
@@ -251,10 +317,10 @@ export function useRetainedOperation<TVariables, TResult>(
         unknown ? 'unknown' : input.dispatched && conflictOrUnknown(error) ? 'conflict' : 'failed',
       );
       if (input.frame === 'steward' && isStewardPermissionDenied(error)) {
-        void client.invalidateQueries({queryKey: ['user', 'session'], exact: true});
+        void client.invalidateQueries({ queryKey: ['user', 'session'], exact: true });
       }
       if (isFinalAuthorityLoss(error)) {
-        clearSecrets.current?.();
+        clearSecrets.current?.('authority-lost');
         if (input.frame && isUnauthorized(error)) clearStationSession(client, input.frame);
         else {
           void client.cancelQueries({ queryKey: authorityRoot });
@@ -264,7 +330,11 @@ export function useRetainedOperation<TVariables, TResult>(
         deniedFrame.current = input.frame;
         setAuthorityLossError(error);
       }
-      if (input.dispatched && current(input) && conflictOrUnknown(error))
+      if (
+        input.dispatched &&
+        current(input) &&
+        (conflictOrUnknown(error) || (options.reconcileRejected && !isFinalAuthorityLoss(error)))
+      )
         await refresh(input, error);
     },
     onSettled: (_result, _error, input) => {
@@ -297,6 +367,7 @@ export function useRetainedOperation<TVariables, TResult>(
         new ApiError('operation_in_progress', 'This action is still being processed.', 409),
       );
     }
+    checking.current?.controller.abort();
     const promise = mutation.mutateAsync(input, callbacks(options)).then((result) => {
       contextFor(input).assertCurrent();
       return result;
@@ -317,6 +388,7 @@ export function useRetainedOperation<TVariables, TResult>(
   const resetMutation = mutation.reset;
   const reset = useCallback(() => {
     if (inFlight.current) return;
+    checking.current?.controller.abort();
     resetMutation();
     setOutcome('idle');
     setRefreshError(null);
@@ -326,6 +398,7 @@ export function useRetainedOperation<TVariables, TResult>(
     outcome,
     refreshError,
     isPending: isRunning,
+    isChecking,
     isSuccess: outcome === 'confirmed' || outcome === 'refresh-failed',
     isError: outcome === 'failed' || outcome === 'unknown' || outcome === 'conflict',
     data: outcome === 'idle' ? undefined : mutation.data,
@@ -345,27 +418,40 @@ export function useRetainedOperation<TVariables, TResult>(
       inFlight.current?.input.controller.abort();
       setIsRunning(false);
       confirmed.current = null;
-      clearSecrets.current?.();
+      clearSecrets.current?.('cancel');
       // Abort does not prove that a dispatched server transaction rolled back.
       if (inFlight.current) setOutcome(inFlight.current.input.dispatched ? 'unknown' : 'idle');
     },
     refresh: async () => {
-      if (confirmed.current && current(confirmed.current)) await refresh(confirmed.current, null);
-    },
-    check: async () => {
-      const previous = latest.current;
-      if (!previous || !sameActor(previous)) return;
-      const input = prepare(previous.variables);
-      input.operationKey = previous.operationKey;
-      active.current.add(input);
+      // A rejected change can also leave a stale view. Only repeat its read,
+      // and never refresh a previous success in place of the latest attempt.
+      const input = latest.current;
+      if (!input || inFlight.current || checking.current || !current(input)) return;
+      const error = mutation.error;
+      const accepted = confirmed.current;
+      const saved = outcome === 'confirmed' || outcome === 'refresh-failed';
+      const rejected =
+        options.reconcileRejected &&
+        error &&
+        !responseOutcomeUnknown(error) &&
+        !isFinalAuthorityLoss(error) &&
+        (outcome === 'failed' || outcome === 'conflict');
+      const target = saved ? accepted : rejected ? input : null;
+      if (!target || !current(target)) return;
+      checking.current = target;
+      active.current.add(target);
+      setIsChecking(true);
       try {
-        await refresh(
-          input,
-          new ApiError('result_unknown', 'Check the original action result.', 0),
-        );
+        await refresh(target, saved ? null : error);
       } finally {
-        active.current.delete(input);
+        active.current.delete(target);
+        checking.current = null;
+        if (mounted.current) setIsChecking(false);
       }
     },
+    check: async () => {
+      await checkPending();
+    },
+    checkForRetry: checkPending,
   };
 }

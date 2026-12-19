@@ -16,9 +16,7 @@ export function EndpointPoliciesPage() {
   const user = session.data?.user;
   return (
     <UserPageGate>
-      {user &&
-      (hasStewardPermission(user, 'charity.backoff') ||
-        hasStewardPermission(user, 'egress.read')) ? (
+      {user && hasStewardPermission(user, 'charity.backoff') ? (
         <EndpointPolicies
           key={user.id}
           role="steward"

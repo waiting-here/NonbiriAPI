@@ -915,14 +915,24 @@ describe('account language commit boundary', () => {
       const updated: UserEnvelope = {
         user: { ...envelope.user, lang: 'zh', updated_at: envelope.user.updated_at + 1 },
       };
+      let checkUnavailable = false;
+      let checks = 0;
       let patchCount = 0;
       const patchKeys: string[] = [];
       const patchBodies: unknown[] = [];
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-          if (String(input) === '/api/me' && (init?.method ?? 'GET') === 'GET')
+          if (String(input) === '/api/me' && (init?.method ?? 'GET') === 'GET') {
+            if (checkUnavailable) {
+              checks++;
+              return jsonResponse(
+                { error: { code: 'internal', message: 'temporarily unavailable' } },
+                503,
+              );
+            }
             return jsonResponse(envelope);
+          }
           if (String(input) === '/api/me' && init?.method === 'PATCH') {
             patchCount += 1;
             patchKeys.push(new Headers(init.headers).get('Idempotency-Key') ?? '');
@@ -945,11 +955,19 @@ describe('account language commit boundary', () => {
       rendered.queryClient.setQueryData(coreKeys.session, sharedSession(envelope.user));
 
       await rendered.user.click(screen.getByRole('radio', { name: '中文' }));
-      const replay = await screen.findByRole('button', { name: saved === '' ? '重试' : 'Retry' });
+      const replay = await screen.findByRole('button', {
+        name: saved === '' ? '重试原操作' : 'Retry the original action',
+      });
       expect(screen.getByRole('radio', { name: '中文' })).not.toBeChecked();
       if (saved === 'en') expect(screen.getByRole('radio', { name: 'English' })).toBeChecked();
       else expect(screen.getByRole('radio', { name: 'English' })).not.toBeChecked();
 
+      checkUnavailable = true;
+      await rendered.user.click(replay);
+      await waitFor(() => expect(checks).toBeGreaterThan(0));
+      await waitFor(() => expect(replay).toBeEnabled());
+      expect(patchCount).toBe(1);
+      checkUnavailable = false;
       await rendered.user.click(replay);
 
       expect(await screen.findByText('已保存。')).toBeVisible();

@@ -73,8 +73,22 @@ account. GET accepts no query or body and returns
 The scope, every boolean and every limit listed below are required. Unknown or
 missing keys, null values and noncanonical or out-of-range limits are rejected. Revision is
 a canonical decimal string; `"0"` means no stored policy. A stale revision or
-conflicting idempotency request returns 409. Reuse the identical request and key
-when the result is unknown.
+conflicting idempotency request returns 409.
+
+If the PUT response is lost, send its exact body and `Idempotency-Key` to
+`POST /admin/api/users/{id}/steward-permissions/status` or
+`POST /api/steward/users/{id}/steward-permissions/status` on the original site.
+This read returns `{status,policy}` under current delegation rules. The policy
+and receipt come from the same snapshot. The check never changes permissions,
+adds a grant audit, reserves a key or extends the 24-hour receipt window.
+
+- `applied` confirms the original update at `expected_revision + 1`. A newer
+  policy takes precedence even if someone has since undone the exact change.
+- `not_recorded` means no unexpired receipt was found. The PUT could still be in
+  progress. If the revision changed, reconcile drafts against the returned policy.
+  Only retry a deliberately confirmed original request with the same key and
+  unchanged revision within the original window. A failed check proves nothing
+  about the write.
 
 `GET /api/me` includes `user.steward_permissions` with this complete shape.
 Level 6 receives all actions, maximum limits and full donation scope; levels 1–4
@@ -88,7 +102,7 @@ their existing distinct errors.
 
 ## Actions and defaults
 
-A complete policy contains 56 booleans. The editor offers 55 actions. When
+A complete policy contains 55 booleans. The editor offers 54 actions. When
 replacing a policy through the API, copy the remaining field, `ai.memory.edit`,
 from the current policy. It cannot grant shared-memory writes to a steward.
 
@@ -145,7 +159,6 @@ from the current policy. It cannot grant shared-memory writes to a steward.
 | `announcements.manage` | Draft/preview/edit/publish/withdraw/delete announcements | false |
 | `maintenance.read` | Maintenance state | false |
 | `maintenance.enable` | Enable maintenance | false |
-| `egress.read` | Cloudflare route configuration reads | false |
 | `automation` | Steward CallerKey automation ingress | false |
 | `ai.chat` | Chat with the assistant, read shared memories and edit personal memory | true |
 | `ai.review.read` | Read automatic-review history and details | false |
@@ -308,9 +321,10 @@ neither endpoint action by default. `endpoints.read` allows
 `PUT`/`DELETE /api/steward/overview/endpoints/tag-rules`.
 `GET /api/steward/overview/endpoints/tag-rules` requires `endpoints.read`.
 The payloads, filters and pagination match the administrator routes.
-`charity.backoff` controls endpoint-backoff options, policy reads and updates;
-`egress.read` independently allows reading loaded Cloudflare route configuration.
-There is no route-configuration write API.
+`charity.backoff` controls endpoint-backoff options, policy reads and updates.
+Only the administrator can inspect outbound routes. The old `egress.read`
+grant no longer applies at either steward level. Reload the policy before
+editing. New submissions must omit the retired field, even if it was false.
 
 Endpoint tags support any combination of `abusive_third_party`,
 `community_charity`, `noncommercial_gateway`, `user_gateway` (User-built gateway),
@@ -351,6 +365,9 @@ account's history. Audit labels retain the actual acting level.
 
 The account export includes the owner's `steward_permissions` with
 `effective`, nullable `stored` and retained `history`, including donation scope.
+Only `effective` describes current permissions. An old route flag can remain
+in saved data and history. The server stores the route flag as false on
+explicit replacement. Reads leave the saved data untouched.
 Each history entry
 contains `previous,next,created_at`; editor identities are excluded. Existing
 export size/collection limits apply. See [database upgrades](database-upgrades.md)
@@ -375,6 +392,23 @@ stale inventory returns 409. A nonempty reason is limited to 512 Unicode charact
 and cannot contain control characters. The response contains updated `resources`
 and exact `changes` (`field`, `before`, `after`). Inventory, ledger postings,
 management history and the idempotency receipt commit together.
+
+After a lost adjustment response, send the original PATCH body and
+`Idempotency-Key` to `POST /admin/api/users/{id}/resources/status` or
+`POST /api/steward/users/{id}/resources/status` on the same site. This read
+requires the adjustment permission and current target eligibility. It checks
+the existing 24-hour receipt for this actor, role, user and exact adjustment.
+It never performs the adjustment, reserves a key, returns past inventory,
+extends retention or adds an adjustment to management history.
+
+- `{"status":"applied"}` confirms the original change. Read the inventory
+  separately for its current quantities.
+- `{"status":"not_recorded"}` means no live receipt was visible at that instant.
+  The original request could still be running or its receipt may have expired.
+  Only a deliberate retry of the same PATCH with the same key within the original
+  24 hours can repeat the attempt. After that, verify the management history.
+- A mismatched live receipt or an unresolved in-progress record returns 409.
+  A failed status check never establishes whether the change took effect.
 
 Drawing material changes use the balanced ledger. Gacha adjustments preserve pity,
 welcome/check-in status, purchase statistics and historical collection claims;

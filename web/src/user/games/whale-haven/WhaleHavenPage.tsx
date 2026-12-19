@@ -5,15 +5,27 @@ import { conchRewardCopy, feedDisplayName, unlockPriceText, useWhaleText } from 
 import { Link } from 'react-router';
 import { Amount } from '@shared/components/Amount';
 import { ApiError } from '@shared/query/http';
-import { FoodPayment } from './components/FoodPayment';
-import { ConfirmDialog } from '@shared/components/ConfirmDialog';
+import { useHavenRecovery } from './components/useHavenRecovery';
+import {
+  ActionConfirmation,
+  ChoiceDetails,
+  type PendingChoice,
+} from './components/ActionConfirmation';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { GameBackLink } from '../common/GameBackLink';
 import { UserPageGate } from '../../components/UserPageGate';
 import { useUserSession } from '../../data';
 import { creditHistoryKeys } from '../../features/credits/queries';
 import { coreKeys } from '../../features/core/queries';
-import { act, exchange, fetchProfile, fetchNeighborHouse, type Action, type Profile } from './api';
+import {
+  act,
+  exchange,
+  fetchProfile,
+  fetchNeighborHouse,
+  type Action,
+  type Profile,
+  type Recover,
+} from './api';
 import { soundEngine } from './audio/soundEngine';
 import { WhaleNamingModal } from './components/WhaleNamingModal';
 import {
@@ -76,11 +88,15 @@ function WhaleGame() {
   const t = useWhaleText();
   const client = useQueryClient();
   const sessionAccountId = useUserSession().data?.user.id;
+  const recovery = useHavenRecovery();
   const [busy, setBusy] = useState(false);
+  const [editingAdoption, setEditingAdoption] = useState(false);
+  const [adoptionFailure, setAdoptionFailure] = useState('');
   const lock = useRef(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
   const [tab, setTab] = useState<DeckTabId | null>(null);
-  const [guestFocus, setGuestFocus] = useState<string>();
+  const [socialFocus, setSocialFocus] = useState<string>();
+  const roomTrigger = useRef<Element | null>(null);
   const [settings, setSettings] = useState(false);
   const [menu, setMenu] = useState<MenuPresentationMode>(() => {
     try {
@@ -90,23 +106,14 @@ function WhaleGame() {
     }
   });
   const lastTab = useRef<DeckTabId>('feed');
+  const searchTrigger = useRef<HTMLButtonElement | null>(null);
   const [spokenReply, setSpokenReply] = useState('');
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark');
   const [pure, setPure] = useState(false);
   const [bg, setBg] = useState<string | null>(null);
   const [view, setView] = useState<string | null>(null);
-  const [departure, setDeparture] = useState<{ peer: NeighborStation; preset?: string } | null>(
-    null,
-  );
-  const [confirmation, setConfirmation] = useState<{
-    command: Action;
-    title: string;
-    description: ReactNode;
-    confirmLabel: string;
-    revision: string;
-    profileRevision: number;
-    error?: string;
-  } | null>(null);
+  const [departure, setDeparture] = useState<NeighborStation | null>(null);
+  const [confirmation, setConfirmation] = useState<PendingChoice | null>(null);
   const [impulse, setImpulse] = useState<RigImpulseEvent | null>(null);
   const nextImpulse = useRef(0);
   const small = useSmallViewport();
@@ -114,6 +121,8 @@ function WhaleGame() {
     queryKey: profileKey,
     queryFn: ({ signal }) => fetchProfile(signal),
     refetchInterval: busy ? false : 15000,
+    refetchOnWindowFocus: !busy,
+    refetchOnReconnect: !busy,
     retry: false,
   });
   const profile = data.data;
@@ -127,15 +136,36 @@ function WhaleGame() {
     retry: false,
   });
   const viewing = visit.data?.house;
-  function deck(id: DeckTabId) {
+  // Move focus only for an explicit visit or return. A background profile read
+  // must not move the player away from a field or an open menu.
+  useLayoutEffect(() => {
+    const trigger = roomTrigger.current;
+    if (!trigger || (door && !viewing && !visit.isError)) return;
+    roomTrigger.current = null;
+    if (document.activeElement !== trigger && document.activeElement !== document.body) return;
+    const target = document.getElementById(
+      door ? (visit.isError ? 'whale-return' : 'whale-visit-title') : 'whale-status',
+    );
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: door ? 'start' : 'nearest', inline: 'nearest' });
+  }, [door, viewing, visit.isError, tab]);
+
+  function deck(id: DeckTabId, target?: string) {
+    setPure(false);
     lastTab.current = id;
-    setGuestFocus(undefined);
+    searchTrigger.current = null;
+    setSocialFocus(target);
     setTab(id);
     setSettings(false);
   }
   function closeDeck() {
     setTab(null);
-    document.getElementById('whale-dock-' + lastTab.current)?.focus({ preventScroll: true });
+    const trigger = searchTrigger.current?.isConnected
+      ? searchTrigger.current
+      : document.getElementById('whale-dock-' + lastTab.current);
+    searchTrigger.current = null;
+    trigger?.focus({ preventScroll: true });
+    trigger?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
   useEffect(() => soundEngine.mount(), []);
   useEffect(() => {
@@ -146,9 +176,9 @@ function WhaleGame() {
         document.querySelector('[role="alertdialog"]')
       )
         return;
-      if (settings) setSettings(false);
+      if (pure) setPure(false);
+      else if (settings) setSettings(false);
       else if (tab) closeDeck();
-      else if (pure) setPure(false);
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
@@ -159,9 +189,10 @@ function WhaleGame() {
     return () => window.clearTimeout(timer);
   }, [feedback]);
   async function commit(
-    perform: () => Promise<Profile>,
+    perform: (recover: Recover) => Promise<Profile | null>,
     message?: string,
-    onError?: (reason: string) => void,
+    onError?: (reason: string, code?: string) => void,
+    summary?: ReactNode,
   ) {
     if (lock.current) return null;
     lock.current = true;
@@ -169,8 +200,23 @@ function WhaleGame() {
     setFeedback(null);
     try {
       await client.cancelQueries({ queryKey: profileKey });
-      const updated = await perform();
-      client.setQueryData(profileKey, updated);
+      const updated = await perform(recovery.ask(summary));
+      if (updated) {
+        client.setQueryData(profileKey, updated);
+      } else {
+        // Closing the result check is not a rejection. Do not reopen the
+        // original checkout as if it were a new, unpaid order.
+        const warning = t(
+          '上次操作可能已完成。请先核对小筑进度和积分明细，再决定是否继续。',
+          'Your last action may have gone through. Check your progress and credit history first.',
+        );
+        if (confirmation) setConfirmation(null);
+        if (departure) setDeparture(null);
+        if (tab === 'social') deck('logs');
+        if (onError && !confirmation && !departure && tab !== 'social') onError(warning);
+        else setFeedback({ message: warning, error: true });
+        void data.refetch();
+      }
       void client.invalidateQueries({ queryKey: ['user', 'games', 'whale-haven', 'neighbors'] });
       if (door) void visit.refetch();
       void client.invalidateQueries({ queryKey: ['user', 'games', 'snapshot'] });
@@ -178,7 +224,7 @@ function WhaleGame() {
       void client.invalidateQueries({ queryKey: coreKeys.session });
       const accountId =
         sessionAccountId ||
-        (updated.snapshot.playerUid !== undefined ? String(updated.snapshot.playerUid) : '');
+        (updated?.snapshot.playerUid !== undefined ? String(updated.snapshot.playerUid) : '');
       if (accountId) {
         void client.invalidateQueries({ queryKey: coreKeys.me(accountId) });
         void client.invalidateQueries({ queryKey: creditHistoryKeys.account(accountId) });
@@ -186,7 +232,7 @@ function WhaleGame() {
         void client.invalidateQueries({ queryKey: coreKeys.all });
         void client.invalidateQueries({ queryKey: ['user', 'credit-history'] });
       }
-      if (message) setFeedback({ message, error: false });
+      if (updated && message) setFeedback({ message, error: false });
       return updated;
     } catch (err) {
       const reason =
@@ -201,11 +247,12 @@ function WhaleGame() {
                 '操作未完成，请刷新重试。',
                 'The action could not be completed. Refresh and retry.',
               );
-      if (onError) onError(reason);
+      if (onError) onError(reason, err instanceof ApiError ? err.code : undefined);
       else setFeedback({ message: reason, error: true });
       void data.refetch();
       return null;
     } finally {
+      recovery.close();
       lock.current = false;
       setBusy(false);
     }
@@ -257,7 +304,7 @@ function WhaleGame() {
       }
     }
   }
-  async function dispatch(command: Action, onError?: (reason: string) => void) {
+  async function dispatch(command: Action, onError?: (reason: string, code?: string) => void) {
     if (!profile || lock.current) return false;
     if (command.type === 'interact') {
       const kind = command.zone === 'head' ? 'headpat' : 'poke';
@@ -265,7 +312,19 @@ function WhaleGame() {
       soundEngine.play(kind);
     }
     const prev = profile;
-    const updated = await commit(() => act(prev, command), undefined, onError);
+    const updated = await commit(
+      (recover) => act(prev, command, recover),
+      undefined,
+      onError,
+      confirmation && (
+        <>
+          <strong>{confirmation.title}</strong>
+          <div>
+            <ChoiceDetails choice={confirmation} profile={prev} />
+          </div>
+        </>
+      ),
+    );
     if (updated) {
       let message = receipt(command, prev, updated);
       if (
@@ -317,6 +376,7 @@ function WhaleGame() {
         description,
         confirmLabel,
         revision: profile.settings_revision,
+        unitPrice: action.type === 'buy_feed' ? feedPriceMilli(values, action.feedId) : undefined,
         profileRevision: snapshot.revision,
       });
     if (command.type === 'use_feed' && command.feedId !== 'berry_teacake') {
@@ -359,21 +419,26 @@ function WhaleGame() {
         t('确认', 'Confirm'),
       );
     } else if (command.type === 'spin_conch_gacha') {
-      ask(
-        command,
-        t('转动海螺扭蛋', 'Draw a conch reward'),
-        t('本次花费 ', 'Cost ') + values.conch_cost_shards + t(' 海螺碎片', ' conch shards'),
-        t('确认', 'Confirm'),
-      );
+      ask(command, t('转动海螺扭蛋', 'Draw a conch reward'), null, t('确认', 'Confirm'));
     } else {
       void dispatch(command);
     }
   }
   const stageHost = useRef<HTMLDivElement>(null);
   const adopted = profile?.snapshot.whale.hasCompletedNaming;
+  const showingAdoption = !adopted || editingAdoption;
+  function reviewAdoption(open: boolean) {
+    setEditingAdoption(false);
+    setAdoptionFailure('');
+    if (profile?.social.open !== open) deck('social');
+  }
+  function editAdoption() {
+    setEditingAdoption(true);
+    setAdoptionFailure('');
+  }
   useLayoutEffect(() => {
     const host = stageHost.current;
-    if (!host || !adopted) return;
+    if (!host || showingAdoption) return;
     const resize = () => {
       const top = host.getBoundingClientRect().top + window.scrollY;
       host.style.setProperty(
@@ -389,7 +454,7 @@ function WhaleGame() {
       observer?.disconnect();
       window.removeEventListener('resize', resize);
     };
-  }, [adopted]);
+  }, [showingAdoption]);
   const snap = profile?.snapshot;
 
   const header = (
@@ -448,7 +513,14 @@ function WhaleGame() {
     }
     deck(tab ?? lastTab.current);
   }
+  function returnHome() {
+    if (door) roomTrigger.current = document.activeElement;
+    setView(null);
+    setTab(null);
+    setSettings(false);
+  }
   function preview(peer: NeighborStation) {
+    roomTrigger.current = document.activeElement;
     setView(peer.id);
     setTab(null);
   }
@@ -456,27 +528,40 @@ function WhaleGame() {
     <main className="game-page whale-page">
       {header}
       <div ref={stageHost} className="whale-haven" data-whale-theme={dark ? 'dark' : 'light'}>
-        {!snap.whale.hasCompletedNaming ? (
+        {showingAdoption ? (
           <WhaleNamingModal
             initialName={snap.whale.name}
             busy={busy}
-            onConfirmName={(name, open) => void dispatch({ type: 'adopt', name, open })}
+            onEdit={editAdoption}
+            saved={
+              adopted
+                ? { name: snap.whale.name, open: profile.social.open, keep: reviewAdoption }
+                : undefined
+            }
+            failure={adopted ? undefined : adoptionFailure}
+            onConfirmName={async (name, open) => {
+              editAdoption();
+              if (adopted) {
+                if (await dispatch({ type: 'rename', name })) reviewAdoption(open);
+              } else if (await dispatch({ type: 'adopt', name, open }, setAdoptionFailure)) {
+                setEditingAdoption(false);
+              }
+            }}
           />
         ) : door && (visit.isError || !visit.data) ? (
           <section className="card">
             {visit.isError ? (
-              <ErrorState error={visit.error} onRetry={() => void visit.refetch()} />
+              <ErrorState
+                error={visit.error}
+                onRetry={() => {
+                  roomTrigger.current = document.activeElement;
+                  void visit.refetch();
+                }}
+              />
             ) : (
               <LoadingState />
             )}
-            <button
-              type="button"
-              className="nb-btn"
-              onClick={() => {
-                setView(null);
-                setTab(null);
-              }}
-            >
+            <button id="whale-return" type="button" className="nb-btn" onClick={returnHome}>
               {t('回到我的小筑', 'Return to my haven')}
             </button>
           </section>
@@ -505,10 +590,7 @@ function WhaleGame() {
             onCloseSettings={() => setSettings(false)}
             onOpenWardrobe={() => deck('wardrobe')}
             onOpenFeed={() => deck('feed')}
-            onReturnHome={() => {
-              setView(null);
-              setTab(null);
-            }}
+            onReturnHome={returnHome}
             onViewNeighbor={(id) => {
               const p = snap.neighbors.find((n) => n.id === id);
               if (p) preview(p);
@@ -517,8 +599,10 @@ function WhaleGame() {
             onTogglePinNeighbor={(neighborId) =>
               void dispatch({ type: 'toggle_pin_neighbor', neighborId })
             }
-            onOpenNeighborSearch={() => deck('social')}
-            onRandomVisitView={() => deck('social')}
+            onOpenNeighborSearch={(trigger) => {
+              deck('social', 'whale-neighbors');
+              searchTrigger.current = trigger;
+            }}
             onInteractWhale={(zone, streak) => {
               void dispatch({ type: 'interact', zone, streak });
               return zone === 'head' ? 'cheerful' : 'pout';
@@ -536,26 +620,20 @@ function WhaleGame() {
               else deck('feed');
             }}
             onToggleSleep={(forceSleep) => void dispatch({ type: 'toggle_sleep', forceSleep })}
-            onOpenGuestCatch={(id) => {
-              deck('social');
-              setGuestFocus(id);
-            }}
-            onSendWhaleHere={(id, preset) => {
-              if (viewing?.id === id) setDeparture({ peer: viewing, preset });
+            onOpenGuestCatch={(id) => deck('social', id ? 'whale-guest-' + id : undefined)}
+            onSendWhaleHere={(id) => {
+              if (viewing?.id === id) setDeparture(viewing);
             }}
             onRecallWhale={() => void dispatch({ type: 'recall_home' })}
-            onRenameWhale={(name) => void dispatch({ type: 'rename', name })}
+            busy={busy}
+            onRenameWhale={(name, onError) => dispatch({ type: 'rename', name }, onError)}
             dockSlot={
               <FloatingDock
                 profile={profile}
                 activeTab={settings ? null : tab}
                 isHome={!viewing}
                 settingsOpen={settings}
-                onHome={() => {
-                  setView(null);
-                  setTab(null);
-                  setSettings(false);
-                }}
+                onHome={returnHome}
                 onToggleSettings={() => setSettings(!settings)}
                 onSelectTab={(id) => {
                   if (id === tab && !settings) closeDeck();
@@ -567,11 +645,9 @@ function WhaleGame() {
               tab && (
                 <ControlDeck
                   activeTab={tab}
-                  focusTarget={
-                    tab === 'social' && guestFocus ? 'whale-guest-' + guestFocus : undefined
-                  }
+                  focusTarget={tab === 'social' ? socialFocus : undefined}
                   menuMode={effectiveMenu}
-                  hidden={settings}
+                  hidden={settings || pure}
                   onClose={closeDeck}
                   onToggleMenuMode={toggleMenu}
                 >
@@ -592,6 +668,7 @@ function WhaleGame() {
                   {tab === 'wardrobe' && <WardrobePane profile={profile} dispatch={choose} />}
                   {tab === 'social' && (
                     <SocialPane
+                      recovering={!!recovery.dialog}
                       profile={profile}
                       busy={busy}
                       dispatch={dispatch}
@@ -603,24 +680,36 @@ function WhaleGame() {
                       }}
                       refreshing={data.isFetching || visit.isFetching}
                       onPreview={preview}
-                      onDepart={(peer) => setDeparture({ peer })}
+                      onDepart={setDeparture}
                     />
                   )}
                   {tab === 'exchange' && (
                     <>
                       <ExchangePane
+                        recovering={!!recovery.dialog}
                         profile={profile}
                         busy={busy}
                         onRefresh={() => void data.refetch()}
                         onCollect={() => void dispatch({ type: 'harvest_pearls' })}
                         onExchange={async (q, onError) =>
                           !!(await commit(
-                            () => exchange(q),
+                            (recover) => exchange(q, recover),
                             t(
                               '兑换成功，通用积分已到账。',
                               'Exchange complete. General credits added.',
                             ),
                             onError,
+                            <>
+                              {t(
+                                `用 ${q.source_pearls} 枚小鲸币兑换 ${q.quantity} 手，预计到账 `,
+                                `Spend ${q.source_pearls} whale coins for ${q.quantity} ${q.quantity === '1' ? 'lot' : 'lots'}. You would receive `,
+                              )}
+                              <Amount
+                                className="wh-confirm-amount"
+                                value={q.net_general_milli}
+                                unit={t('通用积分', 'general credits')}
+                              />
+                            </>,
                           ))
                         }
                       />
@@ -657,8 +746,8 @@ function WhaleGame() {
       </div>
       {departure && (
         <DepartureDialog
-          neighbor={departure.peer}
-          initialMessage={departure.preset}
+          recovering={!!recovery.dialog}
+          neighbor={departure}
           dailyWageLimitReached={
             values.guest_wage_bp > 0 &&
             snap.wallet.dailySocialPearlsGained >= values.daily_social_pearls
@@ -668,49 +757,27 @@ function WhaleGame() {
           onClose={() => setDeparture(null)}
         />
       )}
-      {confirmation && (
-        <ConfirmDialog
-          open
-          title={confirmation.title}
-          description={
-            confirmation.command.type === 'buy_feed' ? (
-              <FoodPayment
-                wallet={snap.wallet}
-                unitPrice={feedPriceMilli(values, confirmation.command.feedId)}
-                quantity={confirmation.command.quantity ?? 1}
-              />
-            ) : (
-              confirmation.description
-            )
-          }
-          confirmLabel={confirmation.confirmLabel}
+      {confirmation && !recovery.dialog && (
+        <ActionConfirmation
+          choice={confirmation}
+          profile={profile}
           busy={busy}
-          confirmDisabled={
-            confirmation.revision !== profile.settings_revision ||
-            confirmation.profileRevision !== snap.revision
-          }
+          refreshing={data.isFetching}
+          refreshFailed={data.isError}
+          onRefresh={() => void data.refetch()}
+          onReview={choose}
           onCancel={() => setConfirmation(null)}
           onConfirm={async () => {
             if (
-              await dispatch(confirmation.command, (error) =>
-                setConfirmation({ ...confirmation, error }),
+              await dispatch(confirmation.command, (error, code) =>
+                setConfirmation({ ...confirmation, error, conflict: code === 'conflict' }),
               )
             )
               setConfirmation(null);
           }}
-        >
-          {confirmation.error && !busy && <p role="alert">{confirmation.error}</p>}
-          {(confirmation.revision !== profile.settings_revision ||
-            confirmation.profileRevision !== snap.revision) && (
-            <p>
-              {t(
-                '小筑规则或存档已变动，请取消后重新选择。',
-                'The haven rules or your saved game changed. Cancel and choose again.',
-              )}
-            </p>
-          )}
-        </ConfirmDialog>
+        />
       )}
+      {recovery.dialog}
     </main>
   );
 }

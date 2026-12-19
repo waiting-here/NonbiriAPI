@@ -120,3 +120,49 @@ func TestBrowserPageKeepsSuccessAndHeadSemantics(t *testing.T) {
 		t.Fatal("success response changed")
 	}
 }
+
+func TestBrowserNextStepsForSignInAndVerification(t *testing.T) {
+	const login = "/api/auth/discord/start"
+	for _, tc := range []struct {
+		name          string
+		code          string
+		reason        BrowserReason
+		verify, admin bool
+		action        string
+	}{
+		{"start", CodeServiceUnavailable, BrowserReasonOAuthStart, false, false, login},
+		{"return", CodeServiceUnavailable, BrowserReasonOAuthCallback, false, false, login},
+		{"temporary failure", CodeServiceUnavailable, BrowserReasonDiscordUnavailable, false, false, login},
+		{"check eligibility", CodeUnauthorized, BrowserReasonDiscordGate, false, false, login},
+		{"verification unavailable", CodeServiceUnavailable, BrowserReasonDiscordUnavailable, true, false, "/account"},
+		{"verification return", CodeServiceUnavailable, BrowserReasonOAuthCallback, true, false, "/account"},
+		{"verification not accepted", CodeUnauthorized, BrowserReasonDiscordRejected, true, false, "/account"},
+		{"verification canceled", CodeInvalidRequest, BrowserReasonElevationCanceled, false, false, "/account"},
+		{"unknown", CodeServiceUnavailable, BrowserReasonNone, false, false, "/"},
+		{"maintenance", CodeMaintenance, BrowserReasonOAuthStart, false, false, "/"},
+		{"wait", CodeRateLimited, BrowserReasonOAuthStart, false, false, "/"},
+		{"admin", CodeServiceUnavailable, BrowserReasonDiscordUnavailable, false, true, "/admin/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/example", nil)
+			req.Header.Set("Accept", "text/html")
+			rec := httptest.NewRecorder()
+			home := "/"
+			if tc.admin {
+				home = "/admin/"
+			}
+			writer := WithBrowserErrors(rec, req, BrowserPageOptions{HomeURL: home, Admin: tc.admin})
+			if tc.verify {
+				MarkBrowserAccountVerification(writer)
+			}
+			SetBrowserReason(writer, tc.reason)
+			WriteError(writer, New(tc.code, ""))
+			body := rec.Body.String()
+			if !strings.Contains(body, `nb-btn--primary" href="`+tc.action+`"`) ||
+				!strings.Contains(body, `href="`+home+`"`) ||
+				strings.Contains(body, `href="`+login+`"`) != (tc.action == login) {
+				t.Fatalf("expected %s and home %s", tc.action, home)
+			}
+		})
+	}
+}

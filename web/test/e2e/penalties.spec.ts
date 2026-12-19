@@ -105,6 +105,9 @@ for (const scenario of [
     await expect(dialog.locator('.loan-record')).toHaveCount(20);
     await dialog.getByRole('button', { name: zh ? '下一页' : 'Next', exact: true }).click();
     await expect(dialog.locator('.loan-record')).toHaveCount(1);
+    await expect(
+      dialog.getByRole('group', { name: zh ? '参与计数的请求' : 'Requests included in the count' }),
+    ).toBeFocused();
     await expect
       .poll(() => queries.some((q) => q.includes('/evidence?page=2&page_size=20')))
       .toBe(true);
@@ -120,6 +123,14 @@ for (const scenario of [
       mkdirSync(folder, { recursive: true });
       await page.screenshot({ path: join(folder, `penalty-${scenario.role}.png`) });
     }
+    await dialog.getByRole('button', { name: zh ? '返回处理记录' : 'Back to actions' }).click();
+    await expect(
+      dialog.getByRole('button', { name: zh ? '查看当时依据 (21)' : 'View evidence (21)' }),
+    ).toBeFocused();
+    await dialog.getByRole('button', { name: zh ? '返回处罚列表' : 'Back to penalties' }).click();
+    await expect(
+      dialog.getByRole('button', { name: zh ? '查看处理记录' : 'View actions' }),
+    ).toBeFocused();
     await page.getByRole('tab', { name: zh ? '概览' : 'Overview', exact: true }).click();
     await expect(dialog).toBeHidden();
     await opener.click();

@@ -106,6 +106,8 @@ async function installEndpointRoutes(
   page: Parameters<typeof mockJson>[0],
   entryRequests: URLSearchParams[],
   bindingRequests: URLSearchParams[],
+  keys = [endpointKey],
+  manualCount = 0,
 ): Promise<void> {
   await page.route(USER_ORIGIN + '/api/connections**', async (route) => {
     const url = new URL(route.request().url());
@@ -143,27 +145,41 @@ async function installEndpointRoutes(
     const url = new URL(route.request().url());
     const endpointId = url.pathname.split('/')[3];
     return route.fulfill({
-      json: numberedPage(endpointId === endpoint.id ? [endpointKey] : [], url.searchParams),
+      json: numberedPage(endpointId === endpoint.id ? keys : [], url.searchParams),
     });
   });
-  await page.route(`${USER_ORIGIN}/api/endpoints/11/keys/2/models?**`, (route) =>
-    route.fulfill({
+  await page.route(`${USER_ORIGIN}/api/endpoints/11/keys/2/models?**`, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const { data, pagination } = numberedPage(
+      Array.from({ length: params.get('source') === 'manual' ? manualCount : 0 }, (_, index) => ({
+        id: String(index + 1),
+        source_type: 'manual',
+        upstream_model_id: 'Manual-' + (index + 1),
+        provider: '',
+        source_revision: '1',
+        pair_revision: '1',
+        created_at: 1_700_000_000,
+        updated_at: 1_700_000_001,
+      })),
+      params,
+    );
+    return route.fulfill({
       json: {
         evidence: {
           state: 'unknown',
-          revision: '0',
+          revision: '1',
           result: null,
           safe_class: 'none',
           observed_at: null,
           count: null,
         },
         automatic_entries: [],
-        manual_entries: [],
+        manual_entries: data,
         next_cursor: null,
-        pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+        pagination,
       },
-    }),
-  );
+    });
+  });
 
   await mockJson(page, {
     origin: USER_ORIGIN,
@@ -205,9 +221,7 @@ test('entry detail keeps connection list return state through nested paging, ref
     page.getByRole('heading', { name: 'Return connection 11', exact: true }),
   ).toBeVisible();
   const endpointPicker = page.getByRole('group', { name: 'Endpoints', exact: true });
-  const endpointPagination = endpointPicker.locator(
-    'xpath=following-sibling::nav[contains(@class,"page-pagination")]',
-  );
+  const endpointPagination = endpointPicker.getByRole('navigation');
   const entry = (id: string) => endpointPicker.locator(`[data-entry-id="${id}"]`);
   const chosen = endpointPicker.locator('[aria-pressed="true"]');
   await entry('2').click();
@@ -221,7 +235,8 @@ test('entry detail keeps connection list return state through nested paging, ref
   await expect
     .poll(() => new URL(page.url()).searchParams.get('service-endpoint-switch_page'))
     .toBe('2');
-  await expect(entry('11')).toHaveCount(1);
+  await expect(entry('11')).toBeInViewport();
+  await expect(endpointPicker).toBeFocused();
   const secondEndpointPageURL = page.url();
   await page.goBack();
   await expect(page).toHaveURL(firstEndpointPageURL);
@@ -262,7 +277,7 @@ test('entry detail keeps connection list return state through nested paging, ref
   const showAll = page.getByRole('button', { name: 'Linked models (11)', exact: true });
   await showAll.click();
   await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page')).toBe('1');
-  await expect(linkedModel(1)).toBeVisible();
+  await expect(linkedModel(1)).toBeInViewport();
   await expect(linkedModel(1)).toHaveAttribute('href', '/models?model_id=201');
 
   const routingCard = page
@@ -273,6 +288,7 @@ test('entry detail keeps connection list return state through nested paging, ref
     .last();
   const nestedPagination = routingCard.locator('.page-pagination');
   const nestedSize = nestedPagination.getByRole('combobox', { name: 'Items per page' });
+  await expect(routingCard.locator('[data-page-results]')).toBeFocused();
   await expect(nestedSize).toHaveValue('20');
   await nestedSize.selectOption('10');
   await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page_size')).toBe('10');
@@ -280,7 +296,12 @@ test('entry detail keeps connection list return state through nested paging, ref
   await expect(linkedModel(10)).toBeVisible();
   await nestedPagination.getByRole('button', { name: 'Next', exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page')).toBe('2');
-  await expect(linkedModel(11)).toBeVisible();
+  await expect(linkedModel(11)).toBeInViewport();
+  const historyAtPageTwo = await page.evaluate(() => history.length);
+  await showAll.click();
+  await expect(linkedModel(11)).toBeInViewport();
+  expect(await page.evaluate(() => history.length)).toBe(historyAtPageTwo);
+  await expect(routingCard.locator('[data-page-results]')).toBeFocused();
   expect(new URL(page.url()).searchParams.get('endpoint_id')).toBe('11');
   expect(new URL(page.url()).searchParams.get('service-endpoint-switch_page')).toBe('2');
   expect(new URL(page.url()).searchParams.get('connections_q')).toBe('Return');
@@ -330,4 +351,105 @@ test('entry detail keeps connection list return state through nested paging, ref
   await expect(page).toHaveURL(`${USER_ORIGIN}/endpoints`);
   await assertNoSensitiveBrowserPersistence(page, [EPHEMERAL_MARKER]);
   consoleGuard.assertNone();
+});
+
+test('opening linked models from a list returns to that key and discards only its paging', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 650 });
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const calls: URLSearchParams[] = [];
+  await installEndpointRoutes(page, [], calls, [
+    endpointKey,
+    {
+      ...endpointKey,
+      id: '3',
+      note: 'Additional key',
+      browse: { ...endpointKey.browse, preview: [] },
+    },
+  ]);
+  await mockJson(page, {
+    origin: USER_ORIGIN,
+    method: 'GET',
+    path: '/api/endpoints/11/keys/2',
+    body: endpointKey,
+  });
+  await page.goto(USER_ORIGIN + '/endpoints/11?keys_page_size=20');
+  const usage = page
+    .locator('.core-key-card')
+    .filter({ hasText: endpointKey.note })
+    .getByRole('button', { name: 'Linked models (11)' });
+  await expect(usage).toBeVisible();
+  expect(
+    await usage.evaluate((button) => Math.min(button.clientWidth, button.clientHeight)),
+  ).toBeGreaterThanOrEqual(40);
+  const outer = page.url();
+  await usage.click();
+  const first = page.getByRole('link', { name: 'Vendor/Model-1', exact: true });
+  await expect(first).toBeInViewport();
+  const sources = page.getByRole('group', { name: 'Source status' });
+  await expect(sources).toBeFocused();
+  await sources.getByRole('combobox', { name: 'Items per page' }).selectOption('10');
+  await expect.poll(() => new URL(page.url()).searchParams.get('routes_2_page_size')).toBe('10');
+  await page.getByRole('link', { name: 'Back to all keys' }).click();
+  await expect(page).toHaveURL(outer);
+  await expect(usage).toBeFocused();
+  await usage.press('Enter');
+  await expect(first).toBeInViewport();
+  const view = page.getByRole('button', { name: 'View models', exact: true });
+  await view.click();
+  const heading = page.getByRole('heading', { name: /^View models/ });
+  await expect(heading).toBeInViewport();
+  await expect(heading).toBeFocused();
+  await page.goBack();
+  await expect(usage).toBeFocused();
+
+  await page.getByRole('button', { name: 'More actions · resource return key' }).click();
+  await page.getByRole('menuitem', { name: 'Manually added models' }).click();
+  const manual = page.getByRole('tab', { name: 'Manual models' });
+  await expect(manual).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('No models have been added manually for this key.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Manually added models' })).toBeInViewport();
+  await usage.click();
+  await expect(sources).toBeFocused();
+  await page.reload();
+  await expect(sources).toBeFocused();
+  await expect(first).toBeInViewport();
+  await page.getByRole('link', { name: 'Back to all keys' }).click();
+  await expect(page).toHaveURL(outer);
+});
+
+test('refresh restores the manual page only for the selected key and catalog', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  await installEndpointRoutes(page, [], [], [endpointKey], 21);
+  await page.goto(USER_ORIGIN + '/endpoints/11?keys_page_size=20');
+  const manual = page.getByRole('tab', { name: 'Manual models' });
+  const fetched = page.getByRole('tab', { name: 'Fetched models' });
+  const last = page.getByText('Manual-21', { exact: true });
+  await expect(fetched).toHaveAttribute('aria-selected', 'true');
+  const length = await page.evaluate(() => history.length);
+  await manual.click();
+  const list = page.getByRole('group', { name: 'Manually added models', exact: true });
+  await list.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(last).toBeInViewport();
+  expect(await page.evaluate(() => history.length)).toBe(length + 1);
+  await page.reload();
+  await expect(manual).toHaveAttribute('aria-selected', 'true');
+  await expect(last).toBeInViewport();
+  await fetched.click();
+  await expect(fetched).toHaveAttribute('aria-selected', 'true');
+  await page.goBack();
+  await expect(manual).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('Manual-1', { exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(fetched).toHaveAttribute('aria-selected', 'true');
+  await page.reload();
+  await expect(fetched).toHaveAttribute('aria-selected', 'true');
+  await expect(last).toBeHidden();
+  await manual.click();
+  await expect(last).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('keys_page_size')).toBe('20');
 });

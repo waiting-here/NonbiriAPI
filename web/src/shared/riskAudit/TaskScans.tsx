@@ -13,15 +13,15 @@ import { scanReasonKey } from './scanReason';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { ReviewFilters, ReviewOptions } from './ReviewFilters';
 import {
-  clearSelection,
   selectTask,
-  setWindow,
   taskPrefix,
   usageSignal,
   type ReviewSearch,
   type ReviewWindow,
 } from './auditWindow';
 import { LiveResults } from './LiveResults';
+import { useReviewSearch } from './reviewNavigation';
+import { usePageResults, usePageTurnOnMount } from '@shared/operations/usePageResults';
 
 const running = (scan?: TaskScan) => scan?.state === 'running' || scan?.state === 'queued';
 const options = { retry: false, gcTime: 0, staleTime: 0, refetchOnWindowFocus: false } as const;
@@ -43,6 +43,9 @@ function SavedResults<T>(props: TaskProps<T>) {
   const { t } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
   const [params, setParams] = useSearchState();
+  const search = useReviewSearch(kind);
+  const { request: requestTurn, reveal } = usePageTurnOnMount();
+  const results = usePageResults(t('common.auditScans.publishedResults'));
   const prefix = taskPrefix[kind];
   const rawPage = params.get(prefix + 'page');
   const page = isPageNumber(rawPage) ? rawPage : '1';
@@ -169,7 +172,7 @@ function SavedResults<T>(props: TaskProps<T>) {
     start.outcome === 'unknown' ||
     cancel.isPending ||
     cancel.outcome === 'unknown';
-  const browse = (number: string, rows?: number) =>
+  const browse = (number: string, rows?: number) => {
     setParams((previous) => {
       const p = new URLSearchParams(previous);
       p.set(prefix + 'scan', id);
@@ -177,6 +180,7 @@ function SavedResults<T>(props: TaskProps<T>) {
       if (rows) p.set(prefix + 'size', String(rows));
       return p;
     });
+  };
   return (
     <div className="nb-stack review-workspace">
       <Card className="review-controls">
@@ -220,14 +224,7 @@ function SavedResults<T>(props: TaskProps<T>) {
             }
             disabled={busy || blocked}
             onSubmit={(search) => start.mutate(search)}
-            onReset={() =>
-              setParams((previous) => {
-                const p = new URLSearchParams(previous);
-                clearSelection(p, kind);
-                setWindow(p, { kind: 'total', signal: kind === 'users' ? 'any' : undefined });
-                return p;
-              })
-            }
+            onReset={() => search()}
           />
           {kind === 'users' && <small>{t('common.auditReview.usageHint')}</small>}
         </ReviewOptions>
@@ -292,7 +289,9 @@ function SavedResults<T>(props: TaskProps<T>) {
       {!id && kind === 'users' && !recent.isPending && <LiveResults {...props} />}
       {!!id &&
         (task.error ? (
-          <ErrorState error={task.error} onRetry={() => void task.refetch()} />
+          <div tabIndex={-1} className="review-page-start" ref={reveal}>
+            <ErrorState error={task.error} onRetry={() => void task.refetch()} />
+          </div>
         ) : task.isPending ? (
           <LoadingState />
         ) : null)}
@@ -349,7 +348,7 @@ function SavedResults<T>(props: TaskProps<T>) {
               <p>
                 {t('common.auditScans.frozenConditionsForThisScan')}: {frozenLabel(scan)}
               </p>
-              <Fold plain title={t('common.audit.progressDetails')}>
+              <Fold plain className="nb-fold--inline" title={t('common.audit.progressDetails')}>
                 <p>
                   {t('common.auditScans.availableUntil')}: {formatDateTime(scan.expires_at)}
                 </p>
@@ -390,31 +389,40 @@ function SavedResults<T>(props: TaskProps<T>) {
               </p>
             )}
           </section>
-          <PagePagination
-            metadata={task.data}
-            requestedPage={page}
-            pageSizes={[20, 50, 100]}
-            busy={task.isFetching}
-            onPageChange={(next) => browse(next)}
-            onPageSizeChange={(next) => browse('1', next)}
-          />
-          {task.data.items.length ? (
-            renderRows(task.data.items, {
-              from: scan.from,
-              to: scan.to,
-              kind: scan.call_kind,
-              model: scan.model,
-              saved: { kind: scan.kind, id: scan.id },
-            })
-          ) : (
-            <p className="review-no-results" role="status">
-              {running(scan)
-                ? t('common.auditScans.theScanIsStillRunning')
-                : kind === 'client_hits' && scan.rule_count === 0
-                  ? t('common.auditScans.noClientRulesAreEnabledSaveAnd')
-                  : t('common.auditScans.noRetainedResultsMatchThisScan')}
-            </p>
-          )}
+          <div
+            ref={reveal}
+            key={page + '/' + size}
+            {...results}
+            className="nb-stack review-page-start"
+          >
+            <PagePagination
+              resultsId={results.id}
+              onTurn={requestTurn}
+              metadata={task.data}
+              requestedPage={page}
+              pageSizes={[20, 50, 100]}
+              busy={task.isFetching}
+              onPageChange={(next) => browse(next)}
+              onPageSizeChange={(next) => browse('1', next)}
+            />
+            {task.data.items.length ? (
+              renderRows(task.data.items, {
+                from: scan.from,
+                to: scan.to,
+                kind: scan.call_kind,
+                model: scan.model,
+                saved: { kind: scan.kind, id: scan.id },
+              })
+            ) : (
+              <p className="review-no-results" role="status">
+                {running(scan)
+                  ? t('common.auditScans.theScanIsStillRunning')
+                  : kind === 'client_hits' && scan.rule_count === 0
+                    ? t('common.auditScans.noClientRulesAreEnabledSaveAnd')
+                    : t('common.auditScans.noRetainedResultsMatchThisScan')}
+              </p>
+            )}
+          </div>
         </>
       )}
     </div>

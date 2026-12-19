@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../../test/unit/support';
 import type { CompanionGame, CompanionPrograms } from '@shared/companion';
@@ -94,4 +94,87 @@ it('keeps both administrative upload gates and all program controls visibly disa
     expect(screen.getByRole('button', { name: 'Upload and compile' })).toBeDisabled();
     expect(container).not.toHaveTextContent('Old private opponent');
   }
+});
+
+async function manageBidding() {
+  const base = '/admin/api/games/bidding/companion';
+  const current = { method: 'GET', path: base, body: stale, status: 200 };
+  const response = {
+    method: 'POST',
+    path: base + '/settings',
+    body: { ...stale, enabled: false },
+    status: 200,
+  };
+  const fetchMock = installJsonFetchFixtures([current, response]);
+  const { user, queryClient } = await renderWithProviders(<CompanionsPage />, {
+    station: 'admin',
+    role: 'admin',
+  });
+  queryClient.setQueryData(['admin', 'session'], { admin: { username: 'owner' } });
+  const name = 'Allow new companion matches';
+  const toggle = await screen.findByRole('switch', { name });
+  const save = () => user.click(screen.getByText(name));
+  const methods = () =>
+    fetchMock.mock.calls
+      .filter(([path]) => String(path).startsWith(base))
+      .map(([, init]) => init.method);
+  return { user, save, toggle, current, response, methods, queryClient, fetchMock };
+}
+
+it('uses the companion settings returned by a confirmed save without a second read', async () => {
+  const { current, methods, toggle, save } = await manageBidding();
+  current.status = 503;
+  await save();
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(toggle).toBeEnabled();
+  expect(methods()).toEqual(['GET', 'POST']);
+  expect(screen.getByText('Saved.')).toBeVisible();
+});
+
+it('rechecks an uncertain companion setting without resending the toggle', async () => {
+  const { user, current, response, methods, toggle, save } = await manageBidding();
+  current.status = 503;
+  response.status = 503;
+  await save();
+  const retry = await screen.findByRole('button', { name: 'Reload companion settings' });
+  expect(toggle).toBeDisabled();
+  current.status = 200;
+  current.body = { ...stale, enabled: false };
+  await user.click(retry);
+  await waitFor(() => expect(toggle).toBeEnabled());
+  expect(toggle).not.toBeChecked();
+  expect(methods()).toEqual(['GET', 'POST', 'GET', 'GET']);
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+});
+
+it('displays a different current companion setting on replay without announcing the old value as saved', async () => {
+  const { response, methods, toggle, save } = await manageBidding();
+  response.body = stale;
+  await save();
+  expect(await screen.findByText(/current setting differs/i)).toBeVisible();
+  expect(toggle).toBeChecked();
+  expect(toggle).toBeEnabled();
+  expect(methods()).toEqual(['GET', 'POST']);
+  expect(screen.queryByText('Saved.')).toBeNull();
+});
+
+it('keeps a slow earlier read from replacing the new companion setting', async () => {
+  const { toggle, save, queryClient, fetchMock, methods } = await manageBidding();
+  let finish!: (response: Response) => void;
+  const slow = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  fetchMock.mockReturnValueOnce(slow);
+  const key = ['admin', 'games', 'bidding', 'companion', ''];
+  const read = queryClient.refetchQueries({ queryKey: key, exact: true });
+  await waitFor(() => expect(methods()).toEqual(['GET', 'GET']));
+  await save();
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  await act(async () => {
+    finish(Response.json(stale));
+    await read;
+  });
+  expect(toggle).not.toBeChecked();
+  expect(queryClient.getQueryData<CompanionPrograms>(key)?.enabled).toBe(false);
+  expect(methods()).toEqual(['GET', 'GET', 'POST']);
 });

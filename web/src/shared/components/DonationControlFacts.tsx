@@ -1,6 +1,41 @@
 import { useTranslation } from 'react-i18next';
 import type { CharitySuccess } from '@shared/operations/charitySuccess';
+import type { DonationStatus } from '@shared/operations/charity';
+import type { DonationPageReviewResult } from '@shared/operations/donationPages';
+import { useDateTimeFormatter } from '@shared/utils/datetime';
+import { donationDecisionKey } from './donationHandlingCopy';
+import { MarkdownText } from './MarkdownText';
 import { charityControlCopy } from './charityControlCopy';
+
+export function DonationReviewFacts({
+  status,
+  review,
+}: {
+  status: DonationStatus;
+  review: (Partial<DonationPageReviewResult> & { reason: string }) | null;
+}) {
+  const { t } = useTranslation();
+  const formatDateTime = useDateTimeFormatter();
+  if (!review) return null;
+  const facts = [
+    review.decision && t(donationDecisionKey(status, review.decision)),
+    review.reviewed_at !== undefined && formatDateTime(review.reviewed_at),
+  ].filter(Boolean);
+  if (!facts.length && !review.reason.trim()) return null;
+  return (
+    <>
+      <dt>
+        {t(
+          review.decision ? 'common.operations.charity.review' : 'common.connections.reviewReason',
+        )}
+      </dt>
+      <dd>
+        {facts.join(' · ')}
+        {review.reason.trim() ? <MarkdownText>{review.reason}</MarkdownText> : null}
+      </dd>
+    </>
+  );
+}
 
 export function DonationThanks({ value }: { value?: boolean | null }) {
   const copy = charityControlCopy(useTranslation().i18n.language);

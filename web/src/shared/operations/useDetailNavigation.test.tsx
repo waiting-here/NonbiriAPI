@@ -8,14 +8,18 @@ function NavigationProbe({
   showTrigger = true,
 }: {
   selection: string;
-  ready: boolean;
+  ready: boolean | 'nested';
   showTrigger?: boolean;
 }) {
   const { listRef, detailRef, remember } = useDetailNavigation(selection, ready);
   return (
     <div ref={listRef} tabIndex={-1} data-testid="list">
       {showTrigger ? (
-        <button id="navigation-trigger" type="button" onClick={remember}>
+        <button
+          id="navigation-trigger"
+          type="button"
+          onClick={(event) => remember(event.currentTarget)}
+        >
           Open
         </button>
       ) : null}
@@ -30,6 +34,21 @@ function NavigationProbe({
 }
 
 describe('useDetailNavigation', () => {
+  it('leaves a nested selection in control, even after it is cleared by a page turn', () => {
+    const view = render(<NavigationProbe selection="" ready />);
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    view.rerender(<NavigationProbe selection="item" ready={false} />);
+    view.rerender(<NavigationProbe selection="item" ready="nested" />);
+    expect(trigger).toHaveFocus();
+    view.rerender(<NavigationProbe selection="item" ready />);
+    expect(trigger).toHaveFocus();
+    screen.getByTestId('detail').focus();
+    view.rerender(<NavigationProbe selection="" ready />);
+    expect(trigger).toHaveFocus();
+  });
+
   it('restores the same row trigger after a separate editor unmounts and remounts the list', async () => {
     const view = render(<NavigationProbe selection="" ready />);
     const original = screen.getByRole('button', { name: 'Open' });

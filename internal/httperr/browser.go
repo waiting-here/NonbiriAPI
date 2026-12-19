@@ -109,9 +109,10 @@ func browserDocument(r *http.Request) bool {
 
 type browserWriter struct {
 	http.ResponseWriter
-	options BrowserPageOptions
-	reason  BrowserReason
-	head    bool
+	options             BrowserPageOptions
+	reason              BrowserReason
+	accountVerification bool
+	head                bool
 }
 
 func (w *browserWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -122,6 +123,14 @@ func (w *browserWriter) Flush()                      { _ = http.NewResponseContr
 func SetBrowserReason(w http.ResponseWriter, reason BrowserReason) {
 	if target := browserResponse(w); target != nil {
 		target.reason = reason
+	}
+}
+
+// MarkBrowserAccountVerification keeps the return destination distinct from
+// a new sign-in even if both produce the same provider error.
+func MarkBrowserAccountVerification(w http.ResponseWriter) {
+	if target := browserResponse(w); target != nil {
+		target.accountVerification = true
 	}
 }
 
@@ -168,7 +177,7 @@ func writeBrowserError(w http.ResponseWriter, e Error, status int) bool {
 	if target == nil {
 		return false
 	}
-	page := browserPageFor(e.Code, target.reason, target.options)
+	page := browserPageFor(e.Code, target.reason, target.options, target.accountVerification)
 	page.Language, page.Status = Language(w), status
 	// These are embedded resources and trusted startup configuration. No
 	// request data or error text can enter either executable context.
@@ -194,7 +203,7 @@ func writeBrowserError(w http.ResponseWriter, e Error, status int) bool {
 	return true
 }
 
-func browserPageFor(code string, reason BrowserReason, options BrowserPageOptions) browserPage {
+func browserPageFor(code string, reason BrowserReason, options BrowserPageOptions, accountVerification bool) browserPage {
 	page := browserPage{
 		Title:  browserCopy{"页面暂时无法打开", "We could not open this page"},
 		Body:   browserCopy{"请返回站点，稍后重试。如问题持续，请联系站点管理员。", "Return to the site and try again shortly. If the problem continues, contact the site administrator."},
@@ -228,30 +237,8 @@ func browserPageFor(code string, reason BrowserReason, options BrowserPageOption
 		page.Title = browserCopy{"页面内容已变化", "This page has changed"}
 		page.Body = browserCopy{"请从站点重新打开页面，核对最新内容后继续。", "Open the page again from the site and check the latest details before continuing."}
 	}
-	if (code == CodeUnauthorized || code == CodeInvalidRequest) && (reason == BrowserReasonOAuthStart || reason == BrowserReasonOAuthCallback || reason == BrowserReasonOAuthState || reason == BrowserReasonDiscordRejected || reason == BrowserReasonDiscordIdentity) {
-		page.Title = browserCopy{"Discord 登录未完成", "Discord sign-in did not complete"}
-		page.Body = browserCopy{"无法完成本次 Discord 登录。请从本站重新开始登录。", "This Discord sign-in could not be completed. Start a new sign-in from this site."}
-		if reason == BrowserReasonOAuthState {
-			page.Body = browserCopy{"本次登录已过期或无法验证。请重新开始登录，并允许本站使用 Cookie。", "This sign-in has expired or could not be verified. Start again and allow cookies for this site."}
-		} else if reason == BrowserReasonDiscordRejected {
-			page.Body = browserCopy{"Discord 未接受本次授权。请重新登录，并在 Discord 完成授权。", "Discord did not accept this authorization. Sign in again and complete the authorization in Discord."}
-		} else if reason == BrowserReasonDiscordIdentity {
-			page.Body = browserCopy{"暂时无法确认 Discord 账号资料。请重新登录；如问题持续，请稍后再试。", "Your Discord account details could not be verified. Sign in again, or try later if the problem continues."}
-		}
-		page.Action, page.ActionURL = browserCopy{"重新使用 Discord 登录", "Sign in with Discord again"}, "/api/auth/discord/start"
-	}
-	if code == CodeInvalidRequest && reason == BrowserReasonElevationCanceled {
-		page.Title = browserCopy{"已取消身份验证", "Identity verification canceled"}
-		page.Body = browserCopy{"你可以返回账户，准备好后再继续操作。", "Return to your account and continue when you are ready."}
-		page.Action, page.ActionURL = browserCopy{"返回账户", "Return to account"}, "/account"
-	}
-	if code == CodeUnauthorized && reason == BrowserReasonDiscordGate {
-		page.Title = browserCopy{"暂未满足 Discord 访问条件", "Discord access requirements were not met"}
-		page.Body = browserCopy{"无法确认当前账号已加入本站要求的 Discord 服务器并拥有所需身份组。请确认账号和身份组，或联系站点管理员，再重新登录。", "We could not confirm that this account belongs to the required Discord server and has the required role. Check your Discord account and role, or contact the site administrator, then sign in again."}
-	}
-	if code == CodeServiceUnavailable && reason == BrowserReasonDiscordUnavailable {
-		page.Title = browserCopy{"登录服务暂时不可用", "Sign-in is temporarily unavailable"}
-		page.Body = browserCopy{"暂时无法完成 Discord 登录。请稍后从本站重新登录；如问题持续，请联系站点管理员。", "Discord sign-in could not be completed right now. Try signing in again from this site later. Contact the site administrator if the problem continues."}
+	if !options.Admin {
+		applyDiscordPage(&page, code, reason, accountVerification)
 	}
 	if code == CodeForbidden && reason == BrowserReasonWrongStation {
 		page.Body = browserCopy{"请从对应站点的首页重新进入，再完成登录。", "Start again from the home page of the appropriate site and sign in there."}
@@ -263,4 +250,45 @@ func browserPageFor(code string, reason BrowserReason, options BrowserPageOption
 		}
 	}
 	return page
+}
+
+// The same error can interrupt signing in or verifying an existing account.
+// Only a user action starts a new sign-in. Never retry the previous URL.
+func applyDiscordPage(page *browserPage, code string, reason BrowserReason, accountVerification bool) {
+	temporary := code == CodeServiceUnavailable && (reason == BrowserReasonOAuthStart || reason == BrowserReasonOAuthCallback || reason == BrowserReasonDiscordUnavailable)
+	identity := reason == BrowserReasonDiscordRejected || reason == BrowserReasonDiscordIdentity
+	switch {
+	case code == CodeInvalidRequest && reason == BrowserReasonElevationCanceled:
+		page.Title = browserCopy{"已取消身份验证", "Identity verification canceled"}
+		page.Body = browserCopy{"你可以返回账户，准备好后再继续操作。", "Return to your account and continue when you are ready."}
+		page.Action, page.ActionURL = browserCopy{"返回账户", "Return to account"}, "/account"
+		return
+	case accountVerification && (temporary || (code == CodeUnauthorized && identity)):
+		page.Title = browserCopy{"身份验证未完成", "Identity verification did not finish"}
+		page.Body = browserCopy{"请返回账户，稍后重新验证。", "Return to your account and try verifying your identity again later."}
+		page.Action, page.ActionURL = browserCopy{"返回账户", "Return to account"}, "/account"
+		return
+	case temporary:
+		page.Title = browserCopy{"登录服务暂时不可用", "Sign-in is temporarily unavailable"}
+		page.Body = browserCopy{"请稍后重新使用 Discord 登录。若仍无法登录，请联系站点管理员。", "Try signing in with Discord later. If the problem continues, contact the site administrator."}
+	case code == CodeUnauthorized && reason == BrowserReasonDiscordGate:
+		page.Title = browserCopy{"暂未满足 Discord 访问条件", "Discord access requirements were not met"}
+		page.Body = browserCopy{"请确认 Discord 账号已加入本站要求的服务器并拥有指定身份组，再重新登录。需要帮助时请联系站点管理员。", "Check that your Discord account has joined the required server and has the required role. Then sign in again. Contact the site administrator for help."}
+	case (code == CodeUnauthorized || code == CodeInvalidRequest) &&
+		(reason == BrowserReasonOAuthStart || reason == BrowserReasonOAuthCallback || reason == BrowserReasonOAuthState || identity):
+		page.Title = browserCopy{"Discord 登录未完成", "Discord sign-in did not complete"}
+		switch reason {
+		case BrowserReasonOAuthState:
+			page.Body = browserCopy{"本次登录已过期或无法验证。请允许本站使用 Cookie 后重新登录。", "This sign-in has expired or could not be verified. Allow cookies for this site and try again."}
+		case BrowserReasonDiscordRejected:
+			page.Body = browserCopy{"Discord 未接受本次授权。请重新登录并在 Discord 完成授权。", "Discord did not accept this authorization. Sign in again and complete the authorization in Discord."}
+		case BrowserReasonDiscordIdentity:
+			page.Body = browserCopy{"暂时无法确认 Discord 账号资料。请稍后重新登录。", "Your Discord account details could not be verified. Try signing in again later."}
+		default:
+			page.Body = browserCopy{"请从本站重新开始登录。", "This Discord sign-in could not be completed. Start again from this site."}
+		}
+	default:
+		return
+	}
+	page.Action, page.ActionURL = browserCopy{"重新使用 Discord 登录", "Sign in with Discord again"}, "/api/auth/discord/start"
 }

@@ -169,6 +169,17 @@ export function isNotFoundError(error: unknown): boolean {
   return isApiError(error) && (error.status === 404 || error.code === 'not_found');
 }
 
+export function isTemporaryReadError(error: unknown): boolean {
+  return (
+    isApiError(error) &&
+    !isUnauthorized(error) &&
+    !isManagementForbidden(error) &&
+    !isMfaRequired(error) &&
+    !isNotFoundError(error) &&
+    (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500)
+  );
+}
+
 /**
  * Refresh visible queries and invalidate inactive pages affected by a mutation. A mutation can
  * commit before its response is lost or malformed, so callers must never

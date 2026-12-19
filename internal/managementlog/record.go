@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 )
 
+const snapshotNameBytes = 256
+
 func validOutcome(out Outcome) bool {
 	switch out {
 	case Succeeded, Failed, Rejected, NoChange, Partial, Accepted, Unknown:
@@ -55,7 +57,7 @@ func validateRecord(value Record) error {
 		}
 	}
 	for _, person := range []Subject{value.Actor, value.Authorizer} {
-		if !textOK(person.Name, 256) || !tokenOK(person.Role, 64) {
+		if !textOK(person.Name, snapshotNameBytes) || !tokenOK(person.Role, 64) {
 			return ErrInvalid
 		}
 	}
@@ -63,7 +65,7 @@ func validateRecord(value Record) error {
 		return ErrInvalid
 	}
 	for _, item := range value.Items {
-		if !validOutcome(item.Outcome) || !tokenOK(item.Action, 160) || !tokenOK(item.TargetKind, 96) || !textOK(item.TargetID, 192) || !textOK(item.TargetName, 256) || !tokenOK(item.Code, 128) || len(item.Changes) > 64 {
+		if !validOutcome(item.Outcome) || !tokenOK(item.Action, 160) || !tokenOK(item.TargetKind, 96) || !textOK(item.TargetID, 192) || !textOK(item.TargetName, snapshotNameBytes) || !tokenOK(item.Code, 128) || len(item.Changes) > 64 {
 			return ErrInvalid
 		}
 		for _, change := range item.Changes {
@@ -243,10 +245,10 @@ func requireAdmin(ctx context.Context, db queryer, id int64) error {
 }
 
 func snapshotName(value string) string {
-	if len(value) <= 256 {
+	if len(value) <= snapshotNameBytes {
 		return value
 	}
-	value = value[:253]
+	value = value[:snapshotNameBytes-len("…")]
 	for !utf8.ValidString(value) {
 		value = value[:len(value)-1]
 	}

@@ -406,186 +406,204 @@ test('graph gestures save independent layout and preserve the target condition a
   violations.assertNone();
 });
 
-test('draft playtest prepares one version, starts manually, and automatically persists terminal submission', async ({
-  page,
-}) => {
-  const text = en.admin.fatfish.workspace,
-    violations = collectConsoleViolations(page);
-  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
-  await mockPublicConfig(page, 'admin');
-  await mockRoleSession(page, 'admin', 'admin');
-  const pageOf = (items: unknown[]) => ({ items, page: 1, page_size: 20, has_more: false });
-  await mockJson(page, {
-    origin: ADMIN_ORIGIN,
-    method: 'GET',
-    path: base + '/levels?page=1',
-    body: pageOf([]),
-  });
-  await mockJson(page, {
-    origin: ADMIN_ORIGIN,
-    method: 'GET',
-    path: base + '/playtests/current',
-    body: null,
-  });
-  await mockJson(page, {
-    origin: ADMIN_ORIGIN,
-    method: 'GET',
-    path: '/examples/fatfish/manifest.json',
-    body: { format: 'nonbiri-fatfish-examples', version: 1, license: 'AGPL-3.0', examples: [] },
-  });
-  let draft: Level;
-  let saved: Record<string, unknown>;
-  let version: Record<string, unknown>;
-  const stages: string[] = [];
-  await page.route(ADMIN_ORIGIN + base + '/levels/validate', async (route) => {
-    stages.push('validate');
-    draft = route.request().postDataJSON().level;
-    await route.fulfill({ status: 200, json: { content_hash: contentHash(draft) } });
-  });
-  await page.route(ADMIN_ORIGIN + base + '/levels', async (route) => {
-    stages.push('save');
-    saved = {
-      ...route.request().postDataJSON(),
-      id: 'ffl_play',
-      revision: '1',
-      created_at: 1,
-      updated_at: 1,
-    };
-    await route.fulfill({ status: 200, json: saved });
-  });
-  await page.route(ADMIN_ORIGIN + base + '/levels/ffl_play', (route) =>
-    route.fulfill({ status: 200, json: saved }),
+for (const clears of [false, true])
+  test(
+    'draft playtest prepares one version, starts manually, and automatically submits a ' +
+      (clears ? 'clear' : 'timeout'),
+    async ({ page }) => {
+      const text = en.admin.fatfish.workspace,
+        violations = collectConsoleViolations(page);
+      await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+      await mockPublicConfig(page, 'admin');
+      await mockRoleSession(page, 'admin', 'admin');
+      const pageOf = (items: unknown[]) => ({ items, page: 1, page_size: 20, has_more: false });
+      await mockJson(page, {
+        origin: ADMIN_ORIGIN,
+        method: 'GET',
+        path: base + '/levels?page=1',
+        body: pageOf([]),
+      });
+      await mockJson(page, {
+        origin: ADMIN_ORIGIN,
+        method: 'GET',
+        path: base + '/playtests/current',
+        body: null,
+      });
+      await mockJson(page, {
+        origin: ADMIN_ORIGIN,
+        method: 'GET',
+        path: '/examples/fatfish/manifest.json',
+        body: { format: 'nonbiri-fatfish-examples', version: 1, license: 'AGPL-3.0', examples: [] },
+      });
+      let draft: Level;
+      let saved: Record<string, unknown>;
+      let version: Record<string, unknown>;
+      const stages: string[] = [];
+      await page.route(ADMIN_ORIGIN + base + '/levels/validate', async (route) => {
+        stages.push('validate');
+        draft = route.request().postDataJSON().level;
+        await route.fulfill({ status: 200, json: { content_hash: contentHash(draft) } });
+      });
+      await page.route(ADMIN_ORIGIN + base + '/levels', async (route) => {
+        stages.push('save');
+        saved = {
+          ...route.request().postDataJSON(),
+          id: 'ffl_play',
+          revision: '1',
+          created_at: 1,
+          updated_at: 1,
+        };
+        await route.fulfill({ status: 200, json: saved });
+      });
+      await page.route(ADMIN_ORIGIN + base + '/levels/ffl_play', (route) =>
+        route.fulfill({ status: 200, json: saved }),
+      );
+      await page.route(ADMIN_ORIGIN + base + '/levels/ffl_play/versions', async (route) => {
+        stages.push('version');
+        version = {
+          id: 'ffv_play',
+          level_id: 'ffl_play',
+          version_number: '1',
+          content_hash: contentHash(draft),
+          created_at: 1,
+        };
+        await route.fulfill({ status: 200, json: version });
+      });
+      await page.route(ADMIN_ORIGIN + base + '/levels/ffl_play/versions?page=1', (route) =>
+        route.fulfill({ status: 200, json: pageOf([version]) }),
+      );
+      const seed = new Uint8Array(32);
+      const terminalTick = clears ? 276 : 600;
+      const outcome = clears ? 'settled_pass' : 'settled_fail';
+      const prepared = () => ({
+        id: 'ffc_play',
+        revision: '1',
+        version_id: 'ffv_play',
+        state: 'prepared',
+        content_hash: contentHash(draft),
+        engine_version: draft.engine_version,
+        scoring_version: 1,
+        seed_commit: seedCommitForVersion(
+          'ffc_play',
+          'ffv_play',
+          'ffv_play',
+          contentHash(draft),
+          draft.engine_version,
+          1,
+          seed,
+        ),
+        prepared_at_ms: Date.now(),
+        prepare_until_ms: Date.now() + 60000,
+        start_at_ms: null,
+        end_at_ms: null,
+        submit_until_ms: null,
+        server_now_ms: Date.now(),
+        ticket_price: '0',
+      });
+      let starts = 0,
+        submits = 0,
+        reads = 0;
+      let submitted: { tab_capability: string; terminal_tick: number; inputs: unknown[] } | null =
+        null;
+      let active: Record<string, unknown>;
+      await page.route(ADMIN_ORIGIN + base + '/playtests', async (route) => {
+        stages.push('prepare');
+        expect(route.request().postDataJSON().version_id).toBe('ffv_play');
+        await route.fulfill({ status: 200, json: prepared() });
+      });
+      await page.route(ADMIN_ORIGIN + base + '/playtests/ffc_play/start', async (route) => {
+        starts++;
+        const now = Date.now();
+        active = {
+          ...prepared(),
+          revision: '2',
+          state: 'active',
+          level: draft,
+          seed: '00'.repeat(32),
+          start_at_ms: now - 11000,
+          end_at_ms: now - 1000,
+          submit_until_ms: now + 30000,
+          server_now_ms: now,
+        };
+        await route.fulfill({ status: 200, json: active });
+      });
+      await page.route(ADMIN_ORIGIN + base + '/playtests/ffc_play/submit', async (route) => {
+        submits++;
+        submitted = route.request().postDataJSON();
+        await route.fulfill({
+          status: 200,
+          json: { ...active, state: 'verifying', revision: '3' },
+        });
+      });
+      await page.route(ADMIN_ORIGIN + base + '/playtests/ffc_play', async (route) => {
+        reads++;
+        await route.fulfill({
+          status: 200,
+          json: active
+            ? {
+                ...active,
+                state: submits ? outcome : 'active',
+                ...(submits
+                  ? {
+                      result: {
+                        state: outcome,
+                        reason: clears ? 'all_resolved' : 'timeout',
+                        terminal_tick: terminalTick,
+                        fed: clears ? 1 : 0,
+                        total: 1,
+                        bowl_counts: [{ id: 2, count: clears ? 1 : 0 }],
+                        passed: clears,
+                        stars: clears ? 3 : 0,
+                        score_units: clears ? '77019150' : '0',
+                        engine_version: draft.engine_version,
+                        scoring_version: 1,
+                        content_hash: contentHash(draft),
+                        final_state_hash: 'a'.repeat(64),
+                        seed_commit: active.seed_commit,
+                        commitment_verified: true,
+                        ticket_charge: '0',
+                        ticket_refund: '0',
+                        rewards: '0',
+                      },
+                    }
+                  : {}),
+              }
+            : prepared(),
+        });
+      });
+      await page.goto(ADMIN_ORIGIN + '/limited-activities/fat-fish');
+      await page.getByLabel(text.title, { exact: true }).fill('Playtest level');
+      await expect(
+        page.getByRole('heading', { name: text.level_settings, exact: true }),
+      ).toBeVisible();
+      await page.getByLabel(text.duration_seconds, { exact: true }).fill('10');
+      // At 16 px/s the fish cannot reach the bowl in ten seconds. At the
+      // ordinary speed the unobstructed path ends well before the deadline.
+      if (!clears) await page.getByLabel(text.speed_pixels_second, { exact: true }).fill('16');
+      await page.getByRole('button', { name: text.playtest_this_level, exact: true }).click();
+      await expect(
+        page.getByRole('button', { name: text.start_playtest, exact: true }),
+      ).toBeVisible();
+      expect(stages).toEqual(['validate', 'save', 'version', 'prepare']);
+      expect(starts).toBe(0);
+      expect(submits).toBe(0);
+      await page.getByRole('button', { name: text.start_playtest, exact: true }).click();
+      await expect.poll(() => submits).toBe(1);
+      expect(submitted!.terminal_tick).toBe(terminalTick);
+      expect(submitted!.inputs).toEqual([]);
+      expect(submitted!.tab_capability).toMatch(/^[0-9a-f]{64}$/);
+      const player = page.locator('.ff-window .fatfish-player');
+      await expect(player.getByText('Checking your result…', { exact: true })).toBeVisible();
+      await expect(player.locator('.ff-result')).toContainText(
+        clears ? 'Verified · 1/1 · 3★' : 'Verified · 0/1 · 0★',
+      );
+      await expect(player.locator('.ff-result')).toContainText(
+        clears ? 'Everyone made it!' : 'Time’s up',
+      );
+      expect(reads).toBeGreaterThan(0);
+      expect(submits).toBe(1);
+      expect(starts).toBe(1);
+      expect(await page.locator('body').innerText()).not.toContain(submitted!.tab_capability);
+      violations.assertNone();
+    },
   );
-  await page.route(ADMIN_ORIGIN + base + '/levels/ffl_play/versions', async (route) => {
-    stages.push('version');
-    version = {
-      id: 'ffv_play',
-      level_id: 'ffl_play',
-      version_number: '1',
-      content_hash: contentHash(draft),
-      created_at: 1,
-    };
-    await route.fulfill({ status: 200, json: version });
-  });
-  await page.route(ADMIN_ORIGIN + base + '/levels/ffl_play/versions?page=1', (route) =>
-    route.fulfill({ status: 200, json: pageOf([version]) }),
-  );
-  const seed = new Uint8Array(32);
-  const prepared = () => ({
-    id: 'ffc_play',
-    revision: '1',
-    version_id: 'ffv_play',
-    state: 'prepared',
-    content_hash: contentHash(draft),
-    engine_version: draft.engine_version,
-    scoring_version: 1,
-    seed_commit: seedCommitForVersion(
-      'ffc_play',
-      'ffv_play',
-      'ffv_play',
-      contentHash(draft),
-      draft.engine_version,
-      1,
-      seed,
-    ),
-    prepared_at_ms: Date.now(),
-    prepare_until_ms: Date.now() + 60000,
-    start_at_ms: null,
-    end_at_ms: null,
-    submit_until_ms: null,
-    server_now_ms: Date.now(),
-    ticket_price: '0',
-  });
-  let starts = 0,
-    submits = 0,
-    reads = 0;
-  let submitted: { tab_capability: string; terminal_tick: number; inputs: unknown[] } | null = null;
-  let active: Record<string, unknown>;
-  await page.route(ADMIN_ORIGIN + base + '/playtests', async (route) => {
-    stages.push('prepare');
-    expect(route.request().postDataJSON().version_id).toBe('ffv_play');
-    await route.fulfill({ status: 200, json: prepared() });
-  });
-  await page.route(ADMIN_ORIGIN + base + '/playtests/ffc_play/start', async (route) => {
-    starts++;
-    const now = Date.now();
-    active = {
-      ...prepared(),
-      revision: '2',
-      state: 'active',
-      level: draft,
-      seed: '00'.repeat(32),
-      start_at_ms: now - 11000,
-      end_at_ms: now - 1000,
-      submit_until_ms: now + 30000,
-      server_now_ms: now,
-    };
-    await route.fulfill({ status: 200, json: active });
-  });
-  await page.route(ADMIN_ORIGIN + base + '/playtests/ffc_play/submit', async (route) => {
-    submits++;
-    submitted = route.request().postDataJSON();
-    await route.fulfill({ status: 200, json: { ...active, state: 'verifying', revision: '3' } });
-  });
-  await page.route(ADMIN_ORIGIN + base + '/playtests/ffc_play', async (route) => {
-    reads++;
-    await route.fulfill({
-      status: 200,
-      json: active
-        ? {
-            ...active,
-            state: submits ? 'settled_fail' : 'active',
-            ...(submits
-              ? {
-                  result: {
-                    state: 'settled_fail',
-                    reason: 'time_up',
-                    terminal_tick: 600,
-                    fed: 0,
-                    total: 1,
-                    bowl_counts: [],
-                    passed: false,
-                    stars: 0,
-                    score_units: '0',
-                    engine_version: draft.engine_version,
-                    scoring_version: 1,
-                    content_hash: contentHash(draft),
-                    final_state_hash: 'a'.repeat(64),
-                    seed_commit: active.seed_commit,
-                    commitment_verified: true,
-                    ticket_charge: '0',
-                    ticket_refund: '0',
-                    rewards: '0',
-                  },
-                }
-              : {}),
-          }
-        : prepared(),
-    });
-  });
-  await page.goto(ADMIN_ORIGIN + '/limited-activities/fat-fish');
-  await page.getByLabel(text.title, { exact: true }).fill('Playtest level');
-  await expect(page.getByRole('heading', { name: text.level_settings, exact: true })).toBeVisible();
-  await page.getByLabel(text.duration_seconds, { exact: true }).fill('10');
-  await page.getByRole('button', { name: text.playtest_this_level, exact: true }).click();
-  await expect(page.getByRole('button', { name: text.start_playtest, exact: true })).toBeVisible();
-  expect(stages).toEqual(['validate', 'save', 'version', 'prepare']);
-  expect(starts).toBe(0);
-  expect(submits).toBe(0);
-  await page.getByRole('button', { name: text.start_playtest, exact: true }).click();
-  await expect.poll(() => submits).toBe(1);
-  expect(submitted!.terminal_tick).toBe(600);
-  expect(submitted!.inputs).toEqual([]);
-  expect(submitted!.tab_capability).toMatch(/^[0-9a-f]{64}$/);
-  await expect(
-    page.getByText(text.verification_is_in_progress_wait_for_this_result_before_starting_anoth, {
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(page.getByText('This challenge has ended.', { exact: true })).toBeVisible();
-  expect(reads).toBeGreaterThan(0);
-  expect(submits).toBe(1);
-  expect(starts).toBe(1);
-  expect(await page.locator('body').innerText()).not.toContain(submitted!.tab_capability);
-  violations.assertNone();
-});

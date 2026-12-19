@@ -33,19 +33,28 @@ button { font: inherit; }
     backdrop-filter: none;
   }
 }
-.browser-brand { display: inline-flex; align-items: center; gap: var(--nb-space-3); min-height: var(--nb-space-10); color: var(--nb-color-text); font-weight: var(--nb-font-weight-bold); text-decoration: none; }
+.browser-brand { max-width: 100%; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: var(--nb-space-3); min-height: var(--nb-space-10); color: var(--nb-color-text); font-weight: var(--nb-font-weight-bold); text-decoration: none; }
 .browser-brand svg { width: var(--nb-space-8); height: var(--nb-space-8); flex: none; }
 .browser-brand rect { fill: var(--nb-color-accent); }
 .browser-brand path { fill: none; stroke: var(--nb-color-accent-contrast); }
-.browser-controls { display: flex; align-items: center; gap: var(--nb-space-2); }
+.browser-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; align-items: center; gap: var(--nb-space-2); }
+.browser-controls .nb-btn, .browser-actions .nb-btn {
+  max-width: 100%;
+  min-height: max(44px, 2.5rem);
+  padding-inline: min(0.85rem, 3vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 .browser-controls[hidden] { display: none; }
 .browser-main {
   display: grid;
   place-items: center;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   padding: var(--nb-space-12) var(--nb-space-6);
 }
-.browser-panel { width: 100%; max-width: 46rem; }
+.browser-panel { min-width: 0; width: 100%; max-width: 46rem; }
 .browser-panel .nb-panel__body { padding: var(--nb-space-10); gap: 0; }
 .browser-status {
   width: fit-content;
@@ -62,12 +71,24 @@ button { font: inherit; }
 .browser-panel h1 { margin: 0; font-size: var(--nb-font-size-2xl); font-weight: var(--nb-font-weight-bold); line-height: var(--nb-line-tight); overflow-wrap: anywhere; }
 .browser-panel .page-description { margin: var(--nb-space-4) 0 0; color: var(--nb-color-text-muted); overflow-wrap: anywhere; }
 .browser-actions { display: flex; flex-wrap: wrap; gap: var(--nb-space-3); margin-top: var(--nb-space-8); }
-.browser-actions .nb-btn { white-space: normal; overflow-wrap: anywhere; text-align: center; }
 .browser-brand:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); border-radius: var(--nb-radius-sm); }
-@media (width < 40rem) {
-  .browser-topbar { padding: var(--nb-space-3) var(--nb-space-4); gap: var(--nb-space-2); }
-  .browser-main { padding: var(--nb-space-8) var(--nb-space-4); }
-  .browser-panel .nb-panel__body { padding: var(--nb-space-6); }
+@media (width < 40rem), (height <= 28rem) {
+  .browser-topbar { padding: 0.5rem 4vw; gap: 0.25rem; }
+  .browser-controls { margin-left: auto; gap: 0.25rem; }
+  .browser-main { padding: 1rem 4vw; }
+  .browser-panel .nb-panel__body { padding: min(1.5rem, 5vw); }
+  .browser-status { margin-bottom: 0.75rem; }
+  .browser-panel h1 { font-size: var(--nb-font-size-xl); }
+  .browser-panel .page-description { margin-top: 0.5rem; }
+  .browser-actions { margin-top: 1.25rem; gap: 0.5rem; }
+}
+@media (width < 30rem) {
   .browser-actions { flex-direction: column; align-items: stretch; }
-  .browser-controls { margin-left: auto; }
+}
+@media (height <= 28rem) {
+  .browser-topbar { padding-block: 0.25rem; }
+  .browser-main { padding-block: 0.5rem; }
+  .browser-panel .nb-panel__body { padding-block: 0.75rem; }
+  .browser-status { margin-bottom: 0.5rem; }
+  .browser-actions { margin-top: 0.75rem; }
 }

@@ -45,9 +45,17 @@ func readEndpointTagRules(ctx context.Context, tx *sql.Tx, selection string, arg
 	return result, rows.Err()
 }
 
-func (s *Service) endpointTagRules(ctx context.Context, actorID int64, role managementRole, q string, requested pagination.Request) (Page[EndpointTagRule], error) {
-	if q != "" && !validFilter(q) || !requested.Valid() {
+func (s *Service) endpointTagRules(ctx context.Context, actorID int64, role managementRole, q, pattern string, requested pagination.Request) (Page[EndpointTagRule], error) {
+	if !requested.Valid() || (q != "" && !validFilter(q)) {
 		return Page[EndpointTagRule]{}, ErrInvalidRequest
+	}
+	clause, term := "instr(domain,?)>0", strings.TrimPrefix(strings.ToLower(q), "*.")
+	if pattern != "" {
+		pattern = endpointtags.Pattern(pattern)
+		if pattern == "" || q != "" {
+			return Page[EndpointTagRule]{}, ErrInvalidRequest
+		}
+		clause, term = "domain=?", pattern[2:]
 	}
 	ctx, cancel := context.WithTimeout(ctx, pageReadTimeout)
 	defer cancel()
@@ -57,14 +65,14 @@ func (s *Service) endpointTagRules(ctx context.Context, actorID int64, role mana
 	}
 	defer tx.Rollback()
 	var total int64
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM endpoint_tag_rules WHERE instr(domain,?)>0`, strings.TrimPrefix(strings.ToLower(q), "*.")).Scan(&total); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM endpoint_tag_rules WHERE `+clause, term).Scan(&total); err != nil {
 		return Page[EndpointTagRule]{}, err
 	}
 	metadata, offset, err := requested.Window(total)
 	if err != nil {
 		return Page[EndpointTagRule]{}, err
 	}
-	data, err := readEndpointTagRules(ctx, tx, `SELECT domain,action FROM endpoint_tag_rules WHERE instr(domain,?)>0 ORDER BY domain LIMIT ? OFFSET ?`, strings.TrimPrefix(strings.ToLower(q), "*."), requested.Size, offset)
+	data, err := readEndpointTagRules(ctx, tx, `SELECT domain,action FROM endpoint_tag_rules WHERE `+clause+` ORDER BY domain LIMIT ? OFFSET ?`, term, requested.Size, offset)
 	if err != nil {
 		return Page[EndpointTagRule]{}, err
 	}
@@ -74,17 +82,105 @@ func (s *Service) endpointTagRules(ctx context.Context, actorID int64, role mana
 	return Page[EndpointTagRule]{Data: data, Pagination: &metadata}, nil
 }
 
-func (s *Service) mutateEndpointTagRule(ctx context.Context, actorID int64, role managementRole, control ControlMutation, input EndpointTagRule, remove bool) (MutationResult[struct{}], error) {
-	empty := MutationResult[struct{}]{}
-	pattern := endpointtags.Pattern(input.Pattern)
-	if pattern == "" || !remove && (input.Action != "add" && input.Action != "remove" || input.Tags == nil || len(input.Tags) > 9 || input.Action == "add" && len(input.Tags) == 0 || input.Action == "remove" && len(input.Tags) != 0) {
-		return empty, ErrInvalidRequest
+type endpointRuleChange struct {
+	EndpointTagRule
+	Expected *EndpointTagRule `json:"expected_rule"`
+	checked  bool
+}
+
+// Omission keeps the original upsert/delete contract and receipt identity.
+// An explicit null for PUT means the editor is creating a new pattern.
+func (c endpointRuleChange) canonical() any {
+	if c.checked {
+		return c
 	}
-	for _, tag := range input.Tags {
+	return c.EndpointTagRule
+}
+
+func (r *EndpointTagRule) normalize() bool {
+	r.Pattern = endpointtags.Pattern(r.Pattern)
+	if r.Pattern == "" || r.Tags == nil {
+		return false
+	}
+	switch r.Action {
+	case "add":
+		if len(r.Tags) == 0 {
+			return false
+		}
+	case "remove":
+		return len(r.Tags) == 0
+	default:
+		return false
+	}
+	for _, tag := range r.Tags {
 		if !endpointtags.Valid(tag) {
-			return empty, ErrInvalidRequest
+			return false
 		}
 	}
+	slices.Sort(r.Tags)
+	r.Tags = slices.Compact(r.Tags)
+	return true
+}
+
+func decodeEndpointTagRule(object map[string]json.RawMessage, remove bool) (endpointRuleChange, bool) {
+	fields := []string{"pattern", "action", "tags"}
+	if remove {
+		fields = []string{"pattern"}
+	}
+	var change endpointRuleChange
+	if !allowedObject(object, fields, []string{"expected_rule"}) || json.Unmarshal(object["pattern"], &change.Pattern) != nil {
+		return change, false
+	}
+	if remove {
+		change.Pattern = endpointtags.Pattern(change.Pattern)
+		if change.Pattern == "" {
+			return change, false
+		}
+	} else if json.Unmarshal(object["action"], &change.Action) != nil || json.Unmarshal(object["tags"], &change.Tags) != nil || !change.normalize() {
+		return change, false
+	}
+	raw, ok := object["expected_rule"]
+	if !ok {
+		return change, true
+	}
+	change.checked = true
+	if string(raw) == "null" {
+		return change, !remove
+	}
+	var previous map[string]json.RawMessage
+	if json.Unmarshal(raw, &previous) != nil || !exactObject(previous, "pattern", "action", "tags") {
+		return change, false
+	}
+	var expected EndpointTagRule
+	if json.Unmarshal(raw, &expected) != nil || !expected.normalize() || expected.Pattern != change.Pattern {
+		return change, false
+	}
+	change.Expected = &expected
+	return change, true
+}
+
+// Compare only the selected pattern. Neighbouring rules may change while a
+// draft is open. Successful retries have already returned their receipt.
+func (c endpointRuleChange) check(ctx context.Context, tx *sql.Tx, domain string) error {
+	if !c.checked {
+		return nil
+	}
+	current, err := readEndpointTagRules(ctx, tx, `SELECT domain,action FROM endpoint_tag_rules WHERE domain=?`, domain)
+	if err != nil {
+		return err
+	}
+	if c.Expected == nil && len(current) == 0 {
+		return nil
+	}
+	if c.Expected != nil && len(current) == 1 && c.Expected.Action == current[0].Action && slices.Equal(c.Expected.Tags, current[0].Tags) {
+		return nil
+	}
+	return ErrConflict
+}
+
+func (s *Service) mutateEndpointTagRule(ctx context.Context, actorID int64, role managementRole, control ControlMutation, input endpointRuleChange, remove bool) (MutationResult[struct{}], error) {
+	empty := MutationResult[struct{}]{}
+	pattern := input.Pattern
 	tx, err := s.beginEndpointManagement(ctx, actorID, role, false, "endpoints.tags")
 	if err != nil {
 		return empty, err
@@ -102,6 +198,9 @@ func (s *Service) mutateEndpointTagRule(ctx context.Context, actorID int64, role
 	}
 	domain := pattern[2:]
 	managementlog.SetTarget(ctx, "endpoint_tag_rule", domain, pattern)
+	if err := input.check(ctx, tx, domain); err != nil {
+		return empty, err
+	}
 	if remove {
 		result, err := tx.ExecContext(ctx, `DELETE FROM endpoint_tag_rules WHERE domain=?`, domain)
 		if err != nil {
@@ -140,8 +239,13 @@ func (api *httpAPI) getEndpointTagRules(w http.ResponseWriter, r *http.Request, 
 	if !requireNoBody(w, r) {
 		return
 	}
-	values, ok := strictQuery(w, r, "q", "page", "page_size")
+	values, ok := strictQuery(w, r, "q", "pattern", "page", "page_size")
 	if !ok {
+		return
+	}
+	pattern := values.Get("pattern")
+	if values.Has("pattern") && (pattern == "" || values.Has("q")) {
+		writeError(w, ErrInvalidRequest)
 		return
 	}
 	page, _, err := pagination.Parse(values)
@@ -149,7 +253,7 @@ func (api *httpAPI) getEndpointTagRules(w http.ResponseWriter, r *http.Request, 
 		writeError(w, ErrInvalidRequest)
 		return
 	}
-	result, err := api.service.endpointTagRules(r.Context(), p.UserID, api.role, values.Get("q"), page)
+	result, err := api.service.endpointTagRules(r.Context(), p.UserID, api.role, values.Get("q"), pattern, page)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -163,23 +267,12 @@ func (api *httpAPI) writeEndpointTagRule(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	remove := r.Method == http.MethodDelete
-	var input EndpointTagRule
-	fields := []string{"pattern", "action", "tags"}
-	if remove {
-		fields = []string{"pattern"}
-	}
-	if !exactObject(object, fields...) || json.Unmarshal(object["pattern"], &input.Pattern) != nil {
+	input, ok := decodeEndpointTagRule(object, remove)
+	if !ok {
 		writeError(w, ErrInvalidRequest)
 		return
 	}
-	if !remove && (json.Unmarshal(object["action"], &input.Action) != nil || json.Unmarshal(object["tags"], &input.Tags) != nil) {
-		writeError(w, ErrInvalidRequest)
-		return
-	}
-	input.Pattern = endpointtags.Pattern(input.Pattern)
-	slices.Sort(input.Tags)
-	input.Tags = slices.Compact(input.Tags)
-	control, ok := makeControl(w, r, api.role.route(routeEndpointTagRules), 0, input)
+	control, ok := makeControl(w, r, api.role.route(routeEndpointTagRules), 0, input.canonical())
 	if !ok {
 		return
 	}

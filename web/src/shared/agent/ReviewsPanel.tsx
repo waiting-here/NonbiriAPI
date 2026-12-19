@@ -126,60 +126,62 @@ export function ReviewsPanel({
               </>
             )}
           </div>
-        ) : query.isPending ? (
-          <LoadingState />
-        ) : query.error ? (
-          <AgentError error={query.error} onRetry={() => void query.refetch()} />
         ) : (
-          <>
-            <QueryFeedback query={query} quietRefetch />
-            {!query.data.items.length ? (
-              <AgentEmpty body={t('common.agent.reviewsEmpty')} />
+          <div {...pager.results(t('common.agent.reviews'))} className="nb-stack">
+            {query.isPending ? (
+              <LoadingState />
+            ) : query.error ? (
+              <AgentError error={query.error} onRetry={() => void query.refetch()} />
             ) : (
-              <DataTable
-                caption={t('common.agent.reviews')}
-                rows={query.data.items}
-                rowKey={(row) => row.job.id}
-                columns={[
-                  {
-                    key: 'donation',
-                    header: t('common.agent.donation'),
-                    cell: 'title',
-                    render: (row) => <span className="nb-mono">{row.job.donation_id}</span>,
-                  },
-                  {
-                    key: 'state',
-                    header: t('common.agent.status'),
-                    cell: 'status',
-                    render: (row) => <AgentState state={row.job.state} />,
-                  },
-                  {
-                    key: 'time',
-                    header: t('common.agent.created'),
-                    cell: 'meta',
-                    render: (row) => <AgentTime value={row.job.created_at} />,
-                  },
-                  {
-                    key: 'open',
-                    header: t('common.agent.actions'),
-                    cell: 'action',
-                    render: (row) => (
-                      <Button variant="secondary" onClick={() => select(row.job.id)}>
-                        {t('common.agent.open')}
-                      </Button>
-                    ),
-                  },
-                ]}
-              />
+              <>
+                <QueryFeedback query={query} quietRefetch />
+                {!query.data.items.length ? (
+                  <AgentEmpty body={t('common.agent.reviewsEmpty')} />
+                ) : (
+                  <DataTable
+                    caption={t('common.agent.reviews')}
+                    rows={query.data.items}
+                    rowKey={(row) => row.job.id}
+                    columns={[
+                      {
+                        key: 'donation',
+                        header: t('common.agent.donation'),
+                        cell: 'title',
+                        render: (row) => <span className="nb-mono">{row.job.donation_id}</span>,
+                      },
+                      {
+                        key: 'state',
+                        header: t('common.agent.status'),
+                        cell: 'status',
+                        render: (row) => <AgentState state={row.job.state} />,
+                      },
+                      {
+                        key: 'time',
+                        header: t('common.agent.created'),
+                        cell: 'meta',
+                        render: (row) => <AgentTime value={row.job.created_at} />,
+                      },
+                      {
+                        key: 'open',
+                        header: t('common.agent.actions'),
+                        cell: 'action',
+                        render: (row) => (
+                          <Button variant="secondary" onClick={() => select(row.job.id)}>
+                            {t('common.agent.open')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                )}
+                <PagePagination
+                  metadata={pageMetadata(query.data)}
+                  {...pager.controls}
+                  busy={query.isFetching}
+                />
+              </>
             )}
-            <PagePagination
-              metadata={pageMetadata(query.data)}
-              requestedPage={pager.page}
-              busy={query.isFetching}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          </>
+          </div>
         )}
       </PanelBody>
     </Panel>

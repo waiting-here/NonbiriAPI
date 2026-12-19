@@ -10,8 +10,8 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/ddl"
-	upgrade "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/ddl"
+	upgrade "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration"
 )
 
 func TestAttendanceCoverValidation(t *testing.T) {

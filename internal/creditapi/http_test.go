@@ -19,12 +19,12 @@ import (
 )
 
 func TestHistoryQueryClosedBoundedAndCanonical(t *testing.T) {
-	for _, query := range []string{"", "page_size=10", "page=9223372036854775807&page_size=100", "category=charity&direction=expense&from=0&to=253402300799"} {
+	for _, query := range []string{"", "page_size=10", "request_id=req_AAAAAAAAAAAAAAAAAAAAAA", "page=9223372036854775807&page_size=100", "category=charity&direction=expense&from=0&to=253402300799"} {
 		if _, err := parseFilter(query); err != nil {
 			t.Fatalf("valid query %q: %v", query, err)
 		}
 	}
-	for _, query := range []string{"page=0", "page=-1", "page=01", "page=1&page=2", "page=9223372036854775808", "page_size=15", "page_size=101", "user_id=2", "category=private", "category=", "direction=both", "from=9&to=9", "from=10&to=9", "from=-1", "to=253402300800", "anchor=op_bad", "%zz=x", strings.Repeat("a", 2049)} {
+	for _, query := range []string{"request_id=", "request_id=req_bad", "request_id=op_AAAAAAAAAAAAAAAAAAAAAA", "request_id=req_AAAAAAAAAAAAAAAAAAAAAA&request_id=req_AAAAAAAAAAAAAAAAAAAAAA", "page=0", "page=-1", "page=01", "page=1&page=2", "page=9223372036854775808", "page_size=15", "page_size=101", "user_id=2", "category=private", "category=", "direction=both", "from=9&to=9", "from=10&to=9", "from=-1", "to=253402300800", "anchor=op_bad", "%zz=x", strings.Repeat("a", 2049)} {
 		if _, err := parseFilter(query); err == nil {
 			t.Fatalf("accepted %q", query)
 		}
@@ -148,6 +148,12 @@ func TestHistoryReadPoolIncludesActivityAndRecoversFromCancellation(t *testing.T
 		p.Data[0].OperationID != exchange.OperationID || p.Data[1].OperationID != exchange.OperationID || p.Data[0].Line <= p.Data[1].Line {
 		t.Fatalf("wallet snapshot: %+v", p)
 	}
+	const reqID = "req_AAAAAAAAAAAAAAAAAAAAAA"
+	missingLink := read(ctx, "asset_type=all&request_id="+reqID, http.StatusOK)
+	if missingLink.Total != "0" || len(missingLink.Data) != 0 || missingLink.CurrentBalance != p.CurrentBalance {
+		t.Fatalf("an unmatched request must not return other wallet entries: %+v", missingLink)
+	}
+	read(ctx, "request_id="+reqID+"&request_id="+reqID, http.StatusBadRequest)
 	single := read(ctx, "asset_type=sketch_brush&direction=income&category=picture_book&anchor="+*p.Anchor, http.StatusOK)
 	if single.Total != "1" || len(single.Data) != 1 || single.Data[0].Delta != "3" || single.Data[0].Asset != ledger.SketchBrush {
 		t.Fatalf("brush: %+v", single)

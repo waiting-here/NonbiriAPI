@@ -2,7 +2,6 @@ import { record } from '@shared/operations/wire';
 import {
   getEndpointsPage,
   getEndpointUsersPage,
-  setEndpointTags,
   type EndpointUsersPage,
 } from '@shared/operations/endpoints';
 import type { ManagementRole } from '@shared/operations/managedUsers';
@@ -144,6 +143,3 @@ export function getAdminThursday(signal?: AbortSignal): Promise<{ period: Period
     { signal },
   );
 }
-
-export const setAdminEndpointTags = (baseURLs: string[], tag: string, add: boolean) =>
-  setEndpointTags('admin', baseURLs, tag, add);

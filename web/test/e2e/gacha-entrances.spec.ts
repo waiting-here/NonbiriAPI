@@ -98,6 +98,83 @@ async function ratedFixture(page: Page, theme: 'light' | 'dark', disabled = fals
   return () => enters;
 }
 
+test('a fixed draw bar cannot cover the last mobile navigation link', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const entries = await ratedFixture(page, 'dark');
+  await page.goto(USER_ORIGIN + '/activities/gacha');
+  const actions = page.locator('.gacha-draw-actions');
+  await expect(actions).toBeInViewport();
+  const toggle = page.locator('.nb-menu-button');
+  await toggle.click();
+  const drawer = page.locator('#user-navigation.is-open');
+  await expect(drawer.getByRole('link').first()).toBeFocused();
+  await page.evaluate(() => document.fonts.ready);
+  await drawer.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  const last = drawer.getByRole('link').last();
+  await expect(last).toBeInViewport({ ratio: 1 });
+
+  // Inert buttons can still obscure an active link. Check the actual pixels
+  // with and without the bar, in the same viewport and rendering engine.
+  const painted = await last.screenshot({ animations: 'disabled' });
+  const unobstructed = await last.screenshot({
+    animations: 'disabled',
+    style: '.gacha-draw-actions { visibility: hidden !important; }',
+  });
+  expect(painted.equals(unobstructed), 'Navigation must paint over the draw bar').toBe(true);
+  await last.click({ trial: true });
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await actions.getByRole('button').first().click({ trial: true });
+  expect(entries()).toBe(1);
+});
+
+test('ticket totals, tabs and pool controls stay inside a narrow gacha page', async ({ page }) => {
+  await page.setViewportSize({ width: 305, height: 568 });
+  await ratedFixture(page, 'light');
+  await page.goto(USER_ORIGIN + '/activities/gacha');
+  await expect(page.locator('.gacha-wallet button')).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  for (const size of [16, 32]) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size + 'px';
+    }, size);
+    const cropped = await page.locator('.gacha-shell').evaluate((shell) => {
+      const banner = shell.querySelector('.gacha-banner')!.getBoundingClientRect();
+      const frame = shell.getBoundingClientRect();
+      const controls = shell.querySelectorAll<HTMLElement>(
+        '.gacha-wallet button, .gacha-topbar [role=tab], .gacha-checkins button, .gacha-character-picker button, .gacha-banner h2, .gacha-home-bottom button',
+      );
+      return Array.from(controls).flatMap((el) => {
+        const box = el.getBoundingClientRect();
+        const edge = el.closest('.gacha-banner') ? banner : frame;
+        const croppedText =
+          !el.closest('.gacha-character-picker') && el.scrollWidth > el.clientWidth + 1;
+        return croppedText || box.left < edge.left - 1 || box.right > edge.right + 1
+          ? [el.innerText || el.title]
+          : [];
+      });
+    });
+    expect(cropped).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    for (const button of await page.locator('.gacha-wallet button').all()) {
+      await button.click();
+      const dialog = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(dialog).toBeHidden();
+    }
+  }
+  await page.setViewportSize({ width: 568, height: 320 });
+  const actions = page.locator('.gacha-draw-actions');
+  await expect(actions).toHaveCSS('position', 'static');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(actions).toBeInViewport();
+});
+
 async function expectBlurred(cover: Locator) {
   const image = cover.locator('img');
   await expect(image).toBeVisible();
@@ -224,7 +301,7 @@ for (const theme of ['light', 'dark'] as const)
       expect(Math.abs(entry.width - grid.width)).toBeLessThan(2);
       await expect(main.locator('img')).toHaveAttribute(
         'src',
-        '/assets/gacha/covers/permanent.webp',
+        /^\/assets\/gacha\/covers\/permanent\.webp\?v=[0-9a-f]{16}$/,
       );
       await expect(main).toContainText('捐赠回馈');
       await expect(main).toContainText('主题装扮');
@@ -234,7 +311,10 @@ for (const theme of ['light', 'dark'] as const)
         .filter({ has: page.getByRole('heading', { name: '星月神话', exact: true }) });
       await expect(special).toContainText('ChatGPT');
       await expect(special.locator('.gacha-pool-entry__schedule')).toBeVisible();
-      await expect(special.locator('img')).toHaveAttribute('src', '/assets/gacha/covers/l.webp');
+      await expect(special.locator('img')).toHaveAttribute(
+        'src',
+        /^\/assets\/gacha\/covers\/l\.webp\?v=[0-9a-f]{16}$/,
+      );
       expect(enters).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
@@ -272,7 +352,14 @@ for (const theme of ['light', 'dark'] as const)
       guard.assertNone();
       await page.getByTitle('兑换常驻抽奖券', { exact: true }).click();
       const purchase = page.getByRole('dialog', { name: '兑换抽奖券' });
-      await purchase.getByRole('spinbutton', { name: '兑换数量' }).fill('1');
+      const quantity = purchase.getByLabel('兑换数量');
+      for (const wrong of ['101', '1e2', '2.5', '', '0']) {
+        await quantity.fill(wrong);
+        await quantity.press('Tab');
+        await expect(quantity).toHaveValue(wrong);
+        await expect(purchase.getByRole('button', { name: '请检查张数' })).toBeDisabled();
+      }
+      await quantity.fill('1');
       await expect(purchase).toContainText('-1 积分');
       await expect(purchase.getByRole('button', { name: '兑换 1 张' })).toBeEnabled();
       await purchase.getByRole('tab', { name: '限定抽奖券' }).click();

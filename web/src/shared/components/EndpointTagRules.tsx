@@ -1,59 +1,62 @@
+import { focusPanelStart } from './overlayBehavior';
 import { ConfirmDialog } from './ConfirmDialog';
-import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { clearStationSession } from '@shared/charityManagement';
 import {
-  ENDPOINT_TAGS,
+  getEndpointTagRule,
   getEndpointTagRulesPage,
   saveEndpointTagRule,
   deleteEndpointTagRule,
   type EndpointTagRule,
 } from '@shared/operations/endpoints';
-import { operationKey, responseOutcomeUnknown } from '@shared/operations/api';
+import { responseOutcomeUnknown } from '@shared/operations/api';
+import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { revealPageResults, usePageTurnOnMount } from '@shared/operations/usePageResults';
+import { AsyncLeaveDialog } from './AsyncLeaveDialog';
+import { EndpointRuleEditor } from './EndpointRuleEditor';
+import { changedRule, openRule, type RuleDraft } from './endpointRuleDraft';
 import type { ManagementRole } from '@shared/operations/managedUsers';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
+import { singleFilter, useSearchDraft } from '@shared/operations/useSearchDraft';
+import { RepeatedFilterError, TextFilterBar } from './ui/TextFilterBar';
+import { validManagementSearch } from '@shared/utils/textLimits';
 import { useSearchState } from '@shared/operations/useSearchState';
-import { isStewardPermissionDenied, isUnauthorized } from '@shared/query/http';
+import {
+  isApiError,
+  isManagementForbidden,
+  isStewardPermissionDenied,
+  isUnauthorized,
+} from '@shared/query/http';
 import { EmptyState, ErrorState, LoadingState } from './States';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
-import {
-  Button,
-  ChoiceRow,
-  DataTable,
-  Field,
-  Fields,
-  FilterBar,
-  FormActions,
-  Note,
-  Segmented,
-} from './ui';
+import { Button, DataTable, Note } from './ui';
 import { endpointTagBadgeClass, endpointTagKeys } from './endpointTagLabels';
 
 type RuleMutation =
-  | { kind: 'save'; rule: EndpointTagRule; key: string }
-  | { kind: 'delete'; pattern: string; key: string };
-
-export function EndpointTagRules({
-  role,
-  account,
-  canTag,
-}: {
+  | { kind: 'save'; rule: EndpointTagRule; expected: EndpointTagRule | null }
+  | { kind: 'delete'; rule: EndpointTagRule };
+interface Props {
   role: ManagementRole;
   account: string;
   canTag: boolean;
-}) {
+  manualPending?: boolean;
+}
+
+export function EndpointTagRules(props: Props) {
+  return <Rules key={JSON.stringify([props.role, props.account, props.canTag])} {...props} />;
+}
+function Rules({ role, account, canTag, manualPending }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [params, setParams] = useSearchState();
-  const query = params.get('rule_q') ?? '';
-  const [draft, setDraft] = useState(query);
-  const [previousQuery, setPreviousQuery] = useState(query);
-  if (previousQuery !== query) {
-    setPreviousQuery(query);
-    setDraft(query);
-  }
+  const rawQuery = singleFilter(params, 'rule_q');
+  const query = (rawQuery ?? '').trim();
+  const [draft, setDraft] = useSearchDraft(rawQuery, 'rule_q');
+  const valid = rawQuery !== null && validManagementSearch(query, { bytes: 512 });
+  const applied = valid && draft.trim() === query;
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'endpoint-tag-rules',
@@ -75,43 +78,107 @@ export function EndpointTagRules({
     ],
     queryFn: ({ signal }) =>
       getEndpointTagRulesPage(role, query, pager.page, pager.pageSize, signal),
+    enabled: valid,
     retry: false,
   });
   const [removing, setRemoving] = useState<EndpointTagRule | null>(null);
-  const [editor, setEditor] = useState<{ rule: EndpointTagRule; editing: boolean } | null>(null);
-  const mutation = useMutation({
-    mutationFn: (action: RuleMutation) =>
+  const [editor, setEditor] = useState<RuleDraft | null>(null);
+  const [reviewed, setReviewed] = useState(false);
+  const [switchTo, setSwitchTo] = useState<{ rule: EndpointTagRule; from: HTMLElement } | null>(
+    null,
+  );
+  const editorRef = useRef<HTMLFormElement>(null);
+  const openedFrom = useRef<HTMLElement | null>(null);
+  const { request: requestFeedback, reveal: revealFeedback } = usePageTurnOnMount();
+  const root = [station, 'operations', 'endpoint-tag-rules', account];
+  const mutation = useRetainedOperation<RuleMutation, void>(
+    (action, key, context) =>
       action.kind === 'save'
-        ? saveEndpointTagRule(role, action.rule, action.key)
-        : deleteEndpointTagRule(role, action.pattern, action.key),
-    onSuccess: async (_result, action) => {
-      setEditor((current) =>
-        action.kind === 'save' || current?.rule.pattern === action.pattern ? null : current,
-      );
+        ? saveEndpointTagRule(role, action.rule, action.expected, key, context.signal)
+        : deleteEndpointTagRule(role, action.rule, key, context.signal),
+    async (action, error, context) => {
+      if (responseOutcomeUnknown(error)) return;
+      if (!error)
+        context.commit(() => {
+          setEditor((current) =>
+            action.kind === 'save' || current?.original?.pattern === action.rule.pattern
+              ? null
+              : current,
+          );
+        });
       await Promise.all([
-        client.invalidateQueries({
-          queryKey: [station, 'operations', 'endpoint-tag-rules', account],
-        }),
+        client.invalidateQueries({ queryKey: root }),
         client.invalidateQueries({ queryKey: [station, 'operations', 'endpoints', account] }),
       ]);
     },
+    root,
+  );
+  const conflict = mutation.outcome === 'conflict' ? mutation.variables : undefined;
+  const checkPattern = conflict?.kind === 'save' ? conflict.rule.pattern : undefined;
+  const check = useQuery({
+    queryKey: [
+      station,
+      'operations',
+      'endpoint-rule-check',
+      account,
+      checkPattern,
+      mutation.submittedAt,
+    ],
+    queryFn: ({ signal }) => getEndpointTagRule(role, checkPattern!, signal),
+    enabled: !!checkPattern,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
-  const error = rules.error ?? mutation.error;
+  const denied = [rules.error, mutation.error, check.error].find(
+    (error) => isUnauthorized(error) || isManagementForbidden(error),
+  );
+  if (denied && (editor || removing || switchTo)) {
+    setEditor(null);
+    setRemoving(null);
+    setSwitchTo(null);
+  }
   useEffect(() => {
-    if (isUnauthorized(error)) clearStationSession(client, role);
-    else if (role === 'steward' && isStewardPermissionDenied(error))
+    if (!denied) return;
+    if (isUnauthorized(denied)) clearStationSession(client, role);
+    else if (role === 'steward' && isStewardPermissionDenied(denied))
       void client.invalidateQueries({ queryKey: ['user', 'session'] });
-  }, [client, role, error]);
-  const unknown = responseOutcomeUnknown(mutation.error);
+  }, [client, role, denied]);
+  const unknown = mutation.outcome === 'unknown';
   const busy = mutation.isPending || unknown;
+  const dirty = !!editor && changedRule(editor);
   const label = (tag: string) =>
     endpointTagKeys[tag as keyof typeof endpointTagKeys]
       ? t(endpointTagKeys[tag as keyof typeof endpointTagKeys])
       : tag;
-  const update = (change: Partial<EndpointTagRule>) =>
-    setEditor((current) =>
-      current ? { ...current, rule: { ...current.rule, ...change } } : current,
-    );
+  const describe = (rule: EndpointTagRule) =>
+    rule.action === 'remove'
+      ? t('management.endpoints.rules.clearTags')
+      : rule.tags.map(label).join(', ');
+  const edit = (next: RuleDraft, adopted = false) => {
+    mutation.reset();
+    setEditor(next);
+    setReviewed(adopted);
+  };
+  const close = () => {
+    mutation.reset();
+    setEditor(null);
+    const previous = openedFrom.current;
+    if (previous?.isConnected) previous.focus();
+    else revealPageResults(pager.controls.resultsId);
+  };
+  const select = (next: EndpointTagRule | null, from: HTMLElement) => {
+    if (editor && editor.original?.pattern === next?.pattern) {
+      focusPanelStart(editorRef);
+      return;
+    }
+    if (next && (dirty || conflict?.kind === 'save')) {
+      setSwitchTo({ rule: next, from });
+      return;
+    }
+    openedFrom.current = from;
+    edit(openRule(next));
+  };
   const changeQuery = (value: string) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -121,252 +188,246 @@ export function EndpointTagRules({
       return next;
     });
 
+  if (denied)
+    return isStewardPermissionDenied(denied) ? (
+      <StewardPermissionNotice />
+    ) : (
+      <ErrorState error={denied} />
+    );
   return (
     <div className="nb-stack endpoint-rules">
+      <AsyncLeaveDialog
+        dirty={!manualPending && (dirty || busy || !!checkPattern)}
+        allowNavigation={({ currentLocation, nextLocation }) =>
+          currentLocation.pathname === nextLocation.pathname
+        }
+      />
       <ConfirmDialog
-        open={removing !== null}
+        open={!!switchTo}
+        returnFocusRef={editorRef}
+        danger
+        title={t('management.endpoints.rules.switchTitle')}
+        description={t('management.endpoints.rules.switchBody', {
+          current: editor?.rule.pattern.trim() || t('management.endpoints.rules.add'),
+          next: switchTo?.rule.pattern ?? '',
+        })}
+        confirmLabel={t('management.endpoints.rules.switchConfirm')}
+        cancelLabel={t('management.endpoints.rules.stay')}
+        onCancel={() => setSwitchTo(null)}
+        onConfirm={() => {
+          if (switchTo) {
+            openedFrom.current = switchTo.from;
+            edit(openRule(switchTo.rule));
+          }
+          setSwitchTo(null);
+        }}
+      />
+      <ConfirmDialog
+        open={!!removing}
         danger
         title={t('management.endpoints.rules.delete')}
-        description={t('common.governance.removeRule', {
-          pattern: removing?.pattern ?? '',
-          tags: removing?.tags.join(', ') ?? '',
-        })}
+        description={
+          removing ? (
+            <>
+              {t(
+                removing.action === 'remove'
+                  ? 'management.endpoints.rules.removeClear'
+                  : 'management.endpoints.rules.removeHelp',
+                { pattern: removing.pattern, tags: describe(removing) },
+              )}
+              {dirty && editor.original?.pattern === removing.pattern ? (
+                <p>{t('management.endpoints.rules.removeDraft')}</p>
+              ) : null}
+            </>
+          ) : null
+        }
         confirmLabel={t('management.endpoints.rules.delete')}
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
-          if (removing)
-            mutation.mutate({ kind: 'delete', pattern: removing.pattern, key: operationKey() });
+          if (removing && !busy) {
+            requestFeedback();
+            mutation.mutate({ kind: 'delete', rule: removing });
+          }
           setRemoving(null);
         }}
       />
       <p className="nb-muted">{t('management.endpoints.rules.description')}</p>
       <p className="nb-muted">{t('management.endpoints.rules.precedence')}</p>
-      <FilterBar
-        query={rules}
+      <TextFilterBar
+        query={applied ? rules : undefined}
         ariaLabel={t('management.endpoints.rules.search')}
+        label={t('management.endpoints.rules.search')}
         activeCount={Number(Boolean(query))}
-        onSubmit={() => changeQuery(draft.trim())}
+        placeholder="example.com"
+        trim
+        limit={{ bytes: 512 }}
+        value={draft}
+        onChange={setDraft}
+        appliedValue={query}
+        onSubmit={changeQuery}
+        searchError={
+          rawQuery === null && !draft.trim() ? (
+            <RepeatedFilterError
+              onClear={() => {
+                setDraft('');
+                changeQuery('');
+              }}
+            />
+          ) : undefined
+        }
         onReset={() => {
           setDraft('');
           changeQuery('');
         }}
-        search={
-          <>
-            <Field label={t('management.endpoints.rules.search')}>
-              {(field) => (
-                <input
-                  {...field}
-                  type="search"
-                  value={draft}
-                  placeholder="example.com"
-                  onChange={(event) => setDraft(event.target.value)}
-                />
-              )}
-            </Field>
-          </>
-        }
       />
+
       {canTag && !editor ? (
         <div className="nb-actions">
-          <Button
-            disabled={busy}
-            onClick={() => {
-              mutation.reset();
-              setEditor({ editing: false, rule: { pattern: '', action: 'add', tags: [] } });
-            }}
-          >
+          <Button disabled={busy} onClick={(event) => select(null, event.currentTarget)}>
             {t('management.endpoints.rules.add')}
           </Button>
         </div>
       ) : null}
       {editor && canTag ? (
-        <form
-          key={editor.editing ? editor.rule.pattern : 'new'}
-          className="endpoint-rule-editor nb-stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            mutation.mutate({
-              kind: 'save',
-              key: operationKey(),
-              rule: {
-                ...editor.rule,
-                pattern: editor.rule.pattern.trim(),
-                tags: editor.rule.action === 'remove' ? [] : editor.rule.tags,
-              },
-            });
+        <EndpointRuleEditor
+          key={editor.original?.pattern ?? 'new'}
+          editorRef={editorRef}
+          editor={editor}
+          busy={busy}
+          invalidRequest={
+            mutation.variables?.kind === 'save' &&
+            isApiError(mutation.error) &&
+            mutation.error.status === 400
+          }
+          label={label}
+          describe={describe}
+          onChange={edit}
+          reviewed={reviewed}
+          onClose={close}
+          onSave={(rule) => {
+            requestFeedback();
+            mutation.mutate({ kind: 'save', rule, expected: editor.original });
           }}
-        >
-          <h3>
-            {t(
-              editor.editing ? 'management.endpoints.rules.edit' : 'management.endpoints.rules.add',
-            )}
-          </h3>
-          <fieldset className="endpoint-rule-editor__fields nb-stack" disabled={busy}>
-            <Fields>
-              <Field
-                label={t('management.endpoints.rules.pattern')}
-                help={t('management.endpoints.rules.patternHelp')}
-              >
-                {(field) => (
-                  <input
-                    {...field}
-                    type="text"
-                    autoFocus
-                    required
-                    value={editor.rule.pattern}
-                    readOnly={editor.editing}
-                    placeholder="*.example.com"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    onChange={(event) => update({ pattern: event.target.value })}
-                  />
-                )}
-              </Field>
-              <Segmented
-                disabled={busy}
-                label={t('management.endpoints.rules.action')}
-                value={editor.rule.action}
-                onChange={(action) => update({ action })}
-                options={[
-                  { value: 'add', label: t('management.endpoints.rules.addTags') },
-                  { value: 'remove', label: t('management.endpoints.rules.clearTags') },
-                ]}
-              />
-              {editor.rule.action === 'add' ? (
-                <fieldset className="endpoint-rule-tags">
-                  <legend>{t('management.endpoints.rules.chooseTags')}</legend>
-                  <div className="endpoint-rule-tags__options">
-                    {ENDPOINT_TAGS.map((tag) => (
-                      <ChoiceRow
-                        key={tag}
-                        label={label(tag)}
-                        checked={editor.rule.tags.includes(tag)}
-                        disabled={busy}
-                        onChange={(checked) =>
-                          update({
-                            tags: checked
-                              ? [...editor.rule.tags, tag]
-                              : editor.rule.tags.filter((value) => value !== tag),
-                          })
-                        }
-                      />
-                    ))}
-                  </div>
-                  {editor.rule.tags.includes('mainstream') ? (
-                    <p className="nb-muted">{t('management.endpoints.rules.mainstreamHelp')}</p>
-                  ) : null}
-                </fieldset>
-              ) : (
-                <Note>{t('management.endpoints.rules.clearHelp')}</Note>
-              )}
-            </Fields>
-            <FormActions>
-              <Button type="submit" variant="primary">
-                {t('management.endpoints.rules.save')}
-              </Button>
-              <Button
-                type="button"
-                onClick={() => {
-                  setEditor(null);
-                  mutation.reset();
-                }}
-              >
-                {t('common.cancel')}
-              </Button>
-            </FormActions>
-          </fieldset>
-        </form>
-      ) : null}
-      {isStewardPermissionDenied(mutation.error) ? (
-        <StewardPermissionNotice />
-      ) : mutation.error ? (
-        <ErrorState
-          error={mutation.error}
-          onRetry={
-            unknown && mutation.variables ? () => mutation.mutate(mutation.variables!) : undefined
+          review={
+            checkPattern
+              ? { current: check.data, error: check.error, retry: () => void check.refetch() }
+              : undefined
           }
         />
       ) : null}
-      {mutation.isSuccess ? <Note tone="ok">{t('management.endpoints.rules.saved')}</Note> : null}
-      {rules.isPending ? (
-        <LoadingState />
-      ) : isStewardPermissionDenied(rules.error) ? (
-        <StewardPermissionNotice />
-      ) : rules.error ? (
-        <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />
-      ) : rules.data.data.length === 0 ? (
-        <EmptyState
-          title={t('management.endpoints.rules.empty')}
-          body={t('management.endpoints.rules.emptyBody')}
-        />
-      ) : (
-        <DataTable
-          caption={t('management.endpoints.rules.title')}
-          rows={rules.data.data}
-          rowKey={(rule) => rule.pattern}
-          columns={[
-            {
-              key: 'pattern',
-              header: t('management.endpoints.rules.pattern'),
-              cell: 'title',
-              render: (rule) => <code className="endpoint-management-url">{rule.pattern}</code>,
-            },
-            {
-              key: 'action',
-              header: t('management.endpoints.rules.action'),
-              cell: 'meta',
-              mobileLabel: t('management.endpoints.rules.action'),
-              render: (rule) =>
-                rule.action === 'remove' ? (
-                  t('management.endpoints.rules.clearTags')
-                ) : (
-                  <div className="endpoint-tag-badges">
-                    {rule.tags.map((tag) => (
-                      <span className={endpointTagBadgeClass(tag)} key={tag}>
-                        {label(tag)}
-                      </span>
-                    ))}
-                  </div>
-                ),
-            },
-            ...(canTag
-              ? [
-                  {
-                    key: 'actions',
-                    header: t('common.workflow.actions'),
-                    cell: 'action' as const,
-                    render: (rule: EndpointTagRule) => (
-                      <div className="nb-actions">
-                        <Button
-                          disabled={busy}
-                          onClick={() => {
-                            mutation.reset();
-                            setEditor({ editing: true, rule: { ...rule, tags: [...rule.tags] } });
-                          }}
-                        >
-                          {t('management.endpoints.rules.edit')}
-                        </Button>
-                        <Button disabled={busy} onClick={() => setRemoving(rule)}>
-                          {t('management.endpoints.rules.delete')}
-                        </Button>
-                      </div>
-                    ),
-                  },
-                ]
-              : []),
-          ]}
-        />
-      )}
-      {rules.data && !rules.error ? (
-        <PagePagination
-          alwaysShowJump
-          metadata={rules.data.pagination}
-          requestedPage={pager.page}
-          busy={rules.isFetching}
-          onPageChange={pager.setPage}
-          onPageSizeChange={pager.setPageSize}
-        />
+      {!mutation.isPending && !checkPattern && (mutation.error || mutation.isSuccess) ? (
+        <div tabIndex={-1} data-page-results="" ref={revealFeedback} className="nb-stack">
+          {conflict?.kind === 'delete' ? (
+            <Note tone="warn" role="alert">
+              {t('management.endpoints.rules.deleteConflict', { pattern: conflict.rule.pattern })}
+            </Note>
+          ) : mutation.isSuccess ? (
+            <Note role="status" tone="ok">
+              {t('management.endpoints.rules.saved')}
+            </Note>
+          ) : (
+            <>
+              {unknown ? (
+                <Note tone="warn">
+                  {t('management.endpoints.rules.unknown', {
+                    pattern: mutation.variables?.rule.pattern ?? '',
+                  })}
+                </Note>
+              ) : null}
+              <ErrorState
+                error={mutation.error}
+                onRetry={
+                  unknown && mutation.variables
+                    ? () => {
+                        requestFeedback();
+                        mutation.mutate(mutation.variables!);
+                      }
+                    : undefined
+                }
+              />
+            </>
+          )}
+        </div>
       ) : null}
+      <div {...pager.results(t('management.endpoints.rules.title'))} className="nb-stack">
+        {!applied ? null : rules.isPending ? (
+          <LoadingState />
+        ) : isStewardPermissionDenied(rules.error) ? (
+          <StewardPermissionNotice />
+        ) : rules.error ? (
+          <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />
+        ) : rules.data.data.length === 0 ? (
+          <EmptyState
+            title={t('management.endpoints.rules.empty')}
+            body={t('management.endpoints.rules.emptyBody')}
+          />
+        ) : (
+          <DataTable
+            caption={t('management.endpoints.rules.title')}
+            rows={rules.data.data}
+            rowKey={(rule) => rule.pattern}
+            columns={[
+              {
+                key: 'pattern',
+                header: t('management.endpoints.rules.pattern'),
+                cell: 'title',
+                render: (rule) => <code className="endpoint-management-url">{rule.pattern}</code>,
+              },
+              {
+                key: 'action',
+                header: t('management.endpoints.rules.action'),
+                cell: 'meta',
+                mobileLabel: t('management.endpoints.rules.action'),
+                render: (rule) =>
+                  rule.action === 'remove' ? (
+                    t('management.endpoints.rules.clearTags')
+                  ) : (
+                    <div className="endpoint-tag-badges">
+                      {rule.tags.map((tag) => (
+                        <span className={endpointTagBadgeClass(tag)} key={tag}>
+                          {label(tag)}
+                        </span>
+                      ))}
+                    </div>
+                  ),
+              },
+              ...(canTag
+                ? [
+                    {
+                      key: 'actions',
+                      header: t('common.workflow.actions'),
+                      cell: 'action' as const,
+                      render: (rule: EndpointTagRule) => (
+                        <div className="nb-actions">
+                          <Button
+                            disabled={busy}
+                            onClick={(event) => select(rule, event.currentTarget)}
+                          >
+                            {t('management.endpoints.rules.edit')}
+                          </Button>
+                          <Button
+                            disabled={busy || !!checkPattern}
+                            onClick={() => setRemoving(rule)}
+                          >
+                            {t('management.endpoints.rules.delete')}
+                          </Button>
+                        </div>
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+        {applied && rules.data && !rules.error ? (
+          <PagePagination
+            alwaysShowJump
+            metadata={rules.data.pagination}
+            {...pager.controls}
+            busy={rules.isFetching}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

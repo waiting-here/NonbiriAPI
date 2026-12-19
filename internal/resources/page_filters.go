@@ -64,12 +64,22 @@ WHEN NOT EXISTS(SELECT 1 FROM endpoint_keys k JOIN self_grant_availability a ON 
  AND NOT EXISTS(SELECT 1 FROM endpoint_key_suspensions s WHERE s.endpoint_key_id=k.id)) THEN 'no_usable_key'
 ELSE 'available' END`
 
-func endpointPageQuery(userID int64, f EndpointPageFilters) (string, []any) {
+func endpointPageQuery(userID, connectionID int64, f EndpointPageFilters) (string, []any) {
 	query, args := endpointPageSelect, []any{userID}
+	if connectionID != 0 {
+		query += ` AND e.connection_id=?`
+		args = append(args, connectionID)
+	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		query += ` AND (instr(lower(e.base_url),lower(?))>0 OR instr(lower(e.note),lower(?))>0
-OR instr(lower(COALESCE(e.mainstream_channel_name,'')),lower(?))>0)`
+OR instr(lower(COALESCE(e.mainstream_channel_name,'')),lower(?))>0`
 		args = append(args, q, q, q)
+		// Inside a service its name would match every endpoint, including unrelated ones.
+		if connectionID == 0 {
+			query += ` OR instr(lower(` + ownedServiceName + `),lower(?))>0`
+			args = append(args, q)
+		}
+		query += ")"
 	}
 	if f.ConnectorType != "" {
 		query += ` AND e.connector_type=?`
@@ -92,8 +102,8 @@ func endpointKeyPageQuery(userID, endpointID int64, f EndpointKeyPageFilters) (s
 	args := []any{userID, endpointID}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		query += ` AND (instr(lower(k.note),lower(?))>0 OR instr(lower(k.display_head),lower(?))>0
-OR instr(lower(k.display_tail),lower(?))>0)`
-		args = append(args, q, q, q)
+OR instr(lower(k.display_tail),lower(?))>0 OR instr(lower(` + ownedCredentialNote + `),lower(?))>0)`
+		args = append(args, q, q, q, q)
 	}
 	if f.Enabled != "" {
 		query += ` AND k.enabled=?`

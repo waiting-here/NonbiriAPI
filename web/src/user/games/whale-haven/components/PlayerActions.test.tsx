@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import { getQuote, type Profile, type Quote } from '../api';
 import { ExchangePane } from './ExchangePane';
+import { hasExchangeLot } from '../exchange';
 import { SocialPane, DepartureDialog } from './SocialPane';
 import { WhaleNamingModal } from './WhaleNamingModal';
 import type { NeighborStation } from '../game/types';
@@ -79,6 +80,42 @@ const props = () => ({
   onCollect: vi.fn(),
   onRefresh: vi.fn(),
 });
+describe('availability on the Coins button', () => {
+  it('checks the net of one lot after rounding each share separately', () => {
+    const room = profile();
+    const terms = room.settings.values;
+    Object.assign(terms, { lot_gross_milli: 19, wallet_cap_milli: 100 });
+    // 10%, 10% and 5% of 19 round down to 1, 1 and 0.
+    const wallet = room.snapshot.wallet;
+    wallet.generalMilli = '84';
+    expect(hasExchangeLot(room)).toBe(false);
+    wallet.generalMilli = '83';
+    expect(hasExchangeLot(room)).toBe(true);
+    wallet.generalMilli = '9223372036854775808000';
+    expect(hasExchangeLot(room)).toBe(false);
+    wallet.generalMilli = '-9223372036854775808000';
+    expect(hasExchangeLot(room)).toBe(true);
+  });
+  it('counts whole pending coins and needs room for all five coins today', () => {
+    const room = profile();
+    room.settings.values.wallet_cap_milli = 300000000;
+    Object.assign(room.snapshot.wallet, {
+      pearls: 3,
+      pendingSocialPearls: 1,
+      wageProgress: 0.99,
+      dailyPearlExchanged: 70,
+    });
+    expect(hasExchangeLot(room)).toBe(false);
+    room.snapshot.wallet.pendingSocialPearls = 2;
+    expect(hasExchangeLot(room)).toBe(true);
+    room.snapshot.wallet.dailyPearlExchanged = 71;
+    expect(hasExchangeLot(room)).toBe(false);
+    room.snapshot.wallet.dailyPearlExchanged = 0;
+    room.settings.exchange_enabled = false;
+    expect(hasExchangeLot(room)).toBe(false);
+  });
+});
+
 describe('player exchange limits and consent', () => {
   it.each([
     {
@@ -165,6 +202,115 @@ describe('player exchange limits and consent', () => {
     expect(act.onExchange).toHaveBeenCalledWith(priced, expect.any(Function));
     expect(vi.mocked(getQuote).mock.calls.map(([n]) => n)).toEqual(['0', '1', '0']);
   });
+  it.each(['value', 'failure'] as const)(
+    'ignores an old quote %s after an edit and a new request for the same lots',
+    async (outcome) => {
+      const actOn = props();
+      let resolve!: (data: Quote) => void;
+      let reject!: (e: Error) => void;
+      const first = new Promise<Quote>((yes, no) => {
+        resolve = yes;
+        reject = no;
+      });
+      let attempts = 0;
+      vi.mocked(getQuote).mockImplementation(async (n) =>
+        n === '0' ? quote : ++attempts === 1 ? first : priced,
+      );
+      const { user } = await renderWithProviders(<ExchangePane profile={profile()} {...actOn} />, {
+        station: 'user',
+        locale: 'en',
+      });
+      const field = screen.getByRole('textbox', { name: 'Lots to exchange' });
+      const preview = () => screen.getByRole('button', { name: 'Review quote' });
+      await screen.findByText('Available now', { exact: false });
+      await user.click(preview());
+      const original = vi.mocked(getQuote).mock.calls.at(-1)?.[1];
+      await user.clear(field);
+      await user.type(field, '1');
+      expect(original?.aborted).toBe(true);
+      await user.click(preview());
+      const confirmation = await screen.findByRole('alertdialog');
+      await act(async () => {
+        if (outcome === 'value') resolve({ ...priced, net_general_milli: '1' });
+        else reject(new Error('first request'));
+        await first.catch(() => {});
+      });
+      expect(within(confirmation).getByText('Net credit').parentElement).toHaveTextContent('750');
+      expect(screen.queryByText('first request')).toBeNull();
+      expect(actOn.onRefresh).not.toHaveBeenCalled();
+      expect(vi.mocked(getQuote).mock.calls.map(([n]) => n)).toEqual(['0', '1', '1']);
+      await user.click(within(confirmation).getByRole('button', { name: 'Confirm exchange' }));
+      expect(actOn.onExchange).toHaveBeenCalledTimes(1);
+      expect(actOn.onExchange).toHaveBeenCalledWith(priced, expect.any(Function));
+    },
+  );
+  it('keeps a pasted quantity intact and refuses a quote for a different lot count', async () => {
+    const actOn = props();
+    vi.mocked(getQuote).mockImplementation(async (n) => (n === '0' ? quote : priced));
+    const { user } = await renderWithProviders(<ExchangePane profile={profile()} {...actOn} />, {
+      station: 'user',
+      locale: 'en',
+    });
+    await screen.findByText('Available now', { exact: false });
+    const field = screen.getByRole('textbox', { name: 'Lots to exchange' });
+    const review = screen.getByRole('button', { name: 'Review quote' });
+    await user.clear(field);
+    await user.paste('123456789123456789');
+    expect(field).toHaveValue('123456789123456789');
+    expect(field).toBeInvalid();
+    expect(review).toBeDisabled();
+    await user.clear(field);
+    await user.type(field, '2');
+    await user.click(review);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/lot count/i);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(field).toHaveValue('2');
+    expect(review).toBeEnabled();
+    expect(actOn.onExchange).not.toHaveBeenCalled();
+  });
+  it('cancels an unfinished quote when leaving Coins without refreshing the next pane', async () => {
+    const actOn = props();
+    let reject!: (error: Error) => void;
+    const pending = new Promise<Quote>((_, no) => {
+      reject = no;
+    });
+    vi.mocked(getQuote).mockImplementation(async (n) => (n === '0' ? quote : pending));
+    const { user, unmount } = await renderWithProviders(
+      <ExchangePane profile={profile()} {...actOn} />,
+      { station: 'user', locale: 'en' },
+    );
+    await screen.findByText('Available now', { exact: false });
+    await user.click(screen.getByRole('button', { name: 'Review quote' }));
+    const original = vi.mocked(getQuote).mock.calls.at(-1)?.[1];
+    unmount();
+    expect(original?.aborted).toBe(true);
+    await act(async () => {
+      reject(new Error('late failure'));
+      await pending.catch(() => {});
+    });
+    expect(actOn.onRefresh).not.toHaveBeenCalled();
+    expect(actOn.onExchange).not.toHaveBeenCalled();
+  });
+  it('explains why confirmation stopped when a background availability check failed', async () => {
+    const actOn = props();
+    vi.mocked(getQuote).mockImplementation(async (n) => (n === '0' ? quote : priced));
+    const { user, queryClient } = await renderWithProviders(
+      <ExchangePane profile={profile()} {...actOn} />,
+      { station: 'user', locale: 'en' },
+    );
+    await screen.findByText('Available now', { exact: false });
+    await user.click(screen.getByRole('button', { name: 'Review quote' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    vi.mocked(getQuote).mockRejectedValueOnce(new Error('Unavailable'));
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: ['user', 'games', 'whale-haven', 'exchange-limit'],
+      });
+    });
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Cancel and retry');
+    expect(dialog.getByRole('button', { name: 'Confirm exchange' })).toBeDisabled();
+    expect(actOn.onExchange).not.toHaveBeenCalled();
+  });
   it('disables a pending confirmation when a new profile or rule invalidates the quote', async () => {
     const p = profile(),
       act = props();
@@ -215,6 +361,42 @@ describe('player exchange limits and consent', () => {
     );
     expect(adopt).toHaveBeenCalledWith('Fin', false);
   });
+  it.each(['en', 'zh'] as const)(
+    'keeps a pasted nickname intact and checks the whole value in %s',
+    async (locale) => {
+      const adopt = vi.fn();
+      const { user } = await renderWithProviders(
+        <WhaleNamingModal initialName="Fin" busy={false} onConfirmName={adopt} />,
+        { station: 'user', locale },
+      );
+      const field = screen.getByRole('textbox');
+      const name = '鲸🐬蓝莓🍓鲸🐬蓝莓🍓';
+      await user.clear(field);
+      await user.paste(name + '鲸');
+      expect(field).toHaveValue(name + '鲸');
+      expect(field).toHaveAccessibleDescription(/10/);
+      expect(
+        screen.getByRole('button', { name: locale === 'en' ? 'Adopt' : '领养回家' }),
+      ).toBeDisabled();
+      await user.keyboard('{Enter}');
+      expect(adopt).not.toHaveBeenCalled();
+      await user.keyboard('{Backspace}');
+      expect(field).toHaveValue(name);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await user.keyboard('{Enter}');
+      expect(adopt).toHaveBeenCalledWith(name, true);
+    },
+  );
+  it('shows the default name before adopting with a blank nickname', async () => {
+    const adopt = vi.fn();
+    const { user } = await renderWithProviders(
+      <WhaleNamingModal busy={false} onConfirmName={adopt} />,
+      { station: 'user', locale: 'en' },
+    );
+    await user.clear(screen.getByRole('textbox'));
+    await user.click(screen.getByRole('button', { name: 'Adopt 小鲸鱼' }));
+    expect(adopt).toHaveBeenCalledWith('小鲸鱼', true);
+  });
   it('requires separate visit hiring consent and discloses the wage allowance', async () => {
     const dispatch = vi.fn().mockResolvedValue(true);
     const peer = { id: 'next', gameProfilePublic: false, anonymousCode: '11' } as NeighborStation;
@@ -234,6 +416,27 @@ describe('player exchange limits and consent', () => {
     await user.click(screen.getByRole('button', { name: 'Depart' }));
     expect(dispatch).toHaveBeenCalledWith(
       { type: 'send_visit', target: 'next', allowHire: true },
+      expect.any(Function),
+    );
+  });
+  it('previews only the selected visit message and sends its identifier', async () => {
+    const dispatch = vi.fn().mockResolvedValue(true);
+    const peer = { id: 'next', gameProfilePublic: false, anonymousCode: '11' } as NeighborStation;
+    const { user } = await renderWithProviders(
+      <DepartureDialog busy={false} dispatch={dispatch} neighbor={peer} onClose={vi.fn()} />,
+      { station: 'user', locale: 'zh' },
+    );
+    const message = screen.getByRole('combobox', { name: '串门口信' });
+    expect(message).toHaveValue('');
+    await user.selectOptions(message, 'visit_1');
+    expect(message).toHaveAccessibleDescription(/多谢款待！$/);
+    await user.selectOptions(message, '');
+    expect(message).not.toHaveAccessibleDescription();
+    await user.selectOptions(message, 'visit_2');
+    expect(message).toHaveAccessibleDescription(/真好看！$/);
+    await user.click(screen.getByRole('button', { name: '出发' }));
+    expect(dispatch).toHaveBeenCalledWith(
+      { type: 'send_visit', target: 'next', allowHire: false, presetId: 'visit_2' },
       expect.any(Function),
     );
   });
@@ -367,6 +570,11 @@ describe('player exchange limits and consent', () => {
       );
       const dialog = screen.getByRole('alertdialog');
       expect(dialog).toHaveAccessibleDescription(/20%.*7/);
+      const note = within(dialog).getByRole('combobox');
+      await user.selectOptions(note, 'hire_1');
+      expect(note).toHaveAccessibleDescription(/下班结小鲸币工资！$/);
+      await user.selectOptions(note, '');
+      expect(note).not.toHaveAccessibleDescription();
       await user.click(
         within(dialog).getByRole('button', { name: locale === 'en' ? 'Confirm' : '确认' }),
       );

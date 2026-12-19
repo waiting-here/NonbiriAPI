@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Field } from '@shared/components/ui/Field';
 import { Button } from '@shared/components/ui/Button';
 import { Fold } from '@shared/components/ui/Fold';
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   captureStationSession,
@@ -23,9 +23,10 @@ import {
   type PenaltyFilter,
   type PenaltyRole,
 } from '@shared/operations/penalties';
-import { usePagePager, type PagePager } from '@shared/operations/usePagePager';
+import { usePagePager } from '@shared/operations/usePagePager';
+import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { PagePagination } from '@shared/operations/PagePagination';
-import type { PageMetadata } from '@shared/operations/pageNumbers';
+import { usePageResults, usePageTurnOnMount } from '@shared/operations/usePageResults';
 import { isUnauthorized } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { HistoryDialog } from './LoanDetails';
@@ -122,24 +123,24 @@ function useProtectedQuery<T>(
     retry: false,
   });
 }
-function Pagination({
-  pager,
-  metadata,
-  busy,
-}: {
-  pager: PagePager;
-  metadata: PageMetadata;
-  busy: boolean;
-}) {
-  return (
-    <PagePagination
-      metadata={metadata}
-      requestedPage={pager.page}
-      onPageChange={pager.setPage}
-      onPageSizeChange={pager.setPageSize}
-      busy={busy}
-    />
-  );
+function usePenaltyDetail<T extends { id: string }>(label: string) {
+  const [selected, setSelected] = useState<T | null>(null);
+  const detail = usePageResults(label);
+  const { listRef, detailRef, remember } = useDetailNavigation(selected?.id ?? '');
+  return {
+    selected,
+    listRef,
+    detailProps: { ...detail, ref: detailRef },
+    close: () => setSelected(null),
+    trigger: (item: T) => ({
+      id: detail.id + '-' + item.id,
+      className: 'penalty-open',
+      onClick: (event: MouseEvent<HTMLButtonElement>) => {
+        remember(event.currentTarget);
+        setSelected(item);
+      },
+    }),
+  };
 }
 function PenaltyFacts({ value }: { value: Penalty }) {
   const formatDateTime = useDateTimeFormatter();
@@ -218,6 +219,7 @@ function Evidence({
   const formatDateTime = useDateTimeFormatter();
   const text = useLoanText(),
     name = useName();
+  const { request: requestTurn, reveal } = usePageTurnOnMount();
   const pager = usePagePager({
     station: scope.role === 'admin' ? 'admin' : 'user',
     listType: 'penalty-evidence',
@@ -245,7 +247,9 @@ function Evidence({
       {query.isPending ? (
         <LoadingState />
       ) : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        <div tabIndex={-1} data-page-results="" ref={reveal}>
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        </div>
       ) : data ? (
         <>
           {data.statistics.rule ? (
@@ -308,31 +312,42 @@ function Evidence({
               </dl>
             </Fold>
           ) : null}
-          <h3>{text('参与计数的请求', 'Requests included in the count')}</h3>
-          {data.members.data.map((member) => (
-            <article className="loan-record" key={member.request_id}>
-              <p>
-                {formatDateTime(member.occurred_at)} ·{' '}
-                {member.violation_kind === 'rpm'
-                  ? text('请求频率', 'Request rate')
-                  : member.violation_kind === 'redemption_code'
-                    ? text('兑换码提交', 'Redemption submission')
-                    : member.violation_kind === 'short_content'
-                      ? text('内容长度', 'Content length')
-                      : text('其他', 'Other')}
-                {member.content_chars === null ? '' : ` · ${member.content_chars}`}
-              </p>
-              <RequestReference
-                scope={scope}
-                id={member.request_id}
-                available={member.request_log_available}
-              />
-            </article>
-          ))}
-          {data.members.data.length === 0 ? (
-            <p>{text('无计数成员。', 'No counted requests.')}</p>
-          ) : null}
-          <Pagination pager={pager} metadata={data.members.pagination} busy={query.isFetching} />
+          <div
+            key={pager.page + '/' + pager.pageSize}
+            {...pager.results(text('参与计数的请求', 'Requests included in the count'))}
+            ref={reveal}
+          >
+            <h3>{text('参与计数的请求', 'Requests included in the count')}</h3>
+            {data.members.data.map((member) => (
+              <article className="loan-record" key={member.request_id}>
+                <p>
+                  {formatDateTime(member.occurred_at)} ·{' '}
+                  {member.violation_kind === 'rpm'
+                    ? text('请求频率', 'Request rate')
+                    : member.violation_kind === 'redemption_code'
+                      ? text('兑换码提交', 'Redemption submission')
+                      : member.violation_kind === 'short_content'
+                        ? text('内容长度', 'Content length')
+                        : text('其他', 'Other')}
+                  {member.content_chars === null ? '' : ` · ${member.content_chars}`}
+                </p>
+                <RequestReference
+                  scope={scope}
+                  id={member.request_id}
+                  available={member.request_log_available}
+                />
+              </article>
+            ))}
+            {data.members.data.length === 0 ? (
+              <p>{text('无计数成员。', 'No counted requests.')}</p>
+            ) : null}
+            <PagePagination
+              {...pager.controls}
+              metadata={data.members.pagination}
+              busy={query.isFetching}
+              onTurn={requestTurn}
+            />
+          </div>
         </>
       ) : null}
     </>
@@ -350,7 +365,14 @@ function CaseHistory({
   const formatDateTime = useDateTimeFormatter();
   const text = useLoanText(),
     name = useName();
-  const [action, setAction] = useState<PenaltyAction | null>(null);
+  const {
+    selected: action,
+    listRef,
+    detailProps,
+    close,
+    trigger,
+  } = usePenaltyDetail<PenaltyAction>(text('当时依据', 'Evidence at the time'));
+  const { request: requestTurn, reveal } = usePageTurnOnMount();
   const pager = usePagePager({
     station: scope.role === 'admin' ? 'admin' : 'user',
     listType: 'penalty-actions',
@@ -361,70 +383,78 @@ function CaseHistory({
   );
   if (action)
     return (
-      <Evidence
-        key={action.id}
-        scope={scope}
-        caseID={caseID}
-        action={action}
-        onBack={() => setAction(null)}
-      />
+      <div {...detailProps}>
+        <Evidence key={action.id} scope={scope} caseID={caseID} action={action} onBack={close} />
+      </div>
     );
   return (
-    <>
+    <div ref={listRef} tabIndex={-1}>
       <Button onClick={onBack}>{text('返回处罚列表', 'Back to penalties')}</Button>
       {query.isPending ? (
         <LoadingState />
       ) : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        <div tabIndex={-1} data-page-results="" ref={reveal}>
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        </div>
       ) : (
         <>
           <PenaltyFacts value={query.data.case} />
-          <h3>{text('处理记录', 'Actions')}</h3>
-          {query.data.actions.data.map((a) => (
-            <article className="loan-record" key={a.id}>
-              <h4>
-                {name(a.action)} · {formatDateTime(a.occurred_at)}
-              </h4>
-              <p>{name(a.reason_code)}</p>
-              <p>
-                {text('预计结束：原 → 新', 'Scheduled end: previous → new')} ·{' '}
-                {a.previous_ends_at === null ? '—' : formatDateTime(a.previous_ends_at)} →{' '}
-                {a.ends_at === null ? text('未设定', 'Unscheduled') : formatDateTime(a.ends_at)}
-              </p>
-              <p>
-                {text('操作者', 'Actor')} · {a.actor_user_id ?? text('系统', 'System')}
-              </p>
-              {a.operation_id ? (
+          <div
+            key={pager.page + '/' + pager.pageSize}
+            {...pager.results(text('处理记录', 'Actions'))}
+            ref={reveal}
+          >
+            <h3>{text('处理记录', 'Actions')}</h3>
+            {query.data.actions.data.map((a) => (
+              <article className="loan-record" key={a.id}>
+                <h4>
+                  {name(a.action)} · {formatDateTime(a.occurred_at)}
+                </h4>
+                <p>{name(a.reason_code)}</p>
                 <p>
-                  {text('账务流水', 'Ledger operation')} · <code>{a.operation_id}</code>
+                  {text('预计结束：原 → 新', 'Scheduled end: previous → new')} ·{' '}
+                  {a.previous_ends_at === null ? '—' : formatDateTime(a.previous_ends_at)} →{' '}
+                  {a.ends_at === null ? text('未设定', 'Unscheduled') : formatDateTime(a.ends_at)}
                 </p>
-              ) : null}
-              <RequestReference
-                scope={scope}
-                id={a.request_id}
-                available={a.request_log_available}
-              />
-              <Button onClick={() => setAction(a)}>
-                {text('查看当时依据', 'View evidence')} ({a.evidence_count})
-              </Button>
-            </article>
-          ))}
-          <Pagination
-            pager={pager}
-            metadata={query.data.actions.pagination}
-            busy={query.isFetching}
-          />
+                <p>
+                  {text('操作者', 'Actor')} · {a.actor_user_id ?? text('系统', 'System')}
+                </p>
+                {a.operation_id ? (
+                  <p>
+                    {text('账务流水', 'Ledger operation')} · <code>{a.operation_id}</code>
+                  </p>
+                ) : null}
+                <RequestReference
+                  scope={scope}
+                  id={a.request_id}
+                  available={a.request_log_available}
+                />
+                <Button {...trigger(a)}>
+                  {text('查看当时依据', 'View evidence')} ({a.evidence_count})
+                </Button>
+              </article>
+            ))}
+            <PagePagination
+              {...pager.controls}
+              onTurn={requestTurn}
+              metadata={query.data.actions.pagination}
+              busy={query.isFetching}
+            />
+          </div>
         </>
       )}
-    </>
+    </div>
   );
 }
 function PenaltyList({ scope }: { scope: Scope }) {
   const { t } = useTranslation();
   const text = useLoanText(),
     name = useName();
-  const [filter, setFilter] = useState<PenaltyFilter>({}),
-    [caseID, setCaseID] = useState<string | null>(null);
+  const [filter, setFilter] = useState<PenaltyFilter>({});
+  const { selected, listRef, detailProps, close, trigger } = usePenaltyDetail<Penalty>(
+    text('处罚详情', 'Penalty details'),
+  );
+  const { request: requestTurn, reveal } = usePageTurnOnMount();
   const pager = usePagePager({
     station: scope.role === 'admin' ? 'admin' : 'user',
     listType: 'penalties',
@@ -434,12 +464,14 @@ function PenaltyList({ scope }: { scope: Scope }) {
   const query = useProtectedQuery(scope, ['list', filter, pager.page, pager.pageSize], (signal) =>
     getPenalties(scope.role, scope.userID, pager.page, pager.pageSize, filter, signal),
   );
-  if (caseID)
+  if (selected)
     return (
-      <CaseHistory key={caseID} scope={scope} caseID={caseID} onBack={() => setCaseID(null)} />
+      <div {...detailProps}>
+        <CaseHistory key={selected.id} scope={scope} caseID={selected.id} onBack={close} />
+      </div>
     );
   return (
-    <>
+    <div ref={listRef} tabIndex={-1}>
       <FilterBar
         query={query}
         activeCount={Object.values(filter).filter(Boolean).length}
@@ -496,9 +528,15 @@ function PenaltyList({ scope }: { scope: Scope }) {
       {query.isPending ? (
         <LoadingState />
       ) : query.error ? (
-        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        <div tabIndex={-1} data-page-results="" ref={reveal}>
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        </div>
       ) : (
-        <>
+        <div
+          key={pager.page + '/' + pager.pageSize}
+          {...pager.results(text('自动处罚记录', 'Automatic penalties'))}
+          ref={reveal}
+        >
           {query.data.legacy_details_unavailable ? (
             <p role="status">
               {text(
@@ -518,16 +556,19 @@ function PenaltyList({ scope }: { scope: Scope }) {
             query.data.data.map((c) => (
               <article className="loan-record" key={c.id}>
                 <PenaltyFacts value={c} />
-                <Button onClick={() => setCaseID(c.id)}>
-                  {text('查看处理记录', 'View actions')}
-                </Button>
+                <Button {...trigger(c)}>{text('查看处理记录', 'View actions')}</Button>
               </article>
             ))
           )}
-          <Pagination pager={pager} metadata={query.data.pagination} busy={query.isFetching} />
-        </>
+          <PagePagination
+            {...pager.controls}
+            onTurn={requestTurn}
+            metadata={query.data.pagination}
+            busy={query.isFetching}
+          />
+        </div>
       )}
-    </>
+    </div>
   );
 }
 export function PenaltyHistory({ inline = false, ...scope }: Scope & { inline?: boolean }) {

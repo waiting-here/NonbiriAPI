@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../../test/unit/support';
 import { CharityCatalogPanel } from './CharityCatalogPanel';
+import { charityCatalogKeys } from './catalog';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -167,6 +168,7 @@ describe('charity catalog panel', () => {
   it('renders public descriptions as text with access, availability, and exact prices', async () => {
     const model = catalogModel('1', 'plain', {
       public_description: '<b>plain</b>\nsecond line',
+      donor_reward_milli: '43210987',
     });
     const fetchMock = installJsonFetchFixtures([
       { method: 'GET', path: catalogPath(), body: catalogPage([model]) },
@@ -194,9 +196,93 @@ describe('charity catalog panel', () => {
     const table = within(detail).getByRole('table', { name: 'Charity model prices' });
     expect(within(table).getByLabelText('Original price: 3')).toBeVisible();
     expect(within(table).getByLabelText('Current price: 2.4')).toBeVisible();
+    expect(screen.queryByText(/Donor reward|43210987|43,210/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy Model name' })).toBeVisible();
   });
 
+  it('shows upcoming token prices separately from what the catalog currently charges', async () => {
+    const base = {
+      uncached_input: '1000',
+      cache_write_input: '2000',
+      cache_read_input: '500',
+      output: '3000',
+    };
+    const model = catalogModel('7', 'later', {
+      effective_discount: { source: 'fixed', percent: 100, next_change_at: SERVER_NOW + 600 },
+      discount: {
+        enabled: true,
+        percent: 50,
+        start_at: SERVER_NOW + 600,
+        end_at: SERVER_NOW + 1200,
+      },
+      pricing: {
+        mode: 'per_token',
+        user_price_milli: null,
+        current_user_price_milli: null,
+        discounted_user_price_milli: null,
+        user_prices_milli: base,
+        current_user_prices_milli: base,
+        discounted_user_prices_milli: {
+          uncached_input: '500',
+          cache_write_input: '1000',
+          cache_read_input: '250',
+          output: '1500',
+        },
+        donor_reward_milli: '43210987',
+      },
+    });
+    installJsonFetchFixtures([{ method: 'GET', path: catalogPath(), body: catalogPage([model]) }]);
+    const view = await renderWithProviders(<CharityCatalogPanel accountID="7" />, {
+      station: 'user',
+      role: 'user',
+    });
+    await view.user.click(await screen.findByRole('button', { name: model.full_name }));
+    const detail = within(screen.getByRole('region', { name: model.full_name }));
+    expect(detail.getByText(/Upcoming offer/)).toBeVisible();
+    const table = within(detail.getByRole('table', { name: 'Charity model prices' }));
+    expect(table.getByLabelText('Current price: 0.5')).toBeVisible();
+    expect(table.queryByLabelText('Current price: 0.25')).toBeNull();
+    expect(screen.queryByText(/Donor reward|43210987|43,210/)).toBeNull();
+  });
+
+  it('keeps the search usable when its only result disappears on refresh', async () => {
+    let visible = true;
+    const first = catalogModel('1', 'only');
+    const second = catalogModel('2', 'other');
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const q = new URL(String(input), 'https://fixture.example').searchParams.get('q') ?? '';
+        calls.push(q);
+        const rows = q ? (visible ? [first] : []) : visible ? [first, second] : [second];
+        return new Response(JSON.stringify(catalogPage(rows)), {
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    const view = await renderWithProviders(<CharityCatalogPanel accountID="7" />, {
+      station: 'user',
+      role: 'user',
+    });
+    await screen.findByText(second.full_name);
+    const box = screen.getByRole('searchbox');
+    await view.user.type(box, 'only');
+    await view.user.click(within(box.closest('form')!).getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(screen.queryByText(second.full_name)).toBeNull());
+    expect(screen.getByText(first.full_name)).toBeVisible();
+    visible = false;
+    await act(async () => {
+      await view.queryClient.invalidateQueries({ queryKey: charityCatalogKeys.all });
+    });
+    await waitFor(() => expect(screen.queryByText(first.full_name)).toBeNull());
+    expect(screen.getByRole('searchbox')).toHaveValue('only');
+    expect(calls.at(-1)).toBe('only');
+    await view.user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    await screen.findByText(second.full_name);
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(calls.at(-1)).toBe('');
+  });
   it('combines each independent filter, resets only the page, and keeps explicit URL state', async () => {
     const initial = catalogModel('1', 'initial');
     const levelFiltered = catalogModel('2', 'level-3', { allowed_levels: [3] });
@@ -356,16 +442,131 @@ describe('charity catalog panel', () => {
 
     expect(await screen.findByText('[公益]provider/chat-and-image')).toBeVisible();
     expect(screen.queryByText('[公益]provider/page-two')).toBeNull();
-    expect(screen.getByLabelText('Current catalog URL')).toHaveTextContent(
-      'q=needle&allowed_for_me=true',
+    const params = new URLSearchParams(
+      screen.getByLabelText('Current catalog URL').textContent ?? '',
     );
-    expect(screen.getByLabelText('Current catalog URL')).toHaveTextContent(
-      'model_type=images_generations&page=1',
+    expect([...params.entries()].sort()).toEqual(
+      Object.entries({
+        tab: 'models',
+        q: 'needle',
+        allowed_for_me: 'true',
+        allowed_level: 'all',
+        currently_available: 'true',
+        model_type: 'images_generations',
+        page: '1',
+      }).sort(),
     );
     expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
       catalogPath('2', 20, 'needle'),
       catalogPath('1', 20, 'needle', 'true', '', 'true', 'images_generations'),
     ]);
+  });
+
+  it('keeps repeated searches and invalid options separate until each one is resolved', async () => {
+    const fetchMock = installJsonFetchFixtures([
+      {
+        method: 'GET',
+        path: catalogPath('1', 20, 'reef', 'false', '3', 'false', 'embeddings'),
+        body: catalogPage([]),
+      },
+    ]);
+    const view = await renderWithProviders(
+      <>
+        <CharityCatalogPanel accountID="7" />
+        <SearchProbe />
+        <HistoryProbe />
+      </>,
+      {
+        station: 'user',
+        role: 'user',
+        route:
+          '/charity?tab=models&page=3&q=reef&q=pier&allowed_for_me=true&allowed_for_me=false&currently_available=false&allowed_level=03&model_type=old',
+      },
+    );
+    const search = screen.getByRole('searchbox');
+    const value = () =>
+      new URLSearchParams(screen.getByLabelText('Current catalog URL').textContent ?? '');
+    const submit = within(search.closest('form')!).getByRole('button', { name: 'Search' });
+    expect(search).toHaveAccessibleDescription(/more than once/);
+    expect(screen.getByLabelText('Your access')).toHaveAccessibleDescription(/more than once/);
+    expect(screen.getByLabelText('Allowed for level')).toHaveAccessibleDescription(
+      /invalid option/,
+    );
+    expect(screen.getByLabelText('Model type')).toBeVisible();
+    expect(screen.getByLabelText('Currently available')).toHaveValue('false');
+    expect(screen.queryByRole('button', { name: 'Remove access filter' })).toBeNull();
+    expect(submit).toBeDisabled();
+    await view.user.type(search, 'reef');
+    await view.user.selectOptions(screen.getByLabelText('Allowed for level'), '3');
+    expect(submit).toBeDisabled();
+    expect(value().getAll('allowed_for_me')).toEqual(['true', 'false']);
+    await view.user.selectOptions(screen.getByLabelText('Your access'), 'false');
+    await view.user.selectOptions(screen.getByLabelText('Model type'), 'embeddings');
+    expect(search).toHaveValue('reef');
+    expect(search).toHaveAccessibleDescription(/Select Search/);
+    expect(value().getAll('q')).toEqual(['reef', 'pier']);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await view.user.click(submit);
+    await screen.findByRole('button', { name: 'Clear search term' });
+    expect(value().getAll('q')).toEqual(['reef']);
+    expect(value().get('page')).toBe('1');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await view.user.click(screen.getByRole('button', { name: 'Back to saved catalog' }));
+    expect(search).toHaveAccessibleDescription(/more than once/);
+    expect(screen.queryByRole('button', { name: 'Remove access filter' })).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('can remove only the repeated term or clear an invalid choice even without an active chip', async () => {
+    const fetchMock = installJsonFetchFixtures([
+      { method: 'GET', path: catalogPath('1', 20, '', 'all', 'all', 'all'), body: catalogPage([]) },
+    ]);
+    const view = await renderWithProviders(
+      <>
+        <CharityCatalogPanel accountID="7" />
+        <SearchProbe />
+      </>,
+      {
+        station: 'user',
+        role: 'user',
+        route:
+          '/charity?tab=models&q=first&q=second&allowed_level=invalid&allowed_for_me=all&currently_available=all',
+      },
+    );
+    await view.user.click(screen.getByRole('button', { name: 'Clear search term' }));
+    const url = new URLSearchParams(screen.getByLabelText('Current catalog URL').textContent ?? '');
+    expect(url.has('q')).toBe(false);
+    expect(url.get('allowed_level')).toBe('invalid');
+    expect(fetchMock).not.toHaveBeenCalled();
+    await view.user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText('Allowed for level')).toHaveValue('all');
+  });
+
+  it('hides old prices while a different search is being read', async () => {
+    const pending: ((response: Response) => void)[] = [];
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => pending.push(resolve)));
+    vi.stubGlobal('fetch', fetchMock);
+    const view = await renderWithProviders(<CharityCatalogPanel accountID="7" />, {
+      station: 'user',
+      role: 'user',
+    });
+    const response = (id: string, name: string) =>
+      new Response(JSON.stringify(catalogPage([catalogModel(id, name)])), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    pending[0](response('1', 'old-price'));
+    await screen.findByText('[公益]provider/old-price');
+    const search = screen.getByRole('searchbox');
+    await view.user.type(search, 'new-price');
+    expect(screen.getByText('[公益]provider/old-price')).toBeVisible();
+    await view.user.keyboard('{Enter}');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('[公益]provider/old-price')).toBeNull();
+    pending[1](response('2', 'new-price'));
+    expect(await screen.findByText('[公益]provider/new-price')).toBeVisible();
   });
 
   it('clears a model type filter from the empty catalog recovery action', async () => {

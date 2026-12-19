@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { UserDonationHistory } from './UserDonationHistory';
+import { DonationStatusBadge } from './UseSummary';
 
 function item(id: string) {
   return {
@@ -50,6 +51,27 @@ function item(id: string) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('does not infer a missing approval from a pending donation without a use summary', async () => {
+  const counts = { total: '2', pending: '1', approved: '1', rejected: '0', withdrawn: '0' };
+  await renderWithProviders(
+    <>
+      <DonationStatusBadge status="pending" />
+      <DonationStatusBadge
+        status="pending"
+        summary={{ ...counts, review_status: 'approved_pending' }}
+      />
+      <DonationStatusBadge
+        status="pending"
+        summary={{ ...counts, pending: '2', approved: '0', review_status: 'pending' }}
+      />
+    </>,
+    { station: 'user', role: 'level5', locale: 'en' },
+  );
+  expect(screen.getByText('Pending review')).toBeVisible();
+  expect(screen.getByText('Pending, with approvals')).toBeVisible();
+  expect(screen.getByText('Pending, no approvals')).toBeVisible();
+});
+
 it('browses all history pages, reads safe details and returns without losing the page', async () => {
   const requests: URL[] = [];
   vi.stubGlobal(
@@ -60,7 +82,13 @@ it('browses all history pages, reads safe details and returns without losing the
         window.location.origin,
       );
       requests.push(url);
-      if (url.pathname === '/api/steward/users/7/donations/21') return Response.json(item('21'));
+      if (url.pathname === '/api/steward/users/7/donations/21')
+        return Response.json({
+          ...item('21'),
+          status: 'approved',
+          review_result: { decision: 'reject', reason: 'Try another service', reviewed_at: 0 },
+          created_at: 0,
+        });
       if (url.pathname !== '/api/steward/users/7/donations')
         throw new Error('Unexpected history request');
       const page = url.searchParams.get('page') ?? '1';
@@ -84,6 +112,10 @@ it('browses all history pages, reads safe details and returns without losing the
   await screen.findByText('Synthetic donation 21');
   await view.user.click(screen.getByRole('button', { name: 'View' }));
   await screen.findByRole('heading', { name: 'Donation details' });
+  expect(screen.getByText('Review', { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+    /Update rejected\. The previous approval still applies · [^·]*(1969|1970)/,
+  );
+  expect(screen.getByText('Try another service')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   await view.user.click(screen.getByRole('button', { name: 'Back to donation history' }));
   expect(screen.queryByRole('heading', { name: 'Donation details' })).toBeNull();

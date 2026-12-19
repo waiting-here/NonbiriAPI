@@ -1,7 +1,8 @@
 /* eslint-disable react-refresh/only-export-components -- Share the onboarding flags with their address control. */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { copyText } from '@shared/utils/clipboard';
+import { CopyStatus } from '@shared/components/CopyValue';
+import { useCopyFeedback } from '@shared/components/useCopyFeedback';
 
 type OnboardingFlag = 'client' | 'hidden';
 const memory = new Map<string, boolean>();
@@ -47,29 +48,24 @@ export function apiAddress(): string {
 }
 export function ApiAddressCopy({ accountId }: { accountId: string }) {
   const { t } = useTranslation();
-  const [result, setResult] = useState<boolean>();
-  useEffect(() => {
-    if (result === undefined) return;
-    const timer = window.setTimeout(() => setResult(undefined), 2500);
-    return () => window.clearTimeout(timer);
-  }, [result]);
+  const address = apiAddress();
+  const { copy, copied, failed } = useCopyFeedback(address, accountId);
   return (
     <span className="nb-copy home-address-copy">
-      <code>{apiAddress()}</code>
+      <code>{address}</code>
       <button
         type="button"
         className="nb-btn nb-btn--secondary nb-btn--sm"
         aria-label={t('common.copyValue', { label: t('user.core.keys.apiAddress') })}
         onClick={() => {
-          void copyText(apiAddress()).then((ok) => {
-            setResult(ok);
+          void copy().then((ok) => {
             if (ok) markOnboarding(accountId, 'client');
           });
         }}
       >
-        {result ? t('common.copied') : t('common.copy')}
+        {copied ? t('common.copied') : t('common.copy')}
       </button>
-      {result === false ? <span role="status">{t('common.copyFailed')}</span> : null}
+      <CopyStatus copied={copied} failed={failed} />
     </span>
   );
 }

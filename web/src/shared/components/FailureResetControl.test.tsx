@@ -47,79 +47,181 @@ describe('failure reset controls', () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     },
   );
-  it('selects everything before batching, and continues an unknown response with the same body and key', async () => {
-    const calls: {
-      path: string;
-      body: { items?: FailureResetRef[]; selection?: FailureSelection; cursor?: string | null };
-      key: string | null;
-    }[] = [];
-    let fail = true;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input, options) => {
-        const path = new URL(String(input), 'http://localhost').pathname;
-        const body = JSON.parse(options.body);
-        const key = new Headers(options.headers).get('Idempotency-Key');
-        calls.push({ path, body, key });
-        if (path.endsWith('/selection')) {
-          const start = body.cursor ? 101 : 1;
+  it.each([false, true])(
+    'checks all 101 keys before retrying the original batch, last skipped = %s',
+    async (skipLast) => {
+      const calls: {
+        path: string;
+        body: { items?: FailureResetRef[]; selection?: FailureSelection; cursor?: string | null };
+        key: string | null;
+      }[] = [];
+      let fail = true;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input, options) => {
+          const path = new URL(String(input), 'http://localhost').pathname;
+          const body = JSON.parse(options.body);
+          const key = new Headers(options.headers).get('Idempotency-Key');
+          calls.push({ path, body, key });
+          if (path.endsWith('/selection')) {
+            const start = body.cursor ? 101 : 1;
+            return json({
+              items: Array.from({ length: start === 1 ? 100 : 1 }, (_, i) => ({
+                donation_id: '1',
+                key_id: String(start + i),
+                expected_revision: '7',
+              })),
+              next_cursor: start === 1 ? 'next' : null,
+            });
+          }
+          if (fail) {
+            fail = false;
+            return json({ error: { code: 'internal', message: 'Retry this request' } }, 500);
+          }
+          const revision = String(
+            BigInt(body.items[0].expected_revision) + BigInt(body.items.length),
+          );
+          const conflict = skipLast && body.items[0].key_id === '101';
           return json({
-            items: Array.from({ length: start === 1 ? 100 : 1 }, (_, i) => ({
-              donation_id: '1',
-              key_id: String(start + i),
-              expected_revision: '7',
+            results: body.items.map((item: FailureResetRef) => ({
+              donation_id: item.donation_id,
+              key_id: item.key_id,
+              status: conflict ? 'conflict' : 'reset',
+              revision,
             })),
-            next_cursor: start === 1 ? 'next' : null,
+            counts: {
+              processed: String(body.items.length),
+              reset: conflict ? '0' : String(body.items.length),
+              skipped: conflict ? '1' : '0',
+            },
           });
-        }
-        if (fail) {
-          fail = false;
-          return json({ error: { code: 'internal', message: 'Retry this request' } }, 500);
-        }
-        const revision = String(
-          BigInt(body.items[0].expected_revision) + BigInt(body.items.length),
-        );
-        return json({
-          results: body.items.map((item: FailureResetRef) => ({
-            donation_id: item.donation_id,
-            key_id: item.key_id,
-            status: 'reset',
-            revision,
-          })),
-          counts: {
-            processed: String(body.items.length),
-            reset: String(body.items.length),
-            skipped: '0',
-          },
-        });
-      }),
-    );
-    const view = await renderWithProviders(
+        }),
+      );
+      const view = await renderWithProviders(
+        <FailureResetControl
+          role="admin"
+          selection={{ view: 'donations', status: 'approved' }}
+          choices={[]}
+        />,
+        { station: 'admin', locale: 'en' },
+      );
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+      await view.user.click(screen.getByText('Reset failure count'));
+      await view.user.click(screen.getByRole('button', { name: 'Reset all matching keys' }));
+      const dialog = within(await screen.findByRole('alertdialog'));
+      await view.user.click(dialog.getByRole('button', { name: '6' }));
+      expect(dialog.getByText('Donation 1 · key 101')).toBeVisible();
+      expect(calls).toHaveLength(2);
+      await view.user.click(dialog.getByRole('button', { name: 'Reset failure count' }));
+      await screen.findByRole('button', { name: 'Continue' });
+      expect(calls.map((call) => call.path.endsWith('/selection'))).toEqual([true, true, false]);
+      expect(calls[0].key).toBeNull();
+      expect(calls[0].body.selection).toEqual({ view: 'donations', status: 'approved' });
+      await view.user.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByText(
+        skipLast
+          ? 'Finished · 101 selected · 100 reset · 1 skipped'
+          : 'Finished · 101 selected · 101 reset · 0 skipped',
+      );
+      if (skipLast) {
+        const filter = screen.getByRole('button', { name: /Show skipped only/ });
+        await view.user.click(filter);
+        expect(filter).toHaveAttribute('aria-pressed', 'true');
+        expect(
+          screen.getByText(/Donation 1 · key 101 · Changed during selection or reset/),
+        ).toBeVisible();
+        expect(screen.queryByText(/Donation 1 · key 1 ·/)).toBeNull();
+        await view.user.click(filter);
+        expect(filter).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByText(/Donation 1 · key 1 ·/)).toBeVisible();
+      } else {
+        await view.user.click(screen.getByRole('button', { name: '6' }));
+        expect(screen.getByText(/Donation 1 · key 101 ·/)).toBeVisible();
+      }
+      expect(calls).toHaveLength(5);
+      expect(calls[3]).toEqual(calls[2]);
+      expect(calls[4].key).not.toBe(calls[2].key);
+      expect(calls[4].body.items![0].expected_revision).toBe('107');
+    },
+  );
+  it('changes the failure selection only on this page and removes keys known to have ended', async () => {
+    const one = (id: string, failed: boolean, eligible = true) => ({
+      id,
+      label: 'Key ' + id,
+      failed,
+      eligible,
+      target: { donation_id: '1', key_id: id, expected_revision: '7' },
+    });
+    const panel = (choices: ReturnType<typeof one>[]) => (
       <FailureResetControl
         role="admin"
-        selection={{ view: 'donations', status: 'approved' }}
-        choices={[]}
-      />,
-      { station: 'admin', locale: 'en' },
+        selection={{ view: 'donation_keys', donation_id: '1' }}
+        choices={choices}
+      />
     );
+    const view = await renderWithProviders(panel([one('1', true)]), {
+      station: 'admin',
+      locale: 'en',
+    });
     view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
     await view.user.click(screen.getByText('Reset failure count'));
-    await view.user.click(screen.getByRole('button', { name: 'Reset all matching keys' }));
-    await view.user.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', {
-        name: 'Reset failure count',
-      }),
-    );
-    await screen.findByRole('button', { name: 'Continue' });
-    expect(calls.map((call) => call.path.endsWith('/selection'))).toEqual([true, true, false]);
-    expect(calls[0].key).toBeNull();
-    expect(calls[0].body.selection).toEqual({ view: 'donations', status: 'approved' });
-    await view.user.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByText('Finished · 101 selected · 101 reset · 0 skipped');
-    expect(calls[3]).toEqual(calls[2]);
-    expect(calls[4].key).not.toBe(calls[2].key);
-    expect(calls[4].body.items![0].expected_revision).toBe('107');
+    await view.user.click(screen.getByLabelText('Key 1'));
+    view.rerender(panel([one('2', false), one('3', true)]));
+    await view.user.click(screen.getByLabelText('Key 2'));
+    await view.user.click(screen.getByRole('button', { name: /failures on this page/i }));
+    expect(screen.getByLabelText('Key 2')).not.toBeChecked();
+    expect(screen.getByLabelText('Key 3')).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Reset selected (2)' })).toBeEnabled();
+    view.rerender(panel([one('3', true, false), one('4', false)]));
+    expect(screen.getByLabelText('Key 3')).toBeDisabled();
+    expect(screen.getByLabelText('Key 3')).not.toBeChecked();
+    await view.user.click(screen.getByRole('button', { name: 'Select this page' }));
+    await view.user.click(screen.getByRole('button', { name: 'Reset selected (2)' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Donation 1 · key 1')).toBeVisible();
+    expect(dialog.getByText('Donation 1 · key 4')).toBeVisible();
+    expect(dialog.queryByText('Donation 1 · key 3')).toBeNull();
+    await view.user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    view.rerender(panel([one('1', true)]));
+    expect(screen.getByLabelText('Key 1')).toBeChecked();
   });
+
+  it.each([true, false])(
+    'excludes known conflicts from confirmation (all conflicted: %s)',
+    async (allConflicted) => {
+      const choices = [['1', '7'], ['1', '8'], ...(allConflicted ? [] : [['2', '9']])].map(
+        ([donation, revision], index) => ({
+          id: String(index + 1),
+          label: 'Key ' + String(index + 1),
+          target: { donation_id: donation, key_id: String(index + 1), expected_revision: revision },
+        }),
+      );
+      const writes = vi.fn();
+      vi.stubGlobal('fetch', writes);
+      const view = await renderWithProviders(
+        <FailureResetControl role="admin" selection={{ view: 'donations' }} choices={choices} />,
+        { station: 'admin', locale: 'en' },
+      );
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+      await view.user.click(screen.getByText('Reset failure count'));
+      await view.user.click(screen.getByRole('button', { name: 'Select this page' }));
+      await view.user.click(
+        screen.getByRole('button', { name: 'Reset selected (' + choices.length + ')' }),
+      );
+      if (allConflicted) {
+        await screen.findByText('Finished · 2 selected · 0 reset · 2 skipped');
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      } else {
+        const dialog = within(await screen.findByRole('alertdialog'));
+        expect(dialog.getByText(/Keys to reset \(1\)/)).toBeVisible();
+        expect(dialog.getAllByText(/Changed during selection or reset/)).toHaveLength(2);
+        expect(dialog.getByText('Donation 2 · key 3')).toBeVisible();
+        await view.user.click(dialog.getByRole('button', { name: 'Cancel' }));
+      }
+      expect(writes).not.toHaveBeenCalled();
+    },
+  );
+
   it('retains checked references when pages change and shows per-item conflicts', async () => {
     const writes: FailureResetRef[][] = [];
     vi.stubGlobal(

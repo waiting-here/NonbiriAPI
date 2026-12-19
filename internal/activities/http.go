@@ -3,12 +3,12 @@ package activities
 import (
 	"errors"
 	"fmt"
-	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
+	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/httpapi"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
@@ -45,8 +45,10 @@ func RegisterRoutes(users UserRouteRegistrar, admins AdminRouteRegistrar, servic
 		{http.MethodPost, routeLoan, api.borrow},
 		{http.MethodGet, routeLoans, api.listLoans},
 		{http.MethodPost, routeWelfareClaims, api.claimWelfare},
+		{http.MethodPost, routeWelfareClaims + "/status", userReceiptHandler(service, readWelfareClaim)},
 		{http.MethodGet, routeThursday, api.getThursday},
 		{http.MethodPost, routeThursdayContributions, api.contributeThursday},
+		{http.MethodPost, routeThursdayContributions + "/status", userReceiptHandler(service, readContribution)},
 	}
 	for _, route := range userRoutes {
 		if err := users.RegisterUserRoute(route.method, route.pattern, route.handler); err != nil {
@@ -60,9 +62,12 @@ func RegisterRoutes(users UserRouteRegistrar, admins AdminRouteRegistrar, servic
 		{http.MethodGet, routeAdminPools, api.listPools},
 		{http.MethodGet, routeAdminActivityConfig, api.getConfig},
 		{http.MethodPatch, routeAdminActivityConfig, api.patchConfig},
+		{http.MethodPost, routeAdminActivityConfig + "/status", receiptHandler(service, readConfigChange)},
 		{http.MethodGet, routeAdminThursday, api.getAdminThursday},
 		{http.MethodPut, routeAdminThursdayNext, api.putThursdayNext},
+		{http.MethodPost, routeAdminThursdayNext + "/status", receiptHandler(service, readThursdayChange)},
 		{http.MethodPost, routeAdminThursdayResume, api.resumeThursday},
+		{http.MethodPost, routeAdminThursdayResume + "/status", receiptHandler(service, readThursdayResume)},
 	}
 	for _, route := range adminRoutes {
 		if err := admins.RegisterAdminRoute(route.method, route.pattern, route.handler); err != nil {
@@ -97,11 +102,11 @@ func (api *httpAPI) getThursday(writer http.ResponseWriter, request *http.Reques
 }
 
 func (api *httpAPI) claimWelfare(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
-	mutation, ok := noBodyControlMutation(writer, request, routeWelfareClaims)
-	if !ok {
+	action := readWelfareClaim(writer, request)
+	if action == nil {
 		return
 	}
-	result, err := api.service.ClaimWelfare(request.Context(), principal.UserID, mutation)
+	result, err := api.service.ClaimWelfare(request.Context(), principal.UserID, action.mutation, action.input)
 	if err != nil {
 		writeActivitiesError(writer, err)
 		return
@@ -114,28 +119,36 @@ type contributionWire struct {
 	ExpectedRevision requestField[string] `json:"expected_revision"`
 }
 
-func (api *httpAPI) contributeThursday(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
+func readContribution(writer http.ResponseWriter, request *http.Request) *controlAction[ThursdayContributionInput] {
 	var body contributionWire
 	if !decodeStrictObject(writer, request, &body) {
-		return
+		return nil
 	}
 	if !body.PeriodID.Set || !body.ExpectedRevision.Set || !db.ValidateOpaqueID(body.PeriodID.Value, "thu_") {
 		writeActivitiesError(writer, ErrInvalidRequest)
-		return
+		return nil
 	}
 	revision, ok := parseRevision(body.ExpectedRevision.Value)
 	if !ok {
 		writeActivitiesError(writer, ErrInvalidRequest)
-		return
+		return nil
 	}
 	canonical := map[string]any{"period_id": body.PeriodID.Value, "expected_revision": body.ExpectedRevision.Value}
 	mutation, ok := bodyControlMutation(writer, request, routeThursdayContributions, nil, canonical)
 	if !ok {
+		return nil
+	}
+	return &controlAction[ThursdayContributionInput]{mutation: mutation, input: ThursdayContributionInput{
+		PeriodID: body.PeriodID.Value, ExpectedRevision: revision,
+	}}
+}
+
+func (api *httpAPI) contributeThursday(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
+	action := readContribution(writer, request)
+	if action == nil {
 		return
 	}
-	result, err := api.service.ContributeThursday(request.Context(), principal.UserID, mutation, ThursdayContributionInput{
-		PeriodID: body.PeriodID.Value, ExpectedRevision: revision,
-	})
+	result, err := api.service.ContributeThursday(request.Context(), principal.UserID, action.mutation, action.input)
 	if err != nil {
 		writeActivitiesError(writer, err)
 		return
@@ -235,6 +248,28 @@ type thursdayPatchWire struct {
 	Enabled requestField[bool] `json:"enabled"`
 }
 
+type controlAction[T any] struct {
+	mutation ControlMutation
+	input    T
+}
+
+// The reader reconstructs exactly the original control request, including
+// its method and resource IDs. A status route never invokes a write handler.
+func receiptHandler[T any](service *Service, read func(http.ResponseWriter, *http.Request) *controlAction[T]) AuthorizedAdminHandler {
+	return func(writer http.ResponseWriter, request *http.Request, principal AdminPrincipal) {
+		action := read(writer, request)
+		if action == nil {
+			return
+		}
+		status, err := service.repository.adminControlStatus(request.Context(), principal.UserID, action.mutation)
+		if err != nil {
+			writeActivitiesError(writer, err)
+			return
+		}
+		writeActivitiesJSON(writer, http.StatusOK, map[string]string{"status": status})
+	}
+}
+
 type configPatchWire struct {
 	ExpectedRevision requestField[string]            `json:"expected_revision"`
 	MasterEnabled    requestField[bool]              `json:"master_enabled"`
@@ -246,19 +281,19 @@ type configPatchWire struct {
 	LoanB            requestField[string]            `json:"loan_b"`
 }
 
-func (api *httpAPI) patchConfig(writer http.ResponseWriter, request *http.Request, principal AdminPrincipal) {
+func readConfigChange(writer http.ResponseWriter, request *http.Request) *controlAction[ActivitiesConfigPatch] {
 	var body configPatchWire
 	if !decodeStrictObject(writer, request, &body) {
-		return
+		return nil
 	}
 	if !body.ExpectedRevision.Set {
 		writeActivitiesError(writer, ErrInvalidRequest)
-		return
+		return nil
 	}
 	revision, ok := parseRevision(body.ExpectedRevision.Value)
 	if !ok {
 		writeActivitiesError(writer, ErrInvalidRequest)
-		return
+		return nil
 	}
 	patch := ActivitiesConfigPatch{ExpectedRevision: revision}
 	canonical := map[string]any{"expected_revision": body.ExpectedRevision.Value}
@@ -291,7 +326,7 @@ func (api *httpAPI) patchConfig(writer http.ResponseWriter, request *http.Reques
 		wire := body.Welfare.Value
 		if !wire.Enabled.Set && !wire.Threshold.Set && !wire.Cap.Set {
 			writeActivitiesError(writer, ErrInvalidRequest)
-			return
+			return nil
 		}
 		item := WelfareConfigPatch{}
 		nested := map[string]any{}
@@ -313,7 +348,7 @@ func (api *httpAPI) patchConfig(writer http.ResponseWriter, request *http.Reques
 		wire := body.Thursday.Value
 		if !wire.Enabled.Set {
 			writeActivitiesError(writer, ErrInvalidRequest)
-			return
+			return nil
 		}
 		value := wire.Enabled.Value
 		patch.Thursday = &ThursdayConfigPatch{Enabled: &value}
@@ -321,13 +356,22 @@ func (api *httpAPI) patchConfig(writer http.ResponseWriter, request *http.Reques
 	}
 	if patch.MasterEnabled == nil && patch.Welfare == nil && patch.Thursday == nil && !patch.hasLoan() {
 		writeActivitiesError(writer, ErrInvalidRequest)
-		return
+		return nil
 	}
 	mutation, ok := bodyControlMutation(writer, request, routeAdminActivityConfig, nil, canonical)
 	if !ok {
+		return nil
+	}
+	mutation.Method = http.MethodPatch
+	return &controlAction[ActivitiesConfigPatch]{mutation: mutation, input: patch}
+}
+
+func (api *httpAPI) patchConfig(writer http.ResponseWriter, request *http.Request, principal AdminPrincipal) {
+	action := readConfigChange(writer, request)
+	if action == nil {
 		return
 	}
-	result, err := api.service.PatchActivitiesConfig(request.Context(), principal.UserID, mutation, patch)
+	result, err := api.service.PatchActivitiesConfig(request.Context(), principal.UserID, action.mutation, action.input)
 	if err != nil {
 		writeActivitiesError(writer, err)
 		return
@@ -342,6 +386,7 @@ type pumpsWire struct {
 }
 
 type thursdayNextWire struct {
+	ExpectedPeriodID requestField[string]    `json:"expected_period_id"`
 	ExpectedRevision requestField[string]    `json:"expected_revision"`
 	PeriodKey        requestField[string]    `json:"period_key"`
 	OpensAt          requestField[int64]     `json:"opens_at"`
@@ -351,21 +396,21 @@ type thursdayNextWire struct {
 	PumpsBP          requestField[pumpsWire] `json:"pumps_bp"`
 }
 
-func (api *httpAPI) putThursdayNext(writer http.ResponseWriter, request *http.Request, principal AdminPrincipal) {
+func readThursdayChange(writer http.ResponseWriter, request *http.Request) *controlAction[ThursdayNextMutation] {
 	var body thursdayNextWire
 	if !decodeStrictObject(writer, request, &body) {
-		return
+		return nil
 	}
 	if !body.ExpectedRevision.Set || !body.PeriodKey.Set || !body.OpensAt.Set || !body.Literature.Set ||
 		!body.Entry.Set || !body.PerUserLimit.Set || !body.PumpsBP.Set ||
 		!body.PumpsBP.Value.Platform.Set || !body.PumpsBP.Value.Welfare.Set || !body.PumpsBP.Value.NextPool.Set {
 		writeActivitiesError(writer, ErrInvalidRequest)
-		return
+		return nil
 	}
 	revision, ok := parseRevision(body.ExpectedRevision.Value)
 	if !ok {
 		writeActivitiesError(writer, ErrInvalidRequest)
-		return
+		return nil
 	}
 	body.Literature.Value = strings.ReplaceAll(body.Literature.Value, "\r\n", "\n")
 	pumps := PumpsBP{Platform: body.PumpsBP.Value.Platform.Value, Welfare: body.PumpsBP.Value.Welfare.Value, NextPool: body.PumpsBP.Value.NextPool.Value}
@@ -375,14 +420,31 @@ func (api *httpAPI) putThursdayNext(writer http.ResponseWriter, request *http.Re
 		"entry": body.Entry.Value, "per_user_limit": body.PerUserLimit.Value,
 		"pumps_bp": map[string]any{"platform": pumps.Platform, "welfare": pumps.Welfare, "next_pool": pumps.NextPool},
 	}
+	if body.ExpectedPeriodID.Set {
+		if !db.ValidateOpaqueID(body.ExpectedPeriodID.Value, "thu_") {
+			writeActivitiesError(writer, ErrInvalidRequest)
+			return nil
+		}
+		canonical["expected_period_id"] = body.ExpectedPeriodID.Value
+	}
 	mutation, ok := bodyControlMutation(writer, request, routeAdminThursdayNext, nil, canonical)
 	if !ok {
+		return nil
+	}
+	mutation.Method = http.MethodPut
+	return &controlAction[ThursdayNextMutation]{mutation: mutation, input: ThursdayNextMutation{
+		ExpectedPeriodID: body.ExpectedPeriodID.Value, ExpectedRevision: revision,
+		PeriodKey: body.PeriodKey.Value, OpensAt: body.OpensAt.Value,
+		Literature: body.Literature.Value, Entry: body.Entry.Value, PerUserLimit: body.PerUserLimit.Value, PumpsBP: pumps,
+	}}
+}
+
+func (api *httpAPI) putThursdayNext(writer http.ResponseWriter, request *http.Request, principal AdminPrincipal) {
+	action := readThursdayChange(writer, request)
+	if action == nil {
 		return
 	}
-	result, err := api.service.PutThursdayNext(request.Context(), principal.UserID, mutation, ThursdayNextMutation{
-		ExpectedRevision: revision, PeriodKey: body.PeriodKey.Value, OpensAt: body.OpensAt.Value,
-		Literature: body.Literature.Value, Entry: body.Entry.Value, PerUserLimit: body.PerUserLimit.Value, PumpsBP: pumps,
-	})
+	result, err := api.service.PutThursdayNext(request.Context(), principal.UserID, action.mutation, action.input)
 	if err != nil {
 		writeActivitiesError(writer, err)
 		return
@@ -394,31 +456,45 @@ type resumeWire struct {
 	ExpectedRevision requestField[string] `json:"expected_revision"`
 }
 
-func (api *httpAPI) resumeThursday(writer http.ResponseWriter, request *http.Request, principal AdminPrincipal) {
+type resumeInput struct {
+	periodID string
+	revision int64
+}
+
+func readThursdayResume(writer http.ResponseWriter, request *http.Request) *controlAction[resumeInput] {
 	periodID := request.PathValue("periodId")
 	if !db.ValidateOpaqueID(periodID, "thu_") {
 		writeActivitiesError(writer, ErrNotFound)
-		return
+		return nil
 	}
 	var body resumeWire
 	if !decodeStrictObject(writer, request, &body) {
-		return
+		return nil
 	}
 	if !body.ExpectedRevision.Set {
 		writeActivitiesError(writer, ErrInvalidRequest)
-		return
+		return nil
 	}
 	revision, ok := parseRevision(body.ExpectedRevision.Value)
 	if !ok {
 		writeActivitiesError(writer, ErrInvalidRequest)
-		return
+		return nil
 	}
 	canonical := map[string]any{"expected_revision": body.ExpectedRevision.Value}
 	mutation, ok := bodyControlMutation(writer, request, routeAdminThursdayResume, []string{periodID}, canonical)
 	if !ok {
+		return nil
+	}
+	mutation.Method = http.MethodPost
+	return &controlAction[resumeInput]{mutation: mutation, input: resumeInput{periodID, revision}}
+}
+
+func (api *httpAPI) resumeThursday(writer http.ResponseWriter, request *http.Request, principal AdminPrincipal) {
+	action := readThursdayResume(writer, request)
+	if action == nil {
 		return
 	}
-	result, err := api.service.ResumeThursday(request.Context(), principal.UserID, periodID, mutation, revision)
+	result, err := api.service.ResumeThursday(request.Context(), principal.UserID, action.input.periodID, action.mutation, action.input.revision)
 	if err != nil {
 		writeActivitiesError(writer, err)
 		return
@@ -456,17 +532,6 @@ func bodyControlMutation(writer http.ResponseWriter, request *http.Request, rout
 		return ControlMutation{}, false
 	}
 	return ControlMutation{IdempotencyKey: key, Method: request.Method, Route: route, PathIDs: pathIDs, CanonicalBody: body}, true
-}
-
-func noBodyControlMutation(writer http.ResponseWriter, request *http.Request, route string, pathIDs ...string) (ControlMutation, bool) {
-	if !requireEmptyQuery(writer, request) || !requireNoBody(writer, request) {
-		return ControlMutation{}, false
-	}
-	key, ok := requireIdempotencyKey(writer, request)
-	if !ok {
-		return ControlMutation{}, false
-	}
-	return ControlMutation{IdempotencyKey: key, Method: request.Method, Route: route, PathIDs: pathIDs}, true
 }
 
 func requireIdempotencyKey(writer http.ResponseWriter, request *http.Request) (string, bool) {

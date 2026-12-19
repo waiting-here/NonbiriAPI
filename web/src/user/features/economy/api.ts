@@ -1,9 +1,12 @@
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { oneOf, record } from '@shared/operations/wire';
 import { ApiError, apiFetch, isApiError } from '@shared/query/http';
+import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
 import {
   normalizeActivitiesSnapshot,
+  normalizeWelfareReceipt,
+  normalizeContributionReceipt,
   normalizeDonation,
   normalizeThursdayContributionResult,
   normalizeWelfareClaimResult,
@@ -35,16 +38,18 @@ function requireRevision(value: string): void {
   requireDecimalID(value, 'revision');
 }
 
-function requireDonationDescription(value: string): void {
-  if (typeof value !== 'string' || exceedsCodePointLimit(value, 1024)) {
-    invalidRequest('Invalid donation description.');
-  }
+export function validDonationDescription(value: string): boolean {
+  if (typeof value !== 'string' || !value.trim() || exceedsCodePointLimit(value, 1024))
+    return false;
   for (const character of value) {
     const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) {
-      invalidRequest('Invalid donation description.');
-    }
+    if (codePoint < 0x20 || (codePoint >= 0x7f && codePoint <= 0x9f)) return false;
   }
+  return true;
+}
+
+function requireDonationDescription(value: string): void {
+  if (!validDonationDescription(value)) invalidRequest('Invalid donation description.');
 }
 
 function requireDonationExpiry(value: number | null): void {
@@ -69,10 +74,6 @@ function createMutationIdentity(): string {
   return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
 }
 
-function mutationHeaders(): HeadersInit {
-  return { 'Idempotency-Key': createMutationIdentity() };
-}
-
 export async function getDonationIntake(signal?: AbortSignal): Promise<DonationIntakeState> {
   const value = record(
     await apiFetch<unknown>('/api/charity/models?view=donation_intake', { signal }),
@@ -82,10 +83,12 @@ export async function getDonationIntake(signal?: AbortSignal): Promise<DonationI
   return oneOf(value.donation_intake, ['open', 'closed'] as const, 'donation intake');
 }
 
-export async function getDonation(id: string, signal?: AbortSignal): Promise<Donation> {
+export async function getDonation(id: string, signal?: AbortSignal): Promise<Snapshot<Donation>> {
   requireDecimalID(id, 'donation id');
-  const donation = normalizeDonation(
-    await apiFetch<unknown>(`/api/donations/${encodeURIComponent(id)}`, { signal }),
+  const donation = await readSnapshot(
+    `/api/donations/${encodeURIComponent(id)}`,
+    normalizeDonation,
+    { signal },
   );
   if (donation.id !== id) throw new ApiError('invalid_response', 'Invalid donation identity.', 200);
   return donation;
@@ -173,6 +176,8 @@ export async function editDonation(
   id: string,
   description: string,
   expectedRevision: string,
+  operationKey = createMutationIdentity(),
+  signal?: AbortSignal,
 ): Promise<Donation> {
   requireDecimalID(id, 'donation id');
   requireRevision(expectedRevision);
@@ -180,31 +185,44 @@ export async function editDonation(
   return normalizeDonation(
     await apiFetch<unknown>(`/api/donations/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      headers: mutationHeaders(),
+      headers: { 'Idempotency-Key': operationKey },
+      signal,
       json: { description, expected_revision: expectedRevision },
     }),
   );
 }
 
-export async function withdrawDonation(id: string, expectedRevision: string): Promise<Donation> {
+export async function withdrawDonation(
+  id: string,
+  expectedRevision: string,
+  operationKey = createMutationIdentity(),
+  signal?: AbortSignal,
+): Promise<Donation> {
   requireDecimalID(id, 'donation id');
   requireRevision(expectedRevision);
   return normalizeDonation(
     await apiFetch<unknown>(`/api/donations/${encodeURIComponent(id)}/withdraw`, {
       method: 'POST',
-      headers: mutationHeaders(),
+      headers: { 'Idempotency-Key': operationKey },
+      signal,
       json: { expected_revision: expectedRevision },
     }),
   );
 }
 
-export async function terminateDonation(id: string, expectedRevision: string): Promise<Donation> {
+export async function terminateDonation(
+  id: string,
+  expectedRevision: string,
+  operationKey = createMutationIdentity(),
+  signal?: AbortSignal,
+): Promise<Donation> {
   requireDecimalID(id, 'donation id');
   requireRevision(expectedRevision);
   return normalizeDonation(
     await apiFetch<unknown>(`/api/donations/${encodeURIComponent(id)}/terminate`, {
       method: 'POST',
-      headers: mutationHeaders(),
+      headers: { 'Idempotency-Key': operationKey },
+      signal,
       json: { expected_revision: expectedRevision, confirmation: 'terminate' },
     }),
   );
@@ -214,28 +232,78 @@ export async function getActivities(signal?: AbortSignal): Promise<ActivitiesSna
   return normalizeActivitiesSnapshot(await apiFetch<unknown>('/api/activities', { signal }));
 }
 
-export async function claimWelfare(): Promise<WelfareClaimResult> {
-  return normalizeWelfareClaimResult(
-    await apiFetch<unknown>('/api/activities/welfare/claims', {
-      method: 'POST',
-      headers: mutationHeaders(),
-    }),
+function postActivity(
+  path: string,
+  json: Record<string, string>,
+  key: string,
+  signal?: AbortSignal,
+) {
+  return apiFetch<unknown>('/api/activities/' + path, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    json,
+    signal,
+  });
+}
+
+export async function claimWelfare(
+  siteDay: string,
+  key = createMutationIdentity(),
+  signal?: AbortSignal,
+): Promise<WelfareClaimResult> {
+  const response = normalizeWelfareClaimResult(
+    await postActivity('welfare/claims', { expected_site_day: siteDay }, key, signal),
   );
+  if (response.siteDay !== siteDay)
+    throw new ApiError('invalid_response', 'Unexpected site day.', 200);
+  return response;
+}
+
+export async function checkWelfareClaim(siteDay: string, key: string, signal?: AbortSignal) {
+  const value = await postActivity(
+    'welfare/claims/status',
+    { expected_site_day: siteDay },
+    key,
+    signal,
+  );
+  return normalizeWelfareReceipt(value, siteDay);
+}
+
+function contributionBody(periodId: string, expectedRevision: string) {
+  if (!PERIOD_ID.test(periodId)) invalidRequest('Invalid Thursday period id.');
+  requireRevision(expectedRevision);
+  return { period_id: periodId, expected_revision: expectedRevision };
 }
 
 export async function contributeThursday(
   periodId: string,
   expectedRevision: string,
+  key = createMutationIdentity(),
+  signal?: AbortSignal,
 ): Promise<ThursdayContributionResult> {
-  if (!PERIOD_ID.test(periodId)) invalidRequest('Invalid Thursday period id.');
-  requireRevision(expectedRevision);
   return normalizeThursdayContributionResult(
-    await apiFetch<unknown>('/api/activities/thursday/contributions', {
-      method: 'POST',
-      headers: mutationHeaders(),
-      json: { period_id: periodId, expected_revision: expectedRevision },
-    }),
+    await postActivity(
+      'thursday/contributions',
+      contributionBody(periodId, expectedRevision),
+      key,
+      signal,
+    ),
   );
+}
+
+export async function checkThursdayContribution(
+  periodId: string,
+  expectedRevision: string,
+  key: string,
+  signal?: AbortSignal,
+) {
+  const value = await postActivity(
+    'thursday/contributions/status',
+    contributionBody(periodId, expectedRevision),
+    key,
+    signal,
+  );
+  return normalizeContributionReceipt(value);
 }
 
 export function isConflictError(error: unknown): boolean {

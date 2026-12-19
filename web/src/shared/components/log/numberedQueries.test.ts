@@ -121,6 +121,55 @@ afterEach(() => {
 });
 
 describe('numbered log wire', () => {
+  it.each([
+    ['user', 'model', '🐳'.repeat(128)],
+    ['admin', 'endpoint_base_url', 'https://x.test/' + 'x'.repeat(4096 - 'https://x.test/'.length)],
+    ['steward', 'upstream_model', '模'.repeat(682) + 'ab'],
+    ['steward', 'charity_model', '水'.repeat(170) + 'ab'],
+    ['admin', 'error_code', 'a_1' + 'b'.repeat(61)],
+  ] as const)(
+    'uses the full %s %s in the list and both exports at its byte limit',
+    async (role, key, value) => {
+      const path =
+        role === 'admin'
+          ? '/admin/api/logs'
+          : role === 'steward'
+            ? '/api/steward/logs'
+            : '/api/logs';
+      const query = new URLSearchParams({ [key]: value });
+      const fetchMock = installJsonFetchFixtures([
+        {
+          method: 'GET',
+          path: path + '?' + query + '&page=1&page_size=20',
+          body: list([], pagination('1', 20, 0)),
+        },
+      ]);
+      await getRoleLogsPage(role, '1', 20, { [key]: value });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      for (const format of ['json', 'csv'] as const)
+        expect(roleLogExportPath(role, { [key]: value }, format)).toBe(
+          path + '/export.' + format + '?' + query,
+        );
+      await expect(getRoleLogsPage(role, '1', 20, { [key]: value + 'a' })).rejects.toMatchObject({
+        code: 'invalid_request',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+  it('distinguishes no recorded mismatch from all records', async () => {
+    const path = '/api/steward/logs?usage_total_mismatch=false&page=1&page_size=20';
+    const fetchMock = installJsonFetchFixtures([
+      { method: 'GET', path, body: list([], pagination('1', 20, 0)) },
+    ]);
+    const filter = { usage_total_mismatch: false };
+    await getRoleLogsPage('steward', '1', 20, filter);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(roleLogExportPath('steward', filter, 'csv')).toContain('usage_total_mismatch=false');
+    await expect(getRoleLogsPage('user', '1', 20, filter)).rejects.toMatchObject({
+      code: 'invalid_request',
+    });
+  });
+
   it.each(['user', 'admin', 'steward'] as const)(
     'sends operation for %s and rejects invalid values before network',
     async (role) => {
@@ -350,6 +399,8 @@ describe('numbered log requests', () => {
   });
 
   it.each([
+    ['bad error code', { error_code: 'Network error' }],
+    ['embedded control', { endpoint_base_url: 'left\0right' }],
     ['negative time', { from: -1 }],
     ['time after supported range', { to: 253_402_300_800 }],
     ['reversed time range', { from: 20, to: 10 }],

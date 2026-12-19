@@ -5,7 +5,7 @@ import common from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import admin from '../../src/admin/i18n/en.json' with { type: 'json' };
 import type { CodexStatus, CodexUsage } from '../../src/shared/agent/codexApi';
 import type { DriverBinding, DriverConfiguration } from '../../src/shared/agent/driversApi';
-import type { OperationFailure } from '../../src/shared/agent/DriverFailure';
+import type { OperationFailure } from '../../src/shared/agent/operationFailure';
 
 type Fixture = {
   admin_url: string;
@@ -160,7 +160,50 @@ test('administrator configures a source, edits personal memory and cleans retain
     await expect(
       page.getByRole('button', { name: history.closeDetails, exact: true }),
     ).toBeVisible();
+    const selectedID = new URL(page.url()).searchParams.get('mh_detail');
+    expect(selectedID).toMatch(/^[1-9][0-9]*$/);
     await page.getByRole('button', { name: history.backToGroups, exact: true }).click();
+    const search = page.getByRole('searchbox', { name: history.fields.search, exact: true });
+    await search.fill(selectedID!);
+    await search.press('Enter');
+    const match = { name: 'Details · ' + selectedID, exact: true };
+    await expect(page.getByRole('button', match)).toBeVisible();
+    const address = new URL(page.url());
+    expect(address.searchParams.has('mh_search')).toBe(false);
+    expect(address.searchParams.get('mh_local')).toBe('1');
+    const other = await context.newPage();
+    try {
+      const lists: URL[] = [];
+      other.on('request', (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === '/admin/api/management-operations') lists.push(url);
+      });
+      await other.goto(address.href);
+      await expect(other.getByText(history.missingSearch, { exact: true })).toBeVisible();
+      await expect(
+        other.getByRole('button', { name: history.cleanupFiltered, exact: true }),
+      ).toBeDisabled();
+      await expect(other.getByRole('table')).toHaveCount(0);
+      expect(lists).toHaveLength(0);
+      const fillIn = other.getByRole('searchbox', { name: history.fields.search, exact: true });
+      await fillIn.fill(selectedID!);
+      await fillIn.press('Enter');
+      await expect(other.getByRole('button', match)).toBeVisible();
+      expect(lists.length).toBeGreaterThan(0);
+      for (const list of lists) {
+        expect(list.searchParams.get('domain')).toBe('ai');
+        expect(list.searchParams.get('search')).toBe(selectedID);
+      }
+    } finally {
+      await other.close();
+    }
+    await page.reload();
+    await expect(search).toHaveValue(selectedID!);
+    await expect(page.getByRole('button', match)).toBeVisible();
+    await page.getByRole('tab', { name: history.clearForGroups, exact: true }).click();
+    await expect(search).toHaveValue('');
+    await expect(page.getByLabel(history.fields.domain, { exact: true })).toHaveValue('ai');
+    await expect(page.getByRole('table', { name: history.groups, exact: true })).toBeVisible();
     const cleanup = page.getByRole('button', { name: history.cleanupFiltered, exact: true });
     await page.locator('summary').filter({ hasText: common.common.moreFilters }).click();
     await page.getByLabel(history.fields.time_to, { exact: true }).fill('2099-12-31T23:59:59');
@@ -557,12 +600,12 @@ test('connected Codex retains its catalogue, saves a model and recovers quota af
     );
 
     const modelsPath = '/admin/api/ai/drivers/' + profile.id + '/models';
-    const fetchModels = async () => {
+    const fetchModels = async (label = copy.discoverModels) => {
       const pending = page.waitForResponse(
         (response) =>
           new URL(response.url()).pathname === modelsPath && response.request().method() === 'POST',
       );
-      await form.getByRole('button', { name: copy.discoverModels, exact: true }).click();
+      await form.getByRole('button', { name: label, exact: true }).click();
       return pending;
     };
     const firstModels = await fetchModels();
@@ -608,6 +651,12 @@ test('connected Codex retains its catalogue, saves a model and recovers quota af
     await model.press('ArrowDown');
     await page.getByRole('option', { name: modelB, exact: true }).click();
     await expect(model).toHaveValue(modelB);
+    const retriedModels = await fetchModels(copy.drivers.retryCatalogue);
+    expect(retriedModels.status()).toBe(502);
+    await expect(model).toHaveValue(modelB);
+    const unchanged = (await readConfiguration()).profiles.find((entry) => entry.id === profile.id);
+    expect(unchanged?.settings.model).toBe(modelA);
+    expect(unchanged?.settings.revision).toBe(profile.settings.revision);
     await form.getByRole('button', { name: common.common.save, exact: true }).click();
     await expect
       .poll(
@@ -669,9 +718,9 @@ test('connected Codex retains its catalogue, saves a model and recovers quota af
     await expect(local.locator('.agent-token-grid strong')).toHaveText(localNumbers);
     await inspectLayouts(page, 'codex-quota-recovered', codex);
     expect(await control('stats')).toEqual({
-      models: initialCounts.models + 2,
+      models: initialCounts.models + 3,
       usage: beforeRecovery.usage + 1,
-      forbidden_models: initialCounts.forbidden_models + 1,
+      forbidden_models: initialCounts.forbidden_models + 2,
       forbidden_usage: initialCounts.forbidden_usage + 1,
       denied: initialCounts.denied,
     });

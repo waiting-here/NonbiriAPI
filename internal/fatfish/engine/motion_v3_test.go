@@ -13,7 +13,7 @@ import (
 
 const v3GoldenPath = "../../../web/src/shared/fatfish/engine/motion_v3_golden.json"
 
-type v3Vector struct {
+type motionVector struct {
 	Name       string       `json:"name"`
 	Level      Level        `json:"level"`
 	Seed       string       `json:"seed"`
@@ -23,7 +23,7 @@ type v3Vector struct {
 	Result     ReplayResult `json:"result"`
 }
 
-func replayV3Vector(t *testing.T, vector *v3Vector) {
+func replayMotionVector(t *testing.T, vector *motionVector) {
 	t.Helper()
 	decoded, err := hex.DecodeString(vector.Seed)
 	if err != nil || len(decoded) != 32 {
@@ -34,7 +34,7 @@ func replayV3Vector(t *testing.T, vector *v3Vector) {
 	trace := sha256.New()
 	vector.TickStates = 0
 	vector.Result, err = Replay(vector.Level, seed, vector.Inputs, ReplayOptions{OnTick: func(state EngineState) error {
-		hash, err := StateDigestForVersion(3, state)
+		hash, err := StateDigestForVersion(vector.Level.EngineVersion, state)
 		if err != nil {
 			return err
 		}
@@ -50,24 +50,24 @@ func replayV3Vector(t *testing.T, vector *v3Vector) {
 
 func TestV3GoldenVectors(t *testing.T) {
 	if os.Getenv("FATFISH_WRITE_V3_GOLDEN") == "1" {
-		vectors := []v3Vector{}
+		vectors := []motionVector{}
 		for _, old := range generatedV2GoldenCases() {
 			if old.Name == "all-count-and-vertex-ceilings-v2" {
 				continue
 			}
 			old.Level.EngineVersion = 3
-			vectors = append(vectors, v3Vector{Name: strings.ReplaceAll(old.Name, "-v2", "-v3"), Level: old.Level, Seed: old.Seed, Inputs: old.Inputs})
+			vectors = append(vectors, motionVector{Name: strings.ReplaceAll(old.Name, "-v2", "-v3"), Level: old.Level, Seed: old.Seed, Inputs: old.Inputs})
 		}
 		long := motionLevel()
 		long.EngineVersion, long.DurationSeconds = 3, 600
 		long.Tools = []Tool{{ID: 2, ResourceKey: "barrier", Polygon: rectPixels(-10, -10, 20, 20)}}
-		vectors = append(vectors, v3Vector{Name: "maximum-duration-covered", Level: long, Seed: vectors[0].Seed, Inputs: []InputTuple{{Tick: 0, Seq: 1, Op: "place", ToolID: 2, X: 100 * 64, Y: 100 * 64}}})
+		vectors = append(vectors, motionVector{Name: "maximum-duration-covered", Level: long, Seed: vectors[0].Seed, Inputs: []InputTuple{{Tick: 0, Seq: 1, Op: "place", ToolID: 2, X: 100 * 64, Y: 100 * 64}}})
 		turning := motionLevel()
 		turning.EngineVersion, turning.DurationSeconds = 3, 600
 		turning.Solids = []Shape{{ID: 2, Polygon: rectPixels(80, 80, 40, 10)}, {ID: 3, Polygon: rectPixels(80, 110, 40, 10)}, {ID: 4, Polygon: rectPixels(80, 90, 10, 20)}, {ID: 5, Polygon: rectPixels(110, 90, 10, 20)}}
-		vectors = append(vectors, v3Vector{Name: "maximum-duration-continuous-turn", Level: turning, Seed: vectors[0].Seed})
+		vectors = append(vectors, motionVector{Name: "maximum-duration-continuous-turn", Level: turning, Seed: vectors[0].Seed})
 		for i := range vectors {
-			replayV3Vector(t, &vectors[i])
+			replayMotionVector(t, &vectors[i])
 		}
 		encoded, err := json.MarshalIndent(vectors, "", "  ")
 		if err != nil {
@@ -81,7 +81,7 @@ func TestV3GoldenVectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var vectors []v3Vector
+	var vectors []motionVector
 	if err = json.Unmarshal(raw, &vectors); err != nil || len(vectors) != 19 {
 		t.Fatal("incomplete vectors", err)
 	}
@@ -91,7 +91,7 @@ func TestV3GoldenVectors(t *testing.T) {
 				t.Fatal("wrong rules")
 			}
 			actual := vector
-			replayV3Vector(t, &actual)
+			replayMotionVector(t, &actual)
 			if !reflect.DeepEqual(actual, vector) {
 				t.Fatal("replay diverged from version 3 trace")
 			}

@@ -1,6 +1,7 @@
 import { useWhaleText } from '../copy';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Profile } from '../api';
+import { hasExchangeLot } from '../exchange';
 import {
   ArrowRightLeft,
   Footprints,
@@ -66,15 +67,11 @@ export function FloatingDock({
   const values = profile.settings.values;
   const hasConchGachaBadge = (snapshot.wallet.conchShards ?? 0) >= values.conch_cost_shards;
   const hasSocialBadge = !!profile.social.away || profile.social.guests.length > 0;
-  const hasExchangeBadge =
-    snapshot.wallet.pearls >= values.lot_pearls &&
-    snapshot.wallet.dailyPearlExchanged < values.daily_exchange_pearls &&
-    BigInt(snapshot.wallet.generalMilli) < BigInt(values.wallet_cap_milli);
 
   const hasBadge = (id: DeckTabId) => {
     if (id === 'feed') return hasConchGachaBadge;
     if (id === 'social') return hasSocialBadge;
-    if (id === 'exchange') return profile.settings.exchange_enabled && hasExchangeBadge;
+    if (id === 'exchange') return hasExchangeLot(profile);
     return false;
   };
 
@@ -155,7 +152,7 @@ export function MenuPositionButton({
       aria-controls="game-control-deck"
     >
       {bottom ? <PanelBottom size={18} /> : <PanelRight size={18} />}
-      {bottom ? t('移到底部', 'Dock below') : t('移到右侧', 'Dock right')}
+      <span>{bottom ? t('移到底部', 'Dock below') : t('移到右侧', 'Dock right')}</span>
     </button>
   );
 }
@@ -179,6 +176,7 @@ export function ControlDeck({
   children,
 }: ControlDeckProps) {
   const t = useWhaleText();
+  const panel = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -187,13 +185,19 @@ export function ControlDeck({
   }, [activeTab]);
   useLayoutEffect(() => {
     if (hidden) return;
-    const guest = focusTarget && document.getElementById(focusTarget);
-    if (guest && body.current?.contains(guest)) {
-      guest.focus({ preventScroll: true });
-      guest.scrollIntoView({ block: 'nearest' });
+    const target = focusTarget && document.getElementById(focusTarget);
+    const content = body.current;
+    if (target && content?.contains(target)) {
+      target.focus({ preventScroll: true });
+      // Show the field with its label, keeping the control in view on short screens.
+      const field = target.getBoundingClientRect();
+      const label = target.closest('.wh-field, label')?.getBoundingClientRect() ?? field;
+      const box = content.getBoundingClientRect();
+      content.scrollTop += Math.max(label.top - 6, field.bottom - box.height + 6) - box.top;
     } else {
       heading.current?.focus({ preventScroll: true });
     }
+    panel.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [activeTab, hidden, focusTarget]);
 
   const active = DECK_TABS_META.find((tab) => tab.id === activeTab) ?? DECK_TABS_META[0];
@@ -202,6 +206,7 @@ export function ControlDeck({
   return (
     <aside
       id="game-control-deck"
+      ref={panel}
       className={`deck-panel deck-panel--${menuMode} is-open`}
       hidden={hidden}
       aria-labelledby="deck-title"

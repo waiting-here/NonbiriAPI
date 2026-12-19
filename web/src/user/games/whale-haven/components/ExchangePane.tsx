@@ -1,20 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Amount } from '@shared/components/Amount';
 import { Link } from 'react-router';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { getQuote, type Profile, type Quote } from '../api';
 import { useWhaleText } from '../copy';
+import { exchangePerLot } from '../exchange';
 
 export function ExchangePane({
   profile,
   busy,
+  recovering,
   onExchange,
   onRefresh,
   onCollect,
 }: {
   profile: Profile;
   busy: boolean;
+  recovering?: boolean;
   onExchange: (quote: Quote, onError: (reason: string) => void) => Promise<boolean>;
   onRefresh: () => void;
   onCollect: () => void;
@@ -25,6 +28,15 @@ export function ExchangePane({
   const [quote, setQuote] = useState<Quote | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const pending = useRef<AbortController | null>(null);
+  const quantityHelp = useId();
+  useEffect(
+    () => () => {
+      pending.current?.abort();
+      pending.current = null;
+    },
+    [],
+  );
   const values = profile.settings.values;
   const wallet = profile.snapshot.wallet;
   const enabled = profile.settings.exchange_enabled;
@@ -55,12 +67,9 @@ export function ExchangePane({
   const limit = availability.data;
   const valid = /^[1-9]\d{0,15}$/.test(lots) && !!limit && BigInt(lots) <= BigInt(limit.max_lots);
   const unit = t('通用积分', 'general credits');
-  const gross = BigInt(values.lot_gross_milli);
-  const cuts = [values.platform_cut_bp, values.welfare_cut_bp, values.thursday_cut_bp].map(
-    (bp) => (gross * BigInt(bp)) / 10000n,
-  );
-  const net = gross - cuts[0] - cuts[1] - cuts[2];
+  const { cuts, net } = exchangePerLot(values);
   const noLots = limit?.max_lots === '0';
+  const invalidLots = !!limit && !noLots && !valid;
   const dailyBlocked = limit && BigInt(limit.daily_source_remaining) < BigInt(values.lot_pearls);
   const coinsBlocked =
     limit &&
@@ -68,7 +77,8 @@ export function ExchangePane({
       (noLots && !dailyBlocked && !limit.wallet_cap_blocked));
   const stale =
     quote &&
-    (String(wallet.generalMilli) !== quotedBalance ||
+    (quote.quantity !== lots ||
+      String(wallet.generalMilli) !== quotedBalance ||
       !enabled ||
       !limit ||
       BigInt(profile.snapshot.revision) > BigInt(quote.profile_revision) ||
@@ -77,14 +87,28 @@ export function ExchangePane({
       BigInt(limit.settings_revision) > BigInt(quote.settings_revision) ||
       BigInt(quote.quantity) > BigInt(limit.max_lots));
   async function preview() {
-    if (!valid || busy || loading) return;
+    if (!valid || busy || availability.isError || pending.current) return;
+    // Editing away and back to the same quantity still supersedes this read.
+    const controller = new AbortController();
+    pending.current = controller;
     setLoading(true);
     setError('');
     try {
-      const result = await getQuote(lots);
+      const result = await getQuote(lots, controller.signal);
+      if (controller.signal.aborted) return;
+      if (result.quantity !== lots) {
+        setError(
+          t(
+            '报价里的手数不一致，请重新查看报价。',
+            'The quoted lot count does not match. Request a new quote.',
+          ),
+        );
+        return;
+      }
       setQuotedBalance(String(wallet.generalMilli));
       setQuote(result);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setError(
         err instanceof Error
           ? err.message
@@ -96,7 +120,10 @@ export function ExchangePane({
       onRefresh();
       void availability.refetch();
     } finally {
-      setLoading(false);
+      if (pending.current === controller) {
+        pending.current = null;
+        setLoading(false);
+      }
     }
   }
   return (
@@ -227,10 +254,14 @@ export function ExchangePane({
                 className="kit-input"
                 inputMode="numeric"
                 pattern="[1-9][0-9]*"
-                maxLength={16}
+                aria-invalid={invalidLots || undefined}
+                aria-describedby={invalidLots ? quantityHelp : undefined}
                 required
                 value={lots}
                 onChange={(e) => {
+                  pending.current?.abort();
+                  pending.current = null;
+                  setLoading(false);
                   setLots(e.target.value);
                   setError('');
                 }}
@@ -244,8 +275,8 @@ export function ExchangePane({
               {loading ? t('读取报价中…', 'Getting quote…') : t('查看报价', 'Review quote')}
             </button>
           </form>
-          {limit && !noLots && !valid && (
-            <p>
+          {invalidLots && (
+            <p id={quantityHelp}>
               {t(
                 '请输入可兑范围内的正整数手数。',
                 'Enter a whole number of lots within the available limit.',
@@ -259,7 +290,7 @@ export function ExchangePane({
         {t('查看小筑积分明细', 'View Whale Haven credit history')}
       </Link>
       <ConfirmDialog
-        open={!!quote}
+        open={!!quote && !recovering}
         title={t('确认兑换', 'Confirm exchange')}
         description={
           quote
@@ -274,7 +305,7 @@ export function ExchangePane({
         confirmLabel={t('确认兑换', 'Confirm exchange')}
         onCancel={() => setQuote(null)}
         onConfirm={async () => {
-          if (!quote || stale) return;
+          if (!quote || stale || availability.isError || busy) return;
           await onExchange(quote, setError);
           setQuote(null);
           onRefresh();
@@ -303,13 +334,22 @@ export function ExchangePane({
               {t('到账后余额上限', 'Balance cap after credit')}{' '}
               <Amount value={quote.general_wallet_cap_milli} unit={unit} />
             </p>
-            {stale && (
+            {availability.isError ? (
               <p role="alert">
                 {t(
-                  '余额、额度或规则已更新，请取消并重新报价。',
-                  'The balance, limit or rules changed. Cancel to request a new quote.',
+                  '暂时无法确认可兑手数，请取消后重试。',
+                  'Available lots could not be confirmed. Cancel and retry.',
                 )}
               </p>
+            ) : (
+              stale && (
+                <p role="alert">
+                  {t(
+                    '余额、额度或规则已更新，请取消并重新报价。',
+                    'The balance, limit or rules changed. Cancel to request a new quote.',
+                  )}
+                </p>
+              )
             )}
           </>
         )}

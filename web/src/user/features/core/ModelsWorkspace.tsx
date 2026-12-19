@@ -4,6 +4,7 @@ import { CloudflareProxySummary } from '@shared/components/CloudflareProxyField'
 import { RequestAdaptationEditor } from '@shared/components/RequestAdaptationEditor';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { CopyValue } from '@shared/components/CopyValue';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { PageHeader } from '@shared/components/States';
 import { TransportRuleSummary } from '@shared/components/TransportRuleField';
@@ -25,16 +26,18 @@ import { isNotFoundError } from '@shared/query/http';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { listReturnPath } from '@shared/operations/listReturn';
+import { modelListReturnPath } from '@shared/operations/listReturn';
 import { useTranslation } from 'react-i18next';
 import { deleteModel, getModel } from './api';
-import { CoreEmpty, CoreErrorPanel, CoreLoading } from './components';
+import { CoreEmpty, CoreErrorPanel, CoreLoading, PendingCheck } from './components';
+import { useRemovalReview } from './useRemovalReview';
 import { useCoreCopy } from './copy';
 import { useNumberedModels } from './modelNumberedQueries';
 import { useModelText } from './models/copy';
 import { validateResourceId } from './normalizers';
 import {
   coreKeys,
+  storeConfirmedResource,
   invalidateResourceDependents,
   useBindings,
   useCoreSession,
@@ -117,48 +120,73 @@ function ModelDetail({
   );
   const [editing, setEditing] = useState<Model | null>(null);
   const [preflightOpen, setPreflightOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const removal =
+    useRemovalReview<
+      Pick<Model, 'full_name' | 'revision' | 'binding_revision' | 'binding_count'>
+    >();
+  // A fresh source list can arrive independently of the model settings.
+  const newerSources =
+    model.data &&
+    bindings.data &&
+    BigInt(bindings.data.binding_revision) > BigInt(model.data.binding_revision)
+      ? bindings.data
+      : undefined;
+  const bindingRevision = newerSources?.binding_revision ?? model.data?.binding_revision;
   const permissionScope = `${accountId}\u0000${modelId}`;
   const [permissionLost, setPermissionLost] = useState<PermissionLoss | null>(null);
-  const retryAllowed = useRef(false);
-  const operation = useRetainedOperation<{ expectedRevision: string }, void>(
+  const operation = useRetainedOperation<
+    { expectedRevision: string; expectedBindingRevision: string },
+    void
+  >(
     async (intent, key, context) => {
       await deleteModel(
         modelId,
         intent.expectedRevision,
+        intent.expectedBindingRevision,
         { idempotencyKey: key, actionId: key },
         context.signal,
       );
     },
     async (intent, error, context) => {
+      let retryAllowed = false;
       let deleted = !error;
       if (error) {
         try {
           const current = await getModel(modelId, context.signal);
-          context.commit(() => {
-            retryAllowed.current = current.revision === intent.expectedRevision;
-          });
+          context.assertCurrent();
+          retryAllowed =
+            current.revision === intent.expectedRevision &&
+            current.binding_revision === intent.expectedBindingRevision;
+          if (!retryAllowed) {
+            removal.markChanged();
+            storeConfirmedResource(queryClient, coreKeys.model(accountId, modelId), current);
+          }
         } catch (caught) {
           if (isNotFoundError(caught)) deleted = true;
           else throw caught;
         }
       }
       context.assertCurrent();
-      void invalidateResourceDependents(queryClient, accountId);
+      void invalidateResourceDependents(
+        queryClient,
+        accountId,
+        !deleted && !retryAllowed ? { queryKeys: [coreKeys.bindings(accountId, modelId)] } : {},
+      );
       if (deleted) {
         context.commit(onDeleted);
         if (error) return { operationConfirmed: true };
       }
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
       clearSecrets: () => {
-        setDeleteOpen(false);
+        removal.close();
         setEditing(null);
       },
     },
   );
-  const busy = operation.isPending;
+  const busy = operation.isPending || operation.isChecking;
   const outcome: VisibleOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
       ? operation.outcome
@@ -167,19 +195,30 @@ function ModelDetail({
         : null;
   const reconciliationRequired = operation.outcome === 'refresh-failed';
   const replayAttempt = operation.outcome === 'unknown' ? (operation.variables ?? null) : null;
-  const reconcileDeletion = () => (operation.isSuccess ? operation.refresh() : operation.check());
+  const removalChanged = Boolean(
+    removal.changed ||
+    operation.outcome === 'conflict' ||
+    (removal.target &&
+      (removal.target.revision !== model.data?.revision ||
+        removal.target.binding_revision !== bindingRevision)),
+  );
   const remove = async () => {
+    if (!removal.open || !removal.target || busy || removalChanged) return;
     if (reconciliationRequired) {
       await operation.refresh();
       return;
     }
     if (replayAttempt) {
-      await operation.check();
-      if (retryAllowed.current) await operation.mutateAsync(replayAttempt).catch(() => undefined);
+      if (await operation.checkForRetry())
+        await operation.mutateAsync(replayAttempt).catch(() => undefined);
       return;
     }
-    if (model.data)
-      await operation.mutateAsync({ expectedRevision: model.data.revision }).catch(() => undefined);
+    await operation
+      .mutateAsync({
+        expectedRevision: removal.target.revision,
+        expectedBindingRevision: removal.target.binding_revision,
+      })
+      .catch(() => undefined);
   };
 
   const accessLossError =
@@ -220,7 +259,7 @@ function ModelDetail({
     <div className="page page--detail core-page core-stack models-workspace">
       <PageHeader
         className="model-detail-heading"
-        title={model.data.full_name}
+        title={<ModelCallName value={model.data.full_name} />}
         back={back}
         actions={
           <div className="nb-actions model-detail-actions">
@@ -253,7 +292,18 @@ function ModelDetail({
                   label: t('models.deleteModel'),
                   danger: true,
                   disabled: busy || reconciliationRequired || Boolean(replayAttempt),
-                  onSelect: () => setDeleteOpen(true),
+                  onSelect: () => {
+                    if (!model.data || replayAttempt || busy) return;
+                    operation.reset();
+                    removal.begin({
+                      full_name: model.data.full_name,
+                      revision: model.data.revision,
+                      binding_revision: bindingRevision ?? model.data.binding_revision,
+                      binding_count: newerSources
+                        ? String(newerSources.bindings.length)
+                        : model.data.binding_count,
+                    });
+                  },
                 },
               ]}
             />
@@ -286,37 +336,30 @@ function ModelDetail({
           />
         ) : null}
       </Sheet>
-      {outcome || reconciliationRequired || replayAttempt ? (
+      {!removal.open && (outcome || reconciliationRequired) ? (
         <div className="nb-stack nb-stack--sm">
-          {asNotice(
-            outcome,
-            () => void (operation.isSuccess ? operation.refresh() : operation.check()),
-            busy,
-            operation.outcome === 'refresh-failed',
+          {replayAttempt ? (
+            <>
+              <PendingCheck operation={operation} />
+              <div>
+                <button
+                  type="button"
+                  className="nb-btn nb-btn--danger-outline"
+                  disabled={busy}
+                  onClick={removal.reopen}
+                >
+                  {t('models.deleteModel')}
+                </button>
+              </div>
+            </>
+          ) : (
+            asNotice(
+              outcome,
+              () => void (operation.isSuccess ? operation.refresh() : operation.check()),
+              busy,
+              reconciliationRequired,
+            )
           )}
-          {reconciliationRequired ? (
-            <div>
-              <button
-                type="button"
-                className="nb-btn nb-btn--secondary"
-                disabled={busy}
-                onClick={() => void reconcileDeletion()}
-              >
-                {t('common.reconcile')}
-              </button>
-            </div>
-          ) : replayAttempt && !deleteOpen ? (
-            <div>
-              <button
-                type="button"
-                className="nb-btn nb-btn--secondary"
-                disabled={busy || reconciliationRequired}
-                onClick={() => void remove()}
-              >
-                {t('common.reconcile')}
-              </button>
-            </div>
-          ) : null}
         </div>
       ) : null}
       <div className="core-card personal-model-summary-bar">
@@ -402,17 +445,38 @@ function ModelDetail({
         </div>
       </Tabs>
       <ConfirmDialog
-        open={deleteOpen}
+        open={removal.open}
         title={t('models.deleteModelTitle')}
-        description={`${t('models.deleteModelBody')} ${textModel('deleteHelp', { name: model.data.full_name })}`}
-        confirmLabel={replayAttempt ? t('common.reconcile') : t('models.deleteModel')}
+        description={
+          <div className="nb-stack nb-stack--sm">
+            <strong>{textModel('deleteHelp', { name: removal.target?.full_name ?? '' })}</strong>
+            {removal.target && removal.target.binding_count !== '0' && (
+              <span>{t('models.deleteModelBody', { total: removal.target.binding_count })}</span>
+            )}
+          </div>
+        }
+        confirmLabel={replayAttempt ? t('common.retrySame') : t('models.deleteModel')}
         danger
         busy={busy}
+        confirmDisabled={removalChanged}
         onCancel={() => {
-          if (!busy) setDeleteOpen(false);
+          if (busy) return;
+          const keep = Boolean(replayAttempt && !removalChanged);
+          if (!keep) operation.reset();
+          removal.close(keep);
         }}
         onConfirm={() => void remove()}
-      />
+      >
+        {removalChanged ? (
+          <p className="core-inline-warning" role="alert">
+            {t('common.removeChanged')}
+          </p>
+        ) : replayAttempt ? (
+          <PendingCheck operation={operation} />
+        ) : (
+          asNotice(outcome, () => void operation.refresh(), busy, reconciliationRequired)
+        )}
+      </ConfirmDialog>
     </div>
   );
 }
@@ -420,7 +484,7 @@ function ModelDetail({
 export function ModelsWorkspace({ user }: { user: UserProfile }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const returnTo = listReturnPath(location.state, '/models', '/issues');
+  const returnTo = modelListReturnPath(location.state);
   const { t } = useCoreCopy();
   const { t: sharedText } = useTranslation();
   const textModel = useModelText();
@@ -470,17 +534,17 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
   const models = useNumberedModels(
     user.id,
     { page: pager.page, pageSize: pager.pageSize },
-    scopeReady && !selectedModelId,
+    scopeReady && !selectedModelId && !filters.blocked,
     filters.filters,
   );
   useResourceListScroll(
     user.id,
-    Boolean(models.data) && !models.isPlaceholderData,
+    !filters.blocked && Boolean(models.data) && !models.isPlaceholderData,
     !selectedModelId,
   );
   const accessLossError =
     (permissionLost?.scope === user.id ? permissionLost.error : null) ??
-    (isAccessLoss(models.error) ? models.error : null);
+    (!filters.blocked && isAccessLoss(models.error) ? models.error : null);
 
   const setSelectedModelID = (modelId: string | null) => {
     setSearchParams((previous) => {
@@ -506,7 +570,7 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
             disabled={models.isFetching || Boolean(models.error)}
             onClick={() => setSelectedModelID(model.id)}
           >
-            {model.full_name}
+            <ModelCallName value={model.full_name} />
           </button>
           <CopyValue value={model.full_name} label={model.full_name} showValue={false} />
           <ModelTypesSummary value={model.model_types} />
@@ -528,19 +592,22 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
       header: sharedText('user.models.sourcePath'),
       mobileLabel: textModel('sources'),
       cell: 'meta',
-      render: (model) => (
-        <span className="model-source-preview">
-          {model.browse?.preview.length ? <PreviewSources preview={model.browse.preview} /> : null}
-          <span className="nb-sub">
-            {model.browse
-              ? textModel('sourceCount', {
-                  total: model.binding_count,
-                  available: model.browse.available_binding_count,
-                })
-              : textModel('sourceTotal', { total: model.binding_count })}
+      render: (model) =>
+        model.binding_count === '0' ? null : (
+          <span className="model-source-preview">
+            {model.browse?.preview.length ? (
+              <PreviewSources preview={model.browse.preview} />
+            ) : null}
+            <span className="nb-sub">
+              {model.browse
+                ? textModel('sourceCount', {
+                    total: model.binding_count,
+                    available: model.browse.available_binding_count,
+                  })
+                : textModel('sourceTotal', { total: model.binding_count })}
+            </span>
           </span>
-        </span>
-      ),
+        ),
     },
     {
       key: 'status',
@@ -610,7 +677,11 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
         accountId={user.id}
         modelId={selectedModelId}
         focusSources={sourceFocusId === selectedModelId}
-        onBack={() => (returnTo === '/models' ? setSelectedModelID(null) : navigate(returnTo))}
+        onBack={() =>
+          returnTo === '/models'
+            ? setSelectedModelID(null)
+            : navigate(returnTo, { state: { resourceSession: location.state?.resourceSession } })
+        }
         onDeleted={() => {
           deletedModelRef.current = { accountId: user.id, id: selectedModelId };
           setSearchParams((previous) => {
@@ -756,61 +827,65 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
         modelName={preflightModel?.full_name ?? null}
         modelTypes={preflightModel?.model_types}
       />
-      <QueryFeedback query={models} />
+      {!filters.blocked ? <QueryFeedback query={models} /> : null}
       {/* Filters are hidden until there is something to filter. */}
       {filters.active || (models.data && models.data.pagination.total_items !== '0') ? (
         <ResourceFilterBar control={filters} />
       ) : null}
-      {models.isPending && !models.data ? (
-        <CoreLoading />
-      ) : models.error && !models.data ? (
-        <CoreErrorPanel error={models.error} onRetry={() => void models.refetch()} />
-      ) : models.data ? (
-        <section className="core-card">
-          {models.error ? (
-            <CoreErrorPanel compact error={models.error} onRetry={() => void models.refetch()} />
-          ) : null}
-          {models.data.data.length === 0 && filters.active ? (
-            <FilteredResourceEmpty control={filters} />
-          ) : models.data.data.length === 0 ? (
-            <CoreEmpty
-              title={t('models.emptyTitle')}
-              body={textModel('emptyBody')}
-              action={
-                <Link className="nb-btn nb-btn--secondary" to="/endpoints?quickstart=1">
-                  {textModel('addService')}
-                </Link>
-              }
-            />
-          ) : (
-            <DataTable
-              caption={t('models.title')}
-              columns={columns}
-              rows={models.data.data}
-              rowKey={(model) => model.id}
-              onRowClick={(model, event) => {
-                if (
-                  !models.isFetching &&
-                  !models.error &&
-                  !(event.target as HTMLElement).closest('button,a,input,select,textarea,summary')
-                )
-                  setSelectedModelID(model.id);
-              }}
-            />
-          )}
-          {models.data.data.length ? (
-            <PagePagination
-              metadata={models.data.pagination}
-              requestedPage={pager.page}
-              busy={models.isFetching}
-              onPageChange={pager.setPage}
-              onPageSizeChange={pager.setPageSize}
-            />
-          ) : null}
-        </section>
-      ) : (
-        <CoreLoading />
-      )}
+      <div {...pager.results(t('models.title'))}>
+        {filters.blocked ? null : models.isPending && !models.data ? (
+          <CoreLoading />
+        ) : models.error && !models.data ? (
+          <CoreErrorPanel error={models.error} onRetry={() => void models.refetch()} />
+        ) : models.data ? (
+          <section className="core-card">
+            {models.error ? (
+              <CoreErrorPanel compact error={models.error} onRetry={() => void models.refetch()} />
+            ) : null}
+            {models.data.data.length === 0 && filters.active ? (
+              <FilteredResourceEmpty control={filters} />
+            ) : models.data.data.length === 0 ? (
+              <CoreEmpty
+                title={t('models.emptyTitle')}
+                body={textModel('emptyBody')}
+                action={
+                  <Link className="nb-btn nb-btn--secondary" to="/endpoints?quickstart=1">
+                    {textModel('addService')}
+                  </Link>
+                }
+              />
+            ) : (
+              <DataTable
+                caption={t('models.title')}
+                columns={
+                  models.data.data.some((row) => row.binding_count !== '0')
+                    ? columns
+                    : columns.filter((column) => column.key !== 'sources')
+                }
+                rows={models.data.data}
+                rowKey={(model) => model.id}
+                onRowClick={(model, event) => {
+                  if (
+                    !models.isFetching &&
+                    !models.error &&
+                    !(event.target as HTMLElement).closest('button,a,input,select,textarea,summary')
+                  )
+                    setSelectedModelID(model.id);
+                }}
+              />
+            )}
+            {models.data.data.length ? (
+              <PagePagination
+                metadata={models.data.pagination}
+                {...pager.controls}
+                busy={models.isFetching}
+              />
+            ) : null}
+          </section>
+        ) : (
+          <CoreLoading />
+        )}
+      </div>
     </div>
   );
 }

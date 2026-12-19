@@ -42,7 +42,7 @@ func (r *Repository) EnsureManualEntryInTransaction(ctx context.Context, tx *sql
 	if err != nil {
 		return err
 	}
-	revision, err := addManualSupportTx(ctx, tx, keyID, modelID, now)
+	revision, err := addManualSupportTx(ctx, tx, keyID, modelID, 0, now)
 	if err != nil {
 		return err
 	}

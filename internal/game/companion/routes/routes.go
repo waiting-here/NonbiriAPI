@@ -6,7 +6,7 @@ import "github.com/waiting-here/NonbiriAPI/internal/game"
 func Match(id string) []game.RouteDeclaration {
 	base := "/api/games/" + id + "/companion"
 	out := []game.RouteDeclaration{}
-	for _, r := range [][2]string{{"GET", ""}, {"PUT", "/preferences"}, {"POST", "/matches"}, {"GET", "/matches/{id}"}, {"POST", "/matches/{id}/actions"}, {"POST", "/matches/{id}/abandon"}, {"GET", "/history"}, {"GET", "/matches/{id}/replay"}} {
+	for _, r := range [][2]string{{"GET", ""}, {"PUT", "/preferences"}, {"PATCH", "/preferences"}, {"POST", "/matches"}, {"GET", "/matches/{id}"}, {"POST", "/matches/{id}/actions"}, {"POST", "/matches/{id}/abandon"}, {"GET", "/history"}, {"GET", "/matches/{id}/replay"}} {
 		out = append(out, game.RouteDeclaration{Station: "user", Method: r[0], Pattern: base + r[1]})
 	}
 	return out

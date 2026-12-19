@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Card, EmptyState, ErrorState, LoadingState, SectionHead } from './States';
-import { Button, DataTable, Field, FilterBar, Note } from './ui';
+import { Button, DataTable, Field, TextFilterBar, Note } from './ui';
 import { MarkdownText } from './MarkdownText';
 import { DonationStatusBadge } from './UseSummary';
+import { DonationReviewFacts } from './DonationControlFacts';
 import { DonationHandlingStatus } from './DonationHandling';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePagePager } from '@shared/operations/usePagePager';
@@ -19,7 +20,6 @@ import {
   type UserDonationHistoryItem,
 } from '@shared/operations/userDonationHistory';
 import type { DonationPageRole } from '@shared/operations/donationPages';
-import { validManagementSearch } from '@shared/operations/charityModelPages';
 import { isApiError, isForbidden, isUnauthorized } from '@shared/query/http';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { formatCount } from '@shared/utils/formatNumber';
@@ -114,32 +114,15 @@ export function UserDonationHistory({
         <Note tone="warn">{t('common.donationHistory.denied')}</Note>
       ) : (
         <>
-          <FilterBar
+          <TextFilterBar
+            appliedValue={query}
             query={list}
             onReset={reset}
             activeCount={[query, status].filter(Boolean).length}
-            search={
-              <>
-                <Field
-                  label={t('common.donationHandling.search')}
-                  error={
-                    validManagementSearch(draft)
-                      ? undefined
-                      : t('common.donationHandling.searchInvalid')
-                  }
-                >
-                  {(field) => (
-                    <input
-                      {...field}
-                      type="search"
-                      placeholder={t('common.donationHandling.searchPlaceholder')}
-                      value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
-                    />
-                  )}
-                </Field>
-              </>
-            }
+            label={t('common.donationHandling.search')}
+            placeholder={t('common.donationHandling.searchPlaceholder')}
+            value={draft}
+            onChange={setDraft}
             secondary={
               <Field label={t('common.donationHistory.status')}>
                 {(field) => (
@@ -187,80 +170,82 @@ export function UserDonationHistory({
             ]}
             clearAllLabel={t('common.resetFilter')}
             onClearAll={reset}
-            onSubmit={() => {
-              if (validManagementSearch(draft)) setQuery(draft);
-            }}
+            onSubmit={setQuery}
           />
-          {list.isPending ? (
-            <LoadingState />
-          ) : list.error ? (
-            <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-          ) : list.data ? (
-            <>
-              {list.data.data.length === 0 ? (
-                <EmptyState
-                  title={t('common.donationHistory.empty')}
-                  body={t('common.donationHistory.emptyBody')}
-                  action={
-                    <Button variant="ghost" onClick={reset}>
-                      {t('common.resetFilter')}
-                    </Button>
-                  }
+          <div {...pager.results(title)} className="nb-stack">
+            {list.isPending ? (
+              <LoadingState />
+            ) : list.error ? (
+              <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+            ) : list.data ? (
+              <>
+                {list.data.data.length === 0 ? (
+                  <EmptyState
+                    title={t('common.donationHistory.empty')}
+                    body={t('common.donationHistory.emptyBody')}
+                    action={
+                      <Button variant="ghost" onClick={reset}>
+                        {t('common.resetFilter')}
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <DataTable
+                    caption={title}
+                    rows={list.data.data}
+                    rowKey={(row) => row.id}
+                    selectedKey={selected}
+                    columns={[
+                      {
+                        key: 'description',
+                        header: t('common.donationHistory.donation'),
+                        cell: 'title',
+                        render: view,
+                      },
+                      {
+                        key: 'status',
+                        header: t('common.donationHistory.status'),
+                        cell: 'status',
+                        render: (row) => (
+                          <DonationStatusBadge
+                            decision={row.review_result?.decision}
+                            status={row.status}
+                            summary={row.use_summary}
+                          />
+                        ),
+                      },
+                      {
+                        key: 'created',
+                        header: t('common.donationHistory.created'),
+                        cell: 'meta',
+                        render: (row) => formatDateTime(row.created_at),
+                      },
+                      {
+                        key: 'actions',
+                        header: t('common.workflow.actions'),
+                        cell: 'action',
+                        align: 'action',
+                        render: (row) => (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setSelection({ userId, id: row.id })}
+                          >
+                            {t('management.users.view')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                )}
+                <PagePagination
+                  metadata={list.data.pagination}
+                  {...pager.controls}
+                  busy={list.isFetching}
                 />
-              ) : (
-                <DataTable
-                  caption={title}
-                  rows={list.data.data}
-                  rowKey={(row) => row.id}
-                  selectedKey={selected}
-                  columns={[
-                    {
-                      key: 'description',
-                      header: t('common.donationHistory.donation'),
-                      cell: 'title',
-                      render: view,
-                    },
-                    {
-                      key: 'status',
-                      header: t('common.donationHistory.status'),
-                      cell: 'status',
-                      render: (row) => (
-                        <DonationStatusBadge status={row.status} summary={row.use_summary} />
-                      ),
-                    },
-                    {
-                      key: 'created',
-                      header: t('common.donationHistory.created'),
-                      cell: 'meta',
-                      render: (row) => formatDateTime(row.created_at * 1000),
-                    },
-                    {
-                      key: 'actions',
-                      header: t('common.workflow.actions'),
-                      cell: 'action',
-                      align: 'action',
-                      render: (row) => (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setSelection({ userId, id: row.id })}
-                        >
-                          {t('management.users.view')}
-                        </Button>
-                      ),
-                    },
-                  ]}
-                />
-              )}
-              <PagePagination
-                metadata={list.data.pagination}
-                requestedPage={pager.page}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
-                busy={list.isFetching}
-              />
-            </>
-          ) : null}
+              </>
+            ) : null}
+          </div>
           {selected ? (
             <Card>
               <div className="nb-actions">
@@ -276,6 +261,7 @@ export function UserDonationHistory({
                 <div className="nb-stack">
                   <h3>{t('common.donationHistory.detail')}</h3>
                   <DonationStatusBadge
+                    decision={detail.data.review_result?.decision}
                     status={detail.data.status}
                     summary={detail.data.use_summary}
                   />
@@ -286,11 +272,11 @@ export function UserDonationHistory({
                   <dl className="nb-facts">
                     <div>
                       <dt>{t('common.donationHistory.created')}</dt>
-                      <dd>{formatDateTime(detail.data.created_at * 1000)}</dd>
+                      <dd>{formatDateTime(detail.data.created_at)}</dd>
                     </div>
                     <div>
                       <dt>{t('common.donationHistory.updated')}</dt>
-                      <dd>{formatDateTime(detail.data.updated_at * 1000)}</dd>
+                      <dd>{formatDateTime(detail.data.updated_at)}</dd>
                     </div>
                     <div>
                       <dt>{t('common.donationHistory.keys')}</dt>
@@ -310,10 +296,15 @@ export function UserDonationHistory({
                         )}
                       </dd>
                     </div>
+                    {detail.data.review_result ? (
+                      <div>
+                        <DonationReviewFacts
+                          review={detail.data.review_result}
+                          status={detail.data.status}
+                        />
+                      </div>
+                    ) : null}
                   </dl>
-                  {detail.data.review_result?.reason ? (
-                    <MarkdownText>{detail.data.review_result.reason}</MarkdownText>
-                  ) : null}
                 </div>
               ) : null}
             </Card>

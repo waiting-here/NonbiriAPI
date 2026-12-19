@@ -240,6 +240,10 @@
   }
 
   .ocean-frame {
+    --whale-base: 94px;
+    --dock-width: 940px;
+    --dock-clearance: calc(max(80px, 5rem) + env(safe-area-inset-bottom, 0px));
+    --toolbar-height: max(44px, 3.25rem);
     position: relative;
     width: 100%;
     height: clamp(540px, calc(100dvh - 76px), 860px);
@@ -434,8 +438,12 @@
       filter 0.35s ease;
   }
 
-  .cabin-bed-anchor:hover {
+  .cabin-bed-anchor:enabled:hover {
     transform: translateY(-3px) scale(1.018);
+  }
+
+  .cabin-bed-anchor:disabled {
+    cursor: default;
   }
 
   .ocean-frame.is-drawer-open .cabin-bed-anchor {
@@ -549,7 +557,7 @@
     transition: transform 0.22s ease;
   }
 
-  .cabin-bed-anchor:hover .cabin-bed__blanket {
+  .cabin-bed-anchor:enabled:hover .cabin-bed__blanket {
     transform: translateY(-2px);
   }
 
@@ -668,7 +676,7 @@
   .whale-actor {
     position: absolute;
     left: 53%;
-    bottom: 94px;
+    bottom: var(--whale-base);
     transform: translateX(-50%);
     z-index: 9;
     display: flex;
@@ -1027,15 +1035,131 @@
     pointer-events: none;
   }
 
-  .guest-actor--observed {
-    margin: 0;
+  /* In a neighbor's room the host can be out, or three whales can be
+     present. Keep their words, names and bowl on separate rows. */
+  .visit-room {
+    position: relative;
+    grid-column: 1 / -1;
+    grid-row: 3;
+    align-self: end;
+    z-index: 11;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px 8px calc(76px + env(safe-area-inset-bottom, 0px));
     pointer-events: none;
+    overflow-wrap: anywhere;
   }
-
+  :is(.visit-lines, .visit-party) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: end;
+    gap: 8px;
+  }
+  .visit-lines {
+    gap: 14px;
+  }
+  .visit-lines :is(.whale-speech, .away-sign) {
+    position: relative;
+    inset: auto;
+    transform: none;
+    max-width: min(100%, 21rem);
+    padding: 0.45rem 0.75rem;
+    animation: none;
+  }
+  .visit-lines .whale-speech__speaker {
+    display: block;
+    position: relative;
+    inset: auto;
+    width: fit-content;
+    max-width: calc(100% - 10px);
+    padding: 0.1rem 0.5rem;
+    margin: 0 0 0.25rem;
+    white-space: normal;
+  }
+  .visit-lines .whale-speech__speaker::before {
+    transform: none;
+    border-radius: var(--nb-radius-control);
+    border-inline-start: 4px solid var(--champagne-gold);
+  }
+  .visit-lines .whale-speech__speaker::after {
+    content: none;
+  }
+  .visit-party {
+    align-items: start;
+  }
   .observed-guests {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
+    display: contents;
+  }
+  .visit-actor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    width: max(var(--visit-width), min(6rem, 50% - 4px));
+    max-width: 100%;
+    margin: 0;
+  }
+  .visit-actor > div {
+    display: grid;
+    place-items: end center;
+    width: var(--visit-width);
+    height: calc(var(--visit-width) * 1.08);
+  }
+  .visit-actor .guest-tag {
+    position: static;
+    transform: none;
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+    padding-inline: 0.45em;
+    border-radius: var(--nb-radius-control);
+    text-wrap: balance;
+  }
+  .visit-actor .guest-tag span {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .guest-tag--host {
+    background: #e0f4f1;
+    color: #0e2b27;
+    border-color: #7fcfc1;
+  }
+  .visit-room .diegetic-prop {
+    position: static;
+    flex-direction: row;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    transform: none;
+    gap: 6px;
+  }
+  .visit-room .diegetic-prop__img {
+    width: clamp(60px, 14cqi, 92px);
+  }
+  .visit-room .diegetic-prop__badge {
+    max-width: 100%;
+    flex-wrap: wrap;
+    white-space: normal;
+    padding: 0.24em 0.7em;
+    font-size: 0.72rem;
+    border-radius: var(--nb-radius-control);
+  }
+  @container whale-stage (width < 17.5rem) {
+    .visit-room {
+      padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+  @container whale-stage (width >= 62rem) {
+    .visit-room {
+      padding: 20px 13% 90px;
+    }
+    .visit-room .diegetic-prop {
+      position: absolute;
+      width: 14%;
+      right: 1%;
+      bottom: 6%;
+      flex-direction: column;
+    }
   }
 
   @keyframes guestSwimAway {
@@ -1217,9 +1341,7 @@
    FLOATING GLASS HUD (TOP-LEFT & TOP-RIGHT)
    ========================================================= */
   .hud-top-left {
-    position: absolute;
-    top: 16px;
-    left: 18px;
+    position: relative;
     z-index: 22;
     display: flex;
     align-items: center;
@@ -1232,9 +1354,6 @@
   }
 
   .hud-top-right {
-    position: absolute;
-    top: 16px;
-    right: 18px;
     z-index: 22;
     display: flex;
     align-items: flex-end;
@@ -1261,6 +1380,9 @@
 
   .hud-status-trigger {
     cursor: pointer;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 40px;
     padding: 0.32rem 0.75rem 0.32rem 0.45rem;
     transition:
       background 0.16s ease,
@@ -1292,6 +1414,7 @@
   }
 
   .hud-identity {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -1307,10 +1430,14 @@
   .hud-whale-name {
     font-size: 0.86rem;
     font-weight: 800;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .hud-lv-pill {
+    flex: none;
+    white-space: nowrap;
     padding: 0.06rem 0.4rem;
     border-radius: 999px;
     font-size: 0.68rem;
@@ -1342,6 +1469,7 @@
   }
 
   .hud-chevron {
+    flex: none;
     opacity: 0.75;
     transition: transform 0.2s ease;
   }
@@ -1366,6 +1494,10 @@
 
   .hud-wallets {
     display: flex;
+    flex-wrap: wrap;
+    align-self: stretch;
+    justify-content: flex-end;
+    max-width: 100%;
     gap: 0.45rem;
   }
 
@@ -1401,8 +1533,8 @@
   .hud-resource__add {
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: 26px;
+    height: 26px;
     flex: none;
     border: 0;
     border-radius: 50%;
@@ -1411,6 +1543,10 @@
     background: var(--nb-color-accent-quiet);
   }
 
+  .hud-resource__add > svg {
+    width: min(100%, 18px);
+    height: min(100%, 18px);
+  }
   .hud-resource__add:hover:not(:disabled) {
     background: var(--nb-color-accent-soft);
   }
@@ -1420,9 +1556,30 @@
     cursor: default;
   }
 
+  /* Keep the tools by their trigger, even when the top of the scene is off screen. */
+  .hud-icon-bar,
+  .hud-popover--right {
+    position: absolute;
+    right: max(var(--nb-space-3), (100% - var(--dock-width)) / 2);
+  }
   .hud-icon-bar {
+    bottom: var(--dock-clearance);
+    height: var(--toolbar-height);
+    width: max-content;
+    max-width: calc(100% - 2 * var(--nb-space-3));
     padding: 0.24rem 0.34rem;
     gap: 0.18rem;
+  }
+
+  .hud-icon-bar :is(.hud-icon-btn, .wh-menu-position) {
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .hud-icon-bar .nb-icon {
+    width: min(1em, 22px);
+    height: min(1em, 22px);
   }
 
   .hud-icon-btn {
@@ -1454,9 +1611,14 @@
 
   /* Floating Popover Cards (Status / Sandbox / Custom BG / Help) */
   .hud-popover {
+    /* On short screens the scene scrolls to this panel. Allow a complete control to fit. */
+    --reading-room: min(11rem, 100svh - var(--nb-topbar-height, 4rem) - var(--nb-space-2) - 4px);
     position: absolute;
-    top: calc(100% + 10px);
-    width: min(320px, calc(100vw - 44px));
+    width: min(20rem, 100cqi - 2 * var(--nb-space-3));
+    scroll-margin-block-start: var(--nb-space-2);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    user-select: text;
     padding: 0.9rem 1rem;
     border-radius: 18px;
     background: var(--nb-color-surface-raised);
@@ -1471,11 +1633,24 @@
   }
 
   .hud-popover--left {
+    top: calc(100% + 10px);
     left: 0;
+    max-height: min(
+      max(var(--reading-room), 100svh - 100% - 6rem),
+      calc(
+        max(var(--whale-stage-height, 75svh) - 100% - var(--nb-space-3), var(--whale-scene-space)) -
+          10px - var(--dock-clearance)
+      )
+    );
   }
 
   .hud-popover--right {
-    right: 0;
+    --panel-bottom: calc(var(--dock-clearance) + var(--toolbar-height) + var(--nb-space-2));
+    bottom: var(--panel-bottom);
+    max-height: min(
+      calc(100% - var(--nb-space-2) - var(--panel-bottom)),
+      max(var(--reading-room), 100svh - 5rem - var(--panel-bottom))
+    );
   }
 
   @keyframes popoverFadeIn {
@@ -1489,15 +1664,58 @@
     }
   }
 
+  .hud-popover :is(.nb-btn, .nb-badge) {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .hud-popover .nb-badge {
+    border-radius: var(--nb-radius-control);
+  }
+  .hud-popover input[type='range'] {
+    margin: 0;
+  }
+
   .hud-popover__head {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: 0.5rem;
   }
 
+  .hud-popover__head > div {
+    flex: 1 1 9rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .hud-popover__head > button {
+    flex: none;
+  }
+
+  .wh-name-editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .wh-name-editor > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.35rem;
+  }
+
+  .wh-name-error {
+    color: var(--nb-color-danger);
+  }
+
   .hud-inline-input {
-    flex: 1;
+    flex: 1 1 7em;
     min-width: 0;
     padding: 0.28rem 0.55rem;
     border-radius: 12px;
@@ -1516,6 +1734,8 @@
 
   .hud-meter-label {
     display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.35rem;
     justify-content: space-between;
     font-size: 0.75rem;
     color: var(--nb-color-text-muted);
@@ -1556,6 +1776,47 @@
     transition: width 0.35s ease;
   }
 
+  .ocean-visit-banner :is(.visit-keeper, .visit-actions) {
+    display: flex;
+    align-items: center;
+    gap: min(0.45rem, 9px);
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .visit-keeper h2 {
+    margin: 0;
+    scroll-margin-block-start: min(14svh, 8rem);
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 0.5em;
+    font-size: var(--nb-font-size-sm);
+    line-height: 1.4;
+    font-weight: 700;
+    text-wrap: balance;
+  }
+  .visit-keeper h2 span {
+    font-size: 0.9em;
+    font-weight: 500;
+    color: #d9f2ec;
+  }
+  .ocean-visit-banner :is(.nb-btn, .nb-badge) {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ocean-visit-banner .nb-btn {
+    padding-inline: 0.65em;
+    border-radius: var(--nb-radius-control);
+  }
+  .visit-keeper .nb-badge {
+    border-radius: var(--nb-radius-control);
+    padding-inline: 0.45em;
+  }
+
   /* Visiting Neighbor Floating Banner */
   .ocean-visit-banner {
     position: absolute;
@@ -1575,16 +1836,6 @@
     gap: 0.65rem;
     flex-wrap: wrap;
     box-shadow: 0 8px 24px rgba(5, 18, 30, 0.26);
-  }
-
-  .visit-banner-select {
-    max-width: 240px;
-    padding: 0.28rem 0.55rem;
-    border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.26);
-    background: rgba(8, 25, 40, 0.72);
-    color: #f4fbfd;
-    font-size: 0.76rem;
   }
 
   /* =========================================================
@@ -1644,9 +1895,9 @@
     bottom: 16px;
     transform: translateX(-50%);
     z-index: 27;
-    width: min(940px, calc(100% - 42px));
+    width: min(var(--dock-width), calc(100% - 42px));
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(min-content, 1fr));
     align-items: center;
     gap: 0.2rem;
     padding: 0.45rem 0.65rem;
@@ -1669,7 +1920,7 @@
     align-items: center;
     gap: 0.42rem;
     min-height: 40px;
-    min-width: 0;
+    min-width: 1.5rem;
     transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
   }
 
@@ -2056,6 +2307,7 @@
 
   .ui-switch-row {
     display: flex;
+    min-height: 38px;
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
@@ -2067,12 +2319,16 @@
 
   .ui-switch-row > span {
     display: inline-flex;
+    min-width: 0;
+    overflow-wrap: anywhere;
     align-items: center;
     gap: 0.35rem;
   }
 
-  .ui-switch {
+  input.ui-switch {
     position: relative;
+    min-width: 0;
+    min-height: 0;
     appearance: none;
     flex: none;
     width: 41px;
@@ -2085,8 +2341,10 @@
     transition: background 150ms;
   }
 
-  .ui-switch::before {
+  input.ui-switch::before {
     content: '';
+    border: none;
+    transform: none;
     position: absolute;
     top: 2px;
     left: 2px;
@@ -2098,12 +2356,12 @@
     transition: transform 150ms;
   }
 
-  .ui-switch:checked {
+  input.ui-switch:checked {
     background: var(--sky-blue);
     border-color: var(--sky-blue);
   }
 
-  .ui-switch:checked::before {
+  input.ui-switch:checked::before {
     transform: translateX(18px);
   }
 
@@ -2377,14 +2635,7 @@
     }
 
     .hud-top-left {
-      top: 10px;
-      left: 10px;
-      max-width: 48%;
       gap: 0.35rem;
-    }
-
-    .hud-lv-pill {
-      display: none;
     }
 
     .hud-mini-meter {
@@ -2392,17 +2643,11 @@
     }
 
     .hud-top-right {
-      top: 10px;
-      right: 10px;
-      flex-direction: column;
-      align-items: flex-end;
       gap: 0.32rem;
     }
 
     .hud-wallets {
       gap: 0.26rem;
-      flex-wrap: wrap;
-      justify-content: flex-end;
     }
 
     .hud-icon-bar {
@@ -2415,9 +2660,7 @@
       height: 32px;
     }
 
-    /* Prevent popovers from bleeding past left/right screen edges on mobile */
     .hud-popover {
-      width: min(304px, calc(100vw - 24px));
       padding: 0.8rem 0.88rem;
       border-radius: 16px;
     }
@@ -2434,7 +2677,7 @@
       transform: translateX(-50%);
     }
 
-    .cabin-bed-anchor:hover {
+    .cabin-bed-anchor:enabled:hover {
       transform: translateX(-50%) translateY(-2px) scale(1.02);
     }
 
@@ -2485,9 +2728,14 @@
     }
 
     /* Actors positioned cleanly on the seashell rug above the two corner props */
+    .ocean-frame {
+      --whale-base: 152px;
+      --dock-width: 640px;
+      --toolbar-height: 44px;
+    }
+
     .whale-actor {
       left: 50%;
-      bottom: 152px;
       z-index: 11;
     }
 
@@ -2608,30 +2856,24 @@
       transform-origin: bottom right;
     }
 
-    /* Horizontal scrollable quick-action chip strip instead of tall vertical column blocking the window */
+    /* The scene reserves a row for these actions. Keep every action visible at larger text sizes. */
     .stage-quick-pills {
       top: 56px;
       left: 10px;
       right: 10px;
       flex-direction: row;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 0.36rem;
-      overflow-x: auto;
-      scrollbar-width: none;
+      gap: min(0.36rem, 7px);
       padding: 2px 2px 4px;
-      pointer-events: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-
-    .stage-quick-pills::-webkit-scrollbar {
-      display: none;
     }
 
     .floating-action-pill {
-      flex: 0 0 auto;
-      white-space: nowrap;
-      padding: 0.28rem 0.62rem;
+      max-width: 100%;
+      min-height: 40px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      padding: 0.28rem min(0.62rem, 10px);
       font-size: 0.72rem;
     }
 
@@ -2645,17 +2887,11 @@
       border-radius: 14px;
     }
 
-    .visit-banner-select {
-      max-width: 100%;
-      flex: 1 1 150px;
-      min-width: 0;
-    }
-
     /* Bottom Glass Dock & Slide-Up Sheet */
     .floating-dock {
       bottom: calc(8px + env(safe-area-inset-bottom, 0px));
       width: calc(100% - 16px);
-      max-width: 640px;
+      max-width: var(--dock-width);
       padding: 0.26rem 0.32rem;
       gap: 0.1rem;
     }
@@ -2733,13 +2969,6 @@
       opacity: 0.86;
     }
 
-    /* Row 1 Left: Whale Avatar + Name + Mini Meters */
-    .hud-top-left {
-      top: calc(8px + env(safe-area-inset-top, 0px));
-      left: 10px;
-      max-width: calc(100% - 20px);
-    }
-
     .hud-status-trigger {
       padding: 0.24rem 0.56rem 0.24rem 0.34rem;
       gap: 0.38rem;
@@ -2752,10 +2981,6 @@
 
     .hud-whale-name {
       font-size: 0.8rem;
-      max-width: 78px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
 
     .hud-mini-meter {
@@ -2768,16 +2993,11 @@
       font-size: 0.68rem;
     }
 
-    /* Row 1 Right: Compact Wallets (hide redundant trough grams pill since bowl badge is right below!) */
     .hud-top-right {
-      top: calc(8px + env(safe-area-inset-top, 0px));
-      right: 10px;
-      max-width: 58%;
       gap: 0.28rem;
     }
 
     .hud-wallets {
-      flex-wrap: nowrap;
       gap: 0.22rem;
     }
 
@@ -2799,11 +3019,6 @@
     .hud-resource .hud-coin-img {
       width: 15px;
       height: 15px;
-    }
-
-    .hud-resource__add {
-      width: 20px;
-      height: 20px;
     }
 
     /* Row 2: Horizontal quick-action strip right under the single top HUD row! */
@@ -2828,8 +3043,8 @@
       width: min(214px, 56vw);
     }
 
-    .whale-actor {
-      bottom: 146px;
+    .ocean-frame {
+      --whale-base: 146px;
     }
 
     .whale-actor--shifted {
@@ -2927,25 +3142,48 @@
   }
 
   @media (max-width: 380px) {
-    .hud-mini-bars {
-      display: none;
-    }
-
     .dock-item__label {
       font-size: 0.61rem;
     }
 
     .floating-action-pill {
-      padding: 0.24rem 0.52rem;
+      padding: 0.24rem min(0.52rem, 9px);
       font-size: 0.69rem;
+    }
+  }
+
+  @container whale-stage (width < 14rem) {
+    .hud-identity__row {
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .hud-status-trigger {
+      gap: 6px;
+      padding-inline: 10px;
+      border-radius: var(--nb-radius-card);
+    }
+
+    .hud-status-trigger .hud-chevron {
+      width: 18px;
+      height: 18px;
+    }
+
+    .hud-popover {
+      padding: 12px;
+    }
+
+    .hud-popover .nb-btn {
+      padding-inline: 10px;
+      border-radius: var(--nb-radius-control);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .deck-panel,
     .dock-item,
-    .ui-switch,
-    .ui-switch::before {
+    input.ui-switch,
+    input.ui-switch::before {
       transition: none;
     }
 

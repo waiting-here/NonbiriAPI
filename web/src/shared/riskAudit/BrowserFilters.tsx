@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field, FilterBar } from '@shared/components/ui';
 import type { BrowserFilters as Filters } from './browserAPI';
+import { browserMinimum } from './auditWindow';
 
 export function BrowserFilters({
   filters,
@@ -15,6 +16,10 @@ export function BrowserFilters({
   const { t } = useTranslation();
   const [search, setSearch] = useState(filters.q ?? '');
   const [minimum, setMinimum] = useState(filters.min_users ?? '2');
+  const { value: count, error } = browserMinimum(minimum);
+  const pending =
+    count !== null &&
+    (search.trim() !== (filters.q ?? '').trim() || count !== (filters.min_users ?? '2'));
   return (
     <FilterBar
       role="search"
@@ -24,7 +29,12 @@ export function BrowserFilters({
         Number(!!filters.lookback_hours) +
         Number(!!filters.min_users)
       }
-      onSubmit={() => update({ q: search.trim(), min_users: minimum === '2' ? '' : minimum })}
+      submitDisabled={count === null}
+      onSubmit={() => {
+        if (count === null) return;
+        setMinimum(count);
+        update({ q: search.trim(), min_users: count === '2' ? '' : count });
+      }}
       onReset={() => {
         setSearch('');
         setMinimum('2');
@@ -46,6 +56,13 @@ export function BrowserFilters({
             />
           )}
         </Field>
+      }
+      footer={
+        pending && (
+          <small role="status" className="nb-muted">
+            {t('common.searchNotApplied')}
+          </small>
+        )
       }
       secondaryAlwaysVisible
       secondary={
@@ -76,13 +93,24 @@ export function BrowserFilters({
               </select>
             )}
           </Field>
-          <Field label={t('common.audit.browsers.minimum')} size="short">
+          <Field
+            label={t('common.audit.browsers.minimum')}
+            size="short"
+            error={
+              error
+                ? t(
+                    error === 'minimumTooLarge'
+                      ? 'common.audit.browsers.minimumTooLarge'
+                      : 'common.audit.browsers.minimumError',
+                  )
+                : undefined
+            }
+          >
             {(props) => (
               <input
                 {...props}
-                type="number"
-                min="2"
-                step="1"
+                type="text"
+                inputMode="numeric"
                 value={minimum}
                 onChange={(event) => setMinimum(event.target.value)}
               />

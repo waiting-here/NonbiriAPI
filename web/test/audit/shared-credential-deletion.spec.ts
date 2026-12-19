@@ -336,9 +336,10 @@ test('protocol unlink preserves a shared credential and deletion refreshes donat
       .click();
     await credentials.getByRole('button', { name: c.deleteCredential, exact: true }).click();
     const deleteDialog = page.getByRole('alertdialog', { name: c.deleteCredential, exact: true });
-    await expect(deleteDialog).toContainText(c.allCredentialUsesEffect);
+    await expect(deleteDialog).toContainText(services.deleteOnlyBody);
+    await expect(deleteDialog).not.toContainText(c.allCredentialUsesEffect);
     const deleted = responseFor(page, 'DELETE', '/api/credentials/' + shared.id);
-    await deleteDialog.getByRole('button', { name: c.delete, exact: true }).click();
+    await deleteDialog.getByRole('button', { name: c.deleteCredential, exact: true }).click();
     expect((await deleted).status()).toBe(204);
     await expect(deleteDialog).not.toBeVisible();
 

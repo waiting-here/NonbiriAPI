@@ -7,27 +7,69 @@ import type { Level } from '@shared/fatfish/engine/types';
 import { blankLevel, localValidation } from './draft';
 import { ExamplePicker } from './ExamplePicker';
 
-const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const reply = (body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
 describe('Fat Fish example picker', () => {
   const manifest = (entry: { id: string; title: string; url: string; content_hash: string }) => ({
-    format: 'nonbiri-fatfish-examples', version: 1, license: 'AGPL-3.0', source: 'Bundled examples',
-    examples: [entry, ...Array.from({ length: 7 }, (_, index) => ({ ...entry, id: `other_${index}`, title: `Other ${index}` }))],
+    format: 'nonbiri-fatfish-examples',
+    version: 1,
+    license: 'AGPL-3.0',
+    source: 'Bundled examples',
+    examples: [
+      entry,
+      ...Array.from({ length: 7 }, (_, index) => ({
+        ...entry,
+        id: `other_${index}`,
+        title: `Other ${index}`,
+      })),
+    ],
   });
   it('imports and downloads a bundled level', async () => {
-    const level = blankLevel(), onImport = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const level = blankLevel(),
+      onImport = vi.fn();
     const path = '/examples/fatfish/01-example.fatfish.json';
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('manifest.json')
-      ? reply(manifest({ id: 'first', title: 'First example', url: path, content_hash: contentHash(level) }))
-      : reply(level)));
-    const view = await renderWithProviders(<ExamplePicker onImport={onImport} />, { station: 'admin', role: 'admin' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith('manifest.json')
+          ? reply(
+              manifest({
+                id: 'first',
+                title: 'First example',
+                url: path,
+                content_hash: contentHash(level),
+              }),
+            )
+          : reply(level),
+      ),
+    );
+    const view = await renderWithProviders(<ExamplePicker onImport={onImport} />, {
+      station: 'admin',
+      role: 'admin',
+    });
     await view.user.click(await screen.findByRole('button', { name: 'Load into draft' }));
-    await waitFor(() => expect(onImport).toHaveBeenCalledWith({ title: 'First example', description: '', level, pendingFishCount: 0 }));
+    await waitFor(() =>
+      expect(onImport).toHaveBeenCalledWith({
+        title: 'First example',
+        description: '',
+        level,
+        pendingFishCount: 0,
+      }),
+    );
     const createObjectURL = vi.fn(() => 'blob:example');
     const revokeObjectURL = vi.fn();
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
     let downloaded = '';
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { downloaded = this.download; });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloaded = this.download;
+    });
     await view.user.click(screen.getByRole('button', { name: 'Download JSON' }));
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(downloaded).toBe('first.fatfish.json');
@@ -43,7 +85,7 @@ describe('Fat Fish example picker', () => {
       const file = readFileSync(`public${example.url}`, 'utf8');
       expect(new TextEncoder().encode(file).byteLength).toBeLessThanOrEqual(256 * 1024);
       const level = JSON.parse(file) as Level;
-      expect(level.engine_version).toBe(3);
+      expect(level.engine_version).toBe(4);
       expect(localValidation(level)).toBeNull();
       expect(contentHash(level)).toBe(example.content_hash);
     }

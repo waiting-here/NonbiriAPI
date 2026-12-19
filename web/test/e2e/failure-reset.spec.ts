@@ -15,7 +15,11 @@ for (const scenario of [
     const station = scenario.role === 'admin' ? 'admin' : 'user';
     const origin = station === 'admin' ? ADMIN_ORIGIN : USER_ORIGIN;
     const api = station === 'admin' ? '/admin/api' : '/api/steward';
-    const copy = (scenario.language === 'zh' ? zh : en).common.failureReset;
+    const common = (scenario.language === 'zh' ? zh : en).common;
+    const copy = common.failureReset;
+    const conflict = station === 'user';
+    const last = copy.item.replace('{{donation}}', '1').replace('{{key}}', '101');
+    const jump = { name: common.pageControls.jump, exact: true };
     await page.setViewportSize({ width: scenario.width, height: 900 });
     await page.addInitScript(({ language, theme }) => {
       localStorage.setItem('nb.lang', language);
@@ -113,15 +117,20 @@ for (const scenario of [
       }
       const items: FailureResetRef[] = body.items;
       const revision = String(BigInt(items[0].expected_revision) + BigInt(items.length));
+      const skipLast = conflict && items[0].key_id === '101';
       await route.fulfill({
         json: {
           results: items.map((item) => ({
             donation_id: item.donation_id,
             key_id: item.key_id,
-            status: 'reset',
-            revision,
+            status: skipLast ? 'conflict' : 'reset',
+            revision: skipLast ? '108' : revision,
           })),
-          counts: { processed: String(items.length), reset: String(items.length), skipped: '0' },
+          counts: {
+            processed: String(items.length),
+            reset: skipLast ? '0' : String(items.length),
+            skipped: skipLast ? '1' : '0',
+          },
         },
       });
     });
@@ -136,16 +145,44 @@ for (const scenario of [
     await control.getByRole('button', { name: copy.all, exact: true }).click();
     const confirmation = page.getByRole('alertdialog', { name: copy.title });
     await expect(confirmation).toContainText('101');
+    const selected = confirmation.getByRole('group', { name: copy.selection, exact: true });
+    await expect(selected).not.toContainText(last);
+    await confirmation.getByRole('textbox', jump).fill('6');
+    await confirmation.getByRole('textbox', jump).press('Enter');
+    await expect(selected).toContainText(last);
+    await expect(selected).toBeFocused();
+    await expect(selected).toBeInViewport();
+    expect(await confirmation.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth)).toBe(
+      true,
+    );
+    expect(requests.map((r) => r.path.endsWith('/selection'))).toEqual([true, true]);
     await confirmation.getByRole('button', { name: copy.title, exact: true }).click();
     await expect(control.getByRole('button', { name: copy.resume, exact: true })).toBeVisible();
     expect(requests.map((r) => r.path.endsWith('/selection'))).toEqual([true, true, false]);
     await control.getByRole('button', { name: copy.resume, exact: true }).click();
-    await expect(control.getByRole('status')).toContainText(
-      scenario.language === 'zh' ? '重置 101 项' : '101 reset',
-    );
+    await expect(control.getByRole('status')).toContainText(conflict ? '100 reset' : '重置 101 项');
     expect(requests).toHaveLength(5);
     expect(requests[3]).toEqual(requests[2]);
     expect(requests[4].items?.[0].expected_revision).toBe('107');
+    const results = control.getByRole('group', { name: copy.results, exact: true });
+    await expect(results).not.toContainText(last);
+    if (conflict) {
+      const skipped = control.getByRole('button', {
+        name: copy.skippedOnly.replace('{{count}}', '1'),
+        exact: true,
+      });
+      await skipped.click();
+      await expect(skipped).toHaveAttribute('aria-pressed', 'true');
+      await expect(results).toContainText(copy.conflict);
+      await expect(results.getByRole('listitem')).toHaveCount(1);
+    } else {
+      await control.getByRole('textbox', jump).fill('6');
+      await control.getByRole('textbox', jump).press('Enter');
+      await expect(results).toBeFocused();
+      await expect(results).toContainText(copy.reset);
+    }
+    await expect(results).toContainText(last);
+    expect(requests).toHaveLength(5);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );

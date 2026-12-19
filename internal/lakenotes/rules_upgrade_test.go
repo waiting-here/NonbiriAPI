@@ -12,7 +12,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration"
 )
 
 func TestRulesUpgradeReplaysOriginalPlayerReceiptsAfterRestart(t *testing.T) {
@@ -90,6 +90,7 @@ func TestRulesUpgradeReplaysOriginalPlayerReceiptsAfterRestart(t *testing.T) {
 		6700: collection.freshJSON, 6701: acted.freshJSON, 6702: exchanged.freshJSON,
 		6703: begun.freshJSON, 6704: saved.freshJSON, 6705: paused.freshJSON, 6706: resumed.freshJSON, 6707: last.freshJSON,
 	} {
+		body = bytes.TrimSuffix(body, []byte{'\n'})
 		h, err := idempotency.KeyHash(testKey(key))
 		if err != nil {
 			t.Fatal(err)

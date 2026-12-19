@@ -117,7 +117,7 @@ func TestHTTPLogSearchContinuesAfterFiveSeconds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	request := httptest.NewRequest(http.MethodGet, "/api/logs?status=201&page=1&page_size=10", nil)
+	request := httptest.NewRequest(http.MethodGet, "/api/logs?status=201&page=1&page_size=10&lookback_seconds=999001", nil)
 	request.Header.Set("Prefer", "respond-async")
 	response := httptest.NewRecorder()
 	start := time.Now()
@@ -130,6 +130,11 @@ func TestHTTPLogSearchContinuesAfterFiveSeconds(t *testing.T) {
 		pending.Status != "running" || pending.ID == "" || time.Since(start) < logPageTimeout {
 		t.Fatalf("promotion after %s: %d %s", time.Since(start), response.Code, response.Body)
 	}
+	if response.Header().Get("X-Nonbiri-Log-Window") != "1000,1000001" {
+		t.Fatal("missing exact time window at handoff")
+	}
+	// Recomputing the relative window in the worker would lose all 23 matches.
+	f.clock.Advance(time.Second)
 	if err := held.Close(); err != nil {
 		t.Fatal(err)
 	}

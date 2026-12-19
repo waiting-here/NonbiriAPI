@@ -69,6 +69,10 @@ func addDuelCatalogMetadata() {
 	}
 }
 
+func isDuelKey(key string) bool {
+	return strings.HasPrefix(key, "game_bidding_") || strings.HasPrefix(key, "game_likes_") || strings.HasPrefix(key, "game_gwent_")
+}
+
 func isDuelTicketKey(key string) bool {
-	return (strings.HasPrefix(key, "game_bidding_") || strings.HasPrefix(key, "game_likes_") || strings.HasPrefix(key, "game_gwent_")) && strings.HasSuffix(key, "_ticket_milli")
+	return isDuelKey(key) && strings.HasSuffix(key, "_ticket_milli")
 }

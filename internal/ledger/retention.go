@@ -55,8 +55,14 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 		return RetentionResult{}, err
 	}
 	defer tx.Rollback()
+	// A hold can be added after the readiness check. Only the writer's
+	// snapshot can rule out all active holds for this batch. Expiry alone
+	// does not release a hold.
 	var before int64
-	err = tx.QueryRowContext(ctx, `SELECT through_seq,details_before FROM credit_compaction WHERE id=1`).Scan(&through, &before)
+	var activeHolds bool
+	err = tx.QueryRowContext(ctx, `SELECT through_seq,details_before,
+ EXISTS(SELECT 1 FROM legal_holds WHERE state='active')
+ FROM credit_compaction WHERE id=1`).Scan(&through, &before, &activeHolds)
 	if err != nil {
 		return RetentionResult{}, err
 	}
@@ -89,7 +95,7 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 				return RetentionResult{}, err
 			}
 			op := retentionOperation{id: result.OperationID, seq: result.LedgerSeq, source: result.SourceType, sourceID: result.SourceID}
-			if err = compactOperation(ctx, tx, op); err != nil {
+			if err = compactOperation(ctx, tx, op, activeHolds); err != nil {
 				return RetentionResult{}, err
 			}
 		}
@@ -114,7 +120,7 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 		if _, err := tx.ExecContext(ctx, "DELETE FROM credit_retention_work WHERE ledger_seq=?", op.seq); err != nil {
 			return RetentionResult{}, err
 		}
-		if err := compactOperation(ctx, tx, op); err != nil {
+		if err := compactOperation(ctx, tx, op, activeHolds); err != nil {
 			return RetentionResult{}, err
 		}
 	}
@@ -203,8 +209,8 @@ func addOpeningBalances(ctx context.Context, tx *sql.Tx, balances map[int64]Amou
 	return nil
 }
 
-func compactOperation(ctx context.Context, tx *sql.Tx, operation retentionOperation) error {
-	protected, sourceExists, err := retentionSource(ctx, tx, operation)
+func compactOperation(ctx context.Context, tx *sql.Tx, operation retentionOperation, activeHolds bool) error {
+	protected, sourceExists, err := retentionSource(ctx, tx, operation, activeHolds)
 	if err != nil || protected {
 		return err
 	}
@@ -238,7 +244,7 @@ var typedRetentionSources = func() map[sourceType]creditretention.Source {
 	return m
 }()
 
-func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperation) (protected, exists bool, err error) {
+func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperation, activeHolds bool) (protected, exists bool, err error) {
 	if sourceType(operation.source) != sourceOperation {
 		rule, ok := typedRetentionSources[sourceType(operation.source)]
 		if !ok {
@@ -258,25 +264,35 @@ func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperati
 			return
 		}
 	}
-	// Watch one actual legal protection and every relationship it uses. On
-	// release or reassignment a fresh write snapshot can select another hold.
+	if activeHolds {
+		protected, err = watchRetentionHold(ctx, tx, operation)
+		if protected || err != nil {
+			return
+		}
+	}
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM fatfish_challenges WHERE ticket_operation_id=? AND terminal_at_ms IS NULL)`, operation.id).Scan(&protected)
+	return
+}
+
+// Watch one actual legal protection and every relationship it uses. On
+// release or reassignment a fresh write snapshot can select another hold.
+func watchRetentionHold(ctx context.Context, tx *sql.Tx, operation retentionOperation) (bool, error) {
 	var hold string
 	var log, key sql.NullInt64
 	var claim sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT h.id,l.id,CASE WHEN l.logical_request_id=c.logical_request_id THEN c.id END,NULL
+	err := tx.QueryRowContext(ctx, `SELECT h.id,l.id,CASE WHEN l.logical_request_id=c.logical_request_id THEN c.id END,NULL
  FROM request_logs l JOIN legal_holds h ON h.object_kind='request_log' AND h.object_ref=CAST(l.id AS TEXT) AND h.state='active'
  LEFT JOIN dispatch_claims c ON c.id=?1
  WHERE l.logical_request_id=?1 OR l.logical_request_id=(SELECT logical_request_id FROM dispatch_claims WHERE id=?1)
  OR (?2='operation' AND l.logical_request_id='req_'||substr(?1,4))
  UNION ALL SELECT h.id,NULL,c.id,k.id FROM dispatch_claims c JOIN donation_keys k ON k.id=c.donation_key_id
  JOIN legal_holds h ON h.object_kind='donation' AND h.object_ref=CAST(k.donation_id AS TEXT) AND h.state='active' WHERE c.id=?1 LIMIT 1`, operation.sourceID, operation.source).Scan(&hold, &log, &claim, &key)
-	if err == nil {
-		_, err = tx.ExecContext(ctx, `INSERT INTO credit_retention_work(ledger_seq,hold_id,log_id,claim_id,donation_key_id) VALUES(?,?,?,?,?)`, operation.seq, hold, log, claim, key)
-		return true, exists, err
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, exists, err
+	if err != nil {
+		return false, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM fatfish_challenges WHERE ticket_operation_id=? AND terminal_at_ms IS NULL)`, operation.id).Scan(&protected)
-	return
+	_, err = tx.ExecContext(ctx, `INSERT INTO credit_retention_work(ledger_seq,hold_id,log_id,claim_id,donation_key_id) VALUES(?,?,?,?,?)`, operation.seq, hold, log, claim, key)
+	return true, err
 }

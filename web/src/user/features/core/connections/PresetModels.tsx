@@ -1,4 +1,5 @@
 import { defaultBindingServices, isOpenAIConnector } from '@shared/nativeServices';
+import { personalNameError, catalogTextError } from '../catalogInput';
 import { CoreErrorPanel } from '../components';
 import type { DiscoveryModel } from './types';
 import { Link, useLocation } from 'react-router';
@@ -167,7 +168,7 @@ export function PresetModelRow({
   if (bulk && generation !== bulk.generation) {
     setGeneration(bulk.generation);
     if (!edited && !model) {
-      if (bulk.provider.trim()) setBase((prev) => ({ ...prev, provider: bulk.provider.trim() }));
+      if (bulk.provider) setBase((prev) => ({ ...prev, provider: bulk.provider }));
       if (bulk.types.length) setTypes(bulk.types);
       if (bulk.services.length) {
         const next = { ...services };
@@ -275,7 +276,7 @@ export function PresetModelRow({
             entries: [
               {
                 upstream_model_id: names[target.entry.entry_id] ?? target.entry.upstream_model_id,
-                provider: provider.trim(),
+                provider: prefixError ? base.provider : provider,
               },
             ],
           });
@@ -287,7 +288,7 @@ export function PresetModelRow({
         const result = await operation.run({
           kind: 'model',
           row: mapping.model_id,
-          input: { provider: provider.trim(), model: name.trim(), model_types: types },
+          input: { provider, model: name, model_types: types },
         });
         if (result.kind === 'model') saved = result.model;
       }
@@ -399,12 +400,16 @@ export function PresetModelRow({
       setReviewing(false);
     }
   };
+  const prefixError = personalNameError(t, provider, true);
+  const modelError = personalNameError(t, name);
   const nameError =
-    plan?.invalid || !provider.trim() || !name.trim()
+    prefixError ??
+    modelError ??
+    (plan?.invalid || !provider || !name
       ? t('user.models.callNameInvalid')
       : suggestion
         ? t('user.models.nameTaken')
-        : undefined;
+        : undefined);
   const duplicateSource = Boolean(
     (existing || direct) &&
     model &&
@@ -429,9 +434,10 @@ export function PresetModelRow({
     duplicateSource && t('user.models.sourceAlreadyAdded'),
     unavailable && t('common.connections.upstreamModel'),
     !targets.length && t('common.nativeServices.title'),
-    targets.some(
-      (target) => !(names[target.entry.entry_id] ?? target.entry.upstream_model_id).trim(),
-    ) && t('common.connections.upstreamModel'),
+    targets.some(({ entry }) => {
+      const value = names[entry.entry_id] ?? entry.upstream_model_id;
+      return !value || (editableUpstream && Boolean(catalogTextError(t, value)));
+    }) && t('common.connections.upstreamModel'),
     !model && existing && t('common.connections.existingModel'),
     !model && !existing && nameError,
     !model && !existing && !types.length && t('common.modelTypes.title'),
@@ -512,6 +518,7 @@ export function PresetModelRow({
             ) : null}
             {editableUpstream && selected ? (
               <Field
+                error={catalogTextError(t, names[entry.entry_id] ?? entry.upstream_model_id)}
                 label={
                   t('common.connections.upstreamModel') +
                   ' · ' +
@@ -523,7 +530,6 @@ export function PresetModelRow({
                     {...props}
                     value={names[entry.entry_id] ?? entry.upstream_model_id}
                     disabled={locked}
-                    maxLength={512}
                     onChange={(event) => {
                       setEdited(true);
                       setNames((previous) => ({
@@ -574,6 +580,7 @@ export function PresetModelRow({
               accountId={accountId}
               scope={identity}
               listType="mapping-existing-models"
+              searchLimit={512}
               title={t('common.connections.existingModel')}
               emptyDescription={t('common.connections.noExistingModel')}
               searchPlaceholder={t('common.connections.modelSearch')}
@@ -617,7 +624,7 @@ export function PresetModelRow({
             <>
               {!compact ? (
                 <>
-                  <Field label={t('common.connections.provider')}>
+                  <Field label={t('common.connections.provider')} error={prefixError}>
                     {(props) => (
                       <input
                         {...props}
@@ -630,7 +637,7 @@ export function PresetModelRow({
                       />
                     )}
                   </Field>
-                  <Field label={t('common.connections.model')}>
+                  <Field label={t('common.connections.model')} error={modelError}>
                     {(props) => (
                       <input
                         {...props}
@@ -759,7 +766,7 @@ export function PresetModelRow({
       ) : (
         options
       )}
-      {!compact && !model && !existing && nameError ? (
+      {!compact && !model && !existing && !prefixError && !modelError && nameError ? (
         <Note tone="warn">
           {nameError}{' '}
           {suggestion ? (

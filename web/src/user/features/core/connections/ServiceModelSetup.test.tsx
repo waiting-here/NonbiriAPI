@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { StrictMode } from 'react';
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import userEn from '../../../i18n/en.json';
+import { getCatalogSelection } from '../pageApi';
 import { ServiceModelSetup } from './ServiceModelSetup';
 
 const fixture = (name: string) =>
@@ -27,6 +28,7 @@ const catalog = {
   pagination: { page: '1', page_size: 20, total_items: '2', total_pages: '1' },
 };
 const run = vi.fn();
+vi.mock('../pageApi', () => ({ getCatalogSelection: vi.fn() }));
 vi.mock('./api', () => ({ connectionAPI: { models: vi.fn().mockResolvedValue({ data: [] }) } }));
 vi.mock('../numberedQueries', () => ({
   useNumberedCatalog: () => ({ data: catalog, isPending: false, isFetching: false }),
@@ -169,4 +171,84 @@ it('keeps the unsubmitted search when returning from manual list maintenance', a
   expect(screen.queryByRole('searchbox')).toBeNull();
   await view.user.click(screen.getByRole('tab', { name: userEn.user.services.pulledModels }));
   expect(screen.getByRole('searchbox')).toHaveValue('same-prefix-target-b');
+});
+
+it('keeps selected models but stops selecting old search results while typing', async () => {
+  const view = await renderWithProviders(
+    <ServiceModelSetup
+      accountId="1"
+      entry={fixture('endpoint.json')}
+      entryKey={fixture('endpoint_key.json')}
+    />,
+    { station: 'user', role: 'user', locale: 'en' },
+  );
+  const query = screen.getByRole('searchbox');
+  const selected = screen.getByLabelText('retained-model');
+  const choice = screen.getByLabelText('another-model');
+  const page = screen.getByRole('button', { name: /Select this page/ });
+  const search = screen.getByRole('button', { name: 'Search' });
+  await view.user.click(selected);
+  expect(query).not.toHaveAttribute('maxlength');
+  const valid = '🐋'.repeat(512);
+  fireEvent.change(query, { target: { value: valid + 'A' } });
+  expect(query).toHaveValue(valid + 'A');
+  expect(query).toHaveAttribute('aria-invalid', 'true');
+  expect(search).toBeDisabled();
+  fireEvent.submit(query.closest('form')!);
+  expect(page).toBeDisabled();
+  expect(choice).toBeDisabled();
+  expect(selected).toBeChecked();
+  fireEvent.change(query, { target: { value: valid } });
+  expect(page).toBeDisabled();
+  expect(search).toBeEnabled();
+  expect(screen.getByText(/search to update/i)).toBeVisible();
+  await view.user.click(search);
+  expect(choice).toBeEnabled();
+  expect(page).toBeEnabled();
+  expect(selected).toBeChecked();
+  fireEvent.change(query, { target: { value: 'unsubmitted' } });
+  expect(choice).toBeDisabled();
+  fireEvent.change(query, { target: { value: valid } });
+  expect(choice).toBeEnabled();
+});
+
+it('ignores a late all-matches selection after the search draft changes', async () => {
+  const before = catalog.pagination;
+  Object.assign(catalog, {
+    selection_revision: 'v1',
+    pagination: { ...before, total_items: '24', total_pages: '2' },
+  });
+  try {
+    type Selection = Awaited<ReturnType<typeof getCatalogSelection>>;
+    let finish!: (rows: Selection) => void;
+    const response = new Promise<Selection>((resolve) => {
+      finish = resolve;
+    });
+    vi.mocked(getCatalogSelection).mockReturnValueOnce(response);
+    const view = await renderWithProviders(
+      <ServiceModelSetup
+        accountId="1"
+        entry={fixture('endpoint.json')}
+        entryKey={fixture('endpoint_key.json')}
+      />,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    const all = screen.getByRole('button', { name: /Select all matches/ });
+    await view.user.click(all);
+    expect(all).toBeDisabled();
+    const signal = vi.mocked(getCatalogSelection).mock.calls.at(-1)!.at(-1) as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'new search' } });
+    expect(signal.aborted).toBe(true);
+    await act(async () => {
+      finish(catalog.automatic_entries as Selection);
+      await response;
+    });
+    expect(all).toBeDisabled();
+    expect(screen.queryByText('Selected model preview')).toBeNull();
+    expect(screen.getByLabelText('retained-model')).not.toBeChecked();
+  } finally {
+    catalog.pagination = before;
+    Reflect.deleteProperty(catalog, 'selection_revision');
+  }
 });

@@ -6,10 +6,10 @@ import {
 import { BindingRouteGuide, BindingServiceEditor } from './charity/BindingRouteGuide';
 import { Fold } from './ui';
 import type { NativeService } from '@shared/nativeServices';
-import { smartBackoffDeadline } from '@shared/operations/smartBackoff';
+import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { Button } from '@shared/components/ui/Button';
 import { Field } from './ui/Field';
-import { FilterBar } from './ui/FilterBar';
+import { TextFilterBar } from './ui/TextFilterBar';
 import { KeyStateFilter } from './charity/KeyStateFilter';
 import type { KeyStateFilter as KeyState } from '@shared/operations/keyState';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -32,7 +32,6 @@ import {
   getManagedBindingCandidatesPage,
   type CharityBindingCandidatePageFilters,
 } from '@shared/operations/charityPages';
-import { validManagementSearch } from '@shared/operations/charityModelPages';
 import { usePagePager } from '@shared/operations/usePagePager';
 import {
   suggestedBindingServices,
@@ -41,7 +40,7 @@ import {
 } from '@shared/operations/charity';
 import type { PageMetadata } from '@shared/operations/pageNumbers';
 import { EmptyState, ErrorState, LoadingState } from './States';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 import { DonationDiscoveryControl } from './DonationDiscoveryControl';
 import './CharityBindingPicker.css';
 
@@ -293,15 +292,7 @@ function CharityBindingPickerBody({
   const selectedKey =
     sourceKeys.data?.data.find((entry) => entry.key_id === selectedKeySnapshot?.key_id) ??
     selectedKeySnapshot;
-  useRateLimitRefresh(
-    readEnabled
-      ? (sourceKeys.data?.data
-          .filter((key) => key.charity_state === 'rate_limited')
-          .flatMap((key) => [key.rate_limited_until, smartBackoffDeadline(key.smart_backoff)]) ??
-          [])
-      : [],
-    () => sourceKeys.refetch({ throwOnError: true }),
-  );
+  useSnapshotRefresh(sourceKeys, sourceKeys.data?.data.flatMap(keyHealthDeadlines) ?? []);
   const candidates = useBindingPage(
     bindingScope,
     [
@@ -360,9 +351,6 @@ function CharityBindingPickerBody({
 
   const accessLost = sessionCapabilityLost || requestCapabilityLost;
   const interactionBlocked = locked || readStateBlocked;
-  const sourceQueryValid = validManagementSearch(sourceQueryDraft, 128);
-  const keyQueryValid = validManagementSearch(keyQueryDraft, 128);
-  const candidateQueryValid = validManagementSearch(candidateQueryDraft, 512);
   const resetKeySelection = () => {
     setSelectedKey(null);
     setKeyQueryDraft('');
@@ -410,19 +398,10 @@ function CharityBindingPickerBody({
     setSelectedSource(null);
     resetKeySelection();
   };
-  const submitSourceQuery = () => {
-    if (interactionBlocked || !sourceQueryValid) return;
-    setSourceQuery(sourceQueryDraft.trim());
+  const submitSourceQuery = (query: string) => {
+    setSourceQuery(query);
     setSelectedSource(null);
     resetKeySelection();
-  };
-  const submitKeyQuery = () => {
-    if (interactionBlocked || !keyQueryValid) return;
-    setKeyQuery(keyQueryDraft.trim());
-  };
-  const submitCandidateQuery = () => {
-    if (interactionBlocked || !candidateQueryValid) return;
-    setCandidateFilters({ ...candidateFilters, query: candidateQueryDraft.trim() });
   };
   const clearSource = () => chooseSource(null);
   const clearKey = () => chooseKey(null);
@@ -472,12 +451,7 @@ function CharityBindingPickerBody({
   );
 
   const picker = (
-    <div
-      className="charity-binding-picker"
-      hidden={managingKey}
-      ref={listRef}
-      tabIndex={-1}
-    >
+    <div className="charity-binding-picker" hidden={managingKey} ref={listRef} tabIndex={-1}>
       <div
         className="binding-workspace"
         data-selection-rail={
@@ -525,15 +499,15 @@ function CharityBindingPickerBody({
           )}
           {!selectedSource ? (
             <>
-              <FilterBar
+              <TextFilterBar
+                appliedValue={sourceQuery}
                 query={sources}
                 activeCount={
                   Number(Boolean(sourceQuery)) +
                   Number(scope !== 'all') +
                   Number(keyState !== 'all')
                 }
-                submitDisabled={interactionBlocked || !sourceQueryValid}
-                resetDisabled={interactionBlocked}
+                disabled={interactionBlocked}
                 onSubmit={submitSourceQuery}
                 onReset={() => {
                   if (interactionBlocked) return;
@@ -543,94 +517,78 @@ function CharityBindingPickerBody({
                   changeScope('all');
                 }}
 
-                search={
-                  <>
-                    <Field
-                      label={t('common.operations.charity.searchSources')}
-                      error={
-                        !sourceQueryValid ? t('common.operations.charity.searchInvalid') : undefined
-                      }
-                    >
-                      {(field) => (
-                        <input
-                          {...field}
-                          placeholder={t('common.operations.charity.searchSources')}
-                          type="search"
-                          value={sourceQueryDraft}
-                          maxLength={256}
-                          disabled={interactionBlocked}
-                          aria-invalid={!sourceQueryValid}
-                          onChange={(event) => setSourceQueryDraft(event.target.value)}
-                        />
-                      )}
-                    </Field>
-                    <KeyStateFilter
-                      value={keyState}
+                label={t('common.operations.charity.searchSources')}
+                placeholder={t('common.operations.charity.searchSources')}
+                value={sourceQueryDraft}
+                onChange={setSourceQueryDraft}
+                trim
+              >
+                <KeyStateFilter
+                  value={keyState}
+                  disabled={interactionBlocked}
+                  onChange={(state) => {
+                    setKeyState(state);
+                    setSelectedSource(null);
+                    resetKeySelection();
+                  }}
+                />
+                <Field label={t('common.operations.charity.sourceScope')} size="short">
+                  {(field) => (
+                    <select
+                      {...field}
+                      value={scope}
                       disabled={interactionBlocked}
-                      onChange={(state) => {
-                        setKeyState(state);
-                        setSelectedSource(null);
-                        resetKeySelection();
-                      }}
-                    />
-                    <Field label={t('common.operations.charity.sourceScope')} size="short">
-                      {(field) => (
-                        <select
-                          {...field}
-                          value={scope}
-                          disabled={interactionBlocked}
-                          onChange={(event) => changeScope(event.target.value as SourceScope)}
-                        >
-                          <option value="active">
-                            {t('common.operations.charity.scopeActive')}
-                          </option>
-                          <option value="all">{t('common.operations.charity.scopeAll')}</option>
-                        </select>
-                      )}
-                    </Field>
-                  </>
-                }
-              />
-              {sources.isPending ? (
-                <LoadingState />
-              ) : sources.error ? (
-                <ErrorState error={sources.error} onRetry={() => void sources.refetch()} />
-              ) : sourcePage ? (
-                <div aria-busy={sources.isFetching}>
-                  {sourcePage.data.length === 0 ? (
-                    <EmptyState
-                      title={t('common.operations.charity.noSourceGroups')}
-                      body={t('common.operations.charity.noSourceGroupsBody')}
-                    />
-                  ) : (
-                    <section
-                      className="nb-choice-list"
-                      aria-label={t('common.operations.charity.chooseSource')}
+                      onChange={(event) => changeScope(event.target.value as SourceScope)}
                     >
-                      <ul className="nb-choice-list__items">
-                        {sourcePage.data.map((entry) => (
-                          <li key={entry.source_key}>
-                            <BindingSourceChoice
-                              source={entry}
-                              disabled={interactionBlocked || sources.isPlaceholderData}
-                              onChoose={() => chooseSource(entry)}
-                            />
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
+                      <option value="active">{t('common.operations.charity.scopeActive')}</option>
+                      <option value="all">{t('common.operations.charity.scopeAll')}</option>
+                    </select>
                   )}
-                  <PagePagination
-                    metadata={sourcePage.pagination}
-                    requestedPage={sourcePager.page}
-                    busy={sourceBusy}
-                    onPageChange={sourcePager.setPage}
-                    onPageSizeChange={sourcePager.setPageSize}
-                  />
-                </div>
-              ) : (
-                <LoadingState />
-              )}
+                </Field>
+              </TextFilterBar>
+              <div
+                {...sourcePager.results(t('common.operations.charity.chooseSource'))}
+                aria-busy={sources.isFetching}
+              >
+                {sources.isPending ? (
+                  <LoadingState />
+                ) : sources.error ? (
+                  <ErrorState error={sources.error} onRetry={() => void sources.refetch()} />
+                ) : sourcePage ? (
+                  <>
+                    {sourcePage.data.length === 0 ? (
+                      <EmptyState
+                        title={t('common.operations.charity.noSourceGroups')}
+                        body={t('common.operations.charity.noSourceGroupsBody')}
+                      />
+                    ) : (
+                      <section
+                        className="nb-choice-list"
+                        aria-label={t('common.operations.charity.chooseSource')}
+                      >
+                        <ul className="nb-choice-list__items">
+                          {sourcePage.data.map((entry) => (
+                            <li key={entry.source_key}>
+                              <BindingSourceChoice
+                                source={entry}
+                                disabled={interactionBlocked || sources.isPlaceholderData}
+                                onChoose={() => chooseSource(entry)}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+                    <PagePagination
+                      metadata={sourcePage.pagination}
+                      {...sourcePager.controls}
+                      busy={sourceBusy}
+                    />
+                  </>
+                ) : (
+                  <LoadingState />
+                )}
+              </div>
             </>
           ) : (
             <>
@@ -658,86 +616,73 @@ function CharityBindingPickerBody({
               </div>
               {!selectedKey ? (
                 <>
-                  <FilterBar
+                  <TextFilterBar
+                    appliedValue={keyQuery}
                     query={sourceKeys}
                     activeCount={keyQuery ? 1 : 0}
-                    submitDisabled={interactionBlocked || !keyQueryValid}
-                    resetDisabled={interactionBlocked}
-                    onSubmit={submitKeyQuery}
+                    disabled={interactionBlocked}
+                    onSubmit={setKeyQuery}
                     onReset={() => {
                       if (interactionBlocked) return;
                       setKeyQueryDraft('');
                       setKeyQuery('');
                     }}
-                    search={
-                      <Field
-                        label={t('common.operations.charity.searchKeys')}
-                        error={
-                          !keyQueryValid ? t('common.operations.charity.searchInvalid') : undefined
-                        }
-                      >
-                        {(field) => (
-                          <input
-                            {...field}
-                            placeholder={t('common.operations.charity.searchKeys')}
-                            type="search"
-                            value={keyQueryDraft}
-                            maxLength={256}
-                            disabled={interactionBlocked}
-                            aria-invalid={!keyQueryValid}
-                            onChange={(event) => setKeyQueryDraft(event.target.value)}
-                          />
-                        )}
-                      </Field>
-                    }
+                    label={t('common.operations.charity.searchKeys')}
+                    placeholder={t('common.operations.charity.searchKeys')}
+                    value={keyQueryDraft}
+                    onChange={setKeyQueryDraft}
+                    trim
                   />
-                  {sourceKeys.isPending ? (
-                    <LoadingState />
-                  ) : sourceKeys.error ? (
-                    <ErrorState
-                      error={sourceKeys.error}
-                      onRetry={() => void sourceKeys.refetch()}
-                    />
-                  ) : keyPage ? (
-                    <div aria-busy={sourceKeys.isFetching}>
-                      {keyPage.data.length === 0 ? (
-                        <EmptyState
-                          title={t('common.operations.charity.noSourceKeys')}
-                          body={t('common.operations.charity.noSourceKeysBody')}
-                        />
-                      ) : (
-                        <section
-                          className="nb-choice-list"
-                          aria-label={t('common.operations.charity.chooseKey')}
-                        >
-                          <ul className="nb-choice-list__items">
-                            {keyPage.data.map((entry) => {
-                              const terminal = isTerminalKey(entry);
-                              return (
-                                <li key={entry.key_id}>
-                                  <BindingKeyChoice
-                                    item={entry}
-                                    terminal={terminal}
-                                    disabled={interactionBlocked || sourceKeys.isPlaceholderData}
-                                    onChoose={() => chooseKey(entry)}
-                                  />
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </section>
-                      )}
-                      <PagePagination
-                        metadata={keyPage.pagination}
-                        requestedPage={sourceKeyPager.page}
-                        busy={keyBusy}
-                        onPageChange={sourceKeyPager.setPage}
-                        onPageSizeChange={sourceKeyPager.setPageSize}
+                  <div
+                    {...sourceKeyPager.results(t('common.operations.charity.chooseKey'))}
+                    aria-busy={sourceKeys.isFetching}
+                  >
+                    {sourceKeys.isPending ? (
+                      <LoadingState />
+                    ) : sourceKeys.error ? (
+                      <ErrorState
+                        error={sourceKeys.error}
+                        onRetry={() => void sourceKeys.refetch()}
                       />
-                    </div>
-                  ) : (
-                    <LoadingState />
-                  )}
+                    ) : keyPage ? (
+                      <>
+                        {keyPage.data.length === 0 ? (
+                          <EmptyState
+                            title={t('common.operations.charity.noSourceKeys')}
+                            body={t('common.operations.charity.noSourceKeysBody')}
+                          />
+                        ) : (
+                          <section
+                            className="nb-choice-list"
+                            aria-label={t('common.operations.charity.chooseKey')}
+                          >
+                            <ul className="nb-choice-list__items">
+                              {keyPage.data.map((entry) => {
+                                const terminal = isTerminalKey(entry);
+                                return (
+                                  <li key={entry.key_id}>
+                                    <BindingKeyChoice
+                                      item={entry}
+                                      terminal={terminal}
+                                      disabled={interactionBlocked || sourceKeys.isPlaceholderData}
+                                      onChoose={() => chooseKey(entry)}
+                                    />
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </section>
+                        )}
+                        <PagePagination
+                          metadata={keyPage.pagination}
+                          {...sourceKeyPager.controls}
+                          busy={keyBusy}
+                        />
+                      </>
+                    ) : (
+                      <LoadingState />
+                    )}
+                  </div>
                 </>
               ) : (
                 <>
@@ -778,206 +723,188 @@ function CharityBindingPickerBody({
                       onRetry={() => void sourceKeys.refetch()}
                     />
                   ) : null}
-                  <FilterBar
+                  <TextFilterBar
+                    appliedValue={candidateQuery}
                     query={candidates}
                     activeCount={[candidateQuery, candidateSource].filter(Boolean).length}
-                    submitDisabled={interactionBlocked || !candidateQueryValid}
-                    resetDisabled={interactionBlocked}
-                    onSubmit={submitCandidateQuery}
+                    disabled={interactionBlocked}
+                    onSubmit={(query) => setCandidateFilters({ ...candidateFilters, query })}
                     onReset={() => {
                       if (interactionBlocked) return;
                       setCandidateFilters(emptyCandidateFilters);
                     }}
-                    search={
-                      <>
-                        <Field
-                          label={t('common.operations.charity.searchModels')}
-                          error={
-                            !candidateQueryValid
-                              ? t('common.operations.charity.candidateSearchInvalid')
-                              : undefined
-                          }
+                    label={t('common.operations.charity.searchModels')}
+                    placeholder={t('common.workflow.upstreamSearch')}
+                    value={candidateQueryDraft}
+                    onChange={(draft) => setCandidateFilters({ ...candidateFilters, draft })}
+                    limit={512}
+                    trim
+                  >
+                    <Field label={t('common.operations.charity.candidateSourceFilter')}>
+                      {(field) => (
+                        <select
+                          {...field}
+                          value={candidateSource}
+                          disabled={interactionBlocked}
+                          onChange={(event) => {
+                            if (interactionBlocked) return;
+                            setCandidateFilters({
+                              ...candidateFilters,
+                              source: event.target.value as CandidateSource,
+                            });
+                          }}
                         >
-                          {(field) => (
-                            <input
-                              {...field}
-                              type="search"
-                              value={candidateQueryDraft}
-                              placeholder={t('common.workflow.upstreamSearch')}
-                              maxLength={1024}
-                              disabled={interactionBlocked}
-                              aria-invalid={!candidateQueryValid}
-                              onChange={(event) =>
-                                setCandidateFilters({
-                                  ...candidateFilters,
-                                  draft: event.target.value,
-                                })
-                              }
-                            />
-                          )}
-                        </Field>
-                        <Field label={t('common.operations.charity.candidateSourceFilter')}>
-                          {(field) => (
-                            <select
-                              {...field}
-                              value={candidateSource}
-                              disabled={interactionBlocked}
-                              onChange={(event) => {
-                                if (interactionBlocked) return;
-                                setCandidateFilters({
-                                  ...candidateFilters,
-                                  source: event.target.value as CandidateSource,
-                                });
-                              }}
-                            >
-                              <option value="">
-                                {t('common.operations.charity.candidateSourceAny')}
-                              </option>
-                              <option value="automatic">
-                                {t('common.operations.charity.sourceType.automatic')}
-                              </option>
-                              <option value="manual">
-                                {t('common.operations.charity.sourceType.manual')}
-                              </option>
-                            </select>
-                          )}
-                        </Field>
-                      </>
-                    }
-                  />
-                  {candidates.isPending ? (
-                    <LoadingState />
-                  ) : candidates.error ? (
-                    <ErrorState
-                      error={candidates.error}
-                      onRetry={() => void candidates.refetch()}
-                    />
-                  ) : candidatePage ? (
-                    <div aria-busy={candidates.isFetching}>
-                      {keyGuide &&
-                        (keyGuide.routes.length ? (
-                          <Fold plain lazy title={t('common.bindingGuide.preview')}>
-                            <BindingRouteGuide
-                              guide={keyGuide}
-                              selected={keyGuide.services.map((item) => item.native_service)}
-                            />
-                          </Fold>
-                        ) : (
-                          <p>{t('common.bindingGuide.noMatch')}</p>
-                        ))}
-                      {candidatePage.data.length > 0 && (
-                        <div className="binding-model-toolbar">
-                          {showSelectionSummary && allSelectedEntries.length > 0 ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              onClick={() => selectionHeading.current?.focus()}
-                            >
-                              {t('common.bindingGuide.reviewSelected', {
-                                count: allSelectedEntries.length,
-                              })}
-                            </Button>
-                          ) : (
-                            <span>
-                              {t('common.operations.charity.selectedCount', {
-                                count: allSelectedEntries.length,
-                              })}
-                            </span>
-                          )}
-                          <div className="nb-actions">
-                            <Button
-                              type="button"
-                              disabled={
-                                candidateBusy ||
-                                remainingOnPage === 0 ||
-                                remainingOnPage > capacity - allSelectedEntries.length
-                              }
-                              onClick={() => {
-                                const next = { ...selected };
-                                for (const entry of selectable)
-                                  next[charitySelectionKey(entry)] ??= selectCandidate(entry);
-                                onChange(next);
-                              }}
-                            >
-                              {t('common.workflow.selectPage', {
-                                count: selectable.length,
-                              })}
-                            </Button>
-                            <Button
-                              type="button"
-                              disabled={candidateBusy || !selectedOnPage}
-                              onClick={() => {
-                                const next = { ...selected };
-                                for (const entry of candidatePage.data)
-                                  delete next[charitySelectionKey(entry)];
-                                onChange(next);
-                              }}
-                            >
-                              {t('common.workflow.clearPage')}
-                            </Button>
-                          </div>
-                        </div>
+                          <option value="">
+                            {t('common.operations.charity.candidateSourceAny')}
+                          </option>
+                          <option value="automatic">
+                            {t('common.operations.charity.sourceType.automatic')}
+                          </option>
+                          <option value="manual">
+                            {t('common.operations.charity.sourceType.manual')}
+                          </option>
+                        </select>
                       )}
-                      {candidatePage.data.length === 0 ? (
-                        <EmptyState
-                          title={t('common.operations.charity.noCandidates')}
-                          body={t('common.operations.charity.noCandidatesBody')}
+                    </Field>
+                  </TextFilterBar>
+                  {!candidates.error &&
+                    keyGuide &&
+                    (keyGuide.routes.length ? (
+                      <Fold plain lazy title={t('common.bindingGuide.preview')}>
+                        <BindingRouteGuide
+                          guide={keyGuide}
+                          selected={keyGuide.services.map((item) => item.native_service)}
                         />
-                      ) : (
-                        <section
-                          className="nb-choice-list"
-                          aria-label={t('common.operations.charity.chooseModels')}
-                        >
-                          <ul className="nb-choice-list__items binding-model-options">
-                            {candidatePage.data.map((entry) => {
-                              const key = charitySelectionKey(entry);
-                              return (
-                                <li key={key}>
-                                  <BindingModelChoice
-                                    entry={entry}
-                                    selected={Boolean(selected[key])}
-                                    disabled={
-                                      interactionBlocked ||
-                                      candidates.isPlaceholderData ||
-                                      Boolean(entry.current_binding_id) ||
-                                      !entry.capabilities.can_bind ||
-                                      (!selected[key] && allSelectedEntries.length >= capacity)
-                                    }
-                                    onSelect={(checked) => {
-                                      const next = { ...selected };
-                                      if (checked) next[key] = selectCandidate(entry);
-                                      else delete next[key];
-                                      onChange(next);
-                                    }}
-                                    inspect={
-                                      !interactionBlocked && (onInspectBindings || renderKeyManager)
-                                        ? () => {
-                                            if (onInspectBindings) onInspectBindings();
-                                            else {
-                                              remember();
-                                              setManagingKey(true);
-                                            }
-                                          }
-                                        : undefined
-                                    }
-                                  />
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </section>
-                      )}
-                      <PagePagination
-                        metadata={candidatePage.pagination}
-                        requestedPage={candidatePager.page}
-                        busy={candidateBusy}
-                        onPageChange={candidatePager.setPage}
-                        onPageSizeChange={candidatePager.setPageSize}
+                      </Fold>
+                    ) : (
+                      <p>{t('common.bindingGuide.noMatch')}</p>
+                    ))}
+                  <div
+                    {...candidatePager.results(t('common.operations.charity.chooseModels'))}
+                    aria-busy={candidates.isFetching}
+                  >
+                    {candidates.isPending ? (
+                      <LoadingState />
+                    ) : candidates.error ? (
+                      <ErrorState
+                        error={candidates.error}
+                        onRetry={() => void candidates.refetch()}
                       />
-                    </div>
-                  ) : (
-                    <LoadingState />
-                  )}
+                    ) : candidatePage ? (
+                      <>
+                        {candidatePage.data.length > 0 && (
+                          <div className="binding-model-toolbar">
+                            {showSelectionSummary && allSelectedEntries.length > 0 ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => selectionHeading.current?.focus()}
+                              >
+                                {t('common.bindingGuide.reviewSelected', {
+                                  count: allSelectedEntries.length,
+                                })}
+                              </Button>
+                            ) : (
+                              <span>
+                                {t('common.operations.charity.selectedCount', {
+                                  count: allSelectedEntries.length,
+                                })}
+                              </span>
+                            )}
+                            <div className="nb-actions">
+                              <Button
+                                type="button"
+                                disabled={
+                                  candidateBusy ||
+                                  remainingOnPage === 0 ||
+                                  remainingOnPage > capacity - allSelectedEntries.length
+                                }
+                                onClick={() => {
+                                  const next = { ...selected };
+                                  for (const entry of selectable)
+                                    next[charitySelectionKey(entry)] ??= selectCandidate(entry);
+                                  onChange(next);
+                                }}
+                              >
+                                {t('common.workflow.selectPage', {
+                                  count: selectable.length,
+                                })}
+                              </Button>
+                              <Button
+                                type="button"
+                                disabled={candidateBusy || !selectedOnPage}
+                                onClick={() => {
+                                  const next = { ...selected };
+                                  for (const entry of candidatePage.data)
+                                    delete next[charitySelectionKey(entry)];
+                                  onChange(next);
+                                }}
+                              >
+                                {t('common.workflow.clearPage')}
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                        {candidatePage.data.length === 0 ? (
+                          <EmptyState
+                            title={t('common.operations.charity.noCandidates')}
+                            body={t('common.operations.charity.noCandidatesBody')}
+                          />
+                        ) : (
+                          <section
+                            className="nb-choice-list"
+                            aria-label={t('common.operations.charity.chooseModels')}
+                          >
+                            <ul className="nb-choice-list__items binding-model-options">
+                              {candidatePage.data.map((entry) => {
+                                const key = charitySelectionKey(entry);
+                                return (
+                                  <li key={key}>
+                                    <BindingModelChoice
+                                      entry={entry}
+                                      selected={Boolean(selected[key])}
+                                      disabled={
+                                        interactionBlocked ||
+                                        candidates.isPlaceholderData ||
+                                        Boolean(entry.current_binding_id) ||
+                                        !entry.capabilities.can_bind ||
+                                        (!selected[key] && allSelectedEntries.length >= capacity)
+                                      }
+                                      onSelect={(checked) => {
+                                        const next = { ...selected };
+                                        if (checked) next[key] = selectCandidate(entry);
+                                        else delete next[key];
+                                        onChange(next);
+                                      }}
+                                      inspect={
+                                        !interactionBlocked &&
+                                        (onInspectBindings || renderKeyManager)
+                                          ? () => {
+                                              if (onInspectBindings) onInspectBindings();
+                                              else {
+                                                remember();
+                                                setManagingKey(true);
+                                              }
+                                            }
+                                          : undefined
+                                      }
+                                    />
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </section>
+                        )}
+                        <PagePagination
+                          metadata={candidatePage.pagination}
+                          {...candidatePager.controls}
+                          busy={candidateBusy}
+                        />
+                      </>
+                    ) : (
+                      <LoadingState />
+                    )}
+                  </div>
                 </>
               )}
             </>
@@ -1034,63 +961,65 @@ function CharityBindingPickerBody({
                 >
                   {t('common.workflow.clearSelected')}
                 </Button>
-                <ul className="charity-binding-selection__list">
-                  {selectedPageEntries.map(([key, entry]) => (
-                    <li key={key}>
-                      <div className="charity-binding-selection__metadata">
-                        <strong>
-                          {allSelectedEntries.findIndex(([id]) => id === key) + 1}.{' '}
-                          {entry.upstream_model_id}
-                        </strong>
-                        <span>
-                          {t('common.operations.charity.donationNumber', { id: entry.donation_id })}{' '}
-                          · {entry.note} · {entry.source.display_head}…{entry.source.display_tail}
-                        </span>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        aria-label={t('common.workflow.removeSelection', {
-                          id: entry.upstream_model_id,
-                        })}
-                        disabled={interactionBlocked}
-                        onClick={() => {
-                          const next = { ...selected };
-                          delete next[key];
-                          if (Object.keys(next).length) selectedSearchInput.current?.focus();
-                          else {
-                            setSelectedSearch('');
-                            selectionHeading.current?.focus();
-                          }
-                          onChange(next);
-                        }}
-                      >
-                        {t('common.operations.charity.remove')}
-                      </Button>
-                      {entry.native_services ? (
-                        <BindingServiceEditor
-                          guide={entry.binding_guide}
-                          source={entry}
-                          options={entry.native_services}
-                          value={entry.selected_native_services ?? []}
-                          onChange={(value) =>
-                            onChange({
-                              ...selected,
-                              [key]: { ...entry, selected_native_services: value },
-                            })
-                          }
+                <div {...selectedPager.results(t('common.operations.charity.selectedModels'))}>
+                  <ul className="charity-binding-selection__list">
+                    {selectedPageEntries.map(([key, entry]) => (
+                      <li key={key}>
+                        <div className="charity-binding-selection__metadata">
+                          <strong>
+                            {allSelectedEntries.findIndex(([id]) => id === key) + 1}.{' '}
+                            {entry.upstream_model_id}
+                          </strong>
+                          <span>
+                            {t('common.operations.charity.donationNumber', {
+                              id: entry.donation_id,
+                            })}{' '}
+                            · {entry.note} · {entry.source.display_head}…{entry.source.display_tail}
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          aria-label={t('common.workflow.removeSelection', {
+                            id: entry.upstream_model_id,
+                          })}
                           disabled={interactionBlocked}
-                        />
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
+                          onClick={() => {
+                            const next = { ...selected };
+                            delete next[key];
+                            if (Object.keys(next).length) selectedSearchInput.current?.focus();
+                            else {
+                              setSelectedSearch('');
+                              selectionHeading.current?.focus();
+                            }
+                            onChange(next);
+                          }}
+                        >
+                          {t('common.operations.charity.remove')}
+                        </Button>
+                        {entry.native_services ? (
+                          <BindingServiceEditor
+                            guide={entry.binding_guide}
+                            source={entry}
+                            options={entry.native_services}
+                            value={entry.selected_native_services ?? []}
+                            onChange={(value) =>
+                              onChange({
+                                ...selected,
+                                [key]: { ...entry, selected_native_services: value },
+                              })
+                            }
+                            disabled={interactionBlocked}
+                          />
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
                 <PagePagination
                   metadata={selectedPageMetadata}
-                  requestedPage={selectedPager.page}
+                  {...selectedPager.controls}
                   busy={interactionBlocked}
-                  onPageChange={selectedPager.setPage}
-                  onPageSizeChange={selectedPager.setPageSize}
                 />
               </>
             )}

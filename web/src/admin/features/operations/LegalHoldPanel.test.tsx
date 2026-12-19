@@ -435,8 +435,13 @@ describe('administrator legal hold panel', () => {
       },
     );
 
-    await rendered.user.click(await screen.findByRole('button', { name: 'Metadata' }));
-    expect(await screen.findByRole('heading', { name: 'Hold metadata' })).toBeVisible();
+    const open = await screen.findByRole('button', { name: 'Metadata' });
+    await rendered.user.click(open);
+    const heading = await screen.findByRole('heading', { name: 'Hold metadata' });
+    expect(heading).toBeVisible();
+    expect(heading.closest('[tabindex="-1"]')).toHaveFocus();
+    await rendered.user.click(open);
+    expect(heading.closest('[tabindex="-1"]')).toHaveFocus();
     expect(screen.getByTestId('location-search')).toHaveTextContent(
       `?hold_kind=report_case&hold_page=1&hold_page_size=20&hold_id=${HOLD_ID}`,
     );
@@ -448,6 +453,7 @@ describe('administrator legal hold panel', () => {
     await waitFor(() =>
       expect(screen.queryByRole('heading', { name: 'Hold metadata' })).not.toBeInTheDocument(),
     );
+    expect(open).toHaveFocus();
     expect(screen.getByTestId('location-search')).toHaveTextContent(
       '?hold_kind=report_case&hold_page=1&hold_page_size=20',
     );

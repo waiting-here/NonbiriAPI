@@ -81,6 +81,42 @@ async function setup({ empty = false, fail = false } = {}) {
   return { ...view, requests };
 }
 describe('administrator draw statistics', () => {
+  it('keeps the unsubmitted card search while sorting pools', async () => {
+    const { user } = await setup();
+    await screen.findByRole('table', { name: 'Card counts' });
+    await user.type(screen.getByRole('searchbox', { name: 'Search cards' }), 'partly typed');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Pool order' }), 'draws');
+    await screen.findByRole('table', { name: 'Card counts' });
+    expect(screen.getByRole('searchbox', { name: 'Search cards' })).toHaveValue('partly typed');
+  });
+  it('keeps two search drafts and their reset actions independent', async () => {
+    const { requests, user } = await setup();
+    await screen.findByRole('table', { name: 'Card counts' });
+    const pools = screen.getByRole('searchbox', { name: 'Search pools' });
+    const cards = screen.getByRole('searchbox', { name: 'Search cards' });
+    const n = requests.length;
+    for (const input of [cards, pools]) {
+      await user.click(input);
+      await user.paste('鲸'.repeat(129));
+      await user.keyboard('{Enter}');
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+    }
+    expect(requests).toHaveLength(n);
+    await user.click(
+      within(screen.getByRole('form', { name: 'Pool filters' })).getByRole('button', {
+        name: 'Reset',
+      }),
+    );
+    expect(pools).toHaveValue('');
+    expect(cards).toHaveValue('鲸'.repeat(129));
+    await user.clear(cards);
+    await user.type(cards, 'silver{Enter}');
+    await waitFor(() => expect(requests.at(-1)?.searchParams.get('q')).toBe('silver'));
+    await screen.findByRole('table', { name: 'Card counts' });
+    expect(pools).toHaveValue('');
+    expect(cards).toHaveValue('silver');
+  });
+
   it('keeps exact totals and separates acquisitions, participants and first acquisitions', async () => {
     await setup();
     const panel = await screen.findByRole('region', { name: 'Selected pool statistics' });
@@ -143,6 +179,25 @@ describe('administrator draw statistics', () => {
       '/admin/api/gacha/statistics/pools/permanent/export?format=csv',
     );
   });
+  it('goes back to the same pool button and reopens the current card page', async () => {
+    const view = await setup();
+    const panel = await screen.findByRole('region', { name: 'Selected pool statistics' });
+    await within(panel).findByRole('table', { name: 'Card counts' });
+    const list = screen.getByRole('table', { name: 'Pool statistics' });
+    const back = within(panel).getByRole('button', { name: 'Back to pools' });
+    await view.user.click(within(panel).getByRole('button', { name: 'Next' }));
+    await within(panel).findByText('card-21');
+    const read = view.requests.length;
+    await view.user.click(back);
+    const selected = within(list).getByRole('button', { name: 'View current pool' });
+    expect(selected).toHaveFocus();
+    await view.user.keyboard('{Enter}');
+    expect(panel).toHaveFocus();
+    await view.user.tab();
+    expect(back).toHaveFocus();
+    expect(within(panel).getByText('card-21')).toBeVisible();
+    expect(view.requests).toHaveLength(read);
+  });
   it('retains removed pool statistics and zero counts with unspecified rarity', async () => {
     const view = await setup();
     const list = await screen.findByRole('table', { name: 'Pool statistics' });
@@ -150,6 +205,9 @@ describe('administrator draw statistics', () => {
     await view.user.click(within(removed).getByRole('button', { name: 'View card counts' }));
     const panel = screen.getByRole('region', { name: 'Selected pool statistics' });
     await within(panel).findByRole('heading', { name: 'Removed season' });
+    expect(panel).toHaveFocus();
+    await view.user.click(within(panel).getByRole('button', { name: 'Back to pools' }));
+    expect(within(removed).getByRole('button', { name: 'View current pool' })).toHaveFocus();
     expect(within(panel).getByText('Pool configuration removed')).toBeVisible();
     expect(within(panel).getByText('This pool has no completed draw results yet.')).toBeVisible();
     expect(
@@ -161,6 +219,7 @@ describe('administrator draw statistics', () => {
     const panel = await screen.findByRole('region', { name: 'Selected pool statistics' });
     expect(await within(panel).findByRole('alert')).toHaveTextContent('Statistics unavailable');
     expect(screen.getByRole('table', { name: 'Pool statistics' })).toBeVisible();
+    expect(within(panel).getByRole('searchbox', { name: 'Search cards' })).toBeVisible();
     await view.user.click(within(panel).getByRole('button', { name: 'Retry' }));
     await within(panel).findByRole('table', { name: 'Card counts' });
   });

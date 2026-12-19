@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
+import { ApiError } from '@shared/query/http';
 import common from '@shared/i18n/common/en.json';
 import type { AgentSettings, DriverSettings } from './api';
 import { AdminSettings } from './AdminSettings';
@@ -120,6 +121,159 @@ describe('Agent administrator settings', () => {
     expect(effort).toHaveValue('high');
   });
 
+  it.each(['legacy', 'conversation', 'tools'] as const)(
+    'retains the %s draft across a temporary refresh failure',
+    async (section) => {
+      const { user, queryClient } = await mount(section);
+      const settingsView = section !== 'legacy';
+      const input =
+        section === 'legacy'
+          ? await screen.findByLabelText(common.common.agent.maxOutput)
+          : section === 'conversation'
+            ? await screen.findByRole('combobox', { name: common.common.agent.autoMode })
+            : await screen.findByRole('switch', { name: common.common.agent.tools.donations });
+      if (section === 'legacy') {
+        await user.clear(input);
+        await user.type(input, '777');
+      } else if (section === 'conversation') await user.selectOptions(input, 'preview');
+      else await user.click(input.closest('label')!);
+      const refresh = async () => {
+        await act(async () => {
+          await queryClient.refetchQueries({
+            queryKey: ['admin', 'ai', 'synthetic', settingsView ? 'settings' : 'driver'],
+            exact: true,
+          });
+        });
+      };
+      const get = settingsView ? mocks.settings : mocks.driver;
+      get.mockRejectedValueOnce(new ApiError('service_unavailable', 'Temporary failure', 503));
+      await refresh();
+      await waitFor(() => expect(input).toBeDisabled());
+      expect(input).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+      await refresh();
+      await waitFor(() => expect(input).toBeEnabled());
+      if (section === 'tools') expect(input).not.toBeChecked();
+      else expect(input).toHaveValue(section === 'legacy' ? '777' : 'preview');
+      expect(screen.getByRole('button', { name: common.common.save })).toBeEnabled();
+      get.mockRejectedValueOnce(new ApiError('forbidden', 'No longer available', 403));
+      await refresh();
+      await waitFor(() => expect(input).not.toBeInTheDocument());
+      expect(mocks.putDriver).not.toHaveBeenCalled();
+      expect(mocks.putSettings).not.toHaveBeenCalled();
+    },
+  );
+
+  it('checks the default model and URL by byte count without cutting off a paste', async () => {
+    const saved = { ...driver, base_url: 'https://source.test/v1', has_key: true, model: 'a' };
+    mocks.driver.mockResolvedValue(saved);
+    const { user } = await mount('legacy');
+    const url = await screen.findByLabelText(common.common.connections.entryURL);
+    const model = screen.getByRole('combobox', { name: common.common.connections.model });
+    const save = screen.getByRole('button', { name: common.common.save });
+    const exact = '海'.repeat(170) + 'ok';
+    await user.clear(model);
+    await user.paste(exact + 'x');
+    expect(model).toHaveValue(exact + 'x');
+    expect(model).toHaveAttribute('aria-invalid', 'true');
+    expect(save).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: common.common.agent.saveAndDiscover }),
+    ).toBeDisabled();
+    await user.clear(model);
+    await user.paste(' ' + exact + ' ');
+    expect(save).toBeEnabled();
+    await user.clear(url);
+    await user.paste(saved.base_url.padEnd(4097, 'a'));
+    expect(url).toHaveAttribute('aria-invalid', 'true');
+    expect(save).toBeDisabled();
+    expect(mocks.putDriver).not.toHaveBeenCalled();
+    await user.clear(url);
+    await user.paste(saved.base_url.padEnd(4096, 'a'));
+    expect(save).toBeEnabled();
+  });
+
+  it('merges the latest output limit before saving a timeout and fetching models', async () => {
+    const saved = { ...driver, base_url: 'https://source.test/v1', has_key: true };
+    mocks.driver.mockResolvedValue(saved);
+    mocks.putDriver.mockImplementation(async (input) => ({ ...saved, ...input, revision: '2' }));
+    const { user } = await mount('legacy');
+    const a = common.common.agent;
+    const limit = await screen.findByLabelText(a.maxOutput);
+    await user.click(screen.getByText(a.advanced, { selector: 'strong' }));
+    const timeout = screen.getByLabelText(a.timeout);
+    await user.clear(timeout);
+    await user.type(timeout, '77');
+    mocks.driver.mockResolvedValue({ ...saved, revision: '1', max_output_tokens: 512 });
+    await user.click(screen.getByRole('button', { name: a.loadCurrent }));
+    await waitFor(() => expect(limit).toHaveValue('512'));
+    expect(timeout).toHaveValue('77');
+    await user.click(screen.getByRole('button', { name: a.saveAndDiscover }));
+    await waitFor(() => expect(mocks.models).toHaveBeenCalledOnce());
+    expect(mocks.putDriver.mock.calls[0][0]).toMatchObject({
+      expected_revision: '1',
+      max_output_tokens: 512,
+      timeout_seconds: 77,
+    });
+  });
+
+  it('blocks both save paths until a disputed default output limit has been reviewed', async () => {
+    const saved = { ...driver, base_url: 'https://source.test/v1', has_key: true };
+    mocks.driver.mockResolvedValue(saved);
+    const { user } = await mount('legacy');
+    const a = common.common.agent;
+    const limit = await screen.findByLabelText(a.maxOutput);
+    await user.clear(limit);
+    await user.type(limit, '777');
+    mocks.driver.mockResolvedValue({ ...saved, revision: '1', max_output_tokens: 512 });
+    const reload = screen.getByRole('button', { name: a.loadCurrent });
+    await user.click(reload);
+    const pick = () => screen.findByRole('button', { name: common.common.keyLimits.useSaved });
+    await pick();
+    await user.click(reload);
+    expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+    expect(screen.getByRole('button', { name: a.saveAndDiscover })).toBeDisabled();
+    await user.click(limit);
+    await user.keyboard('{Enter}');
+    expect(mocks.putDriver).not.toHaveBeenCalled();
+    expect(mocks.models).not.toHaveBeenCalled();
+    await user.click(await pick());
+    expect(limit).toHaveValue('512');
+    expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+    expect(screen.getByRole('button', { name: a.discoverModels })).toBeEnabled();
+  });
+
+  it('distinguishes an unfinished temperature from an empty option on save and model discovery', async () => {
+    const saved = {
+      ...driver,
+      has_key: true,
+      base_url: 'https://source.test/v1',
+      temperature: 0.3,
+    };
+    mocks.driver.mockResolvedValue(saved);
+    mocks.putDriver.mockImplementation(async (input) => ({ ...saved, ...input, revision: '1' }));
+    const { user } = await mount('legacy');
+    await screen.findByLabelText(common.common.connections.entryURL);
+    const section = screen.getByText(common.common.agent.advanced, { selector: 'strong' });
+    await user.click(section);
+    const temp = screen.getByLabelText(common.common.agent.temperature);
+    await user.clear(temp);
+    await user.type(temp, '1e');
+    expect(temp).toHaveValue('1e');
+    expect(temp).toHaveAttribute('aria-invalid', 'true');
+    await user.click(section);
+    expect(
+      screen.getByRole('button', { name: common.common.agent.saveAndDiscover }),
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+    expect(mocks.putDriver).not.toHaveBeenCalled();
+    await user.click(section);
+    await user.clear(temp);
+    await user.click(screen.getByRole('button', { name: common.common.agent.saveAndDiscover }));
+    await waitFor(() => expect(mocks.models).toHaveBeenCalledOnce());
+    expect(mocks.putDriver.mock.calls[0]?.[0].temperature).toBeUndefined();
+  });
+
   it('saves endpoint credentials before discovery and keeps the plaintext key out of query caches', async () => {
     const order: string[] = [];
     mocks.putDriver.mockImplementation(async (input) => {
@@ -141,7 +295,9 @@ describe('Agent administrator settings', () => {
       screen.getByLabelText(common.common.connections.secret),
       'synthetic-driver-secret',
     );
-    await view.user.click(screen.getByRole('button', { name: 'Fetch models' }));
+    await view.user.click(
+      screen.getByRole('button', { name: common.common.agent.saveAndDiscover }),
+    );
     await waitFor(() => expect(order).toEqual(['save', 'discover']));
     const model = screen.getByRole('combobox', { name: common.common.connections.model });
     await view.user.click(model);
@@ -156,6 +312,103 @@ describe('Agent administrator settings', () => {
       JSON.stringify(view.queryClient.getQueryData(['admin', 'ai', 'synthetic', 'driver'])),
     ).not.toContain('synthetic-driver-secret');
   });
+  it('loads an independent saved switch while keeping the new review mode', async () => {
+    const { user } = await mount();
+    const mode = await screen.findByRole('combobox', { name: common.common.agent.autoMode });
+    await user.selectOptions(mode, 'preview');
+    mocks.settings.mockResolvedValue({ ...settings, revision: '2', chat_enabled: true });
+    await user.click(screen.getByRole('button', { name: common.common.agent.loadCurrent }));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: common.common.agent.chatEnabled })).toBeChecked(),
+    );
+    expect(mode).toHaveValue('preview');
+    expect(mocks.putSettings).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.putSettings).toHaveBeenCalledOnce());
+    expect(mocks.putSettings.mock.calls[0]![0]).toMatchObject({
+      expected_revision: '2',
+      chat_enabled: true,
+      mode: 'preview',
+    });
+  });
+
+  it('keeps a disputed review mode through another read and saves only the explicit choice', async () => {
+    const { user } = await mount();
+    const mode = await screen.findByRole('combobox', { name: common.common.agent.autoMode });
+    await user.selectOptions(mode, 'preview');
+    mocks.settings.mockResolvedValue({ ...settings, revision: '3', mode: 'auto' });
+    for (let round = 0; round < 2; round++) {
+      await user.click(screen.getByRole('button', { name: common.common.agent.loadCurrent }));
+      expect(
+        await screen.findByRole('group', { name: common.common.agent.autoMode }),
+      ).toBeVisible();
+      expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+    }
+    expect(mocks.putSettings).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: common.common.keyLimits.keepMine }));
+    await user.click(screen.getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.putSettings).toHaveBeenCalledOnce());
+    expect(mocks.putSettings.mock.calls[0]![0]).toMatchObject({
+      expected_revision: '3',
+      mode: 'preview',
+    });
+  });
+
+  it('merges tool switches independently and keeps conflicts in their own section', async () => {
+    const { user } = await mount('tools');
+    const label = common.common.agent.tools.donations;
+    const toggle = await screen.findByRole('switch', { name: label });
+    await user.click(toggle.closest('label')!);
+    const row = toggle.closest('.nb-stack')!;
+    await user.click(
+      within(row as HTMLElement).getByText(common.common.agent.toolDescription, {
+        selector: 'strong',
+      }),
+    );
+    const input = within(row as HTMLElement).getByRole('textbox');
+    await user.clear(input);
+    await user.type(input, 'My note');
+    mocks.settings.mockResolvedValue({
+      ...settings,
+      revision: '2',
+      tools: { ...settings.tools, users: false },
+      tool_descriptions: { ...settings.tool_descriptions, donations: 'Their note' },
+    });
+    await user.click(screen.getByRole('button', { name: common.common.agent.loadCurrent }));
+    expect(await screen.findByText('Their note')).toBeVisible();
+    expect(screen.getByRole('button', { name: common.common.save })).toBeDisabled();
+    await user.click(screen.getByRole('tab', { name: common.common.agent.chatAndReview }));
+    expect(screen.queryByText('Their note')).toBeNull();
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: common.common.agent.autoMode }),
+      'preview',
+    );
+    mocks.putSettings.mockImplementationOnce(async (input) => ({
+      ...settings,
+      ...input,
+      revision: '3',
+    }));
+    await user.click(screen.getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.putSettings).toHaveBeenCalledOnce());
+    expect(mocks.putSettings.mock.calls[0]![0]).toMatchObject({
+      expected_revision: '2',
+      mode: 'preview',
+      tools: { users: false, donations: true },
+      tool_descriptions: { donations: 'Their note' },
+    });
+    await user.click(screen.getByRole('tab', { name: common.common.agent.toolsTitle }));
+    await user.click(screen.getByRole('button', { name: common.common.keyLimits.useSaved }));
+    expect(screen.getByRole('switch', { name: label })).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: common.common.save }));
+    await waitFor(() => expect(mocks.putSettings).toHaveBeenCalledTimes(2));
+    expect(mocks.putSettings.mock.calls[1]![0]).toMatchObject({
+      expected_revision: '3',
+      mode: 'preview',
+      tools: { users: false, donations: false },
+      tool_descriptions: { donations: 'Their note' },
+    });
+  });
+
   it('keeps ordered template roles and contents when messages move', async () => {
     const view = await mount();
     await screen.findByLabelText('Automatic review mode');

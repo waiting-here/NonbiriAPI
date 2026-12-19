@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
@@ -115,6 +116,7 @@ func TestAdminThursdayRepositorySelection(t *testing.T) {
 			t.Fatalf("freeze result=%+v err=%v", result, err)
 		}
 		assertAdminThursdayPeriod(t, fixture, created.ID, PeriodStateSettling)
+		assertThursdayProgress(t, fixture, created.ID, "0", "0", "0", "0")
 	})
 
 	t.Run("latest configuration error", func(t *testing.T) {
@@ -297,6 +299,32 @@ func assertAdminThursdayPeriod(t *testing.T, fixture *activityFixture, periodID,
 	result, err := fixture.repository.GetAdminThursday(context.Background(), fixture.adminID)
 	if err != nil || result.Period == nil || result.Period.ID != periodID || result.Period.State != state {
 		t.Fatalf("admin Thursday state=%+v err=%v want_id=%s want_state=%s", result, err, periodID, state)
+	}
+}
+
+func TestAdminThursdayProgressUsesPeriodIndex(t *testing.T) {
+	fixture := newActivityFixture(t, beijingThursday(2027, 6, 3))
+	var id, parent, unused int
+	var plan string
+	if err := fixture.store.ReadDB().QueryRowContext(t.Context(), "EXPLAIN QUERY PLAN "+thursdayProgressSQL, "thu_AAAAAAAAAAAAAAAAAAAAAA").Scan(&id, &parent, &unused, &plan); err != nil {
+		t.Fatal(err)
+	}
+	t.Log(plan)
+	if !strings.Contains(plan, "SEARCH thursday_participants") || !strings.Contains(plan, "period_id=?") {
+		t.Fatalf("expected a single period lookup, got %s", plan)
+	}
+}
+
+func assertThursdayProgress(t *testing.T, fixture *activityFixture, periodID, processed, participants, entries, eligible string) {
+	t.Helper()
+	result, err := fixture.repository.GetAdminThursday(t.Context(), fixture.adminID)
+	if err != nil || result.Period == nil || result.Period.ID != periodID || result.Period.Settlement == nil {
+		t.Fatalf("expected active Thursday settlement %s: %+v err=%v", periodID, result.Period, err)
+	}
+	got := result.Period.Settlement
+	if got.ProcessedCount != processed || got.ParticipantCount != participants ||
+		got.ContributionCount != entries || got.EligibleContributionCount != eligible {
+		t.Fatalf("settlement = %+v, want %s of %s participants processed, %s entries, %s eligible", got, processed, participants, entries, eligible)
 	}
 }
 

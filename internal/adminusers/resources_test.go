@@ -6,11 +6,77 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
+	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"github.com/waiting-here/NonbiriAPI/internal/rewards"
 )
+
+func TestResourceAdjustmentStatusReadsOnlyTheOriginalReceipt(t *testing.T) {
+	f := newAdminUsersFixture(t)
+	target := f.seedUser("supply-owner", false)
+	other := f.seedUser("another-owner", false)
+	const route = routeUserResources + "/status"
+	const key = "supply-original-receipt-001"
+	const body = `{"asset":"lake:coins","direction":"increase","quantity":"7","expected_quantity":"0","reason":"Missing event grant"}`
+	check := func(id int64, raw string, want int, status string) {
+		t.Helper()
+		r := f.request("POST", route, fmt.Sprintf("/admin/api/users/%d/resources/status", id), raw, id, key)
+		if r.Code != want || (want == 200 && strings.TrimSpace(r.Body.String()) != fmt.Sprintf(`{"status":%q}`, status)) {
+			t.Fatalf("status response %d %s, want %d %s", r.Code, r.Body, want, status)
+		}
+	}
+	records := func() (int, int64) {
+		t.Helper()
+		var count int
+		var expires int64
+		if err := f.store.ReadDB().QueryRow("SELECT count(*),COALESCE(max(expires_at),0) FROM idempotency_records").Scan(&count, &expires); err != nil {
+			t.Fatal(err)
+		}
+		return count, expires
+	}
+	initial, _ := records()
+	check(target, body, 200, "not_recorded")
+	if count, _ := records(); count != initial {
+		t.Fatalf("status check created a receipt: %d -> %d", initial, count)
+	}
+	write := f.request("PATCH", routeUserResources, fmt.Sprintf("/admin/api/users/%d/resources", target), body, target, key)
+	if write.Code != 200 {
+		t.Fatal(write.Code, write.Body)
+	}
+	count, expires := records()
+	if count != initial+1 || expires != adminUsersTestNow+idempotency.ReplayWindowSeconds {
+		t.Fatal(count, expires)
+	}
+	check(target, body, 200, "applied")
+	check(other, body, 409, "")
+	check(target, strings.Replace(body, "event", "weekly", 1), 409, "")
+	check(target, strings.Replace(body, `"7"`, `"4"`, 1), 409, "")
+	check(target, strings.Replace(body, "increase", "decrease", 1), 409, "")
+	check(target, strings.Replace(body, "lake:coins", "lake:xp", 1), 409, "")
+	check(target, strings.Replace(body, `"0"`, `"7"`, 1), 409, "")
+	check(target, strings.Replace(body, "Missing event grant", "", 1), 400, "")
+	if n, e := records(); n != count || e != expires {
+		t.Fatalf("receipt changed after reads: %d, %d", n, e)
+	}
+	f.service.now = func() time.Time { return time.Unix(expires-1, 0) }
+	check(target, body, 200, "applied")
+	f.service.now = func() time.Time { return time.Unix(expires, 0) }
+	check(target, body, 200, "not_recorded")
+	if n, e := records(); n != count || e != expires {
+		t.Fatalf("expiry was moved or deleted: %d, %d", n, e)
+	}
+	for _, pattern := range []string{route, roleSteward.route(route)} {
+		if _, write := managementlog.DescribeRoute("POST", pattern); write {
+			t.Fatalf("status read billed as write: %s", pattern)
+		}
+	}
+	if got := authz.StewardRoutePermission("POST", roleSteward.route(route)); got != "users.resources" {
+		t.Fatalf("status permission %q", got)
+	}
+}
 
 func TestManagedResourcesAuthorityReplayAndAudit(t *testing.T) {
 	for _, asset := range []string{"lake:coins", "whale:pearls", "whale:conch_shards"} {
@@ -51,6 +117,14 @@ func testResourceAuthorityReplayAndAudit(t *testing.T, asset string) {
 		return r.Body.String()
 	}
 	key := "resource-adjust-first-0001"
+	status := func(actor int64, want int, expected string) {
+		t.Helper()
+		r := stewardUserRequest(t, f, actor, member, "POST", routeUserResources+"/status", "", body, key)
+		if r.Code != want || (want == 200 && strings.TrimSpace(r.Body.String()) != fmt.Sprintf(`{"status":%q}`, expected)) {
+			t.Fatalf("unexpected adjustment status %d: %s", r.Code, r.Body)
+		}
+	}
+	status(trainee, 403, "")
 	write(trainee, member, body, key, 403)
 	policy := authz.DefaultStewardPermissions(5)
 	policy.Permissions["users.resources"] = true
@@ -63,7 +137,10 @@ func testResourceAuthorityReplayAndAudit(t *testing.T, asset string) {
 		}
 	}
 	put("0", "resource-policy-grant-0001")
+	status(trainee, 200, "not_recorded")
 	first := write(trainee, member, body, key, 200)
+	status(trainee, 200, "applied")
+	status(manager, 200, "not_recorded")
 	if again := write(trainee, member, body, key, 200); again != first {
 		t.Fatal("replay response changed")
 	}
@@ -73,6 +150,7 @@ func testResourceAuthorityReplayAndAudit(t *testing.T, asset string) {
 	write(trainee, manager, body, "resource-peer-forbidden-0001", 403)
 	policy.Permissions["users.resources"] = false
 	put("1", "resource-policy-revoke-0001")
+	status(trainee, 403, "")
 	write(trainee, member, body, key, 403)
 	write(manager, trainee, body, "resource-six-adjust-0001", 200)
 	admin := f.request("PATCH", routeUserResources, fmt.Sprintf("/admin/api/users/%d/resources", member), strings.Replace(body, `"expected_quantity":"0"`, `"expected_quantity":"10"`, 1), member, "resource-admin-adjust-0001")
@@ -109,6 +187,7 @@ func testResourceAuthorityReplayAndAudit(t *testing.T, asset string) {
 	}
 	policy.Permissions["users.resources"] = true
 	put("2", "resource-policy-regrant-0001")
+	status(trainee, 403, "")
 	write(trainee, member, body, key, 403)
 	if _, err := f.store.DB().Exec("UPDATE users SET level=4 WHERE id=?", member); err != nil {
 		t.Fatal(err)
@@ -117,6 +196,7 @@ func testResourceAuthorityReplayAndAudit(t *testing.T, asset string) {
 		t.Fatal(err)
 	}
 	write(trainee, member, body, key, 404)
+	status(trainee, 404, "")
 }
 
 func TestManagedResourcesReceiptFailureRollsBackInventoryAndLedger(t *testing.T) {

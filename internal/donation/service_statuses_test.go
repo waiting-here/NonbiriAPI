@@ -246,6 +246,11 @@ SELECT ?,?,1,'self',k.id,g.secret_ref_id,?,'claimed' FROM donation_keys dk JOIN 
 	if err != nil || view.Keys[0].CharityState != "rate_limited" || status.State != "rate_limited" || status.Backoff.State != "probing" || status.Backoff.RetryAt != backoff || status.RetryAfterUntil != nil {
 		t.Fatalf("probe was exposed as a future deadline: %+v key=%+v err=%v", status, view, err)
 	}
+	summary, err := e.service.DonationsOwnerPage(t.Context(), owner, ManagementFilter{}, pagination.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectPageRefresh(t, summary, 0)
 }
 
 func TestServiceStatusesUseOnlyCurrentApprovedCredential(t *testing.T) {

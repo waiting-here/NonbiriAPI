@@ -35,33 +35,24 @@ func TestCloudflareStatusRoutesRequireCurrentWebSessionRole(t *testing.T) {
 			t.Fatalf("unexpected status projection: %s", response.Body.String())
 		}
 	}
-	setLevel(6)
+	const formerStewardRoutes = "/api/steward/egress/cloudflare-routes"
 	call("GET", auditAdminHost, adminCloudflareRoutes, "", f.adminCookies, nil, http.StatusOK)
-	call("GET", auditUserHost, stewardCloudflareRoutes, "", f.cookies, nil, http.StatusOK)
-	call("GET", auditUserHost, stewardCloudflareRoutes, "", nil, nil, http.StatusUnauthorized)
-	call("GET", auditUserHost, stewardCloudflareRoutes, "", nil, map[string]string{"Authorization": "Bearer caller-key-does-not-authorize-web-routes"}, http.StatusUnauthorized)
+	call("GET", auditAdminHost, adminCloudflareRoutes, "", nil, nil, http.StatusUnauthorized)
 	call("GET", auditAdminHost, adminCloudflareRoutes, "", f.cookies, nil, http.StatusUnauthorized)
-	call("GET", auditUserHost, stewardCloudflareRoutes, "", f.adminCookies, nil, http.StatusUnauthorized)
 	call("GET", auditUserHost, adminCloudflareRoutes, "", f.adminCookies, nil, http.StatusNotFound)
-	call("GET", auditAdminHost, stewardCloudflareRoutes, "", f.cookies, nil, http.StatusNotFound)
-	for _, target := range []struct {
-		host, path string
-		cookies    []*http.Cookie
-	}{{auditAdminHost, adminCloudflareRoutes, f.adminCookies}, {auditUserHost, stewardCloudflareRoutes, f.cookies}} {
-		call("GET", target.host, target.path+"?unused=1", "", target.cookies, nil, http.StatusBadRequest)
-		call("GET", target.host, target.path+"?", "", target.cookies, nil, http.StatusBadRequest)
-		call("GET", target.host, target.path, "{}", target.cookies, nil, http.StatusBadRequest)
-		call("POST", target.host, target.path, "", target.cookies, map[string]string{"Origin": "http://" + target.host}, http.StatusMethodNotAllowed)
+	call("GET", auditAdminHost, formerStewardRoutes, "", f.cookies, nil, http.StatusNotFound)
+	for _, query := range []string{"?unused=1", "?"} {
+		call("GET", auditAdminHost, adminCloudflareRoutes+query, "", f.adminCookies, nil, http.StatusBadRequest)
 	}
-	for _, level := range []int{5, 4} {
+	call("GET", auditAdminHost, adminCloudflareRoutes, "{}", f.adminCookies, nil, http.StatusBadRequest)
+	call("POST", auditAdminHost, adminCloudflareRoutes, "", f.adminCookies, map[string]string{"Origin": "http://" + auditAdminHost}, http.StatusMethodNotAllowed)
+	for _, level := range []int{6, 5, 4} {
 		setLevel(level)
-		call("GET", auditUserHost, stewardCloudflareRoutes, "", f.cookies, nil, http.StatusForbidden)
+		call("GET", auditUserHost, formerStewardRoutes, "", f.cookies, nil, http.StatusNotFound)
 	}
-	setLevel(6)
-	if _, err := f.store.DB().Exec(`DELETE FROM sessions WHERE user_id=?`, f.userID); err != nil {
-		t.Fatal(err)
-	}
-	call("GET", auditUserHost, stewardCloudflareRoutes, "", f.cookies, nil, http.StatusUnauthorized)
+	call("GET", auditUserHost, formerStewardRoutes, "", nil, nil, http.StatusNotFound)
+	call("GET", auditUserHost, formerStewardRoutes, "", f.adminCookies, nil, http.StatusNotFound)
+	call("GET", auditUserHost, formerStewardRoutes, "", nil, map[string]string{"Authorization": "Bearer synthetic"}, http.StatusNotFound)
 }
 
 func TestCloudflareStatusUsesInjectedStackInsteadOfConfig(t *testing.T) {

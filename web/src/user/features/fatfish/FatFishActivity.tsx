@@ -9,15 +9,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { Fold, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
-import { useActivityText } from '@shared/limitedactivities/copy';
-import { FatFishCanvas, FatFishPlayer } from '@shared/fatfish/FatFishPlayer';
+import { statusLabel, useActivityText } from '@shared/limitedactivities/copy';
+import { StageRoute } from './StageRoute';
+import { StageDetails } from './StageDetails';
+import { boundaryDelay, routeSummary } from './routeMap';
+import { FatFishPlayer } from '@shared/fatfish/FatFishPlayer';
 import {
   fatFishApi,
   formatScoreUnits,
   userChallengeTransport,
   type FatFishChallenge,
-  type FatFishConditionHint,
-  type FatFishNode,
   type FatFishPeriod,
 } from '@shared/fatfish/api';
 import {
@@ -43,50 +44,13 @@ const challengeStateKeys: Record<FatFishChallenge['state'], string> = {
 };
 const terminal = (state: string) =>
   ['settled_pass', 'settled_fail', 'abandoned', 'expired', 'cancelled_refunded'].includes(state);
-function Condition({ hint }: { hint?: FatFishConditionHint }) {
-  const text = useActivityText();
-  if (!hint) return null;
-  if (hint.kind === 'hidden') return <span>{text('common.completeAHiddenPrerequisite')}</span>;
-  const conditionText =
-    hint.kind === 'none'
-      ? text('common.noPrerequisite')
-      : hint.kind === 'passed'
-        ? text('common.passNode')
-        : hint.kind === 'stars'
-          ? text('common.reachStars')
-          : hint.kind === 'all'
-            ? text('common.meetAll')
-            : text('common.meetAny');
-  return (
-    <div className={hint.met ? 'fatfish-condition--met' : ''}>
-      {conditionText}
-      {hint.node_id ? ` ${hint.node_id}` : ''}
-      {hint.min ? ` ${hint.min}★` : ''}
-      {hint.children?.length ? (
-        <ul>
-          {hint.children.map((child, index) => (
-            <li key={index}>
-              <Condition hint={child} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
-function nodeLabel(node: FatFishNode, text: ReturnType<typeof useActivityText>): string {
-  return node.hidden && !node.title
-    ? text('common.hiddenNode')
-    : (node.title ?? text('common.node'));
-}
 function canEnter(period: FatFishPeriod): boolean {
-  const now = Date.now();
-  return (
-    period.state === 'open' &&
-    !period.paused &&
-    now >= period.starts_at * 1000 &&
-    now < period.ends_at * 1000
-  );
+  return period.state === 'open' && !period.paused && period.entry?.state === 'open';
+}
+function focusSection(selector: string) {
+  const element = document.querySelector<HTMLElement>(selector);
+  element?.focus({ preventScroll: true });
+  element?.scrollIntoView?.({ block: 'start' });
 }
 function Content({ account }: { account: string }) {
   const text = useActivityText(),
@@ -130,10 +94,19 @@ function Content({ account }: { account: string }) {
     [historyPage, setHistoryPage] = useState(1);
   const [boardPage, setBoardPage] = useState(1),
     [boardNode, setBoardNode] = useState('');
-  const [mapZoom, setMapZoom] = useState(1);
+  const [boardPeriod, setBoardPeriod] = useState(periodID);
+  if (boardPeriod !== periodID) {
+    setBoardPeriod(periodID);
+    setBoardPage(1);
+    setBoardNode('');
+  }
+  const [retryRecovery, setRetryRecovery] = useState(0);
+  const [failedRecovery, setFailedRecovery] = useState('');
+  const abandonKey = useRef<{ id: string; key: string } | null>(null);
   const [controller, setController] = useState<FatFishSessionController | null>(null);
+  const [receipt, setReceipt] = useState<FatFishChallenge | null>(null);
+  const mounted = useRef(true);
   const controllerRef = useRef<FatFishSessionController | null>(null);
-  const attemptedRecovery = useRef('');
   const unlockKey = useRef<{
     periodID: string;
     nodeID: string;
@@ -146,11 +119,13 @@ function Content({ account }: { account: string }) {
   const periods = useQuery({
     queryKey: [...keys, 'periods', page],
     queryFn: () => fatFishApi.periods(page),
+    refetchInterval: (query) => boundaryDelay(query.state.data?.items ?? []),
     enabled: !!account,
   });
   const period = useQuery({
     queryKey: [...keys, 'period', periodID],
     queryFn: () => fatFishApi.period(periodID),
+    refetchInterval: (query) => boundaryDelay(query.state.data ? [query.state.data] : []),
     enabled: !!account && !!periodID,
   });
   const node = useQuery({
@@ -161,12 +136,9 @@ function Content({ account }: { account: string }) {
   const current = useQuery({
     queryKey: [...keys, 'current'],
     queryFn: () => fatFishApi.current(),
-    enabled: !!account,
-    refetchInterval: (query) =>
-      controller?.snapshot().challenge?.id ===
-      (query.state.data as FatFishChallenge | null | undefined)?.id
-        ? false
-        : 5000,
+    // The owner polls its own session. A directory refresh cannot replace the active run.
+    enabled: !!account && (!controller || !!receipt),
+    refetchInterval: (query) => (query.state.data && !controller ? 5000 : false),
   });
   const history = useQuery({
     queryKey: [...keys, 'history', historyPage],
@@ -178,13 +150,14 @@ function Content({ account }: { account: string }) {
     queryFn: () => fatFishApi.leaderboard(periodID, boardNode, boardPage),
     enabled: !!account && !!periodID,
   });
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       controllerRef.current?.dispose();
       controllerRef.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     if (playSupportError) return;
     void cleanupLocalFishSessions().catch((failure: unknown) => setError(failure));
@@ -199,10 +172,8 @@ function Content({ account }: { account: string }) {
         ].join('|')
       : '';
   useEffect(() => {
-    if (!recoveryDescriptor || controllerRef.current) return;
+    if (!recoveryDescriptor || controllerRef.current || receipt) return;
     const [id, period, nodeID, revision] = recoveryDescriptor.split('|');
-    if (attemptedRecovery.current === id) return;
-    attemptedRecovery.current = id;
     let live = true;
     const session = createFatFishSessionController(
       userChallengeTransport(period, nodeID, revision),
@@ -220,18 +191,20 @@ function Content({ account }: { account: string }) {
       })
       .catch(() => {
         session.dispose();
-        if (live) setNotice(textRef.current('common.thisTabCannotResumeTheChallengeYou'));
+        if (live) setFailedRecovery(id);
       });
     return () => {
       live = false;
-      session.dispose();
-      if (controllerRef.current === session) controllerRef.current = null;
-      attemptedRecovery.current = '';
+      // A terminal receipt remains open until its owner dismisses it.
+      if (controllerRef.current !== session || session.snapshot().phase !== 'terminal') {
+        session.dispose();
+        if (controllerRef.current === session) controllerRef.current = null;
+      }
     };
-  }, [recoveryDescriptor, account]);
+  }, [recoveryDescriptor, account, receipt, retryRecovery]);
   const refresh = async () => {
     await Promise.all([
-      client.invalidateQueries({ queryKey: root }),
+      client.invalidateQueries({ queryKey: keys }),
       client.invalidateQueries({ queryKey: creditHistoryKeys.account(account) }),
     ]);
   };
@@ -239,8 +212,12 @@ function Content({ account }: { account: string }) {
     const target = node.data;
     if (!target?.revision || !target.amounts || working) return;
     if (
+      target.amounts.unlock_cost !== '0' &&
       !(await confirm(
-        text('common.unlockForGeneralCredits', { unlock_cost: target.amounts.unlock_cost }),
+        text(
+          target.amounts.unlock_cost === '1' ? 'fish.oneUnlock' : 'common.unlockForGeneralCredits',
+          { unlock_cost: target.amounts.unlock_cost },
+        ),
         text('common.unlockNode'),
       ))
     )
@@ -262,9 +239,12 @@ function Content({ account }: { account: string }) {
       setNotice(text('common.nodeUnlocked'));
     } catch (failure) {
       await refresh().catch(() => undefined);
-      if ((await fatFishApi.node(periodID, target.id).catch(() => null))?.progress.unlocked)
+      const latest = await fatFishApi.node(periodID, target.id).catch(() => null);
+      if (latest?.progress.unlocked && mounted.current) {
         unlockKey.current = null;
-      else setError(failure);
+        client.setQueryData([...keys, 'node', periodID, target.id], latest);
+        setNotice(text('common.nodeUnlocked'));
+      } else setError(failure);
     } finally {
       setWorking(false);
     }
@@ -279,52 +259,94 @@ function Content({ account }: { account: string }) {
         userChallengeTransport(periodID, nodeID, node.data.revision),
       );
       const prepared = await session.prepare();
+      if (!mounted.current) {
+        session.dispose();
+        return;
+      }
+      controllerRef.current?.dispose();
       controllerRef.current = session;
       setController(session);
       client.setQueryData([...keys, 'current'], prepared);
-      setNotice(text('common.readyConfirmTheTicketChargeToStart'));
+      setNotice(
+        text(
+          prepared.ticket_price === '0'
+            ? 'fish.freeReady'
+            : 'common.readyConfirmTheTicketChargeToStart',
+        ),
+      );
     } catch (failure) {
       session?.dispose();
-      setError(failure);
+      if (mounted.current) {
+        setError(failure);
+        void refresh();
+      }
     } finally {
       setWorking(false);
     }
   };
   const doStart = async () => {
     const challenge = controller?.snapshot().challenge;
-    if (!challenge || working) return;
+    if (!challenge || working || challenge.state !== 'prepared') return;
     if (
+      challenge.ticket_price !== '0' &&
       !(await confirm(
-        text('common.startingChargesGeneralCreditsPreparationIsFree', {
-          ticket_price: challenge.ticket_price,
-        }),
+        text(
+          challenge.ticket_price === '1'
+            ? 'fish.oneStart'
+            : 'common.startingChargesGeneralCreditsPreparationIsFree',
+          {
+            ticket_price: challenge.ticket_price,
+          },
+        ),
         text('common.confirmTicketAndStart'),
       ))
+    )
+      return;
+    if (
+      controller !== controllerRef.current ||
+      !mounted.current ||
+      controller.snapshot().challenge?.state !== 'prepared'
     )
       return;
     setWorking(true);
     setError(null);
     try {
-      client.setQueryData([...keys, 'current'], await controller.start());
+      const started = await controller.start();
+      if (controller !== controllerRef.current || !mounted.current) return;
+      client.setQueryData([...keys, 'current'], started);
       setNotice('');
-      await refresh();
+      void refresh();
     } catch (failure) {
       setError(failure);
     } finally {
       setWorking(false);
     }
   };
-  const finishSession = () => {
+  const finishSession = (view: FatFishChallenge) => {
+    if (!controller || controllerRef.current !== controller || !mounted.current) return;
+    setNotice('');
+    setError(null);
+    setReceipt(view);
+    client.setQueryData<FatFishChallenge | null>([...keys, 'current'], (old) =>
+      old?.id === view.id ? null : old,
+    );
+    void refresh();
+  };
+  const dismissReceipt = () => {
     controllerRef.current?.dispose();
     controllerRef.current = null;
     setController(null);
-    setNotice('');
-    void refresh();
+    setReceipt(null);
+    if (!receipt) void refresh();
   };
   const abandonReadOnly = async (challenge: FatFishChallenge) => {
     if (
       !(await confirm(
-        text('common.abandonThisChallengeAChargedTicketIs'),
+        text(
+          challenge.state === 'prepared'
+            ? 'fish.cancelPrep'
+            : 'common.abandonThisChallengeAChargedTicketIs',
+        ),
         text('common.abandonChallenge'),
         true,
       ))
@@ -333,45 +355,59 @@ function Content({ account }: { account: string }) {
     setWorking(true);
     setError(null);
     try {
-      await userChallengeTransport('', '', '').abandon?.(challenge.id, '', freshKey());
+      if (abandonKey.current?.id !== challenge.id)
+        abandonKey.current = { id: challenge.id, key: freshKey() };
+      await userChallengeTransport('', '', '').abandon?.(challenge.id, '', abandonKey.current.key);
+      abandonKey.current = null;
       await refresh();
     } catch (failure) {
-      setError(failure);
+      await refresh().catch(() => undefined);
+      if (client.getQueryData<FatFishChallenge | null>([...keys, 'current'])?.id === challenge.id)
+        setError(failure);
     } finally {
       setWorking(false);
     }
   };
   const nodes = period.data?.nodes ?? [];
-  const minX = Math.min(0, ...nodes.map((item) => item.map_x)),
-    maxX = Math.max(1, ...nodes.map((item) => item.map_x));
-  const minY = Math.min(0, ...nodes.map((item) => item.map_y)),
-    maxY = Math.max(1, ...nodes.map((item) => item.map_y));
-  const position = (item: FatFishNode) => ({
-    x: 8 + ((item.map_x - minX) / (maxX - minX)) * 84,
-    y: 10 + ((item.map_y - minY) / (maxY - minY)) * 78,
-  });
-  const visibleByID = new Map(nodes.filter((item) => !!item.title).map((item) => [item.id, item]));
-  const edges: {
-    from: FatFishNode;
-    to: FatFishNode;
-  }[] = [];
-  for (const item of nodes) {
-    if (!item.title) continue;
-    const hint =
-      item.id === nodeID ? (node.data?.condition_hint ?? item.condition_hint) : item.condition_hint;
-    const visit = (condition?: FatFishConditionHint) => {
-      if (!condition) return;
-      if (condition.node_id) {
-        const from = visibleByID.get(condition.node_id);
-        if (from && !edges.some((edge) => edge.from.id === from.id && edge.to.id === item.id))
-          edges.push({ from, to: item });
-      }
-      condition.children?.forEach(visit);
-    };
-    visit(hint);
-  }
-  const active = current.data && !terminal(current.data.state) ? current.data : null;
-  const activeController = controller?.snapshot().challenge?.id === active?.id ? controller : null;
+  const waitingForStage = useRef('');
+  const openStage = (id: string) => {
+    if (node.data?.id === id) {
+      focusSection('.fatfish-node-detail');
+      return;
+    }
+    waitingForStage.current = id;
+    setParams({ period: periodID, node: id });
+    setNotice('');
+    setError(null);
+  };
+  useEffect(() => {
+    if (!node.data || waitingForStage.current !== node.data.id || !period.data) return;
+    waitingForStage.current = '';
+    focusSection('.fatfish-node-detail');
+  }, [node.data, period.data]);
+  const activePeriodNames = new Map(periods.data?.items.map((entry) => [entry.id, entry.title]));
+  if (period.data) activePeriodNames.set(period.data.id, period.data.title);
+  const { visible: visibleStages, title: stageTitle } = routeSummary(nodes);
+  const active = receipt ?? (current.data && !terminal(current.data.state) ? current.data : null);
+  const activeController =
+    active && controller?.snapshot().challenge?.id === active.id ? controller : null;
+  const target =
+    active &&
+    node.data &&
+    active.period_id === periodID &&
+    node.data.period_id === periodID &&
+    node.data.id === active.node_id &&
+    node.data.version_id === active.version_id &&
+    node.data.content_hash === active.content_hash
+      ? node.data
+      : null;
+  const replay =
+    !!receipt &&
+    target?.progress.unlocked &&
+    target.revision === active?.node_revision &&
+    period.data &&
+    canEnter(period.data) &&
+    !current.data;
   return (
     <div className="page fatfish-page">
       <ConfirmDialog
@@ -385,12 +421,15 @@ function Content({ account }: { account: string }) {
       />
       <PageHeader
         eyebrow={text('common.limitedTimeActivity')}
-        title={text('common.raiseABigFish')}
+        title={text('common.fatFish')}
         description={text('common.placeToolsAndGuideTheFishTo')}
         back={<Link to="/activities">{text('common.backToActivities')}</Link>}
       />
       {notice ? <Note tone="info">{notice}</Note> : null}
       {error ? <ErrorState error={error} /> : null}
+      {current.error && !controller ? (
+        <ErrorState error={current.error} onRetry={() => void current.refetch()} />
+      ) : null}
       {active ? (
         <Card>
           <h2>{text('common.currentChallenge')}</h2>
@@ -399,30 +438,60 @@ function Content({ account }: { account: string }) {
             <GameMoney value={active.ticket_price} />
           </p>
           {activeController ? (
-            <>
-              {activeController.snapshot().phase === 'prepared' ? (
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--primary"
-                  disabled={working}
-                  onClick={() => void doStart()}
-                >
-                  {text('common.confirmTicketAndStart')}
-                </button>
-              ) : null}
-              <FatFishPlayer controller={activeController} onTerminal={finishSession} />
-            </>
+            <FatFishPlayer
+              key={active.id}
+              controller={activeController}
+              onTerminal={finishSession}
+              panel={{
+                title: target ? stageTitle(target) : undefined,
+                hint: target?.description,
+                level: target?.level,
+                startLabel: text(
+                  active.ticket_price === '0' ? 'fish.startFree' : 'common.confirmTicketAndStart',
+                ),
+                busy: working,
+                onStart: () => void doStart(),
+                onLeave: dismissReceipt,
+                onReplay: replay
+                  ? () => {
+                      dismissReceipt();
+                      void doPrepare();
+                    }
+                  : undefined,
+                money: (amount) => <GameMoney value={amount} />,
+              }}
+            />
           ) : (
             <>
-              <p>{text('common.thisTabCannotContinuePlayingWaitFor')}</p>
-              <button
-                type="button"
-                className="nb-btn nb-btn--secondary"
-                disabled={working}
-                onClick={() => void abandonReadOnly(active)}
-              >
-                {text('common.abandonChallenge')}
-              </button>
+              {failedRecovery !== active.id ? (
+                <p role="status">{text('fish.checkingRun')}</p>
+              ) : (
+                <>
+                  <p>{text('common.thisTabCannotResumeTheChallengeYou')}</p>
+                  <p>{text('common.thisTabCannotContinuePlayingWaitFor')}</p>
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--primary"
+                    disabled={working}
+                    onClick={() => {
+                      setFailedRecovery('');
+                      setNotice('');
+                      setError(null);
+                      setRetryRecovery((n) => n + 1);
+                    }}
+                  >
+                    {text('fish.recoverHere')}
+                  </button>
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--secondary"
+                    disabled={working}
+                    onClick={() => void abandonReadOnly(active)}
+                  >
+                    {text('common.abandonChallenge')}
+                  </button>
+                </>
+              )}
             </>
           )}
         </Card>
@@ -450,15 +519,22 @@ function Content({ account }: { account: string }) {
                   className={periodID === item.id ? 'is-selected' : ''}
                   onClick={() => {
                     setParams({ period: item.id });
+                    waitingForStage.current = '';
+                    setNotice('');
+                    setError(null);
                     setBoardNode('');
                     setBoardPage(1);
                   }}
                 >
                   <strong>{item.title}</strong>
                   <span>
-                    {item.state === 'open' && !item.paused
-                      ? text('common.open2')
-                      : text('common.endedOrPaused')}
+                    {statusLabel(item.entry?.state ?? 'unavailable', text)}
+                    {item.entry?.state === 'scheduled' && item.entry.starts_at != null
+                      ? ' · ' + text('fish.starts', { time: formatTime(item.entry.starts_at) })
+                      : null}
+                    {item.entry?.state === 'open' && item.entry.ends_at != null
+                      ? ' · ' + text('fish.ends', { time: formatTime(item.entry.ends_at) })
+                      : null}
                   </span>
                 </button>
               ))}
@@ -486,162 +562,103 @@ function Content({ account }: { account: string }) {
             <Panel>
               <PanelHead title={period.data.title} description={period.data.description} />
               <PanelBody>
-                {period.data.paused ? (
+                <div className="ff-route-heading ff-entry">
+                  <div>
+                    <strong>{statusLabel(period.data.entry?.state ?? 'unavailable', text)}</strong>
+                    {period.data.entry?.starts_at != null && period.data.entry.ends_at != null ? (
+                      <span>
+                        {text('fish.stepTime')} · {formatTime(period.data.entry.starts_at)} –{' '}
+                        {formatTime(period.data.entry.ends_at)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--secondary"
+                    disabled={working || period.isFetching}
+                    onClick={() => void refresh()}
+                  >
+                    {text('fish.refresh')}
+                  </button>
+                </div>
+                {period.data.entry?.state === 'paused' ? (
                   <Note tone="warn">{text('common.newChallengesArePaused')}</Note>
+                ) : !canEnter(period.data) && period.data.entry?.state !== 'scheduled' ? (
+                  <Note>{text('fish.notReady')}</Note>
                 ) : null}
                 <div className={nodeID ? 'fatfish-stage-grid' : 'nb-stack'}>
-                  <div className="nb-stack">
-                    <div className="fatfish-map-controls">
-                      <span>
-                        {text('common.mapZoom')}: {Math.round(mapZoom * 100)}%
-                      </span>
-                      <button
-                        type="button"
-                        disabled={mapZoom <= 1}
-                        onClick={() => setMapZoom(Math.max(1, mapZoom - 0.5))}
-                      >
-                        {text('common.zoomOut')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={mapZoom >= 3}
-                        onClick={() => setMapZoom(Math.min(3, mapZoom + 0.5))}
-                      >
-                        {text('common.zoomIn')}
-                      </button>
-                    </div>
-                    <div className="fatfish-map-viewport">
-                      <div
-                        className="fatfish-map"
-                        aria-label={text('common.nodeMap')}
-                        style={{ width: `${40 * mapZoom}rem`, height: `${17 * mapZoom}rem` }}
-                      >
-                        <svg
-                          className="fatfish-map__edges"
-                          viewBox="0 0 100 100"
-                          preserveAspectRatio="none"
-                          aria-hidden="true"
-                        >
-                          {edges.map((edge) => {
-                            const from = position(edge.from),
-                              to = position(edge.to);
-                            return (
-                              <line
-                                key={`${edge.from.id}:${edge.to.id}`}
-                                x1={from.x}
-                                y1={from.y}
-                                x2={to.x}
-                                y2={to.y}
-                              />
-                            );
-                          })}
-                        </svg>
-                        {nodes.map((item) => {
-                          const point = position(item);
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              className={item.id === nodeID ? 'is-selected' : ''}
-                              style={{ left: `${point.x}%`, top: `${point.y}%` }}
-                              title={nodeLabel(item, text)}
-                              onClick={() => setParams({ period: periodID, node: item.id })}
-                              aria-label={nodeLabel(item, text)}
-                            >
-                              {item.progress.best_stars
-                                ? `${item.progress.best_stars}★`
-                                : item.order + 1}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <ol className="fatfish-node-list">
-                      {nodes.map((item) => (
-                        <li key={item.id}>
-                          <button
-                            type="button"
-                            onClick={() => setParams({ period: periodID, node: item.id })}
-                          >
-                            {nodeLabel(item, text)}
-                          </button>
-                          <span>
-                            {item.progress.unlocked
-                              ? text('common.unlocked')
-                              : item.eligible
-                                ? text('common.eligible')
-                                : text('common.locked')}
-                          </span>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
+                  <StageRoute
+                    key={periodID}
+                    nodes={nodes}
+                    selected={node.data}
+                    onChoose={openStage}
+                    canEnter={canEnter(period.data) && !active}
+                  />
                   {nodeID && node.data ? (
-                    <div className="fatfish-node-detail">
-                      <h3>{nodeLabel(node.data, text)}</h3>
-                      {node.data.description ? <p>{node.data.description}</p> : null}
-                      {node.data.condition_hint ? (
-                        <div className="fatfish-condition">
-                          <Condition hint={node.data.condition_hint} />
-                        </div>
+                    <StageDetails
+                      key={node.data.id}
+                      node={node.data}
+                      nodes={nodes}
+                      onChoose={openStage}
+                      onBack={() => focusSection('.ff-route')}
+                    >
+                      {node.error ? (
+                        <ErrorState error={node.error} onRetry={() => void node.refetch()} />
                       ) : null}
-                      {node.data.amounts ? (
-                        <dl className="fatfish-facts">
-                          <dt>{text('common.unlockCost')}</dt>
-                          <dd>{node.data.amounts.unlock_cost}</dd>
-                          <dt>{text('common.ticketPerChallenge')}</dt>
-                          <dd>{node.data.amounts.ticket_price}</dd>
-                          <dt>{text('common.firstClearReward')}</dt>
-                          <dd>{node.data.amounts.first_clear_reward}</dd>
-                          <dt>{text('common.starRewards')}</dt>
-                          <dd>{node.data.amounts.star_rewards.join(' / ')}</dd>
-                        </dl>
+                      {canEnter(period.data) && active ? <p>{text('fish.waitActive')}</p> : null}
+                      {current.isPending && !active ? (
+                        <p role="status">{text('fish.loadingEntry')}</p>
                       ) : null}
-                      {node.data.level ? (
-                        <>
-                          <h4>{text('common.initialLayout')}</h4>
-                          <FatFishCanvas level={node.data.level} />
-                        </>
-                      ) : null}
-                      <p>
-                        {text('common.personalBest')}:{' '}
-                        {formatScoreUnits(node.data.progress.best_score_units)} ·{' '}
-                        {node.data.progress.best_stars}★
-                      </p>
-                      {!active &&
-                      period.data &&
-                      canEnter(period.data) &&
-                      node.data.eligible &&
-                      !node.data.progress.unlocked &&
-                      node.data.revision ? (
+                      {canEnter(period.data) && !active && current.error ? (
                         <button
                           type="button"
-                          className="nb-btn nb-btn--primary"
-                          disabled={working}
-                          onClick={() => void doUnlock()}
+                          className="nb-btn nb-btn--secondary"
+                          onClick={() => void current.refetch()}
                         >
-                          {text('common.unlockNode')}
+                          {text('fish.checkingResult')}
                         </button>
                       ) : null}
                       {!active &&
-                      period.data &&
                       canEnter(period.data) &&
-                      node.data.progress.unlocked ? (
+                      current.isSuccess &&
+                      node.data.eligible &&
+                      !node.data.progress.unlocked &&
+                      node.data.revision &&
+                      node.data.amounts ? (
                         <button
                           type="button"
                           className="nb-btn nb-btn--primary"
-                          disabled={working || !!playSupportError}
+                          disabled={working || !!node.error || !!period.error}
+                          onClick={() => void doUnlock()}
+                        >
+                          {text(
+                            node.data.amounts.unlock_cost === '0'
+                              ? 'fish.readyFree'
+                              : 'common.unlockNode',
+                          )}
+                        </button>
+                      ) : null}
+                      {!active &&
+                      canEnter(period.data) &&
+                      current.isSuccess &&
+                      node.data.progress.unlocked &&
+                      node.data.revision &&
+                      node.data.amounts ? (
+                        <button
+                          type="button"
+                          className="nb-btn nb-btn--primary"
+                          disabled={working || !!playSupportError || !!node.error || !!period.error}
                           onClick={() => void doPrepare()}
                         >
                           {text('common.prepareChallengeFree')}
                         </button>
                       ) : null}
-                      {playSupportError ? (
+                      {playSupportError && canEnter(period.data) ? (
                         <p role="status">
                           {text('common.thisBrowserCannotSafelySaveAndExclusively')}
                         </p>
                       ) : null}
-                    </div>
+                    </StageDetails>
                   ) : nodeID && node.isPending ? (
                     <LoadingState />
                   ) : nodeID && node.error ? (
@@ -669,7 +686,7 @@ function Content({ account }: { account: string }) {
                       .filter((item) => item.title)
                       .map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.title}
+                          {stageTitle(item)}
                         </option>
                       ))}
                   </select>
@@ -682,6 +699,8 @@ function Content({ account }: { account: string }) {
               ) : board.error ? (
                 <ErrorState error={board.error} onRetry={() => void board.refetch()} />
               ) : null}
+              {board.data?.final ? <strong>{text('fish.rankFinal')}</strong> : null}
+              {board.data && !board.data.rows.length ? <p>{text('fish.noRanking')}</p> : null}
               <ol className="fatfish-board">
                 {board.data?.rows.map((row) => (
                   <li key={`${row.rank}-${row.achieved_at_ms}-${row.score_units}`}>
@@ -734,6 +753,13 @@ function Content({ account }: { account: string }) {
             <ol className="fatfish-history">
               {history.data.items.map((item) => {
                 const timestamp = item.end_at_ms ?? item.start_at_ms ?? item.prepared_at_ms;
+                const namedPeriod = item.period_id
+                  ? activePeriodNames.get(item.period_id)
+                  : undefined;
+                const stage =
+                  item.period_id === periodID && item.node_id
+                    ? visibleStages.get(item.node_id)
+                    : undefined;
                 return (
                   <li key={item.id}>
                     <div className="fatfish-history__heading">
@@ -744,14 +770,34 @@ function Content({ account }: { account: string }) {
                         </time>
                       ) : null}
                     </div>
-                    {item.result ? (
+                    {stage ? (
+                      <button
+                        type="button"
+                        className="nb-btn nb-btn--secondary"
+                        onClick={() => openStage(stage.id)}
+                      >
+                        {text('fish.challengeStage', { name: stageTitle(stage) ?? '' })}
+                      </button>
+                    ) : namedPeriod && item.period_id ? (
+                      <Link to={'?period=' + encodeURIComponent(item.period_id)}>
+                        {namedPeriod}
+                      </Link>
+                    ) : null}
+                    {item.result &&
+                    (item.state === 'settled_pass' || item.state === 'settled_fail') ? (
                       <span>
                         {item.result.stars}★ · {formatScoreUnits(item.result.score_units)}
                       </span>
                     ) : null}
                     <span>
-                      {text('common.ticket')}:{' '}
-                      <GameMoney value={item.result?.ticket_charge ?? item.ticket_price} />
+                      {item.start_at_ms == null && !item.result ? (
+                        text('fish.notPaid')
+                      ) : (
+                        <>
+                          {text(item.result ? 'common.ticket' : 'fish.listedTicket')}:{' '}
+                          <GameMoney value={item.result?.ticket_charge ?? item.ticket_price} />
+                        </>
+                      )}
                       {item.result ? (
                         <>
                           {' · '}

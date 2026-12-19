@@ -20,7 +20,7 @@ func catalogServicesAggregate() string {
 }
 
 func (r *Repository) listSourceModels(ctx context.Context, userID, sourceID int64, search, provider, service, state string, window connectionListWindow) (Page[DiscoverySourceModel], error) {
-	if sourceID <= 0 || !validateFreeText(search, 0, 128) || len(provider) > contract.OpenAIModelListBytes || !validateFreeText(provider, 0, contract.OpenAIModelListBytes) || !optionalChoice(state, "current", "stale") {
+	if sourceID <= 0 || !validateFreeText(search, 0, 512) || len(provider) > contract.OpenAIModelListBytes || !validateFreeText(provider, 0, contract.OpenAIModelListBytes) || !optionalChoice(state, "current", "stale") {
 		return Page[DiscoverySourceModel]{}, ErrInvalidRequest
 	}
 	var serviceMask int64

@@ -7,7 +7,12 @@ import { useResourceListScroll } from './useResourceFilters';
 
 function List({ ready }: { ready: boolean }) {
   useResourceListScroll('account', ready);
-  return <p>Resource list</p>;
+  return (
+    <>
+      <input type="search" aria-label="Find" />
+      <p>Resource list</p>
+    </>
+  );
 }
 
 function Harness({ ready = true, reorder = false, shrink = false }) {
@@ -83,6 +88,36 @@ it('keeps the restored position through a background refetch', async () => {
   expect(scroll.top()).toBe(5400);
 });
 
+it('keeps the result start on a page turn but restores a row when going back', async () => {
+  const scroll = scrolling();
+  function Browser() {
+    const navigate = useNavigate();
+    const turn = (page: number) => {
+      window.scrollTo({ top: 80 });
+      navigate('/models?page=' + page);
+    };
+    useResourceListScroll('account', true);
+    return (
+      <>
+        <button onClick={() => turn(1)}>First</button>
+        <button onClick={() => turn(2)}>Next</button>
+        <button onClick={() => navigate(-1)}>Back</button>
+      </>
+    );
+  }
+  const view = await renderWithProviders(<Browser />, { station: 'user', route: '/models?page=1' });
+  scroll.scroll(5600);
+  await view.user.click(screen.getByText('Next'));
+  expect(scroll.top()).toBe(80);
+  scroll.scroll(2200);
+  await view.user.click(screen.getByText('First'));
+  expect(scroll.top()).toBe(80);
+  await view.user.click(screen.getByText('Back'));
+  expect(scroll.top()).toBe(2200);
+  await view.user.click(screen.getByText('Back'));
+  expect(scroll.top()).toBe(5600);
+});
+
 it('does not replace the last read position when leaving a list before it can load', async () => {
   const scroll = scrolling();
   const view = await renderWithProviders(<Harness shrink />, {
@@ -100,6 +135,40 @@ it('does not replace the last read position when leaving a list before it can lo
   fireEvent.click(screen.getByRole('button', { name: 'Return to list' }));
   scroll.flush();
   expect(scroll.top()).toBe(5400);
+});
+
+it('leaves the search in view if the reader starts typing before the list returns', async () => {
+  const scroll = scrolling();
+  const view = await renderWithProviders(<Harness shrink />, {
+    station: 'user',
+    route: '/endpoints?page=2&q=Needle',
+  });
+  scroll.scroll(2100);
+  fireEvent.click(screen.getByText('Open detail'));
+  view.rerender(<Harness shrink ready={false} />);
+  fireEvent.click(screen.getByText('Return to list'));
+  const search = screen.getByRole('searchbox');
+  await view.user.type(search, 'new');
+  view.rerender(<Harness shrink />);
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue('new');
+  expect(scroll.top()).toBe(0);
+});
+
+it('does not restore over a wheel gesture during the pending return', async () => {
+  const scroll = scrolling();
+  const view = await renderWithProviders(<Harness shrink />, {
+    station: 'user',
+    route: '/endpoints?page=2&q=Needle',
+  });
+  scroll.scroll(2600);
+  fireEvent.click(screen.getByText('Open detail'));
+  view.rerender(<Harness shrink ready={false} />);
+  fireEvent.click(screen.getByText('Return to list'));
+  fireEvent.wheel(window, { deltaY: 120 });
+  scroll.scroll(120);
+  view.rerender(<Harness shrink />);
+  expect(scroll.top()).toBe(120);
 });
 
 it('does not undo a scroll made as soon as the rows appear again', async () => {

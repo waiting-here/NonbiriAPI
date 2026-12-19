@@ -23,6 +23,7 @@ function installServer(
   initial = defaultStewardPermissions(5),
   raced?: StewardPermissions,
   changedAfterCommit?: StewardPermissions,
+  checks: unknown[] = [],
 ) {
   let policy = initial;
   const writes: { key: string | null; body: Record<string, unknown> }[] = [];
@@ -36,6 +37,13 @@ function installServer(
       const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
       if (url.pathname === '/admin/api/session')
         return response({ admin: { username: 'fixture-admin' } });
+      if (url.pathname === path + '/status' && options?.method === 'POST') {
+        checks.push({
+          key: new Headers(options.headers).get('Idempotency-Key'),
+          body: JSON.parse(String(options.body)),
+        });
+        return response({ status: changedAfterCommit ? 'applied' : 'not_recorded', policy });
+      }
       if (url.pathname !== path) throw new Error(`Unexpected request: ${url.pathname}`);
       if (options?.method === 'PUT') {
         const body = JSON.parse(String(options.body)) as Record<string, unknown>;
@@ -47,7 +55,10 @@ function installServer(
             { status: 409, headers: { 'Content-Type': 'application/json' } },
           );
         }
-        if (loseFirstResponse && writes.length === 1) throw new TypeError('Connection interrupted');
+        if (loseFirstResponse && writes.length === 1) {
+          if (changedAfterCommit) policy = changedAfterCommit;
+          throw new TypeError('Connection interrupted');
+        }
         policy = {
           revision: String(Number(body.expected_revision) + 1),
           donation_scope: body.donation_scope,
@@ -135,8 +146,42 @@ describe('steward permission editor', () => {
     await screen.findByText(en.common.outcome.saved);
   });
 
+  it('offers a single read-only recovery when the saved policy refresh fails', async () => {
+    const writes = installServer();
+    const server = vi.mocked(fetch).getMockImplementation()!;
+    let reads = 0;
+    vi.mocked(fetch).mockImplementation(async (input, options) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
+      if (url.pathname === path && options?.method !== 'PUT' && ++reads === 2)
+        throw new TypeError('Policy read interrupted');
+      return server(input, options);
+    });
+    const { user } = await renderWithProviders(
+      <Session>
+        <StewardPermissionEditor role="admin" account="fixture-admin" userId="51" />
+      </Session>,
+      { station: 'admin', locale: 'en' },
+    );
+    const limit = await screen.findByRole('spinbutton', { name: copy.limits.users_rpm_limit_max });
+    fireEvent.change(limit, { target: { value: '800' } });
+    await user.click(screen.getByRole('button', { name: copy.save }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: copy.save }),
+    );
+    expect(await screen.findByText(en.common.outcome.savedRefreshFailed)).toBeVisible();
+    expect(screen.queryByRole('button', { name: en.common.retry })).toBeNull();
+    expect(limit).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: en.common.outcome.recheck }));
+    await screen.findByText(en.common.outcome.saved);
+    expect(writes).toHaveLength(1);
+    expect(reads).toBe(3);
+    expect(limit).toBeEnabled();
+    expect(limit).toHaveValue(800);
+  });
+
   it('retains an uncertain write and retries the same intent with the same key', async () => {
-    const writes = installServer(true);
+    const checks: unknown[] = [];
+    const writes = installServer(true, undefined, undefined, undefined, checks);
     const { user } = await renderWithProviders(
       <Session>
         <StewardPermissionEditor role="admin" account="fixture-admin" userId="51" />
@@ -153,10 +198,85 @@ describe('steward permission editor', () => {
     await user.click(screen.getByText(copy.allSettings));
     expect(screen.getByRole('button', { name: copy.all })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: en.common.outcome.recheck }));
+    await waitFor(() => expect(checks).toEqual([writes[0], writes[0]]));
+    expect(writes).toHaveLength(1);
+    await user.click(await screen.findByRole('button', { name: copy.reviewRetry }));
+    const retry = screen.getByRole('alertdialog');
+    expect(retry).toHaveTextContent('#51');
+    expect(retry).toHaveTextContent(copy.retryHelp);
+    expect(within(retry).queryByRole('button', { name: copy.restore })).toBeNull();
+    await user.click(within(retry).getByRole('button', { name: copy.retrySave }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]).toEqual(writes[0]);
+    expect(checks).toEqual([writes[0], writes[0], writes[0]]);
     await screen.findByText(en.common.outcome.saved);
   });
+
+  it.each(['unavailable', 'updated', 'late'] as const)(
+    'stops the confirmed retry when the last receipt check is %s',
+    async (mode) => {
+      const current = defaultStewardPermissions(5);
+      current.limits['users.rpm_limit_max'] = '70';
+      const writes = installServer(true, current);
+      const { user } = await renderWithProviders(
+        <Session>
+          <StewardPermissionEditor
+            role="admin"
+            account="fixture-admin"
+            userId="51"
+            userName="Mira"
+          />
+        </Session>,
+        { station: 'admin', locale: 'en' },
+      );
+      const limit = await screen.findByRole('spinbutton', {
+        name: copy.limits.users_rpm_limit_max,
+      });
+      fireEvent.change(limit, { target: { value: '800' } });
+      await user.click(screen.getByRole('button', { name: copy.save }));
+      const review = await screen.findByRole('alertdialog');
+      expect(review).toHaveTextContent('Mira');
+      expect(review).toHaveTextContent('#51');
+      await user.click(within(review).getByRole('button', { name: copy.save }));
+      await user.click(await screen.findByRole('button', { name: copy.reviewRetry }));
+      const latest = defaultStewardPermissions(5);
+      latest.revision = '1';
+      latest.limits['users.rpm_limit_max'] = mode === 'late' ? '800' : '30';
+      vi.mocked(fetch).mockResolvedValueOnce(
+        mode === 'unavailable'
+          ? Response.json(
+              { error: { code: 'temporarily_unavailable', message: 'Try later' } },
+              { status: 503 },
+            )
+          : Response.json({ status: mode === 'late' ? 'applied' : 'not_recorded', policy: latest }),
+      );
+      await user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: copy.retrySave }),
+      );
+      expect(
+        await screen.findByText(
+          mode === 'unavailable'
+            ? copy.checkFailed
+            : mode === 'late'
+              ? en.common.outcome.saved
+              : copy.newer,
+        ),
+      ).toBeVisible();
+      expect(writes).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: copy.reviewRetry })).toBeNull();
+      if (mode === 'updated') {
+        const conflict = screen.getByRole('button', { name: copy.take });
+        expect(conflict).toBeEnabled();
+        await user.click(conflict);
+        expect(limit).toHaveValue(30);
+      }
+      if (mode === 'unavailable') {
+        await user.click(screen.getByRole('button', { name: en.common.outcome.recheck }));
+        expect(await screen.findByRole('button', { name: copy.reviewRetry })).toBeEnabled();
+        expect(writes).toHaveLength(1);
+      }
+    },
+  );
 
   it('closes a revoked policy even when the follow-up read fails', async () => {
     installServer();
@@ -245,16 +365,14 @@ describe('steward permission editor', () => {
     };
     fireEvent.change(limit, { target: { value: '800' } });
     await save();
-    await user.click(await screen.findByRole('button', { name: en.common.outcome.recheck }));
-    await waitFor(() => expect(writes).toHaveLength(2));
-    await waitFor(() => expect(limit).toHaveValue(70));
-    expect(onDirty).toHaveBeenLastCalledWith(false);
-    expect(writes[1]).toEqual(writes[0]);
     expect(await screen.findByText(copy.savedThenUpdated)).toBeVisible();
+    expect(limit).toHaveValue(70);
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+    expect(writes).toHaveLength(1);
     await user.click(screen.getByRole('radio', { name: copy.scope.enhanced.label }));
     await save();
-    await waitFor(() => expect(writes).toHaveLength(3));
-    expect(writes[2].body).toMatchObject({
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1].body).toMatchObject({
       expected_revision: '2',
       limits: { 'users.rpm_limit_max': '70' },
     });

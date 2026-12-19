@@ -1,6 +1,11 @@
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
-import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
+import {
+  assertResponsiveOperationTables,
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+} from './support';
 import deletionSnapshots from '../fixtures/account-deletion-alerts.json' with { type: 'json' };
 
 async function setup(page: import('@playwright/test').Page) {
@@ -292,6 +297,145 @@ test('all alert filters and retained details accept current deletion snapshots a
   errors.assertNone();
 });
 
+test('blacklist review never offers a different Discord ID after a long paste', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await setup(page);
+  let writes = 0;
+  await page.route('**/admin/api/blacklist**', async (route) => {
+    if (route.request().method() !== 'GET') writes++;
+    await route.fulfill({
+      json: {
+        data: [],
+        next_cursor: null,
+        pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+      },
+    });
+  });
+  await page.goto(`${ADMIN_ORIGIN}/blacklist`);
+  await page.getByRole('button', { name: 'Add to blacklist', exact: true }).click();
+  const id = page.getByLabel('Discord ID', { exact: true });
+  const reason = page.getByLabel('Reason', { exact: true });
+  const submit = page.getByRole('button', { name: 'Add and permanently ban' });
+  const dialog = page.getByRole('alertdialog');
+  const allowed = '12345678901234567890';
+  await reason.fill('Manual review');
+  await id.focus();
+  await page.keyboard.insertText(allowed + '7');
+  await id.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(id).toHaveValue(allowed + '7');
+  await expect(id).toHaveAttribute('aria-invalid', 'true');
+  await expect(submit).toBeDisabled();
+  await id.fill(allowed);
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(dialog).toContainText(allowed);
+  await expect(dialog).toContainText('Manual review');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(id).toHaveValue(allowed);
+  expect(writes).toBe(0);
+  errors.assertNone();
+});
+
+test('blacklist searches keep complete filters and follow a full Discord ID into user management', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await setup(page);
+  const fullID = '18446744073709551615';
+  const actor = '9223372036854775807';
+  const reads: URL[] = [];
+  const users: URL[] = [];
+  const row = {
+    discord_id: fullID,
+    reason: 'An earlier review',
+    user_id: '7',
+    created_at: 1_800_000_000,
+    first_actor_kind: 'steward6',
+    first_actor_user_id: actor,
+  };
+  await page.route('**/admin/api/blacklist**', async (route) => {
+    const url = new URL(route.request().url());
+    reads.push(url);
+    const data = url.searchParams.has('q') ? [] : [row];
+    await route.fulfill({
+      json: {
+        data,
+        next_cursor: null,
+        pagination: {
+          page: '1',
+          page_size: 20,
+          total_items: String(data.length),
+          total_pages: '1',
+        },
+      },
+    });
+  });
+  await page.route('**/admin/api/users?**', async (route) => {
+    users.push(new URL(route.request().url()));
+    await route.fulfill({
+      json: {
+        data: [],
+        next_cursor: null,
+        pagination: { page: '1', page_size: 20, total_items: '0', total_pages: '1' },
+      },
+    });
+  });
+  await page.goto(`${ADMIN_ORIGIN}/blacklist`);
+  const link = page.getByRole('link', { name: 'Account #7', exact: true });
+  await expect(link).toBeVisible();
+  const bar = page.locator('.blacklist-management .nb-filter');
+  const search = bar.getByLabel('Search Discord ID or first note');
+  const submit = bar.getByRole('button', { name: 'Search', exact: true });
+  const limit = '查'.repeat(170) + 'ab';
+  const initial = reads.length;
+  await search.focus();
+  await page.keyboard.insertText(limit + 'c');
+  await expect(search).toHaveAccessibleDescription(/512 bytes/);
+  await expect(submit).toBeDisabled();
+  await search.press('Enter');
+  expect(reads).toHaveLength(initial);
+  await search.fill('  ' + limit + '  ');
+  await submit.click();
+  await expect(page.getByRole('heading', { name: 'No matching blacklist entries' })).toBeVisible();
+  expect(reads.at(-1)!.searchParams.get('q')).toBe(limit);
+  await page.goBack();
+  await expect(link).toBeVisible();
+  await expect(search).toHaveValue('');
+  const discord = bar.getByLabel('Exact Discord ID');
+  if (!(await discord.isVisible())) await bar.locator('summary').click();
+  const staff = bar.getByLabel('First actor user ID');
+  await discord.focus();
+  await page.keyboard.insertText(fullID + '0');
+  await expect(discord).toHaveValue(fullID + '0');
+  await expect(submit).toBeDisabled();
+  await discord.fill(fullID);
+  await staff.focus();
+  await page.keyboard.insertText(actor + '0');
+  await expect(staff).toHaveValue(actor + '0');
+  await expect(submit).toBeDisabled();
+  await staff.fill(actor);
+  await submit.click();
+  await expect.poll(() => reads.at(-1)?.searchParams.get('actor_user_id')).toBe(actor);
+  expect(reads.at(-1)!.searchParams.get('discord_id')).toBe(fullID);
+  await link.click();
+  await expect.poll(() => users.at(-1)?.searchParams.get('discord_id')).toBe(fullID);
+  const list = page.locator('.user-management .nb-filter');
+  const exact = list.getByLabel('Discord ID', { exact: true });
+  if (!(await exact.isVisible())) await list.locator('summary').click();
+  await expect(exact).toHaveValue(fullID);
+  await exact.focus();
+  await page.keyboard.insertText('0');
+  await expect(exact).toHaveValue(fullID + '0');
+  await expect(list.getByRole('button', { name: 'Search', exact: true })).toBeDisabled();
+  await exact.press('Enter');
+  expect(users.every((url) => url.searchParams.get('discord_id') === fullID)).toBe(true);
+  errors.assertNone();
+});
+
 test('blacklist add and remove work on desktop and narrow screens', async ({ page }) => {
   const errors = collectConsoleViolations(page);
   await setup(page);
@@ -308,6 +452,7 @@ test('blacklist add and remove work on desktop and narrow screens', async ({ pag
           discord_id: '123456789012345678',
           reason,
         });
+      else expect(request.postDataJSON()).toEqual({ expected_version: 'a'.repeat(64) });
       await route.fulfill({ status: 204 });
       return;
     }
@@ -337,6 +482,8 @@ test('blacklist add and remove work on desktop and narrow screens', async ({ pag
             reason,
             created_at: 1800000000,
             user_id: '42',
+            version: 'a'.repeat(64),
+            event_count: '1',
           },
         ]
       : [];
@@ -365,14 +512,30 @@ test('blacklist add and remove work on desktop and narrow screens', async ({ pag
   await confirmation.getByRole('button', { name: 'Add and permanently ban' }).click();
   await expect(page.getByRole('link', { name: 'Account #42', exact: true })).toBeVisible();
   await expect(page.locator('.blacklist-first-reason')).toHaveText(reason);
+  await assertResponsiveOperationTables(page, { required: true });
+  const table = page.locator('.blacklist-management .nb-table-wrap');
+  await expect(table.locator('[data-column="time"]').last()).toBeVisible();
+  const more = table.getByText('Full reason', { exact: true });
+  await more.click();
+  await expect(table.locator('.nb-text-summary-full')).toHaveText(reason);
+  await expect(table.locator('.nb-text-summary-full')).toHaveCSS('white-space', 'pre-wrap');
+  await more.click();
+  await expect(table.locator('.nb-text-summary-full')).toBeHidden();
   await page.getByRole('button', { name: 'Action: 123456789012345678', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Events', exact: true }).click();
   const reasonNote = page.locator('.nb-blacklist-note');
   await expect(reasonNote).toBeVisible();
   expect(await reasonNote.textContent()).toBe(reason);
   await expect(reasonNote.locator('img')).toHaveCount(0);
+  const details = page.getByRole('region', { name: 'Events: 123456789012345678' });
+  await expect(details).toBeFocused();
+  await expect(details.getByRole('heading')).toBeInViewport();
   await layout(page, 'blacklist', reasonNote);
-  await page.getByRole('button', { name: 'Action: 123456789012345678', exact: true }).click();
+  await details.getByRole('button', { name: 'Close' }).click();
+  const trigger = page.getByRole('button', { name: 'Action: 123456789012345678', exact: true });
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
+  await trigger.press('Enter');
   await page.getByRole('menuitem', { name: 'Remove from blacklist' }).click();
   await confirmation.getByRole('button', { name: 'Remove from blacklist', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Account #42', exact: true })).toHaveCount(0);
@@ -451,9 +614,14 @@ test('level six can read administrator-origin blacklist events without a removal
   await mockPublicConfig(page, 'user');
   const discordID = '123456789012345678';
   const note = `Account deletion attempt\n<img src=x onerror="window.blacklistNoteRan=true">\n${'y'.repeat(160)}`;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route('**/api/steward/blacklist**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/events')) {
+      await waiting;
       await route.fulfill({
         json: {
           data: [
@@ -495,15 +663,49 @@ test('level six can read administrator-origin blacklist events without a removal
   const preview = page.locator('.blacklist-first-reason');
   await expect(preview).toHaveText(note);
   await expect(preview.locator('img')).toHaveCount(0);
-  await page.getByRole('button', { name: `Action: ${discordID}`, exact: true }).click();
+  await assertResponsiveOperationTables(page, { required: true });
+  const trigger = page.getByRole('button', { name: `Action: ${discordID}`, exact: true });
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 880 });
+    await trigger.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Events', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Remove from blacklist' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('.blacklist-management td[data-column="time"]')).toBeVisible();
+    expect(await trigger.evaluate((button) => button.closest('.nb-table-wrap')!.scrollLeft)).toBe(
+      0,
+    );
+  }
+  await trigger.click();
   await expect(page.getByRole('menuitem', { name: 'Remove from blacklist' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Events', exact: true }).click();
+  const details = page.getByRole('region', { name: `Events: ${discordID}` });
+  try {
+    await expect(details).toHaveAttribute('aria-busy', 'true');
+    await expect(details).toBeFocused();
+    await expect(details.getByRole('heading')).toBeInViewport();
+    // The response must not steal focus after the operator goes back to the list.
+    await trigger.focus();
+  } finally {
+    release();
+  }
   const event = page.getByRole('listitem').filter({ hasText: 'Additional note:' });
   const eventNote = event.getByText(note, { exact: true });
   await expect(eventNote).toBeVisible();
   await expect(event).toContainText('Administrator #9');
   expect(await eventNote.textContent()).toBe(note);
   await expect(eventNote.locator('img')).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(details).toHaveAttribute('aria-busy', 'false');
+  await trigger.press('Enter');
+  await page.getByRole('menuitem', { name: 'Events', exact: true }).press('Enter');
+  await expect(details).toBeFocused();
+  await expect(details.getByRole('heading')).toBeInViewport();
   await layout(page, 'steward-blacklist', eventNote);
+  await page.goBack();
+  await expect(details).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
   errors.assertNone();
 });

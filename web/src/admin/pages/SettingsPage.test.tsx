@@ -1,9 +1,15 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { SettingsPage } from './SettingsPage';
-import type { SiteConfigBundle, SiteConfigCatalogEntry } from '../features/operations/core';
+import { SettingsReview } from './settings/SettingsReview';
+import { ApiError } from '@shared/query/http';
+import {
+  adminCoreKeys,
+  type SiteConfigBundle,
+  type SiteConfigCatalogEntry,
+} from '../features/operations/core';
 
 const api = vi.hoisted(() => ({ getSiteConfigBundle: vi.fn(), patchSiteSettings: vi.fn() }));
 vi.mock('../features/operations/core', async (original) => ({
@@ -71,6 +77,495 @@ beforeEach(() => {
   api.patchSiteSettings.mockClear();
 });
 
+function textEntry(
+  key: string,
+  title: string,
+  maximum: number,
+  group = 'identity',
+): SiteConfigCatalogEntry {
+  return {
+    ...entry(key, group, pair(title, title)),
+    type: 'string',
+    unit: key.startsWith('level_display_name_')
+      ? pair('characters', '字符')
+      : pair('UTF-8 bytes', 'UTF-8 字节'),
+    minimum: 0,
+    maximum,
+    step: null,
+    raw_default: '',
+    effective_fallback: '',
+  };
+}
+
+describe('site setting values and labels', () => {
+  it.each(['en', 'zh'] as const)(
+    'checks byte and character limits without clipping the draft in %s',
+    async (locale) => {
+      bundle.values = { site_name: 'After rain', site_logo_url: '', level_display_name_1: '' };
+      bundle.catalog = [
+        textEntry('site_name', 'Name', 256),
+        textEntry('site_logo_url', 'Logo', 2048),
+        { ...textEntry('level_display_name_1', 'Level', 64), effective_fallback: 'Lv. 1' },
+      ];
+      const view = await renderWithProviders(<SettingsPage />, {
+        station: 'admin',
+        role: 'admin',
+        locale,
+      });
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+      const defaultName = locale === 'en' ? 'When blank · NonbiriAPI' : '留空使用 NonbiriAPI';
+      const name = await screen.findByLabelText('Name');
+      const field = within(name.closest<HTMLElement>('.nb-setting')!);
+      await view.user.click(field.getByLabelText(view.i18n.t('admin.settings.fieldDetails')));
+      expect(field.getAllByText(defaultName)).toHaveLength(1);
+      expect(field.getByText(/site_name/)).toBeVisible();
+      expect(field.queryByText(/""|null/)).toBeNull();
+      expect(screen.getByText(/Lv\. 1/)).toBeVisible();
+      for (const [label, limit] of [
+        ['Name', '云'.repeat(84) + '𠮷'],
+        ['Logo', 'https://logo.test/' + '雪'.repeat(676) + 'oo'],
+        ['Level', '𠮷'.repeat(64)],
+      ]) {
+        const input = screen.getByLabelText(label);
+        const save = () =>
+          screen.getByRole('button', { name: view.i18n.t('admin.settings.saveAll') });
+        fireEvent.change(input, { target: { value: limit + 'x' } });
+        expect(input).toHaveValue(limit + 'x');
+        expect(input).toHaveAttribute('aria-invalid', 'true');
+        expect(save()).toBeDisabled();
+        fireEvent.change(input, { target: { value: limit } });
+        expect(save()).toBeEnabled();
+      }
+      expect(api.patchSiteSettings).not.toHaveBeenCalled();
+      await view.user.click(
+        field.getByRole('button', { name: view.i18n.t('admin.settings.restoreDefault') }),
+      );
+      expect(name).toHaveValue('');
+      await view.user.click(
+        screen.getByRole('button', { name: view.i18n.t('admin.settings.saveAll') }),
+      );
+      await screen.findByText(view.i18n.t('admin.settings.saved'));
+      expect(api.patchSiteSettings.mock.calls[0][0].values).toEqual({
+        site_name: '',
+        site_logo_url: 'https://logo.test/' + '雪'.repeat(676) + 'oo',
+        level_display_name_1: '𠮷'.repeat(64),
+      });
+    },
+  );
+
+  it('updates just the public name and logo after a confirmed save', async () => {
+    bundle.values = { site_name: 'Before', site_logo_url: '', default_endpoint_limit: 15 };
+    bundle.catalog = [
+      textEntry('site_name', 'Name', 256),
+      textEntry('site_logo_url', 'Logo', 2048),
+      entry('default_endpoint_limit', 'limits', pair('Limit', '上限')),
+    ];
+    const view = await renderWithProviders(<SettingsPage />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    const configKey = ['public-config', '/admin/api/config'];
+    const brandKey = ['admin-public-branding'];
+    const previous = { siteName: 'Before', siteLogoURL: '' };
+    view.queryClient.setQueryData(brandKey, previous);
+    view.queryClient.setQueryData(configKey, { ...previous, registrationOpen: true });
+    await view.user.click(await screen.findByRole('button', { name: 'Restore default' }));
+    const logo = screen.getByLabelText('Logo');
+    fireEvent.change(logo, { target: { value: '/unavailable-logo.svg' } });
+    expect(screen.getByText(/admin site cannot use this URL/)).toBeVisible();
+    expect(
+      within(logo.closest<HTMLElement>('.nb-setting')!).queryByRole('button', {
+        name: 'Restore default',
+      }),
+    ).toBeNull();
+    expect(view.queryClient.getQueryData(brandKey)).toEqual(previous);
+    const save = () => screen.getByRole('button', { name: 'Save all changes' });
+    await view.user.click(save());
+    await screen.findByText('Settings saved.');
+    expect(view.queryClient.getQueryData(brandKey)).toEqual({ siteName: '', siteLogoURL: '' });
+    expect(view.queryClient.getQueryData(configKey)).toEqual({
+      siteName: '',
+      siteLogoURL: '',
+      registrationOpen: true,
+    });
+    const valid = 'https://cdn.example.test/test.svg';
+    fireEvent.change(logo, { target: { value: valid } });
+    expect(screen.queryByText(/admin site cannot use this URL/)).toBeNull();
+    await view.user.click(save());
+    await screen.findByText('Settings saved.');
+    expect(view.queryClient.getQueryData(brandKey)).toEqual({ siteName: '', siteLogoURL: valid });
+  });
+
+  it('distinguishes an absent value from zero, false, and a literal text zero', async () => {
+    const offset = {
+      ...entry('site_timezone_offset_minutes', 'economy', pair('Offset', '偏移')),
+      minimum: -720,
+      maximum: 840,
+      step: 30,
+      raw_default: null,
+      effective_fallback: null,
+      nullable: true,
+      unit: pair('minutes', '分钟'),
+      null_semantics: pair('No timezone selected.', '未配置时区。'),
+    };
+    const choice: SiteConfigCatalogEntry = {
+      ...entry('registration_open', 'economy', pair('Allow registration', '允许注册')),
+      type: 'boolean',
+      raw_default: false,
+      effective_fallback: true,
+      unit: null,
+      minimum: null,
+      maximum: null,
+      step: null,
+      zero_semantics: pair('Registration is closed.', '注册已关闭。'),
+    };
+    const cap: SiteConfigCatalogEntry = {
+      ...entry('credits_cap_milli', 'economy', pair('Credits', '积分')),
+      type: 'amount',
+      raw_default: '0',
+      effective_fallback: '0',
+      minimum: '0',
+      maximum: '3000',
+      step: '0.001',
+      unit: pair('credits', '积分'),
+      zero_semantics: pair('No credit threshold.', '无积分门槛。'),
+    };
+    bundle.values = {
+      site_timezone_offset_minutes: null,
+      registration_open: false,
+      site_name: '0',
+      credits_cap_milli: '1',
+    };
+    bundle.catalog = [offset, choice, textEntry('site_name', 'Name', 256, 'economy'), cap];
+    const view = await renderWithProviders(<SettingsPage />, { station: 'admin', role: 'admin' });
+    const input = await screen.findByLabelText('Offset');
+    expect(screen.getByText('No timezone selected.')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(screen.getByText(/UTC\+00:00/)).toBeVisible();
+    expect(screen.queryByText('No timezone selected.')).toBeNull();
+    fireEvent.change(input, { target: { value: '' } });
+    expect(screen.getByText('No timezone selected.')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Credits'), { target: { value: '0.000' } });
+    for (const fold of screen.getAllByLabelText('Setting details')) await view.user.click(fold);
+    expect(screen.getByText('Registration is closed.')).toBeVisible();
+    expect(screen.getByText('No credit threshold.')).toBeVisible();
+    expect(screen.queryByText('Not allowed.')).toBeNull();
+    expect(screen.getByText('Default · Disabled')).toBeVisible();
+    expect(screen.getByText(/missing from storage.+Enabled/)).toBeVisible();
+  });
+});
+
+it.each(['checkin_mode', 'game_checkin_mode'])(
+  'links %s to an unset timezone and accepts UTC zero',
+  async (mode) => {
+    bundle.values = { site_timezone_offset_minutes: null, [mode]: 'disabled' };
+    bundle.catalog = [
+      {
+        ...entry(mode, 'economy', pair('Check-in', '签到')),
+        type: 'enum',
+        allowed_values: ['disabled', 'enabled', 'level_gated'],
+        raw_default: 'disabled',
+        effective_fallback: 'disabled',
+        minimum: null,
+        maximum: null,
+        step: null,
+        unit: null,
+      },
+      {
+        ...entry(
+          'site_timezone_offset_minutes',
+          'economy',
+          pair('Site timezone offset', '站点时区偏移'),
+        ),
+        minimum: -720,
+        maximum: 840,
+        step: 30,
+        raw_default: null,
+        effective_fallback: null,
+        nullable: true,
+        unit: pair('minutes', '分钟'),
+      },
+    ];
+    const view = await renderWithProviders(<SettingsPage />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    await screen.findByLabelText('Site timezone offset');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: mode } });
+    await view.user.click(screen.getByRole('radio', { name: 'Enabled' }));
+    const save = () => screen.getByRole('button', { name: 'Save all changes' });
+    expect(save()).toBeDisabled();
+    expect(screen.getByText('Set the site timezone before enabling check-in.')).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: 'Go to Site timezone offset' }));
+    const input = screen.getByLabelText('Site timezone offset');
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(screen.getByText(/UTC\+00:00/)).toBeVisible();
+    expect(save()).toBeEnabled();
+    await view.user.click(save());
+    await screen.findByText('Settings saved.');
+    expect(api.patchSiteSettings.mock.calls[0][0].values).toEqual({
+      site_timezone_offset_minutes: 0,
+      [mode]: 'enabled',
+    });
+  },
+);
+
+describe('saving from more than one settings page', () => {
+  const save = () => screen.getByRole('button', { name: 'Save all changes' });
+  const conflict = new ApiError('conflict', 'configuration conflict', 409);
+  async function open(route = '/settings?group=limits') {
+    const view = await renderWithProviders(<SettingsPage />, {
+      station: 'admin',
+      role: 'admin',
+      route,
+    });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+    return view;
+  }
+  function publish(
+    view: Awaited<ReturnType<typeof open>>,
+    revision: string,
+    changes: SiteConfigBundle['values'],
+  ) {
+    bundle = { ...bundle, revision, values: { ...bundle.values, ...changes } };
+    act(() => {
+      view.queryClient.setQueryData(adminCoreKeys.settings, structuredClone(bundle));
+    });
+  }
+  it('only submits reviewed documents and keeps the rest on this page', async () => {
+    const keys = [
+      'legal_privacy_override_en',
+      'legal_terms_override_en',
+      'legal_privacy_override_zh',
+      'legal_terms_override_zh',
+    ];
+    bundle.values = Object.fromEntries(keys.map((key) => [key, '']));
+    bundle.catalog = keys.map((key) => ({ ...textEntry(key, key, 65536, 'legal'), type: 'text' }));
+    const view = await open('/settings?group=legal');
+    await screen.findByLabelText(keys[0]!);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'legal_' } });
+    const docs = keys.map((_, index) => String(index).repeat(65536));
+    keys.forEach((key, i) =>
+      fireEvent.change(screen.getByLabelText(key), { target: { value: docs[i] } }),
+    );
+    const dialog = () => within(screen.getByRole('alertdialog'));
+    const choose = () => view.user.click(screen.getByRole('button', { name: 'Choose changes' }));
+    const review = () => dialog().getByRole('button', { name: 'Review selection' });
+    await choose();
+    expect(review()).toBeDisabled();
+    expect(dialog().getByText(/262300 bytes/)).toBeVisible();
+    await view.user.click(dialog().getByRole('checkbox', { name: keys[2] }));
+    await view.user.click(review());
+    expect(dialog().queryByText(keys[2]!)).toBeNull();
+    expect(dialog().getByText(keys[3]!)).toBeVisible();
+    await view.user.click(dialog().getByRole('button', { name: 'Back to selection' }));
+    expect(dialog().getByRole('checkbox', { name: keys[2] })).not.toBeChecked();
+    await view.user.click(review());
+    expect(api.patchSiteSettings).not.toHaveBeenCalled();
+    await view.user.click(dialog().getByRole('button', { name: 'Save selected' }));
+    await screen.findByText(/Unsaved changes on this page/);
+    expect(api.patchSiteSettings).toHaveBeenCalledTimes(1);
+    expect(api.patchSiteSettings.mock.calls[0][0]).toEqual({
+      expected_revision: '1',
+      values: { [keys[0]!]: docs[0], [keys[1]!]: docs[1], [keys[3]!]: docs[3] },
+    });
+    expect(screen.getByLabelText(keys[2]!)).toHaveValue(docs[2]);
+    await view.user.click(save());
+    expect(dialog().getByText(keys[2]!)).toBeVisible();
+    await view.user.click(dialog().getByRole('button', { name: 'Save all changes' }));
+    await waitFor(() => expect(api.patchSiteSettings).toHaveBeenCalledTimes(2));
+    expect(api.patchSiteSettings.mock.calls[1][0]).toEqual({
+      expected_revision: '2',
+      values: { [keys[2]!]: docs[2] },
+    });
+  });
+  it('lets a single document fit after shortening unusually dense markup', async () => {
+    const key = 'legal_terms_override_en';
+    bundle.values = { [key]: '' };
+    bundle.catalog = [{ ...textEntry(key, key, 65536, 'legal'), type: 'text' }];
+    const view = await open('/settings?group=legal');
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: key } });
+    const field = await screen.findByLabelText(key);
+    const heavy = '&'.repeat(43680);
+    fireEvent.change(field, { target: { value: heavy } });
+    expect(field).toHaveValue(heavy);
+    expect(save()).toBeDisabled();
+    expect(screen.getByText(/Shorten this entry/)).toBeVisible();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'other' } });
+    await view.user.click(screen.getByRole('button', { name: 'Go to ' + key }));
+    const shown = await screen.findByLabelText(key);
+    expect(shown).toHaveValue(heavy);
+    fireEvent.change(shown, { target: { value: heavy.slice(1) } });
+    expect(save()).toBeEnabled();
+    expect(api.patchSiteSettings).not.toHaveBeenCalled();
+  });
+  it('checks the selection against saved settings and pauses when another page saves', async () => {
+    const rows = [
+      'charity_enabled',
+      'donation_accept_enabled',
+      ...Array.from({ length: 63 }, (_, index) => 'option' + index),
+    ];
+    const values = Object.fromEntries(rows.map((key) => [key, true]));
+    bundle.catalog = rows.map((key) => ({
+      ...entry(key, 'limits', pair(key, key)),
+      type: 'boolean',
+    }));
+    bundle.values = Object.fromEntries(rows.map((key) => [key, false]));
+    const props = {
+      choose: true,
+      request: { expected_revision: '1', values },
+      catalogLabels: Object.fromEntries(rows.map((key) => [key, key])),
+      disabled: false,
+      busy: false,
+      onCancel: vi.fn(),
+      onSubmit: vi.fn(),
+    };
+    const view = await renderWithProviders(<SettingsReview {...props} bundle={bundle} />, {
+      station: 'admin',
+      role: 'admin',
+    });
+    const dialog = within(screen.getByRole('alertdialog'));
+    const review = dialog.getByRole('button', { name: 'Review selection' });
+    expect(review).toBeDisabled();
+    expect(dialog.getByText(/65 settings selected/)).toBeVisible();
+    const toggle = (key: string) => view.user.click(dialog.getByRole('checkbox', { name: key }));
+    await toggle('charity_enabled');
+    expect(dialog.getByText(view.i18n.t('admin.settings.dependencies.donations'))).toBeVisible();
+    expect(review).toBeDisabled();
+    await toggle('donation_accept_enabled');
+    expect(review).toBeEnabled();
+    await view.user.click(review);
+    view.rerender(
+      <SettingsReview
+        {...props}
+        bundle={{ ...bundle, revision: '2', values: { ...bundle.values, option0: true } }}
+      />,
+    );
+    const current = within(screen.getByRole('alertdialog'));
+    expect(await current.findByText(/Settings changed while/)).toBeVisible();
+    expect(current.getByRole('button', { name: 'Save selected' })).toBeDisabled();
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  });
+  it('refreshes unrelated changes without overwriting them on the next save', async () => {
+    bundle.values.other_wait = 120;
+    bundle.catalog.push(entry('other_wait', 'limits', pair('Other wait', '其他等待')));
+    const view = await open();
+    const field = await screen.findByLabelText('Response wait');
+    fireEvent.change(field, { target: { value: '145' } });
+    bundle.revision = '2';
+    bundle.values.other_wait = 175;
+    api.patchSiteSettings.mockRejectedValueOnce(conflict);
+    await view.user.click(save());
+    await screen.findByText(/Other settings changed/);
+    expect(screen.getByLabelText('Other wait')).toHaveValue(175);
+    expect(field).toHaveValue(145);
+    expect(api.patchSiteSettings).toHaveBeenCalledTimes(1);
+    await view.user.click(save());
+    await screen.findByText('Settings saved.');
+    expect(api.patchSiteSettings.mock.calls[1][0]).toEqual({
+      expected_revision: '2',
+      values: { response_wait_seconds: 145 },
+    });
+  });
+
+  it('reveals the right hidden legal document, keeps the whole draft, and rechecks after another change', async () => {
+    const terms = 'legal_terms_override_zh';
+    const saved = 'The other page\n' + 'second paragraph '.repeat(90) + 'at the end.';
+    const mine = 'First line\n' + 'My long draft. '.repeat(80) + 'My last line.';
+    bundle.values = {
+      legal_privacy_override_en: 'Privacy',
+      [terms]: 'Old terms',
+      legal_terms_override_en: 'Terms',
+      legal_privacy_override_zh: 'Other privacy',
+    };
+    bundle.catalog = Object.keys(bundle.values).map((key) => ({
+      ...textEntry(key, key, 65536, 'legal'),
+      type: 'text',
+    }));
+    const view = await open('/settings?group=legal');
+    await screen.findByLabelText('legal_privacy_override_en');
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: terms } });
+    fireEvent.change(screen.getByLabelText(terms), { target: { value: mine } });
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.queryByLabelText(terms)).toBeNull();
+    publish(view, '2', { [terms]: saved });
+    await view.user.click(await screen.findByRole('button', { name: 'Review conflicts (1)' }));
+    const editor = await screen.findByLabelText(terms);
+    expect(editor).toHaveValue(mine);
+    expect(editor).toHaveFocus();
+    const compare = within(screen.getByRole('group', { name: 'Compare ' + terms }));
+    expect(compare.getByText(/at the end\./).textContent).toEqual(saved);
+    expect(compare.getByText(/My last line\./).textContent).toEqual(mine);
+    expect(save()).toBeDisabled();
+    await view.user.click(compare.getByRole('button', { name: 'Keep my edit' }));
+    await view.user.click(save());
+    const review = within(screen.getByRole('alertdialog'));
+    publish(view, '3', { legal_terms_override_en: 'Another change' });
+    expect(await review.findByText(/Settings changed while this window/)).toBeVisible();
+    expect(review.getByRole('button', { name: 'Save all changes' })).toBeDisabled();
+    await view.user.keyboard('{Escape}');
+    expect(screen.getByLabelText(terms)).toHaveValue(mine);
+    publish(view, '4', { [terms]: 'Newer terms' });
+    await waitFor(() => expect(save()).toBeDisabled());
+    await view.user.click(screen.getByRole('button', { name: 'Use saved value' }));
+    expect(screen.getByLabelText(terms)).toHaveValue('Newer terms');
+    expect(screen.queryByRole('button', { name: 'Save all changes' })).toBeNull();
+    expect(api.patchSiteSettings).not.toHaveBeenCalled();
+  });
+
+  it('does not restore a draft edited back to its starting value when another tab saves', async () => {
+    const view = await open();
+    const field = await screen.findByLabelText('Response wait');
+    fireEvent.change(field, { target: { value: '132' } });
+    fireEvent.change(field, { target: { value: '130' } });
+    publish(view, '2', { response_wait_seconds: 200 });
+    await waitFor(() => expect(field).toHaveValue(200));
+    expect(screen.queryByRole('button', { name: 'Save all changes' })).toBeNull();
+  });
+
+  it('retries only the read if a confirmed update could not be refreshed', async () => {
+    const view = await open();
+    const field = await screen.findByLabelText('Response wait');
+    fireEvent.change(field, { target: { value: '145' } });
+    api.getSiteConfigBundle.mockRejectedValueOnce(
+      new ApiError('service_unavailable', 'No current values', 503),
+    );
+    await view.user.click(save());
+    await screen.findByText(/Your changes were saved/);
+    expect(field).toHaveValue(145);
+    expect(screen.queryByRole('button', { name: 'Retry original save' })).toBeNull();
+    await view.user.click(screen.getByRole('button', { name: view.i18n.t('common.retry') }));
+    expect(await screen.findByText('Settings saved.')).toBeVisible();
+    expect(api.patchSiteSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the original operation after a lost reply and never replaces a later known value', async () => {
+    const view = await open();
+    const field = await screen.findByLabelText('Response wait');
+    fireEvent.change(field, { target: { value: '145' } });
+    api.patchSiteSettings.mockRejectedValueOnce(new ApiError('network_error', 'Lost reply', 0));
+    bundle.values.response_wait_seconds = 145;
+    bundle.revision = '2';
+    await view.user.click(save());
+    const retry = await screen.findByRole('button', { name: 'Retry original save' });
+    expect(field).toBeDisabled();
+    publish(view, '3', { response_wait_seconds: 165 });
+    const seen: number[] = [];
+    const unsubscribe = view.queryClient.getQueryCache().subscribe(() => {
+      const latest = view.queryClient.getQueryData<SiteConfigBundle>(adminCoreKeys.settings);
+      if (latest) seen.push(Number(latest.values.response_wait_seconds));
+    });
+    api.patchSiteSettings.mockResolvedValueOnce({ revision: '2' });
+    await view.user.click(retry);
+    await screen.findByText(/including later changes/);
+    unsubscribe();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set([165]));
+    expect(field).toHaveValue(165);
+    expect(api.patchSiteSettings.mock.calls[1]).toEqual(api.patchSiteSettings.mock.calls[0]);
+  });
+});
+
 describe('Discord access rules', () => {
   const serverId = '112233445566778899';
   const roleId = '998877665544332211';
@@ -86,8 +581,11 @@ describe('Discord access rules', () => {
           'access',
           pair('Discord access rules', 'Discord 准入条件'),
         ),
-        type: 'text',
+        type: 'string',
+        minimum: 0,
         maximum: 65536,
+        step: null,
+        unit: pair('UTF-8 bytes', 'UTF-8 字节'),
         raw_default: '',
         effective_fallback: '',
       },

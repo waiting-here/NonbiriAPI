@@ -152,9 +152,11 @@
 
 .empty-state.nb-state > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--nb-space-2);
-  max-width: 36rem;
+  width: min(100%, 36rem);
+  overflow-wrap: anywhere;
 }
 
 .empty-state.nb-state h2 {
@@ -169,10 +171,18 @@
 
 .empty-state .state-actions {
   display: flex;
+  width: 100%;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--nb-space-2);
   margin-top: var(--nb-space-2);
+}
+
+.empty-state .state-actions .nb-btn {
+  max-width: 100%;
+  padding-inline: min(1rem, 6%);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 @media (width < 40rem) {
@@ -183,6 +193,23 @@
   .empty-state.nb-state {
     padding: var(--nb-space-6) var(--nb-space-4);
   }
+}
+
+.error-state.nb-state {
+  display: flex;
+  flex-wrap: wrap;
+  padding-inline: min(calc(var(--nb-space-6) * var(--nb-density-factor)), 7%);
+}
+.error-state.nb-state > div {
+  flex: 1 1 13rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.error-state.nb-state .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-inline: min(1rem, 6%);
 }
 
 .nb-state--error .nb-state__icon {
@@ -233,13 +260,69 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
-  margin-block: var(--nb-space-3);
+  margin-block-end: var(--nb-space-3);
+}
+.nb-dialog .dialog-title-row h2 {
+  margin-block: 0;
+  text-wrap: balance;
 }
 
 .nb-dialog-actions {
   flex-shrink: 0;
   padding-top: var(--nb-space-3);
   border-top: 1px solid var(--nb-color-border);
+}
+
+/* Keep the text and controls usable with larger fonts, including landscape phones. */
+.nb-dialog-actions .nb-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+@media (width <= 40rem), (height <= 32rem) {
+  .nb-dialog-backdrop.nb-confirm-backdrop {
+    padding: min(2dvh, 2dvw, var(--nb-space-2));
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nb-dialog {
+    min-inline-size: 0;
+    max-height: min(95dvh, 46rem);
+    border-radius: min(var(--nb-radius-2xl), 5dvh, 5dvw);
+    padding: min(3dvh, 4dvw, var(--nb-space-3));
+    overflow-y: auto;
+  }
+  .nb-dialog__scroll {
+    min-height: min(22dvh, 4rem);
+    gap: min(3dvh, var(--nb-space-3));
+    margin-block-end: min(2dvh, var(--nb-space-2));
+  }
+  .nb-dialog .nb-dialog-actions {
+    gap: min(2dvh, var(--nb-space-2));
+    padding-top: min(2dvh, var(--nb-space-2));
+  }
+  .nb-dialog-actions .nb-btn {
+    padding-inline: min(2dvw, var(--nb-space-2));
+  }
+}
+@media (height <= 24rem) {
+  .nb-dialog .nb-dialog-actions .nb-btn {
+    min-height: clamp(44px, 16dvh, 2.5rem);
+    padding-block: min(2dvh, var(--nb-space-2));
+  }
+}
+@media (height <= 32rem) and (orientation: landscape) {
+  .nb-dialog .nb-dialog-actions {
+    flex-flow: row nowrap;
+    align-items: stretch;
+  }
+  .nb-dialog .nb-dialog-actions .nb-btn {
+    flex: 1 1 auto;
+    width: auto;
+    min-inline-size: 32%;
+    padding-block: min(2dvh, var(--nb-space-2));
+    font-size: var(--nb-font-size-sm);
+  }
 }
 
 .nb-field-help {
@@ -355,6 +438,14 @@
 
 .nb-toast--success {
   border-color: var(--nb-color-success);
+}
+
+@media (max-width: 40rem) {
+  .nb-toast {
+    align-items: center;
+    gap: var(--nb-space-2);
+    padding: var(--nb-space-1) var(--nb-space-2);
+  }
 }
 .nb-toast--warning {
   border-color: var(--nb-color-warning);
@@ -472,6 +563,30 @@
 .nb-key-limits__dimensions > * {
   flex: 1 1 20rem;
   min-width: 0;
+}
+.nb-key-limits__status {
+  margin: 0;
+  scroll-margin-block-start: 5rem;
+  overflow-wrap: anywhere;
+}
+.nb-key-limits__versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--nb-space-3);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nb-key-limits__versions dt {
+  color: var(--nb-color-text-muted);
+  font-size: var(--nb-font-size-sm);
+}
+.nb-key-limits__versions dd {
+  margin: var(--nb-space-1) 0 0;
+  white-space: pre-wrap;
+}
+.nb-key-limits .nb-btn {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .nb-key-limits__summary {
   display: flex;

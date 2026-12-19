@@ -55,10 +55,7 @@ describe('key recovery status', () => {
     async (state, label) => {
       vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
       await renderWithProviders(
-        <KeyRateLimitTime
-          until={now - 60}
-          smartBackoff={{ ...backoff, state, source: 'builtin' }}
-        />,
+        <KeyRateLimitTime until={null} smartBackoff={{ ...backoff, state, source: 'builtin' }} />,
         { station: 'admin' },
       );
       expect(screen.getByText(label)).toBeInTheDocument();
@@ -69,7 +66,7 @@ describe('key recovery status', () => {
     },
   );
 
-  it('removes an expired header-only area without leaving an empty frame', async () => {
+  it('keeps the last upstream time until the next read confirms expiry, then removes the empty frame', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now * 1000);
     const view = await renderWithProviders(<KeyRateLimitTime until={now + 60} />, {
@@ -77,8 +74,11 @@ describe('key recovery status', () => {
     });
     expect(screen.getByRole('region', { name: 'Recovery status' })).toBeInTheDocument();
     await act(async () => vi.advanceTimersByTime(60_000));
-    expect(screen.queryByRole('region', { name: 'Recovery status' })).not.toBeInTheDocument();
-    view.rerender(<KeyRateLimitTime until={now - 60} />);
+    expect(screen.getByText('Upstream wait')).toBeInTheDocument();
+    vi.setSystemTime((now + 3600) * 1000);
+    view.rerender(<KeyRateLimitTime until={now + 120} />);
+    expect(screen.getByText('Upstream wait')).toBeInTheDocument();
+    view.rerender(<KeyRateLimitTime until={null} />);
     expect(screen.queryByRole('region', { name: 'Recovery status' })).not.toBeInTheDocument();
   });
 });

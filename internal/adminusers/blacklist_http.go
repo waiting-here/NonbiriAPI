@@ -1,13 +1,19 @@
 package adminusers
 
 import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/blacklist"
+	"github.com/waiting-here/NonbiriAPI/internal/httpapi"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
-
+	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
+	"github.com/waiting-here/NonbiriAPI/internal/strictjson"
 )
 
 const routeBlacklist = "/admin/api/blacklist"
@@ -96,7 +102,7 @@ func (api *httpAPI) addBlacklist(w http.ResponseWriter, r *http.Request, p Admin
 		return
 	}
 	control.PathIDs = []string{}
-	result, err := api.service.setBlacklist(r.Context(), p.UserID, api.role, control, id, reason, true)
+	result, err := api.service.setBlacklist(r.Context(), p.UserID, api.role, control, blacklistChange{discordID: id, reason: reason, add: true})
 	if err != nil {
 		writeError(w, err)
 		return
@@ -104,8 +110,41 @@ func (api *httpAPI) addBlacklist(w http.ResponseWriter, r *http.Request, p Admin
 	writeMutation(w, result.Status, result.Body)
 }
 
+// An empty body remains the legacy unconditional request. Any supplied
+// body must be a complete, strictly validated removal precondition.
+func blacklistRemovalBody(w http.ResponseWriter, r *http.Request) (map[string]string, error) {
+	result := map[string]string{}
+	if r.Body == nil {
+		return result, nil
+	}
+	body, err := httpapi.ReadBody(w, r, httpapi.BodyOptions{MaxBytes: idempotency.MaxControlBodyBytes})
+	if errors.Is(err, httpapi.ErrTooLarge) {
+		return nil, ErrPayloadTooLarge
+	}
+	if err != nil {
+		return nil, ErrInvalidRequest
+	}
+	if len(body) == 0 {
+		return result, nil
+	}
+	defer clear(body)
+	var object map[string]json.RawMessage
+	if strictjson.ValidateObject(body) != nil || httpapi.DecodeJSON(body, &object) != nil || !exactObject(object, "expected_version") {
+		return nil, ErrInvalidRequest
+	}
+	version, ok := requiredString(object, "expected_version")
+	if !ok || len(version) != 64 || version != strings.ToLower(version) {
+		return nil, ErrInvalidRequest
+	}
+	if _, err = hex.DecodeString(version); err != nil {
+		return nil, ErrInvalidRequest
+	}
+	result["expected_version"] = version
+	return result, nil
+}
+
 func (api *httpAPI) removeBlacklist(w http.ResponseWriter, r *http.Request, p AdminPrincipal) {
-	if !requireReadRequest(w, r) {
+	if !requireEmptyQuery(w, r) {
 		return
 	}
 	id := r.PathValue("discordID")
@@ -113,12 +152,17 @@ func (api *httpAPI) removeBlacklist(w http.ResponseWriter, r *http.Request, p Ad
 		writeError(w, ErrInvalidRequest)
 		return
 	}
-	control, ok := makeControl(w, r, routeBlacklistRemove, 0, map[string]string{})
+	body, err := blacklistRemovalBody(w, r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	control, ok := makeControl(w, r, routeBlacklistRemove, 0, body)
 	if !ok {
 		return
 	}
 	control.PathIDs = []string{id}
-	result, err := api.service.SetBlacklist(r.Context(), p.UserID, control, id, "", false)
+	result, err := api.service.setBlacklist(r.Context(), p.UserID, api.role, control, blacklistChange{discordID: id, expectedVersion: body["expected_version"]})
 	if err != nil {
 		writeError(w, err)
 		return

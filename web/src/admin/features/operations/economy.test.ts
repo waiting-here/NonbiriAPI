@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   gamesConfigPatch,
   normalizeGamesConfig,
+  normalizePeriod,
   normalizePool,
   thursdayMutationRevision,
   type Period,
@@ -56,6 +57,39 @@ describe('Thursday mutation revision selection', () => {
     ).toBe('7');
     expect(thursdayMutationRevision({ revision: '7' } as never, null)).toBe('7');
     expect(thursdayMutationRevision(undefined, null)).toBeNull();
+  });
+});
+
+describe('Thursday settlement progress', () => {
+  const { period } = JSON.parse(
+    readFileSync(
+      resolve(process.cwd(), '..', 'internal/activities/testdata/admin_thursday_state.json'),
+      'utf8',
+    ),
+  ) as { period: Period };
+
+  it('reads participants and entries separately from the canonical Go response', () => {
+    expect(normalizePeriod(period).settlement).toEqual({
+      ...period.settlement,
+      processed_count: '1',
+      participant_count: '2',
+      contribution_count: '3',
+    });
+  });
+
+  it('keeps older receipts without estimating a participant count', () => {
+    const legacy = { ...period.settlement };
+    delete legacy.participant_count;
+    expect(normalizePeriod({ ...period, settlement: legacy }).settlement).toEqual(legacy);
+  });
+
+  it.each([1, null, '1.5', '00'])('rejects a malformed participant count %s', (value) => {
+    expect(() =>
+      normalizePeriod({
+        ...period,
+        settlement: { ...period.settlement, participant_count: value },
+      }),
+    ).toThrow(/participant count/);
   });
 });
 

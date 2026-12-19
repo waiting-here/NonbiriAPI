@@ -9,6 +9,29 @@ export async function setControlChecked(control: Locator, checked: boolean) {
   await expect(control).toBeChecked({ checked });
 }
 
+export async function expectStableDisclosure(summary: Locator) {
+  const body = summary.locator('..').locator(':scope > .nb-fold__body');
+  await expect(summary).toBeVisible();
+  await expect(body).toBeHidden();
+  await summary.page().evaluate(() => document.fonts.ready);
+  await summary.scrollIntoViewIfNeeded();
+  const rect = await summary.boundingBox();
+  if (!rect) throw new Error('Missing disclosure control');
+  const click = () => summary.page().mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await click();
+  await expect(body).toBeVisible();
+  await expect(summary).toBeFocused();
+  expect(await summary.boundingBox()).toEqual(rect);
+  await click();
+  await expect(body).toBeHidden();
+  await expect(summary).toBeFocused();
+  await summary.press('Enter');
+  await expect(body).toBeVisible();
+  await summary.press('Space');
+  await expect(body).toBeHidden();
+  await expect(summary).toBeFocused();
+}
+
 export async function submitPendingReview(
   page: Page,
   label: string,

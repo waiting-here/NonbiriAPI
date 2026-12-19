@@ -352,6 +352,24 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
           await page.getByRole('button', { name: core['models.editModel'], exact: true }).click();
         } else await page.getByRole('button', { name: copy.reloadModel, exact: true }).click();
         await expect(idle()).toHaveValue('0');
+        if (width === 390) {
+          const firstName = page.getByLabel(headers.name.replace('{{n}}', '1'), { exact: true });
+          const original = await firstName.inputValue();
+          const overlong = 'X-' + 'a'.repeat(127);
+          await firstName.fill(overlong);
+          await expect(firstName).toHaveValue(overlong);
+          await expect(saveModel()).toBeDisabled();
+          await firstName.fill(original);
+          await idle().selectText();
+          await idle().pressSequentially('1e');
+          await idle().blur();
+          await expect(idle()).toHaveValue('1e');
+          await expect(idle()).toHaveAttribute('aria-invalid', 'true');
+          await expect(saveModel()).toBeDisabled();
+          expect(f.state.writes).toHaveLength(1);
+          await idle().fill('');
+          await expect(saveModel()).toBeEnabled();
+        }
         f.state.failNext = true;
         await idle().fill('600');
         await page
@@ -370,6 +388,42 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
           exact: true,
         });
         if (personal && width === 390) {
+          const bar = page.locator('form .nb-savebar');
+          const normal = await page.evaluate(() => document.documentElement.style.fontSize);
+          await page.setViewportSize({ width, height: 296 });
+          await page.evaluate(() => {
+            document.documentElement.style.fontSize = '22px';
+          });
+          await expect(bar).toHaveCSS('position', 'static');
+          await removeFirst.evaluate((button) =>
+            button.scrollIntoView({ block: 'center', behavior: 'instant' }),
+          );
+          await removeFirst.focus();
+          await expect(removeFirst).toBeFocused();
+          await removeFirst.click({ trial: true });
+          await expect(idle()).toHaveValue('600');
+          await page.evaluate((previous) => {
+            document.documentElement.style.fontSize = previous;
+          }, normal);
+          await page.setViewportSize({ width, height: 900 });
+          await expect(bar).toHaveCSS('position', 'sticky');
+          await expect(removeFirst).toBeFocused();
+          await expect
+            .poll(() =>
+              removeFirst.evaluate((button) => {
+                const bounds = button.getBoundingClientRect();
+                return button.contains(
+                  document.elementFromPoint(
+                    bounds.left + bounds.width / 2,
+                    bounds.top + bounds.height / 2,
+                  ),
+                );
+              }),
+            )
+            .toBe(true);
+          await idle().focus();
+          await expect(idle()).toBeFocused();
+
           // The last 5px sit behind the sticky actions. A pointer must still
           // click once, while keyboard focus should reveal the whole button.
           const overlap = await removeFirst.evaluate((button) => {
@@ -455,6 +509,38 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
 }
 
 for (const kind of ['admin', 'steward'] as const) {
+  test(`long model tab labels fit at large text sizes for ${kind}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+    const f = await fixture(page, kind, true);
+    await page.goto(
+      f.origin +
+        (kind === 'admin' ? '/charity?' : '/steward?tab=charity&') +
+        'charity_section=models&charity_model=31',
+    );
+    const pool = page.getByRole('tab', { name: 'Connection pool & routing' });
+    const settings = page.getByRole('tab', { name: 'Model settings & pricing' });
+    await expect(pool).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '22px';
+    });
+    for (const tab of [settings, pool]) {
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      expect(
+        await tab.evaluate((el) => {
+          const box = el.getBoundingClientRect(),
+            list = el.closest('[role=tablist]')!.getBoundingClientRect();
+          return (
+            box.left >= list.left - 1 &&
+            box.right <= list.right + 1 &&
+            el.scrollWidth <= el.clientWidth + 1
+          );
+        }),
+      ).toBe(true);
+    }
+    expect(f.state.writes).toEqual([]);
+  });
   for (const scenario of [
     { width: 1440, theme: 'light' },
     { width: 390, theme: 'dark' },

@@ -8,13 +8,8 @@ import { useGameAdminText } from './copy';
 import { SettingsSearch, Money } from './Review';
 import { configurationName } from './gameLabels';
 import { searchTerms } from './directoryIndex';
-import {
-  amountMilli,
-  childSettings,
-  enabledModes,
-  moduleNames,
-  type ConfigGame,
-} from './gameDraft';
+import { amountMilli } from './config';
+import { childSettings, enabledModes, moduleNames, type ConfigGame } from './gameDraft';
 import { matches } from './changes';
 import { havenTerms } from './whaleSearch';
 

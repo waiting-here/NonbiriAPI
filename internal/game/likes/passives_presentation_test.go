@@ -3,7 +3,7 @@ package likes
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory/presets"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/likeshistory/presets"
 	"os"
 	"testing"
 

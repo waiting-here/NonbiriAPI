@@ -1,9 +1,10 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useCompanionCopy, type CompanionCopyKey } from '@shared/companionCopy';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { Field, Fields, Fold, Toggle } from '@shared/components/ui';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { PagePagination } from '@shared/operations/PagePagination';
 import type { PageSize } from '@shared/operations/pageNumbers';
 import { formatDateTime } from '@shared/utils/datetime';
@@ -12,6 +13,8 @@ import {
   type CompanionGame,
   type CompanionPrograms,
 } from '@shared/companion';
+import { ApiError } from '@shared/query/http';
+import { isResponseUnknown } from '../common/request';
 import { GameBackLink } from '../common/GameBackLink';
 import { DuelDialog } from '../common/duel/Dialog';
 import type { DuelLobbyContext } from '../common/duel/types';
@@ -24,6 +27,7 @@ import {
   type Preferences,
   type Match,
   type MatchSummary,
+  type PlayChange,
   type StartOptions,
 } from './api';
 import { ProgramLibrary } from './ProgramLibrary';
@@ -97,39 +101,59 @@ function History({
   const text = useCompanionCopy();
   const [page, setPage] = useState('1'),
     [size, setSize] = useState<PageSize>(10);
-  const [id, setID] = useState(''),
-    [step, setStep] = useState(0);
-  const list = useCompanionRead<{ items: MatchSummary[]; total: number }>(
+  const results = usePageResults(text('history'));
+  const [record, setRecord] = useState('');
+  const [{ step, total }, setPosition] = useState({ step: 0, total: 0 });
+  const back = useRef<HTMLButtonElement>(null);
+  const listStart = useRef<HTMLDivElement>(null);
+  const previous = useRef<{ button: HTMLButtonElement | null; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!previous.current) return;
+    const { button, top } = previous.current;
+    const target = record ? back.current : button?.isConnected ? button : listStart.current;
+    if (!target) return;
+    const dialog = target.closest('dialog');
+    target.focus({ preventScroll: true });
+    if (dialog) dialog.scrollTop = record || !button?.isConnected ? 0 : top;
+    if (!record) previous.current = null;
+  }, [record]);
+  const list = useCompanionRead<{ page: number; items: MatchSummary[]; total: number }>(
     game,
     '/history?page=' + page + '&page_size=' + size,
   );
   const replay = useCompanionRead<{ step: number; steps: number; match: Match }>(
     game,
-    '/matches/' + encodeURIComponent(id) + '/replay?step=' + step,
-    { enabled: !!id },
+    '/matches/' + encodeURIComponent(record) + '/replay?step=' + step,
+    { enabled: !!record },
   );
+  const steps = replay.data?.steps ?? total;
+  const seek = (next: number) => setPosition({ step: next, total: steps });
+  const expired = replay.error instanceof ApiError && replay.error.status === 404;
+  const leave = () => {
+    if (expired) {
+      previous.current = { button: null, top: 0 };
+      void list.refetch();
+    }
+    setRecord('');
+  };
   return (
     <DuelDialog title={text('history')} onClose={close}>
-      {id ? (
+      {record && (
         <div className="nb-stack">
-          <button className="nb-btn nb-btn--secondary" type="button" onClick={() => setID('')}>
+          <button ref={back} className="nb-btn nb-btn--secondary" type="button" onClick={leave}>
             {text('backHistory')}
           </button>
-          {replay.error ? (
-            <ErrorState error={replay.error} onRetry={() => void replay.refetch()} />
-          ) : !replay.data ? (
-            <LoadingState />
-          ) : (
+          {steps > 0 && !expired && (
             <>
-              <Field label={text('replayStep', { step: step + 1, total: replay.data.steps })}>
+              <Field label={text('replayStep', { step: step + 1, total: steps })}>
                 {(field) => (
                   <input
                     {...field}
                     type="range"
                     min={0}
-                    max={Math.max(0, replay.data.steps - 1)}
+                    max={Math.max(0, steps - 1)}
                     value={step}
-                    onChange={(e) => setStep(Number(e.target.value))}
+                    onChange={(e) => seek(Number(e.target.value))}
                   />
                 )}
               </Field>
@@ -137,63 +161,82 @@ function History({
                 <button
                   className="nb-btn nb-btn--secondary"
                   disabled={!step}
-                  onClick={() => setStep(step - 1)}
+                  onClick={() => seek(step - 1)}
                 >
                   {text('previous')}
                 </button>
                 <button
                   className="nb-btn nb-btn--secondary"
-                  disabled={step >= replay.data.steps - 1}
-                  onClick={() => setStep(step + 1)}
+                  disabled={step >= steps - 1}
+                  onClick={() => seek(step + 1)}
                 >
                   {text('next')}
                 </button>
               </div>
-              <Board match={replay.data.match} context={context} />
             </>
           )}
-        </div>
-      ) : list.error ? (
-        <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-      ) : !list.data ? (
-        <LoadingState />
-      ) : (
-        <div className="nb-stack">
-          {list.data.items.length === 0 && <p>{text('emptyHistory')}</p>}
-          {list.data.items.map((m) => (
-            <div className="companion-history-row" key={m.id}>
-              <div>
-                <strong>{text(outcome(m))}</strong>
-                <br />
-                {m.program === 'official' ? text('official') : m.program} · v{m.version} ·{' '}
-                {formatDateTime(m.created_at * 1000)}
-              </div>
-              <button
-                className="nb-btn nb-btn--secondary"
-                onClick={() => {
-                  setStep(0);
-                  setID(m.id);
-                }}
-              >
-                {text('replay')}
-              </button>
-            </div>
-          ))}
-          <PagePagination
-            metadata={{
-              page,
-              page_size: size,
-              total_items: String(list.data.total),
-              total_pages: String(Math.max(1, Math.ceil(list.data.total / size))),
-            }}
-            onPageChange={setPage}
-            onPageSizeChange={(value) => {
-              setPage('1');
-              setSize(value);
-            }}
-          />
+          {expired ? (
+            <p role="status">{text('replayUnavailable')}</p>
+          ) : replay.error ? (
+            <ErrorState error={replay.error} onRetry={() => void replay.refetch()} />
+          ) : !replay.data ? (
+            <LoadingState />
+          ) : (
+            <Suspense fallback={<LoadingState />}>
+              <Board match={replay.data.match} context={context} />
+            </Suspense>
+          )}
         </div>
       )}
+      <div {...results} ref={listStart} hidden={!!record}>
+        {list.error ? (
+          <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+        ) : !list.data ? (
+          <LoadingState />
+        ) : (
+          <div className="nb-stack">
+            {list.data.items.length === 0 && <p>{text('emptyHistory')}</p>}
+            {list.data.items.map((m) => (
+              <div className="companion-history-row" key={m.id}>
+                <div id={results.id + '-' + m.id}>
+                  <strong>{text(outcome(m))}</strong>
+                  <br />
+                  {m.program === 'official' ? text('official') : m.program} · v{m.version} ·{' '}
+                  {formatDateTime(m.created_at * 1000)}
+                </div>
+                <button
+                  className="nb-btn nb-btn--secondary"
+                  aria-describedby={results.id + '-' + m.id}
+                  onClick={(event) => {
+                    const button = event.currentTarget;
+                    previous.current = { button, top: button.closest('dialog')?.scrollTop ?? 0 };
+                    setPosition({ step: 0, total: 0 });
+                    setRecord(m.id);
+                  }}
+                >
+                  {text('replay')}
+                </button>
+              </div>
+            ))}
+            <PagePagination
+              resultsId={results.id}
+              requestedPage={page}
+              maxPage={1000000n}
+              metadata={{
+                page: String(list.data.page),
+                page_size: size,
+                total_items: String(list.data.total),
+                total_pages: String(Math.max(1, Math.ceil(list.data.total / size))),
+              }}
+              onPageChange={setPage}
+              onPageSizeChange={(value) => {
+                setPage('1');
+                setSize(value);
+              }}
+            />
+          </div>
+        )}
+      </div>
     </DuelDialog>
   );
 }
@@ -212,10 +255,31 @@ export function CompanionPage({
   const [mode, setMode] = useState<Match['mode']>(game === 'likes' ? 'quick' : 'standard');
   const [faction, setFaction] = useState('');
   const [history, setHistory] = useState(false),
-    [abandon, setAbandon] = useState(false);
+    [abandon, setAbandon] = useState('');
   const [dismissed, setDismissed] = useState('');
-  const mutation = useCompanionWrite<Match>(game, home.refetch);
-  const pref = useCompanionWrite<Preferences>(game, home.refetch);
+  const mutation = useCompanionWrite<Match | Preferences, PlayChange>(
+    game,
+    async (change, error) => {
+      const { data } = await home.refetch({ throwOnError: true });
+      if (!data || !isResponseUnknown(error)) return;
+      if (change.path === '/preferences') {
+        const saved =
+          'memory' in change.body
+            ? data.preferences.memory === change.body.memory
+            : data.preferences.contribute === change.body.contribute;
+        if (saved) return { operationConfirmed: true };
+      } else if (change.path === '/matches') {
+        if (data.active) return { operationSuperseded: true };
+      } else if (
+        !data.active ||
+        !change.path.startsWith('/matches/' + encodeURIComponent(data.active.id) + '/') ||
+        ('decision_id' in change.body && change.body.decision_id !== data.active.decision_id)
+      ) {
+        return { operationSuperseded: true };
+      }
+    },
+  );
+  const choices = home.data?.preferences;
   const active = home.data?.active;
   const latest = home.data?.latest;
   const uploadsAvailable = companionUploadsAvailable(
@@ -226,21 +290,20 @@ export function CompanionPage({
     uploadsAvailable && programs.data?.programs.some((p) => p.name === program && p.version != null)
       ? program
       : 'official';
-  const changePref = (update: Partial<Preferences>) =>
-    pref.mutate({
-      method: 'PUT',
-      path: '/preferences',
-      body: { ...home.data?.preferences, ...update },
-    });
-  const busy = mutation.isPending || mutation.outcome === 'unknown';
-  const blocked =
-    busy ||
-    !programs.data?.enabled ||
-    !context.accepting ||
-    pref.isPending ||
-    pref.outcome === 'unknown';
+  const busy = mutation.isPending || mutation.isChecking || !!home.error;
+  const blocked = busy || !!programs.error || !programs.data?.enabled || !context.accepting;
+  const refresh = () => {
+    if (mutation.outcome === 'unknown') void mutation.check();
+    else void home.refetch();
+  };
+  const changePref = (body: Extract<PlayChange, { path: '/preferences' }>['body']) => {
+    if (busy) return;
+    mutation.mutate({ method: 'PATCH', path: '/preferences', body });
+  };
   const start = (setup?: unknown, constraints: Record<string, unknown> = {}) => {
+    if (blocked || !choices) return;
     const body: StartOptions = {
+      expected_preferences: choices,
       mode,
       program: target,
       difficulty: target === 'official' ? difficulty : 1,
@@ -249,13 +312,58 @@ export function CompanionPage({
     };
     mutation.mutate({ path: '/matches', body });
   };
+  const abandonMatch = (id: string) => {
+    if (!busy && id === active?.id) {
+      mutation.mutate({ path: `/matches/${encodeURIComponent(id)}/abandon`, body: {} });
+    }
+  };
   const act = (action: unknown) => {
-    if (active?.decision_id)
+    if (!busy && active?.decision_id)
       mutation.mutate({
-        path: '/matches/' + encodeURIComponent(active.id) + '/actions',
+        path: `/matches/${encodeURIComponent(active.id)}/actions`,
         body: { decision_id: active.decision_id, action },
       });
   };
+  const preferences = choices && (
+    <Fold
+      title={text('preferences')}
+      summary={text(choices.memory === 'opponent' ? 'separate' : choices.memory)}
+      meta={text(choices.contribute ? 'sharingOn' : 'sharingOff')}
+    >
+      <Fields columns={1}>
+        <Field label={text('memory')} help={text('memoryHelp')}>
+          {(field) => (
+            <select
+              {...field}
+              disabled={busy}
+              value={choices.memory}
+              onChange={(e) =>
+                changePref({
+                  expected_memory: choices.memory,
+                  memory: e.target.value as Preferences['memory'],
+                })
+              }
+            >
+              {(['none', 'opponent', 'shared'] as const).map((m) => (
+                <option key={m} value={m}>
+                  {text(m === 'opponent' ? 'separate' : m)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Toggle
+          label={text('contribute')}
+          description={text('contributeHelp')}
+          checked={choices.contribute}
+          disabled={busy}
+          onChange={(contribute) =>
+            changePref({ expected_contribute: choices.contribute, contribute })
+          }
+        />
+      </Fields>
+    </Fold>
+  );
   return (
     <div className="companion-page nb-stack">
       <header className="companion-heading">
@@ -274,23 +382,32 @@ export function CompanionPage({
           </button>
         </div>
       </header>
-      {home.error && <ErrorState error={home.error} onRetry={() => void home.refetch()} />}
+      {home.error && (
+        <>
+          {mutation.outcome === 'refresh-failed' && <p role="status">{text('savedReload')}</p>}
+          <ErrorState
+            error={home.error}
+            retryLabel={text('reloadMatch')}
+            onRetry={mutation.isChecking || mutation.isPending ? undefined : refresh}
+          />
+        </>
+      )}
       {programs.error && (
         <ErrorState error={programs.error} onRetry={() => void programs.refetch()} />
       )}
       {!home.data && !home.error && <LoadingState />}
-      {mutation.error && (
-        <ErrorState
-          error={mutation.error}
-          onRetry={mutation.variables ? () => mutation.mutate(mutation.variables!) : undefined}
-        />
-      )}
-      {pref.error && (
-        <ErrorState
-          error={pref.error}
-          onRetry={pref.variables ? () => pref.mutate(pref.variables!) : undefined}
-        />
-      )}
+      {mutation.error &&
+        !home.error &&
+        !mutation.isPending &&
+        !mutation.isChecking &&
+        (mutation.error instanceof ApiError && mutation.error.code === 'refresh_required' ? (
+          <p role="alert">{text('choicesChanged')}</p>
+        ) : isResponseUnknown(mutation.error) ? (
+          <p role="alert">{text('reviewMatch')}</p>
+        ) : (
+          <ErrorState error={mutation.error} />
+        ))}
+      {!active && preferences}
       <Suspense fallback={<LoadingState />}>
         {active ? (
           <>
@@ -313,7 +430,7 @@ export function CompanionPage({
               <button
                 className="nb-btn nb-btn--danger-outline"
                 disabled={busy}
-                onClick={() => setAbandon(true)}
+                onClick={() => setAbandon(active.id)}
               >
                 {text('abandon')}
               </button>
@@ -323,12 +440,7 @@ export function CompanionPage({
               context={context}
               busy={busy}
               onAction={act}
-              onAbandon={() =>
-                mutation.mutate({
-                  path: '/matches/' + encodeURIComponent(active.id) + '/abandon',
-                  body: {},
-                })
-              }
+              onAbandon={() => abandonMatch(active.id)}
             />
           </>
         ) : (
@@ -470,41 +582,7 @@ export function CompanionPage({
           </>
         )}
       </Suspense>
-      {home.data && (
-        <Fold
-          title={text('preferences')}
-          summary={text(
-            home.data.preferences.memory === 'opponent' ? 'separate' : home.data.preferences.memory,
-          )}
-          meta={home.data.preferences.contribute ? text('contribute') : undefined}
-        >
-          <Fields columns={1}>
-            <Field label={text('memory')} help={text('memoryHelp')}>
-              {(field) => (
-                <select
-                  {...field}
-                  disabled={pref.isPending || pref.outcome === 'unknown'}
-                  value={home.data!.preferences.memory}
-                  onChange={(e) => changePref({ memory: e.target.value as Preferences['memory'] })}
-                >
-                  {(['none', 'opponent', 'shared'] as const).map((m) => (
-                    <option key={m} value={m}>
-                      {text(m === 'opponent' ? 'separate' : m)}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-            <Toggle
-              label={text('contribute')}
-              description={text('contributeHelp')}
-              checked={home.data.preferences.contribute}
-              disabled={pref.isPending || pref.outcome === 'unknown'}
-              onChange={(contribute) => changePref({ contribute })}
-            />
-          </Fields>
-        </Fold>
-      )}
+      {active && preferences}
       {programs.data && uploadsAvailable && (
         <Fold title={text('library')} lazy>
           <ProgramLibrary game={game} programs={programs.data} refresh={programs.refetch} />
@@ -516,21 +594,17 @@ export function CompanionPage({
         </Suspense>
       )}
       <ConfirmDialog
-        open={!!active && abandon}
+        open={!!active && active.id === abandon}
         title={text('abandonTitle')}
         description={text('abandonHelp')}
         confirmLabel={text('abandon')}
         cancelLabel={text('continue')}
         danger
         busy={busy}
-        onCancel={() => setAbandon(false)}
+        onCancel={() => setAbandon('')}
         onConfirm={() => {
-          if (active)
-            mutation.mutate({
-              path: '/matches/' + encodeURIComponent(active.id) + '/abandon',
-              body: {},
-            });
-          setAbandon(false);
+          abandonMatch(abandon);
+          setAbandon('');
         }}
       />
     </div>

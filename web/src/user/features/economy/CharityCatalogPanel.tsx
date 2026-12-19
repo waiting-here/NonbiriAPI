@@ -1,11 +1,14 @@
 import { TextSummary } from '@shared/components/TextSummary';
 import { usePriceRefresh } from '@shared/operations/usePriceRefresh';
+import { isTemporaryReadError } from '@shared/query/http';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { contextPriceProps, contextRows } from './contextPrices';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { formatLevelRanges } from '@shared/utils/levels';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { CharityPriceTable, type CharityPriceRow } from '@shared/components/CharityPriceTable';
 import { Button, DataTable, Field, FilterBar, StatusBadge } from '@shared/components/ui';
@@ -13,7 +16,6 @@ import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { CopyValue } from '@shared/components/CopyValue';
 import { ModelPreflightSheet } from '../core/ModelPreflightSheet';
 import { Icon } from '@shared/components/Icon';
-import { codePointEnd } from '@shared/utils/textLimits';
 import { RecentCharitySuccess } from '@shared/components/DonationControlFacts';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -25,12 +27,14 @@ import {
   modelTypeGroup,
 } from '@shared/modelTypes';
 import {
-  canonicalCharityCatalogSearch,
+  type CatalogFilterIssues,
   charityCatalogFilterKey,
   DEFAULT_CHARITY_CATALOG_FILTERS,
   readCharityCatalogUrlState,
   writeCharityCatalogFilters,
   useCharityCatalog,
+  validCatalogQuery,
+  MAX_QUERY_CODE_POINTS,
   type CatalogAccessFilter,
   type CatalogAvailability,
   type CatalogAvailabilityFilter,
@@ -39,9 +43,9 @@ import {
   type CatalogModelTypeFilter,
   type CatalogModel,
 } from './catalog';
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import './catalog.css';
 
-const MAX_QUERY_CODE_POINTS = 128;
 const AVAILABILITY_COPY: Record<CatalogAvailability, string> = {
   feature_disabled: 'user.charity.catalog.availability.feature_disabled',
   model_disabled: 'user.charity.catalog.availability.model_disabled',
@@ -56,10 +60,6 @@ const AVAILABILITY_TONE: Record<CatalogAvailability, StatusTone> = {
   no_usable_key: 'warn',
   available: 'ok',
 };
-
-function boundQueryDraft(value: string): string {
-  return value.slice(0, codePointEnd(value, MAX_QUERY_CODE_POINTS));
-}
 
 function priceRows(model: CatalogModel, translate: (key: string) => string): CharityPriceRow[] {
   return contextRows(model.pricing, translate);
@@ -76,6 +76,7 @@ function discountProps(model: CatalogModel) {
 
 function CatalogFilters({
   filter,
+  issues,
   onQuerySubmit,
   onAccessChange,
   onLevelChange,
@@ -84,6 +85,7 @@ function CatalogFilters({
   onClear,
 }: {
   filter: CatalogFilter;
+  issues: CatalogFilterIssues;
   onQuerySubmit: (query: string) => void;
   onAccessChange: (value: CatalogAccessFilter) => void;
   onLevelChange: (value: CatalogLevelFilter) => void;
@@ -92,18 +94,73 @@ function CatalogFilters({
   onClear: () => void;
 }) {
   const { t } = useTranslation();
-  const [queryDraft, setQueryDraft] = useState(filter.query);
-  const [submittedQuery, setSubmittedQuery] = useState(filter.query);
-  if (submittedQuery !== filter.query) {
-    setSubmittedQuery(filter.query);
-    setQueryDraft(filter.query);
+  const repeated = issues.query === 'repeated';
+  const [queryDraft, setQueryDraft] = useSearchDraft(repeated ? null : filter.query);
+  const error =
+    repeated && !queryDraft
+      ? t('common.repeatedFilter')
+      : validCatalogQuery(queryDraft)
+        ? undefined
+        : exceedsCodePointLimit(queryDraft, MAX_QUERY_CODE_POINTS)
+          ? t('common.searchTooLong', { limit: MAX_QUERY_CODE_POINTS })
+          : t('common.searchCharacters');
+  const invalidChoice = Object.keys(issues).some((key) => key !== 'query');
+  const pending = repeated || queryDraft !== filter.query;
+  function select<T extends string>(
+    key: Exclude<keyof CatalogFilterIssues, 'query'>,
+    label: string,
+    value: T,
+    change: (value: T) => void,
+    options: readonly { value: T; label: string }[],
+  ) {
+    const issue = issues[key];
+    const selected = issue
+      ? t('common.chooseFilter')
+      : options.find((item) => item.value === value)?.label;
+    return (
+      <Field
+        label={label}
+        size={key === 'modelType' ? undefined : 'short'}
+        error={
+          issue
+            ? t(issue === 'repeated' ? 'common.repeatedFilter' : 'common.invalidFilterChoice')
+            : undefined
+        }
+      >
+        {(field) => (
+          <span className="economy-catalog-select">
+            <select
+              {...field}
+              value={issue ? '' : value}
+              onChange={(e) => change(e.target.value as T)}
+            >
+              {issue && (
+                <option value="" disabled>
+                  {t('common.chooseFilter')}
+                </option>
+              )}
+              {options.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <span className="economy-catalog-choice" aria-hidden="true">
+              {selected}
+              <Icon name="chevron-down" />
+            </span>
+          </span>
+        )}
+      </Field>
+    );
   }
   const clear = () => {
     setQueryDraft('');
     onClear();
   };
+  const hasSearch = Boolean(filter.query) && validCatalogQuery(filter.query);
   const chips = [
-    ...(filter.query
+    ...(hasSearch
       ? [
           {
             key: 'query',
@@ -168,90 +225,95 @@ function CatalogFilters({
         persistKey="charity-catalog-filters"
         search={
           <>
-            <Field label={t('user.charity.catalog.search')}>
+            <Field
+              label={t('user.charity.catalog.search')}
+              error={error}
+              help={!error && !invalidChoice && pending ? t('common.searchNotApplied') : undefined}
+            >
               {(props) => (
                 <input
                   {...props}
                   type="search"
-                  placeholder={t('user.charity.catalog.searchPlaceholder')}
                   value={queryDraft}
-                  maxLength={MAX_QUERY_CODE_POINTS * 2}
-                  onChange={(event) => setQueryDraft(boundQueryDraft(event.target.value))}
+                  onChange={(event) => setQueryDraft(event.target.value)}
                 />
               )}
             </Field>
+            {repeated && (
+              <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                onClick={() => {
+                  setQueryDraft('');
+                  onQuerySubmit('');
+                }}
+              >
+                {t('user.charity.presentation.clearSearch')}
+              </Button>
+            )}
           </>
         }
         onReset={clear}
         resetLabel={t('user.charity.presentation.clearFilters')}
-        resetDisabled={!queryDraft && chips.length === 0}
-        activeCount={chips.length - Number(Boolean(filter.query))}
+        resetDisabled={
+          !queryDraft && !filter.query && chips.length === 0 && !repeated && !invalidChoice
+        }
+        revealSecondary={invalidChoice}
+        activeCount={chips.length - Number(hasSearch)}
         chips={chips}
+        submitDisabled={Boolean(error) || invalidChoice}
         onSubmit={() => onQuerySubmit(queryDraft)}
         secondary={
           <>
-            <Field label={t('user.charity.catalog.typeFilter')}>
-              {(field) => (
-                <select
-                  {...field}
-                  value={filter.modelType === 'all' ? 'all' : modelTypeGroup(filter.modelType)}
-                  onChange={(event) =>
-                    onModelTypeChange(event.target.value as CatalogModelTypeFilter)
-                  }
-                >
-                  <option value="all">{t('user.charity.catalog.typeAll')}</option>
-                  {MODEL_TYPE_CHOICES.map((modelType) => (
-                    <option key={modelType} value={modelType}>
-                      {t(MODEL_TYPE_GROUP_LABEL_KEYS[modelType])}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-            <Field label={t('user.charity.catalog.accessFilter')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={filter.allowedForMe}
-                  onChange={(event) => onAccessChange(event.target.value as CatalogAccessFilter)}
-                >
-                  <option value="all">{t('user.charity.catalog.accessAll')}</option>
-                  <option value="true">{t('user.charity.catalog.accessAllowed')}</option>
-                  <option value="false">{t('user.charity.catalog.accessDenied')}</option>
-                </select>
-              )}
-            </Field>
-            <Field label={t('user.charity.catalog.availabilityFilter')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={filter.currentlyAvailable}
-                  onChange={(event) =>
-                    onAvailabilityChange(event.target.value as CatalogAvailabilityFilter)
-                  }
-                >
-                  <option value="all">{t('user.charity.catalog.availabilityAll')}</option>
-                  <option value="true">{t('user.charity.catalog.availabilityAllowed')}</option>
-                  <option value="false">{t('user.charity.catalog.availabilityDenied')}</option>
-                </select>
-              )}
-            </Field>
-            <Field label={t('user.charity.catalog.levelFilter')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={filter.allowedLevel}
-                  onChange={(event) => onLevelChange(event.target.value as CatalogLevelFilter)}
-                >
-                  <option value="all">{t('user.charity.catalog.levelAll')}</option>
-                  {[1, 2, 3, 4, 5, 6].map((level) => (
-                    <option key={level} value={level}>
-                      {t('user.charity.catalog.level', { level })}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
+            {select(
+              'modelType',
+              t('user.charity.catalog.typeFilter'),
+              filter.modelType === 'all' ? 'all' : modelTypeGroup(filter.modelType),
+              onModelTypeChange,
+              [
+                { value: 'all', label: t('user.charity.catalog.typeAll') },
+                ...MODEL_TYPE_CHOICES.map((value) => ({
+                  value,
+                  label: t(MODEL_TYPE_GROUP_LABEL_KEYS[value]),
+                })),
+              ],
+            )}
+            {select(
+              'allowedForMe',
+              t('user.charity.catalog.accessFilter'),
+              filter.allowedForMe,
+              onAccessChange,
+              [
+                { value: 'all', label: t('user.charity.catalog.accessAll') },
+                { value: 'true', label: t('user.charity.catalog.accessAllowed') },
+                { value: 'false', label: t('user.charity.catalog.accessDenied') },
+              ],
+            )}
+            {select(
+              'currentlyAvailable',
+              t('user.charity.catalog.availabilityFilter'),
+              filter.currentlyAvailable,
+              onAvailabilityChange,
+              [
+                { value: 'all', label: t('user.charity.catalog.availabilityAll') },
+                { value: 'true', label: t('user.charity.catalog.availabilityAllowed') },
+                { value: 'false', label: t('user.charity.catalog.availabilityDenied') },
+              ],
+            )}
+            {select(
+              'allowedLevel',
+              t('user.charity.catalog.levelFilter'),
+              filter.allowedLevel,
+              onLevelChange,
+              [
+                { value: 'all', label: t('user.charity.catalog.levelAll') },
+                ...(['1', '2', '3', '4', '5', '6'] as const).map((level) => ({
+                  value: level,
+                  label: t('user.charity.catalog.level', { level }),
+                })),
+              ],
+            )}
           </>
         }
       />
@@ -283,25 +345,30 @@ export function CharityCatalogPanel({
     pageSize: pager.pageSize,
   };
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const catalog = useCharityCatalog(accountID, filter, enabled);
+  const queryValid = !Object.keys(urlState.issues).length && validCatalogQuery(filter.query);
+  const catalog = useCharityCatalog(accountID, filter, enabled && queryValid);
 
-  useEffect(() => {
-    if (!urlState.needsNormalization) return;
-    const canonical = canonicalCharityCatalogSearch(searchParams);
-    if (canonical.toString() !== searchParams.toString()) {
-      setSearchParams(canonicalCharityCatalogSearch, { replace: true });
-    }
-  }, [searchParams, setSearchParams, urlState.needsNormalization]);
-
-  const pageData = catalog.data;
+  const pageData = queryValid ? catalog.data : undefined;
   const busy = catalog.isFetching;
-  usePriceRefresh(
-    pageData?.serverNow,
+  const readPriceTime = usePriceRefresh(
+    catalog,
     pageData?.models.map(({ effectiveDiscount }) => effectiveDiscount.next_change_at) ?? [],
-    catalog.dataUpdatedAt,
-    () => catalog.refetch({ throwOnError: true, cancelRefetch: false }),
-    enabled && Boolean(accountID) && !catalog.isPlaceholderData,
   );
+  const retained = pageData && !catalog.isPlaceholderData && isTemporaryReadError(catalog.error);
+  const retry = () => void catalog.refetch({ cancelRefetch: false });
+  // The countdown can expire a frame before the query observer reports
+  // fetching. Only an already stale server reply needs a manual retry then.
+  const awaitingChange = catalog.isEnabled && !catalog.isPaused && !catalog.error;
+  const priceTime = (model: CatalogModel, compact = false) => ({
+    readPriceTime,
+    checking:
+      busy ||
+      (awaitingChange &&
+        pageData !== undefined &&
+        model.effectiveDiscount.next_change_at !== null &&
+        model.effectiveDiscount.next_change_at > pageData.serverNow),
+    onRefresh: catalog.isEnabled && !(compact && expanded.has(model.id)) ? retry : undefined,
+  });
   const toggleDescription = (modelID: string) => {
     setExpanded((current) => {
       const next = new Set(current);
@@ -310,31 +377,16 @@ export function CharityCatalogPanel({
       return next;
     });
   };
-  const submitQuery = (query: string) => {
-    setExpanded(new Set());
-    setSearchParams(
-      (previous) => {
-        const next = writeCharityCatalogFilters(previous, {
-          ...readCharityCatalogUrlState(previous).filters,
-          query,
-        });
-        next.delete('page');
-        next.set('page', '1');
-        return next;
-      },
-      { replace: false },
-    );
-  };
   const updateFilter = (changes: Partial<typeof DEFAULT_CHARITY_CATALOG_FILTERS>) => {
     setExpanded(new Set());
     setSearchParams((previous) => {
-      const current = readCharityCatalogUrlState(previous).filters;
-      const next = writeCharityCatalogFilters(previous, { ...current, ...changes });
+      const next = writeCharityCatalogFilters(previous, changes);
       next.delete('page');
       next.set('page', '1');
       return next;
     });
   };
+  const submitQuery = (query: string) => updateFilter({ query });
   const changeAccess = (allowedForMe: CatalogAccessFilter) => updateFilter({ allowedForMe });
   const changeLevel = (allowedLevel: CatalogLevelFilter) => updateFilter({ allowedLevel });
   const changeAvailability = (currentlyAvailable: CatalogAvailabilityFilter) =>
@@ -370,6 +422,7 @@ export function CharityCatalogPanel({
       <p className="nb-sub">{t('user.charity.catalog.pricingHelp')}</p>
       <CatalogFilters
         filter={filter}
+        issues={urlState.issues}
         onQuerySubmit={submitQuery}
         onAccessChange={changeAccess}
         onLevelChange={changeLevel}
@@ -377,212 +430,228 @@ export function CharityCatalogPanel({
         onModelTypeChange={changeModelType}
         onClear={clearFilters}
       />
-      <QueryFeedback query={catalog} />
-      {catalog.isPending && !pageData ? (
-        <LoadingState />
-      ) : catalog.error ? (
-        <ErrorState error={catalog.error} onRetry={() => void catalog.refetch()} />
-      ) : pageData ? (
-        <div className="economy-catalog-results" aria-busy={busy}>
-          {busy && (
-            <span className="sr-only" role="status">
-              {t('common.loading')}
-            </span>
-          )}
-          {priceCount === 0 ? (
-            <EmptyState
-              title={t('user.charity.catalog.emptyTitle')}
-              body={
-                filter.query
-                  ? t('user.charity.presentation.noSearchMatch', { query: filter.query })
-                  : hasCatalogFilters
-                    ? t('user.charity.presentation.filteredEmpty')
-                    : t('user.charity.catalog.emptyBody')
-              }
-              action={
-                filter.query ? (
-                  <button
-                    type="button"
-                    className="nb-btn nb-btn--secondary"
-                    onClick={() => submitQuery('')}
-                  >
-                    {t('user.charity.presentation.clearSearch')}
-                  </button>
-                ) : hasCatalogFilters ? (
-                  <button type="button" className="nb-btn nb-btn--secondary" onClick={clearFilters}>
-                    {t('user.charity.presentation.showAll')}
-                  </button>
-                ) : undefined
-              }
-            />
-          ) : (
-            <DataTable
-              caption={t('user.charity.catalog.modelsList')}
-              rows={pageData.models}
-              rowKey={(model) => model.id}
-              columns={[
-                {
-                  key: 'name',
-                  header: t('user.charity.modelName'),
-                  cell: 'title',
-                  render: (model) => (
-                    <>
-                      <button
-                        type="button"
-                        className="charity-model-name"
-                        aria-expanded={expanded.has(model.id)}
-                        aria-controls={`charity-model-${model.id}`}
-                        onClick={() => toggleDescription(model.id)}
-                      >
-                        <code>{model.fullName}</code>
-                        <Icon name={expanded.has(model.id) ? 'chevron-down' : 'chevron-right'} />
-                      </button>
-                      <ModelTypesSummary value={model.modelTypes} />
-                      {model.publicDescription ? (
-                        <div className="charity-catalog-description">
-                          <TextSummary
-                            text={model.publicDescription}
-                            className="charity-catalog-summary nb-small nb-muted"
-                          >
-                            <button
-                              type="button"
-                              className="nb-btn nb-btn--link charity-catalog-more"
-                              aria-expanded={expanded.has(model.id)}
-                              aria-controls={`charity-model-${model.id}`}
-                              onClick={() => toggleDescription(model.id)}
+      {queryValid && <QueryFeedback query={catalog} />}
+      {retained ? <ErrorState error={catalog.error} onRetry={busy ? undefined : retry} /> : null}
+      <div
+        {...pager.results(t('user.charity.catalog.modelsList'))}
+        className="economy-catalog-results"
+        aria-busy={busy}
+      >
+        {!queryValid ? null : catalog.isPending && !pageData ? (
+          <LoadingState />
+        ) : catalog.error && !retained ? (
+          <ErrorState error={catalog.error} onRetry={retry} />
+        ) : pageData ? (
+          <>
+            {busy && (
+              <span className="sr-only" role="status">
+                {t('common.loading')}
+              </span>
+            )}
+            {priceCount === 0 ? (
+              <EmptyState
+                title={t('user.charity.catalog.emptyTitle')}
+                body={
+                  filter.query
+                    ? t('user.charity.presentation.noSearchMatch', { query: filter.query })
+                    : hasCatalogFilters
+                      ? t('user.charity.presentation.filteredEmpty')
+                      : t('user.charity.catalog.emptyBody')
+                }
+                action={
+                  filter.query ? (
+                    <button
+                      type="button"
+                      className="nb-btn nb-btn--secondary"
+                      onClick={() => submitQuery('')}
+                    >
+                      {t('user.charity.presentation.clearSearch')}
+                    </button>
+                  ) : hasCatalogFilters ? (
+                    <button
+                      type="button"
+                      className="nb-btn nb-btn--secondary"
+                      onClick={clearFilters}
+                    >
+                      {t('user.charity.presentation.showAll')}
+                    </button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <DataTable
+                caption={t('user.charity.catalog.modelsList')}
+                rows={pageData.models}
+                rowKey={(model) => model.id}
+                columns={[
+                  {
+                    key: 'name',
+                    header: t('user.charity.modelName'),
+                    cell: 'title',
+                    render: (model) => (
+                      <>
+                        <button
+                          type="button"
+                          className="charity-model-name"
+                          aria-expanded={expanded.has(model.id)}
+                          aria-controls={`charity-model-${model.id}`}
+                          onClick={() => toggleDescription(model.id)}
+                        >
+                          <code>
+                            <ModelCallName value={model.fullName} />
+                          </code>
+                          <Icon name={expanded.has(model.id) ? 'chevron-down' : 'chevron-right'} />
+                        </button>
+                        <ModelTypesSummary value={model.modelTypes} />
+                        {model.publicDescription ? (
+                          <div className="charity-catalog-description">
+                            <TextSummary
+                              text={model.publicDescription}
+                              className="charity-catalog-summary nb-small nb-muted"
                             >
-                              {t(
-                                expanded.has(model.id)
-                                  ? 'user.charity.catalog.collapseDescription'
-                                  : 'user.charity.catalog.expandDescription',
-                              )}
-                            </button>
-                          </TextSummary>
-                        </div>
-                      ) : null}
-                    </>
-                  ),
-                },
-                {
-                  key: 'status',
-                  header: t('user.charity.presentation.status'),
-                  cell: 'status',
-                  render: (model) => (
-                    <StatusBadge tone={AVAILABILITY_TONE[model.availability]}>
-                      {t(AVAILABILITY_COPY[model.availability])}
-                    </StatusBadge>
-                  ),
-                },
-                {
-                  key: 'price',
-                  header: t('user.charity.userPrice'),
-                  mobileLabel: t('user.charity.userPrice'),
-                  cell: 'meta',
-                  render: (model) => (
-                    <CharityPriceTable
-                      {...contextPriceProps(model.pricing, t)}
-                      compact
-                      mode={model.pricing.mode}
-                      rows={priceRows(model, t)}
-                      serverNow={pageData.serverNow}
-                      effectiveDiscount={model.effectiveDiscount}
-                      recurringDiscount={model.recurringDiscount}
-                      discount={discountProps(model)}
-                    />
-                  ),
-                },
-                {
-                  key: 'levels',
-                  header: t('user.charity.catalog.allowedLevels'),
-                  mobileLabel: t('user.charity.catalog.allowedLevels'),
-                  cell: 'meta',
-                  render: (model) =>
-                    model.allowedLevels.length
-                      ? formatLevelRanges(
-                          model.allowedLevels,
-                          i18n.language.startsWith('zh') ? '、' : ', ',
-                        )
-                      : t('user.charity.catalog.noAllowedLevels'),
-                },
-                {
-                  key: 'copy',
-                  header: t('common.workflow.actions'),
-                  cell: 'action',
-                  align: 'action',
-                  render: (model) => (
-                    <div className="nb-actions">
-                      <CopyValue
-                        showValue={false}
-                        variant="secondary"
-                        value={model.fullName}
-                        label={t('user.charity.modelName')}
+                              <button
+                                type="button"
+                                className="nb-btn nb-btn--link charity-catalog-more"
+                                aria-expanded={expanded.has(model.id)}
+                                aria-controls={`charity-model-${model.id}`}
+                                onClick={() => toggleDescription(model.id)}
+                              >
+                                {t(
+                                  expanded.has(model.id)
+                                    ? 'user.charity.catalog.collapseDescription'
+                                    : 'user.charity.catalog.expandDescription',
+                                )}
+                              </button>
+                            </TextSummary>
+                          </div>
+                        ) : null}
+                      </>
+                    ),
+                  },
+                  {
+                    key: 'status',
+                    header: t('user.charity.presentation.status'),
+                    cell: 'status',
+                    render: (model) => (
+                      <StatusBadge tone={AVAILABILITY_TONE[model.availability]}>
+                        {t(AVAILABILITY_COPY[model.availability])}
+                      </StatusBadge>
+                    ),
+                  },
+                  {
+                    key: 'price',
+                    header: t('user.charity.userPrice'),
+                    mobileLabel: t('user.charity.userPrice'),
+                    cell: 'meta',
+                    render: (model) => (
+                      <CharityPriceTable
+                        {...contextPriceProps(model.pricing, t)}
+                        {...priceTime(model, true)}
+                        compact
+                        mode={model.pricing.mode}
+                        rows={priceRows(model, t)}
+                        serverNow={pageData.serverNow}
+                        effectiveDiscount={model.effectiveDiscount}
+                        recurringDiscount={model.recurringDiscount}
+                        discount={discountProps(model)}
                       />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setPreflightModel(model)}
-                      >
-                        {t('user.core.preflight.openAction')}
-                      </Button>
-                    </div>
-                  ),
-                },
-              ]}
-              renderDetail={(model) =>
-                expanded.has(model.id) ? (
-                  <section
-                    id={`charity-model-${model.id}`}
-                    className="charity-model-detail"
-                    aria-label={model.fullName}
-                  >
-                    {model.publicDescription ? <p>{model.publicDescription}</p> : null}
-                    <CharityPriceTable
-                      {...contextPriceProps(model.pricing, t)}
-                      mode={model.pricing.mode}
-                      rows={priceRows(model, t)}
-                      serverNow={pageData.serverNow}
-                      effectiveDiscount={model.effectiveDiscount}
-                      recurringDiscount={model.recurringDiscount}
-                      discount={discountProps(model)}
-                    />
-                    <RecentCharitySuccess value={model.recentSuccess} />
-                    <p>
-                      {t('user.charity.catalog.yourAccess')}:{' '}
-                      {t(
-                        model.levelAllowed
-                          ? 'user.charity.catalog.allowedForMe'
-                          : 'user.charity.catalog.deniedForMe',
-                      )}
-                    </p>
-                    {!model.levelAllowed ? (
+                    ),
+                  },
+                  {
+                    key: 'levels',
+                    header: t('user.charity.catalog.allowedLevels'),
+                    mobileLabel: t('user.charity.catalog.allowedLevels'),
+                    cell: 'meta',
+                    render: (model) =>
+                      model.allowedLevels.length
+                        ? formatLevelRanges(
+                            model.allowedLevels,
+                            i18n.language.startsWith('zh') ? '、' : ', ',
+                          )
+                        : t('user.charity.catalog.noAllowedLevels'),
+                  },
+                  {
+                    key: 'copy',
+                    header: t('common.workflow.actions'),
+                    cell: 'action',
+                    align: 'action',
+                    render: (model) => (
+                      <div className="nb-actions">
+                        <CopyValue
+                          showValue={false}
+                          variant="secondary"
+                          value={model.fullName}
+                          label={t('user.charity.modelName')}
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setPreflightModel(model)}
+                        >
+                          {t('user.core.preflight.openAction')}
+                        </Button>
+                      </div>
+                    ),
+                  },
+                ]}
+                renderDetail={(model) =>
+                  expanded.has(model.id) ? (
+                    <section
+                      id={`charity-model-${model.id}`}
+                      className="charity-model-detail"
+                      aria-label={model.fullName}
+                    >
+                      {model.publicDescription ? <p>{model.publicDescription}</p> : null}
+                      <CharityPriceTable
+                        {...contextPriceProps(model.pricing, t)}
+                        {...priceTime(model)}
+                        mode={model.pricing.mode}
+                        rows={priceRows(model, t)}
+                        serverNow={pageData.serverNow}
+                        effectiveDiscount={model.effectiveDiscount}
+                        recurringDiscount={model.recurringDiscount}
+                        discount={discountProps(model)}
+                      />
+                      <RecentCharitySuccess value={model.recentSuccess} />
                       <p>
-                        {t('user.charity.catalog.resourceAvailability')}:{' '}
+                        {t('user.charity.catalog.yourAccess')}:{' '}
                         {t(
-                          model.currentlyAvailable
-                            ? 'user.charity.catalog.currentlyAvailable'
-                            : 'user.charity.catalog.currentlyUnavailable',
+                          model.levelAllowed
+                            ? 'user.charity.catalog.allowedForMe'
+                            : 'user.charity.catalog.deniedForMe',
                         )}
                       </p>
-                    ) : null}
-                  </section>
-                ) : null
-              }
-            />
-          )}
-          <div className="economy-catalog-pagination">
-            <PagePagination
-              metadata={pageData.pagination}
-              busy={busy}
-              onPageChange={changePage}
-              onPageSizeChange={changePageSize}
-              requestedPage={filter.page}
-            />
-          </div>
-        </div>
-      ) : (
-        <LoadingState />
-      )}
+                      {!model.levelAllowed ? (
+                        <p>
+                          {t('user.charity.catalog.resourceAvailability')}:{' '}
+                          {t(
+                            model.currentlyAvailable
+                              ? 'user.charity.catalog.currentlyAvailable'
+                              : 'user.charity.catalog.currentlyUnavailable',
+                          )}
+                        </p>
+                      ) : null}
+                    </section>
+                  ) : null
+                }
+              />
+            )}
+            <div className="economy-catalog-pagination">
+              <PagePagination
+                metadata={pageData.pagination}
+                busy={busy}
+                onPageChange={changePage}
+                onPageSizeChange={changePageSize}
+                resultsId={pager.controls.resultsId}
+                requestedPage={filter.page}
+              />
+            </div>
+          </>
+        ) : (
+          <LoadingState />
+        )}
+      </div>
       <ModelPreflightSheet
         open={Boolean(preflightModel)}
         onClose={() => setPreflightModel(null)}

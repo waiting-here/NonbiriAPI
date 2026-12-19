@@ -57,12 +57,13 @@ export function PriceConfigBrief({
 export function PriceConfigSummary({
   config,
   role,
+  showDiscounts = true,
 }: {
   config: CharityPriceConfig;
   role: CharityRole;
+  showDiscounts?: boolean;
 }) {
   const { t } = useTranslation();
-  const time = useDateTimeFormatter();
   const money = (value: string) => (
     <span className="nb-num">
       <Amount value={creditsToMilli(value).toString()} />
@@ -240,6 +241,24 @@ export function PriceConfigSummary({
           )}
         </dd>
       </div>
+      {showDiscounts && <DiscountSummaryRows config={config} />}
+    </dl>
+  );
+}
+
+export function DiscountSummaryRows({
+  config,
+}: {
+  config: Pick<CharityPriceConfig, 'discount' | 'recurring_discount'>;
+}) {
+  const { t } = useTranslation();
+  const formatTime = useDateTimeFormatter();
+  const time = (value: number) => {
+    const shown = formatTime(value);
+    return shown === '—' ? t('common.priceReview.missingTime') : shown;
+  };
+  return (
+    <>
       <div>
         <dt>{t('common.recurringDiscount.fixedTitle')}</dt>
         <dd>
@@ -284,6 +303,6 @@ export function PriceConfigSummary({
           ))}
         </dd>
       </div>
-    </dl>
+    </>
   );
 }

@@ -446,6 +446,37 @@ describe('service setup as one task', () => {
     await view.user.click(manage);
     expect(onManage).toHaveBeenCalledTimes(1);
   });
+  it('blocks an unfinished limit before creating any part of the service', async () => {
+    const view = await fillCustom();
+    const k = common.common.keyLimits;
+    const open = screen.getByText(userEn.user.services.keySettings, { selector: 'strong' });
+    await view.user.click(open);
+    const max = screen.getByLabelText(k.concurrency);
+    const submit = screen.getByRole('button', { name: userEn.user.services.addAndFetch });
+    await view.user.clear(max);
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest('form')!);
+    expect(mocks.execute).not.toHaveBeenCalled();
+    await view.user.type(max, '003');
+    await view.user.selectOptions(screen.getByLabelText(k.concurrencyOverflow), 'queue');
+    const limit = screen.getByLabelText(k.concurrencyQueueLimit);
+    await view.user.clear(limit);
+    await view.user.type(limit, '1e');
+    expect(submit).toBeDisabled();
+    await view.user.click(open);
+    expect(screen.getAllByText(k.invalid).find((el) => el.closest('summary'))).toBeVisible();
+    fireEvent.submit(submit.closest('form')!);
+    expect(mocks.execute).not.toHaveBeenCalled();
+    await view.user.click(open);
+    await view.user.selectOptions(screen.getByLabelText(k.concurrencyOverflow), 'reject');
+    await view.user.click(submit);
+    await screen.findByText(userEn.user.workflows.serviceReady);
+    expect(mocks.execute.mock.calls[0]![0].input.key).toEqual({
+      ownership_confirmed: true,
+      max_concurrency: 3,
+      max_rpm: 0,
+    });
+  });
   it('adds multiple secrets in one task without sharing their internal catalogs', async () => {
     const original = mocks.execute.getMockImplementation()!;
     let credentialNumber = 20;

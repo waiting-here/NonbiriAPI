@@ -35,6 +35,14 @@
 .credit-history__periods .nb-btn {
   min-height: 2.5rem;
 }
+.credit-history__periods .nb-btn,
+.credit-history .nb-filter__actions .nb-btn,
+.credit-history__request .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .credit-history .nb-filter__row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -55,6 +63,37 @@
     grid-column: auto;
   }
 }
+@container nb-filter (width >= 86rem) {
+  .credit-history .nb-filter__row {
+    grid-template-columns:
+      minmax(16rem, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr) repeat(2, minmax(15rem, 1.25fr))
+      auto;
+  }
+  .credit-history .nb-filter__search > .nb-field--span {
+    grid-column: auto;
+  }
+}
+.credit-history__request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nb-space-2);
+  margin-bottom: var(--nb-space-2);
+}
+.credit-history__request h2 {
+  margin: 0;
+  font-size: var(--nb-font-size-md);
+  overflow-wrap: anywhere;
+}
+.credit-history__request code {
+  display: block;
+  font-size: var(--nb-font-size-sm);
+  font-weight: var(--nb-font-weight-regular);
+}
+.credit-history__request + .nb-fold {
+  margin-bottom: var(--nb-space-3);
+}
 @container nb-filter (width < 32rem) {
   .credit-history .nb-filter__row {
     grid-template-columns: minmax(0, 1fr);
@@ -64,10 +103,11 @@
   .credit-history__toolbar .credit-history__periods {
     display: grid;
     width: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7rem, 48%)), 1fr));
   }
 }
 .credit-history__time-note {
+  overflow-wrap: anywhere;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
   margin: var(--nb-space-3) 0 var(--nb-space-4);
@@ -147,5 +187,20 @@
     content: attr(data-label);
     color: var(--nb-color-text-muted);
     font-weight: var(--nb-font-weight-regular);
+  }
+}
+@container nb-card-table (width < 15rem) {
+  .credit-history__table tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 0;
+  }
+  .credit-history__table td[data-cell] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-1);
+    text-align: start;
+  }
+  .credit-history__table td[data-cell][data-label]:not([data-label=''])::before {
+    min-width: 0;
   }
 }

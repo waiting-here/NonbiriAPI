@@ -1,3 +1,4 @@
+import { imageUrl } from '../../imageUrl';
 import { useTranslation } from 'react-i18next';
 import abilities from '../../../../public/assets/gwent/interface/src/cards/ability-text.json';
 import type { CardDefinition, Faction } from './types';
@@ -23,7 +24,7 @@ export const rowName = (row: string, t: (zh: string, en: string) => string) =>
   })[row] ?? row;
 export const help = abilities as Record<string, { name: string; description: string }>;
 export const cardArt = (card: CardDefinition) =>
-  `/assets/gwent/cards/${card.image.split('/').at(-1)}`;
+  imageUrl(`/assets/gwent/cards/${card.image.split('/').at(-1)}`);
 export function choiceName(kind: string, t: (zh: string, en: string) => string) {
   return (
     {

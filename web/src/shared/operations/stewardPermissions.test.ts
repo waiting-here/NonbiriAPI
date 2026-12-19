@@ -31,7 +31,7 @@ describe('per-user steward permissions', () => {
   });
   it('keeps default review and history access while full diagnostic and delegation scopes stay absent', () => {
     const policy = defaultStewardPermissions(5);
-    expect(stewardPermissionKeys).toHaveLength(56);
+    expect(stewardPermissionKeys).toHaveLength(55);
     expect(policy.permissions['ai.chat']).toBe(true);
     expect(policy.permissions['ai.review.read']).toBe(false);
     expect(policy.permissions['ai.memory.edit']).toBe(false);
@@ -43,6 +43,17 @@ describe('per-user steward permissions', () => {
     expect(policy.permissions['donations.read_all']).toBe(false);
     expect(policy.permissions['logs.unredacted']).toBe(false);
     expect(policy.permissions.automation).toBe(false);
+  });
+
+  it('omits retired route access from current forms even when reading older responses', () => {
+    const active = defaultStewardPermissions(6);
+    expect(stewardPermissionKeys).not.toContain('egress.read');
+    expect(
+      normalizeStewardPermissions({
+        ...active,
+        permissions: { ...active.permissions, 'egress.read': true },
+      }),
+    ).toEqual(active);
   });
 
   it('honors explicitly removed grants without changing the account level', () => {

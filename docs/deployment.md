@@ -231,6 +231,11 @@ and `http.peak` is the true simultaneous peak across routes. Do not sum route
 peaks. Proxy refusals that never reach the process are outside these counters.
 Long streams span windows and complete when their handler returns.
 
+For both `/admin/api/logs` and `/api/steward/logs`, the pressure monitor
+(`/pressure`), diagnostic storage summary (`/diagnostic-capacity`) and
+request detail (`/{id}`) have separate timers. Through v1.6.0 the detail
+timer included all three. Compare like operations across the same time window.
+
 `db_waits` and `db_wait_ms` are database-pool deltas for the whole process;
 `db_in_use` and `db_open` are samples at emission. The same fields are separated
 under `db_pools.writer` and `db_pools.reader` as `waits,wait_ms,in_use,open`.
@@ -314,8 +319,12 @@ Raw error retention defaults to 30 days, 1 MiB per event and a 1 GiB raw-payload
 ### Artwork caching
 
 Preserve the application's cache headers at the reverse proxy and CDN on
-**both** hosts. Content-hashed JavaScript and CSS can be cached for one year.
-HTML and SPA fallbacks use `no-store`. Fixed-path artwork needs revalidation.
+**both** hosts. Content-hashed JavaScript, CSS, MP3s and built files under
+`/assets/media/` can be cached for one year. Reserve that directory for
+bundler output. HTML and SPA fallbacks use `no-store`. Fixed-path artwork
+needs revalidation unless the application confirms the image version in the
+URL against the current build manifest. Include the query string in the cache
+key and retain the application's response headers.
 
 Route `/assets/gacha/` through the application so the current
 [R-18 setting](gacha.md#artwork-availability) applies to direct requests,
@@ -367,19 +376,21 @@ own status in the details and do not acquire the site's login/session semantics.
 
 ## Database compatibility and version changes
 
-A fresh installation creates v1.6.0 schema 64 directly. Stop an existing service and
-preserve the matching recovery set before running the v1.6.0
-[standalone upgrader](../scripts/migrations/v1.6.0/README.md) on the matching released database from v1.3.10 through v1.5.1. Earlier registered databases first use the
+**[Schema 65 resets Fat Fish](database-upgrades.md#fat-fish-data-loss-in-schema-65).** Export any level designs you want to keep while the old service is still running.
+
+A fresh installation creates v1.6.1 schema 65 directly. Stop an existing service and
+preserve the matching recovery set before running the v1.6.1
+[standalone upgrader](../scripts/migrations/v1.6.1/README.md) on the matching released database from v1.3.10 through v1.6.0. Earlier registered databases first use the
 v1.3.12 tool. Account exports use format 43. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.
 
 The service and upgrader expose their compiled identities via
 `maintenance schema-info --json` and `--schema-info --json`, respectively.
-The service requires the v1.6.0 release marker and exact schema 64 and declares no conversions. The tool
+The service requires the v1.6.1 release marker and exact schema 65 and declares no conversions. The tool
 lists the supported release fingerprints. Deployment hooks stop on mismatches so the operator can
 preserve the source and deliberately invoke conversion.
 
-The server validates the current schema before starting workers. Startup resolves unfinished games and waiting entries under each game's rules. Where a game cancels a ticket, it refunds the original wallets or releases the reservation. A normal restart cancels active Blue Whale voyages and keeps sealed saves. The [schema 64 upgrade](database-upgrades.md#schema-changes) also settles sealed voyages. Committed results stay available. Whale Haven production, visits and wages continue across restarts.
+The server validates the current schema before starting workers. Startup resolves unfinished games and waiting entries under each game's rules. Where a game cancels a ticket, it refunds the original wallets or releases the reservation. A normal restart cancels active Blue Whale voyages and keeps sealed saves. The [conversion from schemas earlier than 64](database-upgrades.md#sources-earlier-than-schema-64) also settles sealed voyages. Committed results stay available. Whale Haven production, visits and wages continue across restarts.
 
 The three game companions run inside the main server. In this build the global program-upload switch and each game's upload switch are fixed off. Administrators can enable companion play for each game. [Game companions](ai-players.md)
 
@@ -414,7 +425,7 @@ remains a separate operator action.
    An unchanged stopped-state retry reuses that snapshot.
 4. If the schema differs, verify that the matching upgrader declares the exact
    source. After the recovery set is ready, deliberately invoke
-   `./scripts/migrations/v1.6.0/migrate.sh --apply --database /path/to/database.sqlite` under
+   `./scripts/migrations/v1.6.1/migrate.sh --apply --database /path/to/database.sqlite` under
    exclusive database access with the existing key. Use `--check` for the separate
    full audit, or reuse a valid audit of this exact stopped source.
    [Compare the serial and two-copy paths](database-upgrades.md#one-time-conversion).

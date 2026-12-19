@@ -1,6 +1,6 @@
 import { NATIVE_SERVICES, type NativeService } from '@shared/nativeServices';
 import { isGoogleModelQuotaReason } from '@shared/observability/failure';
-import { normalizeSmartBackoff, type SmartBackoff } from './smartBackoff';
+import { normalizeSmartBackoff, smartBackoffDeadline, type SmartBackoff } from './smartBackoff';
 import { array, boolean, decimal, nullableUnixSecond, oneOf, record, string } from './wire';
 
 const stateKeys: Record<string, string> = {
@@ -40,8 +40,27 @@ export interface BindingAvailability {
 export function serviceHealthDeadlines(statuses: ServiceStatus[] = []): (number | null)[] {
   return statuses.flatMap((status) => [
     status.retry_after_until,
-    status.smart_backoff?.state === 'waiting' ? status.smart_backoff.retry_at : null,
+    smartBackoffDeadline(status.smart_backoff),
   ]);
+}
+
+export function keyExpiryDeadline(state: string, expires: number | null): number | null {
+  return state === 'ended' || state === 'expired' ? null : expires;
+}
+
+export function keyHealthDeadlines(key: {
+  charity_state: string;
+  expires_at: number | null;
+  rate_limited_until: number | null;
+  smart_backoff: SmartBackoff | null;
+  service_statuses?: ServiceStatus[];
+}): (number | null)[] {
+  return [
+    keyExpiryDeadline(key.charity_state, key.expires_at),
+    key.rate_limited_until,
+    smartBackoffDeadline(key.smart_backoff),
+    ...serviceHealthDeadlines(key.service_statuses),
+  ];
 }
 
 const SERVICE_STATUS_FIELDS = [

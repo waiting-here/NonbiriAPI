@@ -13,9 +13,9 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/game/duel"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory/presets"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/likeshistory"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/likeshistory/presets"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration"
 )
 
 func TestOfflineLikesReleasedSources(t *testing.T) {

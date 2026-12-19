@@ -1,16 +1,20 @@
-import { Field, Fields as FormFields, FormActions } from '@shared/components/ui';
+import { Button, Field, Fields as FormFields, FormActions } from '@shared/components/ui';
+import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { ResourceCost } from './ResourceCost';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Card, ErrorState } from '@shared/components/States';
+import { Card, EmptyState, ErrorState } from '@shared/components/States';
 import { parameterLabel, usePictureBookText } from '@shared/picturebook/copy';
 import {
+  imageCount,
   initialValues,
   retainModelValues,
   prepareSubmission,
   previewPrice,
+  previewUnitPrice,
   type ParameterValues,
 } from '@shared/picturebook/parameters';
+import { focusInvalidField } from '@shared/picturebook/focusInvalidField';
 import { ModelParameterFields } from '@shared/picturebook/ModelParameterFields';
 import { quoteTask, submitTask } from '@shared/picturebook/publicApi';
 import { type ImageModel, type ImageTask, type SubmitInput } from '@shared/picturebook/publicTypes';
@@ -18,6 +22,12 @@ import { useImageOperation } from '@shared/picturebook/useImageOperation';
 import type { ActivityWallet } from '@shared/limitedactivities/api';
 import { economySessionRequest } from '../economy/queries';
 import { useImageReconcile, pictureBookKeys } from './queries';
+
+type QuoteCheck =
+  | { status: 'checking'; controller: AbortController }
+  | { status: 'stopped' }
+  | { status: 'changed'; result: Awaited<ReturnType<typeof quoteTask>> }
+  | { status: 'failed'; error: unknown };
 
 function Fields({
   model,
@@ -40,7 +50,7 @@ function Fields({
   readonly uncertain: boolean;
   readonly pending: boolean;
   readonly submit: (input?: SubmitInput) => void;
-  readonly quote: (input: SubmitInput) => ReturnType<typeof quoteTask>;
+  readonly quote: typeof quoteTask;
   readonly onRefresh: () => void;
   readonly initialDraft?: ParameterValues;
   readonly onDraftChange: (values: ParameterValues) => void;
@@ -49,54 +59,73 @@ function Fields({
   const t = usePictureBookText();
   const [values, setValues] = useState<ParameterValues>(() => initialDraft ?? initialValues(model)),
     [attempted, setAttempted] = useState(false);
-  const [quoting, setQuoting] = useState(false),
-    [quoted, setQuoted] = useState<Awaited<ReturnType<typeof quoteTask>> | null>(null),
-    [quoteError, setQuoteError] = useState<unknown>(null);
+  const [check, setCheck] = useState<QuoteCheck>();
+  const active = check?.status === 'checking' ? check.controller : undefined;
+  // Each price check belongs to one confirmation. Undoing a later edit does
+  // not restore it, and a late response cannot change the next draft.
+  useLayoutEffect(() => () => active?.abort(), [active]);
   const updateValues = (patch: ParameterValues) => {
     const next = { ...values, ...patch };
     setValues(next);
     onDraftChange(next);
-    setQuoted(null);
-    setQuoteError(null);
+    active?.abort();
+    setCheck(active || check?.status === 'stopped' ? { status: 'stopped' } : undefined);
   };
   const prepared = prepareSubmission(model, values);
-  const displayedPrice = previewPrice(model, values);
-  const total = displayedPrice?.total;
+  const quotePreview = previewPrice(model, values);
+  const displayedPrice = quotePreview ?? previewUnitPrice(model, values);
+  const total = quotePreview?.total;
   const enough =
     wallet &&
     total &&
     BigInt(wallet.sketch_paper) >= BigInt(total.paper) &&
     BigInt(wallet.sketch_brush) >= BigInt(total.brush);
   const problem = 'problem' in prepared ? prepared.problem : undefined;
+  const canReserve = permitted && !!enough && !locked;
+  if (active && !canReserve) setCheck(undefined);
+  async function confirmOrder() {
+    setAttempted(true);
+    if (pending || active) return;
+    if (uncertain) {
+      submit();
+      return;
+    }
+    if (!canReserve || !('input' in prepared)) return;
+    const controller = new AbortController();
+    setCheck({ status: 'checking', controller });
+    let current: Awaited<ReturnType<typeof quoteTask>>;
+    try {
+      current = await quote(prepared.input, controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) setCheck({ status: 'failed', error });
+      return;
+    }
+    if (controller.signal.aborted) return;
+    if (
+      current.model_revision !== model.revision ||
+      current.pricing_revision !== model.pricing_revision ||
+      current.total.paper !== prepared.price.paper ||
+      current.total.brush !== prepared.price.brush ||
+      current.unit.paper !== prepared.unit.paper ||
+      current.unit.brush !== prepared.unit.brush
+    ) {
+      setCheck({ status: 'changed', result: current });
+      onRefresh();
+      return;
+    }
+    setCheck(undefined);
+    submit(prepared.input);
+  }
   return (
     <form
       className="picturebook-form"
+      onInvalid={(event) => {
+        focusInvalidField(event.currentTarget);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
-        setAttempted(true);
-        if (uncertain) submit();
-        else if (!problem && enough && permitted && 'input' in prepared && !quoting) {
-          setQuoting(true);
-          setQuoteError(null);
-          void quote(prepared.input)
-            .then((current) => {
-              if (
-                current.model_revision !== model.revision ||
-                current.pricing_revision !== model.pricing_revision ||
-                current.total.paper !== prepared.price.paper ||
-                current.total.brush !== prepared.price.brush ||
-                current.unit.paper !== prepared.unit.paper ||
-                current.unit.brush !== prepared.unit.brush
-              ) {
-                setQuoted(current);
-                onRefresh();
-                return;
-              }
-              submit(prepared.input);
-            })
-            .catch(setQuoteError)
-            .finally(() => setQuoting(false));
-        }
+        if (!uncertain && focusInvalidField(event.currentTarget)) return;
+        void confirmOrder();
       }}
     >
       <fieldset disabled={locked}>
@@ -110,10 +139,25 @@ function Fields({
           )}
         </p>
       ) : null}
-      {quoted ? (
+      {active ? (
+        <p role="status">
+          {t(
+            '正在核价，还没提交。修改参数或切换模型会取消本次核价。',
+            'Checking the price. Editing the draft or switching models cancels this check before anything is queued.',
+          )}
+        </p>
+      ) : check?.status === 'stopped' ? (
+        <p role="status">
+          {t(
+            '已停止核价，任务没有提交。请核对后再确认。',
+            'Price check canceled. Nothing was queued. Review the draft and confirm again.',
+          )}
+        </p>
+      ) : null}
+      {check?.status === 'changed' ? (
         <p role="status">
           {t('模型或价格已变化。当前整单价格：', 'The model or price changed. Current total: ')}
-          <ResourceCost value={quoted.total} />
+          <ResourceCost value={check.result.total} />
           {t('。请载入最新配置后再确认。', '. Load the latest configuration before confirming.')}
         </p>
       ) : null}
@@ -142,7 +186,17 @@ function Fields({
           )}
         </p>
       ) : null}
-      {quoteError ? <ErrorState error={quoteError} /> : null}
+      {check?.status === 'failed' ? (
+        <>
+          <p>
+            {t(
+              '核价失败，未提交任务。可以再次确认。',
+              'The price check failed. Nothing was queued. You can confirm again.',
+            )}
+          </p>
+          <ErrorState error={check.error} />
+        </>
+      ) : null}
       {error ? <ErrorState error={error} /> : null}
       <div className="picturebook-checkout">
         <dl className="picturebook-facts">
@@ -170,21 +224,44 @@ function Fields({
           ) : null}
           <dt>{t('本次预扣', 'Reservation')}</dt>
           <dd>
-            <output>{total ? <ResourceCost value={total} /> : '—'}</output>
+            <output>
+              {total ? (
+                <ResourceCost value={total} />
+              ) : imageCount(model, values) === null ? (
+                t('请先检查生成张数。', 'Check the image count first.')
+              ) : displayedPrice ? (
+                t('总价超出限制，请减少张数。', 'The total is too high. Choose fewer images.')
+              ) : (
+                '—'
+              )}
+            </output>
           </dd>
         </dl>
         <FormActions>
           <button
             className="nb-btn nb-btn--primary"
             type="submit"
-            disabled={pending || quoting || (!uncertain && (!permitted || !wallet || !enough))}
+            disabled={pending || !!active || (!uncertain && !canReserve)}
           >
             {uncertain
               ? t('重试同一次提交', 'Retry the same submission')
-              : pending || quoting
-                ? t('正在提交', 'Submitting')
-                : t('确认预扣并加入队列', 'Reserve currency and join queue')}
+              : active
+                ? t('正在核价', 'Checking price')
+                : pending
+                  ? t('正在提交', 'Submitting')
+                  : t('确认预扣并加入队列', 'Reserve currency and join queue')}
           </button>
+          {active && (
+            <Button
+              type="button"
+              onClick={() => {
+                active.abort();
+                setCheck({ status: 'stopped' });
+              }}
+            >
+              {t('取消核价', 'Cancel price check')}
+            </Button>
+          )}
         </FormActions>
       </div>
     </form>
@@ -210,6 +287,23 @@ export function ModelForm({
     [formGeneration, setFormGeneration] = useState(0),
     [drafts, setDrafts] = useState<Record<string, ParameterValues>>({});
   const operation = useImageOperation('steward', submitTask, reconcile);
+  // A refresh can remove the last model after the order was sent. Keep its
+  // original retry until the outcome is known, even with an empty catalog.
+  if (!snapshot && models[0]) setSnapshot(models[0]);
+  if (!models.length && !operation.locked)
+    return (
+      <Card>
+        <h2>{t('创作图片', 'Create images')}</h2>
+        <EmptyState
+          title={t('暂无已开放的图像模型。', 'No image models have been made available.')}
+          body={t(
+            '管理员开放图像模型后即可在此提交创作任务。',
+            'Image creation will open here once an administrator enables a model.',
+          )}
+        />
+        {operation.error ? <ErrorState error={operation.error} /> : null}
+      </Card>
+    );
   const latest = models.find((model) => model.id === snapshot?.id);
   const stale =
     !latest ||
@@ -217,6 +311,7 @@ export function ModelForm({
     latest.pricing_revision !== snapshot?.pricing_revision;
   return (
     <Card>
+      <DraftLeaveGuard dirty={operation.locked} />
       <h2>{t('创作图片', 'Create images')}</h2>
       <FormFields>
         <Field size="long" label={t('图像模型', 'Image model')}>
@@ -236,7 +331,7 @@ export function ModelForm({
             >
               {!snapshot || !latest ? (
                 <option value={snapshot?.id ?? ''}>
-                  {t('请选择可用模型', 'Select an available model')}
+                  {snapshot?.display_name ?? t('请选择可用模型', 'Select an available model')}
                 </option>
               ) : null}
               {models.map((model) => (
@@ -251,13 +346,18 @@ export function ModelForm({
       {snapshot ? (
         <>
           <p className="picturebook-prewrap">{snapshot.description}</p>
-          {stale ? (
+          {stale && !operation.locked ? (
             <div role="status">
               <p>
-                {t(
-                  '模型配置已变化，请载入最新配置后再提交。',
-                  'The model configuration changed. Load the latest configuration before submitting.',
-                )}
+                {latest
+                  ? t(
+                      '模型配置已变化，请载入最新配置后再提交。',
+                      'The model configuration changed. Load the latest configuration before submitting.',
+                    )
+                  : t(
+                      '当前列表里已找不到这个模型，请改选可用模型。',
+                      'This model is no longer in the list. Choose an available model.',
+                    )}
               </p>
               {latest ? (
                 <button
@@ -270,7 +370,7 @@ export function ModelForm({
               ) : null}
             </div>
           ) : null}
-          {!available ? (
+          {!available && !operation.locked ? (
             <p role="status">
               {t(
                 '当前不能提交新任务。已受理任务仍可在下方查看。',
@@ -297,7 +397,9 @@ export function ModelForm({
             error={operation.error}
             initialDraft={drafts[snapshot.id]}
             onDraftChange={(values) => setDrafts((old) => ({ ...old, [snapshot.id]: values }))}
-            quote={(input) => economySessionRequest(client, () => quoteTask(input), account)}
+            quote={(input, signal) =>
+              economySessionRequest(client, () => quoteTask(input, signal), account)
+            }
             onRefresh={() =>
               void client.invalidateQueries({ queryKey: pictureBookKeys.models(account) })
             }

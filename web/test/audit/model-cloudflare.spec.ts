@@ -338,8 +338,20 @@ for (const role of ['admin', 6] as const) {
         name: common.common.workflow.saveTarget.replace('{{id}}', id!),
         exact: true,
       });
-      await save.click();
       await expect(save).toBeEnabled();
+      const update = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === path && response.request().method() === 'PATCH',
+      );
+      await save.click();
+      const saved = await update;
+      expect(saved.status()).toBe(200);
+      expect(saved.request().postDataJSON()).toMatchObject({
+        expected_revision: current.revision,
+        cloudflare_proxy_enabled: false,
+      });
+      await expect(page.getByText(common.common.outcome.saved, { exact: true })).toBeVisible();
+      await expect(save).toBeDisabled();
       await expect
         .poll(async () => (await read(context, origin, path)).cloudflare_proxy_enabled)
         .toBe(false);
@@ -347,7 +359,9 @@ for (const role of ['admin', 6] as const) {
       await page.getByRole('tab', { name: 'Model settings & pricing', exact: true }).click();
       await expect(toggle).not.toBeChecked();
       current = await read(context, origin, path);
+      await expect(save).toBeDisabled();
       await setControlChecked(toggle, true);
+      await expect(save).toBeEnabled();
       await patch(context, origin, path, current, false, {
         public_description: 'Changed in another session',
       });

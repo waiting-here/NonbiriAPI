@@ -17,7 +17,7 @@ async function profile(ctx: BrowserContext): Promise<ProfileView> {
   expect(response.status()).toBe(200);
   return response.json();
 }
-async function configure(ctx: BrowserContext, enabled = true) {
+async function configure(ctx: BrowserContext, enabled = true, coins = '3') {
   const config = await (await api(ctx, adminBase, 'GET', undefined, true)).json();
   const result = await api(
     ctx,
@@ -33,8 +33,8 @@ async function configure(ctx: BrowserContext, enabled = true) {
             d,
             {
               enabled: true,
-              source_amount: d.startsWith('coins') ? '3' : '125',
-              target_amount: d.startsWith('coins') ? '125' : '3',
+              source_amount: d.startsWith('coins') ? coins : '125',
+              target_amount: d.startsWith('coins') ? '125' : coins,
             },
           ]),
         ),
@@ -143,7 +143,14 @@ test('free permanent play, menus, four exchanges and restart recovery', async ({
     expect(result.status(), await result.text()).toBe(200);
   }
   await page.reload();
+  const firstSave = page.waitForResponse('**/casts/*/checkpoint');
   await page.locator('.lake-original #startButton').click();
+  const reply = await firstSave;
+  expect(reply.status()).toBe(200);
+  expect(await reply.headerValue('content-encoding')).toBe('deflate');
+  const confirmed = await reply.json();
+  expect(confirmed.cast.ack_tick).toBe(120);
+  expect(confirmed.profile.cast).toEqual(confirmed.cast);
   await expect
     .poll(async () => (await profile(ctx)).cast?.ack_tick ?? 0, { timeout: 8000 })
     .toBeGreaterThanOrEqual(120);
@@ -215,7 +222,52 @@ test('free permanent play, menus, four exchanges and restart recovery', async ({
   await ctx.close();
   await admin.close();
 });
-test('unknown exchange reuses its receipt after the game closes', async ({ browser }) => {
+test('two tabs see a revised exchange rate and recover from a stale preview', async ({
+  browser,
+}) => {
+  const admin = await context(browser, true),
+    ctx = await context(browser, false, 2, 'en', 390);
+  const first = await ctx.newPage(),
+    second = await ctx.newPage();
+  try {
+    await configure(admin);
+    const game = fixture().user_url + '/games/lake-notes';
+    await first.goto(game);
+    const batches = first.getByLabel(u.batches, { exact: true });
+    const preview = first.getByRole('button', { name: u.quote, exact: true });
+    const confirm = first.getByRole('button', { name: u.exchangeConfirm, exact: true });
+    await first.getByLabel(u.direction, { exact: true }).selectOption('general_to_coins');
+    await batches.fill('2');
+    await configure(admin, true, '7');
+    await preview.click();
+    await expect(first.locator('.lake-exchange')).toContainText(/Exchange rate:.*7 coins/i);
+    await expect(first.locator('.lake-quote')).toContainText(/14 coins/i);
+    await noOverflow(first);
+
+    await second.goto(game);
+    await second.getByLabel(u.direction, { exact: true }).selectOption('general_to_coins');
+    await second.getByRole('button', { name: u.quote, exact: true }).click();
+    await second.getByRole('button', { name: u.exchangeConfirm, exact: true }).click();
+    await expect(second.getByText(u.exchangeSaved, { exact: true })).toBeVisible();
+    const latest = await profile(ctx);
+    await confirm.click();
+    await expect(first.getByText(u.exchangeConflict, { exact: true })).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await expect(batches).toHaveValue('2');
+    await preview.click();
+    await expect(confirm).toBeEnabled();
+    await expect(first.getByText(u.exchangeConflict, { exact: true })).toHaveCount(0);
+    await expect(first.getByRole('alert')).toHaveCount(0);
+    expect((await profile(ctx)).wallet).toEqual(latest.wallet);
+  } finally {
+    await ctx.close();
+    await admin.close();
+  }
+});
+
+test('unknown exchange reuses its receipt after a failed refresh and game closure', async ({
+  browser,
+}) => {
   const admin = await context(browser, true),
     ctx = await context(browser, false, 2),
     page = await ctx.newPage();
@@ -230,21 +282,129 @@ test('unknown exchange reuses its receipt after the game closes', async ({ brows
     else await route.fulfill({ response });
   });
   await page.getByLabel(u.direction, { exact: true }).selectOption('general_to_coins');
+  const batches = page.getByLabel(u.batches, { exact: true });
+  await batches.fill('2');
   await page.getByRole('button', { name: u.quote, exact: true }).click();
   await expect(page.locator('.lake-quote')).toBeVisible();
   await page.getByRole('button', { name: u.exchangeConfirm, exact: true }).click();
   await expect(page.getByText(u.exchangeUnknown, { exact: true })).toBeVisible();
+  // The exchange advanced the profile but its reply was lost. Starting from
+  // the stale page triggers a refresh. Losing that read must not lose the key.
+  await page.route('**' + base + '/profile', (route) => route.abort('failed'), { times: 2 });
+  const start = page.waitForResponse('**' + base + '/casts');
+  await page.locator('.lake-original #startButton').click();
+  expect((await start).status()).toBe(409);
+  const read = page.getByRole('button', { name: u.refreshProgress, exact: true });
+  await expect(read).toBeVisible();
+  await expect(page.getByText(u.exchangeUnknown, { exact: true })).toBeVisible();
+  await expect(batches).toHaveValue('2');
   await configure(admin, false);
+  await read.click();
+  await expect(page.getByText(u.closed, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: u.retry, exact: true }).click();
   await expect(page.getByText(u.exchangeSaved, { exact: true })).toBeVisible();
   expect(keys).toHaveLength(2);
   expect(keys[1]).toBe(keys[0]);
   const after = await profile(ctx);
-  expect(BigInt(after.profile.coins) - BigInt(before.profile.coins)).toBe(3n);
-  expect(BigInt(before.wallet.general_milli) - BigInt(after.wallet.general_milli)).toBe(125n);
+  expect(BigInt(after.profile.coins) - BigInt(before.profile.coins)).toBe(6n);
+  expect(BigInt(before.wallet.general_milli) - BigInt(after.wallet.general_milli)).toBe(250n);
   await ctx.close();
   await admin.close();
 });
+test('two tabs check a changed cast before resuming and preserve moves on pause', async ({
+  browser,
+}) => {
+  const admin = await context(browser, true),
+    ctx = await context(browser, false, 2);
+  const first = await ctx.newPage(),
+    second = await ctx.newPage();
+  const game = fixture().user_url + '/games/lake-notes';
+  const overlay = first.locator('.lake-original #overlayButton');
+  const other = second.locator('.lake-original #overlayButton');
+  const note = first.locator('.lake-save-note');
+  const writes: string[] = [];
+  const otherWrites: string[] = [];
+  second.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path.startsWith(base + '/casts'))
+      otherWrites.push(path.split('/').at(-1)!);
+  });
+  first.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path.startsWith(base + '/casts/'))
+      writes.push(path.split('/').at(-1)!);
+  });
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await configure(admin);
+    await first.goto(game);
+    await second.goto(game);
+    const secondStart = second.locator('.lake-original #startButton');
+    await expect(secondStart).toBeEnabled();
+    await first.route(
+      '**/casts/*/checkpoint',
+      async (route) => {
+        await delayed;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await first.locator('.lake-original #startButton').click();
+    await expect.poll(() => writes).toEqual(['checkpoint']);
+    // Both tabs saw an empty lake. The second start returns the existing cast,
+    // without advancing it, spending more bait or granting control.
+    const before = await profile(ctx);
+    const existing = second.waitForResponse('**/games/lake-notes/casts');
+    await secondStart.click();
+    expect((await existing).status()).toBe(200);
+    const otherNote = second.locator('.lake-save-note');
+    await expect(otherNote).toContainText(u.takeOverHint);
+    await expect(other).toHaveText(u.takeOver);
+    expect(otherWrites).toEqual(['casts']);
+    const seen = await profile(ctx);
+    expect(seen.cast).toEqual(before.cast);
+    expect(seen.profile.baitStock).toEqual(before.profile.baitStock);
+    const takeover = second.waitForResponse('**/casts/*/resume');
+    await other.click();
+    expect((await takeover).status()).toBe(200);
+    await expect(other).toBeHidden();
+    const pause = second.waitForResponse('**/casts/*/pause');
+    await second.locator('.lake-platform-controls').getByRole('button', { name: u.pause }).click();
+    expect((await pause).status()).toBe(200);
+    const saved = (await profile(ctx)).cast!;
+    expect(saved.ack_tick).toBeGreaterThan(0);
+    expect(saved.paused).toBe(true);
+
+    release();
+    await expect(overlay).toHaveText(u.checkSaved);
+    await expect(note).toContainText(u.controllerLost);
+    await first.route('**/casts/' + saved.id, (route) => route.abort('failed'), { times: 1 });
+    await overlay.click();
+    await expect(note).toContainText(u.readFailed);
+    await expect(note).not.toContainText(u.saved);
+    await overlay.click();
+    await expect(overlay).toHaveText(u.resume);
+    await expect(note).toContainText(u.saved);
+    expect(writes).toEqual(['checkpoint']);
+    const resume = first.waitForResponse('**/casts/*/resume');
+    await overlay.click();
+    const response = await resume;
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON()).toMatchObject({
+      generation: saved.generation,
+      expected_revision: saved.revision,
+    });
+    await expect(overlay).toBeHidden();
+  } finally {
+    release();
+    await ctx.close();
+    await admin.close();
+  }
+});
+
 test('game layout, menus and cover fit both themes and small screens', async ({ browser }) => {
   const admin = await context(browser, true);
   await configure(admin);
@@ -292,7 +452,10 @@ test('game layout, menus and cover fit both themes and small screens', async ({ 
     await expect(card).toBeVisible();
     await noOverflow(page);
     const shared = language === 'zh' ? commonZh.common.lakeNotes : c;
-    await page.route('**/assets/lake-notes/cover.png', (route) => route.abort('failed'));
+    await page.route(
+      (url) => url.pathname === '/assets/lake-notes/cover.png',
+      (route) => route.abort('failed'),
+    );
     await page.reload();
     await card.scrollIntoViewIfNeeded();
     await expect(page.getByRole('img', { name: shared.coverAlt, exact: true })).toBeVisible();

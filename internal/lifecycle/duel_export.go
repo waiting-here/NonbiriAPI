@@ -31,6 +31,7 @@ type DuelMatchRatingExport struct {
 }
 type DuelLoadoutExport struct {
 	Slot      int             `json:"slot"`
+	Name      string          `json:"name,omitempty"`
 	Revision  string          `json:"revision"`
 	Mode      string          `json:"mode"`
 	Loadout   json.RawMessage `json:"loadout"`

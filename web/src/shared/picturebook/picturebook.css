@@ -154,7 +154,29 @@
   border-radius: var(--nb-radius-md);
   overflow: hidden;
 }
+.picturebook-batch-list {
+  max-height: min(55vh, 30rem);
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--nb-color-border);
+  border-radius: var(--nb-radius-md);
+}
+.picturebook-batch-item {
+  display: grid;
+  gap: var(--nb-space-1);
+  flex: 1 1 16rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.picturebook-catalog-list,
+.picturebook-stack {
+  grid-template-columns: minmax(0, 1fr);
+}
 .picturebook-catalog-row {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

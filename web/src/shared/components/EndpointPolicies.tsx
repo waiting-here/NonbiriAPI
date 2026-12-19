@@ -1,4 +1,3 @@
-import { retainQueryScope } from '@shared/query/retain';
 import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel';
 import {
   hasStewardPermission,
@@ -24,12 +23,13 @@ import {
   type EndpointIdentity,
   type EndpointPolicyInput,
 } from '@shared/operations/endpointPolicies';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
+import { validManagementSearch } from '@shared/utils/textLimits';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { validManagementSearch } from '@shared/operations/charityModelPages';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapshot';
@@ -40,7 +40,7 @@ import {
   Button,
   DataTable,
   Field,
-  FilterBar,
+  TextFilterBar,
   Fields,
   FormActions,
   Note,
@@ -84,9 +84,7 @@ export function EndpointPolicies(props: Props) {
   if (
     lost ||
     (props.role === 'steward' &&
-      ((!hasStewardPermission(viewer, 'charity.backoff') &&
-        !hasStewardPermission(viewer, 'egress.read')) ||
-        viewer?.is_banned))
+      (!hasStewardPermission(viewer, 'charity.backoff') || viewer?.is_banned))
   )
     return (
       <div className="page nb-stack">
@@ -94,8 +92,6 @@ export function EndpointPolicies(props: Props) {
         <StewardPermissionNotice />
       </div>
     );
-  const rulesAllowed = props.role === 'admin' || hasStewardPermission(viewer, 'charity.backoff');
-  const routesAllowed = props.role === 'admin' || hasStewardPermission(viewer, 'egress.read');
   const authority =
     props.role === 'admin'
       ? props.accountId
@@ -105,30 +101,29 @@ export function EndpointPolicies(props: Props) {
       {...props}
       key={authority}
       accountId={authority}
-      rulesAllowed={rulesAllowed}
-      routesAllowed={routesAllowed}
       onCapabilityLoss={reject}
     />
   );
 }
 
-function EndpointPoliciesContent({
-  role,
-  accountId,
-  subnav,
-  onCapabilityLoss,
-  rulesAllowed,
-  routesAllowed,
-}: Props & { rulesAllowed: boolean; routesAllowed: boolean }) {
+function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: Props) {
   const { t } = useTranslation();
   const location = useLocation();
   const [params, setParams] = useSearchState();
-  const view =
-    params.get('view') === 'routes'
-      ? 'routes'
-      : params.get('view') === 'rules' || rulesAllowed
-        ? 'rules'
-        : 'routes';
+  const view = role === 'admin' && params.get('view') === 'routes' ? 'routes' : 'rules';
+  useEffect(() => {
+    if (role !== 'steward' || params.get('view') !== 'routes') return;
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete('view');
+        next.delete('routes_page');
+        next.delete('routes_page_size');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [params, role, setParams]);
   const isNew = params.get('new') === '1';
   const connector = params.get('connector_type') ?? '';
   const url = params.get('base_url') ?? '';
@@ -139,13 +134,9 @@ function EndpointPoliciesContent({
   if (selected && !visited.some((item) => endpointIdentityKey(item) === selection)) {
     setVisited([...visited, selected]);
   }
-  const q = params.get('q') ?? '';
-  const [search, setSearch] = useState(q);
-  const [previousQuery, setPreviousQuery] = useState(q);
-  if (previousQuery !== q) {
-    setPreviousQuery(q);
-    setSearch(q);
-  }
+  const q = (params.get('q') ?? '').trim();
+  const queryValid = validManagementSearch(q);
+  const [search, setSearch] = useSearchDraft(q);
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'endpoint-policies',
@@ -153,9 +144,8 @@ function EndpointPoliciesContent({
   });
   const list = useQuery({
     queryKey: [...endpointPolicyKeys(role), 'list', accountId, q, pager.page, pager.pageSize],
-    placeholderData: retainQueryScope([...endpointPolicyKeys(role), 'list', accountId]),
     queryFn: ({ signal }) => getEndpointPolicies(role, q, pager.page, pager.pageSize, signal),
-    enabled: rulesAllowed,
+    enabled: view === 'rules' && queryValid,
     retry: false,
   });
   useEffect(() => {
@@ -165,8 +155,8 @@ function EndpointPoliciesContent({
     selection,
     !selected || ready === selection,
   );
-  const open = (endpoint: EndpointIdentity) => {
-    remember();
+  const open = (endpoint: EndpointIdentity, trigger?: HTMLButtonElement) => {
+    remember(trigger);
     setParams((previous) => {
       const next = new URLSearchParams(previous);
       next.delete('new');
@@ -183,12 +173,156 @@ function EndpointPoliciesContent({
       next.delete('new');
       return next;
     });
+  const rules = (
+    <div aria-label={t('common.endpointPolicies.rulesTab')} hidden={view !== 'rules'}>
+      <div hidden={Boolean(selection)} ref={listRef} tabIndex={-1} className="nb-form">
+        <Panel>
+          <PanelBody>
+            <TextFilterBar
+              appliedValue={q}
+              query={list}
+              activeCount={q ? 1 : 0}
+              onReset={() => {
+                setSearch('');
+                setParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  next.delete('q');
+                  next.set('page', '1');
+                  return next;
+                });
+              }}
+              onSubmit={(term) =>
+                setParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  if (term) next.set('q', term);
+                  else next.delete('q');
+                  next.set('page', '1');
+                  return next;
+                })
+              }
+              label={t('common.endpointPolicies.search')}
+              placeholder={t('common.endpointPolicies.searchPlaceholder')}
+              value={search}
+              onChange={setSearch}
+              trim
+            />
+            <div {...pager.results(t('common.endpointPolicies.endpoints'))} className="nb-stack">
+              {!queryValid ? null : list.isPending ? (
+                <LoadingState />
+              ) : list.error ? (
+                <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+              ) : (
+                <>
+                  {list.data.data.length ? (
+                    <DataTable
+                      caption={t('common.endpointPolicies.endpoints')}
+                      rows={list.data.data}
+                      rowKey={endpointIdentityKey}
+                      columns={[
+                        {
+                          key: 'endpoint',
+                          header: t('common.endpointPolicies.endpoint'),
+                          mobileLabel: t('common.endpointPolicies.endpoint'),
+                          cell: 'title',
+                          render: (row) => (
+                            <>
+                              <span className="mono endpoint-policy-url">{row.base_url}</span>
+                              <small>
+                                <GatewayConnectorLabel value={row.connector_type} />
+                              </small>
+                            </>
+                          ),
+                        },
+                        {
+                          key: 'rules',
+                          header: t('common.endpointPolicies.ruleCount'),
+                          mobileLabel: t('common.endpointPolicies.ruleCount'),
+                          cell: 'meta',
+                          align: 'num',
+                          render: (row) => formatCount(row.rule_count).display,
+                        },
+                        {
+                          key: 'keys',
+                          header: t('common.endpointPolicies.keyCount'),
+                          mobileLabel: t('common.endpointPolicies.keyCount'),
+                          cell: 'meta',
+                          align: 'num',
+                          render: (row) => formatCount(row.key_count).display,
+                        },
+                        {
+                          key: 'actions',
+                          header: t('common.workflow.actions'),
+                          mobileLabel: t('common.workflow.actions'),
+                          cell: 'action',
+                          align: 'action',
+                          render: (row) => (
+                            <Button
+                              type="button"
+                              id={`endpoint-policy-${encodeURIComponent(endpointIdentityKey(row))}`}
+                              onClick={(event) => open(row, event.currentTarget)}
+                            >
+                              {t('common.endpointPolicies.edit')}
+                            </Button>
+                          ),
+                        },
+                      ]}
+                    />
+                  ) : (
+                    <EmptyState
+                      title={t('common.endpointPolicies.empty')}
+                      body={t('common.endpointPolicies.emptyHelp')}
+                    />
+                  )}
+                  <PagePagination
+                    alwaysShowJump
+                    metadata={list.data.pagination}
+                    {...pager.controls}
+                    busy={list.isFetching}
+                  />
+                </>
+              )}
+            </div>
+          </PanelBody>
+        </Panel>
+      </div>
+      <div ref={detailRef} tabIndex={-1} hidden={!selection} className="nb-form">
+        <div hidden={!isNew || Boolean(selected)}>
+          <NewEndpoint
+            role={role}
+            accountId={accountId}
+            active={isNew && !selected}
+            onChoose={open}
+            onCapabilityLoss={onCapabilityLoss}
+          />
+        </div>
+        {visited.map((endpoint) => (
+          <div
+            key={endpointIdentityKey(endpoint)}
+            hidden={endpointIdentityKey(endpoint) !== selection}
+          >
+            <PolicyWorkspace
+              role={role}
+              accountId={accountId}
+              endpoint={endpoint}
+              active={endpointIdentityKey(endpoint) === selection}
+              onReady={setReady}
+              onCapabilityLoss={onCapabilityLoss}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
   return (
     <DraftLeaveScope>
       <div className="page nb-form endpoint-policies">
         <PageHeader
           title={t('common.endpointPolicies.title')}
-          description={t('common.endpointPolicies.description')}
+          description={t(
+            role === 'admin'
+              ? 'common.endpointPolicies.description'
+              : 'common.endpointPolicies.backoffDescription',
+          )}
           back={
             view === 'rules' && selection ? (
               <Button type="button" variant="ghost" onClick={back}>
@@ -207,7 +341,7 @@ function EndpointPoliciesContent({
             ) : undefined
           }
           actions={
-            view === 'rules' && rulesAllowed && !selection ? (
+            view === 'rules' && !selection ? (
               <Button
                 type="button"
                 variant="primary"
@@ -226,190 +360,34 @@ function EndpointPoliciesContent({
           }
         />
         {subnav}
-        <Tabs
-          label={t('common.endpointPolicies.sections')}
-          value={view}
-          tabs={[
-            { value: 'rules', label: t('common.endpointPolicies.rulesTab') },
-            { value: 'routes', label: t('common.endpointPolicies.routesTab') },
-          ]}
-          onChange={(value) =>
-            setParams((previous) => {
-              const next = new URLSearchParams(previous);
-              next.set('view', value);
-              return next;
-            })
-          }
-        >
-          <div aria-label={t('common.endpointPolicies.rulesTab')} hidden={view !== 'rules'}>
-            {rulesAllowed ? (
-              <>
-                <div hidden={Boolean(selection)} ref={listRef} tabIndex={-1} className="nb-form">
-                  <Panel>
-                    <PanelBody>
-                      <FilterBar
-                        query={list}
-                        activeCount={q ? 1 : 0}
-                        onReset={() => {
-                          setSearch('');
-                          setParams((previous) => {
-                            const next = new URLSearchParams(previous);
-                            next.delete('q');
-                            next.set('page', '1');
-                            return next;
-                          });
-                        }}
-                        onSubmit={() => {
-                          if (validManagementSearch(search))
-                            setParams((previous) => {
-                              const next = new URLSearchParams(previous);
-                              next.set('q', search.trim());
-                              next.set('page', '1');
-                              return next;
-                            });
-                        }}
-                        search={
-                          <>
-                            <Field label={t('common.endpointPolicies.search')}>
-                              {(props) => (
-                                <input
-                                  {...props}
-                                  type="search"
-                                  value={search}
-                                  maxLength={256}
-                                  placeholder={t('common.endpointPolicies.searchPlaceholder')}
-                                  onChange={(event) => setSearch(event.target.value)}
-                                />
-                              )}
-                            </Field>
-                          </>
-                        }
-                      />
-                      {list.isPending ? (
-                        <LoadingState />
-                      ) : list.error ? (
-                        <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-                      ) : (
-                        <>
-                          {list.data.data.length ? (
-                            <DataTable
-                              caption={t('common.endpointPolicies.endpoints')}
-                              rows={list.data.data}
-                              rowKey={endpointIdentityKey}
-                              columns={[
-                                {
-                                  key: 'endpoint',
-                                  header: t('common.endpointPolicies.endpoint'),
-                                  mobileLabel: t('common.endpointPolicies.endpoint'),
-                                  cell: 'title',
-                                  render: (row) => (
-                                    <>
-                                      <span className="mono endpoint-policy-url">
-                                        {row.base_url}
-                                      </span>
-                                      <small>
-                                        <GatewayConnectorLabel value={row.connector_type} />
-                                      </small>
-                                    </>
-                                  ),
-                                },
-                                {
-                                  key: 'rules',
-                                  header: t('common.endpointPolicies.ruleCount'),
-                                  mobileLabel: t('common.endpointPolicies.ruleCount'),
-                                  cell: 'meta',
-                                  align: 'num',
-                                  render: (row) => formatCount(row.rule_count).display,
-                                },
-                                {
-                                  key: 'keys',
-                                  header: t('common.endpointPolicies.keyCount'),
-                                  mobileLabel: t('common.endpointPolicies.keyCount'),
-                                  cell: 'meta',
-                                  align: 'num',
-                                  render: (row) => formatCount(row.key_count).display,
-                                },
-                                {
-                                  key: 'actions',
-                                  header: t('common.workflow.actions'),
-                                  mobileLabel: t('common.workflow.actions'),
-                                  cell: 'action',
-                                  align: 'action',
-                                  render: (row) => (
-                                    <Button
-                                      type="button"
-                                      id={`endpoint-policy-${encodeURIComponent(endpointIdentityKey(row))}`}
-                                      onClick={() => open(row)}
-                                    >
-                                      {t('common.endpointPolicies.edit')}
-                                    </Button>
-                                  ),
-                                },
-                              ]}
-                            />
-                          ) : (
-                            <EmptyState
-                              title={t('common.endpointPolicies.empty')}
-                              body={t('common.endpointPolicies.emptyHelp')}
-                            />
-                          )}
-                          <PagePagination
-                            alwaysShowJump
-                            metadata={list.data.pagination}
-                            requestedPage={pager.page}
-                            onPageChange={pager.setPage}
-                            onPageSizeChange={pager.setPageSize}
-                            busy={list.isFetching}
-                          />
-                        </>
-                      )}
-                    </PanelBody>
-                  </Panel>
-                </div>
-                <div ref={detailRef} tabIndex={-1} hidden={!selection} className="nb-form">
-                  <div hidden={!isNew || Boolean(selected)}>
-                    <NewEndpoint
-                      role={role}
-                      accountId={accountId}
-                      active={isNew && !selected}
-                      onChoose={open}
-                      onCapabilityLoss={onCapabilityLoss}
-                    />
-                  </div>
-                  {visited.map((endpoint) => (
-                    <div
-                      key={endpointIdentityKey(endpoint)}
-                      hidden={endpointIdentityKey(endpoint) !== selection}
-                    >
-                      <PolicyWorkspace
-                        role={role}
-                        accountId={accountId}
-                        endpoint={endpoint}
-                        active={endpointIdentityKey(endpoint) === selection}
-                        onReady={setReady}
-                        onCapabilityLoss={onCapabilityLoss}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <StewardPermissionNotice />
-            )}
-          </div>
-          <div aria-label={t('common.endpointPolicies.routesTab')} hidden={view !== 'routes'}>
-            {routesAllowed ? (
+        {role === 'admin' ? (
+          <Tabs
+            label={t('common.endpointPolicies.sections')}
+            value={view}
+            tabs={[
+              { value: 'rules', label: t('common.endpointPolicies.rulesTab') },
+              { value: 'routes', label: t('common.endpointPolicies.routesTab') },
+            ]}
+            onChange={(value) =>
+              setParams((previous) => {
+                const next = new URLSearchParams(previous);
+                next.set('view', value);
+                return next;
+              })
+            }
+          >
+            {rules}
+            <div aria-label={t('common.endpointPolicies.routesTab')} hidden={view !== 'routes'}>
               <LoadedRoutes
-                role={role}
                 accountId={accountId}
                 active={view === 'routes'}
                 onCapabilityLoss={onCapabilityLoss}
               />
-            ) : (
-              <StewardPermissionNotice />
-            )}
-          </div>
-        </Tabs>
+            </div>
+          </Tabs>
+        ) : (
+          rules
+        )}
       </div>
     </DraftLeaveScope>
   );
@@ -861,25 +839,29 @@ const proxyModeCopy = {
   direct: 'common.endpointPolicies.proxyMode.direct',
 } as const;
 
-function LoadedRoutes({ role, accountId, active, onCapabilityLoss }: Props & { active: boolean }) {
+function LoadedRoutes({
+  accountId,
+  active,
+  onCapabilityLoss,
+}: Pick<Props, 'accountId' | 'onCapabilityLoss'> & { active: boolean }) {
   const { t } = useTranslation();
   const location = useLocation();
   const [, setParams] = useSearchState();
-  const scope = role + ':' + accountId;
+  const scope = 'admin:' + accountId;
   const saved = (
     location.state as { loadedRoutesFilter?: { scope?: string; text?: string } } | null
   )?.loadedRoutesFilter;
   const search = saved?.scope === scope && typeof saved.text === 'string' ? saved.text : '';
   const pager = useUrlPagePager({
-    station: role === 'admin' ? 'admin' : 'user',
+    station: 'admin',
     listType: 'loaded-cloudflare-routes',
     scopeKey: accountId,
     pageParam: 'routes_page',
     pageSizeParam: 'routes_page_size',
   });
   const routes = useQuery({
-    queryKey: [...endpointPolicyKeys(role), 'routes', accountId],
-    queryFn: ({ signal }) => getCloudflareRoutes(role, signal),
+    queryKey: [...endpointPolicyKeys('admin'), 'routes', accountId],
+    queryFn: ({ signal }) => getCloudflareRoutes(signal),
     enabled: active,
     retry: false,
   });
@@ -962,68 +944,72 @@ function LoadedRoutes({ role, accountId, active, onCapabilityLoss }: Props & { a
                       />
                     )}
                   </Field>
-                  <DataTable
-                    caption={t('common.endpointPolicies.loadedRoutes')}
-                    rows={filtered.slice((page - 1) * pager.pageSize, page * pager.pageSize)}
-                    rowKey={(row) => row.source_base_url}
-                    columns={[
-                      {
-                        key: 'source',
-                        header: t('common.endpointPolicies.sourceURL'),
-                        mobileLabel: t('common.endpointPolicies.sourceURL'),
-                        cell: 'title',
-                        render: (row) => (
-                          <span className="mono endpoint-policy-url">{row.source_base_url}</span>
-                        ),
-                      },
-                      {
-                        key: 'connector',
-                        header: t('common.operations.charity.source'),
-                        cell: 'meta',
-                        render: () => t('common.governance.connectorAny'),
-                      },
-                      {
-                        key: 'gateway',
-                        header: t('common.endpointPolicies.gatewayOrigin'),
-                        mobileLabel: t('common.endpointPolicies.gatewayOrigin'),
-                        cell: 'meta',
-                        render: (row) => (
-                          <span className="mono endpoint-policy-url">{row.gateway_origin}</span>
-                        ),
-                      },
-                      {
-                        key: 'credentials',
-                        header: t('common.endpointPolicies.credentialMode'),
-                        mobileLabel: t('common.endpointPolicies.credentialMode'),
-                        cell: 'meta',
-                        render: (row) =>
-                          t(
-                            row.credential_query_parameter
-                              ? row.retain_credential_header
-                                ? 'common.endpointPolicies.headerAndQuery'
-                                : 'common.endpointPolicies.queryOnly'
-                              : 'common.endpointPolicies.headerOnly',
-                            {
-                              header: row.credential_header,
-                              query: row.credential_query_parameter,
-                            },
+                  <div
+                    {...pager.results(t('common.endpointPolicies.loadedRoutes'))}
+                    className="nb-stack"
+                  >
+                    <DataTable
+                      caption={t('common.endpointPolicies.loadedRoutes')}
+                      rows={filtered.slice((page - 1) * pager.pageSize, page * pager.pageSize)}
+                      rowKey={(row) => row.source_base_url}
+                      columns={[
+                        {
+                          key: 'source',
+                          header: t('common.endpointPolicies.sourceURL'),
+                          mobileLabel: t('common.endpointPolicies.sourceURL'),
+                          cell: 'title',
+                          render: (row) => (
+                            <span className="mono endpoint-policy-url">{row.source_base_url}</span>
                           ),
-                      },
-                    ]}
-                  />
-                  <PagePagination
-                    alwaysShowJump
-                    metadata={{
-                      page: String(page),
-                      page_size: pager.pageSize,
-                      total_items: String(count),
-                      total_pages: String(pages),
-                    }}
-                    requestedPage={String(page)}
-                    onPageChange={pager.setPage}
-                    onPageSizeChange={pager.setPageSize}
-                    busy={routes.isFetching}
-                  />
+                        },
+                        {
+                          key: 'connector',
+                          header: t('common.operations.charity.source'),
+                          cell: 'meta',
+                          render: () => t('common.governance.connectorAny'),
+                        },
+                        {
+                          key: 'gateway',
+                          header: t('common.endpointPolicies.gatewayOrigin'),
+                          mobileLabel: t('common.endpointPolicies.gatewayOrigin'),
+                          cell: 'meta',
+                          render: (row) => (
+                            <span className="mono endpoint-policy-url">{row.gateway_origin}</span>
+                          ),
+                        },
+                        {
+                          key: 'credentials',
+                          header: t('common.endpointPolicies.credentialMode'),
+                          mobileLabel: t('common.endpointPolicies.credentialMode'),
+                          cell: 'meta',
+                          render: (row) =>
+                            t(
+                              row.credential_query_parameter
+                                ? row.retain_credential_header
+                                  ? 'common.endpointPolicies.headerAndQuery'
+                                  : 'common.endpointPolicies.queryOnly'
+                                : 'common.endpointPolicies.headerOnly',
+                              {
+                                header: row.credential_header,
+                                query: row.credential_query_parameter,
+                              },
+                            ),
+                        },
+                      ]}
+                    />
+                    <PagePagination
+                      alwaysShowJump
+                      metadata={{
+                        page: String(page),
+                        page_size: pager.pageSize,
+                        total_items: String(count),
+                        total_pages: String(pages),
+                      }}
+                      {...pager.controls}
+                      requestedPage={String(page)}
+                      busy={routes.isFetching}
+                    />
+                  </div>
                 </>
               ) : routes.data.mode !== 'worker' ? (
                 <EmptyState

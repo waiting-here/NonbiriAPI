@@ -6,6 +6,7 @@ import type { OperationIdentity } from './types';
 
 interface CoreRequestOptions extends Omit<RequestInit, 'body'> {
   json?: unknown;
+  mapError?: (error: ApiError, headers: Headers) => ApiError;
 }
 
 export interface CoreResponse {
@@ -66,7 +67,7 @@ export async function coreRawRequest(
   options: CoreRequestOptions = {},
 ): Promise<Response> {
   const challenge = captureSessionChallenge(path);
-  const { json, headers, ...init } = options;
+  const { json, headers, mapError, ...init } = options;
   const requestHeaders = new Headers(headers);
   requestHeaders.set('Accept', 'application/json');
   requestHeaders.set('Accept-Language', requestLanguage());
@@ -89,7 +90,7 @@ export async function coreRawRequest(
   if (!response.ok) {
     const error = await apiError(response);
     challenge(response.status, error.code);
-    throw error;
+    throw mapError?.(error, response.headers) ?? error;
   }
   return response;
 }

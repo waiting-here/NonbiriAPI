@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -19,13 +20,14 @@ const FatFish = "fat-fish"
 const maxUnix = int64(253402300799)
 
 var (
-	ErrInvalid     = errors.New("limited activities: invalid request")
-	ErrNotFound    = errors.New("limited activities: not found")
-	ErrClosed      = errors.New("limited activities: admissions closed")
-	ErrCapacity    = errors.New("limited activities: exchange capacity exhausted")
-	ErrConflict    = errors.New("limited activities: revision or replay conflict")
-	ErrInvariant   = errors.New("limited activities: invariant violation")
-	ErrExportLimit = errors.New("limited activities: export collection limit exceeded")
+	ErrInvalid      = errors.New("limited activities: invalid request")
+	ErrNotFound     = errors.New("limited activities: not found")
+	ErrClosed       = errors.New("limited activities: admissions closed")
+	ErrCapacity     = errors.New("limited activities: exchange capacity exhausted")
+	ErrConflict     = errors.New("limited activities: revision or replay conflict")
+	errPriceChanged = fmt.Errorf("%w: exchange price not confirmed", ErrConflict)
+	ErrInvariant    = errors.New("limited activities: invariant violation")
+	ErrExportLimit  = errors.New("limited activities: export collection limit exceeded")
 )
 
 type Finalizer interface {
@@ -115,6 +117,8 @@ type Wallet struct {
 type ExchangeInput struct {
 	Asset    ledger.Asset `json:"asset"`
 	Quantity string       `json:"quantity"`
+	// Omission preserves the digest of an earlier request for receipt lookup only.
+	ExpectedUnitPrice string `json:"expected_unit_price,omitempty"`
 }
 type Receipt struct {
 	OperationID    string       `json:"operation_id"`

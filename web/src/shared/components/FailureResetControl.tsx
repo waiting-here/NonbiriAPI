@@ -23,11 +23,12 @@ import { FailureResetRun } from '@shared/operations/failureResetRun';
 import { ErrorState } from './States';
 import './FailureResetControl.css';
 import { ChoiceRow, Fold } from './ui';
-import { FailureResetDetails } from './FailureResetDetails';
+import { FailureResetList } from './FailureResetList';
 
 export interface FailureResetChoice {
   id: string;
   label: string;
+  eligible?: boolean;
   failed?: boolean;
   target: FailureResetTarget;
 }
@@ -38,13 +39,6 @@ interface Props {
   disabled?: boolean;
   onCapabilityLoss?: () => void;
 }
-const statusKey = {
-  reset: 'common.failureReset.reset',
-  conflict: 'common.failureReset.conflict',
-  ineligible: 'common.failureReset.ineligible',
-  not_found: 'common.failureReset.notFound',
-  no_service: 'common.failureReset.noService',
-} as const;
 export function FailureResetControl({
   role,
   selection,
@@ -55,6 +49,24 @@ export function FailureResetControl({
   const { t } = useTranslation();
   const client = useQueryClient();
   const [chosen, setChosen] = useState(new Map<string, FailureResetChoice>());
+  const eligible = choices.filter((row) => row.eligible !== false);
+  const unavailable = choices.filter((row) => row.eligible === false);
+  const offPage = chosen.size - choices.filter((row) => chosen.has(row.id)).length;
+  // Keep earlier pages and their original revisions. A current read can
+  // explicitly retire a key, but a different page cannot do so by omission.
+  if (!disabled && unavailable.some((row) => chosen.has(row.id))) {
+    const next = new Map(chosen);
+    for (const row of unavailable) next.delete(row.id);
+    setChosen(next);
+  }
+  const choosePage = (failuresOnly: boolean) => {
+    const next = new Map(chosen);
+    for (const row of eligible) {
+      if (failuresOnly && !row.failed) next.delete(row.id);
+      else if (!next.has(row.id)) next.set(row.id, row);
+    }
+    setChosen(next);
+  };
   const [job, setJob] = useState<FailureResetRun | null>(null);
   const [, render] = useState(0);
   const [lost, setLost] = useState(false);
@@ -134,13 +146,6 @@ export function FailureResetControl({
   };
   const working = job?.phase === 'selecting' || job?.phase === 'resetting';
   const counts = job?.counts;
-  const completed = [];
-  if (job && !working) {
-    for (const entry of job.entries.values()) {
-      if (entry.status) completed.push(entry);
-      if (completed.length === 100) break;
-    }
-  }
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <Fold className="failure-reset-control" title={t('common.failureReset.title')}>
@@ -152,13 +157,8 @@ export function FailureResetControl({
             <Button
               type="button"
               variant="ghost"
-              disabled={disabled || !choices.length}
-              onClick={() =>
-                setChosen(
-                  (previous) =>
-                    new Map([...previous, ...choices.map((item) => [item.id, item] as const)]),
-                )
-              }
+              disabled={disabled || !eligible.length}
+              onClick={() => choosePage(false)}
             >
               {t('common.failureReset.selectPage')}
             </Button>
@@ -174,21 +174,25 @@ export function FailureResetControl({
           {choices.some((row) => row.failed !== undefined) && (
             <Button
               type="button"
-              disabled={disabled || !choices.some((row) => row.failed)}
-              onClick={() =>
-                setChosen(new Map(choices.filter((row) => row.failed).map((row) => [row.id, row])))
-              }
+              disabled={disabled || !eligible.some((row) => row.failed)}
+              onClick={() => choosePage(true)}
             >
               {t('common.governance.selectFailed')}
             </Button>
           )}
+          {offPage > 0 ? (
+            <p aria-live="polite">{t('common.failureReset.otherPages', { count: offPage })}</p>
+          ) : null}
+          {unavailable.length > 0 ? (
+            <p>{t('common.failureReset.unavailable', { count: unavailable.length })}</p>
+          ) : null}
           <div className="failure-reset-choices">
             {choices.map((choice) => (
               <ChoiceRow
                 key={choice.id}
                 label={choice.label}
-                checked={chosen.has(choice.id)}
-                disabled={disabled}
+                checked={chosen.has(choice.id) && choice.eligible !== false}
+                disabled={disabled || choice.eligible === false}
                 onChange={(checked) =>
                   setChosen((previous) => {
                     const next = new Map(previous);
@@ -224,7 +228,9 @@ export function FailureResetControl({
           <ConfirmDialog
             open={job.phase === 'confirming'}
             title={t('common.failureReset.title')}
-            description={t('common.governance.resetScope', { count: counts?.selected ?? 0 })}
+            description={t('common.governance.resetScope', {
+              count: counts ? counts.selected - counts.skipped : 0,
+            })}
             confirmLabel={t('common.failureReset.title')}
             onCancel={() => {
               active.current = null;
@@ -232,15 +238,7 @@ export function FailureResetControl({
             }}
             onConfirm={() => void job.confirm()}
           >
-            <ul>
-              {Array.from(job.entries.values())
-                .slice(0, 100)
-                .map((row) => (
-                  <li key={row.key_id}>
-                    #{row.donation_id} / #{row.key_id}
-                  </li>
-                ))}
-            </ul>
+            <FailureResetList run={job} preview />
           </ConfirmDialog>
           <p role="status" aria-live="polite">
             {t(
@@ -288,35 +286,7 @@ export function FailureResetControl({
           {counts && counts.skipped > 0 ? (
             <p>{t('common.failureReset.skippedHelp', { count: counts.skipped })}</p>
           ) : null}
-          {completed.length ? (
-            <ul>
-              {completed.map((item) => (
-                <li key={item.key_id}>
-                  {t('common.failureReset.item', {
-                    donation: item.donation_id,
-                    key: item.key_id,
-                  })}{' '}
-                  ·{' '}
-                  {t(
-                    item.outcome === 'already_clear'
-                      ? 'common.failureReset.alreadyClear'
-                      : statusKey[item.status!],
-                  )}
-                  {item.services_truncated ? (
-                    <p>
-                      {t('common.failureReset.serviceSummary', {
-                        reset: item.service_counts?.reset,
-                        clear: item.service_counts?.already_clear,
-                        skipped: item.service_counts?.skipped,
-                      })}{' '}
-                      · {t('common.failureReset.servicesTruncated')}
-                    </p>
-                  ) : null}
-                  <FailureResetDetails services={item.services ?? []} />
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          {job.phase === 'paused' || job.phase === 'done' ? <FailureResetList run={job} /> : null}
         </>
       )}
     </Fold>

@@ -470,10 +470,13 @@ describe('shared account management', () => {
     await view.user.type(screen.getByLabelText('Reason'), 'Account review');
     const ban = screen.getByRole('button', { name: 'Ban' });
     expect(ban).toBeDisabled();
-    const duration = screen.getByRole('spinbutton', { name: /Ban duration \(seconds/ });
-    expect(duration).toHaveAttribute('max', '45');
+    const duration = screen.getByRole('textbox', { name: 'Ban duration (seconds)' });
+    expect(duration).toHaveAccessibleDescription('Your maximum is 45.');
+    expect(screen.queryByRole('option', { name: 'Permanent ban' })).not.toBeInTheDocument();
     await view.user.type(duration, '46');
+    expect(duration).toHaveAccessibleDescription('Enter a whole number from 1 to 45.');
     expect(ban).toBeDisabled();
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
     await view.user.clear(duration);
     await view.user.type(duration, '45');
     await view.user.click(ban);
@@ -549,10 +552,16 @@ describe('shared account management', () => {
     });
     await view.user.click(screen.getByRole('tab', { name: 'Penalties' }));
     await view.user.type(screen.getByLabelText('Reason'), 'Account review');
-    await view.user.click(screen.getByRole('button', { name: 'Ban' }));
-    await view.user.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Ban user' }),
+    const ban = screen.getByRole('button', { name: 'Ban' });
+    expect(ban).toBeDisabled();
+    await view.user.selectOptions(
+      screen.getByRole('combobox', { name: 'Ban period' }),
+      'permanent',
     );
+    await view.user.click(ban);
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm).toHaveTextContent('Account review');
+    await view.user.click(within(confirm).getByRole('button', { name: 'Permanent ban' }));
     await waitFor(() => expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1));
     expect(calls.find((call) => call.method === 'POST')?.body).toMatchObject({
       expected_revision: '1',
@@ -1164,8 +1173,15 @@ describe('shared account management', () => {
 
   it('discards the editing view when a mutation discovers demotion', async () => {
     let currentLevel = 6;
-    install((call) => {
-      if (call.path === '/api/session') return session(currentLevel);
+    let resume!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    install(async (call) => {
+      if (call.path === '/api/session') {
+        if (currentLevel === 5) await waiting;
+        return session(currentLevel);
+      }
       if (call.path.startsWith('/api/steward/users?')) return page([userFixture()]);
       if (call.path === '/api/steward/users/7' && call.method === 'GET') return userFixture();
       if (call.method === 'PATCH') {
@@ -1181,10 +1197,21 @@ describe('shared account management', () => {
     });
     view.queryClient.setQueryData(['user', 'session'], session());
     await view.user.click(await screen.findByRole('tab', { name: 'Limits and level' }));
+    const service = ['user', 'donation-uses', '9', '2', 'steward', ['3']];
+    const own = ['user', 'donation-uses', '9', '2', 'owner', ['3']];
+    const capacity = ['user', 'diagnostic-capacity', '9'];
+    for (const key of [own, service, capacity]) view.queryClient.setQueryData(key, 'cached');
     fireEvent.change(await screen.findByLabelText('Endpoint limit'), { target: { value: '99' } });
     await view.user.click(screen.getByRole('button', { name: 'Save settings' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull());
     expect(screen.queryByDisplayValue('99')).toBeNull();
+    try {
+      expect(view.queryClient.getQueryData(service)).toBeUndefined();
+      expect(view.queryClient.getQueryData(capacity)).toBeUndefined();
+      expect(view.queryClient.getQueryData(own)).toBe('cached');
+    } finally {
+      await act(async () => resume());
+    }
     await waitFor(() =>
       expect(view.queryClient.getQueryData(['user', 'session'])).toMatchObject({
         user: { id: '9', effective_level: 5 },

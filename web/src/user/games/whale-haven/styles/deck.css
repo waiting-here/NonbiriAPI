@@ -917,9 +917,6 @@
     gap: var(--nb-space-1);
     font-variant-numeric: tabular-nums;
   }
-  .backpack-purchase__price .nb-amount {
-    display: inline-block;
-  }
   .wh-detail {
     display: block;
     font-weight: var(--nb-font-weight-regular);
@@ -1221,6 +1218,95 @@
     }
   }
 
+  @container whale-deck (width < 25rem) {
+    .deck-header {
+      padding-inline: min(0.8rem, 12px);
+    }
+    .deck-header__emblem,
+    .deck-header .wh-menu-position span {
+      display: none;
+    }
+    .deck-header .wh-menu-position {
+      justify-content: center;
+      width: 40px;
+      padding: 0;
+    }
+    .deck-header__row,
+    .deck-header__actions {
+      gap: min(0.4rem, 7px);
+    }
+    .deck-header__title {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
+      font-size: 1rem;
+    }
+  }
+  @container whale-deck (width < 20rem) {
+    .conch-gacha-hero {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .conch-gacha-hero__art {
+      justify-self: center;
+    }
+    .conch-prize-pill {
+      white-space: normal;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      border-radius: var(--nb-radius-control);
+    }
+    .deck-body .nb-btn {
+      white-space: normal;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+    .conch-buff-item__body .ui-switch-row > span {
+      display: block;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .conch-buff-item__body .ui-switch-row {
+      flex-wrap: wrap;
+    }
+    .backpack-slot__price {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      border-radius: var(--nb-radius-control);
+    }
+    .conch-gacha-card,
+    .conch-gacha-hero__copy {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @container whale-deck (width < 16rem) {
+    .deck-header {
+      padding-block: 8px;
+    }
+    .deck-header__wave {
+      display: none;
+    }
+    .deck-body {
+      padding: 0.5rem 10px calc(1.05rem + env(safe-area-inset-bottom, 0px));
+    }
+    .voyage-card,
+    .exchange-ticket {
+      padding-inline: 10px;
+    }
+  }
+  @media (height < 440px) {
+    .deck-sheet-grabber {
+      padding-block: 4px 0;
+    }
+    .deck-header {
+      padding-block: 4px;
+    }
+    .deck-header__wave {
+      display: none;
+    }
+    .deck-body {
+      padding-block: 8px;
+    }
+  }
   @container whale-deck (width < 24rem) {
     .decor-shelf li {
       grid-template-columns: 40px minmax(0, 1fr);

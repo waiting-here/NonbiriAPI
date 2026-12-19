@@ -1,4 +1,4 @@
-import { setControlChecked } from '../controls';
+import { expectStableDisclosure, setControlChecked } from '../controls';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -1069,6 +1069,7 @@ test('audit presentation keeps folds, role tabs and mobile content within the vi
             await expect
               .poll(() => tabs.evaluate((el) => el.scrollWidth - el.clientWidth))
               .toBeLessThanOrEqual(1);
+            await expectStableDisclosure(page.locator('.review-entry > details > summary'));
             if (width === 390) {
               const button = page.getByRole('button', {
                 name: 'Filters, history and site-wide scan',

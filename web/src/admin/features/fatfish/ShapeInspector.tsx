@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Field, Fields, Fold, Toggle } from '@shared/components/ui';
-import { polygonError } from './polygonEdit';
+import { transformItem } from './transformItem';
 import type { Level, Point, Shape, Switch, Gate, Direction } from '@shared/fatfish/engine/types';
 import { toolNames } from '@shared/fatfish/art';
 import { toolCopy, useFatFishText } from './copy';
 import { NumberField } from './NumberField';
 import { HeadingInput } from './HeadingInput';
-import { describeIssue, objectLabels } from './editorState';
-import { cloneLevel, localValidation, px, rect, type Selection, unit } from './draft';
+import { describeIssue, objectLabels, editIssue, selectionBounds } from './editorState';
+import { cloneLevel, toolPolygon, px, rect, type Selection, unit } from './draft';
 
 type Editable = Shape & {
   resource_key?: string;
@@ -59,12 +59,14 @@ export function ShapeInspector({
   selected,
   commit,
   onDelete,
+  onLink,
   onPendingChange,
 }: {
   level: Level;
   selected: Selection | null;
   commit(next: Level): void;
   onDelete(): void;
+  onLink?(): void;
   onPendingChange?(pending: boolean): void;
 }) {
   const text = useFatFishText();
@@ -78,15 +80,13 @@ export function ShapeInspector({
       ? pending
       : null;
   const shown = temporary?.level ?? level;
-  useEffect(() => {
-    onPendingChange?.(!!temporary);
-  }, [temporary, onPendingChange]);
+  const hasPendingEdit = !!temporary;
+  useLayoutEffect(() => {
+    onPendingChange?.(hasPendingEdit);
+  }, [hasPendingEdit, onPendingChange]);
   const apply = (next: Level) => {
     if (!selected) return;
-    const error =
-      selected.kind !== 'fish'
-        ? (polygonError(next, selected) ?? localValidation(next))
-        : localValidation(next);
+    const error = editIssue(level, next, selected);
     if (error) setPending({ selection: selected, level: next, error });
     else {
       setPending(null);
@@ -114,6 +114,7 @@ export function ShapeInspector({
   const fish =
     selected.kind === 'fish' ? shown.fish.find((item) => item.id === selected.id) : undefined;
   const item = selected.kind === 'fish' ? null : itemFor(shown, selected);
+  const bounds = selectionBounds(shown, selected);
   const editVertex = (hole: number | null, index: number, value: Point) =>
     mutate((shape) => {
       const ring = hole === null ? shape.polygon.outer : shape.polygon.holes[hole];
@@ -187,11 +188,52 @@ export function ShapeInspector({
       {temporary ? (
         <div role="alert" className="fatfish-error">
           <p>{describeIssue(temporary.error, text)}</p>
+          <button type="button" onClick={() => setPending(null)}>
+            {text('discard_preview')}
+          </button>
           <Fold plain title={text('technical_details')}>
             {temporary.error}
           </Fold>
         </div>
       ) : null}
+      {item && (
+        <div className="ff-dimensions">
+          {selected.kind !== 'tools' && (
+            <>
+              <NumberField
+                label={text('center_x')}
+                step={1 / 128}
+                value={px(bounds.x)}
+                onChange={(value) => apply(transformItem(shown, selected, { x: value * 64 }))}
+              />
+              <NumberField
+                label={text('center_y')}
+                step={1 / 128}
+                value={px(bounds.y)}
+                onChange={(value) => apply(transformItem(shown, selected, { y: value * 64 }))}
+              />
+            </>
+          )}
+          <NumberField
+            label={text('transform_width')}
+            min={1 / 64}
+            step={1 / 64}
+            value={px(bounds.width)}
+            onChange={(value) => {
+              if (value > 0) apply(transformItem(shown, selected, { width: unit(value) }));
+            }}
+          />
+          <NumberField
+            label={text('transform_height')}
+            min={1 / 64}
+            step={1 / 64}
+            value={px(bounds.height)}
+            onChange={(value) => {
+              if (value > 0) apply(transformItem(shown, selected, { height: unit(value) }));
+            }}
+          />
+        </div>
+      )}
       <Fields>
         {fish ? (
           <>
@@ -237,6 +279,16 @@ export function ShapeInspector({
                 </select>
               )}
             </Field>
+            <button
+              type="button"
+              onClick={() =>
+                mutate((shape) => {
+                  shape.polygon = toolPolygon(shape.resource_key ?? 'barrier');
+                })
+              }
+            >
+              {text('tool_faces')}
+            </button>
             <Toggle
               label={text('active_at_start_field_or_workbench')}
               checked={!!item.placed}
@@ -329,6 +381,7 @@ export function ShapeInspector({
                 </select>
               )}
             </Field>
+            {!item.switch_ids?.length ? <p className="muted">{text('gate_no_switch')}</p> : null}
             <fieldset>
               <legend>{text('linked_switches')}</legend>
               {level.switches.map((entry) => (
@@ -410,6 +463,11 @@ export function ShapeInspector({
             {text('add_hole')}
           </button>
         </Fold>
+      ) : null}
+      {onLink && (selected.kind === 'gates' || selected.kind === 'switches') ? (
+        <button type="button" disabled={!!temporary} onClick={onLink}>
+          {text(selected.kind === 'gates' ? 'make_switch' : 'make_gate')}
+        </button>
       ) : null}
       <button type="button" className="fatfish-danger" onClick={onDelete}>
         {text('delete_object')}

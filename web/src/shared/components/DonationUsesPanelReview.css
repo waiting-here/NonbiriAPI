@@ -8,3 +8,8 @@
 .donation-review-results > li {
   min-width: 0;
 }
+
+.donation-review-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

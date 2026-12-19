@@ -1,3 +1,4 @@
+import { PlaytestPane } from './PlaytestPane';
 import { Link } from 'react-router';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import type { DirectoryActivity } from '@shared/limitedactivities/api';
@@ -47,24 +48,77 @@ import {
 import { useDraftGuard, useWorkspaceConfirm } from './useDraftGuard';
 import { utf8Bytes } from './draft';
 
-function GraphPreview({ graph, nodes }: { graph: GraphValidation; nodes: NodeRecord[] }) {
+function GraphPreview({
+  graph,
+  nodes,
+  onReview,
+}: {
+  graph: GraphValidation;
+  nodes: NodeRecord[];
+  onReview(id: string): void;
+}) {
   const text = useFatFishText();
-  const name = (id: string) => nodes.find((node) => node.id === id)?.title ?? id;
+  const { i18n } = useTranslation();
+  const separator = i18n.language.startsWith('zh') ? '、' : ', ';
+  const name = (id: string) => nodes.find((node) => node.id === id)?.title ?? text('unknown_node');
+  // Reachability refers to nodes. One outstanding playtest is shared by all
+  // nodes using the same immutable version.
+  const missing = graph.missing_playtests.map((version) =>
+    nodes.filter((node) => node.version_id === version),
+  );
+  const playtests = missing.flatMap((matches) => {
+    const first = matches[0];
+    return first?.content_hash
+      ? [
+          {
+            id: first.version_id,
+            content_hash: first.content_hash,
+            title: matches.map((node) => node.title).join(separator),
+            hint: first.description,
+          },
+        ]
+      : [];
+  });
   return (
     <section className="fatfish-graph-preview" aria-label={text('publish_preview')}>
       <h3>{text('logical_reachability_and_playtest_proofs')}</h3>
       <p>
-        {text('publishable')}: {graph.publishable ? text('yes') : text('no_2')}
+        {text('publishable')}
+        {' · '}
+        <strong>{graph.publishable ? text('yes') : text('no_2')}</strong>
       </p>
       <p>
-        {text('reachable_nodes')}: {graph.reachable.map(name).join('、') || '—'}
+        {text('reachable_nodes')}
+        {' · '}
+        {graph.reachable.map(name).join(separator) || '—'}
       </p>
       <p>
-        {text('unreachable_nodes')}: {graph.unreachable.map(name).join('、') || '—'}
+        {text('unreachable_nodes')}
+        {' · '}
+        {graph.unreachable.map(name).join(separator) || '—'}
       </p>
+      {graph.unreachable.length > 0 && (
+        <div className="fatfish-actions">
+          {graph.unreachable.map((id) => (
+            <button type="button" key={id} onClick={() => onReview(id)}>
+              {text('review_blocked', { name: name(id) })}
+            </button>
+          ))}
+        </div>
+      )}
       <p>
-        {text('missing_one_star_playtest')}: {graph.missing_playtests.map(name).join('、') || '—'}
+        {text('missing_one_star_playtest')}
+        {' · '}
+        {missing
+          .map((items) => items.map((node) => node.title).join(separator) || text('unknown_node'))
+          .join(separator) || '—'}
       </p>
+      {playtests.length > 0 && (
+        <>
+          <p className="nb-muted nb-small">{text('proof_reload')}</p>
+          <PlaytestPane choices={playtests} />
+        </>
+      )}
     </section>
   );
 }
@@ -173,6 +227,16 @@ function PeriodDraftEditor({
   const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null),
     [newNode, setNewNode] = useState(false);
   const [nodeDirty, setNodeDirty] = useState(false);
+  const [nodeBusy, setNodeBusy] = useState(false);
+  const [newNodeKey, setNewNodeKey] = useState(0);
+  const [nodeNotice, setNodeNotice] = useState<
+    { kind: 'map'; message: string } | { kind: 'saved'; revision: string }
+  >();
+  const noNodes = !initial?.nodes?.length;
+  const showNodeEditor = () =>
+    requestAnimationFrame(() =>
+      document.querySelector('.fatfish-node-editor')?.scrollIntoView?.({ block: 'start' }),
+    );
   const [selectedCondition, setSelectedCondition] = useState<Condition | undefined>();
   const [emptyEdge, setEmptyEdge] = useState<{
     target: string;
@@ -252,8 +316,8 @@ function PeriodDraftEditor({
     setError(null);
     setReview(keep);
   }
-  if (stale && !editingLocked && !nodeDirty && initial) {
-    if (!dirty) readLatest(initial, false);
+  if (stale && !editingLocked && !nodeBusy && initial) {
+    if (!dirty && !nodeDirty) readLatest(initial, false);
     else if (
       state === initial.state &&
       JSON.stringify(saved) === JSON.stringify(periodData(initial))
@@ -372,25 +436,40 @@ function PeriodDraftEditor({
       setChecking(false);
     }
   };
-  const selectNode = async (id: string): Promise<boolean> => {
-    if (id === selectedNodeID && !newNode) return true;
+  const selectNode = async (id: string, edit = false): Promise<boolean> => {
+    if (id === selectedNodeID && !newNode) {
+      if (edit) showNodeEditor();
+      return true;
+    }
     if (nodeDirty && !(await changingNode.confirm(text('discard_unsaved_node_changes'))))
       return false;
     setSelectedNodeID(id);
     setNewNode(false);
     setNodeDirty(false);
-    setSelectedCondition(period?.nodes?.find((node) => node.id === id)?.condition);
+    setSelectedCondition(undefined);
+    setNodeNotice(undefined);
+    if (edit) showNodeEditor();
     return true;
   };
   const newNodeForm = async () => {
     if (nodeDirty && !(await changingNode.confirm(text('discard_unsaved_node_changes')))) return;
     setSelectedNodeID(null);
     setNewNode(true);
+    setSelectedCondition({});
+    setNewNodeKey((key) => key + 1);
     setNodeDirty(false);
+    setNodeNotice(undefined);
+    showNodeEditor();
   };
   const applyCondition = async (id: string, value: Condition) => {
     if (id !== selectedNodeID && !(await selectNode(id))) return;
     setSelectedCondition(value);
+    setNodeNotice({
+      kind: 'map',
+      message: text('node_new_link', {
+        name: period?.nodes?.find((node) => node.id === id)?.title ?? text('unknown_node'),
+      }),
+    });
   };
   const graphCondition = (id: string) =>
     id === selectedNodeID && selectedCondition
@@ -572,6 +651,7 @@ function PeriodDraftEditor({
           variant="primary"
           disabled={
             pending ||
+            nodeBusy ||
             transitionUnknown ||
             (!uncertain && (!title.trim() || !textValid || !validDates || stale))
           }
@@ -582,14 +662,16 @@ function PeriodDraftEditor({
         {period && (
           <>
             <Button
-              disabled={editingLocked || nodeDirty || stale}
+              disabled={editingLocked || nodeDirty || stale || noNodes}
               onClick={() => void checkGraph()}
             >
               {text('check_and_preview_publish_conditions')}
             </Button>
             <Button
               variant={state === 'open' ? 'danger-outline' : 'secondary'}
-              disabled={editingLocked || dirty || nodeDirty || stale}
+              disabled={
+                editingLocked || dirty || nodeDirty || stale || (noNodes && state !== 'open')
+              }
               onClick={() =>
                 setConfirmAction(
                   state === 'draft' ? 'publish' : state === 'open' ? 'close' : 'reopen',
@@ -671,7 +753,18 @@ function PeriodDraftEditor({
           </>
         )}
       </ConfirmDialog>
-      {graph && period ? <GraphPreview graph={graph} nodes={period.nodes ?? []} /> : null}
+      {period && noNodes ? <Note>{text('screen_period_empty')}</Note> : null}
+      {graph && period && !nodeDirty && !noNodes ? (
+        <GraphPreview
+          graph={graph}
+          nodes={period.nodes ?? []}
+          onReview={(id) =>
+            void selectNode(id).then((ok) => {
+              if (ok) showNodeEditor();
+            })
+          }
+        />
+      ) : null}
       {notice ? <p role="status">{notice}</p> : null}
       {error && !stale && !uncertain && !transitionUnknown ? <ErrorState error={error} /> : null}
       {transition.outcome === 'conflict' && !stale && (
@@ -688,41 +781,60 @@ function PeriodDraftEditor({
             <h3>{text('node_arrangement')}</h3>
             <button
               type="button"
-              disabled={state === 'closed' || (period.nodes?.length ?? 0) >= 128}
+              disabled={nodeBusy || state === 'closed' || (period.nodes?.length ?? 0) >= 128}
               onClick={newNodeForm}
             >
               {text('add_node')}
             </button>
           </div>
-          <PeriodGraph
-            period={period}
-            selectedID={selectedNodeID}
-            selectedCondition={selectedCondition}
-            onSelect={selectNode}
-            onConnect={(source, target) =>
-              applyCondition(target, addPassedPrerequisite(graphCondition(target), source))
-            }
-            onRemove={removeEdge}
-          />
+          {!noNodes ? (
+            <div inert={nodeBusy}>
+              <PeriodGraph
+                period={period}
+                selectedID={selectedNodeID}
+                selectedCondition={selectedCondition}
+                conditionNotice={nodeNotice?.kind === 'map' ? nodeNotice.message : undefined}
+                onSelect={selectNode}
+                onConnect={(source, target) => {
+                  const value = graphCondition(target),
+                    next = addPassedPrerequisite(value, source);
+                  if (next === value)
+                    setNodeNotice({ kind: 'map', message: text('node_already_linked') });
+                  else void applyCondition(target, next);
+                }}
+                onRemove={removeEdge}
+              />
+            </div>
+          ) : null}
           {selectedNodeID || newNode ? (
             <NodeEditor
+              key={selectedNodeID ?? 'new-' + newNodeKey}
               period={period}
               nodeID={selectedNodeID}
               conditionValue={selectedCondition}
-              onCondition={setSelectedCondition}
+              onCondition={(condition) => {
+                setSelectedCondition(condition);
+                setNodeNotice(undefined);
+              }}
               onDirty={setNodeDirty}
+              onBusy={setNodeBusy}
+              periodStale={stale}
+              savedRevision={nodeNotice?.kind === 'saved' ? nodeNotice.revision : undefined}
+              backToMap={
+                !noNodes
+                  ? () =>
+                      document
+                        .querySelector('.fatfish-node-map')
+                        ?.scrollIntoView?.({ block: 'start' })
+                  : undefined
+              }
               onSaved={(node) => {
                 setSelectedNodeID(node.id);
+                setNodeNotice({ kind: 'saved', revision: node.revision });
+                setSelectedCondition(undefined);
                 setNewNode(false);
                 setNodeDirty(false);
                 setGraph(null);
-                void getPeriod(period.id)
-                  .then((latest) => {
-                    client.setQueryData<PeriodRecord>(['fatfish', 'period', period.id], (old) =>
-                      old && BigInt(old.revision) > BigInt(latest.revision) ? old : latest,
-                    );
-                  })
-                  .catch(setError);
               }}
             />
           ) : null}

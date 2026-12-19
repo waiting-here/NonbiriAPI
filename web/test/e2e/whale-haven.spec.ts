@@ -118,6 +118,378 @@ function initial(): Profile {
   };
 }
 
+function exchangeQuote(profile: Profile, quantity: string) {
+  const lots = BigInt(quantity);
+  return {
+    quantity,
+    max_lots: String(Math.floor(profile.snapshot.wallet.pearls / 5)),
+    profile_revision: String(profile.snapshot.revision),
+    settings_revision: profile.settings_revision,
+    source_pearls: String(5n * lots),
+    gross_general_milli: String(5000000n * lots),
+    platform_milli: String(100000n * lots),
+    welfare_milli: String(200000n * lots),
+    thursday_milli: String(400000n * lots),
+    net_general_milli: String(4300000n * lots),
+    general_wallet_cap_milli: '300000000',
+    daily_source_remaining: '75',
+    wallet_cap_blocked: false,
+  };
+}
+
+test('the haven keeps the name, level, balances, speech and settings reachable', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  Object.assign(profile.snapshot.whale, {
+    name: '蓝色小肥鱼',
+    affection: 950,
+    hasCompletedNaming: true,
+    tempEmotion: {
+      expression: 'cheerful',
+      line: '听我讲个海湾冷笑话！',
+      expiresAt: Date.now() + 120_000,
+    },
+  });
+  Object.assign(profile.snapshot.wallet, {
+    gameMilli: 77_123_345,
+    generalMilli: 1_234_567_890_123,
+  });
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/profile', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const stage = page.locator('.ocean-frame');
+  const status = stage.locator('.hud-status-trigger');
+  const settings = stage.getByRole('button', { name: 'Settings', exact: true });
+  const tools = stage.getByRole('group', { name: 'Haven settings' });
+  await expect(status.locator('.hud-whale-name')).toHaveText('蓝色小肥鱼');
+  await expect(status.locator('.hud-lv-pill')).toHaveText('Lv.10');
+  await expect(stage.locator('.hud-credit-balances dd')).toHaveText([
+    '77,123.345',
+    '1,234,567,890.123',
+  ]);
+  await expect(stage.locator('.whale-speech')).toContainText('听我讲个海湾冷笑话！');
+  const shortcuts = stage.locator('.stage-quick-pills');
+  await expect(shortcuts.getByRole('button', { name: /Chat/ })).toBeVisible();
+  await expect(shortcuts.getByRole('button', { name: /Nap/ })).toBeVisible();
+  await expect(shortcuts.getByRole('button', { name: /Explore|Find havens/ })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const [width, height] of [
+    [1440, 960],
+    [861, 420],
+    [860, 420],
+    [560, 720],
+    [390, 844],
+    [320, 650],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(
+        () =>
+          stage.evaluate((frame) => {
+            const room = frame.getBoundingClientRect();
+            const errors: string[] = [];
+            const cells = frame.querySelectorAll(
+              '.hud-whale-name, .hud-lv-pill, .hud-credit-balances dd, .dock-item__label',
+            );
+            for (const cell of cells) {
+              const range = document.createRange();
+              range.selectNodeContents(cell);
+              const rows = new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top)));
+              const rect = range.getBoundingClientRect();
+              const bounds = cell
+                .closest('.hud-status-trigger, .hud-resource, button')!
+                .getBoundingClientRect();
+              if (
+                rows.size !== 1 ||
+                rect.left < bounds.left - 1 ||
+                rect.right > bounds.right + 1 ||
+                rect.left < room.left ||
+                rect.right > room.right ||
+                cell.scrollWidth > cell.clientWidth + 1
+              )
+                errors.push(cell.textContent ?? cell.tagName);
+            }
+            const speech = frame.querySelector('.whale-speech')!.getBoundingClientRect();
+            if (speech.top < room.top || speech.left < room.left || speech.right > room.right)
+              errors.push('speech outside the cabin');
+            for (const item of frame.querySelectorAll(
+              '.hud-resource,.hud-status-trigger,.floating-action-pill',
+            )) {
+              const box = item.getBoundingClientRect();
+              if (
+                box.left < speech.right &&
+                box.right > speech.left &&
+                box.top < speech.bottom &&
+                box.bottom > speech.top
+              )
+                errors.push('speech covered by ' + item.className);
+            }
+            return errors;
+          }),
+        { message: 'Haven layout at ' + width },
+      )
+      .toEqual([]);
+    await status.press('Enter');
+    const card = stage.locator('.hud-popover--left');
+    await expect(card).toContainText('蓝色小肥鱼');
+    await expect(card).toContainText('Fullness');
+    await expect(card).toContainText('Mood');
+    const box = (await stage.boundingBox())!;
+    const detail = (await card.boundingBox())!;
+    expect(detail.x + detail.width).toBeLessThanOrEqual(box.x + box.width);
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    await expect(status).toBeFocused();
+    await settings.scrollIntoViewIfNeeded();
+    const before = (await settings.boundingBox())!;
+    await settings.press('Enter');
+    await expect(tools.getByRole('button').first()).toBeFocused();
+    await expect(tools).toBeInViewport({ ratio: 0.95 });
+    const after = (await settings.boundingBox())!;
+    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+    await tools.getByRole('button', { name: /Sound settings/ }).click();
+    await expect(stage.getByRole('switch', { name: 'Ocean waves' })).toBeVisible();
+    await expect(stage.getByRole('slider', { name: 'Volume' })).toBeVisible();
+    await tools.getByRole('button', { name: 'Choose a background' }).click();
+    await expect(stage.getByRole('button', { name: /Cabin/ })).toBeVisible();
+    await tools.getByRole('button', { name: 'How to play' }).click();
+    const guide = stage.locator('.hud-popover--right');
+    await expect(guide).toBeInViewport({ ratio: 0.9 });
+    await expect(guide).toContainText('Bond XP');
+    await expect
+      .poll(() =>
+        guide.evaluate((el) => {
+          const top = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+          return el.getBoundingClientRect().top >= top - 1;
+        }),
+      )
+      .toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(tools).toBeHidden();
+    await expect(settings).toBeFocused();
+  }
+  errors.assertNone();
+});
+
+test('large text keeps the shortcuts, name editor and sound controls usable below the site bar', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  Object.assign(profile.snapshot.whale, { name: '蓝色小肥鱼', hasCompletedNaming: true });
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/profile', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  await page.addStyleTag({ content: 'html {font-size:32px !important}' });
+  const stage = page.locator('.ocean-frame');
+  const status = stage.locator('.hud-status-trigger');
+  const panel = stage.locator('.hud-popover');
+  const tools = stage.getByRole('group', { name: 'Haven settings' });
+  const shortcuts = stage.locator('.stage-quick-pills');
+  await expect(status).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const size of [
+    { width: 320, height: 812 },
+    { width: 667, height: 320 },
+  ]) {
+    await page.setViewportSize(size);
+    const fits = (el: HTMLElement | SVGElement) => el.scrollWidth <= el.clientWidth + 1;
+    const belowBar = (el: HTMLElement | SVGElement) =>
+      el.getBoundingClientRect().top >=
+      (document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) - 1;
+    await expect.poll(() => shortcuts.evaluate(fits)).toBe(true);
+    await status.click();
+    await expect.poll(() => panel.evaluate(fits)).toBe(true);
+    await panel.getByRole('button', { name: 'Rename' }).click();
+    const name = panel.getByRole('textbox', { name: 'Whale nickname' });
+    await expect(name).toBeFocused();
+    await expect.poll(() => name.evaluate(belowBar)).toBe(true);
+    await expect.poll(() => panel.evaluate(fits)).toBe(true);
+    await panel.getByRole('button', { name: 'Cancel' }).click();
+    await expect(status).toBeFocused();
+    await status.press('Escape');
+    await stage.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect.poll(() => tools.evaluate(belowBar)).toBe(true);
+    await tools.getByRole('button', { name: /Sound settings/ }).click();
+    await expect.poll(() => panel.evaluate(belowBar)).toBe(true);
+    await expect.poll(() => panel.evaluate(fits)).toBe(true);
+    const sound = panel.getByRole('switch', { name: 'Sound effects' });
+    const soundBox = (await sound.boundingBox())!;
+    expect(soundBox.width).toBeGreaterThan(soundBox.height);
+    expect((await panel.boundingBox())!.height).toBeGreaterThan(100);
+    await sound.click();
+    await expect(sound).not.toBeChecked();
+    await sound.click();
+    await expect(sound).toBeChecked();
+    const volume = panel.getByRole('slider', { name: 'Volume' });
+    await volume.scrollIntoViewIfNeeded();
+    await expect(volume).toBeInViewport({ ratio: 0.95 });
+    await volume.press('Escape');
+    await expect(tools).toBeHidden();
+  }
+  errors.assertNone();
+});
+
+test('an unfinished adoption survives a profile refresh and leaves the saved door setting alone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1133, height: 650 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.clock.install();
+  const profile = initial();
+  const commands: Action[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    if (route.request().method() === 'POST') commands.push(route.request().postDataJSON());
+    if (route.request().url().includes('neighbors/search'))
+      return route.fulfill({ json: { items: [] } });
+    await route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const box = page.locator('.whale-adoption');
+  const submit = box.getByRole('button', { name: /^Adopt / });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await box.evaluate(() => {
+    document.documentElement.style.fontSize = '20px';
+  });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await box.evaluate((el) => el.scrollIntoView());
+  const wanted = '鲸🐬蓝莓🍓鲸🐬蓝莓🍓';
+  const draft = box.getByRole('textbox');
+  await draft.fill(wanted);
+  await expect(box.getByRole('checkbox')).toBeChecked();
+  const clipped = () =>
+    box.evaluate(
+      (el) =>
+        document.documentElement.scrollWidth > innerWidth ||
+        [...el.querySelectorAll('button, input, form')].some((item) => {
+          const rect = item.getBoundingClientRect();
+          return (
+            item.scrollWidth > item.clientWidth + 1 || rect.left < 0 || rect.right > innerWidth
+          );
+        }),
+    );
+  expect(await clipped()).toBe(false);
+  profile.snapshot.whale.name = 'Tea';
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.social.open = false;
+  profile.snapshot.revision++;
+  await page.clock.fastForward(15500);
+  await expect(box.getByRole('status')).toContainText('Your haven is closed.');
+  await expect(draft).toHaveValue(wanted);
+  expect(await clipped()).toBe(false);
+  await draft.press('Enter');
+  await box.getByRole('button', { name: 'Keep current' }).click();
+  await expect(page.locator('.hud-whale-name')).toHaveText('Tea');
+  await expect(
+    page.getByRole('checkbox', { name: 'Open my haven for mutual visits' }),
+  ).not.toBeChecked();
+  expect(commands).toEqual([]);
+});
+
+test('a nickname stays editable through a refresh, a failed save and a dismissed popover', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.clock.install();
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  const posts: { name: string; expected_profile_revision: string }[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const api = USER_ORIGIN + '/api/games/whale-haven/';
+  await page.route(api + '**', async (route) => {
+    if (route.request().method() === 'POST') {
+      const post = route.request().postDataJSON();
+      posts.push(post);
+      if (posts.length === 1) {
+        await gate;
+        return route.fulfill({
+          status: 409,
+          json: { error: { code: 'conflict', message: 'Try saving again.' } },
+        });
+      }
+      profile.snapshot.whale.name = post.name;
+      profile.snapshot.revision++;
+    }
+    await route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const status = page.locator('.hud-status-trigger');
+  const panel = page.locator('.hud-popover--left');
+  const field = panel.getByRole('textbox', { name: 'Whale nickname' });
+  const edit = panel.getByRole('button', { name: 'Rename' });
+  await status.click();
+  await edit.click();
+  await expect(field).toBeFocused();
+  await field.fill('');
+  await field.press('Enter');
+  const wanted = '鲸🐬蓝莓🍓鲸🐬蓝莓🍓';
+  await page.keyboard.insertText(wanted + '鲸');
+  await expect(field).toHaveValue(wanted + '鲸');
+  await expect(panel.getByRole('alert')).toContainText('10');
+  await expect(panel.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await field.press('Enter');
+  await field.press('Backspace');
+  await expect(field).toHaveValue(wanted);
+  await field.press('Escape');
+  await expect(status).toBeFocused();
+  await status.click();
+  await expect(field).toHaveValue(wanted);
+  profile.snapshot.whale.name = 'Moon';
+  profile.snapshot.revision++;
+  await page.clock.fastForward(15500);
+  await expect(panel.getByRole('status')).toContainText('Moon');
+  await field.press('Enter');
+  expect(posts).toEqual([]);
+  const useMine = panel.getByRole('button', { name: 'Use my draft' });
+  const keep = panel.getByRole('button', { name: 'Keep current' });
+  const sent = page.waitForRequest(api + 'actions');
+  try {
+    await useMine.click();
+    await sent;
+    await expect(useMine).toBeDisabled();
+    await expect(keep).toBeDisabled();
+    await expect(field).not.toBeEditable();
+    await field.press('Enter');
+    expect(posts).toHaveLength(1);
+  } finally {
+    release();
+  }
+  await expect(panel.getByRole('alert')).toHaveText('Try saving again.');
+  await expect(field).toHaveValue(wanted);
+  await keep.click();
+  await expect(status).toBeFocused();
+  await edit.click();
+  await expect(field).toHaveValue('Moon');
+  await field.fill(wanted);
+  await field.press('Enter');
+  await expect(status).toContainText(wanted);
+  await expect(field).toBeHidden();
+  await expect(status).toBeFocused();
+  expect(posts).toHaveLength(2);
+  for (const post of posts)
+    expect(post).toMatchObject({ name: wanted, type: 'rename', expected_profile_revision: '2' });
+});
+
 test('an oversized serving needs confirmation even in an empty custom bowl', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   await mockRoleSession(page, 'user', 'user');
@@ -316,6 +688,8 @@ for (const theme of ['light', 'dark']) {
       await page.goto(USER_ORIGIN + '/games/whale-haven');
       const bell = page.getByRole('button', { name: '摇铃喊她回家' });
       await expect(bell).toBeInViewport();
+      await expect(page.locator('.cabin-bed-anchor')).toBeDisabled();
+      await expect(page.locator('.cabin-bed__pill')).toHaveCount(0);
       await expect(page.getByRole('button', { name: '去邻居家看她' })).toHaveCount(0);
       await expect(page.locator('html')).toHaveAttribute('data-appearance', 'celestial');
       await page
@@ -335,6 +709,8 @@ for (const theme of ['light', 'dark']) {
       }
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(bell).toBeInViewport();
+      await expect(page.locator('.cabin-bed-anchor')).toBeDisabled();
+      await expect(page.locator('.cabin-bed__pill')).toHaveCount(0);
       expect((await frame.boundingBox())!.width).toBeLessThanOrEqual(390);
       if (evidence)
         await page.screenshot({ path: join(evidence, 'whale-390-' + theme + '-at-sea.png') });
@@ -353,6 +729,130 @@ for (const theme of ['light', 'dark']) {
     },
   );
 }
+
+test('a fast device clock cannot turn a short nap into a reward', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  const { whale, lastTickAt } = profile.snapshot;
+  whale.hasCompletedNaming = true;
+  whale.isSleeping = true;
+  whale.sleepingSince = lastTickAt - 60_000;
+  profile.settings.values.sleep_qualify_seconds = 89;
+  await page.clock.setFixedTime(lastTickAt + 7_200_000);
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/profile', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const status = page.locator('.hud-status-trigger');
+  const card = page.locator('.hud-popover--left');
+  await status.click();
+  await expect(card).toContainText('趴窝呼呼大睡 (1 分钟)');
+  await expect(card).not.toContainText('已睡饱');
+  profile.snapshot.lastTickAt += 29_000;
+  await page.clock.setFixedTime(lastTickAt - 300_000);
+  await page.reload();
+  await status.click();
+  await expect(card).toContainText('已睡饱');
+});
+
+test('a nap only acts on the bed at home and sends an explicit direction', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.social.open = true;
+  const commands: Action[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/neighbors/search'))
+      return route.fulfill({ json: { items: [neighbor] } });
+    if (url.pathname.endsWith('/neighbors/house'))
+      return route.fulfill({ json: { house: neighbor, guests: [] } });
+    if (route.request().method() === 'POST') {
+      const command = route.request().postDataJSON() as Action;
+      commands.push(command);
+      if (command.type === 'toggle_sleep') {
+        profile.snapshot.whale.isSleeping =
+          command.forceSleep ?? !profile.snapshot.whale.isSleeping;
+        profile.snapshot.revision++;
+      }
+    }
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const bed = page.locator('.cabin-bed-anchor');
+  await button('串门').click();
+  await button('看看小筑').click();
+  await expect(bed).toHaveAttribute('title', /雨滴/);
+  await expect(bed).toBeDisabled();
+  await expect(bed.locator('.cabin-bed__pill')).toHaveCount(0);
+  await button('回自家').click();
+  await expect(bed).toBeEnabled();
+  expect(commands).toHaveLength(0);
+  await bed.press('Enter');
+  await expect(bed).toHaveClass(/is-sleeping/);
+  await bed.press('Space');
+  await expect.poll(() => commands.length).toBe(2);
+  expect(commands).toMatchObject([
+    { type: 'toggle_sleep', forceSleep: true },
+    { type: 'toggle_sleep', forceSleep: false },
+  ]);
+  await expect(bed).not.toHaveClass(/is-sleeping/);
+});
+
+test('the wallpaper view returns to the open bag and reveals an empty bowl refill', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  const sent: string[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+    if (route.request().method() === 'POST') sent.push(route.request().postDataJSON().type);
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const stage = page.locator('.ocean-frame');
+  const button = (name: string) => stage.getByRole('button', { name, exact: true });
+  const picture = stage.getByRole('button', { name: /隐藏所有菜单/ });
+  const exit = button('退出纯享画面');
+  const quantity = stage.getByRole('spinbutton', { name: /购买份数/ });
+  await button('背包').click();
+  await quantity.fill('7');
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 667, height: 320 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(quantity).toBeInViewport({ ratio: 0.95 });
+    await expect(quantity).toBeFocused();
+    await expect(quantity).toHaveValue('7');
+  }
+  await button('设置').click();
+  await picture.click();
+  await expect(exit).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(exit).toBeHidden();
+  await expect(picture).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(quantity).toHaveValue('7');
+  await button('收起菜单面板').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button('设置').click();
+  await picture.click();
+  await stage.locator('button.diegetic-prop--right').click();
+  await expect(exit).toBeHidden();
+  await expect(stage.getByRole('heading', { name: '背包与投喂' })).toBeFocused();
+  await expect(quantity).toBeVisible();
+  expect(sent).toHaveLength(0);
+});
 
 test('an observer sees guests, an empty room and a closed door on the same visit', async ({
   page,
@@ -441,7 +941,123 @@ test('an observer sees guests, an empty room and a closed door on the same visit
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(guests).toHaveCount(0);
   await button('回到我的小筑').click();
+  await expect(page.locator('.hud-status-trigger')).toBeFocused();
   await expect(button('唠嗑')).toBeVisible();
+});
+
+test('neighbors, visitors and the bowl stay readable with large text and an optional message', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 320, height: 812 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.social.open = true;
+  const house: NeighborHouse = {
+    house: { ...neighbor, whaleName: '蓝色小肥鱼蓝色小肥鱼' },
+    guests: [],
+  };
+  const writes: Action[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/neighbors/search')) return route.fulfill({ json: { items: [neighbor] } });
+    if (path.endsWith('/neighbors/house')) return route.fulfill({ json: house });
+    if (route.request().method() === 'POST') writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  await page.addStyleTag({ content: 'html {font-size:32px!important}' });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const title = page.getByRole('heading', { name: /Neighbor view/ });
+  const find = button('Find neighbors');
+  const field = page.getByRole('searchbox', { name: 'Find neighbors' });
+  const message = page.getByRole('combobox', { name: 'Message for the host' });
+  const room = page.locator('.ocean-frame');
+  const collisions = () =>
+    room.evaluate((frame) => {
+      const bounds = frame.getBoundingClientRect();
+      const elements = Array.from(
+        frame.querySelectorAll(
+          '.ocean-visit-banner,.whale-speech,.guest-tag,.diegetic-prop__badge,.floating-dock',
+        ),
+      );
+      const issues: string[] = [];
+      elements.forEach((el, i) => {
+        const a = el.getBoundingClientRect();
+        if (
+          a.left < bounds.left - 1 ||
+          a.right > bounds.right + 1 ||
+          el.scrollWidth > el.clientWidth + 1
+        )
+          issues.push(el.className);
+        for (const peer of elements.slice(i + 1)) {
+          const b = peer.getBoundingClientRect();
+          if (
+            Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + 1 &&
+            Math.min(a.right, b.right) > Math.max(a.left, b.left) + 1
+          )
+            issues.push(el.className + ' overlaps ' + peer.className);
+        }
+      });
+      return issues;
+    });
+  await button('Visits').click();
+  await button('View haven').click();
+  await expect(title).toBeFocused();
+  await expect.poll(collisions).toEqual([]);
+  await button('Send my whale here').click();
+  await expect(message).toHaveValue('');
+  await message.selectOption('visit_1');
+  await expect(message).toHaveAccessibleDescription(/顺着网线来借碗白米饭，多谢款待！$/);
+  await message.press('Escape');
+  await expect(button('Send my whale here')).toBeFocused();
+  await find.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAccessibleDescription(/whale name/);
+  await expect(page.locator('label[for="whale-neighbors"]')).toBeInViewport({ ratio: 0.95 });
+  await expect(field).toBeInViewport({ ratio: 0.95 });
+  await field.fill('bay');
+  for (const size of [
+    { width: 1133, height: 744 },
+    { width: 667, height: 320 },
+    { width: 320, height: 812 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(field).toBeInViewport({ ratio: 0.95 });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('bay');
+  }
+  await expect(page.locator('label[for="whale-neighbors"]')).toBeInViewport({ ratio: 0.95 });
+  await expect(page.locator('#whale-neighbor-hint')).toBeInViewport({ ratio: 0.95 });
+  await field.fill('');
+  await field.press('Escape');
+  await expect(find).toBeFocused();
+  await button('Return home').click();
+  await expect(room.locator('.hud-status-trigger')).toBeFocused();
+  expect(writes).toEqual([]);
+  house.guests = [
+    { whaleName: '月牙', whaleOutfit: 'winter_snow', stage: 'working', mine: false },
+    { whaleName: '海星', whaleOutfit: 'maid_classic', stage: 'eating', mine: false },
+  ];
+  await button('Explore').click();
+  await expect(field).toBeInViewport({ ratio: 0.95 });
+  await button('View haven').click();
+  await expect(title).toBeFocused();
+  await expect(room.locator('.guest-tag')).toHaveCount(3);
+  await expect(button('Send my whale here')).toHaveCount(0);
+  for (const size of [
+    { width: 320, height: 812 },
+    { width: 667, height: 320 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect.poll(collisions).toEqual([]);
+  }
+  expect(writes).toEqual([]);
+  errors.assertNone();
 });
 
 test('selecting the second guest opens its own controls and respects consent', async ({ page }) => {
@@ -524,24 +1140,7 @@ for (const width of [1440, 390]) {
           const body = req.postDataJSON();
           if (path.endsWith('/exchange/quote')) {
             quoted.push(body.quantity);
-            const lots = BigInt(body.quantity);
-            return route.fulfill({
-              json: {
-                quantity: body.quantity,
-                max_lots: String(Math.floor(profile.snapshot.wallet.pearls / 5)),
-                profile_revision: String(profile.snapshot.revision),
-                settings_revision: '7',
-                source_pearls: String(5n * lots),
-                gross_general_milli: String(5000000n * lots),
-                platform_milli: String(100000n * lots),
-                welfare_milli: String(200000n * lots),
-                thursday_milli: String(400000n * lots),
-                net_general_milli: String(4300000n * lots),
-                general_wallet_cap_milli: '300000000',
-                daily_source_remaining: '75',
-                wallet_cap_blocked: false,
-              },
-            });
+            return route.fulfill({ json: exchangeQuote(profile, body.quantity) });
           }
           expect(body.expected_profile_revision).toBe(String(profile.snapshot.revision));
           expect(body.expected_settings_revision).toBe('7');
@@ -741,14 +1340,15 @@ test('a cold headpat keeps idle frames moving and plays the decoded action from 
   const decoded = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/i2v/waving.webp', async (route) => {
+  const isWave = (url: URL) => url.pathname.endsWith('/i2v/waving.webp');
+  await page.route(isWave, async (route) => {
     await decoded;
     await route.continue();
   });
   await page.goto(USER_ORIGIN + '/games/whale-haven');
   const canvas = page.locator('canvas.whale-rig-canvas').first();
   await expect(canvas).toBeVisible();
-  const requested = page.waitForRequest('**/i2v/waving.webp');
+  const requested = page.waitForRequest((request) => isWave(new URL(request.url())));
   await page.getByRole('button', { name: /摸摸头（/ }).click();
   await requested;
   const before = Number(await canvas.getAttribute('data-idle-count'));
@@ -933,6 +1533,147 @@ test('user station serves decodable whale artwork and admin build omits the pack
   expect(adminAssets).not.toContain('whale-haven');
 });
 
+test('all Haven actions and full lot amounts fit the panel with enlarged text', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.snapshot.wallet.pearls = 15;
+  const quantities: string[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/profile')) return route.fulfill({ json: profile });
+    expect(path).toMatch(/\/exchange\/quote$/);
+    const n = route.request().postDataJSON().quantity;
+    quantities.push(n);
+    return route.fulfill({ json: exchangeQuote(profile, n) });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const dock = page.getByRole('navigation', { name: 'Haven navigation' });
+  await expect(dock.getByRole('button')).toHaveCount(7);
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '32px';
+    await document.fonts.ready;
+  });
+  const panel = page.locator('#game-control-deck');
+  for (const [width, height] of [
+    [320, 812],
+    [1133, 650],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(() =>
+        dock.evaluate((node) => {
+          const bounds = node.getBoundingClientRect();
+          const stage = node.closest('.ocean-frame')!.getBoundingClientRect();
+          return (
+            bounds.left >= stage.left &&
+            bounds.right <= stage.right &&
+            node.scrollWidth <= node.clientWidth + 1 &&
+            [...node.querySelectorAll('button')].every((button) => {
+              const rect = button.getBoundingClientRect();
+              const label = button.querySelector('.dock-item__label')!.getBoundingClientRect();
+              return (
+                rect.width >= 36 &&
+                rect.height >= 40 &&
+                label.left >= rect.left - 1 &&
+                label.right <= rect.right + 1 &&
+                rect.left >= bounds.left - 1 &&
+                rect.right <= bounds.right + 1
+              );
+            })
+          );
+        }),
+      )
+      .toBe(true);
+    for (const name of ['Whale', 'Visits', 'Bag', 'Activity', 'Coins']) {
+      await dock.getByRole('button', { name, exact: true }).click();
+      await expect(panel.getByRole('button', { name: 'Close panel' })).toBeInViewport();
+      await expect
+        .poll(() =>
+          panel.evaluate((node) => {
+            const deck = node.querySelector('.deck-body')!;
+            const menu = document.querySelector('.floating-dock')!;
+            return (
+              deck.clientHeight > 120 &&
+              deck.scrollWidth <= deck.clientWidth + 1 &&
+              node.getBoundingClientRect().bottom <= menu.getBoundingClientRect().top
+            );
+          }),
+        )
+        .toBe(true);
+    }
+    await panel.getByRole('button', { name: 'Review quote' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('4,300 general credits');
+    expect(
+      await dialog
+        .locator('.nb-dialog__scroll')
+        .evaluate((n) => n.scrollWidth <= n.clientWidth + 1),
+    ).toBe(true);
+    await page.keyboard.press('Escape');
+    await panel.getByRole('button', { name: 'Close panel' }).click();
+    await expect(panel).toHaveCount(0);
+  }
+  expect(quantities.filter((n) => n !== '0')).toEqual(['1', '1']);
+});
+
+test('changing lots cancels an earlier Whale Haven quote without exchanging', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  profile.snapshot.wallet.pearls = 15;
+  const quoted: string[] = [];
+  const writes: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/profile')) return route.fulfill({ json: profile });
+    if (!path.endsWith('/exchange/quote')) {
+      writes.push(path);
+      return route.fulfill({ status: 405 });
+    }
+    const n = route.request().postDataJSON().quantity;
+    quoted.push(n);
+    if (n === '2') await gate;
+    return route.fulfill({ json: exchangeQuote(profile, n) });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  await page
+    .getByRole('navigation', { name: 'Haven navigation' })
+    .getByRole('button', { name: 'Coins' })
+    .click();
+  const lots = page.getByRole('textbox', { name: 'Lots to exchange' });
+  const preview = page.getByRole('button', { name: 'Review quote' });
+  const dialog = page.getByRole('alertdialog');
+  await expect(preview).toBeEnabled();
+  try {
+    await lots.fill('2');
+    await preview.click();
+    await expect.poll(() => quoted).toEqual(['0', '2']);
+    await lots.fill('3');
+    await expect(preview).toBeEnabled();
+    await preview.click();
+    await expect(dialog).toContainText('Spend 15 whale coins to exchange 3 lots.');
+  } finally {
+    release();
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(lots).toHaveValue('3');
+  expect(quoted).toEqual(['0', '2', '3']);
+  expect(writes).toEqual([]);
+});
+
 test('an English keeper can see the blocked exchange and keep the pending wage separate', async ({
   page,
 }) => {
@@ -973,10 +1714,12 @@ test('an English keeper can see the blocked exchange and keep the pending wage s
     });
   });
   await page.goto(USER_ORIGIN + '/games/whale-haven');
-  await page
+  const coins = page
     .getByRole('navigation', { name: 'Haven navigation' })
-    .getByRole('button', { name: 'Coins' })
-    .click();
+    .getByRole('button', { name: 'Coins' });
+  await expect(coins).toBeVisible();
+  await expect(coins.locator('.dock-item__dot')).toHaveCount(0);
+  await coins.click();
   await expect(page.getByText('Available now', { exact: false })).toContainText('0 lots');
   await expect(page.getByText('Remaining today', { exact: false })).toContainText('75 whale coins');
   await expect(page.getByText('One lot would take', { exact: false })).toBeVisible();
@@ -1062,4 +1805,180 @@ test('English mobile checkout keeps the split, quantity and localized shortage a
   await expect(hud).toContainText('Game credits0');
   await expect(hud).toContainText('General credits0');
   await expect(page.locator('.game-wallets dd')).toHaveText(['0', '0']);
+});
+
+test('check an interrupted exchange without submitting it again or stacking dialogs', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  let writes = 0;
+  let checks = 0;
+  let key: string | undefined;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith('/profile')) return route.fulfill({ json: profile });
+    const body = req.postDataJSON();
+    if (path.endsWith('/exchange/quote'))
+      return route.fulfill({ json: exchangeQuote(profile, body.quantity) });
+    expect(body).toEqual({
+      quantity: '1',
+      expected_profile_revision: '1',
+      expected_settings_revision: '7',
+    });
+    key ??= req.headers()['idempotency-key'];
+    expect(key).toBeTruthy();
+    expect(req.headers()['idempotency-key']).toBe(key);
+    if (path.endsWith('/exchange/receipt')) {
+      checks++;
+      if (checks < 3) return route.abort('failed');
+      return route.fulfill({ json: { receipt: profile } });
+    }
+    expect(path).toMatch(/\/exchange$/);
+    if (++writes === 1) {
+      profile.snapshot.revision++;
+      Object.assign(profile.snapshot.wallet, {
+        pearls: 10,
+        generalMilli: '4301000',
+        dailyPearlExchanged: 5,
+      });
+    }
+    return route.abort('failed');
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('鲸币');
+  await click('查看报价');
+  await click('确认兑换');
+  const order = page.getByRole('alertdialog');
+  await expect(order).toHaveAccessibleName('还没收到操作结果');
+  await expect(page.locator('[role=alertdialog]:visible')).toHaveCount(1);
+  await expect(order).toContainText('预计到账 4,300 通用积分');
+  await click('只查结果');
+  await expect(order).toContainText('已查 2 次');
+  await click('只查结果');
+  await expect(order).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('兑换成功');
+  await expect(page.locator('.game-wallets dd')).toHaveText(['100', '4,301']);
+  expect(writes).toBe(2);
+  expect(checks).toBe(3);
+});
+
+test('retry an undelivered purchase under the original key and review without a new order', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1133, height: 650 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  let writes = 0;
+  let key: string | undefined;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith('/profile')) return route.fulfill({ json: profile });
+    expect(req.postDataJSON()).toMatchObject({
+      type: 'buy_feed',
+      quantity: 1,
+      feedId: 'silver_fish',
+      expected_profile_revision: writes < 3 ? '1' : '2',
+    });
+    if (writes === 0) key = req.headers()['idempotency-key'];
+    if (writes < 3) expect(req.headers()['idempotency-key']).toBe(key);
+    else expect(req.headers()['idempotency-key']).not.toBe(key);
+    if (path.endsWith('/actions/receipt')) return route.fulfill({ json: { receipt: null } });
+    expect(path).toMatch(/\/actions$/);
+    if (++writes !== 3) return route.abort('failed');
+    profile.snapshot.revision++;
+    profile.snapshot.wallet.gameMilli = 81000;
+    profile.snapshot.inventory.silver_fish = 1;
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('Bag');
+  const order = page.getByRole('alertdialog');
+  const submit = async () => {
+    await click('Buy feed');
+    await click('Confirm');
+    await expect(order).toHaveAccessibleName('No confirmation yet');
+    await expect(order).toContainText('19 game credits');
+    await expect(order).toContainText('No receipt yet');
+  };
+  await submit();
+  await click('Retry original action');
+  await expect(order).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Selected item' })).toContainText('In stock: 1');
+  await submit();
+  await click('View progress');
+  await expect(order).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('may have gone through');
+  expect(writes).toBe(5);
+});
+
+test('a refused order can refresh and reprice the same quantity without submitting it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  let offline = false;
+  let purchases = 0;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'GET') {
+      if (offline) return route.abort('failed');
+      return route.fulfill({ json: profile });
+    }
+    const input = req.postDataJSON();
+    expect(input).toMatchObject({ type: 'buy_feed', feedId: 'silver_fish', quantity: 2 });
+    expect(input.expected_settings_revision).toBe(profile.settings_revision);
+    if (++purchases === 1) {
+      offline = true;
+      profile.settings_revision = '8';
+      profile.settings.values.feed_silver_fish_price_milli = 21000;
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'conflict', message: '小筑价格已有调整。' } },
+      });
+    }
+    profile.snapshot.revision++;
+    profile.snapshot.inventory.silver_fish = 2;
+    profile.snapshot.wallet.gameMilli = 58000;
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('背包').click();
+  const qty = page.getByRole('spinbutton', { name: /购买份数/ });
+  await qty.fill('2');
+  await button('购买口粮').click();
+  const order = page.getByRole('alertdialog');
+  await expect(order).toContainText('合计 38 积分');
+  await button('确认').click();
+  await expect(order).toContainText('旧进度');
+  offline = false;
+  await button('刷新进度').click();
+  await expect(order).toContainText('小筑规则已更新');
+  await expect(order).toContainText('原合计 38 积分');
+  await expect(order).toContainText('合计 42 积分');
+  await button('重新核对').click();
+  await expect(order).not.toContainText('原合计');
+  await expect(order).toContainText('合计 42 积分');
+  expect(purchases).toBe(1);
+  await button('确认').click();
+  await expect(order).toHaveCount(0);
+  await expect(qty).toHaveValue('2');
+  await expect(page.getByRole('status')).toContainText('已购入 热腾腾大碗白米饭 ×2');
+  expect(purchases).toBe(2);
 });

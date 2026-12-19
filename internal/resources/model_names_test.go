@@ -13,6 +13,10 @@ func TestModelNameCheckIsAnExactOwnerScopedPreview(t *testing.T) {
 	owner, other := env.seedUser(t, "name-owner"), env.seedUser(t, "name-other")
 	ep := env.createEndpoint(t, owner, resourceTestKey('a'))
 	key := env.createEndpointKey(t, owner, resourceTestID(t, ep.ID), resourceTestKey('b'))
+	const label = "Day shift 🐬"
+	if _, err := env.store.DB().Exec(`UPDATE credentials SET note=? WHERE id=?`, label, key.CredentialID); err != nil {
+		t.Fatal(err)
+	}
 	seedBrowseModels(t, env, owner, other, resourceTestID(t, key.ID), 1)
 	env.createModel(t, owner, resourceTestKey('c'), "logical", "model-00000-2")
 	env.createModel(t, other, resourceTestKey('d'), "logical", "model-00000-4")
@@ -70,6 +74,20 @@ func TestModelNameCheckIsAnExactOwnerScopedPreview(t *testing.T) {
 	target := details.Bindings[0].Targets[0]
 	if target.DisplayHead != preview.DisplayHead || target.DisplayTail != preview.DisplayTail || target.ConnectionName != preview.ConnectionName || target.ConnectionName == "" {
 		t.Fatalf("detail and preview disagree: %+v / %+v", target, preview)
+	}
+	if preview.CredentialNote != label || target.CredentialNote != label || target.KeyNote != key.Note || preview.KeyNote != key.Note {
+		t.Fatalf("shared name or local note changed: %+v / %+v", target, preview)
+	}
+	tx, err := env.store.DB().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact, readErr := listBindingsTx(context.Background(), tx, owner, resourceTestID(t, match.ID))
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if readErr != nil || len(compact) != 1 || len(compact[0].Targets) != 1 || compact[0].Targets[0].CredentialNote != "" {
+		t.Fatalf("mutation results must stay compact: %+v, %v", compact, readErr)
 	}
 	call(nil, http.StatusBadRequest)
 	full := make([]modelNameDraft, maxBindingBatch)

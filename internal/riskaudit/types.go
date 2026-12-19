@@ -114,6 +114,8 @@ func (w Window) validate(now int64) (Window, error) {
 type Page[T any] struct {
 	Items      []T    `json:"items"`
 	Next       int64  `json:"next,omitempty,string"`
+	NextAt     int64  `json:"next_at,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 	HasMore    bool   `json:"has_more"`
 	From       int64  `json:"from"`
 	To         int64  `json:"to"`

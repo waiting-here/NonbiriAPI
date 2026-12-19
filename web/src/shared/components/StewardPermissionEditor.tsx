@@ -5,7 +5,8 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { Button, Field, Note, OutcomeNote, SaveBar, type OutcomePresentation } from './ui';
 import { EmptyState, ErrorState, LoadingState } from './States';
 import { managementRoot, type ManagementRole } from '@shared/operations/managedUsers';
-import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { UserActionDescription } from './UserActionDescription';
+import { useControlChange } from '@shared/operations/useControlChange';
 import {
   isApiError,
   isNotFoundError,
@@ -14,6 +15,7 @@ import {
   isUnauthorized,
 } from '@shared/query/http';
 import {
+  checkStewardPermissions,
   getStewardPermissions,
   saveStewardPermissions,
   stewardLimitKeys,
@@ -96,7 +98,7 @@ export function StewardPermissionEditor({
   if (!policy) return <ErrorState error={query.error} onRetry={() => void rereadPolicy()} />;
   return (
     <>
-      {query.error && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
+      {challenge && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
       <PermissionForm
         key={JSON.stringify(key)}
         role={role}
@@ -105,6 +107,7 @@ export function StewardPermissionEditor({
         onDirtyChange={onDirtyChange}
         policy={policy}
         challenge={challenge}
+        readError={query.error}
         accept={(value) =>
           client.setQueryData<StewardPermissions>(key, (current) =>
             current && BigInt(current.revision) > BigInt(value.revision) ? current : value,
@@ -128,6 +131,7 @@ function PermissionForm({
   name,
   policy,
   challenge,
+  readError,
   accept,
   onRevoked,
   refresh,
@@ -136,6 +140,7 @@ function PermissionForm({
   name: string;
   policy: StewardPermissions;
   challenge: boolean;
+  readError: Error | null;
   accept: (saved: StewardPermissions) => void;
   onRevoked: () => void;
   refresh: () => Promise<void>;
@@ -147,7 +152,7 @@ function PermissionForm({
   const [prior, setPrior] = useState(policy);
   const [conflicts, setConflicts] = useState(new Set<ConflictKey>());
   const [undo, setUndo] = useState<{ draft: PermissionDraft; label: string } | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<'save' | 'retry' | null>(null);
   const [savedRevision, setSavedRevision] = useState<string>();
   const [updated, setUpdated] = useState(false);
   const [filter, setFilter] = useState('');
@@ -160,25 +165,43 @@ function PermissionForm({
   const changes = compareDraft(draft, policy);
   const { changed, invalid, payload } = changes;
   const dirty = changed.size;
-  const mutation = useRetainedOperation(
-    async (next: StewardPermissions, key, context) => {
+  const acknowledge = (saved: string, current: StewardPermissions) => {
+    // The current policy may already reflect a later revocation. Retire this
+    // draft before rendering it so the next edit cannot reinstate old grants.
+    setDraft(null);
+    setUndo(null);
+    setConflicts(new Set());
+    setUpdated(false);
+    setSavedRevision(saved);
+    accept(current);
+  };
+  const mutation = useControlChange({
+    role,
+    write: async (next: StewardPermissions, key, context) => {
       const receipt = await saveStewardPermissions(role, userId, next, key, context.signal);
-      // A replay proves our write happened. Retire its draft before the
-      // readback, which may already reflect a later revocation.
-      context.assertCurrent();
-      setDraft(null);
-      setUndo(null);
-      setConflicts(new Set());
-      setUpdated(false);
-      setSavedRevision(receipt.revision);
-      accept(receipt);
+      context.commit(() => acknowledge(receipt.revision, receipt));
       return receipt;
     },
-    async (_next, error) => {
-      if (!error) await refresh();
+    check: async (next, key, context) => {
+      const receipt = await checkStewardPermissions(role, userId, next, key, context.signal);
+      context.assertCurrent();
+      if (receipt.status === 'applied') {
+        acknowledge(String(BigInt(next.revision) + 1n), receipt.policy);
+        return 'applied';
+      }
+      if (receipt.policy.revision !== next.revision || policy.revision !== next.revision) {
+        accept(receipt.policy);
+        return 'superseded';
+      }
+      return 'not_recorded';
     },
-    managementRoot(role),
-  );
+    refresh: async (source) => {
+      // The status endpoint already returned the live policy with the receipt.
+      if (source === 'write') await refresh();
+    },
+  });
+  const checking = mutation.isPending || mutation.isChecking;
+  const preserve = dirty > 0 || checking || mutation.unknown || mutation.needsRead;
   if (prior.revision !== policy.revision) {
     setPrior(policy);
     if (working) {
@@ -187,12 +210,12 @@ function PermissionForm({
       setConflicts(merged.conflicts);
       setUpdated(compareDraft(merged.draft, policy).changed.size > 0);
     }
-    setConfirm(false);
+    setConfirm(null);
     setUndo(null);
   }
   useEffect(() => {
-    onDirtyChange?.(dirty > 0);
-  }, [dirty, onDirtyChange]);
+    onDirtyChange?.(preserve);
+  }, [preserve, onDirtyChange]);
   useEffect(() => {
     if (!target) return;
     const row = document.getElementById('grant-' + target.key);
@@ -205,7 +228,9 @@ function PermissionForm({
       row.querySelector<HTMLInputElement>('input:not(:disabled)');
     field?.focus({ preventScroll: true });
   }, [target]);
-  const denied = noLongerEditable(mutation.error);
+  const denied = [mutation.error, mutation.refreshError].some(
+    (error) => noLongerEditable(error) || isUnauthorized(error),
+  );
   const reloaded = useRef(false);
   useEffect(() => {
     if (denied && !reloaded.current) onRevoked();
@@ -213,36 +238,38 @@ function PermissionForm({
   }, [denied, onRevoked]);
   useEffect(() => {
     const notice = feedback.current;
-    if (
-      !notice ||
-      mutation.isPending ||
-      mutation.outcome === 'idle' ||
-      !notice.getClientRects().length
-    )
+    if (!notice || checking || mutation.outcome === 'idle' || !notice.getClientRects().length)
       return;
     notice.scrollIntoView?.({ block: 'center' });
     notice.focus({ preventScroll: true });
-  }, [mutation.isPending, mutation.outcome]);
+  }, [checking, mutation.outcome]);
+  const retrying = confirm === 'retry';
   const locked =
     denied ||
-    mutation.isPending ||
-    ['unknown', 'conflict', 'refresh-failed'].includes(mutation.outcome);
-  const recheck = () => {
-    if (mutation.outcome === 'unknown' && mutation.variables) mutation.mutate(mutation.variables);
-    else if (mutation.outcome === 'refresh-failed') void mutation.refresh();
-    else
-      void refresh()
-        .then(() => mutation.reset())
-        .catch(() => undefined);
-  };
-  const outcome: OutcomePresentation =
-    mutation.outcome === 'unknown'
-      ? { kind: 'unknown', recheck }
-      : mutation.outcome === 'conflict'
-        ? { kind: 'conflict', reload: recheck }
-        : mutation.outcome === 'refresh-failed'
-          ? { kind: 'savedRefreshFailed', recheck }
-          : { kind: 'idle' };
+    checking ||
+    mutation.unknown ||
+    mutation.needsRead ||
+    (mutation.outcome === 'conflict' && !mutation.superseded);
+  const retryable =
+    mutation.retryable && !denied && policy.revision === mutation.variables?.input.revision;
+  const reload = () =>
+    void refresh()
+      .then(() => mutation.reset())
+      .catch(() => undefined);
+  const outcome: OutcomePresentation = mutation.unknown
+    ? { kind: 'unknown', recheck: () => void mutation.check() }
+    : mutation.needsRead
+      ? { kind: 'savedRefreshFailed', recheck: () => void mutation.refresh() }
+      : mutation.outcome === 'conflict' && !mutation.superseded
+        ? { kind: 'conflict', reload, inputPreserved: true }
+        : { kind: 'idle' };
+  const body = mutation.expired
+    ? t('management.permissions.expired')
+    : mutation.unknown && mutation.refreshError
+      ? t('management.permissions.checkFailed')
+      : retryable
+        ? t('management.permissions.notRecorded')
+        : undefined;
   const edit = (next: PermissionDraft) => {
     setSavedRevision(undefined);
     if (mutation.error && !locked) mutation.reset();
@@ -484,7 +511,8 @@ function PermissionForm({
       ))}
     </nav>
   );
-  const saveGuard = outcome.kind !== 'idle' || mutation.error || conflicts.size;
+  const saveGuard =
+    outcome.kind !== 'idle' || mutation.error || conflicts.size || mutation.superseded;
   const review = (key: SettingKey) => {
     const [label, before, after] = values(key);
     return (
@@ -493,28 +521,39 @@ function PermissionForm({
         <span>
           {before} <b>→</b> {after}
         </span>
-        <Button
-          variant="link"
-          disabled={locked}
-          size="sm"
-          aria-label={t('management.permissions.restoreItem', { name: label })}
-          onClick={(event) => {
-            const buttons = Array.from(
-              event.currentTarget.closest('.perm-review')!.querySelectorAll('button'),
-            );
-            const index = buttons.indexOf(event.currentTarget);
-            (buttons[index + 1] ?? buttons[index - 1])?.focus();
-            restore(key);
-            if (dirty === 1) setConfirm(false);
-          }}
-        >
-          {t('management.permissions.restore')}
-        </Button>
+        {!retrying ? (
+          <Button
+            variant="link"
+            disabled={locked}
+            size="sm"
+            aria-label={t('management.permissions.restoreItem', { name: label })}
+            onClick={(event) => {
+              const buttons = Array.from(
+                event.currentTarget.closest('.perm-review')!.querySelectorAll('button'),
+              );
+              const index = buttons.indexOf(event.currentTarget);
+              (buttons[index + 1] ?? buttons[index - 1])?.focus();
+              restore(key);
+              if (dirty === 1) setConfirm(null);
+            }}
+          >
+            {t('management.permissions.restore')}
+          </Button>
+        ) : null}
       </li>
     );
   };
+  if (denied) return <ErrorState error={mutation.refreshError ?? mutation.error} />;
   return (
     <div className="perm-editor" hidden={challenge}>
+      {readError && !mutation.needsRead && !challenge && (
+        <ErrorState
+          error={readError}
+          onRetry={
+            mutation.outcome === 'conflict' ? reload : () => void refresh().catch(() => undefined)
+          }
+        />
+      )}
       <div className="perm-top">
         <div className="perm-line">
           <h2>{t('management.permissions.reviewFor', { name })}</h2>
@@ -546,7 +585,7 @@ function PermissionForm({
         </Note>
       )}
       {updated && !conflicts.size && <Note>{t('management.permissions.rebase')}</Note>}
-      {savedRevision && mutation.outcome === 'confirmed' && !mutation.isPending && !dirty && (
+      {savedRevision && mutation.outcome === 'confirmed' && !checking && !dirty && (
         <div role="status" className="perm-status" ref={feedback} tabIndex={-1}>
           {savedRevision === policy.revision ? (
             <OutcomeNote outcome={{ kind: 'saved' }} />
@@ -624,8 +663,19 @@ function PermissionForm({
       </div>
       {saveGuard ? (
         <div className="perm-status" tabIndex={-1} ref={feedback}>
-          {mutation.error && outcome.kind === 'idle' ? <ErrorState error={mutation.error} /> : null}
-          <OutcomeNote outcome={outcome} busy={mutation.isPending} />
+          {mutation.superseded ? (
+            <Note tone="warn">{t('management.permissions.newer')}</Note>
+          ) : mutation.error && outcome.kind === 'idle' ? (
+            <ErrorState error={mutation.error} />
+          ) : null}
+          <OutcomeNote outcome={outcome} busy={checking} body={body} />
+          {retryable ? (
+            <div className="nb-actions">
+              <Button disabled={checking} onClick={() => setConfirm('retry')}>
+                {t('management.permissions.reviewRetry')}
+              </Button>
+            </div>
+          ) : null}
           {problem}
         </div>
       ) : null}
@@ -652,19 +702,30 @@ function PermissionForm({
           resetView();
           mutation.reset();
         }}
-        onSave={() => setConfirm(true)}
+        onSave={() => setConfirm('save')}
       />
       <ConfirmDialog
-        open={confirm}
+        open={confirm !== null}
         title={t('management.permissions.beforeAfter')}
-        description={t('management.permissions.confirmFor', { name, count: dirty })}
-        confirmLabel={t('management.permissions.save')}
-        confirmDisabled={!payload || !dirty || !!conflicts.size || locked}
-        onCancel={() => setConfirm(false)}
+        description={
+          <UserActionDescription user={{ id: userId, username: name }}>
+            {t('management.permissions.confirmFor', { count: dirty })}
+            {retrying ? <Note tone="warn">{t('management.permissions.retryHelp')}</Note> : null}
+          </UserActionDescription>
+        }
+        confirmLabel={t(
+          retrying ? 'management.permissions.retrySave' : 'management.permissions.save',
+        )}
+        confirmDisabled={
+          !payload || !dirty || !!conflicts.size || checking || (retrying ? !retryable : locked)
+        }
+        onCancel={() => setConfirm(null)}
         onConfirm={() => {
-          setConfirm(false);
-          if (payload && dirty && !conflicts.size && !locked)
-            void mutation.mutateAsync(payload).catch(() => undefined);
+          setConfirm(null);
+          if (!payload || !dirty || conflicts.size || checking) return;
+          if (retrying) {
+            if (retryable) void mutation.retry();
+          } else if (!locked) mutation.submit(payload);
         }}
       >
         <div className="perm-review">

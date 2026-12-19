@@ -175,7 +175,7 @@ The administrator station exposes the following authoritative keys. Unknown keys
 | `game_bidding_{tier1,tier2,tier3}_enabled`, `game_likes_{quick,standard}_enabled` | boolean | `false`; each mode gates new admission |
 | `game_{game}_{mode}_ticket_milli` | positive integer millicredits | Bidding defaults: 5000/10000/50000 credits; Likes quick/standard: 5000/25000 credits. Frozen entry price; use the dedicated game configuration form; wire prices are canonical credit strings |
 | `game_{game}_{mode}_rake_{platform,welfare,thursday}_bp` | integer `[0,9999]` | each `0`; the three rates must sum below 10000 and apply only to the losing entry |
-| `site_name` | non-empty text, ≤256 bytes | display name; frontend falls back when unset |
+| `site_name` | text, ≤256 UTF-8 bytes | Both sites show this name. Save an empty string to restore `NonbiriAPI`. |
 | `site_logo_url` | text, ≤2048 bytes, blank allowed | display image URL; blank uses the default mark |
 | `artwork_r18_disabled` | boolean | `true`; disables R-18 built-in artwork, preserving collections and saved preferences. Administrator-only writes; the same boolean is included in both user views and the authenticated admin response |
 | `announcement_epoch` | read-only opaque ID | generated for each fresh database and used to isolate announcement caches |

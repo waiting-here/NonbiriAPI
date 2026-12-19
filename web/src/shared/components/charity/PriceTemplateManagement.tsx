@@ -13,6 +13,7 @@ import {
   type CharityPriceTemplate,
 } from '@shared/operations/charityPriceTemplates';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -25,7 +26,7 @@ import {
   Button,
   DataTable,
   Field,
-  FilterBar,
+  TextFilterBar,
   Note,
   OutcomeNote,
   Panel,
@@ -35,8 +36,17 @@ import {
   Toggle,
 } from '../ui';
 import { PriceConfigFields } from './PriceConfigFields';
+import { PriceErrorLink } from './PriceInputField';
 import { PriceConfigBrief } from './PriceConfigSummary';
-import { draftPriceConfig, priceDraft, priceDraftError, priceDraftSignature } from './priceDraft';
+import {
+  isPriceInputError,
+  draftPriceConfig,
+  priceDraft,
+  priceDraftError,
+  priceDraftSignature,
+} from './priceDraft';
+import { applySavedFields, mergePriceEdits, type RevisionChange } from './priceRevision';
+import { PriceRevisionReview, ReloadPriceDraft } from './PriceRevisionReview';
 import { oneParam, selectedID } from './managementFields';
 
 const templateRoot = (role: CharityRole) => [...charityKeys.root(role), 'price-templates'] as const;
@@ -54,14 +64,13 @@ export function PriceTemplateManagement({
   const root = templateRoot(role);
   const formatTime = useDateTimeFormatter();
   const [params, setParams] = useSearchState();
-  const rawQuery = oneParam(params, 'template_q');
-  const q = validManagementSearch(rawQuery) ? rawQuery : '';
+  const q = oneParam(params, 'template_q').trim();
+  const queryValid = validManagementSearch(q);
   const rawState = oneParam(params, 'template_state');
   const state = rawState === 'enabled' || rawState === 'disabled' ? rawState : 'all';
   const target =
     oneParam(params, 'price_template') === 'new' ? 'new' : selectedID(params, 'price_template');
-  const [search, setSearch] = useState({ q, text: q });
-  const searchText = search.q === q ? search.text : q;
+  const [searchText, setSearch] = useSearchDraft(q, 'template_q');
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'price-template-management',
@@ -72,6 +81,7 @@ export function PriceTemplateManagement({
   const list = useQuery({
     queryKey: [...root, 'list', accountId, q, state, pager.page, pager.pageSize],
     queryFn: ({ signal }) => getPriceTemplates(role, q, state, pager.page, pager.pageSize, signal),
+    enabled: queryValid,
     retry: false,
   });
   const detail = useQuery({
@@ -131,13 +141,23 @@ export function PriceTemplateManagement({
     return target === 'new' ? (
       <PriceTemplateEditor
         role={role}
-        key="new"
+        key={accountId + ':new'}
+        accountId={accountId}
+        onCreated={(id) =>
+          setParams(
+            (next) => {
+              if (oneParam(next, 'price_template') === 'new') next.set('price_template', id);
+              return next;
+            },
+            { replace: true },
+          )
+        }
         onBack={back}
         onCapabilityLoss={onCapabilityLoss}
       />
     ) : detail.isPending ? (
       <LoadingState />
-    ) : detail.error ? (
+    ) : detail.error && !detail.data ? (
       <>
         <Button onClick={back}>{t('common.templateManagement.back')}</Button>
         <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
@@ -145,7 +165,8 @@ export function PriceTemplateManagement({
     ) : (
       <PriceTemplateEditor
         role={role}
-        key={target}
+        key={accountId + ':' + target}
+        accountId={accountId}
         initial={detail.data}
         onBack={back}
         onCapabilityLoss={onCapabilityLoss}
@@ -179,141 +200,146 @@ export function PriceTemplateManagement({
       />
       <Panel>
         <PanelBody>
-          <FilterBar
+          <TextFilterBar
+            appliedValue={q}
             query={list}
             activeCount={state === 'all' ? 0 : 1}
             onReset={() => {
-              setSearch({ q: '', text: '' });
+              setSearch('');
               filter('', 'all');
             }}
-            onSubmit={() => {
-              if (validManagementSearch(searchText)) filter(searchText.trim());
-            }}
-            search={
-              <>
-                <Field label={t('common.search')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="search"
-                      placeholder={t('common.workflow.templateSearch')}
-                      value={searchText}
-                      onChange={(e) => setSearch({ q, text: e.target.value })}
-                    />
-                  )}
-                </Field>
-                <Field label={t('common.workflow.templateState')} size="short">
-                  {(props) => (
-                    <select
-                      {...props}
-                      value={state}
-                      onChange={(e) => filter(q, e.target.value as typeof state)}
-                    >
-                      <option value="all">{t('common.all')}</option>
-                      <option value="enabled">{t('common.enabled')}</option>
-                      <option value="disabled">{t('common.disabled')}</option>
-                    </select>
-                  )}
-                </Field>
-              </>
-            }
-          />
-          {list.isPending ? (
-            <LoadingState />
-          ) : list.error ? (
-            <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-          ) : (
-            <>
-              {list.data.data.length ? (
-                <DataTable
-                  caption={t('common.workflow.templates')}
-                  rows={list.data.data}
-                  rowKey={(row) => row.id}
-                  columns={[
-                    {
-                      key: 'name',
-                      header: t('common.workflow.templateName'),
-                      cell: 'title',
-                      render: (row) => (
-                        <>
-                          <strong className="nb-template-name" title={row.name}>
-                            {row.name}
-                          </strong>
-                          {row.description ? (
-                            <TextSummary text={row.description} className="nb-small nb-muted" />
-                          ) : null}
-                        </>
-                      ),
-                    },
-                    {
-                      key: 'state',
-                      header: t('common.workflow.templateState'),
-                      cell: 'status',
-                      render: (row) => (
-                        <StatusBadge tone={row.enabled ? 'ok' : 'neutral'}>
-                          {t(row.enabled ? 'common.enabled' : 'common.disabled')}
-                        </StatusBadge>
-                      ),
-                    },
-                    {
-                      key: 'price',
-                      header: t('common.operations.charity.pricing'),
-                      cell: 'meta',
-                      render: (row) => <PriceConfigBrief config={row} role={role} />,
-                    },
-                    {
-                      key: 'updated',
-                      header: t('common.templateManagement.updated'),
-                      cell: 'meta',
-                      render: (row) => formatTime(row.updated_at),
-                    },
-                    {
-                      key: 'actions',
-                      header: t('common.workflow.actions'),
-                      cell: 'action',
-                      align: 'action',
-                      render: (row) => (
-                        <Button
-                          id={`edit-price-template-${row.id}`}
-                          disabled={list.isFetching}
-                          onClick={() => select(row.id)}
-                        >
-                          {t('common.edit')}
-                        </Button>
-                      ),
-                    },
-                  ]}
-                />
-              ) : (
-                <EmptyState
-                  title={t('common.workflow.noTemplates')}
-                  body={t('common.templateManagement.empty')}
-                />
+            onSubmit={(term) => filter(term)}
+            label={t('common.search')}
+            placeholder={t('common.workflow.templateSearch')}
+            value={searchText}
+            onChange={setSearch}
+            trim
+          >
+            <Field label={t('common.workflow.templateState')} size="short">
+              {(props) => (
+                <select
+                  {...props}
+                  value={state}
+                  onChange={(e) => filter(q, e.target.value as typeof state)}
+                >
+                  <option value="all">{t('common.all')}</option>
+                  <option value="enabled">{t('common.enabled')}</option>
+                  <option value="disabled">{t('common.disabled')}</option>
+                </select>
               )}
-              <PagePagination
-                alwaysShowJump
-                metadata={list.data.pagination}
-                requestedPage={pager.page}
-                onPageChange={pager.setPage}
-                onPageSizeChange={pager.setPageSize}
-                busy={list.isFetching}
-              />
-            </>
-          )}
+            </Field>
+          </TextFilterBar>
+          <div {...pager.results(t('common.workflow.templates'))} className="nb-stack">
+            {!queryValid ? null : list.isPending ? (
+              <LoadingState />
+            ) : list.error ? (
+              <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+            ) : (
+              <>
+                {list.data.data.length ? (
+                  <DataTable
+                    caption={t('common.workflow.templates')}
+                    rows={list.data.data}
+                    rowKey={(row) => row.id}
+                    columns={[
+                      {
+                        key: 'name',
+                        header: t('common.workflow.templateName'),
+                        cell: 'title',
+                        render: (row) => (
+                          <>
+                            <strong className="nb-template-name" title={row.name}>
+                              {row.name}
+                            </strong>
+                            {row.description ? (
+                              <TextSummary text={row.description} className="nb-small nb-muted" />
+                            ) : null}
+                          </>
+                        ),
+                      },
+                      {
+                        key: 'state',
+                        header: t('common.workflow.templateState'),
+                        cell: 'status',
+                        render: (row) => (
+                          <StatusBadge tone={row.enabled ? 'ok' : 'neutral'}>
+                            {t(row.enabled ? 'common.enabled' : 'common.disabled')}
+                          </StatusBadge>
+                        ),
+                      },
+                      {
+                        key: 'price',
+                        header: t('common.operations.charity.pricing'),
+                        cell: 'meta',
+                        render: (row) => <PriceConfigBrief config={row} role={role} />,
+                      },
+                      {
+                        key: 'updated',
+                        header: t('common.templateManagement.updated'),
+                        cell: 'meta',
+                        render: (row) => formatTime(row.updated_at),
+                      },
+                      {
+                        key: 'actions',
+                        header: t('common.workflow.actions'),
+                        cell: 'action',
+                        align: 'action',
+                        render: (row) => (
+                          <Button
+                            id={`edit-price-template-${row.id}`}
+                            disabled={list.isFetching}
+                            onClick={() => select(row.id)}
+                          >
+                            {t('common.edit')}
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                ) : (
+                  <EmptyState
+                    title={t('common.workflow.noTemplates')}
+                    body={t('common.templateManagement.empty')}
+                  />
+                )}
+                <PagePagination
+                  alwaysShowJump
+                  metadata={list.data.pagination}
+                  {...pager.controls}
+                  busy={list.isFetching}
+                />
+              </>
+            )}
+          </div>
         </PanelBody>
       </Panel>
     </div>
   );
 }
 
+function templateDraft(value?: CharityPriceTemplate) {
+  return {
+    ...priceDraft(value),
+    name: value?.name ?? '',
+    description: value?.description ?? '',
+    enabled: value?.enabled ?? true,
+  };
+}
+
+type TemplateDraft = ReturnType<typeof templateDraft>;
+
 function PriceTemplateEditor({
+  accountId,
   role,
   initial,
+  onCreated,
   onBack,
   onCapabilityLoss,
 }: {
+  accountId: string;
   role: CharityRole;
   initial?: CharityPriceTemplate;
+  onCreated?: (id: string) => void;
   onBack: () => void;
   onCapabilityLoss?: () => void;
 }) {
@@ -321,43 +347,40 @@ function PriceTemplateEditor({
   const client = useQueryClient();
   const root = templateRoot(role);
   const [base, setBase] = useState(initial);
-  const [draft, setDraft] = useState(() => priceDraft(initial));
-  const [metadata, setMetadata] = useState(() => ({
-    name: initial?.name ?? '',
-    description: initial?.description ?? '',
-    enabled: initial?.enabled ?? true,
-  }));
-  const signature = () => JSON.stringify([metadata, priceDraftSignature(draft)]);
-  const [saved, setSaved] = useState(signature);
+  const [draft, setDraft] = useState(() => templateDraft(initial));
+  const [changes, setChanges] = useState<RevisionChange<TemplateDraft>[]>([]);
+  const [saved, setSaved] = useState(() => priceDraftSignature(draft));
   const [deleting, setDeleting] = useState(false);
   const [latestLoaded, setLatestLoaded] = useState(false);
   const heading = useRef<HTMLDivElement>(null);
+  const pricingRoot = useRef<HTMLDivElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
   }, []);
-  const accept = (value: CharityPriceTemplate) => {
+  const accept = (value?: CharityPriceTemplate) => {
+    const next = templateDraft(value);
     setBase(value);
-    const fields = priceDraft(value);
-    const meta = { name: value.name, description: value.description, enabled: value.enabled };
-    setDraft(fields);
-    setMetadata(meta);
-    setSaved(JSON.stringify([meta, priceDraftSignature(fields)]));
+    setDraft(next);
+    setSaved(priceDraftSignature(next));
+    setChanges([]);
     setLatestLoaded(false);
   };
-  const refresh = () => client.invalidateQueries({ queryKey: root }, { throwOnError: true });
-  const refreshAfterDelete = async () => {
-    await client.invalidateQueries({ queryKey: [...root, 'list'] }, { throwOnError: true });
-    await client.invalidateQueries(
-      {
-        queryKey: root,
-        predicate: (query) =>
-          query.queryKey[root.length] !== 'detail' &&
-          query.queryKey[root.length] !== 'reload' &&
-          query.queryKey[root.length] !== 'list',
-      },
-      { throwOnError: true },
-    );
+  // Lists and references handle their own read failures. They must not
+  // hold a successful write open or cause a second create.
+  const refreshLists = () => {
+    void client.invalidateQueries({
+      queryKey: root,
+      predicate: (query) => query.queryKey[root.length] !== 'detail',
+    });
+  };
+  const refresh = async ({ id }: Parameters<typeof savePriceTemplate>[1]) => {
+    refreshLists();
+    if (id)
+      await client.invalidateQueries(
+        { queryKey: [...root, 'detail', accountId, id], exact: true },
+        { throwOnError: true },
+      );
   };
   const save = useRetainedOperation<Parameters<typeof savePriceTemplate>[1], CharityPriceTemplate>(
     (input, key) => savePriceTemplate(role, input, key),
@@ -366,14 +389,19 @@ function PriceTemplateEditor({
   );
   const remove = useRetainedOperation<{ id: string; revision: string }, void>(
     (input, key) => deletePriceTemplate(role, input.id, input.revision, key),
-    refreshAfterDelete,
+    refreshLists,
     charityKeys.root(role),
   );
   useEffect(() => {
-    if (remove.outcome === 'confirmed') onBack();
-  }, [remove.outcome, onBack]);
+    if (!onCreated || !base || save.outcome !== 'confirmed' || save.isPending) return;
+    client.setQueryData([...templateRoot(role), 'detail', accountId, base.id], base);
+    onCreated(base.id);
+  }, [accountId, base, client, onCreated, role, save.isPending, save.outcome]);
+  useEffect(() => {
+    if (remove.outcome === 'confirmed' && !remove.isPending) onBack();
+  }, [remove.outcome, remove.isPending, onBack]);
   const latest = useQuery({
-    queryKey: [...root, 'reload', base?.id],
+    queryKey: [...root, 'detail', accountId, base?.id],
     queryFn: ({ signal }) => getPriceTemplate(role, base!.id, signal),
     enabled: false,
     retry: false,
@@ -384,7 +412,15 @@ function PriceTemplateEditor({
   useEffect(() => {
     if (lost) onCapabilityLoss?.();
   }, [lost, onCapabilityLoss]);
+  const outcome = save.outcome !== 'idle' ? save : remove;
+  const needsReload =
+    !!base &&
+    (outcome.outcome === 'conflict' ||
+      latest.isError ||
+      (!!latest.data && BigInt(latest.data.revision) > BigInt(base.revision)));
+  const unresolved = changes.some((change) => change.conflict);
   const locked =
+    latest.isFetching ||
     save.isPending ||
     remove.isPending ||
     save.outcome === 'unknown' ||
@@ -393,40 +429,48 @@ function PriceTemplateEditor({
     remove.outcome === 'refresh-failed';
   const validation = priceDraftError(draft);
   const nameValid =
-    !!metadata.name.trim() &&
-    Array.from(metadata.name.trim()).length <= 80 &&
-    !/[\p{Cc}\p{Cf}]/u.test(metadata.name);
-  const descriptionValid = !exceedsCodePointLimit(metadata.description, 500);
+    !!draft.name.trim() &&
+    Array.from(draft.name.trim()).length <= 80 &&
+    !/[\p{Cc}\p{Cf}]/u.test(draft.name);
+  const descriptionValid = !exceedsCodePointLimit(draft.description, 500);
   const valid = nameValid && descriptionValid && !validation;
-  const dirty = signature() !== saved;
+  const dirty = priceDraftSignature(draft) !== saved;
   const resetOutcome = () => {
+    if (needsReload) return;
     save.reset();
     remove.reset();
     setLatestLoaded(false);
   };
   const submit = () => {
     const config = draftPriceConfig(draft);
-    if (!valid || !config || locked) return;
+    if (!valid || !config || locked || needsReload || unresolved) return;
+    remove.reset();
     save.mutate(
       {
         ...config,
-        ...metadata,
-        name: metadata.name.trim(),
+        name: draft.name.trim(),
+        description: draft.description,
+        enabled: draft.enabled,
         ...(base ? { id: base.id, expected_revision: base.revision } : {}),
       },
       { onSuccess: accept },
     );
   };
   const reload = async () => {
+    if (!base || locked) return;
     const result = await latest.refetch();
-    if (result.data) {
-      setBase(result.data);
-      resetOutcome();
-      setLatestLoaded(true);
-    }
+    if (!result.isSuccess || result.data.id !== base.id) return;
+    const next = templateDraft(result.data);
+    const merged = mergePriceEdits(templateDraft(base), draft, next, changes);
+    setBase(result.data);
+    setSaved(priceDraftSignature(next));
+    setDraft(merged.draft);
+    setChanges(merged.changes);
+    save.reset();
+    remove.reset();
+    setLatestLoaded(true);
   };
   if (lost) return <Note tone="bad">{t('common.operations.charity.accessLost')}</Note>;
-  const outcome = save.outcome !== 'idle' ? save : remove;
   return (
     <div className="nb-form nb-template-editor" ref={heading} tabIndex={-1}>
       <DraftLeaveGuard dirty={dirty && !remove.isSuccess} />
@@ -444,12 +488,29 @@ function PriceTemplateEditor({
         }
         actions={
           base ? (
-            <Button variant="danger" disabled={locked} onClick={() => setDeleting(true)}>
+            <Button
+              variant="danger"
+              disabled={locked || needsReload || unresolved}
+              onClick={() => setDeleting(true)}
+            >
               {t('common.workflow.deleteTemplate')}
             </Button>
           ) : undefined
         }
       />
+      {remove.outcome === 'failed' && <ErrorState error={remove.error} />}
+      {remove.outcome === 'unknown' && remove.variables && (
+        <Note
+          tone="warn"
+          action={
+            <Button disabled={remove.isPending} onClick={() => remove.mutate(remove.variables!)}>
+              {t('common.donationReview.retrySame')}
+            </Button>
+          }
+        >
+          {t('common.operations.charity.deleteUnknown')}
+        </Note>
+      )}
       <Panel>
         <PanelBody>
           <fieldset className="nb-form nb-price-fields-section" disabled={locked}>
@@ -460,10 +521,10 @@ function PriceTemplateEditor({
               {(props) => (
                 <input
                   {...props}
-                  value={metadata.name}
+                  value={draft.name}
                   onChange={(event) => {
                     resetOutcome();
-                    setMetadata({ ...metadata, name: event.target.value });
+                    setDraft({ ...draft, name: event.target.value });
                   }}
                 />
               )}
@@ -480,10 +541,10 @@ function PriceTemplateEditor({
                 <textarea
                   {...props}
                   rows={3}
-                  value={metadata.description}
+                  value={draft.description}
                   onChange={(event) => {
                     resetOutcome();
-                    setMetadata({ ...metadata, description: event.target.value });
+                    setDraft({ ...draft, description: event.target.value });
                   }}
                 />
               )}
@@ -491,13 +552,14 @@ function PriceTemplateEditor({
             <Toggle
               disabled={locked}
               label={t('common.workflow.templateEnabled')}
-              checked={metadata.enabled}
+              checked={draft.enabled}
               onChange={(enabled) => {
                 resetOutcome();
-                setMetadata({ ...metadata, enabled });
+                setDraft({ ...draft, enabled });
               }}
             />
             <PriceConfigFields
+              rootRef={pricingRoot}
               disabled={locked}
               role={role}
               value={draft}
@@ -512,7 +574,9 @@ function PriceTemplateEditor({
           </fieldset>
         </PanelBody>
       </Panel>
-      {validation ? (
+      {isPriceInputError(validation) ? (
+        <PriceErrorLink root={pricingRoot} />
+      ) : validation ? (
         <Note tone="bad">
           {validation === 'recurringDiscount'
             ? t('common.operations.charity.validation.recurringDiscount')
@@ -522,22 +586,49 @@ function PriceTemplateEditor({
       {save.error && save.outcome !== 'conflict' && save.outcome !== 'unknown' ? (
         <ErrorState error={save.error} />
       ) : null}
-      {remove.error && remove.outcome !== 'conflict' && remove.outcome !== 'unknown' ? (
-        <ErrorState error={remove.error} />
-      ) : null}
-      {outcome.outcome === 'conflict' ? (
+      {needsReload && outcome.outcome !== 'refresh-failed' && outcome.outcome !== 'unknown' ? (
         <>
           <OutcomeNote
             outcome={{ kind: 'conflict' }}
             body={t('common.templateManagement.conflict')}
           />
-          <Button disabled={latest.isFetching} onClick={() => void reload()}>
-            {t('common.templateManagement.loadLatest')}
-          </Button>
+          <ReloadPriceDraft
+            disabled={locked}
+            conflict={outcome.outcome === 'conflict'}
+            load={() => void reload()}
+          />
         </>
       ) : null}
-      {latest.error ? <ErrorState error={latest.error} onRetry={() => void reload()} /> : null}
-      {latestLoaded ? (
+      {latest.error ? <ErrorState error={latest.error} /> : null}
+      {!needsReload && changes.length > 0 && (
+        <PriceRevisionReview
+          role={role}
+          changes={changes}
+          draft={draft}
+          describe={(field) => {
+            if (field === 'name')
+              return {
+                label: t('common.workflow.templateName'),
+                value: (data) => data.name || t('common.priceReview.empty'),
+              };
+            if (field === 'description')
+              return {
+                label: t('common.workflow.templateDescription'),
+                value: (data) => data.description || t('common.priceReview.empty'),
+              };
+            return {
+              label: t('common.workflow.templateEnabled'),
+              value: (data) => t(data.enabled ? 'common.enabled' : 'common.disabled'),
+            };
+          }}
+          decide={(change, useSaved) => {
+            if (useSaved) setDraft((current) => applySavedFields(current, change));
+            setChanges((current) => current.filter((c) => c !== change));
+            setLatestLoaded(false);
+          }}
+        />
+      )}
+      {!needsReload && latestLoaded && !changes.length ? (
         <Note>
           {t('common.templateManagement.latestLoaded', {
             name: base?.name,
@@ -551,16 +642,12 @@ function PriceTemplateEditor({
           outcome={{ kind: 'savedRefreshFailed', recheck: () => void outcome.refresh() }}
         />
       ) : null}
-      {outcome.outcome === 'unknown' ? (
+      {save.outcome === 'unknown' && save.variables ? (
         <>
           <OutcomeNote outcome={{ kind: 'unknown' }} />
           <Button
-            disabled={outcome.isPending}
-            onClick={() => {
-              if (save.outcome === 'unknown' && save.variables)
-                save.mutate(save.variables, { onSuccess: accept });
-              else if (remove.variables) remove.mutate(remove.variables);
-            }}
+            disabled={save.isPending}
+            onClick={() => save.mutate(save.variables!, { onSuccess: accept })}
           >
             {t('common.donationReview.retrySame')}
           </Button>
@@ -569,7 +656,7 @@ function PriceTemplateEditor({
       <SaveBar
         dirtyCount={dirty ? 1 : 0}
         busy={locked}
-        saveDisabled={!valid}
+        saveDisabled={!valid || needsReload || unresolved}
         scope={base?.name ?? t('common.workflow.createTemplate')}
         saveLabel={
           base
@@ -580,14 +667,7 @@ function PriceTemplateEditor({
         dirtyLabel={() => t('common.templateManagement.unsaved')}
         onSave={submit}
         onDiscard={() => {
-          if (base) accept(base);
-          else {
-            const fields = priceDraft();
-            const meta = { name: '', description: '', enabled: true };
-            setDraft(fields);
-            setMetadata(meta);
-            setSaved(JSON.stringify([meta, priceDraftSignature(fields)]));
-          }
+          accept(base);
           resetOutcome();
         }}
       />
@@ -595,12 +675,22 @@ function PriceTemplateEditor({
         <ConfirmDialog
           open
           danger
-          title={t('common.templateManagement.delete', { name: base.name })}
-          description={t('common.workflow.deleteTemplateHelp')}
+          title={t('common.templateManagement.delete')}
+          description={
+            <>
+              <strong className="nb-wrap-anywhere">
+                #{base.id} · {base.name}
+              </strong>
+              <p>{t('common.workflow.deleteTemplateHelp')}</p>
+            </>
+          }
+          confirmDisabled={locked || needsReload || unresolved}
           confirmLabel={t('common.workflow.deleteTemplate')}
           onCancel={() => setDeleting(false)}
           onConfirm={() => {
             setDeleting(false);
+            if (locked || needsReload || unresolved) return;
+            save.reset();
             remove.mutate({ id: base.id, revision: base.revision });
           }}
         />

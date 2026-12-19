@@ -98,7 +98,6 @@ export const permissionGroups: PermissionGroup[] = [
       'announcements.manage',
       'maintenance.read',
       'maintenance.enable',
-      'egress.read',
       'automation',
     ],
     pairs: [

@@ -86,7 +86,7 @@ func toolResultTooLarge(name, reason string) json.RawMessage {
 		retry = "请指定 model_id 或名称子串 query 缩小范围后重试。"
 	case "charity_binding_presets":
 		filters = []string{"donation_id", "channel_id", "query"}
-		retry = "请指定 donation_id，再用名称子串 query 或已读取的 channel_id 缩小预设范围后重试。"
+		retry = "请指定 donation_id，再用渠道名或主地址的一部分作为 query，也可以指定已读取的 channel_id。"
 	case "users":
 		filters = []string{"user_id", "query"}
 		retry = "请指定站内 user_id 读取一个账号详情，或用用户名/Discord ID query 缩小列表范围后重试。"

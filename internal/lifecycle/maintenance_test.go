@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/worker"
 )
 
@@ -67,6 +68,38 @@ func retentionAdaptersWithRecorder(record func(string)) RetentionAdapters {
 		RPS: makeAdapter("rps"), Reports: makeAdapter("reports"), Donations: makeAdapter("donations"),
 		Bidding: makeAdapter("bidding"), Likes: makeAdapter("likes"), SteadyCatch: makeAdapter("steadycatch"), BlueWhale: makeAdapter("bluewhale"), Gwent: makeAdapter("gwent"), Blackjack: makeAdapter("blackjack"),
 		Charity: makeAdapter("charity"), Idempotency: makeAdapter("idempotency"), Secrets: makeAdapter("secrets"),
+	}
+}
+
+func TestRetentionWritesAreAttributedToTheirDomain(t *testing.T) {
+	f := newLifecycleTestFixture(t, 100)
+	config := f.config
+	config.Retention = retentionAdaptersWithRecorder(func(string) {})
+	write := func(ctx context.Context, _ int64, _ int, _ time.Time) (WorkResult, error) {
+		tx, err := f.store.DB().BeginTx(ctx, nil)
+		if err != nil {
+			return WorkResult{}, err
+		}
+		return WorkResult{}, tx.Commit()
+	}
+	config.Retention.Ledger = testRetentionAdapter{name: "ledger", run: write}
+	config.Retention.RequestLogs = testRetentionAdapter{name: "request_logs", run: write}
+	p := observability.NewPerformance()
+	f.store.SetConnectionObserver(p)
+	defer f.store.SetConnectionObserver(nil)
+	c := mustNewLifecycleCoordinator(t, config)
+	if err := c.runRetention(t.Context(), 100, nil, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	var labels []string
+	for _, row := range p.Drain() {
+		if strings.HasPrefix(row.Route, "occupancy.transaction.retention.") && row.Completed == 1 {
+			labels = append(labels, row.Route)
+		}
+	}
+	slices.Sort(labels)
+	if !slices.Equal(labels, []string{"occupancy.transaction.retention.ledger", "occupancy.transaction.retention.request_logs"}) {
+		t.Fatal(labels)
 	}
 }
 
@@ -493,49 +526,77 @@ func TestLedgerRetentionAdaptsWithinOnePass(t *testing.T) {
 }
 
 func TestRetentionSharesWriterAndRegrowsOnQuietBatches(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		pool, err := sql.Open("sqlite", ":memory:")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer pool.Close()
-		pool.SetMaxOpenConns(1)
-
-		var limits []int
-		run := func(ctx context.Context, now int64, limit int, _ time.Time) (WorkResult, error) {
-			limits = append(limits, limit)
-			if len(limits) == 1 {
-				// Another operation asks for the only writer while we have it.
-				conn, err := pool.Conn(ctx)
+	for _, tt := range []struct {
+		name, domain string
+		busy, want   []int
+		elapsed      time.Duration
+		cancel       bool
+	}{
+		{"other domain", "idempotency", []int{1}, []int{100, 25, 50, 100}, 0, false},
+		{"uncontended", "ledger", nil, []int{100, 100, 100}, 0, false},
+		{"one waiter", "ledger", []int{1}, []int{100, 25, 40, 40, 40, 40, 40, 80, 100}, time.Millisecond, false},
+		{"renewed contention", "ledger", []int{1, 4}, []int{100, 25, 40, 40, 25, 40, 40, 40, 40, 40, 80, 100}, 2 * time.Millisecond, false},
+		{"last batch", "ledger", []int{1}, []int{100}, 0, false},
+		{"canceled between batches", "ledger", []int{1}, []int{100}, time.Millisecond / 2, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pool, err := sql.Open("sqlite", ":memory:")
 				if err != nil {
-					return WorkResult{}, err
+					t.Fatal(err)
 				}
-				waiter := make(chan error, 1)
-				go func() { waiter <- pool.PingContext(ctx) }()
-				synctest.Wait()
-				if err = conn.Close(); err != nil {
-					return WorkResult{}, err
+				defer pool.Close()
+				pool.SetMaxOpenConns(1)
+				ctx := t.Context()
+				if tt.cancel {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, tt.elapsed)
+					defer cancel()
 				}
-				if err = <-waiter; err != nil {
-					return WorkResult{}, err
+				var limits []int
+				run := func(ctx context.Context, now int64, limit int, _ time.Time) (WorkResult, error) {
+					limits = append(limits, limit)
+					if slices.Contains(tt.busy, len(limits)) {
+						// Another operation asks for the only writer while we have it.
+						conn, err := pool.Conn(ctx)
+						if err != nil {
+							return WorkResult{}, err
+						}
+						waiter := make(chan error, 1)
+						go func() { waiter <- pool.PingContext(ctx) }()
+						synctest.Wait()
+						if err = conn.Close(); err != nil {
+							return WorkResult{}, err
+						}
+						if err = <-waiter; err != nil {
+							return WorkResult{}, err
+						}
+					}
+					return WorkResult{Processed: limit, More: len(limits) < len(tt.want) || tt.cancel}, nil
 				}
-			}
-			return WorkResult{Processed: limit, More: len(limits) < 4}, nil
-		}
-		batch := newMaintenanceBatch("ledger", run, true)
-		for {
-			more, err := batch.nextRetention(t.Context(), 123, pool)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !more {
-				break
-			}
-		}
-		if !slices.Equal(limits, []int{100, 25, 50, 100}) {
-			t.Fatal(limits)
-		}
-	})
+				batch := newMaintenanceBatch(tt.domain, run, true)
+				start := time.Now()
+				for {
+					more, err := batch.nextRetention(ctx, 123, pool)
+					if tt.cancel {
+						if more || !errors.Is(err, context.DeadlineExceeded) {
+							t.Fatal(more, err)
+						}
+						break
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !more {
+						break
+					}
+				}
+				if !slices.Equal(limits, tt.want) || time.Since(start) != tt.elapsed {
+					t.Fatal(limits, time.Since(start))
+				}
+			})
+		})
+	}
 }
 
 func TestMaintenanceBatchDeadline(t *testing.T) {

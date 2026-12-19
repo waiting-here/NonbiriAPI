@@ -3,13 +3,7 @@ import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { StatusBadge } from '@shared/components/ui';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import {
-  Card,
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  PageHeader,
-} from '@shared/components/States';
+import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { formatDateTime } from '@shared/utils/datetime';
@@ -88,86 +82,85 @@ export function AnnouncementsPage() {
         title={t('user.announcements.title')}
         description={t('user.announcements.description')}
       />
-      <QueryFeedback query={announcements} />
-      {session.error ? (
-        <ErrorState error={session.error} onRetry={() => void session.refetch()} />
-      ) : session.isPending || !accountID || announcements.isPending ? (
-        <LoadingState />
-      ) : announcements.error ? (
-        <ErrorState error={announcements.error} onRetry={() => void announcements.refetch()} />
-      ) : pageData ? (
-        <>
-          {pageData.data.length === 0 ? (
-            <EmptyState
-              title={t('user.announcements.empty')}
-              body={t('user.announcements.emptyBody')}
-            />
-          ) : (
-            <div className="announcement-list" aria-busy={busy}>
-              {pageData.data.map((item) => {
-                const key = announcementDismissalKey(accountID, item);
-                const dismissed = isAnnouncementDismissed(key);
-                return (
-                  <Card key={item.id} className="nb-stack">
-                    <div className="card-title-row">
-                      <h2>{item.title}</h2>
-                      <div className="nb-inline">
-                        {item.pinned ? (
-                          <StatusBadge tone="accent">
-                            {t('user.core.home.announcement.pinned')}
+      <div {...pager.results(t('user.announcements.title'))} className="nb-stack">
+        {!announcements.isPlaceholderData && <QueryFeedback query={announcements} />}
+        {session.error ? (
+          <ErrorState error={session.error} onRetry={() => void session.refetch()} />
+        ) : session.isPending ||
+          !accountID ||
+          announcements.isPending ||
+          announcements.isPlaceholderData ? (
+          <LoadingState />
+        ) : announcements.error ? (
+          <ErrorState error={announcements.error} onRetry={() => void announcements.refetch()} />
+        ) : pageData ? (
+          <>
+            {pageData.data.length === 0 ? (
+              <EmptyState
+                title={t('user.announcements.empty')}
+                body={t('user.announcements.emptyBody')}
+              />
+            ) : (
+              <div className="announcement-list" aria-busy={busy}>
+                {pageData.data.map((item) => {
+                  const key = announcementDismissalKey(accountID, item);
+                  const dismissed = isAnnouncementDismissed(key);
+                  return (
+                    <Card key={item.id} className="nb-stack">
+                      <div className="card-title-row">
+                        <h2>{item.title}</h2>
+                        <div className="nb-inline">
+                          {item.pinned ? (
+                            <StatusBadge tone="accent">
+                              {t('user.core.home.announcement.pinned')}
+                            </StatusBadge>
+                          ) : null}
+                          <StatusBadge tone={SEVERITY_TONES[item.severity]}>
+                            {t(SEVERITY_LABEL_KEYS[item.severity])}
                           </StatusBadge>
-                        ) : null}
-                        <StatusBadge tone={SEVERITY_TONES[item.severity]}>
-                          {t(SEVERITY_LABEL_KEYS[item.severity])}
-                        </StatusBadge>
+                        </div>
                       </div>
-                    </div>
-                    <p>{item.excerpt}</p>
-                    <p className="table-note">
-                      {formatDateTime(item.published_at)}
-                      {item.fallback_from
-                        ? ` · ${t('user.announcements.languageFallback', { language: t(LANGUAGE_LABEL_KEYS[item.effective_language]) })}`
-                        : ''}
-                    </p>
-                    <div className="nb-actions">
-                      <Link
-                        className="nb-btn nb-btn--secondary"
-                        to={`/announcements/${encodeURIComponent(item.id)}`}
-                        id={`read-${item.id}`}
-                        state={{ returnTo, announcementSource }}
-                        onClick={(event) => remember(event.currentTarget)}
-                      >
-                        {t('user.announcements.readMore')}
-                      </Link>
-                      {dismissed ? (
-                        <button
-                          type="button"
-                          className="nb-btn nb-btn--ghost"
-                          onClick={() => {
-                            restoreAnnouncement(key);
-                            void announcements.refetch();
-                          }}
+                      <p>{item.excerpt}</p>
+                      <p className="table-note">
+                        {formatDateTime(item.published_at)}
+                        {item.fallback_from
+                          ? ` · ${t('user.announcements.languageFallback', { language: t(LANGUAGE_LABEL_KEYS[item.effective_language]) })}`
+                          : ''}
+                      </p>
+                      <div className="nb-actions">
+                        <Link
+                          className="nb-btn nb-btn--secondary"
+                          to={`/announcements/${encodeURIComponent(item.id)}`}
+                          id={`read-${item.id}`}
+                          state={{ returnTo, announcementSource }}
+                          onClick={(event) => remember(event.currentTarget)}
                         >
-                          {t('user.announcements.restoreHomeSummary')}
-                        </button>
-                      ) : null}
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-          <PagePagination
-            metadata={pageData.pagination}
-            requestedPage={pager.page}
-            busy={busy}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-          />
-        </>
-      ) : (
-        <LoadingState />
-      )}
+                          {t('user.announcements.readMore')}
+                        </Link>
+                        {dismissed ? (
+                          <button
+                            type="button"
+                            className="nb-btn nb-btn--ghost"
+                            onClick={() => {
+                              restoreAnnouncement(key);
+                              void announcements.refetch();
+                            }}
+                          >
+                            {t('user.announcements.restoreHomeSummary')}
+                          </button>
+                        ) : null}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+            <PagePagination metadata={pageData.pagination} {...pager.controls} busy={busy} />
+          </>
+        ) : (
+          <LoadingState />
+        )}
+      </div>
     </div>
   );
 }

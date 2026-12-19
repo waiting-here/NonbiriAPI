@@ -175,7 +175,10 @@ func TestLargeBatchCleanupResumesAndProtectsCutoff(t *testing.T) {
 }
 func TestBoundaryNeverInfersSuccessAndExcludesReads(t *testing.T) {
 	s := fixture(t)
-	for _, path := range []string{"/admin/api/ai/driver/models", "/admin/api/rewards/preview", "/admin/api/fatfish/levels/validate", "/admin/api/games/duel/export", "/admin/api/donation-keys/failure-streak-reset/selection", "/api/steward/donation-keys/models/refresh/selection"} {
+	for _, path := range []string{"/admin/api/ai/driver/models", "/admin/api/rewards/preview", "/admin/api/fatfish/levels/validate", "/admin/api/games/duel/export", "/admin/api/donation-keys/failure-streak-reset/selection", "/api/steward/donation-keys/models/refresh/selection",
+		"/admin/api/donations/{id}/pending-review/status", "/api/steward/donations/{id}/uses/{useId}/status",
+		"/admin/api/donations/{id}/uses/{useId}/failure-streak-reset/status", "/api/steward/donations/{id}/uses/{useId}/rate-limit-release/status",
+	} {
 		if _, yes := DescribeRoute("POST", path); yes {
 			t.Fatal(path)
 		}
@@ -449,6 +452,108 @@ func TestCleanupSkipsActiveButDeletesUnknownAndContinues(t *testing.T) {
 	if e != nil || detail.Outcome != Succeeded {
 		t.Fatal(detail, e)
 	}
+}
+
+func TestHistoryCanFindFullSnapshotNames(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	prefix := strings.Repeat("海", 64)
+	name := prefix + strings.Repeat("🐳", 16)
+	previous := prefix + "旧名"
+	actor := prefix + "operator"
+	value := recordValue("full-name", 7200001, 1)
+	value.Items[0].TargetName = name
+	value.Items[0].Details.PreviousName = previous
+	value.Actor.Name = actor
+	id := insert(t, s, value)
+	other := recordValue("shorter-name", 7200002, 1)
+	other.Items[0].TargetName = prefix
+	second := insert(t, s, other)
+
+	for term, want := range map[string]int64{name: id, previous: id, actor: id, prefix: second} {
+		filter := Filter{Search: term}
+		page, err := s.Query(ctx, 1, Query{Filter: filter})
+		if err != nil || page.View != "operations" || page.Total != 1 || len(page.Operations) != 1 || page.Operations[0].ID != want {
+			t.Errorf("search with %d bytes: want operation %d, got %+v, %v", len(term), want, page, err)
+			continue
+		}
+		prepared, err := s.PrepareCleanup(ctx, 1, CleanupRequest{Filter: filter})
+		if err != nil || prepared.All || prepared.Filter != filter || prepared.CutoffMaxID != second {
+			t.Errorf("scope with %d bytes: got %+v, %v", len(term), prepared, err)
+		}
+	}
+	for _, filter := range []Filter{{Search: name + "a"}, {TargetKind: "donation", TargetID: previous}, {ActorID: actor}, {AuthorizerID: actor}} {
+		if _, err := s.Query(ctx, 1, Query{Filter: filter}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("oversized filter %+v: %v", filter, err)
+		}
+		if _, err := s.PrepareCleanup(ctx, 1, CleanupRequest{Filter: filter}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("oversized cleanup filter %+v: %v", filter, err)
+		}
+	}
+}
+
+func TestHistorySearchKeepsNamesDistinctFromOperationNumbers(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	first := insert(t, s, recordValue("unrelated", 7200001, 0))
+	if first != 1 {
+		t.Fatalf("expected operation 1, got %d", first)
+	}
+	named := recordValue("named", 7200002, 513)
+	named.Items[0].TargetName = "001"
+	named.Items[0].TargetID = "8"
+	match := insert(t, s, named)
+	prepared, err := s.PrepareCleanup(ctx, 1, CleanupRequest{Filter: Filter{Search: "001"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	named.EventID = "newer"
+	newer := insert(t, s, named)
+	check := func(term string, cutoff int64, want ...int64) {
+		t.Helper()
+		page, err := s.Query(ctx, 1, Query{Filter: Filter{Search: term}, SnapshotMaxID: cutoff})
+		if err != nil || page.Total != int64(len(want)) || len(page.Operations) != len(want) {
+			t.Fatalf("search %q at %d: total=%d rows=%d want %v, error %v", term, cutoff, page.Total, len(page.Operations), want, err)
+		}
+		for i, id := range want {
+			if page.Operations[i].ID != id {
+				t.Fatalf("search %q at %d: row %d has ID %d, want %d", term, cutoff, i, page.Operations[i].ID, id)
+			}
+		}
+	}
+	check("1", 0, first)
+	check("001", 0, newer, match)
+	check("+1", 0)
+	check("001", prepared.CutoffMaxID, match)
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	job, err := s.ApplyCleanupTx(ctx, tx, 1, "cleanup_exact_name", prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	// The term is on the first item. Resume after that item's removal.
+	if active, err := s.Step(ctx); err != nil || !active {
+		t.Fatal(active, err)
+	}
+	s = New(s.DB, s.ReadDB)
+	if _, err := s.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	status, err := s.CleanupStatus(ctx, 1, job.ID)
+	if err != nil || status.State != "completed" || status.DeletedOperations != 1 || status.DeletedItems != 513 {
+		t.Fatal(status, err)
+	}
+	// The cleanup receipts also have a legitimate target ID of "1".
+	check("unrelated", 0, first)
+	check("001", 0, newer)
+	check("named", 0)
 }
 
 func TestOperationTotalsUseSameFilteredSnapshot(t *testing.T) {

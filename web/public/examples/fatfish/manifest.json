@@ -1,134 +1,188 @@
 {
   "examples": [
     {
-      "adaptation": "All fish and a movable obstacle start on the board, with two optional tools on the outside workbench; a turn zone leads to the bowl.",
-      "bytes": 7521,
-      "content_hash": "1654d69acddae4ed3898749f02c8c3ba2ccc72998e573df380bca70838424dba",
+      "adaptation": "Fish wait at the first obstacle. Two spare pieces on the workbench can change the route.",
+      "bytes": 7955,
+      "content_hash": "ea80231c1cdd7a341e7b1f262abe193a497809fddbe9386fe589ab50742d3325",
       "coverage": [
         "all_initial",
         "preplaced_tool",
         "outside_workbench",
         "movable_tool",
-        "turn"
+        "turn",
+        "direction_oneway"
       ],
       "id": "01-first-rice",
-      "raw_sha256": "c460024843481b83b008631859f7db62d874a845400aecf0314b7df9955ce4e4",
+      "raw_sha256": "335e5c1118c282c1991ee6f44d6aff0808928bbde2e473b4173fc561e30aa449",
       "source_example": "first-rice",
       "source_sha256": "b5bc881dbb4a38cb26c5a6a9c5bb06126249f90305f9bdef6646201b6ab5762b",
       "title": "转个弯，就开饭。",
-      "url": "/examples/fatfish/01-first-rice.fatfish.json"
+      "url": "/examples/fatfish/01-first-rice.fatfish.json",
+      "title_en": "A turn before dinner",
+      "hint": {
+        "zh": "把挡路的内存条拖到场外，看看鱼经过箭头时会怎样转弯。",
+        "en": "Drag the memory module off the field. Watch how the arrow turns the shoal toward the bowl."
+      }
     },
     {
-      "adaptation": "Separate obstacles exercise each fish's turn stream beside a hazard pool.",
-      "bytes": 2788,
-      "content_hash": "51e1a71b4d511bf8b2119a72936109781733149777596bf9a56bcdee674ba4e3",
+      "adaptation": "A removable stop allows time to position a deflector. Two currents collect fish turning in either direction.",
+      "bytes": 4978,
+      "content_hash": "ce3f31e9ec10876af711bfca2d7c4c5e88a6e7d7b2624ee1003aac073f12f5e7",
       "coverage": [
         "independent_random_turn",
-        "hazard"
+        "hazard",
+        "outside_workbench",
+        "direction_entry"
       ],
       "id": "02-buffer-pool",
-      "raw_sha256": "96b55c1eb28e91cfa3c82da2492959cf11207ef5367f02fb2b40c030dc4852a5",
+      "raw_sha256": "4e71f457e256d73199190a3dcb58da4503e7a88e9bb706e506297dbdf25e88f3",
       "source_example": "buffer-pool",
       "source_sha256": "4926b85b4bb25dcd57219b20219c72ad4621c0e27b3808e13f3bcd709faa962d",
       "title": "断流池，绕着走。",
-      "url": "/examples/fatfish/02-buffer-pool.fatfish.json"
+      "url": "/examples/fatfish/02-buffer-pool.fatfish.json",
+      "title_en": "Around the outage",
+      "hint": {
+        "zh": "先安排一条绕开红池的路，再放行。直直撞上障碍的鱼，可能朝不同方向转。",
+        "en": "Plan a detour before releasing the shoal. A head-on obstacle can send some fish up and others down."
+      }
     },
     {
-      "adaptation": "Fish traverse the passage between pools; one escapes partial cover and one begins on a safe island.",
-      "bytes": 3575,
-      "content_hash": "c80746deabe1f0d3f505b41c7d61f5a0bbdcdfae320546eac19dba297b4efd80",
+      "adaptation": "The island has its own bowl and a required diner. Another fish can move out from under a partial cover.",
+      "bytes": 10030,
+      "content_hash": "716b8c9981de500c3e1aa5918903afe7223ece5a39d0b376c760b75efe85f18b",
       "coverage": [
         "partial_cover_recovery",
         "hazard_hole",
-        "multiple_bowls"
+        "multiple_bowls",
+        "required_bowls"
       ],
       "id": "03-narrow-bridge",
-      "raw_sha256": "68e230caa802ae53a5baac1bbbfaaa44e8d7d0d47f4ef4920c70290423d4dbb0",
+      "raw_sha256": "6e8dcca9d867c1f9b8239fcc1a8f3d9a70e70cba80fcd48d02eacd0c270858d4",
       "source_example": "narrow-bridge",
       "source_sha256": "0c85d89346910a6d8a29f85ec3c96ed0c88525cd0414ed5dd9dfdccec06e6622",
       "title": "带宽只够一座桥。",
-      "url": "/examples/fatfish/03-narrow-bridge.fatfish.json"
+      "url": "/examples/fatfish/03-narrow-bridge.fatfish.json",
+      "title_en": "One narrow bridge",
+      "hint": {
+        "zh": "桥上和岛上的鱼都要吃到饭。红池里空出来的那片地方也能走。",
+        "en": "Feed the fish on the island and the ones crossing the bridge. The clearing inside the red pool is safe."
+      }
     },
     {
-      "adaptation": "Two entry zones produce the two turns after clearing a movable barrier.",
-      "bytes": 3135,
-      "content_hash": "ad72d966e432c7ddf16d632e3b622e870253619873056ecfe46d861ccb2357b2",
+      "adaptation": "Two removable obstructions interrupt two turns. One-way sections let fish wait safely.",
+      "bytes": 5108,
+      "content_hash": "feda847e25909a4b9a35d2eb862cf7a6a7eda967d728f22314f478703a8a72a5",
       "coverage": [
         "turn",
         "direction_entry",
+        "direction_oneway",
         "movable_tool"
       ],
       "id": "04-two-turns",
-      "raw_sha256": "5ce1578ae2caf107d0a65eaa3be5fd5e18d9852ad8df837c417d21e3f093b768",
+      "raw_sha256": "fda53acee1b87dc9f5c585a52ee1b692096b26053c4e30a0bb6513aa80e3274a",
       "source_example": "two-turns",
       "source_sha256": "cad77a2210f0abbe54802b4aa1d392dd16f1e0ad64e0471ae1ea5bca203c1934",
       "title": "先左转，再右转。",
-      "url": "/examples/fatfish/04-two-turns.fatfish.json"
+      "url": "/examples/fatfish/04-two-turns.fatfish.json",
+      "title_en": "Left, then right",
+      "hint": {
+        "zh": "一路向上再往右。顺着箭头找出拐弯前后挡路的两件道具。",
+        "en": "Follow the arrows up and then right. Clear the way on both sides of the first bend."
+      }
     },
     {
-      "adaptation": "A westbound group needs the last barrier removed between two hazard areas.",
-      "bytes": 3089,
-      "content_hash": "f55059cd294748d38a5d8de07c9ce001599215c2f3ef4dff523886a10e66f78a",
+      "adaptation": "A single shared deflector can protect two incoming shoals and guide them to either bowl.",
+      "bytes": 5839,
+      "content_hash": "40f1fbdc74758b16aba4da3f87c1274dc89cbdfef022d2d5cc253c8abc03e64c",
       "coverage": [
         "movable_tool",
-        "hazard"
+        "outside_workbench",
+        "hazard",
+        "multiple_bowls"
       ],
       "id": "05-last-barrier",
-      "raw_sha256": "034b9063a72e2602b57fd280ca9bb0a011a170a4d4ac5af134cf888e48804f20",
+      "raw_sha256": "b5e47ba4772a00c493fb21fd4768ec9e9a056e8f67534c21715bfc4441b07cb9",
       "source_example": "last-barrier",
       "source_sha256": "c18868575286108fb5fc7509ae7f8425fe61b62942cd48cbda5fd3a091844b05",
       "title": "最后一块挡板。",
-      "url": "/examples/fatfish/05-last-barrier.fatfish.json"
+      "url": "/examples/fatfish/05-last-barrier.fatfish.json",
+      "title_en": "One last barrier",
+      "hint": {
+        "zh": "两队鱼迎面游向红池。试试用同一块挡板把它们引向两侧。",
+        "en": "Two shoals approach the same pool. Can one barrier steer both toward the side currents?"
+      }
     },
     {
-      "adaptation": "A latched switch opens the initially closed gate before fish reach the bowl.",
-      "bytes": 2347,
-      "content_hash": "d8cf93b41231e459c176aaa0a99bd080a2f0765dad7129d4b549bd1d146a046e",
+      "adaptation": "Two scouts approach latching switches from opposite ends. Both must trigger the gate.",
+      "bytes": 10275,
+      "content_hash": "6942f9bf1aa24076fc85091c3e5e68b1c11ed8240e6a71087cf5b1e1aa4a8d17",
       "coverage": [
         "switch",
-        "gate"
+        "gate",
+        "latch",
+        "all_switches"
       ],
       "id": "06-power-button",
-      "raw_sha256": "ab7b6992f590b2984cb88ee3f5ceb53bb94f6fdfda9474189dc759249e896c94",
+      "raw_sha256": "620649a4bf7fffb95998e1e3d52446aecc3e14697e50ab4549cb41550e4622b6",
       "source_example": "power-button",
       "source_sha256": "f4971486e3d91cc0ad795ee251217294fff9f575326c7bcaa0fdd335477aa910",
       "title": "踩一下，开饭门。",
-      "url": "/examples/fatfish/06-power-button.fatfish.json"
+      "url": "/examples/fatfish/06-power-button.fatfish.json",
+      "title_en": "Lights on, dinner served",
+      "hint": {
+        "zh": "上下各有一个开关，踩过就会亮。让两条探路鱼帮大家开门。",
+        "en": "There is a switch on each side. Once pressed, it stays on. Let both scouts open the gate."
+      }
     },
     {
-      "adaptation": "An entry zone feeds a one-way stream toward the bowl.",
-      "bytes": 2486,
-      "content_hash": "9d260e01cf10b07aeb31c5ddeb5233e0145d479933c2aa95443ffe984750c14d",
+      "adaptation": "A pressure plate controls a gate after a turn. The scout also needs a place at the table.",
+      "bytes": 9332,
+      "content_hash": "a71fdd75f22bd39a13f43802ac98690029a0e36e3de7ae1c066b6728b1e55b34",
       "coverage": [
         "direction_entry",
-        "direction_oneway"
+        "direction_oneway",
+        "hold",
+        "gate",
+        "required_bowls"
       ],
       "id": "07-one-way-stream",
-      "raw_sha256": "f65f8024be5cbbafcf3f249e2c167cd3d318c926e1c515fc6df90803e8d2bc4b",
+      "raw_sha256": "6e89f1973fb54a3dd84977ca6339bedbe6f5631f7473472d9de5c1c83d9a77a2",
       "source_example": "one-way-stream",
       "source_sha256": "7f6269d8309b5ed1d5aa02362464a22c53cd85ed0df5e37282377be7e8d097b6",
       "title": "跟着箭头，别逆行。",
-      "url": "/examples/fatfish/07-one-way-stream.fatfish.json"
+      "url": "/examples/fatfish/07-one-way-stream.fatfish.json",
+      "title_en": "Mind the current",
+      "hint": {
+        "zh": "这次离开开关，门就会关上。让探路鱼在开关上等一等，再去吃饭。",
+        "en": "This gate closes when the scout leaves the switch. Help it wait for the shoal before heading to dinner."
+      }
     },
     {
-      "adaptation": "The first bowl fills at four fish; the others pass through to meet the second bowl quota.",
-      "bytes": 2523,
-      "content_hash": "fd15b4aa08229633d48f94fb9b6fb134afefa97aa6dc648d62e59cfda26991f5",
+      "adaptation": "Both pressure plates must be occupied at once. Two bowls have separate minimums and capacities.",
+      "bytes": 6947,
+      "content_hash": "47d0f47dbdb61e423ac56d4c60b36a16205b2e89eee7397747173256db5cb602",
       "coverage": [
         "multiple_bowls",
         "capacity",
-        "movable_tool"
+        "movable_tool",
+        "hold",
+        "all_switches"
       ],
       "id": "08-rice-buffet",
-      "raw_sha256": "195cd36c484710befce9364796f2bdb9bedcedecde08e5b18906674d313e5982",
+      "raw_sha256": "bdf0402b978b74eeb982fa1dfea30e7d076a1e15980170988bc870f0a4dffbb7",
       "source_example": "rice-buffet",
       "source_sha256": "d0b3bf37a505fb9907e5594565497fa1ba724e929551a44b755845cc0c4d0621",
       "title": "两碗白饭，都要有鱼。",
-      "url": "/examples/fatfish/08-rice-buffet.fatfish.json"
+      "url": "/examples/fatfish/08-rice-buffet.fatfish.json",
+      "title_en": "Rice for two",
+      "hint": {
+        "zh": "两个开关要同时踩住。第一碗满了以后，后面的鱼会接着去找第二碗。",
+        "en": "Keep both switches pressed together. Once the first bowl fills, the remaining fish head for the second."
+      }
     }
   ],
   "format": "nonbiri-fatfish-examples",
   "license": "AGPL-3.0",
-  "source": "Original example set v0.6.0, adapted to integer engine v3",
+  "source": "Original example set v0.6.0, adapted to integer engine v4",
   "version": 1
 }

@@ -288,6 +288,39 @@ beforeEach(() => {
     source_distribution: [],
   }));
 });
+it('resets the live page from the manager form even when the selected filters already match', async () => {
+  const batch = {
+    from: 1790000000,
+    to: 1790086400,
+    scanned: 100,
+    coverage: 'observed_minutes',
+    watermark: '9007199254740993',
+    revision: '1',
+  };
+  const rows = Array.from({ length: 21 }, (_, i) => ({
+    ...summary,
+    user_id: String(i + 1),
+    username: 'Case ' + (i + 1),
+  }));
+  api.recentTasks.mockResolvedValue([]);
+  api.users.mockImplementation(async ({ after }: { after?: string }) =>
+    after
+      ? { ...batch, items: rows.slice(20), next: '', has_more: false }
+      : { ...batch, items: rows.slice(0, 20), next: '200', has_more: true },
+  );
+  const view = await renderWithProviders(<RiskAuditPanel role="admin" scopeKey="admin" />, {
+    station: 'admin',
+    route: '/abuse-audit?audit_signal=any&audit_kind=total',
+  });
+  await view.user.click(await screen.findByRole('button', { name: 'Next page' }));
+  expect(await screen.findByText('Case 21')).toBeVisible();
+  expect(screen.queryByText('Case 1')).toBeNull();
+  await view.user.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(await screen.findByText('Case 1')).toBeVisible();
+  expect(screen.queryByText('Case 21')).toBeNull();
+  expect(api.users.mock.calls.filter(([q]) => !q.after)).toHaveLength(2);
+});
+
 describe('Risk audit access and evidence presentation', () => {
   it.each(['admin', 'steward'] as const)(
     'shows independent access-summary and event refresh feedback for %s, including retry',
@@ -990,6 +1023,95 @@ it('shows the comparison sample and keeps absent dispatch evidence distinct from
   expect(screen.getByText('upstream')).toBeVisible();
 });
 
+it('keeps an oversized client model visible without widening a read-only search', async () => {
+  const tooLong = 'x'.repeat(512) + 'Z';
+  const exact = '云'.repeat(170) + 'ab';
+  api.clients.mockResolvedValue({
+    items: [],
+    has_more: false,
+    next: '',
+    from: 1790000000,
+    to: 1790003600,
+    scanned: 0,
+    coverage: 'complete',
+  });
+  const view = await renderWithProviders(
+    <>
+      <RiskAuditPanel role="steward" scopeKey="5" canRead />
+      <HistoryProbe />
+    </>,
+    {
+      station: 'user',
+      role: 'level5',
+      locale: 'en',
+      route: '/steward?tab=risk&audit_tab=clients&audit_model=' + tooLong,
+    },
+  );
+  const model = screen.getByRole('textbox', { name: 'Model' });
+  const search = within(model.closest('form')!).getByRole('button', { name: 'Search' });
+  expect(model).toHaveValue(tooLong);
+  expect(model).toHaveAccessibleDescription(/512 bytes/);
+  expect(search).toBeDisabled();
+  expect(api.clients).not.toHaveBeenCalled();
+  await view.user.clear(model);
+  await view.user.paste(exact);
+  await view.user.click(search);
+  await waitFor(() => expect(api.clients.mock.lastCall?.[0].model).toBe(exact));
+  const matches = await screen.findByRole('group', { name: 'Matches' });
+  expect(matches).toHaveTextContent(exact);
+  await view.user.clear(model);
+  await view.user.type(model, 'next-query');
+  expect(matches).toHaveTextContent(exact);
+  expect(matches).not.toHaveTextContent('next-query');
+  const count = api.clients.mock.calls.length;
+  await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
+  expect(model).toHaveValue(tooLong);
+  expect(search).toBeDisabled();
+  expect(api.clients).toHaveBeenCalledTimes(count);
+  await view.user.click(within(model.closest('form')!).getByRole('button', { name: 'Reset' }));
+  await waitFor(() => expect(api.clients.mock.calls.length).toBeGreaterThan(count));
+  expect(api.clients.mock.lastCall?.[0].model).toBeUndefined();
+  expect(model).toHaveValue('');
+  expect(await screen.findByRole('group', { name: 'Matches' })).toHaveTextContent('Model Any');
+});
+
+it('lets reviewers correct a multi-byte detail link before reading the account', async () => {
+  const tooLong = '云'.repeat(171);
+  const view = await renderWithProviders(
+    <>
+      <RiskAuditPanel role="admin" scopeKey="operator" />
+      <HistoryProbe />
+    </>,
+    {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route:
+        '/abuse-audit?audit_user=' +
+        summary.user_id +
+        '&audit_user_model=' +
+        encodeURIComponent(tooLong),
+    },
+  );
+  const model = screen.getByRole('textbox', { name: 'Model' });
+  expect(model).toHaveValue(tooLong);
+  expect(model).toHaveAccessibleDescription(/512 bytes/);
+  expect(
+    screen.getByRole('button', { expanded: true, name: 'Filter time, call type and model' }),
+  ).toBeInTheDocument();
+  expect(api.user).not.toHaveBeenCalled();
+  await view.user.clear(model);
+  await view.user.paste('🔥'.repeat(128));
+  await view.user.click(within(model.closest('form')!).getByRole('button', { name: 'Search' }));
+  await screen.findByText('Minute observations');
+  expect(api.user.mock.lastCall?.[1].model).toBe('🔥'.repeat(128));
+  const count = api.user.mock.calls.length;
+  await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
+  expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue(tooLong);
+  expect(screen.queryByText('Minute observations')).toBeNull();
+  expect(api.user).toHaveBeenCalledTimes(count);
+});
+
 it('restores the user model draft with the query on Back and Forward', async () => {
   const view = await renderWithProviders(
     <>
@@ -1235,7 +1357,7 @@ it('leaves the next lookup alone if the previous results arrive late', async () 
   expect(input).toHaveValue('74');
 });
 
-it('lets a read-only steward continue through an empty batch, with no scan, log or profile controls', async () => {
+it('skips empty batches for a read-only steward, with no scan, log or profile controls', async () => {
   const first = {
     items: [],
     has_more: true,
@@ -1253,11 +1375,11 @@ it('lets a read-only steward continue through an empty batch, with no scan, log 
     role: 'level5',
     route: '/steward?tab=risk&audit_model=unused',
   });
-  await screen.findByText(/There are more records/);
+  await screen.findByText(/User ID: 9007199254740993/);
+  expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
   expect(api.users.mock.calls[0][0].signal).toBe('any');
   expect(api.users.mock.calls[0][0].model).toBeUndefined();
-  await view.user.click(screen.getByRole('button', { name: 'Next page' }));
-  await screen.findByText(/User ID: 9007199254740993/);
+  expect(api.users.mock.calls[0][0].view).toBe('matches');
   expect(screen.queryByText('Cloud 9007')).toBeNull();
   expect(api.users.mock.lastCall?.[0]).toMatchObject({
     after: '42',
@@ -1274,7 +1396,10 @@ it('lets a read-only steward continue through an empty batch, with no scan, log 
   expect(screen.queryByRole('link', { name: 'View original requests in this window' })).toBeNull();
   await view.user.click(screen.getByRole('button', { name: 'Back to results' }));
   await screen.findByText(/User ID: 9007199254740993/);
-  expect(api.users.mock.lastCall?.[0].after).toBe('42');
+  expect(api.users.mock.lastCall?.[0]).toMatchObject({
+    from: first.from,
+    to: first.to,
+  });
   expect(within(screen.getByRole('table')).getByRole('button', { name: 'Inspect' })).toHaveFocus();
   await view.user.click(screen.getByRole('tab', { name: 'Client rules' }));
   await waitFor(() => expect(api.numberedRules).toHaveBeenCalled());

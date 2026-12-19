@@ -26,7 +26,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { createModel, getModel, patchModel } from '../api';
 import { CoreErrorPanel } from '../components';
 import { useCoreCopy } from '../copy';
-import { validateLogicalName, validatePersonalProviderName } from '../normalizers';
+import { personalNameError } from '../catalogInput';
 import { coreKeys, invalidateResourceDependents, storeConfirmedResource } from '../queries';
 import { isOutcomeUnknown } from '../request';
 import { readResourceResult, resourceStatus } from '../resourceOperation';
@@ -112,11 +112,11 @@ export function ModelEditor({
   const roleResult = buildRolePolicy(roleDraft);
   const textModel = useModelText();
   const formRef = useRef<HTMLFormElement>(null);
-  const { t: text } = useTranslation();
-  const [validation, setValidation] = useState(false);
+  const providerError = personalNameError(sharedText, provider, true);
+  const modelError = personalNameError(sharedText, modelName);
+  const nameInvalid = Boolean(!provider || !modelName || providerError || modelError);
   const [permissionLost, setPermissionLost] = useState<unknown>(null);
   const savedResult = useRef<Model | null>(null);
-  const retryAllowed = useRef(false);
   const operation = useRetainedOperation<ModelCreateInput | ModelPatchInput, Model>(
     async (input, key, context) => {
       try {
@@ -140,11 +140,11 @@ export function ModelEditor({
     },
     async (input, error, context) => {
       let confirmed = false;
-      retryAllowed.current = false;
+      let retryAllowed = false;
       if (error && !initial && isOutcomeUnknown(error) && context.operationKey) {
         const status = await resourceStatus(context.operationKey, context.signal);
         context.assertCurrent();
-        retryAllowed.current = status.status === 'not_recorded';
+        retryAllowed = status.status === 'not_recorded';
         const result = await readResourceResult(
           { kind: 'model', row: '', input: input as ModelCreateInput },
           status,
@@ -165,7 +165,7 @@ export function ModelEditor({
         const current = await getModel(initial.id, context.signal);
         context.assertCurrent();
         const patch = input as ModelPatchInput;
-        retryAllowed.current = current.revision === patch.expected_revision;
+        retryAllowed = current.revision === patch.expected_revision;
         confirmed =
           BigInt(current.revision) > BigInt(patch.expected_revision) &&
           Object.entries(patch).every(
@@ -193,6 +193,7 @@ export function ModelEditor({
         if (saved) context.commit(() => onSaved(saved));
       }
       if (confirmed) return { operationConfirmed: true };
+      return { retryAllowed };
     },
     ['user', 'core'],
     {
@@ -201,7 +202,7 @@ export function ModelEditor({
       },
     },
   );
-  const busy = operation.isPending,
+  const busy = operation.isPending || operation.isChecking,
     hasAttempt = busy || operation.outcome === 'unknown';
   const outcome: VisibleOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
@@ -211,14 +212,12 @@ export function ModelEditor({
         : null;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setValidation(false);
     if (operation.isSuccess) {
       await operation.refresh();
       return;
     }
     if (operation.outcome === 'unknown' && operation.variables) {
-      await operation.check();
-      if (retryAllowed.current)
+      if (await operation.checkForRetry())
         await operation.mutateAsync(operation.variables).catch(() => undefined);
       return;
     }
@@ -230,13 +229,7 @@ export function ModelEditor({
         return;
       }
       if (!roleResult.policy || headersInvalid) return;
-      try {
-        validatePersonalProviderName(provider);
-        validateLogicalName(modelName);
-      } catch {
-        setValidation(true);
-        return;
-      }
+      if (nameInvalid) return;
       input = {
         provider,
         model: modelName,
@@ -308,26 +301,24 @@ export function ModelEditor({
   const basicFields = (
     <>
       <Fields columns={2}>
-        <Field label={t('models.provider')} help={textModel('prefixHelp')}>
+        <Field label={t('models.provider')} help={textModel('prefixHelp')} error={providerError}>
           {(props) => (
             <input
               {...props}
               className="core-mono"
               value={provider}
-              maxLength={128}
               required
               disabled={hasAttempt}
               onChange={(event) => setProvider(event.target.value)}
             />
           )}
         </Field>
-        <Field label={t('models.model')}>
+        <Field label={t('models.model')} error={modelError}>
           {(props) => (
             <input
               {...props}
               className="core-mono"
               value={modelName}
-              maxLength={128}
               required
               disabled={hasAttempt}
               onChange={(event) => setModelName(event.target.value)}
@@ -439,11 +430,6 @@ export function ModelEditor({
           </>
         ) : null}
       </Fold>
-      {validation ? (
-        <p className="core-inline-error" role="alert">
-          {t('models.invalidName')}
-        </p>
-      ) : null}
       {asNotice(
         outcome,
         () => void (operation.isSuccess ? operation.refresh() : operation.check()),
@@ -458,7 +444,7 @@ export function ModelEditor({
           <SaveBar
             dirtyCount={dirtyCount}
             busy={busy}
-            saveDisabled={!!roleResult.error || headersInvalid}
+            saveDisabled={nameInvalid || !!roleResult.error || headersInvalid}
             onSave={() => formRef.current?.requestSubmit()}
             onDiscard={discard}
             saveLabel={t('common.save')}
@@ -484,14 +470,13 @@ export function ModelEditor({
             disabled={
               busy ||
               (!hasAttempt &&
-                (!!roleResult.error || headersInvalid || (Boolean(initial) && dirtyCount === 0)))
+                (nameInvalid ||
+                  !!roleResult.error ||
+                  headersInvalid ||
+                  (Boolean(initial) && dirtyCount === 0)))
             }
           >
-            {busy
-              ? t('common.working')
-              : hasAttempt
-                ? text('user.quickstart.checkResult')
-                : t('common.save')}
+            {busy ? t('common.working') : hasAttempt ? t('common.retrySame') : t('common.save')}
           </button>
         </FormActions>
       )}

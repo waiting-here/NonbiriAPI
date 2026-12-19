@@ -14,7 +14,7 @@ func TestStorageContractsCompatibilityRegistryIsDetachedAndClosed(t *testing.T) 
 	if descriptor.SchemaHash != GenerationTwoSchemaHash() || descriptor.ManifestHash != PinnedGenerationTwoManifestHash {
 		t.Fatal("descriptor drift", descriptor)
 	}
-	if descriptor.MinimumSchemaVersion != CurrentSchemaVersion || descriptor.SchemaVersion != CurrentSchemaVersion || len(descriptor.SourceSchemaVersions) != 0 || len(descriptor.SourceManifestHashes) != 0 || len(SchemaDescriptor().OfflineConversions) != 0 || SchemaDescriptor().DatabaseRelease != "v1.6.0" || SchemaDescriptor().StartupPolicy != "exact" || SchemaDescriptor().UpgradeTool != "scripts/migrations/v1.6.0/migrate.sh" {
+	if descriptor.MinimumSchemaVersion != CurrentSchemaVersion || descriptor.SchemaVersion != CurrentSchemaVersion || len(descriptor.SourceSchemaVersions) != 0 || len(descriptor.SourceManifestHashes) != 0 || len(SchemaDescriptor().OfflineConversions) != 0 || SchemaDescriptor().DatabaseRelease != "v1.6.1" || SchemaDescriptor().StartupPolicy != "exact" || SchemaDescriptor().UpgradeTool != "scripts/migrations/v1.6.1/migrate.sh" {
 		t.Fatal("runtime descriptor must require its exact schema", descriptor)
 	}
 	descriptor.SourceManifestHashes = append(descriptor.SourceManifestHashes, "unknown")
@@ -125,12 +125,13 @@ func TestStorageContractsEngineExpansionKeepsContentImmutable(t *testing.T) {
 	database := openGenerationTwoConstraintFixture(t)
 	level := hostileOID("ffl_")
 	hostileMustExec(t, database, "INSERT INTO fatfish_levels VALUES(?,'Level','','{}',1,NULL,0,0)", level)
-	for _, version := range []int{1, 2, 3} {
+	for _, version := range []int{1, 2, 3, 4} {
 		id := fmt.Sprintf("ffv_%021dA", version)
 		hostileMustExec(t, database, "INSERT INTO fatfish_level_versions VALUES(?,?,zeroblob(32),?,1,'{}',10,3,0,?)", id, level, version, version)
 		hostileMustFail(t, database, "UPDATE fatfish_level_versions SET engine_version=1 WHERE id=?", id)
 	}
-	hostileMustFail(t, database, "INSERT INTO fatfish_level_versions VALUES(?,?,zeroblob(32),4,1,'{}',10,3,0,4)", hostileOID("ffv_"), level)
+	hostileMustFail(t, database, "INSERT INTO fatfish_level_versions VALUES(?,?,zeroblob(32),5,1,'{}',10,3,0,5)", hostileOID("ffv_"), level)
+	hostileMustFail(t, database, "INSERT INTO fatfish_level_versions VALUES(?,?,zeroblob(32),4,2,'{}',10,3,0,5)", hostileOID("ffv_"), level)
 }
 
 func TestStorageContractsCredentialReviewIdentityAllowsOnlyInitialBackfill(t *testing.T) {

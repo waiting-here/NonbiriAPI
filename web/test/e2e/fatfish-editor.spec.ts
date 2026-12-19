@@ -95,7 +95,7 @@ test('admin level and period editors remain usable at desktop and mobile widths'
       publishable: false,
       reachable: ['ffn_first'],
       unreachable: [],
-      missing_playtests: ['ffn_first'],
+      missing_playtests: ['ffv_first'],
     },
   });
   await mockJson(page, {
@@ -131,8 +131,16 @@ test('admin level and period editors remain usable at desktop and mobile widths'
   await expect(page.getByRole('heading', { name: 'Level directory' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Fish' })).toBeVisible();
   await expect(page.getByLabel('Level canvas')).toBeVisible();
+  const pieces = page.getByRole('button', { name: 'All 12 pieces' });
+  await expect(pieces).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('button', { name: 'Add Hazard' })).toBeVisible();
+  await pieces.click();
+  const tray = page.locator('.ff-tile-tray');
+  await expect(tray.getByRole('button')).toHaveCount(12);
+  expect(await tray.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Show less' }).click();
+  await expect(pieces).toHaveAttribute('aria-expanded', 'false');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByLabel('Title').fill('Unsaved example');
   expect(

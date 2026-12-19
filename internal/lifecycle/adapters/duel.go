@@ -88,7 +88,10 @@ func mapDuelRounds(values []duel.RoundView) []lifecycle.DuelRoundExport {
 func mapDuelExport(v duel.Export) lifecycle.DuelExport {
 	out := lifecycle.DuelExport{Companion: v.Companion, AI: mapAIExport(v.AI), CurrentRounds: mapDuelRounds(v.CurrentRounds), History: make([]lifecycle.DuelMatchExport, len(v.History))}
 	for _, item := range v.Loadouts {
-		out.Loadouts = append(out.Loadouts, lifecycle.DuelLoadoutExport{Slot: item.Slot, Revision: item.Revision, Mode: item.Mode, Loadout: append([]byte(nil), item.Loadout...), UpdatedAt: item.UpdatedAt})
+		out.Loadouts = append(out.Loadouts, lifecycle.DuelLoadoutExport{
+			Slot: item.Slot, Name: item.Name, Revision: item.Revision, Mode: item.Mode,
+			Loadout: append([]byte(nil), item.Loadout...), UpdatedAt: item.UpdatedAt,
+		})
 	}
 	if v.Competitive != nil {
 		out.Competitive = &lifecycle.DuelRatingExport{Rating: v.Competitive.Rating, Played: v.Competitive.Played, UpdatedAt: v.Competitive.UpdatedAt}

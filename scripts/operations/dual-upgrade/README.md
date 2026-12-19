@@ -57,7 +57,7 @@ two options.
 
 ## Run the two branches
 
-Run these commands in separate supervised shells or units using the same job. Each command waits for its own child. Allow both final exits to be collected. For v1.6.0, use resumable source audit mode with the reviewed converter that implements that option. The ordinary `check` runs the converter's complete check without resumable receipts.
+Run these commands in separate supervised shells or units using the same job. Each command waits for its own child. Allow both final exits to be collected. For v1.6.1, use resumable source audit mode with the reviewed converter that implements that option. The ordinary `check` runs the converter's complete check without resumable receipts.
 
 ```bash
 op check "$job" --resume-audit --timeout 110m
@@ -170,7 +170,7 @@ For the default route pass the accepted `candidate.json`, package and actual `ap
 
 Run `python3 -B -m unittest -v test_compaction test_receive` in this directory for synthetic file and restart tests. Add `--compact` to the following rehearsal to run the full handoff with a compacted candidate.
 
-`smoke.py` creates an isolated synthetic v1.5.1 source with its real service and a nonempty WAL, invokes the real converter and target server, and restores the old service from the original archive. It tests interrupted conversion, lock exclusion, source audit failure after a successful conversion, mixed job receipts, partial transport, delayed boot and receiver-side mutation. Use compact Linux builds of the v1.5.1 server, v1.6.0 server and v1.6.0 converter; application stub frontend assets are sufficient for these readiness probes. Run in a supervised private network and temp namespace with Python linked to a compatible SQLite. For example:
+`smoke.py` creates an isolated synthetic v1.6.0 source with its real service and a nonempty WAL, invokes the real converter and target server, and restores the old service from the original archive. It tests interrupted conversion, lock exclusion, source audit failure after a successful conversion, mixed job receipts, partial transport, delayed boot and receiver-side mutation. Use compact Linux builds of the v1.5.1 server, v1.6.0 server and v1.6.0 converter; application stub frontend assets are sufficient for these readiness probes. Run in a supervised private network and temp namespace with Python linked to a compatible SQLite. For example:
 
 ```bash
 systemd-run --quiet --pipe --wait --collect -p PrivateNetwork=yes -p PrivateTmp=yes \

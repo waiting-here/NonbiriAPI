@@ -24,6 +24,7 @@ import { GlobalPressure } from '@shared/observability/GlobalPressure';
 import { AttemptErrors, RequestSource } from '@shared/observability/RequestDiagnostics';
 import { type PageSize } from '@shared/operations/pageNumbers';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { usePageResults, revealPageResults } from '@shared/operations/usePageResults';
 import { isCharityRoute } from '@shared/operations/requestKind';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
@@ -34,6 +35,7 @@ import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapsh
 import {
   useCallback,
   useEffect,
+  startTransition,
   useEffectEvent,
   useMemo,
   useRef,
@@ -46,8 +48,7 @@ import { CallerIdentity } from './CallerIdentity';
 import {
   roleLogExportPath,
   validateLogFilter,
-  validLogDiscordID,
-  validLogResourceID,
+  LOG_FILTER_KEYS,
   logRequestID,
   type LogFiltersValue,
   type LogResultClass,
@@ -59,6 +60,7 @@ import {
 import { InspectionWorkspace } from './InspectionWorkspace';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { CopyValue } from '@shared/components/CopyValue';
+import { LogRecovery } from './LogRecovery';
 import { LogDetailPanel } from './LogDetailPanel';
 import { RequestRouteDecision } from './RequestRouteDecision';
 import { LogFilters, type LogFilterField } from './LogFilters';
@@ -144,83 +146,6 @@ const LOG_DEFAULT_PAGE_SIZE: PageSize = 20;
 
 function requestFrom(detail: NumberedRoleLogDetail): RoleLogRow {
   return detail.request;
-}
-
-function UserFailureRecoveryLinks({
-  request,
-  hasAttempts,
-}: {
-  request: Extract<RoleLogRow, { role: 'user' }>;
-  hasAttempts: boolean;
-}) {
-  const { t } = useTranslation();
-  if (request.caller_result_class !== 'failed') return null;
-  const code = request.rejection_reason ?? request.caller_error_code ?? '';
-  const status = request.caller_status ?? 0;
-  const links: Array<{ to: string; label: string }> = [];
-
-  if (code === 'unauthorized' || (status === 401 && request.rejection_stage === 'authorization')) {
-    links.push({ to: '/keys', label: t('logs.recovery.checkCallerKey') });
-  } else if (code === 'insufficient_credits' || status === 402) {
-    links.push({ to: '/', label: t('logs.recovery.goCheckin') });
-    links.push({ to: '/credits', label: t('logs.recovery.viewCredits') });
-  } else if (request.kind === 'charity') {
-    if (code === 'forbidden' || code === 'level_denied') {
-      links.push({
-        to: '/charity?tab=models&allowed_for_me=true&currently_available=true',
-        label: t('logs.recovery.browseAllowedCharity'),
-      });
-    } else if (
-      code === 'no_usable_key' ||
-      code === 'upstream' ||
-      status === 429 ||
-      status >= 500 ||
-      hasAttempts
-    ) {
-      const modelType = request.route_kind.slice('charity_'.length);
-      links.push({
-        to: `/charity?tab=models&allowed_for_me=true&currently_available=true&model_type=${encodeURIComponent(modelType)}`,
-        label: t('logs.recovery.browseAvailableCharity'),
-      });
-    }
-  } else if (request.kind === 'self') {
-    if (code === 'unbound_model' || code === 'not_found') {
-      links.push({
-        to: `/models?q=${encodeURIComponent(request.model)}`,
-        label: t('logs.recovery.checkPersonalModel'),
-      });
-    } else if (hasAttempts || code === 'upstream' || status >= 400) {
-      links.push({ to: '/endpoints', label: t('logs.recovery.checkServicesAndKeys') });
-      if (request.model) {
-        links.push({
-          to: `/models?q=${encodeURIComponent(request.model)}`,
-          label: t('logs.recovery.checkPersonalModel'),
-        });
-      }
-    }
-  }
-
-  if (
-    links.length === 0 &&
-    (status === 400 || status === 422 || code === 'invalid_request' || code === 'content_too_short')
-  ) {
-    links.push({
-      to: request.model ? `/debug?model=${encodeURIComponent(request.model)}` : '/debug',
-      label: t('logs.recovery.openDebug'),
-    });
-    links.push({ to: '/keys#client', label: t('logs.recovery.checkClientSetup') });
-  }
-
-  if (links.length === 0) return null;
-  return (
-    <div className="nb-actions log-recovery-actions">
-      {links.map((item) => (
-        <Link key={item.to} className="nb-btn nb-btn--secondary nb-btn--sm" to={item.to}>
-          {item.label}
-        </Link>
-      ))}
-    </div>
-  );
 }
 
 function LogTime({ at }: { at: number }) {
@@ -328,6 +253,7 @@ function AttemptTable({
   const formatDateTime = useDateTimeFormatter();
   const { t } = useTranslation();
   const location = useLocation();
+  const attemptResults = usePageResults(t('common.operations.logs.attempts'));
   const isDiscovery = detail.request.route_kind === 'model_discovery';
   const managedCharityRequest =
     detail.request.role !== 'user' && isCharityRoute(detail.request.route_kind)
@@ -360,10 +286,12 @@ function AttemptTable({
   }, [focusAttemptSeq, locatingFocus, open]);
   if (!('attempts' in detail)) return null;
   const attempts = detail.attempts;
+  if (detail.request.phase === 'pre_handler' && !focusAttemptSeq && attempts.data.length === 0)
+    return null;
   const focused = attempts.data.find((attempt) => attempt.attempt_seq === focusAttemptSeq);
   const focusMissing = focusAttemptSeq !== undefined && !locatingFocus && focused === undefined;
   const table = (
-    <div className="nb-stack" aria-busy={busy}>
+    <div {...attemptResults} className="nb-stack" aria-busy={busy}>
       {managedCharityRequest &&
         attempts.data.some(
           (a) => a.role !== 'user' && a.health_impact?.streak_effect === 'pending',
@@ -387,7 +315,11 @@ function AttemptTable({
       {locatingFocus ? (
         <p role="status">{t('common.loading')}</p>
       ) : attempts.data.length === 0 ? (
-        <p>{t('common.operations.logs.noAttempts')}</p>
+        <p>
+          {'attempt_count' in detail.request && detail.request.attempt_count === '0'
+            ? t('common.operations.logs.noAttempts')
+            : t('common.operations.logs.noMatchingAttempts')}
+        </p>
       ) : (
         <ol className="log-attempts">
           {attempts.data.map((attempt) => (
@@ -599,6 +531,7 @@ function AttemptTable({
       {!locatingFocus && (
         <PagePagination
           metadata={detail.attempt_pagination}
+          resultsId={attemptResults.id}
           requestedPage={focusAttemptSeq === undefined ? page : undefined}
           busy={busy}
           onPageChange={onPageChange}
@@ -687,73 +620,26 @@ function ScopedRoleLogPanel({
   const station = role === 'admin' ? 'admin' : role === 'steward' ? 'steward' : 'user';
   // Preserve pagination storage while time inputs use the steward context.
   const pageStation = role === 'admin' ? 'admin' : 'user';
-  const keyParams = searchParams.getAll('endpoint_key_id');
-  const invalidKeyFilter =
-    role !== 'user' &&
-    keyParams.length > 0 &&
-    (keyParams.length !== 1 || !validLogResourceID(keyParams[0]));
-  const discordParams = searchParams.getAll('discord_id');
-  const invalidDiscordFilter =
-    role !== 'user' &&
-    discordParams.length > 0 &&
-    (discordParams.length !== 1 || !validLogDiscordID(discordParams[0]));
-  const invalidFilter = invalidKeyFilter || invalidDiscordFilter;
-  const textParams = useMemo(
-    () =>
-      role === 'user'
-        ? (['outcome', 'operation', 'model', 'error_code', 'status', 'phase'] as const)
-        : ([
-            'operation',
-            'user_id',
-            'discord_id',
-            'endpoint_key_id',
-            'endpoint_base_url',
-            'upstream_model',
-            'charity_model',
-            'error_code',
-            'status',
-            'phase',
-            'usage_total_mismatch',
-            'outcome',
-            'error_category',
-            'error_phase',
-          ] as const),
-    [role],
-  );
   const { state: urlState, patch: patchUrlState } = useLogUrlState(
-    textParams,
+    role,
     LOG_DEFAULT_PAGE_SIZE,
     scopeReady && accountID ? role + ':' + accountID : '',
   );
-  const [relativeWindow, setRelativeWindow] = useState(() => ({
-    range: urlState.range,
-    end: Math.floor(Date.now() / 1000),
-  }));
-  const relativeWindowReady = relativeWindow.range === urlState.range;
-  useEffect(() => {
-    if (relativeWindowReady) return;
-    const update = window.setTimeout(() => {
-      setRelativeWindow({ range: urlState.range, end: Math.floor(Date.now() / 1000) });
-    }, 0);
-    return () => window.clearTimeout(update);
-  }, [relativeWindowReady, urlState.range]);
-  const windowEnd = relativeWindow.end;
-  const setWindowEnd = (end: number) => setRelativeWindow({ range: urlState.range, end });
+  const invalidFilter = Boolean(urlState.rejected);
+  const lookbackSeconds = urlState.range ? relativeLogSeconds[urlState.range] : undefined;
   const appliedFilters = useMemo(
     () => validateLogFilter(role, urlState.filters),
     [role, urlState.filters],
   );
-  const filter = useMemo(() => {
-    const from = urlState.range
-      ? windowEnd - relativeLogSeconds[urlState.range]
-      : urlState.fromUnix;
-    const to = urlState.range ? windowEnd : urlState.toUnix;
-    return {
-      ...appliedFilters,
-      ...(from === undefined ? {} : { from }),
-      ...(to === undefined ? {} : { to }),
-    } satisfies LogFiltersValue;
-  }, [appliedFilters, urlState.fromUnix, urlState.toUnix, urlState.range, windowEnd]);
+  const filter = useMemo(
+    () =>
+      ({
+        ...appliedFilters,
+        ...(urlState.fromUnix !== undefined && { from: urlState.fromUnix }),
+        ...(urlState.toUnix !== undefined && { to: urlState.toUnix }),
+      }) satisfies LogFiltersValue,
+    [appliedFilters, urlState.fromUnix, urlState.toUnix],
+  );
   const filterKey = JSON.stringify(urlState.range ? [urlState.range, appliedFilters] : filter);
   const pager = useUrlPagePager({
     station: pageStation,
@@ -802,12 +688,18 @@ function ScopedRoleLogPanel({
   const [revokedError, setRevokedError] = useState<unknown>(null);
   const authorityClosedRef = useRef(false);
   const observerEnabled = enabled && scopeReady && !revoked;
-  const listEnabled = observerEnabled && !invalidFilter && (!urlState.range || relativeWindowReady);
-  const logs = useRoleLogsPage(role, accountID, pager.page, pager.pageSize, filter, listEnabled);
+  const listEnabled = observerEnabled && !invalidFilter;
+  const logs = useRoleLogsPage(
+    role,
+    accountID,
+    pager.page,
+    pager.pageSize,
+    filter,
+    listEnabled,
+    lookbackSeconds,
+  );
   const refreshOnFocus = useEffectEvent(() => {
-    if (!logs.settledOrdinaryResult()) return;
-    const now = Math.floor(Date.now() / 1000);
-    if (now !== windowEnd) setWindowEnd(now);
+    if (logs.settledOrdinaryResult()) logs.refresh();
   });
   useEffect(() => {
     if (!urlState.range) return;
@@ -903,7 +795,6 @@ function ScopedRoleLogPanel({
         label: t('common.model'),
         ariaLabel: t('common.model'),
         placeholder: t('common.operations.logs.presentation.modelPlaceholder'),
-        maxLength: 133,
       });
     if (role !== 'user')
       values.push({
@@ -948,6 +839,7 @@ function ScopedRoleLogPanel({
         options: [
           { value: '', label: t('common.operations.logs.usageTotalMismatchAll') },
           { value: 'true', label: t('common.operations.logs.usageTotalMismatchOnly') },
+          { value: 'false', label: t('common.operations.logs.noUsageMismatch') },
         ],
       });
       values.push({
@@ -960,28 +852,24 @@ function ScopedRoleLogPanel({
         name: 'endpoint_base_url',
         label: t('logs.endpointBaseUrl'),
         ariaLabel: t('logs.endpointBaseUrl'),
-        maxLength: 512,
       });
       values.push({
         name: 'upstream_model',
         label: t('logs.upstreamModel'),
         ariaLabel: t('logs.upstreamModel'),
         placeholder: t('common.operations.logs.presentation.upstreamPlaceholder'),
-        maxLength: 512,
       });
       values.push({
         name: 'charity_model',
         label: t('common.operations.logs.charityModelFilter'),
         ariaLabel: t('common.operations.logs.charityModelFilter'),
         placeholder: t('common.operations.logs.charityModelFilterHint'),
-        maxLength: 512,
       });
     }
     values.push({
       name: 'error_code',
       label: t('logs.errorCode'),
       ariaLabel: t('logs.errorCode'),
-      maxLength: 96,
     });
     values.push({
       name: 'status',
@@ -1004,13 +892,6 @@ function ScopedRoleLogPanel({
     role === 'admin' && searchParams.has('return_to')
       ? listReturnPath({ returnTo: searchParams.get('return_to') }, '/alerts')
       : undefined;
-  const results = useRef<HTMLDivElement>(null);
-  const revealResults = () => {
-    const top = results.current;
-    if (!top || top.getBoundingClientRect().top >= 0) return;
-    top.scrollIntoView?.({ block: 'start' });
-    top.focus({ preventScroll: true });
-  };
   const [jump, setJump] = useState<{ request: string; seq: string }>();
   const clearDetailURL = () => {
     setSearchParams(
@@ -1061,25 +942,26 @@ function ScopedRoleLogPanel({
     },
     keepFilters?: readonly string[],
   ) => {
-    const nextEnd =
-      next.range && next.range === urlState.range ? Math.floor(Date.now() / 1000) : windowEnd;
-    if (nextEnd !== windowEnd) setWindowEnd(nextEnd);
     const currentFilters =
-      nextEnd === windowEnd &&
       next.range === urlState.range &&
       next.fromUnix === urlState.fromUnix &&
       next.toUnix === urlState.toUnix &&
       JSON.stringify(validateLogFilter(role, next.filters)) === JSON.stringify(appliedFilters);
-    if (!invalidFilter && currentFilters && pager.page === '1') {
+    if (!invalidFilter && currentFilters && !next.range && pager.page === '1') {
       if (logs.searchStatus === 'canceled') logs.refresh();
       if (logs.searchStatus === 'error') logs.retry();
     }
     setSelectedID(null);
-    patchUrlState({ ...next, page: 1 }, { clearDetail: true, keepFilters });
+    // Renew the time period together with navigation. Otherwise the old
+    // page starts its own relative search before the first page loads.
+    startTransition(() => {
+      if (!invalidFilter && currentFilters && next.range) logs.refresh();
+      patchUrlState({ ...next, page: 1 }, { clearDetail: true, keepFilters });
+    });
   };
 
   const filterBy = (field: string, value: string) => {
-    if (!textParams.some((name) => name === field)) return;
+    if (!LOG_FILTER_KEYS[role].some((name) => name === field)) return;
     applyFilters({ ...urlState, filters: { ...urlState.filters, [field]: value } });
   };
   const routeSummary = (route: LogRouteKind) =>
@@ -1179,6 +1061,16 @@ function ScopedRoleLogPanel({
       : row.automatic_actions.length === 0
         ? t('common.operations.logs.facts.noActions')
         : row.automatic_actions.map((action) => actionLabels[action]).join(' · ');
+  function duration(row: RoleLogRow) {
+    if (row.completed_at === null) return '—';
+    const seconds = row.completed_at - row.started_at;
+    return t(
+      seconds === 1
+        ? 'common.operations.logs.presentation.seconds_one'
+        : 'common.operations.logs.presentation.seconds_other',
+      { seconds },
+    );
+  }
   const columns: LogColumn<RoleLogRow>[] = [
     {
       key: 'time',
@@ -1240,11 +1132,7 @@ function ScopedRoleLogPanel({
       cell: 'meta',
       render: (row) => (
         <>
-          {row.completed_at === null
-            ? '—'
-            : t('common.operations.logs.presentation.seconds', {
-                seconds: row.completed_at - row.started_at,
-              })}
+          {duration(row)}
           {'attempt_count' in row && (
             <span className="nb-sub">
               {t('common.operations.logs.attempts')} · {row.attempt_count}
@@ -1282,24 +1170,6 @@ function ScopedRoleLogPanel({
       )
     ) : null;
 
-  const resultHint = (row: RoleLogRow, hasFailureSummary: boolean) => {
-    const result = logResult(row);
-    if (!result.hint) return null;
-    if (['keyHint', 'rateHint', 'retryHint'].includes(result.hint)) {
-      if (row.role === 'user' && row.route_kind.startsWith('charity_'))
-        return t('common.operations.logs.presentation.charityUpstreamHint');
-      if (hasFailureSummary) return null;
-    }
-    const hintKeys = {
-      creditsHint: 'common.operations.logs.presentation.creditsHint',
-      keyHint: 'common.operations.logs.presentation.keyHint',
-      rateHint: 'common.operations.logs.presentation.rateHint',
-      retryHint: 'common.operations.logs.presentation.retryHint',
-      discoveryAcceptedHint: 'common.operations.logs.discoveryAcceptedHint',
-    } as const;
-    return t(hintKeys[result.hint]);
-  };
-
   let detailBody: ReactNode = null;
   if (selectedID && detail.isPending) detailBody = t('common.loading');
   else if (selectedID && detail.error)
@@ -1320,6 +1190,9 @@ function ScopedRoleLogPanel({
 
   const detailData = detail.error ? undefined : detail.data;
   const detailRequest = detailData ? requestFrom(detailData) : null;
+  const writeFailed = detailData?.delivery?.failed === true;
+  const writeFailure = writeFailed ? t('logs.recovery.writeFailure') : undefined;
+  const outcome = detailRequest && logResult(detailRequest);
   const failureGroups =
     role !== 'user' && detailData && 'failure_summary' in detailData
       ? detailData.failure_summary
@@ -1386,12 +1259,7 @@ function ScopedRoleLogPanel({
           },
           {
             label: t('common.operations.logs.presentation.duration'),
-            value:
-              detailRequest.completed_at === null
-                ? '—'
-                : t('common.operations.logs.presentation.seconds', {
-                    seconds: detailRequest.completed_at - detailRequest.started_at,
-                  }),
+            value: duration(detailRequest),
           },
           { label: t('logs.routeKind'), value: routeLabel(detailRequest.route_kind) },
           ...(detailRequest.route_kind.startsWith('charity_')
@@ -1507,6 +1375,7 @@ function ScopedRoleLogPanel({
       : role === 'user'
         ? t('user.logs.title')
         : t('common.operations.logs.stewardTitle');
+  const results = usePageResults(title);
   const empty =
     role === 'admin'
       ? t('admin.logs.noLogs')
@@ -1540,22 +1409,28 @@ function ScopedRoleLogPanel({
   const listComplete = logs.searchStatus === 'complete';
   const hasRows = Boolean(pageData?.data.length);
   const selectedIndex = pageData?.data.findIndex((row) => row.id === selectedID) ?? -1;
-  const exportMenu = !invalidFilter ? (
-    <DisclosureMenu
-      className="log-export"
-      label={<>{t('common.operations.logs.presentation.export')} ▾</>}
-    >
-      {(['csv', 'json'] as const).map((format) => (
-        <a key={format} href={roleLogExportPath(role, filter, format)} download>
-          {t(
-            format === 'csv'
-              ? 'common.operations.logs.presentation.exportCsv'
-              : 'common.operations.logs.presentation.exportJson',
-          )}
-        </a>
-      ))}
-    </DisclosureMenu>
-  ) : null;
+  const exportFilters = !urlState.range
+    ? filter
+    : listComplete && !logs.isPlaceholderData && logs.data?.period
+      ? { ...filter, ...logs.data.period }
+      : undefined;
+  const exportMenu =
+    !invalidFilter && exportFilters ? (
+      <DisclosureMenu
+        className="log-export"
+        label={<>{t('common.operations.logs.presentation.export')} ▾</>}
+      >
+        {(['csv', 'json'] as const).map((format) => (
+          <a key={format} href={roleLogExportPath(role, exportFilters, format)} download>
+            {t(
+              format === 'csv'
+                ? 'common.operations.logs.presentation.exportCsv'
+                : 'common.operations.logs.presentation.exportJson',
+            )}
+          </a>
+        ))}
+      </DisclosureMenu>
+    ) : null;
   return (
     <Card className={`nb-stack log-panel log-panel--${role}`}>
       {role === 'steward' && <h2 className="sr-only">{title}</h2>}
@@ -1619,6 +1494,7 @@ function ScopedRoleLogPanel({
                         detailRequest.id,
                         formatDateTime(detailRequest.started_at),
                         resultLabel(detailRequest),
+                        writeFailure,
                         detailRequest.request_path,
                         detailRequest.caller_error_code,
                         detailRequest.caller_status,
@@ -1633,27 +1509,37 @@ function ScopedRoleLogPanel({
                   : undefined
               }
               result={
-                detailRequest ? (
+                detailRequest && outcome ? (
                   <>
                     <Note
-                      tone={logResult(detailRequest).tone}
-                      title={t(
-                        logResultCopyKey(
-                          role,
-                          logResult(detailRequest).key,
-                          detailRequest.rejection_reason ?? detailRequest.caller_error_code,
+                      tone={
+                        writeFailed && detailRequest.caller_result_class === 'success'
+                          ? 'warn'
+                          : outcome.tone
+                      }
+                      title={[
+                        t(
+                          logResultCopyKey(
+                            role,
+                            outcome.key,
+                            detailRequest.rejection_reason ?? detailRequest.caller_error_code,
+                          ),
+                          {
+                            status: detailRequest.caller_status ?? '—',
+                          },
                         ),
-                        {
-                          status: detailRequest.caller_status ?? '—',
-                        },
-                      )}
+                        writeFailure,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     >
                       {detailRequest.phase === 'pre_handler' && (
                         <p>
                           {t('logs.stoppedBeforeDispatch', { status: detailRequest.caller_status })}
                         </p>
                       )}
-                      {(detailRequest.phase === 'pre_handler' ||
+                      {((detailRequest.phase === 'pre_handler' &&
+                        detailRequest.rejection_reason !== 'service_unavailable') ||
                         detailRequest.rejection_detail) && (
                         <div className="log-outcome__reason">
                           <strong>{t('logs.rejectionDetail')}</strong>
@@ -1669,19 +1555,12 @@ function ScopedRoleLogPanel({
                           <strong>{t('logs.rejectionSuggestion')}</strong>
                           <p>{rejectionDescription(detailRequest.rejection_detail.suggestion)}</p>
                         </div>
-                      ) : (
-                        resultHint(detailRequest, Boolean(failureGroups?.length))
-                      )}
-                      {detailRequest.role === 'user' ? (
-                        <UserFailureRecoveryLinks
-                          request={detailRequest}
-                          hasAttempts={Boolean(
-                            detailData &&
-                            'attempts' in detailData &&
-                            detailData.attempts.data.length > 0,
-                          )}
-                        />
                       ) : null}
+                      <LogRecovery
+                        request={detailRequest}
+                        hasFailureSummary={Boolean(failureGroups?.length)}
+                        writeFailed={writeFailed}
+                      />
                     </Note>
                     {Boolean(failureGroups?.length) && (
                       <AttemptFailureSummary groups={failureGroups} />
@@ -1734,8 +1613,14 @@ function ScopedRoleLogPanel({
                             jump?.request === detailRequest.id ? jump.seq : focusAttemptSeq
                           }
                           locatingFocus={focusAttemptSeq !== undefined && detail.isPlaceholderData}
-                          onPageChange={attemptPager.setPage}
-                          onPageSizeChange={attemptPager.setPageSize}
+                          onPageChange={(page) => {
+                            setJump(undefined);
+                            attemptPager.setPage(page);
+                          }}
+                          onPageSizeChange={(size) => {
+                            setJump(undefined);
+                            attemptPager.setPageSize(size);
+                          }}
                         />
                       </>
                     )}
@@ -1765,18 +1650,6 @@ function ScopedRoleLogPanel({
           station={station}
           fields={fields}
           state={urlState}
-          linkErrors={
-            invalidFilter
-              ? {
-                  ...(invalidDiscordFilter
-                    ? { discord_id: t('common.operations.logs.invalidDiscordFilter') }
-                    : {}),
-                  ...(invalidKeyFilter
-                    ? { endpoint_key_id: t('common.operations.logs.invalidKeyFilter') }
-                    : {}),
-                }
-              : undefined
-          }
           onApply={applyFilters}
         />
         {role !== 'user' && filter.endpoint_key_id ? (
@@ -1785,7 +1658,7 @@ function ScopedRoleLogPanel({
           </p>
         ) : null}
         {!invalidFilter && (
-          <div className="log-results-tools" ref={results} tabIndex={-1}>
+          <div className="log-results-tools" {...results}>
             <LogSearchFeedback
               state={logs.searchStatus}
               hasEarlierResults={!listComplete && hasRows}
@@ -1795,15 +1668,7 @@ function ScopedRoleLogPanel({
               onSearchAgain={logs.refresh}
             />
             <div className="log-results-actions">
-              <Button
-                type="button"
-                disabled={listBusy}
-                onClick={() => {
-                  const now = Math.floor(Date.now() / 1000);
-                  if (urlState.range && now !== windowEnd) setWindowEnd(now);
-                  else logs.refresh();
-                }}
-              >
+              <Button type="button" disabled={listBusy} onClick={logs.refresh}>
                 {t('common.refresh')}
               </Button>
               {exportMenu}
@@ -1848,15 +1713,17 @@ function ScopedRoleLogPanel({
             )}
             <PagePagination
               metadata={pageData.pagination}
+              resultsId={results.id}
               requestedPage={listComplete && !logs.isPlaceholderData ? pager.page : undefined}
               busy={listBusy}
               onPageChange={(page) => {
-                if (page !== pageData.pagination.page || logs.error) revealResults();
+                if (logs.error && page === pageData.pagination.page) revealPageResults(results.id);
                 if (logs.error && page === pager.page) logs.retry();
                 else pager.setPage(page);
               }}
               onPageSizeChange={(size) => {
-                revealResults();
+                if (logs.error && size === pageData.pagination.page_size)
+                  revealPageResults(results.id);
                 if (logs.error && size === pager.pageSize) logs.retry();
                 else pager.setPageSize(size);
               }}

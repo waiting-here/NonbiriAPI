@@ -62,8 +62,23 @@ test('credit history filters, jumps between stable pages and fits a mobile viewp
   await expect(page.getByText('9,000,000,000,000.007', { exact: true })).toBeVisible();
   await expect(page.locator('.credit-change.is-income').first()).toHaveText('+2.5');
   await expect(page.locator('.credit-change.is-expense').first()).toHaveText('−2,000.125');
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect.poll(() => queries.at(-1)?.get('page')).toBe('2');
+  const results = page.locator('.credit-history__results');
+  await expect(results).toBeFocused();
+  await expect(results).toHaveAttribute('aria-busy', 'false');
+  const top = await results
+    .locator('tbody tr')
+    .first()
+    .evaluate((row) => row.getBoundingClientRect().top);
+  const headerBottom = await page
+    .locator('header')
+    .first()
+    .evaluate((node) => node.getBoundingClientRect().bottom);
+  expect(top).toBeGreaterThanOrEqual(headerBottom);
+  expect(top).toBeLessThan(170);
+  await page.setViewportSize({ width: 1440, height: 900 });
   expect(queries.at(-1)?.get('anchor')).toBe(anchor);
   await page.getByRole('button', { name: '3', exact: true }).click();
   await expect(page.locator('.credit-history__table tbody tr')).toHaveCount(15);
@@ -197,6 +212,21 @@ test('credit history filters, jumps between stable pages and fits a mobile viewp
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.locator('.credit-history__table tbody tr')).toHaveCount(50);
   await expect(page.getByRole('link', { name: 'View request' })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.addStyleTag({ content: ':root {font-size:200%!important}' });
+  const regions = page.locator(
+    '.records-tabs,.credit-history__periods,.credit-history__time-note,.credit-history__table,.credit-history .nb-pager,.credit-history .nb-filter__actions',
+  );
+  await expect(regions.first()).toBeVisible();
+  await expect
+    .poll(() =>
+      regions.evaluateAll((els) =>
+        els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className),
+      ),
+    )
+    .toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   consoleErrors.assertNone();
 });
 

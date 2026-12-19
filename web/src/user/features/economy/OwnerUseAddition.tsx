@@ -1,16 +1,17 @@
-import { useState } from 'react';
+import { DonationActionFeedback } from '@shared/components/DonationActionFeedback';
+import { refreshKeyUses, useDonationUses } from '@shared/operations/useDonationUses';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Note } from '@shared/components/ui';
 import { ErrorState, LoadingState } from '@shared/components/States';
-import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
-import { responseOutcomeUnknown } from '@shared/operations/api';
+import { useControlChange } from '@shared/operations/useControlChange';
 import {
   addDonationUses,
-  getDonationUses,
+  checkAddedDonationUses,
   type AddDonationUsesInput,
 } from '@shared/operations/donationUses';
 import { useEndpointCreateOptions } from '../core/queries';
+import { economyKeys } from './queryKeys';
 import { readEndpointKey } from '../core/resourceOperation';
 import type { DonationKey } from './types';
 
@@ -19,10 +20,12 @@ export function OwnerUseAddition(props: {
   donationId: string;
   donationRevision: string;
   donationKey: DonationKey;
+  useBatch?: readonly string[] | undefined;
 }) {
   const { t } = useTranslation();
   return props.donationKey.endpointId && props.donationKey.endpointKeyId ? (
     <ResubmitKey
+      key={JSON.stringify([props.accountId, props.donationId, props.donationKey.id])}
       {...props}
       endpointId={props.donationKey.endpointId}
       keyId={props.donationKey.endpointKeyId}
@@ -37,6 +40,7 @@ function ResubmitKey({
   donationId,
   donationRevision,
   donationKey,
+  useBatch,
   endpointId,
   keyId,
 }: {
@@ -44,6 +48,7 @@ function ResubmitKey({
   donationId: string;
   donationRevision: string;
   donationKey: DonationKey;
+  useBatch?: readonly string[] | undefined;
   endpointId: string;
   keyId: string;
 }) {
@@ -54,47 +59,47 @@ function ResubmitKey({
     options.data?.native_service_options?.find(
       (row) => row.connector_type === donationKey.source.connectorType,
     )?.native_services ?? [];
-  const keyQuery = ['user', 'donation-use-grant', accountId, endpointId, keyId];
-  const usesQuery = ['user', 'donation-use-options', accountId, donationId, donationKey.id];
+  const keyQuery = [...economyKeys.grants(accountId), endpointId, keyId];
   const key = useQuery({
     queryKey: keyQuery,
     queryFn: ({ signal }) => readEndpointKey(endpointId, keyId, signal),
     retry: false,
   });
-  const uses = useQuery({
-    queryKey: usesQuery,
-    queryFn: ({ signal }) =>
-      getDonationUses('owner', donationId, '1', 20, '', signal, donationKey.id),
-    retry: false,
+  const uses = useDonationUses({
+    role: 'owner',
+    accountId,
+    donationId,
+    donationKeyId: donationKey.id,
+    useBatch,
   });
-  const [done, setDone] = useState(false);
-  const refresh = () =>
-    Promise.all([
+  const refresh = async () => {
+    await Promise.all([
       client.invalidateQueries({ queryKey: keyQuery }, { throwOnError: true }),
-      client.invalidateQueries({ queryKey: usesQuery }, { throwOnError: true }),
-      client.invalidateQueries(
-        { queryKey: ['user', 'donation-uses', accountId, donationId] },
-        { throwOnError: true },
-      ),
-      client.invalidateQueries(
-        { queryKey: ['user', 'economy', 'donations'] },
-        { throwOnError: true },
-      ),
+      refreshKeyUses(client, {
+        role: 'owner',
+        accountId,
+        donationId,
+        donationKeyId: donationKey.id,
+      }),
+      client.invalidateQueries({ queryKey: economyKeys.owner(accountId) }, { throwOnError: true }),
     ]);
-  const operation = useRetainedOperation<AddDonationUsesInput, unknown>(
-    (input, operationKey, context) =>
-      addDonationUses(donationId, input, operationKey, context.signal),
-    async (input, error, context) => {
-      if (error && responseOutcomeUnknown(error) && context.operationKey)
-        await addDonationUses(donationId, input, context.operationKey, context.signal);
-      if (!error || responseOutcomeUnknown(error)) context.commit(() => setDone(true));
-      await refresh();
-      if (error && responseOutcomeUnknown(error)) return { operationConfirmed: true };
-    },
-    ['user'],
-  );
+  };
+  const operation = useControlChange({
+    role: 'owner',
+    write: (input: AddDonationUsesInput, key, context) =>
+      addDonationUses(donationId, input, key, context.signal),
+    check: (input, key, context) => checkAddedDonationUses(donationId, input, key, context.signal),
+    refresh,
+    onConflict: refresh,
+    refreshOnRejection: true,
+  });
+  const original = operation.variables?.input;
   const locked =
-    operation.isPending || operation.outcome === 'unknown' || Boolean(operation.refreshError);
+    operation.isPending ||
+    operation.isChecking ||
+    operation.unknown ||
+    operation.needsRead ||
+    Boolean(operation.refreshError);
   const currentUses = uses.data;
   const input =
     key.data && currentUses
@@ -107,7 +112,7 @@ function ResubmitKey({
           items: services.map((service) => ({
             native_service: service,
             expected_revision:
-              currentUses.data.find((row) => row.native_service === service)?.revision ?? null,
+              currentUses.find((row) => row.native_service === service)?.revision ?? null,
           })),
           discovery_source_id: null,
           discovery_source_revision: null,
@@ -127,9 +132,7 @@ function ResubmitKey({
         />
       ) : null}
       {key.isPending || uses.isPending || options.isPending ? <LoadingState /> : null}
-      {done ? (
-        <Note tone="ok">{t('common.connections.useAdditionSaved')}</Note>
-      ) : (
+      {!operation.isSuccess && (
         <>
           <p className="nb-small nb-muted">{t('common.connections.useAdditionEffect')}</p>
           <button
@@ -144,29 +147,29 @@ function ResubmitKey({
               uses.isFetching ||
               key.data?.credential_available === false
             }
-            onClick={() => input && operation.mutate(input)}
+            onClick={() => input && operation.submit(input)}
           >
             {t('common.connections.submitServices')}
           </button>
         </>
       )}
-      {operation.error ? <ErrorState error={operation.error} /> : null}
-      {operation.outcome === 'unknown' ? (
-        <button
-          type="button"
-          className="nb-btn nb-btn--secondary"
-          disabled={operation.isPending}
-          onClick={() => void operation.check()}
-        >
-          {t('common.connections.checkResult')}
-        </button>
-      ) : null}
-      {operation.refreshError ? (
-        <ErrorState
-          error={operation.refreshError}
-          onRetry={operation.isSuccess ? () => void operation.refresh() : undefined}
-        />
-      ) : null}
+      <DonationActionFeedback
+        operation={operation}
+        title={t('common.connections.submitServices')}
+        saved={t('common.connections.useAdditionSaved')}
+        details={
+          <>
+            <p>{t('common.connections.retryKey', { id: donationId, key: donationKey.id })}</p>
+            <p>
+              {t('common.connections.updateRevision', {
+                credential: original?.credential_version,
+                grant: original?.grant_revision,
+              })}
+            </p>
+            <p>{t('common.connections.useAdditionEffect')}</p>
+          </>
+        }
+      />
     </div>
   );
 }

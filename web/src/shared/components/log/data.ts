@@ -1,3 +1,8 @@
+import { validManagementSearch, exceedsSearchLimit } from '@shared/utils/textLimits';
+import {
+  validDiscordID as validLogDiscordID,
+  validUserID as validLogResourceID,
+} from '@shared/utils/identifiers';
 import { MODEL_TYPES, type ModelType } from '@shared/modelTypes';
 import { NATIVE_SERVICES, type NativeService } from '@shared/nativeServices';
 import { normalizeRouteDecision, type RouteDecision } from './routeDecision';
@@ -26,7 +31,6 @@ import {
   amount,
   boolean,
   decimal,
-  decimalID,
   invalidResponse,
   nullableDecimalID,
   nullableInteger,
@@ -975,13 +979,7 @@ export function logRequestID(value: unknown): string | null {
   return typeof value === 'string' && /^req_[A-Za-z0-9_-]{21}[AQgw]$/.test(value) ? value : null;
 }
 
-export function validLogDiscordID(value: string): boolean {
-  return /^[1-9][0-9]{0,19}$/.test(value) && BigInt(value) <= 18_446_744_073_709_551_615n;
-}
-
-export function validLogResourceID(value: string): boolean {
-  return /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9_223_372_036_854_775_807n;
-}
+export { validLogDiscordID, validLogResourceID };
 
 export function isLogOutcome(
   role: LogRole,
@@ -994,36 +992,82 @@ export function isLogOutcome(
   );
 }
 
+const managementLogKeys = [
+  'operation',
+  'user_id',
+  'discord_id',
+  'endpoint_key_id',
+  'endpoint_base_url',
+  'upstream_model',
+  'charity_model',
+  'error_code',
+  'status',
+  'from',
+  'to',
+  'phase',
+  'usage_total_mismatch',
+  'outcome',
+  'error_category',
+  'error_phase',
+] as const;
+export const LOG_FILTER_KEYS: Record<LogRole, readonly (keyof LogFiltersValue)[]> = {
+  user: ['outcome', 'operation', 'model', 'error_code', 'status', 'from', 'to', 'phase'],
+  admin: managementLogKeys,
+  steward: managementLogKeys,
+};
+
+export function logFilterText(name: string, raw: string) {
+  return name === 'operation' ||
+    name === 'outcome' ||
+    name === 'phase' ||
+    name === 'usage_total_mismatch'
+    ? raw
+    : raw.trim();
+}
+
+// Resolve a filter before it becomes an active chip, URL state, request or export.
+// Text limits in the log API count UTF-8 bytes. A prefix is a different exact match.
+export function logFilterIssue(name: string, value: string, role: LogRole) {
+  switch (name) {
+    case 'outcome':
+      return isLogOutcome(role, value) ? undefined : 'choice';
+    case 'operation':
+      return isLogOperation(value) ? undefined : 'choice';
+    case 'phase':
+      return value === 'handler' || value === 'pre_handler' ? undefined : 'choice';
+    case 'usage_total_mismatch':
+      return value === 'true' || value === 'false' ? undefined : 'choice';
+    case 'discord_id':
+      return validLogDiscordID(value) ? undefined : 'discord';
+    case 'endpoint_key_id':
+    case 'user_id':
+      return validLogResourceID(value) ? undefined : 'id';
+    case 'status':
+      return /^[1-5][0-9]{2}$/.test(value) ? undefined : 'status';
+    case 'error_code':
+    case 'error_category':
+    case 'error_phase':
+      return /^[a-z0-9_]{1,64}$/.test(value) ? undefined : 'code';
+    case 'model':
+    case 'upstream_model':
+    case 'charity_model':
+    case 'endpoint_base_url': {
+      const bytes = name === 'endpoint_base_url' ? 4096 : name === 'upstream_model' ? 2048 : 512;
+      if (validManagementSearch(value, { bytes })) return undefined;
+      return exceedsSearchLimit(value, { bytes }) ? bytes : 'characters';
+    }
+  }
+}
+
 export function validateLogFilter(role: LogRole, raw: Record<string, string>): LogFiltersValue {
   const result: LogFiltersValue = {};
-  if (isLogOutcome(role, raw.outcome)) result.outcome = raw.outcome;
-  if (isLogOperation(raw.operation)) result.operation = raw.operation;
-  if (raw.phase === 'handler' || raw.phase === 'pre_handler') result.phase = raw.phase;
-  const assign = (key: keyof LogFiltersValue, max: number) => {
-    const value = raw[key]?.trim();
-    if (value) result[key] = Array.from(value).slice(0, max).join('') as never;
-  };
-  if (role === 'user') assign('model', 133);
-  if (role !== 'user') {
-    const userID = raw.user_id?.trim();
-    if (userID && /^[1-9][0-9]*$/.test(userID))
-      result.user_id = decimalID(userID, 'user id filter');
+  for (const key of LOG_FILTER_KEYS[role]) {
+    if (key === 'from' || key === 'to' || raw[key] === undefined) continue;
+    const text = logFilterText(key, raw[key]);
+    if (!text || logFilterIssue(key, text, role)) continue;
+    if (key === 'usage_total_mismatch') result[key] = text === 'true';
+    else result[key] = text as never;
   }
-  if (role !== 'user') {
-    const discordID = raw.discord_id?.trim();
-    if (discordID && validLogDiscordID(discordID)) result.discord_id = discordID;
-    assign('error_category', 64);
-    assign('error_phase', 64);
-    assign('endpoint_base_url', 512);
-    assign('upstream_model', 512);
-    assign('charity_model', 512);
-    const keyID = raw.endpoint_key_id?.trim();
-    if (keyID && validLogResourceID(keyID)) result.endpoint_key_id = keyID;
-  }
-  assign('error_code', 96);
-  const status = raw.status?.trim();
-  if (status && /^(?:[1-5][0-9]{2})$/.test(status)) result.status = status;
-  if (role !== 'user' && raw.usage_total_mismatch === 'true') result.usage_total_mismatch = true;
   return result;
 }
 

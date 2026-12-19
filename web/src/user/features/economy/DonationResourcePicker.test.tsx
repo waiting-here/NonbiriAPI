@@ -682,9 +682,54 @@ describe('DonationResourcePicker', () => {
     fireEvent.change(endpointSearch, { target: { value: overLimit } });
     expect(endpointSearch).toHaveValue(overLimit);
     await rendered.user.click(screen.getByRole('button', { name: 'Search' }));
-    expect(screen.getByText(/up to 128 characters and 512 UTF-8 bytes/i)).toBeVisible();
+    expect(endpointSearch).toHaveAccessibleDescription(/at most 128 characters/i);
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it.each(['endpoint', 'key'] as const)(
+    'gives one editable error for an invalid %s search link and waits for a correction',
+    async (kind) => {
+      const invalid = 'a'.repeat(129);
+      const reads: string[] = [];
+      installPickerServer((url) => {
+        reads.push(url.pathname + url.search);
+        if (url.pathname === '/api/endpoints')
+          return jsonResponse(numberedPage([endpointWire('1')], '1', 1));
+        if (url.pathname === '/api/endpoints/1/keys')
+          return jsonResponse(numberedPage([keyWire('1', '101')], '1', 1));
+        throw new Error('Unexpected picker request');
+      });
+      const rendered = await renderWithProviders(
+        <SeedSession session={sessionA}>
+          <ControlledPicker />
+        </SeedSession>,
+        {
+          station: 'user',
+          role: 'user',
+          route:
+            kind === 'endpoint' ? '/?endpoint_q=' + invalid : '/?endpoint_id=1&key_q=' + invalid,
+        },
+      );
+      const field = await screen.findByRole('searchbox', {
+        name: kind === 'endpoint' ? 'Search services' : 'Search keys',
+      });
+      expect(field).toHaveValue(invalid);
+      expect(field).toHaveAccessibleDescription(/128 characters/);
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(field.closest('[aria-busy]')).toHaveAttribute('aria-busy', 'false');
+      expect(reads).toHaveLength(kind === 'endpoint' ? 0 : 1);
+      fireEvent.change(field, { target: { value: 'match' } });
+      expect(screen.queryByRole('alert')).toBeNull();
+      await rendered.user.click(
+        within(field.closest('form')!).getByRole('button', { name: 'Search' }),
+      );
+      if (kind === 'endpoint')
+        expect(await screen.findByRole('button', { name: /^endpoint-1(?!\d)/ })).toBeVisible();
+      else expect(await screen.findByRole('checkbox', { name: /key-101/ })).toBeVisible();
+      expect(reads.at(-1)).toContain('q=match');
+    },
+  );
 
   it('offers retry after a cached endpoint detail fails to refresh', async () => {
     let detailReads = 0;

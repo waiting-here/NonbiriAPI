@@ -1,3 +1,4 @@
+import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import { useTranslation } from 'react-i18next';
 import { costWithCoupon, type Profile } from './api';
 import { CONCH_GACHA_POOL, FEED_CATALOG } from './game/catalog';
@@ -7,6 +8,20 @@ export function useWhaleText() {
   const { i18n } = useTranslation();
   const english = (i18n.resolvedLanguage ?? i18n.language).startsWith('en');
   return (zh: string, en: string) => (english ? en : zh);
+}
+
+export function whaleNameProblem(raw: string, t: ReturnType<typeof useWhaleText>) {
+  const name = raw.trim();
+  if (exceedsCodePointLimit(name, 10)) {
+    return t('昵称最多 10 个字，请缩短后再保存。', 'Use up to 10 characters for the nickname.');
+  }
+  if (/[\p{Cc}\p{Cs}]/u.test(name)) {
+    return t(
+      '请移除昵称中的控制字符或无效字符。',
+      'Remove control or invalid characters from the nickname.',
+    );
+  }
+  return '';
 }
 
 export function formatBowlGrams(grams: number, spaced = false): string {

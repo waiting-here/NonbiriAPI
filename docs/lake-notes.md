@@ -19,6 +19,8 @@ also counts that day's earlier exchanges.
 
 Quote before confirming. The quote contains settings and profile revisions and nullable `daily_source_remaining` in source units. When a daily limit is configured, `daily_reset_at` gives its next reset as a Unix second. Changed rates or balances require a fresh quote. Closing the game or enabling maintenance pauses casts and stops exchanges while preserving progress. Coins and credits have no cash redemption or user-to-user transfer.
 
+An automatic save advances the profile revision. If an exchange preview expires while you fish, pause and save, then preview again. If the receipt arrives but your balance fails to refresh, retry the balance read. If confirmation is missing, retry the original exchange with the same key and amounts.
+
 ## Barbed hook
 
 The barbed hook's slight tracking of the fish applies only to common fish.
@@ -42,12 +44,16 @@ Routes use the cookie session at `/api/games/lake-notes`. Mutations require the 
 | `POST /actions` | Typed `action`, action fields and `expected_profile_revision`; `buy_bait` accepts optional integer `quantity` (default 1, maximum 999), purchasing the affordable available amount |
 | `POST /exchange/quote` | `direction,quantity`; returns exact lots, totals, `settings_revision,profile_revision,daily_source_remaining,daily_reset_at` |
 | `POST /exchange` | Quote inputs plus `expected_settings_revision,expected_profile_revision` |
-| `POST /casts` | `expected_profile_revision`; starts one authoritative cast |
+| `POST /casts` | `expected_profile_revision` starts one cast or returns the current one |
 | `GET /casts/{id}` | Confirmed cast and profile |
 | `POST /casts/{id}/checkpoint` | `generation,expected_revision,from_tick,to_tick,initial_held,edges:[{tick,held}]` |
 | `POST /casts/{id}/pause` or `/resume` | `generation,expected_revision` |
 
-The frontend animates the shared deterministic rules immediately; the server verifies inputs and commits rewards. Cast leases stop offline progress. Resume takes control of the saved cast without resampling its encounter. Read-only state and pause remain available during maintenance.
+The browser animates each move immediately. The server verifies inputs and commits rewards. Cast leases stop offline progress. Read-only state and pause remain available during maintenance.
+
+When two tabs start from the same empty profile, only the first starts a cast. The other receives the existing cast with `cast.readonly` set to `true`, even if it is still running. Replaying a start, pause or resume also returns a read-only view. To take control, explicitly resume the current cast using its latest generation and revision. A replay can refer to a finished cast while `profile.cast` identifies a newer one.
+
+Use **Pause and save** before switching devices. This sends any moves since the last automatic save, then pauses the cast. If confirmation is missing, **Retry the same action** reuses the original request. If the cast changed, **Check latest progress** loads the saved state without taking control. Continuing on this device stops other pages from controlling the cast and keeps the same encounter.
 
 Each checkpoint advances at most 120 ticks at 60 Hz, with a six-second lease.
 The server reuses values within that checkpoint's transaction when building its
@@ -56,6 +62,11 @@ receipt are still persisted atomically on every accepted checkpoint. It does not
 defer saves, cache authorization or change the four-per-user/256-global requests
 per second budget. See [performance validation](performance-validation.md) for
 the opt-in temporary-database experiment.
+
+A client that explicitly accepts HTTP `deflate` can receive a smaller checkpoint
+response. A fresh save can reuse the zlib stream already produced for its
+receipt. Decoding it yields the same JSON line as an uncompressed response.
+A retry still rechecks the current controller and can return plain JSON.
 
 Past periods are read-only at `GET /admin/api/games/lake-notes/periods?page=1&page_size=20`. Existing casts and exchange receipts may reference a source period. New exchanges reference a settings revision.
 

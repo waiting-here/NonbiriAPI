@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
 import { renderWithProviders } from '../../../../test/unit/support';
@@ -38,12 +38,16 @@ function mutationResult() {
     data: undefined as WelfareClaimResult | ThursdayContributionResult | undefined,
     error: null as unknown,
     isPending: false,
-    reconcileGeneration: 0,
+    unknown: false,
+    snapshotFailed: false,
+    retryable: false,
+    decision: null as 'retry' | 'changed' | 'expired' | null,
+    input: undefined as string | { periodId: string; expectedRevision: string } | undefined,
     reconcileError: null as unknown,
     isReconciling: false,
-    retryReconcile: vi.fn(() => Promise.resolve()),
-    reset: vi.fn(),
-    mutateAsync: vi.fn(),
+    retryReconcile: vi.fn(async () => undefined),
+    retry: vi.fn(async () => undefined),
+    mutateAsync: vi.fn(async () => undefined),
   };
 }
 
@@ -99,19 +103,8 @@ describe('activity cards', () => {
   });
 
   it('keeps actual page locks mounted across ordinary SSE day and period replacement', async () => {
-    const unknown = new ApiError('network_error', 'response lost', 0);
-    claimMutation = {
-      ...mutationResult(),
-      error: unknown,
-      mutateAsync: vi.fn(() => Promise.reject(unknown)),
-    };
-    contributionMutation = {
-      ...mutationResult(),
-      error: unknown,
-      mutateAsync: vi.fn(() => Promise.reject(unknown)),
-    };
-    vi.mocked(economyQueries.useClaimWelfare).mockReturnValue(claimMutation as never);
-    vi.mocked(economyQueries.useContributeThursday).mockReturnValue(contributionMutation as never);
+    claimMutation.input = welfare.siteDay;
+    contributionMutation.input = { periodId: thursday.current!.periodId, expectedRevision: '7' };
     let snapshot: ActivitiesSnapshot = {
       loan: {
         enabled: false,
@@ -142,12 +135,20 @@ describe('activity cards', () => {
       station: 'user',
       role: 'user',
     });
-    const actionName = activityCopy.thursday.contributeOnce;
+    const actionName = 'Enter again · 50.001 general credits';
     const welfareActionName = activityCopy.welfare.claim;
     await rendered.user.click(screen.getByRole('button', { name: welfareActionName }));
     await rendered.user.click(screen.getByRole('button', { name: actionName }));
-    expect(screen.getByRole('button', { name: welfareActionName })).toBeDisabled();
-    expect(screen.getByRole('button', { name: actionName })).toBeDisabled();
+    expect(claimMutation.mutateAsync).toHaveBeenCalledWith(welfare.siteDay);
+    claimMutation.unknown = true;
+    contributionMutation.unknown = true;
+    claimMutation.retryable = true;
+    contributionMutation.retryable = true;
+    rendered.rerender(<ActivitiesPage />);
+    expect(screen.queryByRole('button', { name: welfareActionName })).toBeNull();
+    expect(screen.queryByRole('button', { name: actionName })).toBeNull();
+    expect(screen.getAllByRole('button', { name: activityCopy.checkAttempt })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: activityCopy.welfare.retry })).toBeEnabled();
 
     snapshot = {
       ...snapshot,
@@ -164,17 +165,23 @@ describe('activity cards', () => {
       },
     };
     rendered.rerender(<ActivitiesPage />);
-    expect(screen.getByRole('button', { name: welfareActionName })).toBeDisabled();
-    expect(screen.getByRole('button', { name: actionName })).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: activityCopy.checkAttempt })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: activityCopy.welfare.retry })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Retry this entry/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: welfareActionName })).toBeNull();
+    expect(screen.queryByRole('button', { name: actionName })).toBeNull();
     expect(claimMutation.mutateAsync).toHaveBeenCalledTimes(1);
     expect(contributionMutation.mutateAsync).toHaveBeenCalledTimes(1);
 
-    claimMutation.reconcileGeneration = 1;
-    contributionMutation.reconcileGeneration = 1;
+    for (const op of [claimMutation, contributionMutation]) {
+      op.unknown = false;
+      op.retryable = false;
+      op.decision = 'changed';
+    }
     rendered.rerender(<ActivitiesPage />);
     expect(screen.getByRole('button', { name: welfareActionName })).toBeEnabled();
     expect(screen.getByRole('button', { name: actionName })).toBeEnabled();
-    expect(screen.getAllByText(activityCopy.mutationReconciled)).toHaveLength(2);
+    expect(screen.getAllByText(activityCopy.attemptChanged)).toHaveLength(2);
   });
 
   it.each(['en', 'zh'] as const)(
@@ -227,7 +234,12 @@ describe('activity cards', () => {
       station: 'user',
       role: 'user',
     });
-    expect(screen.getAllByText(activityCopy.welfare.zeroAward)).toHaveLength(2);
+    expect(
+      screen.getByText(
+        'This request awarded 0 credits on 2026-08-31. It did not use that day’s claim.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(activityCopy.welfare.zeroAward)).toBeNull();
     expect(screen.queryByText(activityCopy.welfare.claimedAmount)).toBeNull();
   });
 
@@ -274,124 +286,139 @@ describe('activity cards', () => {
         />,
         { station: 'user', role: 'user' },
       );
-      expect(
-        screen.getByRole('heading', { name: activityCopy.thursday.nextPreview }),
-      ).toBeInTheDocument();
-      expect(screen.getByText('New event', { selector: 'strong' })).toBeInTheDocument();
-      const button = screen.getByRole('button', { name: activityCopy.thursday.contributeOnce });
       if (withCurrent) {
-        const headings = screen.getAllByRole('heading', { level: 3 });
-        expect(headings.map((heading) => heading.textContent)).toEqual([
-          activityCopy.thursday.currentPeriod,
-          activityCopy.thursday.nextPreview,
-        ]);
+        expect(screen.getByText('New event', { selector: 'strong' })).not.toBeVisible();
+        await view.user.click(screen.getByText(activityCopy.thursday.nextPreview));
+      } else {
+        expect(
+          screen.getByRole('heading', { name: activityCopy.thursday.nextPreview }),
+        ).toBeVisible();
+      }
+      expect(screen.getByText('New event', { selector: 'strong' })).toBeVisible();
+      if (withCurrent) {
+        const button = screen.getByRole('button', { name: 'Enter again · 50.001 general credits' });
+        expect(
+          screen.getByRole('heading', { name: activityCopy.thursday.currentPeriod }),
+        ).toBeVisible();
         await view.user.click(button);
         expect(contributionMutation.mutateAsync).toHaveBeenCalledWith({
           periodId: thursday.current!.periodId,
           expectedRevision: thursday.current!.revision,
         });
       } else {
-        expect(button).toBeDisabled();
+        expect(screen.queryByRole('button')).toBeNull();
         expect(contributionMutation.mutateAsync).not.toHaveBeenCalled();
       }
     },
   );
 
-  it('keeps Thursday locked across changed values and unlocks after a same-value successful GET', async () => {
-    const unknown = new ApiError('network_error', 'response lost', 0);
-    contributionMutation = {
-      ...mutationResult(),
-      error: unknown,
-      reconcileError: new ApiError('network_error', 'refresh failed', 0),
-      mutateAsync: vi.fn(() => Promise.reject(unknown)),
-    };
-    vi.mocked(economyQueries.useContributeThursday).mockReturnValue(contributionMutation as never);
-    const rendered = await renderWithProviders(
-      <ThursdayCard account="7" thursday={thursday} masterAvailable />,
+  it.each([
+    ['1', '1 general credit'],
+    ['1200.005', '1,200.005 general credits'],
+  ])('shows the exact price for the first entry (%s)', async (entry, cost) => {
+    const current = { ...thursday.current!, entry, myCount: '0', myContributed: '0' };
+    await renderWithProviders(
+      <ThursdayCard account="7" thursday={{ ...thursday, current }} masterAvailable />,
       { station: 'user', role: 'user' },
     );
-    const button = screen.getByRole('button');
-    await rendered.user.click(button);
-    expect(button).toBeDisabled();
-    await rendered.user.click(button);
-    expect(contributionMutation.mutateAsync).toHaveBeenCalledTimes(1);
-    rendered.rerender(
-      <ThursdayCard
-        account="7"
-        thursday={{
-          ...thursday,
-          current: thursday.current
-            ? {
-                ...thursday.current,
-                revision: '8',
-                poolBalance: '12345678901234567840.122',
-              }
-            : null,
-        }}
-        masterAvailable
-      />,
-    );
-    expect(
-      screen.getByRole('button', { name: activityCopy.thursday.contributeOnce }),
-    ).toBeDisabled();
-    await rendered.user.click(screen.getByRole('button', { name: /retry/i }));
-    expect(contributionMutation.retryReconcile).toHaveBeenCalledTimes(1);
-    expect(contributionMutation.mutateAsync).toHaveBeenCalledTimes(1);
-    contributionMutation.reconcileGeneration = 1;
-    contributionMutation.reconcileError = null;
-    rendered.rerender(<ThursdayCard account="7" thursday={thursday} masterAvailable />);
-    expect(
-      screen.getByRole('button', { name: activityCopy.thursday.contributeOnce }),
-    ).toBeEnabled();
-    expect(screen.getByText(activityCopy.mutationReconciled)).toBeInTheDocument();
-    await rendered.user.click(
-      screen.getByRole('button', { name: activityCopy.thursday.contributeOnce }),
-    );
-    expect(contributionMutation.mutateAsync).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Enter for ' + cost })).toBeEnabled();
   });
 
-  it('keeps welfare locked across changed values and unlocks after a same-value successful GET', async () => {
-    const unknown = new ApiError('network_error', 'response lost', 0);
-    claimMutation = {
-      ...mutationResult(),
-      error: unknown,
-      reconcileError: new ApiError('network_error', 'refresh failed', 0),
-      mutateAsync: vi.fn(() => Promise.reject(unknown)),
-    };
-    vi.mocked(economyQueries.useClaimWelfare).mockReturnValue(claimMutation as never);
-    const available = {
-      ...welfare,
-      state: 'available' as const,
-      poolBalance: '10',
-    };
-    const rendered = await renderWithProviders(
-      <WelfareCard account="7" welfare={available} masterAvailable />,
-      { station: 'user', role: 'user' },
-    );
-    await rendered.user.click(screen.getByRole('button'));
-    expect(screen.getByRole('button', { name: activityCopy.welfare.claim })).toBeDisabled();
-    rendered.rerender(
-      <WelfareCard account="7" welfare={{ ...available, poolBalance: '9' }} masterAvailable />,
-    );
-    expect(screen.getByRole('button', { name: activityCopy.welfare.claim })).toBeDisabled();
-    rendered.rerender(
-      <WelfareCard
+  it('requires a receipt check before offering a retry after the contribution response is lost', async () => {
+    const card = (revision = '7') => (
+      <ThursdayCard
         account="7"
-        welfare={{ ...available, siteDay: '2026-09-01', poolBalance: '9' }}
+        thursday={{ ...thursday, current: { ...thursday.current!, revision } }}
         masterAvailable
-      />,
+      />
     );
-    expect(screen.getByRole('button', { name: activityCopy.welfare.claim })).toBeDisabled();
-    await rendered.user.click(screen.getByRole('button', { name: /retry/i }));
+    const view = await renderWithProviders(card(), { station: 'user', role: 'user' });
+    await view.user.click(screen.getByRole('button'));
+    contributionMutation.input = { periodId: thursday.current!.periodId, expectedRevision: '7' };
+    contributionMutation.unknown = true;
+    contributionMutation.reconcileError = new ApiError('network_error', 'lookup failed', 0);
+    view.rerender(card('8'));
+    const check = screen.getByRole('button', { name: activityCopy.checkAttempt });
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    await view.user.click(check);
+    expect(contributionMutation.retryReconcile).toHaveBeenCalledTimes(1);
+    expect(contributionMutation.mutateAsync).toHaveBeenCalledTimes(1);
+    contributionMutation.reconcileError = null;
+    contributionMutation.retryable = true;
+    view.rerender(card());
+    expect(screen.queryByRole('button', { name: /Enter again ·/ })).toBeNull();
+    await view.user.click(
+      screen.getByRole('button', { name: 'Retry this entry · 50.001 general credits' }),
+    );
+    expect(contributionMutation.retry).toHaveBeenCalledTimes(1);
+    expect(contributionMutation.mutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('separates a confirmed claim from the failed refresh without enabling another claim', async () => {
+    const available = { ...welfare, state: 'available' as const, poolBalance: '10' };
+    const card = (siteDay = welfare.siteDay) => (
+      <WelfareCard account="7" welfare={{ ...available, siteDay }} masterAvailable />
+    );
+    const view = await renderWithProviders(card(), { station: 'user', role: 'user' });
+    await view.user.click(screen.getByRole('button'));
+    claimMutation.data = {
+      asset: 'game',
+      poolAsset: 'general',
+      gameBalance: '1',
+      awarded: '1',
+      balance: '1',
+      poolBalance: '9',
+      siteDay: welfare.siteDay,
+    };
+    claimMutation.reconcileError = new ApiError('network_error', 'refresh failed', 0);
+    claimMutation.snapshotFailed = true;
+    view.rerender(card());
+    expect(screen.getByText(activityCopy.snapshotFailed)).toBeVisible();
+    expect(screen.getByText(activityCopy.stale)).toBeVisible();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    await view.user.click(screen.getByRole('button', { name: activityCopy.refreshActivity }));
     expect(claimMutation.retryReconcile).toHaveBeenCalledTimes(1);
     expect(claimMutation.mutateAsync).toHaveBeenCalledTimes(1);
-    claimMutation.reconcileGeneration = 1;
+    claimMutation.snapshotFailed = false;
     claimMutation.reconcileError = null;
-    rendered.rerender(<WelfareCard account="7" welfare={available} masterAvailable />);
-    expect(screen.getByRole('button', { name: activityCopy.welfare.claim })).toBeEnabled();
-    expect(screen.getByText(activityCopy.mutationReconciled)).toBeInTheDocument();
-    await rendered.user.click(screen.getByRole('button', { name: activityCopy.welfare.claim }));
-    expect(claimMutation.mutateAsync).toHaveBeenCalledTimes(2);
+    view.rerender(card());
+    expect(screen.getByRole('button', { name: activityCopy.welfare.claim })).toBeDisabled();
+    view.rerender(card('2026-09-01'));
+    expect(screen.getByText('2026-09-01', { selector: 'time' })).toBeVisible();
+    expect(screen.getByText(/2026-08-31 · Received/)).toHaveTextContent(
+      '2026-08-31 · Received 1 game credit',
+    );
+    await view.user.click(screen.getByRole('button', { name: activityCopy.welfare.claim }));
+    expect(claimMutation.mutateAsync).toHaveBeenLastCalledWith('2026-09-01');
+  });
+
+  it('keeps the live countdown on server time when the device clock changes', async () => {
+    vi.useFakeTimers();
+    try {
+      const now = Date.now();
+      const view = await renderWithProviders(
+        <ThursdayCard
+          account="7"
+          masterAvailable
+          thursday={{
+            ...thursday,
+            current: { ...thursday.current!, closesAt: thursday.serverNow + 90 },
+          }}
+        />,
+        { station: 'user', role: 'user' },
+      );
+      const clock = view.container.querySelector('.economy-countdown strong');
+      expect(clock).toHaveTextContent('00:01:30');
+      vi.setSystemTime(now + 3_600_000);
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(clock).toHaveTextContent('00:01:29');
+      vi.setSystemTime(now - 3_600_000);
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(clock).toHaveTextContent('00:01:28');
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a settled result only until the next period becomes open', async () => {
@@ -410,7 +437,7 @@ describe('activity cards', () => {
       />,
       { station: 'user', role: 'user' },
     );
-    expect(screen.getByText(activityCopy.thursday.lastResultTitle)).toBeInTheDocument();
+    expect(screen.getByText(activityCopy.thursday.lastResultTitle)).toBeVisible();
     rendered.rerender(
       <ThursdayCard
         account="7"

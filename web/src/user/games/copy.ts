@@ -50,6 +50,7 @@ const keys = {
   'common.back': 'user.games.copy.common.back',
   'common.retry': 'user.games.copy.common.retry',
   'common.loading': 'user.games.copy.common.loading',
+  'common.credit': 'user.games.copy.common.credit',
   'common.credits': 'user.games.copy.common.credits',
   'common.open': 'user.games.copy.common.open',
   'common.partial': 'user.games.copy.common.partial',

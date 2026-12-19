@@ -44,7 +44,6 @@ html {
 }
 
 body {
-  min-width: 320px;
   font-family: var(--nb-font-sans);
   font-size: calc(var(--nb-font-size-md) * var(--nb-font-scale));
   line-height: var(--nb-line-normal);

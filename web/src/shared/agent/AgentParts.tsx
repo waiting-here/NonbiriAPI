@@ -1,12 +1,13 @@
-import { DriverFailure, decodeOperationFailure } from './DriverFailure';
+import { DriverFailure } from './DriverFailure';
+import { decodeOperationFailure } from './operationFailure';
 import { stateLabels, textDiff } from './presentation';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '@shared/query/http';
 import { ErrorState, EmptyState } from '@shared/components/States';
 import { MarkdownText } from '@shared/components/MarkdownText';
 import { CopyValue } from '@shared/components/CopyValue';
-import { Fold, Note, StatusBadge } from '@shared/components/ui';
+import { Button, Fold, Note, StatusBadge } from '@shared/components/ui';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import './agent.css';
 
@@ -25,16 +26,25 @@ export function AgentState({ state }: { state: string }) {
     <StatusBadge tone={tone}>{t(stateLabels[state] ?? 'common.agent.states.unknown')}</StatusBadge>
   );
 }
-export function AgentError({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+export function AgentError({
+  error,
+  onRetry,
+  retryLabel,
+}: {
+  error: unknown;
+  onRetry?: () => void;
+  retryLabel?: string;
+}) {
   const { t } = useTranslation();
   const operation =
     error instanceof ApiError ? decodeOperationFailure(error.operationDiagnostic) : null;
-  if (operation) return <DriverFailure failure={operation} onRetry={onRetry} />;
+  if (operation)
+    return <DriverFailure failure={operation} onRetry={onRetry} retryLabel={retryLabel} />;
   return error instanceof ApiError &&
     ['steward_permission_denied', 'forbidden'].includes(error.code) ? (
     <Note tone="warn">{t('common.agent.permissionHelp')}</Note>
   ) : (
-    <ErrorState error={error} onRetry={onRetry} />
+    <ErrorState error={error} onRetry={onRetry} retryLabel={retryLabel} />
   );
 }
 export function AgentEmpty({ body }: { body: string }) {
@@ -78,11 +88,40 @@ export function AgentMarkdown({ children }: { children: string }) {
     </div>
   );
 }
+type DiffLine = ReturnType<typeof textDiff>[number] | { kind: 'omit'; count: number };
+const previewLength = 1000;
+
+// Keep the edit in view even when two long lines begin with the same paragraph.
+function previewLine(lines: DiffLine[], index: number, text: string) {
+  if (text.length <= previewLength) return text;
+  const line = lines[index]!;
+  const paired =
+    line.kind === 'remove' ? lines[index + 1] : line.kind === 'add' ? lines[index - 1] : null;
+  const comparable =
+    paired &&
+    ((line.kind === 'remove' && paired.kind === 'add') ||
+      (line.kind === 'add' && paired.kind === 'remove'));
+  const chars = Array.from(text);
+  if (chars.length <= previewLength) return text;
+  let start = 0;
+  if (comparable) {
+    const other = Array.from(paired.text);
+    let first = 0;
+    while (first < chars.length && chars[first] === other[first]) first++;
+    start = Math.min(chars.length - previewLength, Math.max(0, first - previewLength / 2));
+  }
+  return (
+    (start ? '…' : '') +
+    chars.slice(start, start + previewLength).join('') +
+    (start + previewLength < chars.length ? '…' : '')
+  );
+}
+
 export function MemoryDiff({ before, after }: { before: string; after: string }) {
   const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
   const diff = textDiff(before, after);
-  type Line = (typeof diff)[number] | { kind: 'omit'; count: number };
-  let rows: Line[] = diff;
+  let rows: DiffLine[] = diff;
   if (diff.length > 400) {
     rows = [];
     for (let start = 0; start < diff.length;) {
@@ -108,21 +147,46 @@ export function MemoryDiff({ before, after }: { before: string; after: string })
       rows = [...rows.slice(0, 200), { kind: 'omit', count: hidden }, ...rows.slice(-200)];
     }
   }
+  const abbreviated = rows.some((line) => line.kind === 'omit' || line.text.length > previewLength);
+  const full = abbreviated && expanded;
   return (
-    <div className="agent-diff" aria-label={t('common.agent.changes')}>
-      <pre>
-        {rows.map((line, index) => (
-          <span key={index} className={'agent-diff__' + line.kind}>
-            {line.kind === 'add' ? '+ ' : line.kind === 'remove' ? '− ' : '  '}
-            {line.kind === 'omit'
-              ? t('common.agent.diffOmitted', { count: line.count })
-              : line.text.length > 1000
-                ? line.text.slice(0, 1000) + '…'
-                : line.text}
-            {'\n'}
-          </span>
-        ))}
-      </pre>
+    <div className="agent-comparison">
+      {abbreviated && (
+        <Button
+          size="sm"
+          variant="link"
+          className="agent-diff-toggle"
+          onClick={() => setExpanded(!full)}
+        >
+          {t(full ? 'common.agent.diffShowChanges' : 'common.agent.diffShowFull')}
+        </Button>
+      )}
+      <div
+        className="agent-diff"
+        aria-label={t('common.agent.changes')}
+        key={full ? 'full' : 'changes'}
+      >
+        {full ? (
+          <>
+            <strong>{t('common.agent.diffBefore')}</strong>
+            <pre>{before}</pre>
+            <strong>{t('common.agent.diffAfter')}</strong>
+            <pre>{after}</pre>
+          </>
+        ) : (
+          <pre>
+            {rows.map((line, index) => (
+              <span key={index} className={'agent-diff__' + line.kind}>
+                {line.kind === 'add' ? '+ ' : line.kind === 'remove' ? '− ' : '  '}
+                {line.kind === 'omit'
+                  ? t('common.agent.diffOmitted', { count: line.count })
+                  : previewLine(rows, index, line.text)}
+                {'\n'}
+              </span>
+            ))}
+          </pre>
+        )}
+      </div>
     </div>
   );
 }

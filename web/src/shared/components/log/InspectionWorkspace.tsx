@@ -35,8 +35,10 @@ export function InspectionWorkspace({
       const node = record.current;
       const viewport = node?.closest('.nb-sheet__body');
       if (viewport) viewport.scrollTop = 0;
+      const sheet = node?.closest('[role="dialog"]');
+      if (sheet) sheet.scrollTop = 0;
       if (old && !node?.contains(document.activeElement)) {
-        node?.closest('[role="dialog"]')?.querySelector('h2')?.focus({ preventScroll: true });
+        sheet?.querySelector('h2')?.focus({ preventScroll: true });
       }
     } else if (old) {
       const opener = origin.current;

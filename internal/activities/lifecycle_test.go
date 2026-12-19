@@ -97,6 +97,7 @@ FROM thursday_participants WHERE period_id=? AND user_id IS NULL`, created.Value
 	if _, _, err := fixture.repository.RunSettlementStep(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	assertThursdayProgress(t, fixture, created.Value.ID, "1", "2", "2", "1")
 	if _, _, err := fixture.repository.RunSettlementStep(context.Background()); err != nil {
 		t.Fatal(err)
 	}

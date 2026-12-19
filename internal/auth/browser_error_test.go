@@ -80,6 +80,9 @@ func TestBrowserOAuthFailureReasons(t *testing.T) {
 			if callback.Code != tc.status || callback.Header().Get("Content-Type") != "text/html; charset=utf-8" || !strings.Contains(callback.Body.String(), tc.explanation) {
 				t.Fatalf("status=%d; explanation %q missing", callback.Code, tc.explanation)
 			}
+			if !strings.Contains(callback.Body.String(), `href="/api/auth/discord/start"`) {
+				t.Fatal("the sign-in error page did not offer a fresh start")
+			}
 			for _, private := range []string{"private-code", "private-description", "private-discord-id", state, "other-role"} {
 				if strings.Contains(callback.Body.String(), private) {
 					t.Fatalf("page exposed %q", private)

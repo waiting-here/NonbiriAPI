@@ -52,31 +52,17 @@ vi.mock('../../features/economy/queries', () => ({
   economySessionRequest: (_client: unknown, request: () => unknown) => request(),
 }));
 vi.mock('./copy', () => ({ useLakeCopy: () => ({ language: 'zh', t: (key: string) => key }) }));
-vi.mock('@shared/operations/useRetainedOperation', () => ({
-  useRetainedOperation: (
-    run: (
-      input: unknown,
-      key: string,
-      context: { signal: AbortSignal; commit: (fn: () => unknown) => unknown },
-    ) => Promise<unknown>,
-  ) => ({
-    isPending: false,
-    error: null,
-    outcome: null,
-    mutate: (input: unknown) => {
-      void run(input, 'fixture-key', {
-        signal: new AbortController().signal,
-        commit: (fn) => fn(),
-      });
-    },
-  }),
+const startCall = vi.fn<(input: unknown, key: string) => Promise<CastResult>>(async () => server);
+const controlCall = vi.fn<(id: string, action: string) => Promise<CastResult>>(async () => ({
+  ...server,
+  cast: { ...server.cast, paused: true, readonly: true },
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   getProfile: () => profileCall(),
-  startCast: async () => server,
+  startCast: (input: unknown, key: string) => startCall(input, key),
   checkpoint: (id: string, input: CheckpointInput) => checkpointCall(id, input),
-  controlCast: async () => ({ ...server, cast: { ...server.cast, paused: true, readonly: true } }),
+  controlCast: (id: string, action: string) => controlCall(id, action),
 }));
 vi.mock('./NativeLake', () => ({
   NativeLake: ({
@@ -85,11 +71,13 @@ vi.mock('./NativeLake', () => ({
     bridge: {
       tick: () => void;
       start: () => void;
+      resume: () => void;
       snapshot: () => { status: string; result: CastResult | null };
     };
   }) => (
     <>
       <button onClick={bridge.start}>cast fixture</button>
+      <button onClick={bridge.resume}>resume fixture</button>
       <button
         onClick={() => {
           for (let i = 0; i < 120; i++) bridge.tick();
@@ -151,6 +139,94 @@ afterEach(() => {
   cleanup();
   checkpointCall.mockClear();
   profileCall.mockClear();
+  startCall.mockClear();
+  controlCall.mockClear();
+});
+
+function renderGame() {
+  render(
+    <QueryClientProvider client={sessionClient()}>
+      <MemoryRouter>
+        <LakeNotesPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const stale = () =>
+  new ApiError('conflict', 'The saved state changed. Reload it to continue.', 409);
+
+test('a repeated start observes the live cast until the player explicitly resumes', async () => {
+  server = fixture();
+  const observed = structuredClone(server);
+  observed.cast.readonly = true;
+  startCall.mockResolvedValueOnce(observed);
+  renderGame();
+  fireEvent.click(await screen.findByText('cast fixture'));
+  expect(await screen.findByText('takeOverHint')).toBeVisible();
+  fireEvent.click(screen.getByText('advance fixture'));
+  expect(checkpointCall).not.toHaveBeenCalled();
+  expect(controlCall).not.toHaveBeenCalled();
+  controlCall.mockResolvedValueOnce(server);
+  fireEvent.click(screen.getByText('resume fixture'));
+  await waitFor(() => expect(screen.getByTestId('controller-status')).toHaveTextContent('running'));
+  expect(controlCall).toHaveBeenCalledWith(server.cast.id, 'resume');
+});
+
+test.each([false, true])('a refused start follows the refreshed cast (active %s)', async (live) => {
+  server = fixture();
+  profileCall
+    .mockResolvedValueOnce({ ...server.profile, revision: '1', cast: null })
+    .mockResolvedValueOnce({ ...server.profile, cast: live ? server.cast : null });
+  startCall.mockRejectedValueOnce(stale());
+  renderGame();
+  fireEvent.click(await screen.findByText('cast fixture'));
+  expect(await screen.findByText(live ? 'takeOverHint' : 'startChanged')).toBeVisible();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(profileCall).toHaveBeenCalledTimes(2);
+  expect(startCall).toHaveBeenCalledTimes(1);
+  expect(controlCall).not.toHaveBeenCalled();
+  if (!live) {
+    fireEvent.click(screen.getByText('cast fixture'));
+    await waitFor(() =>
+      expect(screen.getByTestId('controller-status')).toHaveTextContent('running'),
+    );
+    expect(screen.queryByText('startChanged')).not.toBeInTheDocument();
+    expect(startCall.mock.calls[1][0]).toEqual({ expected_profile_revision: '2' });
+  }
+});
+
+test('a refused resume drops the stale controller if the active cast has ended', async () => {
+  server = fixture();
+  profileCall
+    .mockResolvedValueOnce(server.profile)
+    .mockResolvedValueOnce({ ...server.profile, revision: '3', cast: null });
+  controlCall.mockRejectedValueOnce(stale());
+  renderGame();
+  await screen.findByText('takeOverHint');
+  fireEvent.click(screen.getByText('resume fixture'));
+  expect(await screen.findByText('castEnded')).toBeVisible();
+  expect(screen.getByTestId('controller-revision')).toBeEmptyDOMElement();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('resume fixture'));
+  expect(controlCall).toHaveBeenCalledTimes(1);
+  expect(startCall).not.toHaveBeenCalled();
+});
+
+test('a lost start reply stays on its original request until resolved', async () => {
+  server = fixture();
+  startCall.mockRejectedValueOnce(new ApiError('network_error', 'Offline', 0));
+  renderGame();
+  fireEvent.click(await screen.findByText('cast fixture'));
+  const retry = await screen.findByRole('button', { name: 'retry' });
+  expect(screen.getByText('saveUnknown')).toBeVisible();
+  fireEvent.click(screen.getByText('cast fixture'));
+  expect(startCall).toHaveBeenCalledTimes(1);
+  expect(profileCall).toHaveBeenCalledTimes(1);
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.getByTestId('controller-status')).toHaveTextContent('running'));
+  expect(startCall).toHaveBeenCalledTimes(2);
+  expect(startCall.mock.calls[1]).toEqual(startCall.mock.calls[0]);
 });
 
 test('returning to a cached cast adopts the latest saved revision before resuming', async () => {
@@ -212,8 +288,12 @@ test.each(['first read', 'automatic retry', 'manual retry'])(
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    if (read === 'manual retry')
-      fireEvent.click(await screen.findByRole('button', { name: 'common.retry' }));
+    if (read === 'manual retry') {
+      expect(await screen.findByText('refreshFailed')).toBeVisible();
+      fireEvent.click(screen.getByText('cast fixture'));
+      expect(startCall).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'refreshProgress' }));
+    }
     await waitFor(() => expect(client.getQueryData(lakeKeys(account))).toEqual(afterRestart));
     expect(screen.getByTestId('controller-revision')).toBeEmptyDOMElement();
     server = fixture();

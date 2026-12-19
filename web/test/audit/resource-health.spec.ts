@@ -156,7 +156,7 @@ test('current service failures are visible to owner and managers and recover thr
     await reset.getByRole('button', { name: 'Reset all matching keys', exact: true }).click();
     const confirmation = page.getByRole('alertdialog', { name: 'Reset failure count' });
     await expect(
-      confirmation.getByText(`#${ids.donation_id} / #${ids.key_id}`, { exact: true }),
+      confirmation.getByText(`Donation ${ids.donation_id} · key ${ids.key_id}`, { exact: true }),
     ).toBeVisible();
     const completed = page.waitForResponse(
       (response) =>

@@ -12,7 +12,7 @@ function groupInteger(value: string): string {
 
 export function CreditAmount({ value, unit }: { value: string; unit?: string }) {
   const { t } = useTranslation();
-  const displayUnit = unit ?? t('common.creditsUnit');
+  const displayUnit = unit ?? t(value === '1' ? 'common.creditUnit' : 'common.creditsUnit');
   return (
     <span className="nb-amount">
       <ExactCredits value={value} />

@@ -123,6 +123,7 @@ export interface Settlement {
   frozen_pool: string;
   contribution_count: string;
   eligible_contribution_count: string;
+  participant_count?: string;
   processed_count: string;
   payout_total: string;
   rollover: string;
@@ -174,17 +175,19 @@ export function normalizePeriod(value: unknown): Period {
   );
   let settlement: Settlement | null = null;
   if (root.settlement !== null) {
+    const required = [
+      'frozen_pool',
+      'contribution_count',
+      'eligible_contribution_count',
+      'processed_count',
+      'payout_total',
+      'rollover',
+    ];
     const item = record(
       root.settlement,
-      [
-        'frozen_pool',
-        'contribution_count',
-        'eligible_contribution_count',
-        'processed_count',
-        'payout_total',
-        'rollover',
-      ],
+      [...required, 'participant_count'],
       'Thursday settlement',
+      required,
     );
     settlement = {
       frozen_pool: amount(item.frozen_pool, 'frozen pool', false),
@@ -193,7 +196,10 @@ export function normalizePeriod(value: unknown): Period {
         item.eligible_contribution_count,
         'eligible contribution count',
       ),
-      processed_count: decimal(item.processed_count, 'processed contribution count'),
+      ...(item.participant_count !== undefined
+        ? { participant_count: decimal(item.participant_count, 'participant count') }
+        : {}),
+      processed_count: decimal(item.processed_count, 'processed participant count'),
       payout_total: amount(item.payout_total, 'payout total', false),
       rollover: amount(item.rollover, 'rollover', false),
     };
@@ -592,24 +598,6 @@ export const getPools = (
       limit: 50,
     }),
     (value) => page(value, 'shared pool page', normalizePool),
-  );
-export const patchActivitiesConfig = (body: unknown, key: string) =>
-  decoded(
-    '/admin/api/activities/config',
-    normalizeActivitiesConfig,
-    idempotentOptions(key, { method: 'PATCH', json: body }),
-  );
-export const putThursdayNext = (body: unknown, key: string) =>
-  decoded(
-    '/admin/api/activities/thursday/next',
-    normalizePeriod,
-    idempotentOptions(key, { method: 'PUT', json: body }),
-  );
-export const resumeThursday = (id: string, revision: string, key: string) =>
-  decoded(
-    `/admin/api/activities/thursday/${encodeURIComponent(opaqueID(id, 'thu_', 'Thursday period id'))}/resume`,
-    normalizePeriod,
-    idempotentOptions(key, { method: 'POST', json: { expected_revision: revision } }),
   );
 export const getGamesConfig = () => decoded('/admin/api/games/config', normalizeGamesConfig);
 export const getActiveCounts = () =>

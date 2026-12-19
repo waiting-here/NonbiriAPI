@@ -68,8 +68,8 @@ func (service *Service) ListPools(ctx context.Context, query PoolListQuery) (Pag
 	return service.repository.ListPools(ctx, query)
 }
 
-func (service *Service) ClaimWelfare(ctx context.Context, userID int64, mutation ControlMutation) (MutationResult[WelfareClaimResult], error) {
-	result, facts, err := service.repository.ClaimWelfare(ctx, userID, mutation)
+func (service *Service) ClaimWelfare(ctx context.Context, userID int64, mutation ControlMutation, expectedSiteDay string) (MutationResult[WelfareClaimResult], error) {
+	result, facts, err := service.repository.ClaimWelfare(ctx, userID, mutation, expectedSiteDay)
 	if err == nil {
 		service.PublishCommittedFacts(ctx, facts)
 	}

@@ -114,13 +114,53 @@ func key(r *http.Request) (string, error) {
 
 // Send the complete fresh response, even when the stored replay identity is
 // smaller. Replays may have a newer controller projection after authorization.
-type encodedReceipt []byte
+type encodedReceipt struct {
+	json, deflate []byte
+}
 
 func (out MutationResult[T]) httpValue() any {
 	if out.freshJSON != nil {
-		return encodedReceipt(out.freshJSON)
+		body := out.freshJSON
+		if !bytes.HasSuffix(body, []byte{'\n'}) {
+			body = append(body, '\n')
+		}
+		return encodedReceipt{json: body, deflate: out.freshDeflate}
 	}
 	return out.Value
+}
+
+// Only opt in on an explicit offer. Preserve plain JSON for legacy clients
+// and for clients that prefer identity or rule out deflate.
+func acceptsCheckpointDeflate(header http.Header) bool {
+	var deflate, identity float64
+	for _, line := range header.Values("Accept-Encoding") {
+		for item := range strings.SplitSeq(line, ",") {
+			name, param, weighted := strings.Cut(item, ";")
+			name = strings.TrimSpace(name)
+			isDeflate := strings.EqualFold(name, "deflate")
+			if !isDeflate && !strings.EqualFold(name, "identity") {
+				continue
+			}
+			quality := 1.0
+			if weighted {
+				key, value, _ := strings.Cut(strings.TrimSpace(param), "=")
+				q, err := strconv.ParseFloat(value, 64)
+				if !strings.EqualFold(key, "q") || err != nil || !(q >= 0 && q <= 1) {
+					return false
+				}
+				quality = q
+			}
+			if isDeflate {
+				if quality == 0 {
+					return false
+				}
+				deflate = max(deflate, quality)
+			} else {
+				identity = max(identity, quality)
+			}
+		}
+	}
+	return deflate > 0 && deflate >= identity
 }
 
 func respond(w http.ResponseWriter, r *http.Request, v any, e error) {
@@ -135,8 +175,16 @@ func respond(w http.ResponseWriter, r *http.Request, v any, e error) {
 	if e == nil {
 		if body, ok := v.(encodedReceipt); ok {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			payload := body.json
+			if body.deflate != nil {
+				w.Header().Add("Vary", "Accept-Encoding")
+				if acceptsCheckpointDeflate(r.Header) {
+					w.Header().Set("Content-Encoding", "deflate")
+					payload = body.deflate
+				}
+			}
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(append(body, '\n'))
+			_, _ = w.Write(payload)
 			return
 		}
 		httperr.WriteJSON(w, http.StatusOK, v)

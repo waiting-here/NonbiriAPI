@@ -7,8 +7,8 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/game/duel"
 	"github.com/waiting-here/NonbiriAPI/internal/game/likes"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/likeshistory/presets"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/likeshistory"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/likeshistory/presets"
 )
 
 func retireFixture(t *testing.T, f *fixture, rules duel.Rules) {

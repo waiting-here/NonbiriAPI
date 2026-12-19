@@ -1,4 +1,6 @@
 import { ApiError } from '@shared/query/http';
+import { wholeNumberInput } from '@shared/utils/numberInput';
+import { exceedsSearchLimit } from '@shared/utils/textLimits';
 
 export const SESSION_HEADER_FORMATS = [
   'uuid_v4',
@@ -19,7 +21,7 @@ export interface SessionHeader extends SessionHeaderInput {
   format: SessionHeaderFormat;
 }
 export type SessionHeaderDraft = Omit<SessionHeader, 'idle_seconds'> & {
-  idle_seconds: number | '';
+  idle_seconds: string;
 };
 
 interface UnavailableSessionHeader {
@@ -87,20 +89,33 @@ export const sessionHeaderDraft = (
 ): SessionHeaderDraft[] =>
   value
     .filter((row): row is SessionHeader => !isUnavailableSessionHeader(row))
-    .map((row) => ({ ...row }));
+    .map((row) => ({ ...row, idle_seconds: String(row.idle_seconds) }));
+export const sessionIdleSeconds = (raw: string) =>
+  raw === '' ? DEFAULT_SESSION_HEADER_IDLE : wholeNumberInput(raw, 0, 86400);
+
+export function validSessionHeaderName(
+  header: SessionHeaderDraft,
+  rows: readonly SessionHeaderDraft[],
+) {
+  const name = header.name.trim().toLowerCase();
+  return (
+    !!name &&
+    !exceedsSearchLimit(name, { bytes: 128 }) &&
+    !rows.some((row) => row !== header && row.name.trim().toLowerCase() === name)
+  );
+}
+
 export const validSessionHeaderDraft = (value: readonly SessionHeaderDraft[]) =>
   value.every(
-    (row) =>
-      row.name.trim() &&
-      (row.idle_seconds === '' ||
-        (Number.isInteger(row.idle_seconds) && row.idle_seconds >= 0 && row.idle_seconds <= 86400)),
+    (row) => validSessionHeaderName(row, value) && sessionIdleSeconds(row.idle_seconds) !== null,
   );
+
 export function buildSessionHeaders(value: readonly SessionHeaderDraft[]): SessionHeader[] {
   return normalizeSessionHeaders(
     value.map((row) => ({
       ...row,
       name: row.name.trim(),
-      idle_seconds: row.idle_seconds === '' ? DEFAULT_SESSION_HEADER_IDLE : row.idle_seconds,
+      idle_seconds: sessionIdleSeconds(row.idle_seconds),
     })),
     'input',
   );
@@ -114,8 +129,8 @@ export function sameSessionHeaders(
       .map((row) => ({
         name: row.name.trim().toLowerCase(),
         idle_seconds:
-          row.idle_seconds === ''
-            ? DEFAULT_SESSION_HEADER_IDLE
+          typeof row.idle_seconds === 'string'
+            ? (sessionIdleSeconds(row.idle_seconds) ?? row.idle_seconds)
             : (row.idle_seconds ?? DEFAULT_SESSION_HEADER_IDLE),
         format: row.format ?? 'uuid_v4',
       }))

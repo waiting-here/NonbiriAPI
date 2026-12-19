@@ -4,8 +4,10 @@ import { responseFields } from '@shared/query/responseFields';
 export type WireRecord = Record<string, unknown>;
 
 export const MAX_UNIX_SECOND = 253_402_300_799;
-const U128_MAX = (1n << 128n) - 1n;
+export const U128_MAX = (1n << 128n) - 1n;
 const SM128_MAX = (1n << 127n) - 1n;
+const unsignedLimit = U128_MAX.toString();
+const signedLimit = SM128_MAX.toString();
 
 export function invalidResponse(label = 'response'): never {
   throw new ApiError('invalid_response', `The server returned an invalid ${label}.`, 200);
@@ -108,33 +110,28 @@ export function oneOf<const T extends string>(
   return value as T;
 }
 
+// Canonical unsigned digits sort numerically at equal length. Check the bound
+// before any caller constructs a bigint from an editable or incoming string.
+function exceedsLimit(digits: string, limit: string) {
+  return digits.length > limit.length || (digits.length === limit.length && digits > limit);
+}
+
 export function decimal(
   value: unknown,
   label: string,
   options: { positive?: boolean; u128?: boolean } = {},
 ): string {
   if (typeof value !== 'string' || !/^(0|[1-9][0-9]*)$/.test(value)) invalidResponse(label);
-  let parsed: bigint;
-  try {
-    parsed = BigInt(value);
-  } catch {
-    return invalidResponse(label);
-  }
-  if (options.positive && parsed === 0n) invalidResponse(label);
-  if ((options.u128 ?? true) && parsed > U128_MAX) invalidResponse(label);
+  if (options.positive && value === '0') invalidResponse(label);
+  if ((options.u128 ?? true) && exceedsLimit(value, unsignedLimit)) invalidResponse(label);
   return value;
 }
 
 export function signedDecimal(value: unknown, label: string): string {
   if (typeof value !== 'string' || !/^-?(0|[1-9][0-9]*)$/.test(value) || value === '-0')
     invalidResponse(label);
-  let parsed: bigint;
-  try {
-    parsed = BigInt(value);
-  } catch {
-    return invalidResponse(label);
-  }
-  if (parsed < -SM128_MAX || parsed > SM128_MAX) invalidResponse(label);
+  if (exceedsLimit(value.startsWith('-') ? value.slice(1) : value, signedLimit))
+    invalidResponse(label);
   return value;
 }
 
@@ -157,6 +154,8 @@ export function amount(
   const negative = value.startsWith('-');
   const unsigned = negative ? value.slice(1) : value;
   const [whole, fraction = ''] = unsigned.split('.');
+  const limit = maximumMilli === SM128_MAX ? signedLimit : maximumMilli.toString();
+  if (whole.length > limit.length) invalidResponse(label);
   const magnitude = BigInt(whole) * 1_000n + BigInt(fraction.padEnd(3, '0') || '0');
   const milli = negative ? -magnitude : magnitude;
   if (milli < -maximumMilli || milli > maximumMilli) invalidResponse(label);
@@ -175,11 +174,17 @@ export function nullableDecimalID(value: unknown, label: string): string | null 
   return value === null ? null : decimalID(value, label);
 }
 
+export function validOpaqueID(value: unknown, prefix: string): value is string {
+  return (
+    typeof value === 'string' &&
+    value.startsWith(prefix) &&
+    value.length === prefix.length + 22 &&
+    /^[A-Za-z0-9_-]{21}[AQgw]$/.test(value.slice(prefix.length))
+  );
+}
+
 export function opaqueID(value: unknown, prefix: string, label: string): string {
-  if (typeof value !== 'string' || value.length !== prefix.length + 22 || !value.startsWith(prefix))
-    invalidResponse(label);
-  const suffix = value.slice(prefix.length);
-  if (!/^[A-Za-z0-9_-]{22}$/.test(suffix) || !/[AQgw]$/.test(suffix)) invalidResponse(label);
+  if (!validOpaqueID(value, prefix)) invalidResponse(label);
   return value;
 }
 

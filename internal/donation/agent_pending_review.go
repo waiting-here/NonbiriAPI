@@ -190,37 +190,45 @@ func (s *Service) pendingReview(ctx context.Context, role reviewerRole, actorID,
 	return out, nil
 }
 
+func readPendingReview(w http.ResponseWriter, r *http.Request, role reviewerRole) *donationCommand[PendingReviewInput] {
+	id, ok := parsePathID(w, r, "id")
+	if !ok || !requireEmptyQuery(w, r) {
+		return nil
+	}
+	var input PendingReviewInput
+	body, err := httpapi.ReadJSON(w, r, &input, httpapi.BodyOptions{MaxBytes: idempotency.MaxControlBodyBytes, Validate: func(raw []byte) error { return strictjson.ValidateObjectWithFieldLimit(raw, 4+maxDonationKeys*19*3) }})
+	if err != nil {
+		if errors.Is(err, httpapi.ErrTooLarge) {
+			httperr.WriteError(w, httperr.New(httperr.CodePayloadTooLarge, "request body is too large"))
+		} else {
+			writeDonationError(w, ErrInvalidRequest)
+		}
+		return nil
+	}
+	clear(body)
+	input.Reason = strings.ReplaceAll(strings.ReplaceAll(input.Reason, "\r\n", "\n"), "\r", "\n")
+	if _, err := pendingReviewItems(input); err != nil {
+		writeDonationError(w, err)
+		return nil
+	}
+	route := routeAdminPendingReview
+	if role != reviewerAdmin {
+		route = routeStewardPendingReview
+	}
+	mutation, ok := mutationFor(w, r, route, []int64{id}, input)
+	if !ok {
+		return nil
+	}
+	return &donationCommand[PendingReviewInput]{donationID: id, input: input, mutation: mutation}
+}
+
 func (api *httpAPI) pendingReviewHandler(role reviewerRole) AuthorizedUserHandler {
 	return func(w http.ResponseWriter, r *http.Request, p UserPrincipal) {
-		id, ok := parsePathID(w, r, "id")
-		if !ok || !requireEmptyQuery(w, r) {
+		cmd := readPendingReview(w, r, role)
+		if cmd == nil {
 			return
 		}
-		var input PendingReviewInput
-		body, err := httpapi.ReadJSON(w, r, &input, httpapi.BodyOptions{MaxBytes: idempotency.MaxControlBodyBytes, Validate: func(raw []byte) error { return strictjson.ValidateObjectWithFieldLimit(raw, 4+maxDonationKeys*19*3) }})
-		if err != nil {
-			if errors.Is(err, httpapi.ErrTooLarge) {
-				httperr.WriteError(w, httperr.New(httperr.CodePayloadTooLarge, "request body is too large"))
-			} else {
-				writeDonationError(w, ErrInvalidRequest)
-			}
-			return
-		}
-		clear(body)
-		input.Reason = strings.ReplaceAll(strings.ReplaceAll(input.Reason, "\r\n", "\n"), "\r", "\n")
-		if _, err := pendingReviewItems(input); err != nil {
-			writeDonationError(w, err)
-			return
-		}
-		route := routeAdminPendingReview
-		if role != reviewerAdmin {
-			route = routeStewardPendingReview
-		}
-		mutation, ok := mutationFor(w, r, route, []int64{id}, input)
-		if !ok {
-			return
-		}
-		result, err := api.service.pendingReview(r.Context(), role, p.UserID, id, input, mutation)
+		result, err := api.service.pendingReview(r.Context(), role, p.UserID, cmd.donationID, cmd.input, cmd.mutation)
 		if err != nil {
 			writeDonationError(w, err)
 			return

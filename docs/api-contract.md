@@ -1,6 +1,6 @@
 # NonbiriAPI HTTP API Contract
 
-This document describes the **v1.6.0 source tree**. Confirm which build the
+This document describes the **v1.6.1 source tree**. Confirm which build the
 site runs before using new routes or settings. For a first connection,
 [configure a client](../README.md#connect-a-client). For a version change,
 start with the [changelog](../CHANGELOG.md).
@@ -202,10 +202,10 @@ Recognizable JSON errors and plain-text errors retain a useful message after rem
 
 ### 1.4 Database and export versions
 
-The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 64. The release marker is `v1.6.0`.
-Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.6.0 offline tool converts the released database layouts from v1.3.10 through v1.5.1. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
+The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 65. The release marker is `v1.6.1`.
+Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.6.1 offline tool converts the released database layouts from v1.3.10 through v1.6.0. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
 
-`maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.6.0"`, `schema_version=64`, `minimum_schema_version=64`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.6.0/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
+`maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.6.1"`, `schema_version=65`, `minimum_schema_version=65`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.6.1/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
 
 Current account export `schema_version=43` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v43.json`. The download preserves the original JSON. The client checks the attachment name against the numeric version in the document, the owner's account, the timestamp and the size limit. Optional sections can change independently. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
 
@@ -681,9 +681,10 @@ After verified Discord OAuth refuses sign-in for an active ban or blacklist, `GE
 | `GET /api/endpoint-create-options` | `{base_connector_types,native_service_options,mainstream_channels}`; active, enabled channels and their current presets. Optional `match_base_url` adds `matching_mainstream_entries`. |
 | `GET /api/endpoints` | `cursor,limit` or numbered `page,page_size`; numbered mode optionally accepts `q,connector_type,source,state` and returns `Endpoint` with `pagination`. |
 | `POST /api/endpoints` | Strict union `{source:"mainstream",channel_id,note,enabled,native_services?,rerank_path?}` or `{source:"custom",connector_type,base_url,note,enabled,native_services?,rerank_path?}`; returns 201. |
-| `GET /api/endpoints/{id}` | One owner endpoint. |
+| `GET /api/endpoints/{id}` | One owner endpoint by default. With `view=deletion`, returns only `endpoint_id`, `revision`, `key_count`, `manual_count`, `model_count`, `donation_count` (decimal strings) and `scope` (an opaque 64-character lowercase hexadecimal string). Counts cover endpoint key entries, manual models, distinct personal models and distinct donations using the endpoint. |
 | `PATCH /api/endpoints/{id}` | `{note?,enabled?,rerank_path?,expected_revision}`; origin and Connector are immutable. |
-| `DELETE /api/endpoints/{id}` | `{expected_revision}`; 204. Report locks return `resource_locked`. |
+| `DELETE /api/endpoints/{id}` | `{expected_revision,expected_scope?}` returns 204. The dashboard submits the `scope` shown in the deletion review. Changes to the endpoint, its key entries, manual models, personal model targets or donation memberships require a new review (409). Existing callers can omit `expected_scope` to check only the endpoint revision. Service keys and other endpoints remain. Report locks return `resource_locked`. |
+| `GET /api/endpoints/{id}/bindings` | Accepts only `page,page_size`. Lists the owner's binding targets on this endpoint in model and binding order, including unavailable targets. The key list's filters and current page have no effect. A model can have several targets. |
 | `GET /api/endpoints/{id}/keys` | `cursor,limit` or numbered `page,page_size`; numbered mode optionally accepts `q,enabled,donated,suspension_state,credential_available` and returns safe `EndpointKey` with `pagination`. |
 | `POST /api/endpoints/{id}/keys` | `{secret,note,enabled,force_store_false,ownership_confirmed:true,max_concurrency?,max_rpm?,concurrency_overflow?,rpm_overflow?,concurrency_queue_limit?,rpm_queue_limit?}`; returns 201 safe metadata. |
 | `PATCH /api/endpoints/{id}/keys/{keyId}` | `{note?,enabled?,force_store_false?,max_concurrency?,max_rpm?,concurrency_overflow?,rpm_overflow?,concurrency_queue_limit?,rpm_queue_limit?,expected_revision}`. |
@@ -694,7 +695,7 @@ After verified Discord OAuth refuses sign-in for an active ban or blacklist, `GE
 | `GET /api/endpoints/{id}/keys/{keyId}/models/selection` | Given `source,q,count,revision,scope` where `scope` comes from `selection_revision` on the numbered page, returns up to 256 matches from the same authorized directory snapshot. A changed membership, pair revision, count or discovery revision returns 409. Optional target fields `catalog_entry_id,expected_pair_revision` bind the write to that selected entry and pair version. |
 | `POST /api/endpoints/{id}/keys/{keyId}/models/refresh` | Idempotency key; 202 accepted operation and evidence. |
 | `POST /api/endpoints/{id}/keys/{keyId}/models/manual` | Batch of `{upstream_model_id,provider}`; returns entries. |
-| `PATCH /api/endpoints/{id}/keys/{keyId}/models/manual/{entryId}` | Pair revision plus complete binding replacements; returns changed entry and affected model snapshots. |
+| `PATCH /api/endpoints/{id}/keys/{keyId}/models/manual/{entryId}` | Pair revision plus complete binding replacements. Returns the changed entry and affected model snapshots by default. Use `response:"receipt"` for a compact result. |
 | `DELETE /api/endpoints/{id}/keys/{keyId}/models/manual/{entryId}` | Pair revision plus replacements; 204. |
 
 Connector types include `openai-compatible`, `anthropic-compatible`, `ai-sdk-gateway-v3`, `ai-sdk-gateway-v4`, `google-gemini`, `openai-responses` and `openai-decisions`. The same URL may be registered separately for different protocols, including mainstream channels. Protocol and encrypted key context remain separate; no URL-based protocol guessing is performed. See [content protocols](content-protocols.md) for operation and discovery limits.
@@ -710,6 +711,14 @@ The custom-entry form shows all matching presets' existing details after a bound
 OpenAI-compatible discovery validates every original entry before merging duplicate normalized model IDs. The first entry's provider metadata, including an empty value, and response order are retained; a later different provider does not cause a conflict. Existing surrounding-whitespace normalization applies. Each response may contain up to 1 MiB and 1,000 original entries. Model IDs may contain up to 512 characters. Discovery preserves the complete normalized `owned_by` string within those response limits. Invalid fields or credential reflections in a duplicate entry still reject the entire response.
 
 Manual catalog `provider` remains the wire/storage name for optional display metadata. The user-station form labels it **Note (optional)**. It does not contribute to the exact upstream model ID or binding identity; personal/charity model naming uses a separate provider field.
+
+A manual batch accepts 1–100 distinct names (1–512 Unicode code points each) with notes up to 128 code points. The 256 KiB canonical request limit still applies. Creation returns the entries in input order, including generated IDs and revisions. A manual PATCH with `response:"receipt"` returns exactly one saved entry in `entries` and the checked `replacements` in request order, each with `binding_id` and `replacement_upstream_model_id`. Read affected models again for their current state. Omitting the option keeps the original `affected_models` response and its size limit. The response option is part of the operation identity.
+
+A conflict with existing manual names returns HTTP 409 without adding any entries. `X-Nonbiri-Existing-Entries` lists their one-based positions in the submitted `entries` array as ascending comma-separated integers. These refer to distinct request names, before any display mapping to pasted lines. Other conflicts omit the header. Clients must treat a missing or invalid hint as an ordinary conflict and leave the draft intact.
+
+For a large creation or a compact edit, replay can reconstruct the original response from generated fields and the matching request. The server verifies the response digest before returning it. Replays never read newer catalog values or extend the receipt lifetime. Stored receipts remain limited to 64 KiB.
+
+For manual edits and deletions, `POST /api/resource-operation-status` reports the `catalog_manual` stage with the endpoint ID, key ID, one `catalog_entry_ids` value and the checked `binding_ids` in request order when present. Look up the original operation key after a lost response. Another tab can save the same name with different binding targets. The status identifies the committed operation, while the catalog and binding lists reflect subsequent changes.
 
 `EndpointKey` also returns numeric `max_concurrency` and `max_rpm`. Both accept whole numbers from 0 to 2147483647; 0 disables that key's additional limit. Omitted creation values default to 0; omitted patch values remain unchanged. Null, strings, negative numbers, fractions and out-of-range values are rejected. The owner can edit them using the existing revision and idempotency contract. Authorized donation managers can edit the same shared values under the dual-revision contract below. Existing site and endpoint safeguards still apply. Numbered endpoint, key, and model rows add the corresponding `browse` summary; cursor rows and single-item/mutation responses keep the existing resource shape. Endpoint/key `q` filters are single-value literal text searches of at most 128 Unicode code points (and no more than 512 UTF-8 bytes), with controls rejected.
 
@@ -783,7 +792,7 @@ intervening change invalidates that stale claim.
 | `GET /api/models/{id}` | One owner model. |
 | `GET/PUT /api/models/{id}/request-adaptation` | Owner-only encrypted request settings, with independent revision and idempotency. |
 | `PATCH /api/models/{id}` | Partial business fields plus `expected_revision`. |
-| `DELETE /api/models/{id}` | `{expected_revision}`; 204. |
+| `DELETE /api/models/{id}` | `{expected_revision,expected_binding_revision?}` returns 204. The dashboard includes the reviewed `binding_revision` (a decimal string, including `"0"`). A change to either reviewed revision returns 409 and keeps the model and its sources. Omitting the binding revision preserves the previous model-only check. |
 | `GET /api/models/{id}/binding-candidates` | `endpoint_id,key_id,source=automatic|manual,q` plus `cursor,limit` or numbered `page,page_size`; safe candidate page, with numbered `pagination`. |
 | `GET /api/models/{id}/bindings` | Complete bindings plus `binding_revision`. |
 | `POST /api/models/{id}/bindings/batch` | Expected binding revision and selections; all-or-nothing 201. |
@@ -821,7 +830,7 @@ New personal models default to `route_strategy:cache_balanced` when omitted. Exp
 
 Numbered endpoint responses include `browse.mainstream_categories`, a unique array containing `subscription` and/or `api_platform`. It matches the endpoint's connector type and canonical base URL against current active, enabled mainstream channels. An unmatched endpoint has an empty array. Channel edits, disablement and retirement are reflected on the next read; the endpoint's creation `origin` remains unchanged.
 
-Provider/model parts are bounded opaque strings and form the external `provider/model` name. `[公益]` is reserved. Binding DTOs contain only owner-safe endpoint/key display data, Connector type, upstream model ID, and order.
+Provider/model parts are bounded opaque strings and form the external `provider/model` name. `[公益]` is reserved. Binding DTOs contain only owner-safe endpoint/key display data, Connector type, upstream model ID, and order. Owner binding targets and endpoint or key binding rows can include `connection_name` and `credential_note`. The credential note labels the shared key. Keep it distinct from the note on a particular endpoint's key entry.
 
 Deleting a binding compacts the remaining order positions. An order update uses the exact current binding-ID permutation, so each surviving binding keeps its identity while positions change.
 
@@ -862,6 +871,8 @@ accepted work are not restored as selectable credentials. See
 The history read has a five-second budget. A deadline returns HTTP 503 with a localized timeout message. Retry the same filters and anchor to keep the current page window. Other unavailable reads can also return 503. The picture-book wallet loads independently.
 
 The response is `{data:[{asset_type,operation_id,line,kind,delta,created_at,request_id}],page,page_size,total,total_pages,anchor,current_balance,game_balance,server_now}`. Amounts and page/count fields are exact decimal strings; `line`, `page_size`, and times are bounded numbers. Only nonzero changes to the current user's selected wallets appear. One operation can have a general line and a game line, each with its own amount and line number; they are never combined into one amount. Reasons use the stable ledger `kind`; private management notes, actor identities, source IDs, other wallets, and historical post-balances are omitted. `current_balance` and `game_balance` are the current general and game balances, including changes after the browsing anchor. The user page requests all assets initially; changing the asset filter resets its page and anchor.
+
+Filter by `request_id=req_...` to see changes for one request. This returns only rows that already show that exact request ID in the unfiltered wallet. Other filters and the browsing anchor still apply. An empty result can mean that a link has expired or that another filter excluded the rows. It does not establish whether the provider charged for the call. Empty, duplicate and malformed IDs return HTTP 400.
 
 Pass the returned nullable `anchor` operation ID to subsequent pages to keep newer entries from shifting the result set. The server checks the anchor, total and page against the same selected owner wallets. Omit it to refresh. Related `request_id` is present only for the caller's own API/charity entries and short-request penalties whose request log is still ordinarily viewable; donor rewards always return null. Credit history and the ledger section of account exports include only operations with `created_at > server_now - 30*86400`, even before physical maintenance runs. Older details are compressed and removed every six hours; pending/held evidence stays internal until releasable. Current balances and existing business entitlements are preserved. The user page is `/credits`; `/logs?request_id=...` opens the existing owner-checked log detail. Draft-paper and brush deltas are whole-unit strings and are never formatted as fractional general/game points or combined across assets. Activity exchange, reservation, charge, refund and inactivity-decay entries have distinct labels. The balance summary fields above remain general/game only; the activity wallet endpoint provides the activity balances.
 
@@ -1021,6 +1032,10 @@ Donation list and detail projections include `use_summary:{total,pending,approve
 
 Numbered owner, administrator and steward donation lists accept optional `review_status` to filter the displayed state. It uses those review states except `none`, plus `deleted|expired` for lifecycle results. Real terminal state and logical expiry take precedence; donations without uses fall back to their lifecycle status. Existing `status` filtering remains compatible. All steward list filters combine with the whole-donation resource predicate in §6.4; standard scope has no separate pending-use filter exception. Identity projection does not expand that range.
 
+These numbered lists can include a top-level `refresh_at` Unix second for the next known key expiration or cooldown change affecting counts on the current page. Read the page again at that time to confirm availability. An active trial has no predicted completion time.
+
+`GET {prefix}/donations/{id}/uses` accepts one `donation_key_id` or a comma-separated `donation_key_ids` filter for a page of members. The prefix is `/api` for the owner, `/admin/api` for administrators or `/api/steward` for stewards. Use 1–100 distinct positive decimal IDs in canonical form. The two filters are mutually exclusive. They narrow the visible uses within this donation and combine with `state` and `credential_id`. The response keeps the normal use order, pagination and limit of 100 uses per page. Omit both key filters when preparing a whole-donation review.
+
 Administrator and steward sessions retain `POST {prefix}/donations/{id}/uses/review` for at most 100 explicit items per request. Each item names the stable use, `expected_revision,expected_review_revision`, decision and visible review note; its existing per-item results and replay contract remain unchanged.
 
 The ordinary approval page uses `POST {prefix}/donations/{id}/pending-review` for one decision on the **entire current pending submission**. The prefix is `/admin/api` or `/api/steward`; steward callers require `donations.review` and the whole-donation scope in §6.4. This cookie-session route requires `Idempotency-Key`, accepts no query and has a 256 KiB JSON body limit. Read the donation revision and every page of `GET {prefix}/donations/{id}/uses?state=pending&page=1&page_size=100` without a key filter before forming the request:
@@ -1041,7 +1056,25 @@ The ordinary approval page uses `POST {prefix}/donations/{id}/pending-review` fo
 
 Success returns HTTP 200 with the current role's donation projection, not an item-result array. All use decisions, donation state, audit and replay receipt commit together or all roll back. Rejecting a replacement retains the previous approved version; forced revocation remains a separate authorized operation. Ordinary approval does not create a charity binding; subsequent configuration selects the models and services.
 
-After an uncertain response, replay the original path, body and idempotency key. After a definite revision conflict, reread the entire pending set before forming a new decision. A failed refresh after success retries only the read. Existing `/review`, `/uses/review` and CallerKey creation/approval routes keep their own input and atomicity contracts; sequential item batches do not provide the whole-submission guarantee.
+After a definite revision conflict, reread the entire pending set before forming a new decision. Existing `/review`, `/uses/review` and CallerKey operations keep their own contracts. A series of item batches can leave a partially reviewed submission.
+
+**Checking a service change after an uncertain response**
+
+Use a cookie session and send `POST` to the original path with `/status` appended. Supply the original JSON body, `Idempotency-Key` and any applicable steward scope. The paths below are relative to `{prefix}/donations/{id}`.
+
+| Original operation | Session |
+| --- | --- |
+| `POST /uses`, `PATCH /uses/{useId}`, `DELETE /uses/{useId}/pending` | Owner |
+| `PATCH /uses/{useId}` for a rerank path, `POST /pending-review` | Administrator or steward |
+| `POST /uses/{useId}/failure-streak-reset`, `POST /uses/{useId}/rate-limit-release` | Owner, administrator or steward |
+
+The server checks current permissions, the target, actor, original method and canonical input. This read has a five-second budget. It never performs the change, records a new management action, reserves a key or extends the original 24-hour receipt. A successful check returns HTTP 200 with `Cache-Control: no-store` and one of the following outcomes.
+
+- `{"status":"applied"}` confirms that exact operation. For a failure reset the response also includes its original `failure_reset`. Read current state separately. If the refresh fails, retry only the refresh.
+- `{"status":"not_recorded"}` means no matching success is visible and the submitted versions still match. The original operation might still be running. Only retry explicitly, within the original receipt window, using the same write method, path, scope, key and content. Each write still checks all business rules.
+- `{"status":"superseded"}` means no matching success is visible and the submitted versions or target state have changed. Review the latest state before making another decision.
+
+A conflicting key or a pending receipt returns HTTP 409. A failed check or expired receipt cannot establish whether a prior change was applied. For a multi-service action keep confirmed results, check the interrupted service separately and wait for confirmation before starting remaining services.
 
 Creation and pending edits require a non-whitespace donor description, with the existing 1,024-code-point / 4,096-byte limit and LF normalization. Historical blank descriptions remain readable, reviewable and usable; review notes may still be empty. Creation also requires the explicit boolean `discord_public_thanks`, with no default. It records permission for an administrator or full steward to thank the donor manually in Discord. The value cannot change after submission. Old null values mean unconfirmed, cannot be backfilled, and are not consent. A pending edit cannot change this choice; omission preserves it. No automated Discord message is sent.
 
@@ -1106,7 +1139,16 @@ An explicit owner-list `view` selects numbered mode. Omission preserves legacy
 `all`. `current` means logically live pending/approved donations; `history` means
 unhidden terminal or logically expired donations; `hidden` means hidden history;
 `all` includes hidden rows. An owner key page defaults to `all`; `current` and
-`ended` partition keys by their current logical membership/expiry.
+`ended` partition keys by their current logical membership/expiry. Both filtered views
+can return `refresh_at` even when the page is empty. A key expiring on another
+page can move rows or add an item to the ended view.
+
+For a key still available to its owner, the owner's key page can include
+`service_limits` with `max_concurrency`, `max_rpm`, `concurrency_overflow`,
+`rpm_overflow`, `concurrency_queue_limit` and `rpm_queue_limit`. These are the
+underlying service key's current settings across private and donated use.
+If the field is absent, the limits are unknown. Keep the donation's own
+usage caps separate.
 
 `PUT /api/donations/{id}/history` takes `{"hidden":true}` or false and returns
 `{donation_id,owner_hidden_at}`, with a nullable Unix-second timestamp. Only the
@@ -1331,6 +1373,12 @@ The same completion transaction saves a minimal claim-bound receipt before accep
 
 Each key's `failure_disable_threshold` is a canonical decimal U128 string, default `"10"` on creation and migration. Owners, administrators and current stewards can independently `PATCH {prefix}/donations/{id}/keys/{keyId}/failure-policy`, using `/api`, `/admin/api` or `/api/steward` respectively. The strict body requires `{expected_revision,failure_disable_threshold}` with `Idempotency-Key`. The safe response includes `donation_id,donation_key_id,failure_disable_threshold,failure_streak,failure_disabled,revision` and nullable `smart_backoff` (§4.1.3). New donations need no smart-backoff configuration.
 
+A new policy save requires a pending or approved donation and a key that
+still belongs to it and has time remaining or no expiration. A visible key
+that has left the donation or reached its effective expiry returns HTTP 409
+even before cleanup advances the revision. Other live keys remain editable.
+A permitted retry of a recorded operation returns the original receipt.
+
 Saving retains the current count and generation and atomically recalculates error-disablement: `0` clears it; a positive threshold disables when the count reaches that threshold. Zero still records failures. Upstream HTTP 200 or a protocol-complete success clears the count, regardless of later errors. Without either, a non-200 response with a valid retry hint, an error recognized by its smart-backoff policy, or a recognized caller-parameter or input-length error leaves the count unchanged without clearing it; other upstream response/protocol/DNS/connect/timeout failures increase it; caller cancellation, downstream failure, Debug stop, platform rejection and internal failure leave it unchanged. A confirmed upstream failure still counts after a later cancellation. Recovery uses a persisted HTTP 200 acceptance checkpoint when available; an unknown outcome is neutral. Fees and quotas follow the billing rules above. Ordered in-flight results use the latest saved threshold; old-generation completions cannot change current state. Manual disablement, expiry, withdrawal, bans, quotas and ownership checks continue to apply. Pages warn when zero is entered or saved, without extra confirmation. Each real save has a no-secret review audit; replay repeats no write or alarm. Only a transition into error-disablement alerts; clearing and later disabling can alert again.
 
 Owners can `POST /api/donations/{id}/keys/{keyId}/failure-streak-reset` with
@@ -1464,9 +1512,11 @@ Indexing searches live endpoint keys first, then donation tombstones whose irrev
 | `GET /api/announcements/{id}` | Localized rendered detail using the fixed safe Markdown profile. |
 | `GET /api/announcements/selected?ids=id1,id2,id3` | Accepts one to three distinct announcement IDs. Returns `{data:[...]}` with the same localized published details as the single-ID route, omitting unavailable notices. Consumers match by ID and revision. |
 | `GET /api/activities` | Complete safe activity snapshot with site totals and the caller's state. |
-| `POST /api/activities/welfare/claims` | Idempotency key; one admitted daily welfare claim. |
+| `POST /api/activities/welfare/claims` | Daily welfare claim with an idempotency key and `{"expected_site_day":"YYYY-MM-DD"}`. Older clients can still send an empty body. |
+| `POST /api/activities/welfare/claims/status` | Check the original claim using its key and body. A recorded response includes `awarded` and `site_day`. |
 | `GET /api/activities/thursday` | Current Thursday view. |
 | `POST /api/activities/thursday/contributions` | Idempotency key plus `{period_id,expected_revision}`; one fixed contribution. |
+| `POST /api/activities/thursday/contributions/status` | Check the original entry using its key, `period_id` and `expected_revision`. A recorded response includes `count`. |
 | `GET /api/checkin` | General credits: `{enabled:false}` or `{enabled:true,asset_type:"general",checked_in_today,balance,award_min,award_max,balance_cap}`. |
 | `POST /api/checkin` | Bodyless, once per account/site day; `{award,balance,asset_type:"general"}`. |
 | `GET /api/checkin/game` | Game-credit check-in, same status fields with `asset_type:"game"`. |
@@ -1479,6 +1529,12 @@ Both check-ins share the site day and timezone, but have independent modes, awar
 Administrators can set the boolean `checkin_mutually_exclusive` through site-config; it defaults to false when absent. When true, a person may complete either general or game check-in per site day, even if both individual modes are enabled. Both status routes may add `mutually_exclusive:true`; enabled statuses add `blocked_by_other_checkin:true` when the other type has consumed the day's choice. Omitted flags mean false. `checked_in_today` continues to describe the requested type. A conflicting POST returns `409 already_checked_in`; the check and ledger mutation share one transaction. Same-Discord eligibility survives account deletion and re-registration until the original site-day boundary. Enabling the option counts earlier successful check-ins that day, including zero awards, and never removes existing rewards. Disabling it restores independent eligibility, without allowing a second claim of the same type. User pages show the choice rule and refresh both statuses after a claim or conflict.
 
 Welfare uses the signed game wallet plus unspent game credits held in fishing, RPS queues and RPS seats, and Bidding Duel / Turn-based Battle Minigame (Test) queues and seats. General credits and API reservations do not affect eligibility. The general-credit pool funds an equal game-credit award; `WelfareView` adds `asset_type:"game",pool_asset_type:"general"`. Claim responses retain the general `balance` and add `game_balance` plus those asset markers. An award of zero consumes no daily claim, and a historical general-credit claim still prevents another claim that day.
+
+The complete activity snapshot and its event stream replacements can include `refresh_at`, the earliest Unix second when time alone can change the displayed state. Compare it with `thursday.server_now` in that same snapshot. At that point read the activity again, without submitting any action. This covers welfare's site midnight, scheduled openings and closings, and expiry of the caller's previous result. It does not grant eligibility or predict settlement. The field is absent when no such refresh is scheduled.
+
+Use `welfare.site_day` from the activity snapshot when claiming. A different site day at admission returns 409 without consuming either day. A replay with the same key and payload returns the original result even after midnight. An award of `"0"` leaves the day available.
+
+Both participant status routes are read-only. They match the signed-in user, original operation, idempotency key and canonical payload within the original 24-hour window. The recorded result is `{"status":"applied","awarded":"4","site_day":"2026-12-17"}` or `{"status":"applied","count":"1"}`. The count is the user's total immediately after that entry. Later entries and current balances belong to the live snapshot. A miss returns `{"status":"not_recorded"}`. The request could still be in flight or its receipt could have expired. A key bound to a different payload or operation returns 409 while valid. Looking up a result never reserves a key, extends retention, claims welfare or makes a contribution.
 
 The home page shows at most three visible announcement summaries, with pinned items first and then publish time descending. Hiding an item affects only the current browser home page; it does not remove the item from the full announcements page.
 
@@ -1620,7 +1676,9 @@ Boards return `{as_of,mode,challenge?,window,rows,me}` with the best qualifying 
 
 In A5–A20, the seed selects a danger district at the start of combat. A warning appears at 25 seconds of combat and the district changes at 30 seconds, repeating every 30 seconds. A standard voyage continuing into endless retains the combat clock.
 
-Active play expires after 24 hours from start or resume. Sealed saves survive restarts. Restart recovery cancels active voyages and refunds their original wallets. During test-period rule changes, starting with schema 64, each playing or sealed non-Endless ticket is cancelled. Each wallet receives its original paid portion exactly once. An Endless ticket returns at the last server-confirmed checkpoint, including the standard clear when it is the only checkpoint. Settlement preserves the original fare, confirmed standard results, ranks and earned rewards. The terminal receipt identifies the rule change with `closure_reason="rules_changed"`. A late submission for a closed ticket returns its recorded outcome. Terminal results remain available for 30 days.
+Active play expires after 24 hours from start or resume. Sealed saves survive restarts. Restart recovery cancels active voyages and refunds their original wallets. Upgrading from schema 64 to 65 preserves existing saves.
+
+When converting a database older than schema 64, the upgrader closes test-period voyages. It cancels each playing or sealed non-Endless ticket. Each wallet receives its original paid portion exactly once. An Endless ticket returns at the last server-confirmed checkpoint, including the standard clear when it is the only checkpoint. Settlement preserves the original fare, confirmed standard results, ranks and earned rewards. The terminal receipt identifies the rule change with `closure_reason="rules_changed"`. A late submission for a closed ticket returns its recorded outcome. Terminal results remain available for 30 days.
 
 ### 5.5 Three-player rock-paper-scissors
 
@@ -1655,12 +1713,13 @@ Use `game=bidding|likes` in the paths below. All mutations require an idempotenc
 | `GET /api/games/{game}/history/{id}/rounds` | Signed `cursor`, `limit` default 5 / maximum 10; complete settled rounds, bounded to 8 MiB. |
 | `GET /api/games/likes/sessions/{id}/rounds` | Same paging, for the participant's already settled rounds of the current match. |
 | `GET /api/games/likes/catalog` | Versioned public character, skill, buff, harness and mode rules; contains no selected opponent loadout. |
-| `GET /api/games/likes/loadouts` | `{capacity:10,slots:[{slot,revision,mode,loadout:{role,harness,skills},updated_at}]}` for this account's saved Custom presets; empty slots are omitted. |
-| `PUT /api/games/likes/loadouts/{slot}` | `{expected_revision,mode,loadout}`; save or explicitly overwrite one of slots 1–10 and return the saved item. |
+| `GET /api/games/likes/loadouts` | `{capacity:10,slots:[{slot,name,revision,mode,loadout:{role,harness,skills},updated_at}]}` for this account's saved Custom presets; empty slots are omitted. |
+| `PUT /api/games/likes/loadouts/{slot}` | `{expected_revision,name?,mode,loadout}`; save or explicitly overwrite one of slots 1–10 and return the saved item. Omit `name` to preserve the current name on overwrite. |
+| `PATCH /api/games/likes/loadouts/{slot}` | `{expected_revision,name}` changes only the private preset name. Use an empty string to clear it. Names may repeat and can contain up to 20 Unicode code points, excluding controls and line or paragraph separators. |
 
 One queue/active slot exists per user and game. The two games can run concurrently. Queues expire after 120 seconds and cap at 4096 per game. Matching requires the same mode and frozen terms, excludes equal device tokens, prefers different source IPs when possible, and assigns seats randomly. Neither device nor IP comparison values leave the server.
 
-Custom presets are private to the signed-in account. Ordinary users and level-5 or level-6 stewards can read or change only their own presets; no administrator or automation route exposes another account's presets. The endpoints require an authenticated user session and same-origin requests. The write also requires `Idempotency-Key`; its slot must be 1–10, `mode` must be `quick` or `standard`, and `loadout` uses the same current validation as queue entry. It saves the role, nullable harness and ordered skills. Saving into an empty slot requires `expected_revision:"0"`; a successful first save returns HTTP 200 with revision `"1"`. Later saves increment the stored decimal-string revision. A stale `expected_revision` returns 409. Repeating an uncertain save with the same key and body is idempotent. The saved copy is not changed if a later catalog no longer accepts it; loading then reports the validation problem instead of silently substituting a loadout. Loading only fills pre-match choices and never queues or charges.
+Custom presets are private to the signed-in account. Ordinary users and level-5 or level-6 stewards can read or change only their own presets; no administrator or automation route exposes another account's presets. The endpoints require an authenticated user session and same-origin requests. Both writes require `Idempotency-Key` and a slot from 1 to 10. A full save requires `quick` or `standard` mode and validates `loadout` as for queue entry. It saves the role, nullable harness and ordered skills. Saving into an empty slot requires `expected_revision:"0"`; a successful first save returns HTTP 200 with revision `"1"`. Later saves increment the stored decimal-string revision. A stale `expected_revision` returns 409. Repeating an uncertain save with the same key and body is idempotent. The saved copy is not changed if a later catalog no longer accepts it; loading then reports the validation problem instead of silently substituting a loadout. Loading only fills pre-match choices and never queues or charges.
 
 Only the losing entry funds a decided match's fees, with each basis-point cut floored separately. The winner receives their original payment split back and the loser's net entry as general credits. A draw or system cancellation refunds both original splits. Platform, welfare and Thursday destinations, escrow, result and terminal operation commit atomically. Surrender is a normal loss. Disconnection does not pause deadlines. Bans, deletion and process startup cancel unfinished new-game sessions; periodic recovery advances live work without treating it as a restart.
 
@@ -1737,15 +1796,17 @@ Fishing's administrator configuration also controls the probability that a legen
 
 ### 5.10 Fat Fish limited activity
 
+**Schema 65 resets this activity.** [Export levels before the upgrade](database-upgrades.md#fat-fish-data-loss-in-schema-65). A pre-upgrade idempotency key stays reserved until its original expiry. Replaying it can return a conflict after the reset.
+
 Fat Fish is a session-authenticated limited activity under `/api/limited-activities/fat-fish`; it is not a `/v1/*` API or an ordinary game-center route. Only the environment administrator can edit content under `/admin/api/limited-activities/fat-fish`. Ordinary users and level-5/6 stewards have no editor authority. Mutations use same-origin/CSRF protection, strict JSON, a 22–128-character `Idempotency-Key`, and no query parameters; GETs have no body. A repeated key and identical request return its receipt, while a changed request conflicts. Responses and errors use `no-store` and the shared error envelope.
 
-The player and level editor share one continuous field-and-workbench space. The editor can place tools within the opening scene or on the surrounding bench. The opening layout stays fixed during preview; after a challenge starts, the player can drag pieces between them. The board preserves its proportions and stays centered, fits narrow screens, and offers optional enlargement and panning.
+The field measures 480 by 560 pixels. The surrounding 128-pixel workbench forms one continuous 736 by 816 workspace. A tool can start in either area. During a run, drag a tool across the boundary or select it and choose **Tap to place**. Dragging records intermediate positions. Tap placement records the release position only. Use the zoom and pan controls on small screens. Player moves preserve the orientation set in the level.
 
-In the player, press N to cycle tool selection, use arrow keys to move a selected tool, hold Shift for smaller moves, and press Delete to return it to the bench. In the editor, arrow keys move the selection, Shift makes smaller adjustments, Delete or Backspace removes the selected object, Esc clears selection or cancels placement, Ctrl/Command+Z undoes, and Ctrl/Command+Shift+Z redoes. Piece orientation stays fixed. Updated workspace presentation and default geometry for newly added or converted tools do not rewrite already published immutable versions.
+With the playfield focused, N cycles tools, arrow keys move the selection by 10 pixels and Shift reduces the step to 2 pixels. Delete or Backspace returns the tool to the bench. The [editor guide](fatfish-editor.md) covers placement, rotation, keyboard controls, concurrent edits and previewing a level without submitting it.
 
 | User method and suffix | Request and result |
 | --- | --- |
-| `GET /periods?page=1`; `GET /periods/{p}`; `GET /periods/{p}/nodes/{n}` | Visible period page, period detail, and the caller's eligible node/progress. A hidden ineligible node omits its content and exact configuration. The period list uses `page` only and returns `{items,page,page_size,has_more}`. |
+| `GET /periods?page=1`; `GET /periods/{p}`; `GET /periods/{p}/nodes/{n}` | Visible period page, period detail, and the caller's eligible node/progress. A hidden ineligible node omits its content and exact configuration. The period list uses `page` only and returns `{items,page,page_size,has_more}`. Each user period summary and detail includes `entry` with `state` (`scheduled`, `open`, `paused`, `ended` or `unavailable`), `server_now_ms` and, where applicable, `starts_at` and `ends_at` in Unix seconds. The effective schedule intersects the activity and period windows. Existing challenges keep their own deadlines. |
 | `POST /periods/{p}/nodes/{n}/unlock` | `{ "expected_revision":"1" }`; returns the caller's node `Progress`. One successful General-credit unlock persists for that period and node. |
 | `POST /challenges/prepare` | `{ "period_id":"ffp_…", "node_id":"ffn_…", "expected_revision":"1", "tab_capability_hash":"<64 lowercase hex>" }`; returns a prepared `ChallengeView`, including `seed_commit` and `prepare_until_ms`, without seed or charge. |
 | `POST /challenges/{id}/start` | `{ "tab_capability":"<original capability>" }`; returns the same challenge with the locked version, seed and server timestamps to its authorized tab. This is when the ticket is charged. |
@@ -1754,7 +1815,9 @@ In the player, press N to cycle tool selection, use arrow keys to move a selecte
 | `POST /challenges/{id}/abandon` | `{ "tab_capability":"" }` is sufficient for the authenticated owner; a tab may include its own capability. Returns the terminal challenge and does not refund a started ticket. |
 | `GET /history?page=1&limit=20`; `GET /periods/{p}/leaderboard?page=1&page_size=20&node_id=ffn_…` | Own 30-day terminal history uses `limit` of 20, 50 or 100 and `{items,page,page_size,has_more}`. Whole-period or optional node leaderboard uses `page_size` of 20, 50 or 100 and `{period_id,node_id?,final,page,page_size,total,rows}`. |
 
-Each immutable level version records `engine_version` and `scoring_version`. New levels and the eight bundled examples use `engine_version=3` and `scoring_version=1`; versions 1 and 2 remain supported. Version 3 uses nominal side turning of 3.6 rad/s and front/both-side turning of 4.32 rad/s, with the existing ±5% variation, 60 Hz/two substeps and 72 px/s translation. Existing immutable versions, active challenges, retained history, and period node bindings keep the version they reference. Updating the application does not convert a draft or switch a node. To move an older draft, an administrator explicitly converts it to version 3 in the existing editor, saves and publishes the immutable version, playtests that version, then manually selects it for a node. Conversion does not publish or switch a node by itself.
+Each immutable level version records `engine_version` and `scoring_version`. New levels use `engine_version=4` and `scoring_version=1`. An imported file can still use rules 1 through 3. Converting a draft preserves its layout and requires a new version and a successful administrator playtest before use in a new period.
+
+Version 4 advances at 60 ticks per second with two substeps per tick. Fish look ahead by one sixteenth of a second, capped at seven pixels, using their full footprint. They choose a turn on the first obstruction, keep moving while the next step is legal and follow the turn until clear. A straight path through a narrow channel takes priority over extra clearance on the sides. A fully covered fish holds its heading. A partial overlap may decrease under the existing collision rules. The nominal rates for a blocked path and the end of a turn are 4.32 and 3.6 rad/s with seeded ±5% variation.
 
 Collection `page` is 1–1,000,000; period, level and version collections have a fixed page size of 20. A period has at most 128 nodes; a node binds an immutable content version and current revision. `amounts` contains canonical nonnegative General-credit strings `unlock_cost,ticket_price,first_clear_reward,star_rewards[3]`; game credits, paper and brushes cannot pay these charges. A period's `state` (`draft|open|closed`), `visible`, `paused` and `past_public` are separate controls. A closed period with `past_public=false` does not expose its public detail or board, while a caller can still read their authorized retained history. Rankings expose only current public identity or an anonymous projection, never another player's private result.
 
@@ -1768,7 +1831,7 @@ Prepare lasts 60 seconds without a charge. Start fixes `start_at_ms` at acceptan
 | `POST /levels`, `POST /levels/import`, `PUT /levels/{id}` | `{title,description,draft,expected_revision?}`; creation omits the revision, update requires it. JSON draft is bounded and validated as inert content. |
 | `POST /levels/{id}/versions`; `POST /levels/validate` | `{expected_revision}` publishes an immutable version; `{level:<level JSON>}` validates without publishing. |
 | `DELETE /levels/{id}` | `{"expected_revision":"1"}` and required `Idempotency-Key`; returns HTTP 200 `{id,revision,deleted_at}` (deleted_at is Unix seconds). |
-| `GET /periods`, `/periods/{id}`, `/periods/{id}/nodes/{node}`, `/periods/{id}/validate` | Period/node details and publishability/reachability evidence; collection uses `page`. |
+| `GET /periods`, `/periods/{id}`, `/periods/{id}/nodes/{node}`, `/periods/{id}/validate` | List periods by `page`, read period or node details, or check publishing conditions. `reachable` and `unreachable` contain node IDs. `missing_playtests` lists distinct **version IDs** still requiring a verified clear. |
 | `POST /periods`, `PUT /periods/{id}` | `{title,description,visible,paused,past_public,starts_at,ends_at,expected_revision?}`; update requires the current revision. |
 | `POST /periods/{id}/nodes`, `PUT /periods/{id}/nodes/{node}` | `{title,description,map_x,map_y,order,version_id,condition,hidden_until_eligible,amounts,expected_revision?,expected_period_revision}`; node update requires its current revision. |
 | `POST /periods/{id}/publish`, `POST /periods/{id}/close`, `POST /periods/{id}/reopen` | `{expected_revision}`; publish checks version playtests, graph reachability and in-progress entitlement. |
@@ -1779,11 +1842,13 @@ Deleting a level requires administrator authority, its current revision, and an 
 
 The editor uses General credits only for formal user play; playtests never charge, reward or rank. User unlock/prepare/start/abandon and administrator state/cancel/playtest control bodies are capped at 4 KiB; level create/import/update bodies at 256 KiB + 8 KiB, level validation at 256 KiB + 4 KiB, period bodies at 16 KiB and node bodies at 48 KiB. Submit uses the separate 4 MiB + 1 KiB envelope above. State-change and cancellation results are HTTP 200, as are successful content mutations; an accepted verifying submit is HTTP 202. Validation and admission failures use the shared 400/401/403/404/409/429/503 codes. New periods cannot overwrite an earlier period's progress, and content with formal results cannot be changed in place. Pausing, hiding, maintenance, and normal closing stop new admission as specified by the activity state; they do not silently erase an accepted game's original deadline. Administrator cancellation, ban and administrator/system deletion refund an unsettled ticket; explicit abandon and self-deletion do not. None refunds a past unlock. Terminal summaries and seed commitments expire after 30 days; per-period unlock/progress/best score and once-only reward claims persist for the account lifetime, subject to deletion and the minimum cross-account anti-duplicate reward fact. Full inputs and per-tick replay are never stored server-side.
 
-The administrator workspace can save the clicked draft snapshot, create its immutable version and prepare a no-charge playtest without publishing a period. Starting remains manual. A local terminal result submits for server verification automatically; failed or uncertain submission remains recoverable. Version rows show sequence, save time and playtest result; the content hash remains available in details.
+The administrator's local preview runs entirely in the browser, with pause, step and speed controls. It creates no version or verification record. **Playtest this level** validates and saves the selected draft, publishes its immutable version and prepares a free server-verified playtest. The administrator starts it manually. The browser submits a terminal playtest result automatically and retains the original operation on an uncertain reply. Formal player runs require explicit submission. A passing result applies to that version only. Neither kind of preview opens a period.
 
-`GET /admin/api/limited-activities/fat-fish/playtests/current` returns the current own nonterminal playtest or null. `POST .../playtests/{id}/abandon` accepts `{"expected_revision":"1"}` and the usual idempotency key, terminating only that administrator's playtest without charge, reward or passed proof. `GET|PUT .../periods/{id}/layout` uses a separate layout revision; PUT is bounded to 32 KiB. Node condition edits preserve all/any, passed, star/count thresholds and reachable cycles; visual layout never changes access conditions.
+`GET /admin/api/limited-activities/fat-fish/playtests/current` returns the administrator's current nonterminal playtest or null. `POST .../playtests/{id}/abandon` accepts `{"expected_revision":"1"}` and the usual idempotency key. It ends that playtest without a charge, reward or passing result.
 
-Existing content is preserved by startup and the rc.7 conversion. Historical cleanup entry points are no longer part of the running application; retained cleanup receipts remain valid.
+`GET .../periods/{id}/layout` returns `{revision,nodes}`. `PUT` takes `{expected_revision,nodes}` with an independent layout revision and the full set of positions `{node_id,map_x,map_y}`. Include each current node exactly once. Each coordinate is an integer from −1,000,000 through 1,000,000. The request limit is 32 KiB. A stale revision or changed set of nodes returns 409. Changing positions leaves prerequisites, prices and rewards unchanged.
+
+Startup and retries of the completed schema 65 conversion preserve levels and periods created after the reset.
 
 ## 6. Debug and steward surfaces
 
@@ -1814,7 +1879,7 @@ The browser routes below require a currently effective level-5 or level-6 user s
 | Announcements | The eight routes in §7.3 with `/api/steward/announcements` replacing `/admin/api/announcements` |
 | Failure reset | Shared batch and selection routes in §4.2 |
 | Endpoints | `GET /api/steward/overview/endpoints`, `GET /api/steward/overview/endpoints/users`, `GET /api/steward/overview/endpoints/tag-rules` (`endpoints.read`); `PATCH /api/steward/overview/endpoints/tags`, `PUT`/`DELETE /api/steward/overview/endpoints/tag-rules` (`endpoints.tags`) |
-| Endpoint policies | Backoff options, policy reads/updates (`charity.backoff`); loaded Cloudflare route reads (`egress.read`) |
+| Endpoint policies | Backoff options, policy reads and updates (`charity.backoff`) |
 | AI assistant | Shared `/api/steward/ai` conversation, automatic-review and memory routes in §7.8, with their corresponding grants |
 
 Authorized stewards can review and manage charity settings across donations according to their grants and source scope. They can enable but cannot disable maintenance, and have no report, legal-hold management, account-export or account-deletion route. They cannot change cumulative donation credit or grant level 6. User mutations and managed CallerKey reads/revocations require a target below the actor's actual level. Only actual level 6 may appoint/remove level-5 trainees or configure their permissions. Known-ID donation and request-log details under an active legal hold require the corresponding live read grant and record the exact steward identity in a separate read audit. Shared management does not widen owner exports.
@@ -1837,7 +1902,9 @@ Both management prefixes (`/admin/api` and `/api/steward`) provide `GET {prefix}
 
 `POST {prefix}/donations/{id}/handling/processed` accepts `{expected_handling_revision}` and an idempotency key, with a 16 KiB body limit. It returns `{donation_id,handling}`. Processing is a shared action with one winner, not a per-person read flag. Approval, model binding and key edits do not mark it processed. Handling has `state=legacy|pending|processed|closed`, its own decimal-string `revision`, and nullable `processed_at,processed_by_role,closed_at,closed_reason`. Only actor role and time are public. Terminal pending donations close automatically; closed reasons are `rejected|withdrawn|terminated|expired|member_removed|account_deleted`. Existing processed or legacy handling remains unchanged at termination. Reads also project older pending handling on terminal donations as closed. Missing historical close times or reasons remain null; reads do not invent events or advance revisions. Rejection of a pending replacement keeps handling open while an approved service remains.
 
-Donation review is independent of its current terminal status. Approved donations retain `review_result=approve` after expiry or termination, including automatic approvals without a reviewer. Donations that expire or are withdrawn before review retain null review fields. A removed reviewer does not erase the original review result. Contradictory state/review combinations remain invalid.
+A donation's current `status`, first approval and most recent whole-submission `review_result` are independent. When a replacement is refused and the earlier approved service is retained, `status` remains `approved` and `review_result.decision` is `reject`. Managed key and binding source responses omit the refusal reason from `approval_note` by returning null. Individual service reviews stay on their own revisions. Changing a key limit, expiration or termination does not change a recorded decision. Earlier headers without decision history keep their previous interpretation.
+
+Donations that expire or are withdrawn before review have a null result. Automatic approvals may have no reviewer. The reviewer's identity can also be absent after removal or outside the current reader's scope. An absent reviewer alone never determines the decision or its origin.
 
 Management donation lists accept `status=pending|approved|rejected|deleted|expired`, `handling=legacy|pending|processed|closed`, `q`, exact donor `user_id` and exact donor `discord_id`, alongside `cursor,limit` or numbered `page,page_size`. Numbered lists additionally accept `review_status` and `sort=oldest|newest` (default oldest). Use `review_status=any_pending` to include pending changes to previously approved donations. Each active management list item with a pending revision adds `review_submitted_at`, the Unix timestamp of its oldest current pending revision. Management pages sort on that time when available and otherwise use the donation creation time, with the ID as the tie-breaker. Filters combine with AND before counting and pagination and bind cursor identity. Donor `user_id` is a canonical positive signed-64-bit decimal string; donor `discord_id` is 1–20 decimal digits with no leading zero. Discord filtering resolves the current donor account; it does not search immutable request-log origins. Empty, repeated or noncanonical donor filters fail. Owner lists reject donor and handling filters. Search uses donation ID and description with the existing 128-code-point/512-byte/no-NUL limit. Each management key adds decimal-string `binding_count` and boolean `idle`; all bindings count, including disabled models. Owner DTOs and exports omit these management fields. Historical receipts add safe handling/count fields on replay without rewriting the immutable result.
 
@@ -1964,6 +2031,10 @@ User lists additionally accept `level=1|2|3|4|5|6` and exact `user_id` (canonica
 
 `GET|PUT {prefix}/users/{id}/steward-permissions` is limited to administrators and actual level-6 stewards targeting current L5 accounts. GET returns `{revision,donation_scope,permissions,limits}`; PUT requires `Idempotency-Key` and full `{expected_revision,donation_scope,permissions,limits}`, returning the updated policy. The `donation_scope` value (`none|standard|enhanced|full`), all 51 booleans and six canonical decimal-string limits are required. Default L5 scope is standard, L6 full and ordinary accounts none. Stale revisions return 409; edits are atomic and never replace sessions. `GET /api/me` exposes `user.steward_permissions`. Stored configuration applies only at L5 and survives level changes. See the [complete schema and defaults](steward-permissions.md).
 
+`POST {prefix}/users/{id}/steward-permissions/status` reads the original PUT
+receipt and current policy together. Use the same body and key. See
+[policy recovery](steward-permissions.md#read-and-replace-a-policy).
+
 Managed CallerKey reads and revocation use the administrator host/session or the corresponding `/api/steward/users/{id}/caller-key` user-station session route, with existing same-origin, MFA and mutation safeguards. Administrators may target any non-administrator user. Current L5/L6 stewards may target only another user whose effective level is strictly lower than their own, for both metadata and revocation. Administrator accounts have no CallerKeys and return 404 through user management; disallowed steward targets return 403. No Bearer automation path is added.
 
 The metadata GET accepts no query or body and returns `{user_id,generation,active,created_at,updated_at}` with `Cache-Control: no-store`. IDs and generations are canonical decimal strings; `generation` is nonnegative and at most 9223372036854775807. Times are Unix seconds, with `created_at:null` when no active key exists. Key text, hashes and display fragments are excluded. POST `/revoke` requires `Idempotency-Key` and exactly `{"expected_generation":"3"}`. An active key is removed and advances the generation, returning `200 {"generation":"4","revoked":true}`. An already-empty key with the expected generation returns `revoked:false` without changing its generation or timestamp. Browser sessions, account restrictions and upstream credentials remain unchanged; the owner may create another CallerKey.
@@ -2020,9 +2091,9 @@ Persistent wildcard rules use `{prefix}/overview/endpoints/tag-rules`:
 
 | Method | Input and result |
 | --- | --- |
-| `GET` | Optional `q`, `page`, `page_size`; numbered `{data,next_cursor:null,pagination}` with `{pattern,action,tags}` rows. Requires `endpoints.read` for stewards. |
-| `PUT` | `{pattern,action:"add"\|"remove",tags:string[]}`; upserts one pattern. Add requires at least one known tag; remove requires an empty array. |
-| `DELETE` | `{pattern}`; deletes the rule if present. |
+| `GET` | Optional `page`, `page_size` and either substring `q` or exact `pattern` (zero or one row). Returns `{data,next_cursor:null,pagination}` with `{pattern,action,tags}` rows. Requires `endpoints.read` for stewards. |
+| `PUT` | `{pattern,action:"add"\|"remove",tags:string[],expected_rule?}` upserts one pattern. Add requires at least one known tag; remove requires an empty array. |
+| `DELETE` | `{pattern,expected_rule?}` deletes the rule if present. |
 
 Writes require the existing idempotency key and `endpoints.tags` grant and return
 204. Use `*.example.com` to match `example.com` and any depth of subdomains;
@@ -2035,12 +2106,23 @@ Original manual tags remain stored. Deleting a rule recomputes effective tags
 from the remaining rules and manual originals. Changes affect current scope but
 do not rewrite approval history, bindings or donation source metadata.
 
+The management pages always send `expected_rule`. Refresh older tabs to use
+this check. Existing clients may omit it to keep unconditional writes. To create
+a rule only if absent, send `"expected_rule":null` with PUT. To edit or delete a
+rule, supply the complete `{pattern,action,tags}` row read for the same normalized
+pattern. DELETE does not accept null. Tag order and duplicates do not matter.
+A missing or different rule, or a duplicate creation, returns 409 `conflict`
+without applying the proposed change. Read the exact pattern and review it before
+submitting a new request. Use the original key and expectation for a lost reply.
+A replay confirms the earlier write, even if the rule has since changed. The
+check compares content, so replacing a rule with identical values is equivalent.
+
 A custom donation whose entire submitted resource set has mainstream-qualified
 endpoints can use the existing automatic-approval path when newly submitted or
 explicitly resubmitted, unless forced manual review applies. Adding a tag or rule
 does not process an existing pending backlog.
 
-Matching `GET /api/steward/overview/endpoints` and `GET /api/steward/overview/endpoints/users` require `endpoints.read` and share the administrator filters, paging and projections above. Level 6 has both endpoint actions; level 5 defaults to neither. Endpoint-policy reads/updates independently require `charity.backoff`, while loaded Cloudflare route reads require `egress.read`. No configuration write route is added.
+Matching `GET /api/steward/overview/endpoints` and `GET /api/steward/overview/endpoints/users` require `endpoints.read` and share the administrator filters, paging and projections above. Level 6 has both endpoint actions. Level 5 defaults to neither. Endpoint backoff reads and updates independently require `charity.backoff`. Only the administrator can inspect loaded outbound routes via `GET /admin/api/egress/cloudflare-routes`. There is no configuration write route.
 
 ### 7.2 Mainstream channels
 
@@ -2069,7 +2151,25 @@ Announcement mutations return a bounded receipt and the detail is fetched separa
 
 The activity master switch pauses admission while preserving each activity's switch. Thursday may remain enabled after its last period settles; this idle state does not block public configuration, administrator branding, unrelated settings or startup. A change from effectively disabled to enabled still requires a configured, open or settling Thursday period in the same configuration transaction.
 
-The administrator page automatically schedules a new Thursday period for the next Thursday at 00:00 Beijing time (UTC+8), lasting 24 hours. On Thursday itself, a new period targets the following week. The page generates the date-based `period_key` and matching `opens_at`; neither requires manual input. Editing an existing configured period preserves its scheduled date. The existing `PUT /admin/api/activities/thursday/next` still receives both fields and validates the Beijing Thursday window, revision and activity state on the server. Saving the period and enabling the activity remain separate actions.
+The administrator page automatically schedules a new Thursday period for the next Thursday at 00:00 Beijing time (UTC+8), lasting 24 hours. On Thursday itself, a new period targets the following week. The page generates the date-based `period_key` and matching `opens_at` automatically. A draft that crosses midnight into Thursday displays the new date for review before it can be scheduled. Editing an existing configured period preserves its scheduled date. Saving the period and enabling the activity remain separate actions.
+
+`PUT /admin/api/activities/thursday/next` checks both date fields, the Beijing Thursday window and the activity state. Each request identifies the version the administrator actually reviewed.
+
+- To create a period, omit `expected_period_id` and set `expected_revision` to the activity configuration revision. Creation conflicts if another tab already scheduled a period.
+- To edit a scheduled period, send its `id` as `expected_period_id` and its own `revision` as `expected_revision`. A missing or different target, a stale revision or a period that has already started returns HTTP 409. Empty and null identifiers are invalid.
+- On conflict, reload the current schedule and review changes before saving. Older editing pages need a refresh. Previously completed requests retain their receipts for the original replay window.
+
+Append `/status` to any of the three activity write routes (config, next period, resume) and POST the original body with its original `Idempotency-Key` to check the receipt. The caller must still be the administrator. The lookup uses the original method, path IDs and normalized body, including the period ID for an edit.
+
+- `{"status":"applied"}` confirms that operation. Load the current settings or period to see any later changes.
+- `{"status":"not_recorded"}` means no live receipt was found. The write may still be in progress or the receipt may have expired. Recheck the current target and revision before offering a deliberate retry with the same key and body inside the original 24-hour window.
+- A different request using a recorded key returns HTTP 409. A failed lookup cannot establish the write result.
+
+Checks do not reserve keys, extend receipts, change settings or advance payouts. A successful write followed by a failed refresh requires only a fresh read.
+
+Thursday settlement progress counts participants. In `settlement`, `processed_count` counts completed participant records and `participant_count` counts all participants, including those who could not receive a payout. Both are decimal strings. Repeated entries by the same participant increase `contribution_count`, while `eligible_contribution_count` counts eligible entries at the freeze. Neither entry count measures people paid.
+
+`GET /admin/api/activities/thursday` returns the active period or, in its absence, the most recent configuration error or a null period. A resume response can include a completed settlement even after it leaves this view. Older receipts may omit `participant_count`. In that case show only the processed count.
 
 Thursday `literature` accepts empty text or up to 1,024 Unicode characters and 4,096 UTF-8 bytes. LF newlines and tabs are allowed; other control characters are rejected. CRLF input is normalized to LF before idempotency comparison and storage, and responses use LF. The user activity response exposes `thursday.next` only when both the activity master switch and Thursday switch are enabled. Its fields are `period_id`, `opens_at`, `closes_at`, `literature`, `entry`, `per_user_limit` and `pool_balance`. The page shows the current period before a separate next-period preview. Contributions remain restricted to the current open period.
 
@@ -2360,7 +2460,7 @@ In this table, `{ai}` is either authenticated assistant prefix above.
 | `GET {ai}/memories/{kind}` | `kind=chat\|auto_review`; returns `{kind,content,revision,updated_at,updated_by,writable}`; steward reads have `writable:false`. |
 | `PUT /admin/api/ai/memories/{kind}` | Administrator-only `{content,expected_revision}`; compare-and-swap update returning the memory. The steward path rejects writes. |
 | `GET {ai}/personal-memory`, `PUT {ai}/personal-memory` | Read or update the current operator's personal memory. PUT uses `{content,expected_revision}`; the memory adds `owner_id,writable`. |
-| `GET /admin/api/ai/personal-memories` | Numbered owner page with optional `q`: exact owner ID or case-insensitive name substring, at most 128 UTF-8 bytes. Returns `{items,total,page,page_size,current_owner_id}`; items have `id,role,label`. |
+| `GET /admin/api/ai/personal-memories` | Numbered owner page with optional `q`: exact owner ID or case-insensitive name substring, at most 128 UTF-8 bytes. Returns `{items,total,page,page_size,current_owner_id}` with `id,role,label` per item. Omit `scope` for the full directory including saved former owners. `scope=others` excludes the current administrator. `scope=stewards` selects current level 5 and 6 stewards only. Both filters apply before counting and paging and clamp a stale page to the last page (1 when empty). |
 | `GET /admin/api/ai/personal-memories/{owner}`, `PUT /admin/api/ai/personal-memories/{owner}` | Administrator-only cross-owner read/update; the same memory body and revision rules apply. |
 
 Assistant IDs, generations, revisions, persisted counts and token totals are decimal strings; queue counters and configuration limits are JSON numbers. Assistant timestamps, including usage `as_of`, are UTC Unix **milliseconds**. Numbered assistant lists use `page=1..1000000` and `page_size=1..100`, default 1/20, and return `{items,total,page,page_size}`; `total` is a string while page and size are numbers. They do not use the shared `pagination` envelope or clamp an excessive page. Message and plan cursors are decimal IDs, not the opaque cursors used by other API families.
@@ -2414,7 +2514,7 @@ no steward or CallerKey equivalent.
 | `POST /admin/api/ai/drivers` | `{name,settings,expected_revision:"0",api_key?}`; returns the new profile. |
 | `PUT /admin/api/ai/drivers/{id}` | The same profile update with its current `expected_revision`; returns the saved profile. |
 | `DELETE /admin/api/ai/drivers/{id}` | `{expected_revision}`; returns `{}`. Bound profiles cannot be deleted. |
-| `PUT /admin/api/ai/driver-bindings` | `{scope,actor_id,driver_id?,expected_revision}`; returns the binding. |
+| `PUT /admin/api/ai/driver-bindings` | `{scope,actor_id,driver_id?,expected_revision,expected_driver_id?}` returns the binding. |
 | `POST /admin/api/ai/drivers/{id}/models` | Read-only discovery using saved connection settings; returns `{models:[string,...]}`. |
 | `GET /admin/api/ai/chatgpt` | Safe connection status and the separately scoped local usage described below. |
 | `POST /admin/api/ai/chatgpt/target` | Optional `{new_account:boolean}`; returns an encrypted-import target. |
@@ -2445,7 +2545,14 @@ decimal strings. Scopes are `default,auto_review,admin_chat,steward_chat`;
 an individual operator. Resolution is individual steward override, workflow
 override, global default, then legacy profile 0. Null or omitted `driver_id`
 removes an override; `"0"` explicitly selects the legacy profile. Profile and
-binding writes use revision CAS. Omitted `api_key` retains a key only when
+binding writes compare the saved revision. When changing or removing an
+existing assignment, also send its original `expected_driver_id` as a decimal
+string. A mismatch or a missing assignment then returns 409, even if a
+new binding has reused the old revision. The value `"0"` requires an explicit
+assignment to the legacy profile. For a new assignment omit this field and
+use revision `"0"`. Older clients that omit the field check only the revision.
+
+Omitted `api_key` retains a key only when
 the provider stays the same; an empty key removes it, and changing provider
 clears the former key unless a new appropriate key is supplied. Request
 records capture the selected profile/provider and safe settings at admission;
@@ -2515,7 +2622,7 @@ Site-data model tools are independent of the HTTP management-page pagination abo
 
 Lists are bounded to 5,000 records and 1 MiB, with an additional combined-turn budget derived from the configured context window and existing token estimate. An oversized result returns a small `tool_result_too_large` tool error with guidance naming that tool's supported filters, without partial data or an unauthorized count. The model can narrow a read query. Check the current task or resource after an oversized discovery or write receipt before taking any further action. These checks do not silently shorten results or alter management HTTP pagination, permissions or saved custom descriptions. A prompt/tool configuration that cannot accommodate even the minimum error conversation fails explicitly.
 
-The conversation-only `charity_binding_presets` tool takes required `donation_id`, optional opaque `channel_id` and optional channel-name `query`. Its bounded `{data,total}` result identifies available saved channel presets, donation key IDs, donation/channel/preset revisions and every mapped model's current binding revision. Custom-source donations can choose other channels' templates; candidates with matching canonical addresses and protocols have `channel.recommended:true` and sort first. The assistant may propose `charity.binding.apply_preset` through `propose_operations`, using the donation ID as `target_id` and `{channel_id,expected_channel_revision,expected_preset_revision,expected_donation_revision,models:[{charity_model_id,expected_binding_revision}]}`. Actual execution requires human confirmation, current `charity.presets` and `charity.manage` grants for stewards, current donation/model scope and matching revisions. Applying a template preserves source classification and donor authorization; mainstream keys retain their original source checks. Only `added`, `missing_model` and `already_bound` matrix outcomes succeed; the latter two are normal skips. Other outcomes or any later plan failure roll back the entire plan. The saved receipt includes the matrix plus string `added_count,missing_model_count,already_bound_count,skipped_count`. It does not perform network discovery or change automatic-review actions. Saved settings missing the new read-tool switch receive its enabled default; explicit choices remain unchanged.
+The conversation-only `charity_binding_presets` tool takes required `donation_id`, optional opaque `channel_id` and optional `query` matching part of a channel name or its displayed primary URL. Its bounded `{data,total}` result identifies available saved channel presets, donation key IDs, donation/channel/preset revisions and every mapped model's current binding revision. Custom-source donations can choose other channels' templates; candidates with matching canonical addresses and protocols have `channel.recommended:true` and sort first. The assistant may propose `charity.binding.apply_preset` through `propose_operations`, using the donation ID as `target_id` and `{channel_id,expected_channel_revision,expected_preset_revision,expected_donation_revision,models:[{charity_model_id,expected_binding_revision}]}`. Actual execution requires human confirmation, current `charity.presets` and `charity.manage` grants for stewards, current donation/model scope and matching revisions. Applying a template preserves source classification and donor authorization; mainstream keys retain their original source checks. Only `added`, `missing_model` and `already_bound` matrix outcomes succeed; the latter two are normal skips. Other outcomes or any later plan failure roll back the entire plan. The saved receipt includes the matrix plus string `added_count,missing_model_count,already_bound_count,skipped_count`. It does not perform network discovery or change automatic-review actions. Saved settings missing the new read-tool switch receive its enabled default; explicit choices remain unchanged.
 
 `management_catalog` accepts optional `search,route,document,offset,limit` and checks live grants. Search route templates, effects and Chinese topics by whitespace-separated terms or read a shipped contract by file name and line offset. `limit` accepts 1–100. Pages hold at most 40 routes or 100 lines of documentation. Continue with `next_offset`. `management_read`, `refresh_models` and `propose_management_operation` accept `{route,path_params?,query?,body?,body_base64?,content_type?}`. `route` is the exact catalog method/template. Path and query values are strings. Use `body` for JSON, or `body_base64` plus `content_type` for binary upload, never both. The host supplies identity, idempotency and elevation. Models cannot supply arbitrary URLs or authentication headers.
 
@@ -2747,13 +2854,15 @@ List filters are `time_from,time_to,source,actor_id,authorizer_id,domain,action,
 outcome,event_id,target_kind,target_id,group_key,search`, combined with AND.
 The time interval is `[time_from,time_to)`; omit either open boundary.
 Target ID requires target kind. `search` matches an exact event ID, actor
-name, numeric operation ID, retained target/previous name, related object name
-or ID, or changed field name. It is not substring/full-text search; older
-records can match only facts actually retained.
+name, operation ID, retained target or related object ID, current or previous
+name, or changed field name. Operation IDs match only their decimal spelling
+without a sign or leading zeros. A term such as `001` can still match a name.
+Older records can match only facts actually retained.
 Other string filters are exact. Domains include `management-operations`,
-`endpoint-tags` and `endpoint-tag-rules`; their spelling is independent
-of the corresponding HTTP path. Actor/authorizer/target IDs and search allow
-192 bytes, and domain/action/target-kind/event/group tokens allow 160 bytes.
+`endpoint-tags` and `endpoint-tag-rules`. Their spelling is independent
+of the corresponding HTTP path. Search accepts up to 256 UTF-8 bytes to fit
+retained names. Actor, authorizer and target IDs allow 192 bytes each.
+Domain, action, target kind, event and group tokens allow 160 bytes each.
 
 List controls are `view=groups|operations` (default groups), `page` (default
 1, maximum 10000000), `page_size` (default 25, maximum 100) and
@@ -2934,7 +3043,7 @@ The following fields are top-level (an excerpt, not a complete export):
 }
 ```
 
-The existing game projection also includes `likes.loadouts` when the account has at least one saved Custom preset. It contains the same `{slot,revision,mode,loadout:{role,harness,skills},updated_at}` items as the preset API; empty slots are omitted. This remains nested under the existing Likes game projection and adds no top-level export field.
+An account with saved Custom presets has a `likes.loadouts` list. Each entry contains `{slot,name?,revision,mode,loadout:{role,harness,skills},updated_at}`. The optional `name` is the owner’s current private label. Empty slots and blank names are omitted. The list remains inside the existing Likes game projection.
 
 Each `request_adaptations` entry identifies either `endpoint_id` or `model_id`, with `revision,modes,forward_headers,fixed_headers,body_defaults,body_forced,native_extension_paths` and optional nonempty `excluded_request_fields`. The mapping arrays contain only `{path,has_value,sensitive_paths?}`; no fixed or forced header/body **value**, encrypted configuration, native extension value, credential or upstream secret appears. `continuity` has only the current account's `kind,scope,window,state,expires_at` eligibility; it excludes old account IDs, Discord linkage, violation windows, abuse evidence and internal identity keys. A `fat_fish.summaries` entry has `id,period_id,node_id,version_id,engine_version,scoring_version,state,prepared_at_ms,started_at_ms,completed_at_ms,passed,stars,score_units,ticket_charge,ticket_refund,rewards,seed_commit,commitment_verified`. A `fat_fish.progress` entry has `period_id,node_id,unlocked_at,unlock_operation_id,passed,best_stars,best_score_units,best_at_ms,best_version_id`. Game times ending in `_ms` are UTC Unix milliseconds; nullable times and IDs remain null when absent. Scores and exact monetary amounts are decimal strings. No seed, full operation input, per-tick state, other player's identity or administrator playtest is exported.
 
@@ -3021,6 +3130,16 @@ Management log and raw-diagnostic browser-session reads require a current admini
 | `GET {prefix}/abuse-audit/access-events`, `GET {prefix}/abuse-audit/access-summary` | Authenticated auxiliary events and separate anonymous counts. |
 
 `{prefix}` is `/admin/api` or `/api/steward`. Reads use bounded filters and pages, not an unrestricted header or body search. Access-event filters include `user_id,key_generation,path_kind,status_class,from,to,lookback_hours`, with `page_size` up to 100 and a separate opaque cursor. A maximum 30-day range and coverage/drop counters keep incomplete observations explicit. A zero ratio denominator is no sample, never an infinite risk score. `coverage.last_gap_at` is null when no capture gap has been recorded. Audit users, user details, shared IPs and access reads accept `lookback_hours` (integer 1–720), anchored to server time and mutually exclusive with `from`/`to`. With no time filter the default is 24 hours, except shared IPs use the configured window.
+
+For a live list of matches, use `GET {prefix}/abuse-audit/users?view=matches`
+with the desired signal. The service reads a bounded set of candidates to
+find up to `limit` matches. `scanned` counts candidates. `has_more` indicates
+that more candidates may remain, even after an empty batch. Keep the returned
+`from`, `to`, and `watermark` on subsequent reads, including a zero watermark.
+Pass `next` as `after`. With `signal=client`, also pass `next_at` as `after_at`
+so a continuation can resume within the same second. Compare the returned
+`revision` across reads. If it changes, restart the list with the current
+thresholds or client rules. This view does not create a saved scan.
 
 Administrator and steward diagnostic reads with `logs.unredacted` preserve the saved bytes. Without that grant, for level 5, valid IPv4 addresses in error payloads are replaced with `[redacted]` and error-body responses include `ipv4_redacted:true`; other roles omit this flag. Valid UTF-8 bodies use text. Other bodies retain base64 encoding after the same replacement in the decoded bytes. Level-5 bodies also apply the non-mainstream DNS-identifier projection above, in either encoding; all other bytes are preserved. Copies and downloads use this role-authorized payload. Byte counts and truncation metadata describe the original stored capture. While an attempt is active, its exact claim supplies endpoint metadata for this projection. If neither a saved attempt nor its claim can identify the endpoint, level 5 receives the `[redacted]` placeholder for that body in the existing encoding. Authorized source-IP observations retain the saved address. Long previews mount when expanded and show the complete authorized text. Exact role/account changes clear prior diagnostic state and reject late responses; refreshing the same identity and role preserves current views.
 
@@ -3425,6 +3544,8 @@ With the default visit settings, a guest eats 6 mg per second and returns after 
 
 `POST /api/games/whale-haven/exchange/quote` takes a decimal string `quantity` in whole lots. Use `"0"` for availability, the maximum lot count and daily room. Positive quotes break out gross credits, platform, welfare and Thursday cuts, and net credits. All credit amounts on this API use integer milli-credit strings. Confirm by sending the quoted lot count and revisions to `POST /api/games/whale-haven/exchange` with an idempotency key. The transaction checks the resulting general-wallet balance as well as the site-day cap. The defaults are five whale coins per lot for 5,000 general credits gross and 4,550 net after separate 3% cuts to the platform, welfare pool and Thursday pool. The default cap is 75 whale coins per account per site day and a general-credit balance of 300,000 after payment.
 
+After a lost response, players can check the original request at `POST /api/games/whale-haven/actions/receipt` or `POST /api/games/whale-haven/exchange/receipt`. Send the same body and `Idempotency-Key` as the action or exchange. Each lookup checks the current player's permission and reads the receipt without executing the request or extending its 24-hour lifetime. A match returns `{"receipt": ...}` with the original operation ID, the current profile and any prize from that draw. A different request under the same active key returns HTTP 409. `{"receipt": null}` means no matching receipt was visible. The original operation may still be in progress or its receipt may have expired. To retry within the window, use the original endpoint, key and body, including the original revisions.
+
 Account export format 38 adds `whale_haven`, with both balances, the player's own adopted home when present, and the account's currency movements. Account closure settles visits and wages before removal. Site rewards, redemption codes, configurable attendance tiers and authorized user-resource management use `whale:pearls` (小鲸币) and `whale:conch_shards` (海螺碎片). Both are whole units and can be granted before adoption or while the game is closed.
 
 Free Whale Haven interactions share three affection awards per player per site day. Petting, chatting, going to sleep, hiring a guest and giving a guest a free farewell or treat use the same allowance. A touch on cooldown or an action that grants zero affection uses no award. Further interactions still give their usual dialogue and mood effects. Feeding, collecting produced coins, buying a new decoration, drawing candy and sharing a meal that costs food keep their usual affection rewards. The owner's profile snapshot includes `interactionAffectionRemaining` for the current site day. The personal account download includes this count in `whale_haven.profile.daily_interaction_affection_remaining`.
@@ -3472,6 +3593,8 @@ An `account_deleted` alert includes an `account_deletion` snapshot. Its identity
 The economic snapshot is captured after pending domain work is settled and before wallet zeroing, inside the account-deletion transaction. General or game balance below zero creates an unresolved alert unless automatic blacklisting succeeds; successful automatic blacklisting resolves the alert in the same deletion transaction. Other deletion alerts start resolved. The account link is detached, while the explicitly retained identity and snapshot survive deletion and resolution. No request body, credential, or other users' economic data is included.
 
 Administrators and stewards with `blacklist.read` can list entries and read append-only events; `blacklist.add` authorizes adding an eligible Discord ID through their respective `/admin/api/blacklist` and `/api/steward/blacklist` routes. `GET .../blacklist` accepts `q` (substring search), exact `discord_id`, `actor_kind` and `actor_user_id`, with either cursor/limit or numbered `page,page_size` (20, 50 or 100). `GET .../blacklist/{discordID}/events` returns the chronological reason events. `POST .../blacklist` accepts `{"discord_id":"123456789012345678","reason":"Policy violation"}`; the canonical positive uint64 Discord ID and nonblank reason of at most 2,000 Unicode characters are validated. Re-adding appends an event while preserving the first reason, actor and creation time. The current account, if any, is permanently banned in the same transaction. A steward may add an unregistered ID or an account strictly below the actor's actual level. Adding a current account also requires `users.ban` and `users.ban_permanent`; replacing its active ban requires `users.unban`. Actual actor labels include `steward5` and `steward6`, also accepted by the `actor_kind` filter. Only an administrator can call `POST /admin/api/blacklist/{discordID}/remove`. Writes require the usual session, CSRF and `Idempotency-Key` checks and return 204. Removal does not unban an account or restore sessions or keys.
+
+Administrator blacklist rows also include `event_count` (a decimal string) and an opaque `version` (64 lowercase hexadecimal characters). The count covers the stored reason events, including the initial one if available. To remove only the listing you reviewed, send `{"expected_version":"<version from this row>"}` in the removal POST. A concurrent addition, removal or replacement returns 409. Read the entry and its reasons again before deciding. After a lost response, retry with the same body and idempotency key. Replaying a completed removal does not remove a replacement. Legacy empty-body requests remain unconditional. Removing an entry also removes its stored reasons.
 
 `GET /admin/api/users` and `GET /api/steward/users` accept `account_state=all|active|deleted` and the documented user filters and pagination. Numbered mode defaults to `all`; an unfiltered cursor/limit request returns active accounts. A deleted row carries a read-only `deleted` projection; `GET .../users/deleted/{recordID}` returns that record. Historical fields include the known former site and Discord IDs, registration/deletion times, effective level, ban and charity-pause state, deletion source and available actor ID, pre-zero wallet amounts, donation credit and blacklist outcome. Unknown older values remain null or `unknown`. Only the administrator projection includes `alert_id`; stewards cannot see protected administrator records or alerts. Only administrators can list minimal self-deletion game abort events via `GET /admin/api/users/deletion-duel-aborts`, filtered by exact `discord_id` and paginated; those events expire after 90 days. A 6-level steward cannot use that route. None of these security records is in a user's self-service export.
 
@@ -3571,3 +3694,8 @@ in [steward permissions](steward-permissions.md#additional-user-resources), incl
 exact payloads, current authority, whole-number limits, inventory compare-and-swap,
 idempotent replay and dependent Lake Notes changes. They do not grant authority to
 adjust general credits, game credits or donation credit through this route.
+
+Use `POST /admin/api/users/{id}/resources/status` or
+`POST /api/steward/users/{id}/resources/status` with the original adjustment
+body and idempotency key to check a receipt without replaying the adjustment.
+A missing receipt does not prove that the adjustment failed.

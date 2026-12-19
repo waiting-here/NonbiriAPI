@@ -2,6 +2,7 @@ import { useFundStatus } from '../features/creditfund/useFundStatus';
 import { useLocation } from 'react-router';
 import { ActivitySettings, SettingsChanges } from '../features/activities/ActivitySettings';
 import { ActivityFeedback } from '../features/activities/ActivityFeedback';
+import { SettlementDetails, SettlementFacts } from '../features/activities/SettlementProgress';
 import {
   activityAmount,
   validPositiveAmount,
@@ -45,9 +46,6 @@ import { useLoanText } from '@shared/components/loanCopy';
 import { percentBP } from '../features/games/config';
 import { formatBeijingTime, nextThursdaySchedule } from '../features/operations/thursdaySchedule';
 import {
-  patchActivitiesConfig,
-  putThursdayNext,
-  resumeThursday,
   thursdayMutationRevision,
   type ActivitiesConfig,
   type Period,
@@ -61,44 +59,21 @@ import {
 } from '../features/operations/adminPages';
 import { useAdminSession } from '../data';
 import { ButtonLink } from '../features/operations/ButtonLink';
-import { useRetainedOperation } from '../features/operations/useRetainedOperation';
+import {
+  useActivityChange,
+  configChange,
+  periodChange,
+  resumeChange,
+  type SettlementCheckpoint,
+} from '../features/activities/useActivityChange';
+import { PeriodReview, PeriodValues } from '../features/activities/PeriodReview';
+import {
+  changedPeriodFields,
+  draftForPeriod,
+  type PeriodDraft,
+  type PeriodEdit,
+} from '../features/activities/periodDraft';
 import './activities.css';
-
-interface PeriodDraft {
-  literature: string;
-  entry: string;
-  per_user_limit: string;
-  platform: string;
-  welfare: string;
-  next_pool: string;
-}
-
-type PeriodMutation = PeriodDraft & {
-  period_key: string;
-  opens_at: number;
-  expected_revision: string;
-};
-
-const emptyPeriodDraft = (): PeriodDraft => ({
-  literature: '',
-  entry: '',
-  per_user_limit: '1',
-  platform: '0',
-  welfare: '0',
-  next_pool: '0',
-});
-
-const draftForPeriod = (period: Period | null): PeriodDraft =>
-  period
-    ? {
-        literature: period.literature,
-        entry: period.entry,
-        per_user_limit: String(period.per_user_limit),
-        platform: String(period.pumps_bp.platform / 100),
-        welfare: String(period.pumps_bp.welfare / 100),
-        next_pool: String(period.pumps_bp.next_pool / 100),
-      }
-    : emptyPeriodDraft();
 
 interface ActivitiesPageContentProps {
   account: string;
@@ -161,11 +136,8 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   const fund = useFundStatus(account, scopeReady);
   const [configOverride, setConfigOverride] = useState<ActivitiesConfig | null>(null);
   const [configBase, setConfigBase] = useState<ActivitiesConfig | null>(null);
-  const [confirmResume, setConfirmResume] = useState<{ id: string; revision: string } | null>(null);
-  const [periodOverride, setPeriodOverride] = useState<{
-    base: Period | null;
-    values: PeriodDraft;
-  } | null>(null);
+  const [confirmResume, setConfirmResume] = useState<SettlementCheckpoint | null>(null);
+  const [periodOverride, setPeriodOverride] = useState<PeriodEdit | null>(null);
   const [nextSchedule, setNextSchedule] = useState(() => nextThursdaySchedule(Date.now()));
   useEffect(() => {
     const refresh = () => setNextSchedule(nextThursdaySchedule(Date.now()));
@@ -184,7 +156,6 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   const period = thursday.data?.period ?? null;
   const scheduledPeriod =
     period && ['configured', 'open', 'settling'].includes(period.state) ? period : null;
-  const schedule = scheduledPeriod ?? nextSchedule;
   const onlyRevisionChanged =
     config.data &&
     configBase &&
@@ -196,24 +167,6 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       : config.data
         ? (configOverride ?? config.data)
         : null;
-  const periodDraft = periodOverride?.values ?? draftForPeriod(period);
-  const periodStale =
-    periodOverride !== null &&
-    (periodOverride.base?.id !== period?.id ||
-      periodOverride.base?.revision !== period?.revision ||
-      periodOverride.base?.state !== period?.state);
-  const validUserLimit =
-    /^\d+$/.test(periodDraft.per_user_limit) &&
-    Number(periodDraft.per_user_limit) >= 1 &&
-    Number(periodDraft.per_user_limit) <= 1000;
-  const literature = periodDraft.literature.replaceAll('\r\n', '\n');
-  const literatureError = isActivityLiterature(literature)
-    ? null
-    : t('admin.activities.period.literatureInvalid');
-  const rates = [periodDraft.platform, periodDraft.welfare, periodDraft.next_pool].map(percentBP);
-  const invalidPumps =
-    rates.some((rate) => !Number.isFinite(rate)) ||
-    rates.reduce((sum, rate) => sum + rate, 0) >= 10000;
   const configChanges =
     configDraft && configBase ? changedSettings(configBase, configDraft).length : 0;
   const configStale = Boolean(configOverride && configDraft?.revision !== config.data?.revision);
@@ -224,58 +177,64 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     !scheduledPeriod
       ? t('admin.activities.config.periodRequired')
       : null;
+  const clearConfig = () => {
+    setConfigOverride(null);
+    setConfigBase(null);
+  };
   const refreshConfig = async () => {
     await config.refetch({ throwOnError: true });
   };
   const refreshPeriod = async () => {
+    // The period is the authoritative result. Optional context can recover independently.
     await Promise.all([
-      refreshConfig(),
+      config.refetch(),
       thursday.refetch({ throwOnError: true }),
       pools.refetch(),
       fund.refetch(),
     ]);
   };
-  const saveConfig = useRetainedOperation(
-    (input: ActivitiesConfig, key) =>
-      patchActivitiesConfig(
-        {
-          expected_revision: input.revision,
-          master_enabled: input.master_enabled,
-          welfare: input.welfare,
-          thursday: input.thursday,
-          loan_enabled: input.loan_enabled,
-          loan_tiers: input.loan_tiers,
-          loan_a: input.loan_a,
-          loan_b: input.loan_b,
-        },
-        key,
-      ),
-    refreshConfig,
-  );
-  const savePeriod = useRetainedOperation(
-    (input: PeriodMutation, key) =>
-      putThursdayNext(
-        {
-          expected_revision: input.expected_revision,
-          period_key: input.period_key,
-          opens_at: input.opens_at,
-          literature: input.literature,
-          entry: input.entry,
-          per_user_limit: Number(input.per_user_limit),
-          pumps_bp: {
-            platform: percentBP(input.platform),
-            welfare: percentBP(input.welfare),
-            next_pool: percentBP(input.next_pool),
-          },
-        },
-        key,
-      ),
-    refreshPeriod,
-  );
-  const resume = useRetainedOperation(
-    (input: { id: string; revision: string }, key) => resumeThursday(input.id, input.revision, key),
-    refreshPeriod,
-  );
+  const saveConfig = useActivityChange(configChange, {
+    refresh: refreshConfig,
+    onSaved: clearConfig,
+    canRetry: async (input) => {
+      const latest = await config.refetch({ throwOnError: true });
+      return latest.data?.revision === input.revision;
+    },
+  });
+  const savePeriod = useActivityChange(periodChange, {
+    refresh: refreshPeriod,
+    onSaved: () => setPeriodOverride(null),
+    canRetry: async (input) => {
+      const schedule = await thursday.refetch({ throwOnError: true });
+      const latest = schedule.data?.period;
+      if (input.expected_period_id)
+        return (
+          latest?.state === 'configured' &&
+          latest.id === input.expected_period_id &&
+          latest.revision === input.expected_revision &&
+          input.opens_at * 1000 > Date.now()
+        );
+      if (latest && ['configured', 'open', 'settling'].includes(latest.state)) return false;
+      const settings = await config.refetch({ throwOnError: true });
+      const next = nextThursdaySchedule(Date.now());
+      if (next.opens_at !== input.opens_at) {
+        setNextSchedule(next);
+        return false;
+      }
+      return settings.data?.revision === input.expected_revision;
+    },
+  });
+  const resume = useActivityChange(resumeChange, {
+    refresh: refreshPeriod,
+    canRetry: async (input) => {
+      const { data } = await thursday.refetch({ throwOnError: true });
+      return (
+        data?.period?.state === 'settling' &&
+        data.period.id === input.id &&
+        data.period.revision === input.revision
+      );
+    },
+  });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const refresh = () => setNow(Date.now());
@@ -295,12 +254,10 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       window.removeEventListener('focus', refresh);
     };
   }, [now, period?.opens_at, period?.closes_at]);
-  const naturalWindow =
-    !!period && period.opens_at * 1_000 <= now && now < period.closes_at * 1_000;
   const periodLocked =
     period?.state === 'open' ||
     period?.state === 'settling' ||
-    (period?.state === 'configured' && naturalWindow);
+    (period?.state === 'configured' && period.opens_at * 1_000 <= now);
   const periodNeedsConfigRevision = period?.state !== 'configured';
   const periodAuthorityReady =
     thursday.data !== undefined &&
@@ -308,34 +265,94 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     !thursday.isFetching &&
     thursdayMutationRevision(config.data, period) !== null &&
     (!periodNeedsConfigRevision || (!config.error && !config.isFetching));
+  const configAttempt = saveConfig.variables?.input;
+  const periodAttempt = savePeriod.variables?.input;
+  const resumeAttempt = resume.variables?.input;
+  // A completed period is absent from the next active-period read. Keep
+  // its own receipt separate from any newly scheduled period.
+  const completed =
+    resume.isSuccess &&
+    resume.data?.state === 'settled' &&
+    resume.data.id === resumeAttempt?.id &&
+    resume.data.period_key === resumeAttempt.period_key &&
+    resume.data.id !== period?.id
+      ? resume.data
+      : null;
+  const configReceipt = saveConfig.needsRead ? (saveConfig.data ?? configAttempt) : undefined;
+  const submittedConfig = saveConfig.unknown || saveConfig.needsRead ? configAttempt : undefined;
+  const submittedPeriod = savePeriod.unknown || savePeriod.needsRead ? periodAttempt : undefined;
+  const periodDraft = submittedPeriod ?? periodOverride?.values ?? draftForPeriod(period);
+  const configChangedAfter =
+    saveConfig.isSuccess &&
+    configAttempt &&
+    config.data &&
+    changedSettings(configAttempt, config.data).length > 0;
+  const periodChangedAfter =
+    savePeriod.isSuccess &&
+    periodAttempt &&
+    (!period ||
+      period.opens_at !== periodAttempt.opens_at ||
+      (periodAttempt.expected_period_id && periodAttempt.expected_period_id !== period.id) ||
+      changedPeriodFields(periodAttempt, draftForPeriod(period)).length > 0);
+  const currentSchedule = scheduledPeriod ?? nextSchedule;
+  const periodUnchanged =
+    period?.state === 'configured' &&
+    !changedPeriodFields(draftForPeriod(period), periodDraft).length;
+  const periodDirty =
+    !!periodOverride &&
+    changedPeriodFields(draftForPeriod(periodOverride.base), periodOverride.values).length > 0;
+  const periodStale =
+    periodOverride !== null &&
+    (periodOverride.base?.id !== period?.id ||
+      periodOverride.base?.revision !== period?.revision ||
+      periodOverride.base?.state !== period?.state ||
+      periodOverride.schedule.opens_at !== currentSchedule.opens_at);
+  const validUserLimit =
+    /^\d+$/.test(periodDraft.per_user_limit) &&
+    Number(periodDraft.per_user_limit) >= 1 &&
+    Number(periodDraft.per_user_limit) <= 1000;
+  const literature = periodDraft.literature.replaceAll('\r\n', '\n');
+  const literatureError = isActivityLiterature(literature)
+    ? null
+    : t('admin.activities.period.literatureInvalid');
+  const rates = [periodDraft.platform, periodDraft.welfare, periodDraft.next_pool].map(percentBP);
+  const invalidPumps =
+    rates.some((rate) => !Number.isFinite(rate)) ||
+    rates.reduce((sum, rate) => sum + rate, 0) >= 10000;
   const configBusy = waitingForResult(saveConfig) || !scopeReady;
   const periodBusy = waitingForResult(savePeriod);
+
+  const schedule = submittedPeriod ?? currentSchedule;
   const editPeriod = (patch: Partial<PeriodDraft>) => {
     savePeriod.reset();
     const base = periodOverride ? periodOverride.base : period;
     const values = { ...periodDraft, ...patch };
     setPeriodOverride(
-      JSON.stringify(values) === JSON.stringify(draftForPeriod(base)) ? null : { base, values },
+      JSON.stringify(values) === JSON.stringify(draftForPeriod(base))
+        ? null
+        : { base, values, schedule: periodOverride?.schedule ?? currentSchedule },
     );
   };
-  const reviewLatestPeriod = () => {
-    if (!periodOverride) return;
-    const original = draftForPeriod(periodOverride.base);
-    const values = draftForPeriod(period);
-    for (const key of Object.keys(original) as (keyof PeriodDraft)[]) {
-      if (periodDraft[key] !== original[key]) values[key] = periodDraft[key];
-    }
-    setPeriodOverride({ base: period, values });
+  const reviewLatestPeriod = (values: PeriodDraft) => {
+    setPeriodOverride(
+      changedPeriodFields(draftForPeriod(period), values).length
+        ? { base: period, values, schedule: currentSchedule }
+        : null,
+    );
     savePeriod.reset();
   };
-  const writePeriod = (input: PeriodMutation) =>
-    savePeriod.mutate(input, { onSuccess: () => setPeriodOverride(null) });
+  const discardPeriod = () => {
+    setPeriodOverride(null);
+    savePeriod.reset();
+  };
+
   const submitPeriod = () => {
     const revision = thursdayMutationRevision(config.data, period);
     if (
       !periodAuthorityReady ||
       periodLocked ||
       periodStale ||
+      periodUnchanged ||
       periodBusy ||
       !validPositiveAmount(periodDraft.entry) ||
       !validUserLimit ||
@@ -345,19 +362,28 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     )
       return;
     const submittedSchedule = scheduledPeriod ?? nextThursdaySchedule(Date.now());
-    if (!scheduledPeriod) setNextSchedule(submittedSchedule);
-    writePeriod({
+    if (scheduledPeriod && scheduledPeriod.opens_at * 1000 <= Date.now()) {
+      setNow(Date.now());
+      void thursday.refetch();
+      return;
+    }
+    if (!scheduledPeriod && submittedSchedule.opens_at !== nextSchedule.opens_at) {
+      // A sleeping tab can miss the boundary before its focus/timer event.
+      setNextSchedule(submittedSchedule);
+      if (!periodOverride)
+        setPeriodOverride({ base: period, values: periodDraft, schedule: nextSchedule });
+      return;
+    }
+    savePeriod.submit({
       ...periodDraft,
       entry: activityAmount(periodDraft.entry)!,
       literature,
       period_key: submittedSchedule.period_key,
       opens_at: submittedSchedule.opens_at,
+      closes_at: submittedSchedule.closes_at,
       expected_revision: revision,
+      ...(period?.state === 'configured' ? { expected_period_id: period.id } : {}),
     });
-  };
-  const clearConfig = () => {
-    setConfigOverride(null);
-    setConfigBase(null);
   };
   const editConfig = (next: ActivitiesConfig) => {
     saveConfig.reset();
@@ -369,8 +395,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     setConfigBase(base);
     setConfigOverride(next);
   };
-  const writeConfig = (input: ActivitiesConfig) =>
-    saveConfig.mutate(input, { onSuccess: clearConfig });
+
   const reviewSettings = () => {
     if (!configBase || !configDraft || !config.data) return;
     const next = reviewConfig(configBase, configDraft, config.data);
@@ -399,11 +424,23 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       isUnauthorized(config.error) ||
       isUnauthorized(thursday.error) ||
       isUnauthorized(pools.error) ||
-      isUnauthorized(fund.error)
+      isUnauthorized(fund.error) ||
+      isUnauthorized(saveConfig.refreshError) ||
+      isUnauthorized(savePeriod.refreshError) ||
+      isUnauthorized(resume.refreshError)
     ) {
       clearStationSession(client, 'admin');
     }
-  }, [client, config.error, pools.error, thursday.error, fund.error]);
+  }, [
+    client,
+    config.error,
+    pools.error,
+    thursday.error,
+    fund.error,
+    saveConfig.refreshError,
+    savePeriod.refreshError,
+    resume.refreshError,
+  ]);
   const commitPoolFilters = (nextType: '' | Pool['pool_type'], nextState: '' | Pool['state']) => {
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -418,18 +455,26 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       return next;
     });
   };
-  const authorityError = [sessionError, config.error, thursday.error, pools.error, fund.error].find(
-    (error) => isUnauthorized(error) || isForbidden(error),
-  );
+  const authorityError = [
+    sessionError,
+    config.error,
+    thursday.error,
+    pools.error,
+    fund.error,
+    saveConfig.refreshError,
+    savePeriod.refreshError,
+    resume.refreshError,
+  ].find((error) => isUnauthorized(error) || isForbidden(error));
   if (authorityError) return <ErrorState error={authorityError} />;
   return (
     <div className="page activities-admin-page">
       <DraftLeaveGuard
         dirty={
           configChanges > 0 ||
-          (periodOverride !== null &&
-            JSON.stringify(periodOverride.values) !==
-              JSON.stringify(draftForPeriod(periodOverride.base)))
+          periodDirty ||
+          waitingForResult(saveConfig) ||
+          waitingForResult(savePeriod) ||
+          waitingForResult(resume)
         }
         allowNavigation={({ currentLocation, nextLocation }) =>
           currentLocation.pathname === nextLocation.pathname
@@ -456,24 +501,32 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           <strong>{text('开关与额度', 'Switches and limits')}</strong>
           {config.data && (
             <span>
-              {configChanges > 0
-                ? text('有修改待保存', 'Unsaved changes')
-                : config.data.master_enabled
-                  ? text('总开关已开', 'Master switch on')
-                  : text('总开关已关', 'Master switch off')}
+              {saveConfig.isPending
+                ? text('正在保存', 'Saving')
+                : waitingForResult(saveConfig)
+                  ? text('请核对保存结果', 'Check the save result')
+                  : configChanges > 0
+                    ? text('有修改待保存', 'Unsaved changes')
+                    : config.data.master_enabled
+                      ? text('总开关已开', 'Master switch on')
+                      : text('总开关已关', 'Master switch off')}
             </span>
           )}
         </a>
         <a href="#thursday">
           <strong>{text('星期四排期', 'Thursday schedule')}</strong>
           <span>
-            {periodOverride
-              ? text('有修改待保存', 'Unsaved changes')
-              : period
-                ? periodStateLabels[period.state]
-                : thursday.data
-                  ? text('待排期', 'Not scheduled')
-                  : ''}
+            {savePeriod.isPending
+              ? text('正在保存', 'Saving')
+              : waitingForResult(savePeriod)
+                ? text('请核对保存结果', 'Check the save result')
+                : periodDirty
+                  ? text('有修改待保存', 'Unsaved changes')
+                  : period
+                    ? periodStateLabels[period.state]
+                    : thursday.data
+                      ? text('待排期', 'Not scheduled')
+                      : ''}
           </span>
         </a>
         <a href="#attendance">
@@ -493,14 +546,15 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       >
         {sessionError ? (
           <ErrorState error={sessionError} />
-        ) : config.error ? (
+        ) : config.error && !submittedConfig ? (
           <ErrorState error={config.error} onRetry={() => void config.refetch()} />
         ) : null}
         {!sessionError && config.isPending && <LoadingState />}
         {configDraft && config.data && (
           <>
             <ActivitySettings
-              config={configDraft}
+              config={configReceipt ?? submittedConfig ?? configDraft}
+              needsReview={configStale && !submittedConfig}
               disabled={configBusy}
               onChange={editConfig}
               needsPeriod={Boolean(configDependency)}
@@ -510,20 +564,42 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
               <SettingsChanges
                 base={configBase}
                 current={config.data}
-                draft={configDraft}
+                draft={submittedConfig ?? configDraft}
+                submitted={!!submittedConfig}
                 onReview={reviewSettings}
                 disabled={configBusy || !!config.error}
               />
             )}
-            <ActivityFeedback
-              operation={saveConfig}
-              saved={text('活动设置已保存。', 'Activity settings saved.')}
-              retry={() => {
-                if (saveConfig.variables) writeConfig(saveConfig.variables);
-              }}
-            />
+            {!(configStale && saveConfig.outcome === 'conflict') && (
+              <ActivityFeedback
+                operation={saveConfig}
+                refreshing={config.isFetching}
+                saved={
+                  configChangedAfter
+                    ? text(
+                        '上次保存后，活动设置又有变化。这里显示最新设置。',
+                        'The settings have changed since your save. The latest values are shown.',
+                      )
+                    : text('活动设置已保存。', 'Activity settings saved.')
+                }
+                retryTitle={text('重试保存活动设置？', 'Retry saving activity settings?')}
+                details={
+                  configBase &&
+                  configAttempt && (
+                    <SettingsChanges
+                      base={configBase}
+                      current={configBase}
+                      draft={configAttempt}
+                      submitted
+                      onReview={reviewSettings}
+                      disabled
+                    />
+                  )
+                }
+              />
+            )}
             <SaveBar
-              dirtyCount={configChanges}
+              dirtyCount={submittedConfig ? 0 : configChanges}
               busy={configBusy}
               scope={
                 !validConfig(configDraft) ? (
@@ -540,7 +616,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 Boolean(configDependency) ||
                 Boolean(config.error)
               }
-              onSave={() => writeConfig(normalizedConfig(configDraft))}
+              onSave={() => saveConfig.submit(normalizedConfig(configDraft))}
               onDiscard={() => {
                 clearConfig();
                 saveConfig.reset();
@@ -570,7 +646,10 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           />
           <PanelBody>
             <div className="nb-stack">
-              {config.data && !(config.data.master_enabled && config.data.thursday.enabled) ? (
+              {config.data &&
+              !config.error &&
+              !waitingForResult(saveConfig) &&
+              !(config.data.master_enabled && config.data.thursday.enabled) ? (
                 <Note>
                   {text(
                     '当前不接受新投入。保存排期不会自动开启活动。',
@@ -583,7 +662,8 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 <ErrorState error={sessionError} />
               ) : thursday.isPending ? (
                 <LoadingState />
-              ) : thursday.error ? (
+              ) : thursday.error &&
+                (submittedPeriod || resume.needsRead || resume.unknown) ? null : thursday.error ? (
                 <ErrorState error={thursday.error} onRetry={() => void thursday.refetch()} />
               ) : period ? (
                 <>
@@ -621,7 +701,8 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                       <dd>
                         <CreditNumber value={formatCredits(period.entry)} />{' '}
                         {t('admin.activities.units.credits')} /{' '}
-                        {formatCount(period.per_user_limit).display}
+                        {formatCount(period.per_user_limit).display}{' '}
+                        {text('次', period.per_user_limit === 1 ? 'entry' : 'entries')}
                       </dd>
                     </div>
                     {period.literature && (
@@ -630,26 +711,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         <dd>{period.literature}</dd>
                       </div>
                     )}
-                    {period.settlement ? (
-                      <>
-                        <div>
-                          <dt>{t('admin.activities.thursday.processed')}</dt>
-                          <dd>
-                            {formatCount(period.settlement.processed_count).display} /{' '}
-                            {formatCount(period.settlement.contribution_count).display}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>{t('admin.activities.thursday.payoutRollover')}</dt>
-                          <dd>
-                            <CreditNumber value={formatCredits(period.settlement.payout_total)} />{' '}
-                            {t('admin.activities.units.credits')} /{' '}
-                            <CreditNumber value={formatCredits(period.settlement.rollover)} />{' '}
-                            {t('admin.activities.units.credits')}
-                          </dd>
-                        </div>
-                      </>
-                    ) : null}
+                    {period.settlement && <SettlementFacts value={period.settlement} />}
                   </dl>
                   {period.state === 'settling' ? (
                     <div className="nb-actions">
@@ -657,7 +719,12 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         variant="danger"
                         disabled={!scopeReady || waitingForResult(resume)}
                         onClick={() =>
-                          setConfirmResume({ id: period.id, revision: period.revision })
+                          setConfirmResume({
+                            id: period.id,
+                            revision: period.revision,
+                            period_key: period.period_key,
+                            settlement: period.settlement,
+                          })
                         }
                       >
                         {t('admin.activities.thursday.resume')}
@@ -673,16 +740,34 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
               )}
               <ActivityFeedback
                 operation={resume}
-                retry={() => {
-                  if (resume.variables) resume.mutate(resume.variables);
-                }}
-                saved={text('已继续结算。', 'Settlement resumed.')}
+                refreshing={config.isFetching || thursday.isFetching}
+                settlement
+                retryTitle={text('重试恢复星期四结算？', 'Retry Thursday settlement?')}
+                details={resumeAttempt && <SettlementDetails checkpoint={resumeAttempt} />}
+                saved={
+                  completed?.settlement ? (
+                    <>
+                      <strong>
+                        {completed.period_key} · {periodStateLabels.settled}
+                      </strong>
+                      <dl className="nb-facts">
+                        <SettlementFacts value={completed.settlement} />
+                      </dl>
+                    </>
+                  ) : (
+                    text('已继续结算。', 'Settlement resumed.')
+                  )
+                }
               />
               <div className="activities-thursday-schedule nb-stack">
                 <h3>
-                  {scheduledPeriod
-                    ? t('admin.activities.period.updateTitle')
-                    : t('admin.activities.period.createTitle')}
+                  {submittedPeriod
+                    ? text('上次提交的排期', 'Submitted schedule')
+                    : periodLocked
+                      ? text('本期参与规则', 'Current participation rules')
+                      : scheduledPeriod
+                        ? t('admin.activities.period.updateTitle')
+                        : t('admin.activities.period.createTitle')}
                 </h3>
                 {sessionError ? (
                   <ErrorState error={sessionError} />
@@ -691,11 +776,16 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 ) : (
                   <>
                     <p className="nb-small nb-muted">
-                      {periodLocked
-                        ? t('admin.activities.period.lockedHint')
-                        : scheduledPeriod
-                          ? t('admin.activities.period.configuredHint')
-                          : t('admin.activities.period.scheduleHint')}
+                      {submittedPeriod
+                        ? text(
+                            '下方保留首次提交的时间和内容。',
+                            'These dates and values were submitted with the original action.',
+                          )
+                        : periodLocked
+                          ? t('admin.activities.period.lockedHint')
+                          : scheduledPeriod
+                            ? t('admin.activities.period.configuredHint')
+                            : t('admin.activities.period.scheduleHint')}
                     </p>
                     <Note>
                       {t('admin.activities.period.windowBeijing')} ·{' '}
@@ -831,32 +921,45 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         )}
                       </Note>
                     )}
-                    <ActivityFeedback
-                      operation={savePeriod}
-                      retry={() => {
-                        if (savePeriod.variables) writePeriod(savePeriod.variables);
-                      }}
-                      saved={text(
-                        '排期已保存。活动开关和其他设置没有改动。',
-                        'Schedule saved. Activity switches and other settings are unchanged.',
-                      )}
-                    />
-                    {periodStale && (
-                      <Note tone="warn">
-                        <p>
-                          {text(
-                            '服务端期次已更新。核对最新期次后可保留你改过的字段。',
-                            'The period changed on the server. Review the latest period to keep the fields you edited.',
-                          )}
-                        </p>
-                        <Button
-                          variant="secondary"
-                          disabled={!periodAuthorityReady || periodLocked || periodBusy}
-                          onClick={reviewLatestPeriod}
-                        >
-                          {text('按最新期次核对', 'Review latest period')}
-                        </Button>
-                      </Note>
+                    {!(periodStale && savePeriod.outcome === 'conflict') && (
+                      <ActivityFeedback
+                        operation={savePeriod}
+                        refreshing={config.isFetching || thursday.isFetching}
+                        retryTitle={text('重试保存周四排期？', 'Retry this Thursday schedule?')}
+                        details={
+                          periodAttempt && (
+                            <div className="activity-review">
+                              <strong>{t('admin.activities.period.windowBeijing')}</strong>
+                              <span>
+                                {formatBeijingTime(periodAttempt.opens_at)} —{' '}
+                                {formatBeijingTime(periodAttempt.closes_at)}
+                              </span>
+                              <PeriodValues to={periodAttempt} />
+                            </div>
+                          )
+                        }
+                        saved={
+                          periodChangedAfter
+                            ? text(
+                                '上次保存后，排期又有变化。这里显示最新内容。',
+                                'The schedule has changed since your save. The latest values are shown.',
+                              )
+                            : text(
+                                '排期已保存。活动开关和其他设置没有改动。',
+                                'Schedule saved. Activity switches and other settings are unchanged.',
+                              )
+                        }
+                      />
+                    )}
+                    {periodStale && periodOverride && !submittedPeriod && (
+                      <PeriodReview
+                        edit={periodOverride}
+                        current={period}
+                        schedule={currentSchedule}
+                        disabled={!periodAuthorityReady || periodLocked || periodBusy}
+                        onReview={reviewLatestPeriod}
+                        onDiscard={discardPeriod}
+                      />
                     )}
                     {!validPositiveAmount(periodDraft.entry) && (
                       <p id="period-entry-hint" className="nb-small nb-muted">
@@ -874,6 +977,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                           !periodAuthorityReady ||
                           periodLocked ||
                           periodStale ||
+                          periodUnchanged ||
                           !validUserLimit ||
                           periodBusy ||
                           invalidPumps ||
@@ -887,14 +991,11 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                       >
                         {text('保存并排期', 'Save and schedule')}
                       </Button>
-                      {periodOverride ? (
+                      {periodOverride && (!periodStale || periodLocked || !periodAuthorityReady) ? (
                         <Button
                           variant="secondary"
                           disabled={!scopeReady || periodBusy}
-                          onClick={() => {
-                            setPeriodOverride(null);
-                            savePeriod.reset();
-                          }}
+                          onClick={discardPeriod}
                         >
                           {t('common.cancel')}
                         </Button>
@@ -982,102 +1083,102 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                 </>
               }
             />
-            {sessionError ? (
-              <ErrorState error={sessionError} />
-            ) : pools.isPending ? (
-              <LoadingState />
-            ) : pools.error ? (
-              <ErrorState error={pools.error} onRetry={() => void pools.refetch()} />
-            ) : pools.data.data.length === 0 ? (
-              <EmptyState
-                title={t('admin.activities.pools.emptyTitle')}
-                body={t('admin.activities.pools.emptyBody')}
-              />
-            ) : (
-              <div aria-busy={pools.isFetching}>
-                {pools.isFetching ? <LoadingState /> : null}
-                <DataTable
-                  dense
-                  caption={t('admin.activities.pools.title')}
-                  rows={pools.data.data}
-                  rowKey={(pool) => pool.id}
-                  columns={[
-                    {
-                      key: 'pool',
-                      header: t('admin.activities.pools.typeState'),
-                      cell: 'title',
-                      render: (pool) => (
-                        <div className="nb-actions">
-                          <strong>{poolTypeLabels[pool.pool_type]}</strong>{' '}
-                          <StatusBadge tone={pool.state === 'open' ? 'ok' : 'neutral'}>
-                            {poolStateLabels[pool.state]}
-                          </StatusBadge>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'period',
-                      header: t('admin.activities.pools.period'),
-                      mobileLabel: t('admin.activities.pools.period'),
-                      cell: 'meta',
-                      render: (pool) => (
-                        <span title={pool.period_id ?? undefined}>
-                          {pool.period_date ??
-                            t(
-                              pool.pool_type === 'welfare'
-                                ? 'admin.activities.pools.singleton'
-                                : 'admin.activities.pools.unboundPeriod',
-                            )}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: 'balance',
-                      header: t('admin.activities.pools.balance'),
-                      mobileLabel: t('admin.activities.pools.balance'),
-                      cell: 'meta',
-                      align: 'num',
-                      render: (pool) => (
-                        <>
-                          <CreditNumber value={formatCredits(pool.balance)} />{' '}
-                          {t('admin.activities.units.credits')}
-                        </>
-                      ),
-                    },
-                    {
-                      key: 'action',
-                      header: t('admin.activities.pools.adjust'),
-                      cell: 'action',
-                      align: 'action',
-                      render: (pool) => {
-                        const current = fund.data?.[pool.pool_type];
-                        return !fund.error &&
-                          pool.state === 'open' &&
-                          current &&
-                          current.id === pool.id &&
-                          (pool.pool_type === 'welfare' ||
-                            (current.periodDate ?? null) === pool.period_date) ? (
-                          <ButtonLink size="sm" to={'/credit-fund#' + pool.pool_type}>
-                            {t('admin.activities.pools.select')}
-                          </ButtonLink>
-                        ) : (
-                          <span className="nb-muted">—</span>
-                        );
-                      },
-                    },
-                  ]}
+            <div {...poolPager.results(t('admin.activities.pools.title'))} className="nb-stack">
+              {sessionError ? (
+                <ErrorState error={sessionError} />
+              ) : pools.isPending ? (
+                <LoadingState />
+              ) : pools.error ? (
+                <ErrorState error={pools.error} onRetry={() => void pools.refetch()} />
+              ) : pools.data.data.length === 0 ? (
+                <EmptyState
+                  title={t('admin.activities.pools.emptyTitle')}
+                  body={t('admin.activities.pools.emptyBody')}
                 />
-              </div>
-            )}
-            {scopeReady && !sessionError && !pools.error && pools.data ? (
-              <PagePagination
-                metadata={pools.data.pagination}
-                requestedPage={poolPager.page}
-                busy={pools.isFetching}
-                onPageChange={poolPager.setPage}
-                onPageSizeChange={poolPager.setPageSize}
-              />
-            ) : null}
+              ) : (
+                <div aria-busy={pools.isFetching}>
+                  {pools.isFetching ? <LoadingState /> : null}
+                  <DataTable
+                    dense
+                    caption={t('admin.activities.pools.title')}
+                    rows={pools.data.data}
+                    rowKey={(pool) => pool.id}
+                    columns={[
+                      {
+                        key: 'pool',
+                        header: t('admin.activities.pools.typeState'),
+                        cell: 'title',
+                        render: (pool) => (
+                          <div className="nb-actions">
+                            <strong>{poolTypeLabels[pool.pool_type]}</strong>{' '}
+                            <StatusBadge tone={pool.state === 'open' ? 'ok' : 'neutral'}>
+                              {poolStateLabels[pool.state]}
+                            </StatusBadge>
+                          </div>
+                        ),
+                      },
+                      {
+                        key: 'period',
+                        header: t('admin.activities.pools.period'),
+                        mobileLabel: t('admin.activities.pools.period'),
+                        cell: 'meta',
+                        render: (pool) => (
+                          <span title={pool.period_id ?? undefined}>
+                            {pool.period_date ??
+                              t(
+                                pool.pool_type === 'welfare'
+                                  ? 'admin.activities.pools.singleton'
+                                  : 'admin.activities.pools.unboundPeriod',
+                              )}
+                          </span>
+                        ),
+                      },
+                      {
+                        key: 'balance',
+                        header: t('admin.activities.pools.balance'),
+                        mobileLabel: t('admin.activities.pools.balance'),
+                        cell: 'meta',
+                        align: 'num',
+                        render: (pool) => (
+                          <>
+                            <CreditNumber value={formatCredits(pool.balance)} />{' '}
+                            {t('admin.activities.units.credits')}
+                          </>
+                        ),
+                      },
+                      {
+                        key: 'action',
+                        header: t('admin.activities.pools.adjust'),
+                        cell: 'action',
+                        align: 'action',
+                        render: (pool) => {
+                          const current = fund.data?.[pool.pool_type];
+                          return !fund.error &&
+                            pool.state === 'open' &&
+                            current &&
+                            current.id === pool.id &&
+                            (pool.pool_type === 'welfare' ||
+                              (current.periodDate ?? null) === pool.period_date) ? (
+                            <ButtonLink size="sm" to={'/credit-fund#' + pool.pool_type}>
+                              {t('admin.activities.pools.select')}
+                            </ButtonLink>
+                          ) : (
+                            <span className="nb-muted">—</span>
+                          );
+                        },
+                      },
+                    ]}
+                  />
+                </div>
+              )}
+              {scopeReady && !sessionError && !pools.error && pools.data ? (
+                <PagePagination
+                  metadata={pools.data.pagination}
+                  {...poolPager.controls}
+                  busy={pools.isFetching}
+                />
+              ) : null}
+            </div>
           </PanelBody>
         </Panel>
       </section>
@@ -1087,22 +1188,22 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           open
           danger
           title={text('恢复星期四活动结算？', 'Resume Thursday settlement?')}
-          description={text(
-            `将为期次 ${period.period_key} 继续执行结算。`,
-            `Settlement will resume for ${period.period_key}.`,
-          )}
+          description={<SettlementDetails checkpoint={confirmResume} />}
           confirmLabel={text('恢复结算', 'Resume settlement')}
           cancelLabel={t('common.cancel')}
           confirmDisabled={
             period.id !== confirmResume.id ||
             period.revision !== confirmResume.revision ||
             period.state !== 'settling' ||
+            waitingForResult(resume) ||
+            !scopeReady ||
+            !!thursday.error ||
             thursday.isFetching
           }
           onCancel={() => setConfirmResume(null)}
           onConfirm={() => {
             setConfirmResume(null);
-            resume.mutate(confirmResume);
+            resume.submit(confirmResume);
           }}
         />
       )}
@@ -1110,8 +1211,13 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   );
 }
 
-function waitingForResult(op: { isPending: boolean; outcome: string }) {
-  return op.isPending || op.outcome === 'unknown' || op.outcome === 'refresh-failed';
+function waitingForResult(op: {
+  isPending: boolean;
+  isChecking: boolean;
+  unknown: boolean;
+  needsRead: boolean;
+}) {
+  return op.isPending || op.isChecking || op.unknown || op.needsRead;
 }
 
 export function ActivitiesPage() {

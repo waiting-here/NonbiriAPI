@@ -9,10 +9,13 @@
         "en": "Site name"
       },
       "description": {
-        "zh": "显示在双站标题与公共配置中的实例名称。",
-        "en": "Instance name shown in both stations and public configuration."
+        "zh": "显示在用户站和管理站的页头及浏览器标签页。",
+        "en": "Appears in the header and browser tab of both sites."
       },
-      "unit": null,
+      "unit": {
+        "zh": "UTF-8 字节",
+        "en": "UTF-8 bytes"
+      },
       "nullable": false,
       "null_writable": false,
       "raw_default": "",
@@ -22,16 +25,16 @@
       "step": null,
       "allowed_values": [],
       "zero_semantics": {
-        "zh": "JSON 数值 0 不符合此字段的类型或硬下限。",
-        "en": "JSON numeric zero is rejected by this field's type or hard minimum."
+        "zh": "不适用于此字段。",
+        "en": "Not applicable to this field."
       },
       "null_semantics": {
-        "zh": "PATCH 不接受 JSON null；未写入的行使用目录中的原始默认/回退值。",
-        "en": "PATCH rejects JSON null; an unwritten row uses the catalog raw default/fallback."
+        "zh": "未配置时使用默认设置。",
+        "en": "Uses the default setting until configured."
       },
       "empty_semantics": {
-        "zh": "空字符串按原样保存。",
-        "en": "An empty string is stored verbatim."
+        "zh": "留空后，两站都显示 NonbiriAPI。",
+        "en": "Leave blank to show NonbiriAPI on both sites."
       },
       "independent_gates": [],
       "write_endpoint": "/admin/api/site-config/site_name"

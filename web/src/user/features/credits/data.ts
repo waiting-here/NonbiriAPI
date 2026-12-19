@@ -13,6 +13,7 @@ import {
   record,
   string,
   unixSecond,
+  validOpaqueID,
 } from '@shared/operations/wire';
 
 export const HISTORY_ASSETS = ['general', 'game', 'sketch_paper', 'sketch_brush'] as const;
@@ -149,6 +150,7 @@ export interface HistoryFilter {
   page: string;
   page_size: PageSize;
   anchor?: string;
+  request_id?: string;
   from?: number;
   to?: number;
   category?: string;
@@ -258,7 +260,11 @@ export function isHistoryPage(value: unknown): value is string {
 }
 
 export function isHistoryAnchor(value: unknown): value is string {
-  return typeof value === 'string' && /^op_[A-Za-z0-9_-]{21}[AQgw]$/.test(value);
+  return validOpaqueID(value, 'op_');
+}
+
+export function isHistoryRequest(value: unknown): value is string {
+  return validOpaqueID(value, 'req_');
 }
 
 export function isHistoryAssetFilter(
@@ -293,6 +299,7 @@ export function normalizeHistoryFilter(filter: HistoryFilter): HistoryFilter {
     'page',
     'page_size',
     'anchor',
+    'request_id',
     'from',
     'to',
     'category',
@@ -303,6 +310,8 @@ export function normalizeHistoryFilter(filter: HistoryFilter): HistoryFilter {
     return invalidHistoryFilter();
   }
   if (filter.asset_type !== undefined && !isHistoryAssetFilter(filter.asset_type))
+    return invalidHistoryFilter();
+  if (filter.request_id !== undefined && !isHistoryRequest(filter.request_id))
     return invalidHistoryFilter();
   if (filter.anchor !== undefined && !isHistoryAnchor(filter.anchor)) return invalidHistoryFilter();
   if (filter.from !== undefined && !isHistoryUnixSecond(filter.from)) {
@@ -322,6 +331,7 @@ export function normalizeHistoryFilter(filter: HistoryFilter): HistoryFilter {
     ...(filter.asset_type !== undefined ? { asset_type: filter.asset_type } : {}),
     page: filter.page,
     page_size: filter.page_size,
+    ...(filter.request_id !== undefined ? { request_id: filter.request_id } : {}),
     ...(filter.anchor !== undefined ? { anchor: filter.anchor } : {}),
     ...(filter.from !== undefined ? { from: filter.from } : {}),
     ...(filter.to !== undefined ? { to: filter.to } : {}),
@@ -340,6 +350,12 @@ function validateHistoryResponse(page: HistoryPage, filter: HistoryFilter): Hist
     (filter.anchor !== undefined && page.anchor !== filter.anchor)
   ) {
     invalidResponse('credit history page window');
+  }
+  if (
+    filter.request_id !== undefined &&
+    page.data.some((entry) => entry.request_id !== filter.request_id)
+  ) {
+    invalidResponse('credit history request');
   }
   return page;
 }

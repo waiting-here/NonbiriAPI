@@ -328,9 +328,13 @@ test('keeps the full value selectable after Clipboard rejection on Chinese dark 
       value: { writeText: () => Promise.reject(new Error('synthetic clipboard denial')) },
     });
   });
-  await page.getByRole('button', { name: '复制', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('复制失败，请手动选择并复制。');
-  await expect(page.getByText(secret, { exact: true })).toBeVisible();
+  const reveal = page.getByRole('region', { name: '请立即复制你的新密钥', exact: true });
+  await reveal.getByRole('button', { name: '复制', exact: true }).click();
+  await expect(reveal.getByRole('status')).toHaveText('复制失败，请手动选择并复制。');
+  const value = reveal.getByText(secret, { exact: true });
+  await expect(value).toBeVisible();
+  await value.selectText();
+  expect(await page.evaluate(() => window.getSelection()?.toString().length)).toBe(secret.length);
   await expect(page.getByRole('button', { name: '已复制', exact: true })).toHaveCount(0);
   await assertFitsViewport(page);
   await assertNoSensitiveBrowserPersistence(page, [secret]);

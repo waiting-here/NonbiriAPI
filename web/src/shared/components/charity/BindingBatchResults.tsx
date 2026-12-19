@@ -56,41 +56,43 @@ export function BindingBatchResults({
           count: formatCount(receipt.added_count).display,
         })}
       </Note>
-      <DataTable
-        caption={t('common.bindingBatch.results')}
-        rows={rows.slice((page - 1) * pager.pageSize, page * pager.pageSize)}
-        rowKey={(row) => row.id}
-        columns={[
-          {
-            key: 'key',
-            header: t('common.bindingBatch.key'),
-            mobileLabel: t('common.bindingBatch.key'),
-            cell: 'title',
-            render: (row) => row.key,
-          },
-          {
-            key: 'target',
-            header: t('common.workflow.model'),
-            mobileLabel: t('common.workflow.model'),
-            cell: 'meta',
-            render: (row) => <span className="nb-workflow-id">{row.full_name}</span>,
-          },
-          {
-            key: 'upstream',
-            header: t('common.bindingBatch.upstream'),
-            mobileLabel: t('common.bindingBatch.upstream'),
-            cell: 'meta',
-            render: (row) => <span className="mono nb-workflow-id">{row.upstream_model_id}</span>,
-          },
-          {
-            key: 'status',
-            header: t('common.bindingBatch.result'),
-            mobileLabel: t('common.bindingBatch.result'),
-            cell: 'meta',
-            render: (row) => t(bindingStatusCopy[row.status]),
-          },
-        ]}
-      />
+      <div {...pager.results(t('common.bindingBatch.results'))}>
+        <DataTable
+          caption={t('common.bindingBatch.results')}
+          rows={rows.slice((page - 1) * pager.pageSize, page * pager.pageSize)}
+          rowKey={(row) => row.id}
+          columns={[
+            {
+              key: 'key',
+              header: t('common.bindingBatch.key'),
+              mobileLabel: t('common.bindingBatch.key'),
+              cell: 'title',
+              render: (row) => row.key,
+            },
+            {
+              key: 'target',
+              header: t('common.workflow.model'),
+              mobileLabel: t('common.workflow.model'),
+              cell: 'meta',
+              render: (row) => <span className="nb-workflow-id">{row.full_name}</span>,
+            },
+            {
+              key: 'upstream',
+              header: t('common.bindingBatch.upstream'),
+              mobileLabel: t('common.bindingBatch.upstream'),
+              cell: 'meta',
+              render: (row) => <span className="mono nb-workflow-id">{row.upstream_model_id}</span>,
+            },
+            {
+              key: 'status',
+              header: t('common.bindingBatch.result'),
+              mobileLabel: t('common.bindingBatch.result'),
+              cell: 'meta',
+              render: (row) => t(bindingStatusCopy[row.status]),
+            },
+          ]}
+        />
+      </div>
       <PagePagination
         metadata={{
           page: String(page),
@@ -98,9 +100,7 @@ export function BindingBatchResults({
           total_items: String(rows.length),
           total_pages: String(pages),
         }}
-        requestedPage={pager.page}
-        onPageChange={pager.setPage}
-        onPageSizeChange={pager.setPageSize}
+        {...pager.controls}
       />
     </section>
   );

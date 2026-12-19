@@ -24,10 +24,11 @@ func (s *Service) beginDonationPageTx(ctx context.Context, role reviewerRole, us
 }
 
 type donationPageItem struct {
-	header   AdminDonation
-	summary  DonationSummary
-	keyCount int64
-	sources  []AdminSafeSource
+	header    AdminDonation
+	summary   DonationSummary
+	keyCount  int64
+	refreshAt int64
+	sources   []AdminSafeSource
 }
 
 // ids come from the authorized current page in the same snapshot. Every query
@@ -133,16 +134,25 @@ func readDonationPageSummariesTx(ctx context.Context, tx *sql.Tx, ids []int64, n
 		return append(values, args...)
 	}
 
-	rows, err := tx.QueryContext(ctx, `SELECT dk.donation_id,`+donationstate.SQL()+` AS state,COUNT(*)
+	// Evaluate the state once per key. Only a rate-limited key needs the
+	// extra service comparison. Other future changes are key expirations.
+	rows, err := tx.QueryContext(ctx, `WITH visible AS MATERIALIZED (
+ SELECT dk.donation_id,dk.id,dk.endpoint_key_id,dk.expires_at,`+donationstate.SQL()+` AS state
 FROM donation_keys dk JOIN donations d ON d.id=dk.donation_id `+donationstate.PhysicalJoins+`
-WHERE dk.donation_id IN (`+marks+`) GROUP BY dk.donation_id,state`, timed(4)...)
+ WHERE dk.donation_id IN (`+marks+`)
+)
+SELECT dk.donation_id,state,COUNT(*),
+ MIN(CASE WHEN state NOT IN ('ended','expired') THEN dk.expires_at END),
+ MIN(CASE WHEN state='rate_limited' THEN `+donationstate.RecoverySQL()+` END)
+FROM visible dk GROUP BY dk.donation_id,state`, timed(4)...)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var id, state string
 		var count int64
-		if err := rows.Scan(&id, &state, &count); err != nil {
+		var expires, recovers sql.NullInt64
+		if err := rows.Scan(&id, &state, &count, &expires, &recovers); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -157,6 +167,12 @@ WHERE dk.donation_id IN (`+marks+`) GROUP BY dk.donation_id,state`, timed(4)...)
 		}
 		item.summary.StateCounts[state] = strconv.FormatInt(count, 10)
 		item.keyCount += count
+		// A trial in progress is blocked until completion, not until year 9999.
+		for _, at := range [...]sql.NullInt64{expires, recovers} {
+			if at.Valid && at.Int64 > now && at.Int64 < maxUnixSecond && (item.refreshAt == 0 || at.Int64 < item.refreshAt) {
+				item.refreshAt = at.Int64
+			}
+		}
 	}
 	err = rows.Err()
 	rows.Close()

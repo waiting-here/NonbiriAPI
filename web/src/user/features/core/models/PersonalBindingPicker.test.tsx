@@ -4,7 +4,7 @@ import {
   endpointScope,
 } from '../../../../../test/fixtures/resourceScopes';
 import { useState } from 'react';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../test/unit/support';
 import { connectionAPI } from '../connections/api';
@@ -154,7 +154,10 @@ it('loads candidates only after choosing a key and retains cross-key, endpoint, 
   await view.user.click(await screen.findByRole('checkbox', { name: /shared-model/ }));
   const models = screen.getByRole('region', { name: 'Models' });
   await view.user.click(within(models).getByRole('button', { name: 'Next' }));
-  await view.user.click(await screen.findByRole('checkbox', { name: /later-model/ }));
+  const later = await screen.findByRole('checkbox', { name: /later-model/ });
+  expect(within(models).getByRole('group', { name: 'Models' })).toHaveFocus();
+  expect(document.activeElement).toContainElement(later);
+  await view.user.click(later);
   await view.user.click(screen.getByRole('button', { name: 'Key 112 · sk-…112' }));
   await view.user.click(await screen.findByRole('checkbox', { name: /shared-model/ }));
   await view.user.selectOptions(screen.getByRole('combobox', { name: 'Filter by service' }), '52');
@@ -177,6 +180,48 @@ it('loads candidates only after choosing a key and retains cross-key, endpoint, 
       .mocked(getBindingCandidatesPage)
       .mock.calls.every(([, filters]) => Boolean(filters.keyId && filters.endpointId)),
   ).toBe(true);
+});
+
+it('keeps invalid or pending searches out of the choices and preserves earlier selections', async () => {
+  const view = await renderWithProviders(<Picker />, { station: 'user', role: 'user' });
+  const services = screen.getByRole('searchbox', { name: 'Search service names' });
+  const scope = await screen.findByRole('combobox', { name: 'Filter by service' });
+  const type = (field: HTMLElement, value: string) =>
+    fireEvent.change(field, { target: { value } });
+  const tooLong = '🐬'.repeat(129);
+  type(services, tooLong);
+  expect(services).toHaveAccessibleDescription(/128/);
+  expect(scope).toBeDisabled();
+  type(services, '');
+  const endpoints = screen.getByRole('searchbox', { name: 'Endpoints' });
+  type(endpoints, tooLong);
+  expect(endpoints).toHaveAccessibleDescription(/128/);
+  expect(screen.queryByRole('button', { name: /Endpoint 11/ })).toBeNull();
+  type(endpoints, '');
+  await view.user.click(await screen.findByRole('button', { name: /Endpoint 11/ }));
+  await view.user.click(await screen.findByRole('button', { name: 'Key 111 · sk-…111' }));
+  await view.user.click(await screen.findByRole('checkbox', { name: 'shared-model' }));
+  const keys = screen.getByRole('searchbox', { name: 'Keys' });
+  type(keys, 'from\tsheet');
+  expect(keys).toHaveAccessibleDescription(/tab/i);
+  expect(screen.queryByRole('button', { name: /Key 112/ })).toBeNull();
+  const input = screen.getByRole('searchbox', { name: "Search this key's models" });
+  const exact = 'x'.repeat(511) + '🐬';
+  type(input, exact);
+  expect(screen.queryByRole('checkbox', { name: 'shared-model' })).toBeNull();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(await screen.findByRole('checkbox', { name: exact })).not.toBeChecked();
+  expect(screen.getByLabelText('Selection size')).toHaveTextContent('1');
+  type(input, exact + 'y');
+  expect(input).toHaveAccessibleDescription(/512/);
+  expect(screen.queryByRole('checkbox', { name: exact })).toBeNull();
+  type(keys, '🐬'.repeat(128));
+  await waitFor(() =>
+    expect(vi.mocked(listEndpointKeysPage).mock.calls.at(-1)?.[3]).toEqual({ q: '🐬'.repeat(128) }),
+  );
+  expect(vi.mocked(getBindingCandidatesPage).mock.calls.at(-1)?.[1].query).toBe(exact);
+  type(input, '');
+  expect(await screen.findByRole('checkbox', { name: 'shared-model' })).toBeChecked();
 });
 
 it('marks every target of an existing multi-target binding as bound', async () => {

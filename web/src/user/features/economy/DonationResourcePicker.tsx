@@ -1,18 +1,11 @@
 import { ChoiceRow } from '@shared/components/ui/ChoiceRow';
-import { keyQueueDraft, keyQueueInput } from '@shared/operations/keyQueue';
+import { keyQueueDefaults } from '@shared/operations/keyQueue';
 import { validManagementSearch as validSearch } from '@shared/utils/textLimits';
 import { KeyLimitSummary } from '@shared/components/KeyRoutingLimits';
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import {
   captureStationSession,
@@ -21,7 +14,7 @@ import {
   StationSessionChangedError,
   type StationSessionSnapshot,
 } from '@shared/charityManagement';
-import { Field, FilterBar } from '@shared/components/ui';
+import { TextFilterBar } from '@shared/components/ui';
 import { ErrorState, EmptyState, LoadingState } from '@shared/components/States';
 import { ApiError, isUnauthorized } from '@shared/query/http';
 import { PagePagination } from '@shared/operations/PagePagination';
@@ -42,7 +35,6 @@ import type {
 import './donationResourcePicker.css';
 
 const MAX_SELECTED = 100;
-const MAX_SEARCH_UTF16_LENGTH = 256;
 const ENDPOINT_SEARCH_PARAM = 'endpoint_q';
 const KEY_SEARCH_PARAM = 'key_q';
 const ACTIVE_ENDPOINT_PARAM = 'endpoint_id';
@@ -108,7 +100,7 @@ function keySummary(key: CoreEndpointKey): EndpointKeySummary {
     forceStoreFalse: key.force_store_false,
     maxConcurrency: key.max_concurrency,
     maxRPM: key.max_rpm,
-    queue: keyQueueInput(keyQueueDraft(key)),
+    queue: keyQueueDefaults(key),
     suspensionState: key.suspension_state,
     revision: key.revision,
     createdAt: key.created_at,
@@ -199,10 +191,6 @@ function selectionScopeReducer(
     lastSignature: action.selectedIds,
     hiddenSignature: null,
   };
-}
-
-function searchDraftReducer(_state: string, action: { value: string }): string {
-  return action.value;
 }
 
 function stationRead<T>(
@@ -308,15 +296,6 @@ export function DonationResourcePicker({
   const queryClient = useQueryClient();
   const session = useCoreSession(false);
   const [searchParams, setSearchParams] = useSearchState();
-  const [endpointSearchDraft, dispatchEndpointSearchDraft] = useReducer(
-    searchDraftReducer,
-    searchParams.get(ENDPOINT_SEARCH_PARAM) ?? '',
-  );
-  const [keySearchDraft, dispatchKeySearchDraft] = useReducer(
-    searchDraftReducer,
-    searchParams.get(KEY_SEARCH_PARAM) ?? '',
-  );
-  const [searchError, setSearchError] = useState<string | null>(null);
   const endpointSearchInput = useRef<HTMLInputElement>(null);
   const endpointTrigger = useRef<HTMLButtonElement | null>(null);
   const openingEndpoint = useRef<string | null>(null);
@@ -369,6 +348,11 @@ export function DonationResourcePicker({
 
   const endpointSearch = accountTransition ? '' : (searchParams.get(ENDPOINT_SEARCH_PARAM) ?? '');
   const keySearch = accountTransition ? '' : (searchParams.get(KEY_SEARCH_PARAM) ?? '');
+  const [endpointSearchDraft, setEndpointSearchDraft] = useSearchDraft(
+    endpointSearch,
+    ENDPOINT_SEARCH_PARAM,
+  );
+  const [keySearchDraft, setKeySearchDraft] = useSearchDraft(keySearch, KEY_SEARCH_PARAM);
   const rawActiveEndpointId = accountTransition
     ? undefined
     : (searchParams.get(ACTIVE_ENDPOINT_PARAM) ?? undefined);
@@ -641,33 +625,17 @@ export function DonationResourcePicker({
     onReadStateChange?.(readBlocked);
   }, [onReadStateChange, readBlocked]);
 
-  useEffect(() => {
-    dispatchEndpointSearchDraft({ value: endpointSearch });
-  }, [endpointSearch]);
-  useEffect(() => {
-    dispatchKeySearchDraft({ value: keySearch });
-  }, [keySearch]);
-
-  const commitSearch = useCallback(
-    (parameter: string, pageParameter: string, value: string): boolean => {
-      if (!enabled) return false;
-      if (!validSearch(value)) {
-        setSearchError(t('user.charity.resourcePicker.invalidSearch'));
-        return false;
-      }
-      setSearchError(null);
-      setSearchParams((previous) => {
-        const next = new URLSearchParams(previous);
-        if (value) next.set(parameter, value);
-        else next.delete(parameter);
-        next.delete(pageParameter);
-        next.set(pageParameter, '1');
-        return next;
-      });
-      return true;
-    },
-    [enabled, setSearchParams, t],
-  );
+  const commitSearch = (parameter: string, pageParameter: string, value: string) => {
+    if (!enabled || disabled || !validSearch(value)) return;
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (value) next.set(parameter, value);
+      else next.delete(parameter);
+      next.delete(pageParameter);
+      next.set(pageParameter, '1');
+      return next;
+    });
+  };
 
   const selectEndpoint = useCallback(
     (endpointId: string, trigger: HTMLButtonElement) => {
@@ -726,69 +694,50 @@ export function DonationResourcePicker({
   );
 
   const endpointSearchForm = (
-    <FilterBar
+    <TextFilterBar
+      appliedValue={endpointSearch}
       query={endpointQuery}
       activeCount={endpointSearch ? 1 : 0}
-      onSubmit={() => {
-        if (enabled && !disabled)
-          commitSearch(ENDPOINT_SEARCH_PARAM, ENDPOINT_PAGE_PARAM, endpointSearchDraft);
-      }}
+      label={t('user.charity.resourcePicker.endpointSearch')}
+      placeholder={t('user.charity.resourcePicker.endpointSearchPlaceholder')}
+      inputRef={endpointSearchInput}
+      value={endpointSearchDraft}
+      disabled={!enabled || disabled}
+      onChange={setEndpointSearchDraft}
+      onSubmit={(value) => commitSearch(ENDPOINT_SEARCH_PARAM, ENDPOINT_PAGE_PARAM, value)}
       onReset={() => {
-        if (!enabled || disabled) return;
-        dispatchEndpointSearchDraft({ value: '' });
+        setEndpointSearchDraft('');
         commitSearch(ENDPOINT_SEARCH_PARAM, ENDPOINT_PAGE_PARAM, '');
       }}
-      search={
-        <Field label={t('user.charity.resourcePicker.endpointSearch')}>
-          {(field) => (
-            <input
-              {...field}
-              ref={endpointSearchInput}
-              type="search"
-              value={endpointSearchDraft}
-              maxLength={MAX_SEARCH_UTF16_LENGTH}
-              placeholder={t('user.charity.resourcePicker.endpointSearchPlaceholder')}
-              disabled={!enabled || disabled}
-              onChange={(event) => dispatchEndpointSearchDraft({ value: event.target.value })}
-            />
-          )}
-        </Field>
-      }
     />
   );
 
   const keySearchForm = (
-    <FilterBar
+    <TextFilterBar
+      appliedValue={keySearch}
       query={keyQuery}
       activeCount={keySearch ? 1 : 0}
-      onSubmit={() => {
-        if (enabled && !disabled) commitSearch(KEY_SEARCH_PARAM, KEY_PAGE_PARAM, keySearchDraft);
-      }}
+      label={t('user.charity.resourcePicker.keySearch')}
+      placeholder={t('user.charity.resourcePicker.keySearchPlaceholder')}
+
+      value={keySearchDraft}
+      disabled={!enabled || disabled}
+      onChange={setKeySearchDraft}
+      onSubmit={(value) => commitSearch(KEY_SEARCH_PARAM, KEY_PAGE_PARAM, value)}
       onReset={() => {
-        if (!enabled || disabled) return;
-        dispatchKeySearchDraft({ value: '' });
+        setKeySearchDraft('');
         commitSearch(KEY_SEARCH_PARAM, KEY_PAGE_PARAM, '');
       }}
-      search={
-        <Field label={t('user.charity.resourcePicker.keySearch')}>
-          {(field) => (
-            <input
-              {...field}
-              type="search"
-              value={keySearchDraft}
-              maxLength={MAX_SEARCH_UTF16_LENGTH}
-              placeholder={t('user.charity.resourcePicker.keySearchPlaceholder')}
-              disabled={!enabled || disabled}
-              onChange={(event) => dispatchKeySearchDraft({ value: event.target.value })}
-            />
-          )}
-        </Field>
-      }
     />
   );
 
   return (
-    <div className="donation-resource-picker" aria-busy={readBlocked}>
+    <div
+      className="donation-resource-picker"
+      aria-busy={
+        endpointQuery.isFetching || activeEndpointDetailQuery.isFetching || keyQuery.isFetching
+      }
+    >
       <div className="donation-resource-picker__header">
         <div>
           <h3>{t('user.charity.resourcePicker.title')}</h3>
@@ -801,11 +750,6 @@ export function DonationResourcePicker({
           })}
         </span>
       </div>
-      {searchError ? (
-        <p className="field-error" role="alert">
-          {searchError}
-        </p>
-      ) : null}
       {selectionBlocked ? (
         <p className="inline-notice economy-notice economy-notice--warning" role="alert">
           {t('user.charity.resourcePicker.selectedUnavailable')}
@@ -829,86 +773,78 @@ export function DonationResourcePicker({
           ) : null}
         </div>
         {endpointSearchForm}
-        {!endpointSearchValid ? (
-          <p className="field-error" role="alert">
-            {t('user.charity.resourcePicker.invalidSearch')}
-          </p>
-        ) : endpointQuery.isPending && !visibleEndpointPage ? (
-          <LoadingState />
-        ) : endpointQuery.error ? (
-          <ErrorState error={endpointQuery.error} onRetry={() => void endpointQuery.refetch()} />
-        ) : visibleEndpointPage && endpointRows.length === 0 ? (
-          <>
-            <EmptyState
-              title={t('user.charity.resourcePicker.noEndpoints')}
-              body={t('user.charity.resourcePicker.noEndpointsBody')}
-            />
-            <PagePagination
-              metadata={visibleEndpointPage.pagination}
-              requestedPage={endpointPager.page}
-              busy={!enabled || disabled || endpointBusy}
-              onPageChange={endpointPager.setPage}
-              onPageSizeChange={(size: PageSize) => endpointPager.setPageSize(size)}
-            />
-          </>
-        ) : visibleEndpointPage ? (
-          <>
-            <ul
-              className="donation-resource-picker__endpoint-list"
-              aria-label={t('user.charity.resourcePicker.endpointTitle')}
-            >
-              {endpointRows.map((endpoint) => {
-                const summary = endpointSummary(endpoint);
-                const selectedHere = rawActiveEndpointId === endpoint.id;
-                return (
-                  <li key={endpoint.id} className={selectedHere ? 'is-selected' : undefined}>
-                    <button
-                      type="button"
-                      className="donation-resource-picker__endpoint"
-                      disabled={!enabled || disabled || endpointBusy || !sessionMatches}
-                      aria-expanded={selectedHere}
-                      onClick={(event) => selectEndpoint(endpoint.id, event.currentTarget)}
-                    >
-                      <span>
-                        <strong>
-                          {endpointDisplayName(
-                            summary,
-                            t('user.charity.resourcePicker.unnamedEndpoint'),
-                          )}
-                        </strong>
-                        <small>{summary.baseUrl}</small>
-                        <small>
-                          {t('user.charity.resourcePicker.endpointKeys', {
-                            count: summary.keyCount,
-                          })}
-                          {' · '}
-                          {summary.enabled ? t('common.enabled') : t('common.disabled')}
-                        </small>
-                      </span>
-                      <span aria-hidden="true">›</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            <PagePagination
-              metadata={visibleEndpointPage.pagination}
-              requestedPage={endpointPager.page}
-              busy={!enabled || disabled || endpointBusy}
-              onPageChange={endpointPager.setPage}
-              onPageSizeChange={(size: PageSize) => endpointPager.setPageSize(size)}
-            />
-          </>
-        ) : (
-          <LoadingState />
-        )}
+        <div
+          {...endpointPager.results(t('user.charity.resourcePicker.endpointTitle'))}
+          className="nb-stack"
+        >
+          {!endpointSearchValid ? null : endpointQuery.isPending && !visibleEndpointPage ? (
+            <LoadingState />
+          ) : endpointQuery.error ? (
+            <ErrorState error={endpointQuery.error} onRetry={() => void endpointQuery.refetch()} />
+          ) : visibleEndpointPage ? (
+            <>
+              {endpointRows.length === 0 ? (
+                <EmptyState
+                  title={t('user.charity.resourcePicker.noEndpoints')}
+                  body={t('user.charity.resourcePicker.noEndpointsBody')}
+                />
+              ) : (
+                <ul
+                  className="donation-resource-picker__endpoint-list"
+                  aria-label={t('user.charity.resourcePicker.endpointTitle')}
+                >
+                  {endpointRows.map((endpoint) => {
+                    const summary = endpointSummary(endpoint);
+                    const selectedHere = rawActiveEndpointId === endpoint.id;
+                    return (
+                      <li key={endpoint.id} className={selectedHere ? 'is-selected' : undefined}>
+                        <button
+                          type="button"
+                          className="donation-resource-picker__endpoint"
+                          disabled={!enabled || disabled || endpointBusy || !sessionMatches}
+                          aria-expanded={selectedHere}
+                          onClick={(event) => selectEndpoint(endpoint.id, event.currentTarget)}
+                        >
+                          <span>
+                            <strong>
+                              {endpointDisplayName(
+                                summary,
+                                t('user.charity.resourcePicker.unnamedEndpoint'),
+                              )}
+                            </strong>
+                            <small>{summary.baseUrl}</small>
+                            <small>
+                              {t('user.charity.resourcePicker.endpointKeys', {
+                                count: summary.keyCount,
+                              })}
+                              {' · '}
+                              {summary.enabled ? t('common.enabled') : t('common.disabled')}
+                            </small>
+                          </span>
+                          <span aria-hidden="true">›</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <PagePagination
+                metadata={visibleEndpointPage.pagination}
+                {...endpointPager.controls}
+                busy={!enabled || disabled || endpointBusy}
+              />
+            </>
+          ) : (
+            <LoadingState />
+          )}
+        </div>
       </section>
       {rawActiveEndpointId ? (
         <section className="donation-resource-picker__section">
           <div className="donation-resource-picker__section-heading">
             <div>
               <h4 ref={keyHeading} tabIndex={-1}>
-                {t('user.charity.resourcePicker.keyTitle', {
+                {t('user.services.keysForEndpoint', {
                   endpoint: activeEndpointTitle,
                 })}
               </h4>
@@ -925,97 +861,95 @@ export function DonationResourcePicker({
           ) : (
             <>
               {keySearchForm}
-              {!keySearchValid ? (
-                <p className="field-error" role="alert">
-                  {t('user.charity.resourcePicker.invalidSearch')}
-                </p>
-              ) : keyQuery.isPending && !visibleKeyPage ? (
-                <LoadingState />
-              ) : keyQuery.error ? (
-                <ErrorState error={keyQuery.error} onRetry={() => void keyQuery.refetch()} />
-              ) : visibleKeyPage && keyChoices.length === 0 ? (
-                <>
-                  <EmptyState
-                    title={t('user.charity.resourcePicker.noKeys')}
-                    body={t('user.charity.resourcePicker.noKeysBody')}
-                  />
-                  <PagePagination
-                    metadata={visibleKeyPage.pagination}
-                    requestedPage={keyPager.page}
-                    busy={!enabled || disabled || keyBusy}
-                    onPageChange={keyPager.setPage}
-                    onPageSizeChange={(size: PageSize) => keyPager.setPageSize(size)}
-                  />
-                </>
-              ) : visibleKeyPage ? (
-                <>
-                  {accountScopedSelected.length >= MAX_SELECTED ? (
-                    <p className="inline-notice" role="status">
-                      {t('user.charity.resourcePicker.selectionLimit', { max: MAX_SELECTED })}
-                    </p>
-                  ) : null}
-                  <ul
-                    className="donation-resource-picker__key-list"
-                    aria-label={t('user.charity.resourcePicker.keyTitle', {
-                      endpoint: activeEndpointTitle,
-                    })}
-                  >
-                    {keyChoices.map((choice) => {
-                      const selectedHere = accountScopedSelected.some(
-                        (item) => item.key.id === choice.key.id,
-                      );
-                      const unavailable = choice.eligibility !== 'eligible';
-                      const rowDisabled =
-                        disabled ||
-                        keyBusy ||
-                        unavailable ||
-                        (!selectedHere && accountScopedSelected.length >= MAX_SELECTED);
-                      return (
-                        <li
-                          key={choice.key.id}
-                          className={unavailable ? 'is-unavailable' : undefined}
+              <div
+                {...keyPager.results(
+                  t('user.services.keysForEndpoint', { endpoint: activeEndpointTitle }),
+                )}
+                className="nb-stack"
+              >
+                {!keySearchValid ? null : keyQuery.isPending && !visibleKeyPage ? (
+                  <LoadingState />
+                ) : keyQuery.error ? (
+                  <ErrorState error={keyQuery.error} onRetry={() => void keyQuery.refetch()} />
+                ) : visibleKeyPage ? (
+                  <>
+                    {keyChoices.length === 0 ? (
+                      <EmptyState
+                        title={t('user.charity.resourcePicker.noKeys')}
+                        body={t('user.charity.resourcePicker.noKeysBody')}
+                      />
+                    ) : (
+                      <>
+                        {accountScopedSelected.length >= MAX_SELECTED ? (
+                          <p className="inline-notice" role="status">
+                            {t('user.charity.resourcePicker.selectionLimit', { max: MAX_SELECTED })}
+                          </p>
+                        ) : null}
+                        <ul
+                          className="donation-resource-picker__key-list"
+                          aria-label={t('user.services.keysForEndpoint', {
+                            endpoint: activeEndpointTitle,
+                          })}
                         >
-                          <ChoiceRow
-                            label={
-                              <>
-                                {choice.key.note && <>{choice.key.note} · </>}
-                                <code>{choiceDisplayKey(choice)}</code>
-                              </>
-                            }
-                            checked={selectedHere}
-                            disabled={!enabled || rowDisabled}
-                            onChange={(checked) => chooseKey(choice, checked)}
-                            description={
-                              <>
-                                <KeyLimitSummary
-                                  concurrency={choice.key.maxConcurrency}
-                                  rpm={choice.key.maxRPM}
-                                  queue={choice.key.queue}
+                          {keyChoices.map((choice) => {
+                            const selectedHere = accountScopedSelected.some(
+                              (item) => item.key.id === choice.key.id,
+                            );
+                            const unavailable = choice.eligibility !== 'eligible';
+                            const rowDisabled =
+                              disabled ||
+                              keyBusy ||
+                              unavailable ||
+                              (!selectedHere && accountScopedSelected.length >= MAX_SELECTED);
+                            return (
+                              <li
+                                key={choice.key.id}
+                                className={unavailable ? 'is-unavailable' : undefined}
+                              >
+                                <ChoiceRow
+                                  label={
+                                    <>
+                                      {choice.key.note && <>{choice.key.note} · </>}
+                                      <code>{choiceDisplayKey(choice)}</code>
+                                    </>
+                                  }
+                                  checked={selectedHere}
+                                  disabled={!enabled || rowDisabled}
+                                  onChange={(checked) => chooseKey(choice, checked)}
+                                  description={
+                                    <>
+                                      <KeyLimitSummary
+                                        concurrency={choice.key.maxConcurrency}
+                                        rpm={choice.key.maxRPM}
+                                        queue={choice.key.queue}
+                                      />
+                                      {!choice.key.enabled && (
+                                        <span>
+                                          {t('user.charity.resourcePicker.physicalDisabled')}
+                                        </span>
+                                      )}
+                                      {unavailable && (
+                                        <span>{t(eligibilityCopyKey(choice.eligibility))}</span>
+                                      )}
+                                    </>
+                                  }
                                 />
-                                {!choice.key.enabled && (
-                                  <span>{t('user.charity.resourcePicker.physicalDisabled')}</span>
-                                )}
-                                {unavailable && (
-                                  <span>{t(eligibilityCopyKey(choice.eligibility))}</span>
-                                )}
-                              </>
-                            }
-                          />
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <PagePagination
-                    metadata={visibleKeyPage.pagination}
-                    requestedPage={keyPager.page}
-                    busy={!enabled || disabled || keyBusy}
-                    onPageChange={keyPager.setPage}
-                    onPageSizeChange={(size: PageSize) => keyPager.setPageSize(size)}
-                  />
-                </>
-              ) : (
-                <LoadingState />
-              )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </>
+                    )}
+                    <PagePagination
+                      metadata={visibleKeyPage.pagination}
+                      {...keyPager.controls}
+                      busy={!enabled || disabled || keyBusy}
+                    />
+                  </>
+                ) : (
+                  <LoadingState />
+                )}
+              </div>
             </>
           )}
         </section>
@@ -1034,38 +968,38 @@ export function DonationResourcePicker({
           <p>{t('user.charity.resourcePicker.noSelected')}</p>
         ) : (
           <>
-            <ul className="donation-resource-picker__selected-list">
-              {selectedRows.map((choice) => (
-                <li key={choice.key.id}>
-                  <div className="donation-resource-picker__selected-summary">
-                    <div>
-                      <strong>{choice.key.note || choiceDisplayKey(choice)}</strong>
-                      <small>{endpointDisplayName(choice.endpoint, choice.endpoint.id)}</small>
-                      <code>{choiceDisplayKey(choice)}</code>
+            <div {...selectedPager.results(t('user.charity.resourcePicker.selectedTitle'))}>
+              <ul className="donation-resource-picker__selected-list">
+                {selectedRows.map((choice) => (
+                  <li key={choice.key.id}>
+                    <div className="donation-resource-picker__selected-summary">
+                      <div>
+                        <strong>{choice.key.note || choiceDisplayKey(choice)}</strong>
+                        <small>{endpointDisplayName(choice.endpoint, choice.endpoint.id)}</small>
+                        <code>{choiceDisplayKey(choice)}</code>
+                      </div>
+                      <button
+                        type="button"
+                        className="nb-btn nb-btn--ghost"
+                        disabled={!enabled || disabled || !sessionMatches}
+                        onClick={() => removeSelected(choice.key.id)}
+                      >
+                        {t('common.operations.charity.remove')}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="nb-btn nb-btn--ghost"
-                      disabled={!enabled || disabled || !sessionMatches}
-                      onClick={() => removeSelected(choice.key.id)}
-                    >
-                      {t('common.operations.charity.remove')}
-                    </button>
-                  </div>
-                  {renderSelected ? (
-                    <div className="donation-resource-picker__selected-slot">
-                      {renderSelected(choice)}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+                    {renderSelected ? (
+                      <div className="donation-resource-picker__selected-slot">
+                        {renderSelected(choice)}
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
             <PagePagination
               metadata={selectedMetadata}
-              requestedPage={selectedPager.page}
+              {...selectedPager.controls}
               busy={!enabled || disabled || accountTransition}
-              onPageChange={selectedPager.setPage}
-              onPageSizeChange={(size: PageSize) => selectedPager.setPageSize(size)}
             />
           </>
         )}

@@ -1,4 +1,6 @@
 /* global document, window, requestAnimationFrame, cancelAnimationFrame, Node */
+import { castProgress } from './progress';
+
 export function mountLake(root, bridge) {
   const lifetime = new AbortController();
   const on = (target, event, handler) =>
@@ -3093,8 +3095,11 @@ export function mountLake(root, bridge) {
       return 1000 + this.level * 50;
     }
     returnToIdle() {
+      if (['success', 'failed'].includes(this.state)) this.resetCast();
+    }
+    resetCast() {
       this.clearCatchFeedback();
-      if (!['success', 'failed'].includes(this.state)) return;
+      this.paused = false;
       this.state = 'idle';
       this.bitePreparationRemaining = 0;
       this.input.clear();
@@ -3593,7 +3598,13 @@ export function mountLake(root, bridge) {
       refreshMenus();
       confirmedProfile = structuredClone(game.profile);
     }
-    if (!c || !result) return;
+    if (!c || !result) {
+      if (lastCast) {
+        lastCast = lastPhase = terminalShown = '';
+        game.resetCast();
+      }
+      return;
+    }
     const phase = c.phase;
     if (terminalShown === result.cast.id && game.state === 'idle') return;
     if (result.cast.id !== lastCast) {
@@ -3703,15 +3714,9 @@ export function mountLake(root, bridge) {
         ui.overlayIcon.textContent = '⏸';
         ui.catchArt.toggleAttribute('hidden', true);
         ui.overlayTitle.textContent = '先歇一会儿';
-        ui.overlayText.textContent =
-          current.status === 'unknown'
-            ? bridge.text('saveUnknown')
-            : current.status === 'conflict'
-              ? bridge.text('controllerLost')
-              : '进度已保存。准备好后继续这一竿。';
-        ui.overlayButton.textContent = bridge.text(
-          current.status === 'unknown' ? 'retry' : 'resume',
-        );
+        const progress = castProgress(current.status, bridge.readonly());
+        ui.overlayText.textContent = bridge.text(progress.hint);
+        ui.overlayButton.textContent = progress.action ? bridge.text(progress.action) : '';
         ui.overlaySecondary.toggleAttribute('hidden', true);
         ui.overlayBasket.toggleAttribute('hidden', true);
       }

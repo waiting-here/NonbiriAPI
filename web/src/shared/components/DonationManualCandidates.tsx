@@ -1,6 +1,6 @@
-import { exceedsCodePointLimit } from '@shared/utils/textLimits';
+import { exceedsCodePointLimit, validManagementSearch } from '@shared/utils/textLimits';
 import { Button } from '@shared/components/ui/Button';
-import { Field, FilterBar, FormActions } from './ui';
+import { Field, TextFilterBar, FormActions } from './ui';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,7 @@ import {
 } from '@shared/operations/donationKeyModels';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
+import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
@@ -46,9 +47,9 @@ export function DonationManualCandidates({
   const scope = useCharityModelScope();
   const [params, setParams] = useSearchState();
   const prefix = `key_candidates_${keyId}`;
-  const q = params.get(`${prefix}_q`) ?? '';
-  const [searchDraft, setSearchDraft] = useState({ query: q, value: q });
-  const search = searchDraft.query === q ? searchDraft.value : q;
+  const q = (params.get(`${prefix}_q`) ?? '').trim();
+  const queryValid = validManagementSearch(q, 512);
+  const [search, setSearch] = useSearchDraft(q, `${prefix}_q`);
   const [names, setNames] = useState('');
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
@@ -71,6 +72,7 @@ export function DonationManualCandidates({
     ],
     queryFn: ({ signal }) =>
       getDonationKeyModels(role, donationId, keyId, pager.page, pager.pageSize, signal, scope, q),
+    enabled: queryValid,
     retry: false,
   });
   const mutation = useRetainedOperation<Intent, ManualCatalog>(
@@ -131,11 +133,12 @@ export function DonationManualCandidates({
     <section className="nb-stack">
       <h4>{t('common.manualCandidates.title')}</h4>
       <p>{t('common.manualCandidates.help')}</p>
-      <FilterBar
+      <TextFilterBar
+        appliedValue={q}
         query={query}
         activeCount={q ? 1 : 0}
         onReset={() => {
-          setSearchDraft({ query: '', value: '' });
+          setSearch('');
           setParams((previous) => {
             const next = new URLSearchParams(previous);
             next.delete(`${prefix}_q`);
@@ -143,74 +146,68 @@ export function DonationManualCandidates({
             return next;
           });
         }}
-        onSubmit={() => {
+        onSubmit={(term) => {
           setParams((previous) => {
             const next = new URLSearchParams(previous);
-            if (search.trim()) next.set(`${prefix}_q`, search.trim());
+            if (term) next.set(`${prefix}_q`, term);
             else next.delete(`${prefix}_q`);
             next.delete(`${prefix}_page`);
             return next;
           });
         }}
-        search={
-          <Field label={t('common.manualCandidates.search')}>
-            {(field) => (
-              <input
-                {...field}
-                type="search"
-                placeholder={t('common.manualCandidates.search')}
-                value={search}
-                maxLength={512}
-                onChange={(event) => setSearchDraft({ query: q, value: event.target.value })}
-              />
-            )}
-          </Field>
-        }
+        label={t('common.manualCandidates.search')}
+        placeholder={t('common.manualCandidates.search')}
+        value={search}
+        onChange={setSearch}
+        limit={512}
+        trim
       />
-      {query.isPending ? <LoadingState /> : null}
-      {query.error ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
-      {query.data?.candidates ? (
-        <>
-          {query.data.candidates.data.length === 0 ? (
-            <p>{t('common.manualCandidates.empty')}</p>
-          ) : (
-            <ul className="nb-list">
-              {query.data.candidates.data.map((candidate) => (
-                <li key={candidate.upstream_model_id} className="nb-row nb-stack nb-stack--xs">
-                  <strong className="nb-wrap-anywhere">{candidate.display_name}</strong>
-                  <p>
-                    {t(sourceCopy[candidate.source])} ·{' '}
-                    {t(
-                      candidate.verified
-                        ? 'common.manualCandidates.discovered'
-                        : 'common.manualCandidates.unverified',
-                    )}
-                  </p>
-                  {editable && candidate.manual_entry_id && revision ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() =>
-                        mutation.mutate({ remove: candidate.manual_entry_id!, revision })
-                      }
-                    >
-                      {t('common.manualCandidates.remove', { name: candidate.display_name })}
-                    </Button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-          <PagePagination
-            metadata={query.data.candidates.pagination}
-            requestedPage={pager.page}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-            busy={busy}
-          />
-        </>
-      ) : null}
+      <div {...pager.results(t('common.manualCandidates.title'))} className="nb-stack">
+        {queryValid && query.isPending ? <LoadingState /> : null}
+        {query.error ? (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : null}
+        {query.data?.candidates ? (
+          <>
+            {query.data.candidates.data.length === 0 ? (
+              <p>{t('common.manualCandidates.empty')}</p>
+            ) : (
+              <ul className="nb-list">
+                {query.data.candidates.data.map((candidate) => (
+                  <li key={candidate.upstream_model_id} className="nb-row nb-stack nb-stack--xs">
+                    <strong className="nb-wrap-anywhere">{candidate.display_name}</strong>
+                    <p>
+                      {t(sourceCopy[candidate.source])} ·{' '}
+                      {t(
+                        candidate.verified
+                          ? 'common.manualCandidates.discovered'
+                          : 'common.manualCandidates.unverified',
+                      )}
+                    </p>
+                    {editable && candidate.manual_entry_id && revision ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() =>
+                          mutation.mutate({ remove: candidate.manual_entry_id!, revision })
+                        }
+                      >
+                        {t('common.manualCandidates.remove', { name: candidate.display_name })}
+                      </Button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <PagePagination
+              metadata={query.data.candidates.pagination}
+              {...pager.controls}
+              busy={busy}
+            />
+          </>
+        ) : null}
+      </div>
       {editable ? (
         <fieldset className="nb-stack nb-unframed" disabled={busy || !revision}>
           <Field label={t('common.manualCandidates.names')} size="long">

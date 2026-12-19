@@ -28,7 +28,7 @@ func TestConcurrentWelfareClaimsHaveOneWinner(t *testing.T) {
 		go func(index int) {
 			defer wait.Done()
 			<-start
-			_, _, errorsSeen[index] = fixture.repository.ClaimWelfare(context.Background(), userID, mutations[index])
+			_, _, errorsSeen[index] = fixture.repository.ClaimWelfare(context.Background(), userID, mutations[index], "")
 		}(index)
 	}
 	close(start)
@@ -40,7 +40,7 @@ func TestConcurrentWelfareClaimsHaveOneWinner(t *testing.T) {
 			continue
 		}
 		if errors.Is(err, ErrRetryable) {
-			_, _, err = fixture.repository.ClaimWelfare(context.Background(), userID, mutations[index])
+			_, _, err = fixture.repository.ClaimWelfare(context.Background(), userID, mutations[index], "")
 			errorsSeen[index] = err
 		}
 		if !errors.Is(errorsSeen[index], ErrConflict) {

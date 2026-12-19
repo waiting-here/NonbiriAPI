@@ -146,7 +146,7 @@ function LoanHistoryContent({
     retry: false,
   });
   return (
-    <>
+    <div {...pager.results(text('借款明细', 'Loan history'))}>
       {query.isPending ? (
         <LoadingState />
       ) : query.error ? (
@@ -185,14 +185,12 @@ function LoanHistoryContent({
           )}
           <PagePagination
             metadata={query.data.pagination}
-            requestedPage={pager.page}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
+            {...pager.controls}
             busy={query.isFetching}
           />
         </>
       )}
-    </>
+    </div>
   );
 }
 

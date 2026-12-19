@@ -94,6 +94,39 @@ func TestBuiltInCoversAndUnavailableFishRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestLegacyExchangeOnlyReplaysTheOriginalReceipt(t *testing.T) {
+	f := newFixture(t)
+	f.open(t, "3")
+	f.fund(t, f.user, 30000)
+	ctx := f.ctx(f.user)
+	first, err := f.exchange(f.user, 1, ledger.SketchBrush, "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.tx(t, func(tx *sql.Tx) {
+		// Preserve exactly the request shape that was signed before unit prices.
+		legacy := map[string]string{"asset": "sketch_brush", "quantity": "1"}
+		d, err := f.service.beginReplay(ctx, tx, "user", f.user, key(2), "POST", userExchangeRoute, PictureBook, legacy, testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = completeReplay(ctx, tx, d, first.Value); err != nil {
+			t.Fatal(err)
+		}
+	})
+	request := ExchangeInput{Asset: ledger.SketchBrush, Quantity: "1"}
+	recovered, err := f.service.Exchange(ctx, f.user, key(2), request)
+	if err != nil || !recovered.Replayed || recovered.Value != first.Value {
+		t.Fatalf("legacy receipt changed: %v", err)
+	}
+	if _, err = f.service.Exchange(ctx, f.user, key(3), request); !errors.Is(err, ErrConflict) {
+		t.Fatalf("missing price authorized a new exchange: %v", err)
+	}
+	if got, err := f.service.Wallet(ctx, f.user); err != nil || got != first.Value.Wallet {
+		t.Fatalf("legacy request changed balances: %+v, %v", got, err)
+	}
+}
+
 func TestExchangeAtomicReplayAndPersistentCap(t *testing.T) {
 	f := newFixture(t)
 	f.open(t, "2")
@@ -201,7 +234,7 @@ func TestValidationAuthorizationAndReplayRecheck(t *testing.T) {
 	if _, e := f.exchange(f.admin, 1, ledger.SketchPaper, "1"); !errors.Is(e, authz.ErrForbidden) {
 		t.Fatalf("admin participation: %v", e)
 	}
-	if _, e := f.service.Exchange(f.ctx(f.other), f.user, key(1), ExchangeInput{ledger.SketchPaper, "1"}); !errors.Is(e, authz.ErrUnauthorized) {
+	if _, e := f.service.Exchange(f.ctx(f.other), f.user, key(1), ExchangeInput{Asset: ledger.SketchPaper, Quantity: "1", ExpectedUnitPrice: "1000"}); !errors.Is(e, authz.ErrUnauthorized) {
 		t.Fatalf("cross account: %v", e)
 	}
 	first, e := f.exchange(f.user, 3, ledger.SketchPaper, "1")

@@ -177,6 +177,78 @@ test('loads public site configuration while the home page module is still downlo
   }
 });
 
+test('a delayed legal section opens at its link and the mobile directory stays within reach', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'anonymous');
+  await mockPublicConfig(page, 'user', {
+    legal_privacy_override_en:
+      ['Account', 'Requests', 'Retention', 'Contact']
+        .map((name) => '## ' + name + '\n\n' + 'Example paragraph.\n\n'.repeat(24))
+        .join('\n\n') +
+      '| Data | Duration |\n| --- | --- |\n| Logs | 30 days |\n\n' +
+      '| Item | Source | Use | Duration |\n| --- | --- | --- | --- |\n| A | B | C | D |',
+  });
+  const delayed = deferred();
+  await page.route(USER_ORIGIN + '/api/config', async (route) => {
+    await delayed.promise;
+    await route.fallback();
+  });
+  try {
+    await page.goto(USER_ORIGIN + '/privacy#privacy-section-3');
+    await expect(page.getByRole('heading', { name: 'Privacy policy' })).toBeVisible();
+    await expect(page.locator('.legal-layout__body')).toHaveCount(0);
+    delayed.release();
+    const retention = page.locator('#privacy-section-3');
+    const requests = page.locator('#privacy-section-2');
+    const directory = page.locator('.legal-toc--mobile');
+    await expect(retention).toBeInViewport();
+    const tables = page.locator('.legal-markdown .nb-markdown__table');
+    expect(await tables.first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    const wide = tables.last();
+    expect(
+      await wide.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+        const end = el.querySelector('th:last-child')!.getBoundingClientRect().right;
+        const reachedEnd = el.scrollLeft > 0 && end <= el.getBoundingClientRect().right + 1;
+        el.scrollLeft = 0;
+        return reachedEnd && el.scrollLeft === 0;
+      }),
+    ).toBe(true);
+    await expect(directory.locator('summary')).toBeInViewport();
+    await directory.locator('summary').press('Enter');
+    await directory.getByRole('link', { name: 'Requests' }).press('Enter');
+    await expect(directory.locator('details')).not.toHaveAttribute('open', '');
+    await expect(requests).toBeFocused();
+    await expect(requests).toBeInViewport();
+    expect(await requests.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(
+      await directory.evaluate((el) => el.getBoundingClientRect().bottom),
+    );
+    await page.goBack();
+    await expect(retention).toBeInViewport();
+    await page.reload();
+    await expect(retention).toBeInViewport();
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    await page.setViewportSize({ width: 568, height: 235 });
+    await directory.locator('summary').press('Enter');
+    const contactLink = directory.getByRole('link', { name: 'Contact' });
+    await contactLink.focus();
+    await expect(contactLink).toBeInViewport({ ratio: 0.99 });
+    await expect(directory.locator('summary')).toBeInViewport({ ratio: 0.99 });
+    await contactLink.press('Enter');
+    const contact = page.locator('#privacy-section-4');
+    await expect(contact).toBeFocused();
+    await expect(contact).toBeInViewport({ ratio: 0.99 });
+    expect(await contact.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(
+      await directory.evaluate((el) => el.getBoundingClientRect().bottom),
+    );
+  } finally {
+    delayed.release();
+  }
+});
+
 test('the public shell fetches only site data and shares one legal request across footer links', async ({
   page,
 }) => {

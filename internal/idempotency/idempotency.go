@@ -201,6 +201,86 @@ type BeginInput struct {
 	ReplaySeconds int64
 }
 
+const liveControlRecord = `
+FROM idempotency_records
+WHERE scope=? AND actor_scope_hash=? AND key_hash=? AND expires_at>?`
+
+const controlReceiptQuery = "SELECT request_hash,state,http_status" + liveControlRecord
+const controlResponseQuery = "SELECT request_hash,state,http_status,response_body" + liveControlRecord
+
+// ControlApplied checks an exact, unexpired successful control mutation. It
+// never claims a key or changes an existing record. A miss cannot distinguish
+// an in-flight request from an expired one and is not proof of failure.
+// Callers must authorize the actor and the target in this read transaction.
+func ControlApplied(ctx context.Context, tx *sql.Tx, input BeginInput) (bool, error) {
+	return readReceipt(ctx, tx, input, ScopeControlMutation, nil)
+}
+
+// ControlResponse also reads the original result when the caller needs to
+// distinguish outcomes of a successful operation. The same authorization
+// requirements as ControlApplied apply. Project only the fields needed by the
+// caller, since a receipt may include balances that have since changed.
+func ControlResponse(ctx context.Context, tx *sql.Tx, input BeginInput) ([]byte, bool, error) {
+	return recordedResponse(ctx, tx, input, ScopeControlMutation)
+}
+
+// DonationApplied checks only the outcome in the donation scope.
+func DonationApplied(ctx context.Context, tx *sql.Tx, input BeginInput) (bool, error) {
+	return readReceipt(ctx, tx, input, ScopeDonation, nil)
+}
+
+// DonationResponse has the same actor, target and output restrictions as
+// ControlResponse, and accepts only requests in the donation scope.
+func DonationResponse(ctx context.Context, tx *sql.Tx, input BeginInput) ([]byte, bool, error) {
+	return recordedResponse(ctx, tx, input, ScopeDonation)
+}
+
+func recordedResponse(ctx context.Context, tx *sql.Tx, input BeginInput, scope Scope) ([]byte, bool, error) {
+	var body []byte
+	applied, err := readReceipt(ctx, tx, input, scope, &body)
+	if err != nil || !applied {
+		return nil, false, err
+	}
+	return body, true, nil
+}
+
+func readReceipt(ctx context.Context, tx *sql.Tx, input BeginInput, scope Scope, body *[]byte) (bool, error) {
+	if tx == nil || input.Scope != scope || input.DecisionNow < 0 || input.DecisionNow > maxUnixSecond {
+		return false, errors.New("invalid control receipt lookup")
+	}
+	keyHash, err := KeyHash(input.Key)
+	if err != nil {
+		return false, err
+	}
+	var storedHash []byte
+	var state string
+	var status int
+	query := controlReceiptQuery
+	columns := []any{&storedHash, &state, &status}
+	if body != nil {
+		query = controlResponseQuery
+		columns = append(columns, body)
+	}
+	err = tx.QueryRowContext(ctx, query,
+		string(input.Scope), input.ActorHash[:], keyHash[:], input.DecisionNow).Scan(columns...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read control receipt: %w", err)
+	}
+	if len(storedHash) != sha256.Size || !equalHash(storedHash, input.RequestHash) {
+		return false, ErrConflict
+	}
+	if state == "accepted" {
+		return false, ErrInProgress
+	}
+	if state != "completed" || status < 200 || status >= 300 || (body != nil && len(*body) > MaxResponseBytes) {
+		return false, ErrState
+	}
+	return true, nil
+}
+
 // Begin reserves a replay identity inside the caller's business transaction,
 // or returns the completed safe response. The caller must authenticate and
 // authorize before opening this transaction and calling Begin.

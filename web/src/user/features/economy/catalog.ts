@@ -1,4 +1,6 @@
 import { codePointEnd } from '@shared/utils/textLimits';
+import { singleFilter } from '@shared/operations/useSearchDraft';
+import { retainQueryScope } from '@shared/query/retain';
 import { clearStationSession } from '@shared/charityManagement';
 import {
   isPageNumber,
@@ -23,6 +25,7 @@ import { MODEL_TYPES, type ModelType } from '@shared/modelTypes';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { normalizeCharityCapabilityModel } from './normalize';
+import { economyKeys } from './queryKeys';
 import type { CharityCapabilityModel, DonationIntakeState } from './types';
 
 export type CatalogAvailability =
@@ -68,13 +71,10 @@ export interface CharityCatalog {
 }
 
 export const charityCatalogKeys = {
-  all: ['user', 'economy', 'charity-catalog'] as const,
+  all: economyKeys.catalogRoot,
   page: (accountID: string, filter: CatalogFilter) =>
     [
-      'user',
-      'economy',
-      'charity-catalog',
-      accountID,
+      ...economyKeys.catalog(accountID),
       filter.query,
       filter.allowedForMe,
       filter.allowedLevel,
@@ -108,7 +108,7 @@ const CATALOG_AVAILABILITIES: readonly CatalogAvailability[] = [
   'no_usable_key',
   'available',
 ];
-const MAX_QUERY_CODE_POINTS = 128;
+export const MAX_QUERY_CODE_POINTS = 128;
 
 function invalidRequest(field: string): never {
   throw new ApiError('invalid_request', `Invalid ${field}.`, 400);
@@ -144,36 +144,26 @@ function catalogPageSize(value: PageSize): PageSize {
   return value;
 }
 
-function catalogAccess(value: CatalogAccessFilter): CatalogAccessFilter {
-  if (value !== 'all' && value !== 'true' && value !== 'false') {
-    invalidRequest('catalog access filter');
-  }
-  return value;
+function isAccess(value: string): value is CatalogAccessFilter {
+  return value === 'all' || value === 'true' || value === 'false';
 }
-
-function catalogLevel(value: CatalogLevelFilter): CatalogLevelFilter {
-  if (value !== 'all' && !/^[1-6]$/.test(value)) {
-    invalidRequest('catalog allowed level filter');
-  }
-  return value;
+function isLevel(value: string): value is CatalogLevelFilter {
+  return value === 'all' || /^[1-6]$/.test(value);
 }
-
-function catalogModelType(value: CatalogModelTypeFilter): CatalogModelTypeFilter {
-  if (value !== 'all' && !(MODEL_TYPES as readonly string[]).includes(value)) {
-    invalidRequest('catalog model type filter');
-  }
-  return value;
+function isModelType(value: string): value is CatalogModelTypeFilter {
+  return value === 'all' || (MODEL_TYPES as readonly string[]).includes(value);
 }
 
 function normalizedFilter(filter: CatalogFilter): CatalogFilter {
+  if (!isAccess(filter.allowedForMe) || !isAccess(filter.currentlyAvailable))
+    invalidRequest('catalog access filter');
+  if (!isLevel(filter.allowedLevel)) invalidRequest('catalog allowed level filter');
+  if (!isModelType(filter.modelType)) invalidRequest('catalog model type filter');
   return {
+    ...filter,
     page: catalogPage(filter.page),
     pageSize: catalogPageSize(filter.pageSize),
     query: catalogQuery(filter.query),
-    allowedForMe: catalogAccess(filter.allowedForMe),
-    allowedLevel: catalogLevel(filter.allowedLevel),
-    currentlyAvailable: catalogAccess(filter.currentlyAvailable),
-    modelType: catalogModelType(filter.modelType),
   };
 }
 
@@ -186,158 +176,50 @@ export function validCatalogQuery(value: string): boolean {
   }
 }
 
-function readSingleSearchParam(
-  params: URLSearchParams,
-  name: string,
-): { value: string | undefined; needsNormalization: boolean } {
-  const values = params.getAll(name);
-  return {
-    value: values.length === 1 ? values[0] : undefined,
-    needsNormalization: values.length > 1,
+export type CatalogFilterIssues = Partial<
+  Record<keyof CharityCatalogUrlFilters, 'repeated' | 'invalid'>
+>;
+
+export function readCharityCatalogUrlState(params: URLSearchParams) {
+  const issues: CatalogFilterIssues = {};
+  const defaults = DEFAULT_CHARITY_CATALOG_FILTERS;
+  function choice<T extends string>(
+    key: Exclude<keyof CharityCatalogUrlFilters, 'query'>,
+    fallback: T,
+    valid: (raw: string) => raw is T,
+  ): T | 'all' {
+    const name = CATALOG_URL_FILTER_NAMES[key];
+    if (!params.has(name)) return fallback;
+    const raw = singleFilter(params, name);
+    if (raw !== null && valid(raw)) return raw;
+    issues[key] = raw === null ? 'repeated' : 'invalid';
+    // A missing choice gets a default. An ambiguous one has no applied chip or result.
+    return 'all';
+  }
+  const query = singleFilter(params, CATALOG_URL_FILTER_NAMES.query);
+  if (query === null) issues.query = 'repeated';
+  const filters: CharityCatalogUrlFilters = {
+    query: query ?? '',
+    allowedForMe: choice('allowedForMe', defaults.allowedForMe, isAccess),
+    allowedLevel: choice('allowedLevel', defaults.allowedLevel, isLevel),
+    currentlyAvailable: choice('currentlyAvailable', defaults.currentlyAvailable, isAccess),
+    modelType: choice('modelType', defaults.modelType, isModelType),
   };
+  return { filters, issues };
 }
 
-function readCatalogAccessParam(
-  params: URLSearchParams,
-  name: string,
-  defaultValue: CatalogAccessFilter,
-): { value: CatalogAccessFilter; needsNormalization: boolean } {
-  const single = readSingleSearchParam(params, name);
-  if (single.value === undefined) {
-    return {
-      value: defaultValue,
-      needsNormalization: single.needsNormalization,
-    };
-  }
-  if (single.value === 'all' || single.value === 'true' || single.value === 'false') {
-    return { value: single.value, needsNormalization: single.needsNormalization };
-  }
-  return { value: defaultValue, needsNormalization: true };
-}
-
-function readCatalogLevelParam(params: URLSearchParams): {
-  value: CatalogLevelFilter;
-  needsNormalization: boolean;
-} {
-  const single = readSingleSearchParam(params, CATALOG_URL_FILTER_NAMES.allowedLevel);
-  if (single.value === undefined) {
-    return {
-      value: 'all',
-      needsNormalization: single.needsNormalization,
-    };
-  }
-  if (single.value === 'all' || /^[1-6]$/.test(single.value)) {
-    return {
-      value: single.value as CatalogLevelFilter,
-      needsNormalization: single.needsNormalization,
-    };
-  }
-  return { value: 'all', needsNormalization: true };
-}
-
-function readCatalogModelTypeParam(params: URLSearchParams): {
-  value: CatalogModelTypeFilter;
-  needsNormalization: boolean;
-} {
-  const single = readSingleSearchParam(params, CATALOG_URL_FILTER_NAMES.modelType);
-  if (single.value === undefined) {
-    return { value: 'all', needsNormalization: single.needsNormalization };
-  }
-  if (single.value === 'all' || (MODEL_TYPES as readonly string[]).includes(single.value)) {
-    return { value: single.value as CatalogModelTypeFilter, needsNormalization: false };
-  }
-  return { value: 'all', needsNormalization: true };
-}
-
-export interface CharityCatalogUrlState {
-  filters: CharityCatalogUrlFilters;
-  needsNormalization: boolean;
-}
-
-/** Parse committed catalog filters without allowing malformed URL values to reach the API. */
-export function readCharityCatalogUrlState(params: URLSearchParams): CharityCatalogUrlState {
-  const queryParam = readSingleSearchParam(params, CATALOG_URL_FILTER_NAMES.query);
-  const query =
-    queryParam.value !== undefined && queryParam.value !== '' && validCatalogQuery(queryParam.value)
-      ? queryParam.value
-      : '';
-  const queryNeedsNormalization =
-    queryParam.needsNormalization ||
-    (queryParam.value !== undefined && (queryParam.value === '' || query !== queryParam.value));
-  const allowedForMe = readCatalogAccessParam(
-    params,
-    CATALOG_URL_FILTER_NAMES.allowedForMe,
-    DEFAULT_CHARITY_CATALOG_FILTERS.allowedForMe,
-  );
-  const allowedLevel = readCatalogLevelParam(params);
-  const currentlyAvailable = readCatalogAccessParam(
-    params,
-    CATALOG_URL_FILTER_NAMES.currentlyAvailable,
-    DEFAULT_CHARITY_CATALOG_FILTERS.currentlyAvailable,
-  );
-  const modelType = readCatalogModelTypeParam(params);
-  return {
-    filters: {
-      query,
-      allowedForMe: allowedForMe.value,
-      allowedLevel: allowedLevel.value,
-      currentlyAvailable: currentlyAvailable.value,
-      modelType: modelType.value,
-    },
-    needsNormalization:
-      queryNeedsNormalization ||
-      allowedForMe.needsNormalization ||
-      allowedLevel.needsNormalization ||
-      currentlyAvailable.needsNormalization ||
-      modelType.needsNormalization,
-  };
-}
-
-/** Return a canonical URL while preserving route-owned parameters such as tab. */
-export function canonicalCharityCatalogSearch(params: URLSearchParams): URLSearchParams {
-  const state = readCharityCatalogUrlState(params);
-  const next = new URLSearchParams(params);
-  if (state.filters.query === '') next.delete(CATALOG_URL_FILTER_NAMES.query);
-  else {
-    next.delete(CATALOG_URL_FILTER_NAMES.query);
-    next.set(CATALOG_URL_FILTER_NAMES.query, state.filters.query);
-  }
-  if (state.needsNormalization) {
-    next.delete(CATALOG_URL_FILTER_NAMES.allowedForMe);
-    next.set(CATALOG_URL_FILTER_NAMES.allowedForMe, state.filters.allowedForMe);
-    next.delete(CATALOG_URL_FILTER_NAMES.allowedLevel);
-    next.set(CATALOG_URL_FILTER_NAMES.allowedLevel, state.filters.allowedLevel);
-    next.delete(CATALOG_URL_FILTER_NAMES.currentlyAvailable);
-    next.set(CATALOG_URL_FILTER_NAMES.currentlyAvailable, state.filters.currentlyAvailable);
-    next.delete(CATALOG_URL_FILTER_NAMES.modelType);
-    next.set(CATALOG_URL_FILTER_NAMES.modelType, state.filters.modelType);
-  }
-  return next;
-}
-
-/** Write an explicit filter selection; `all` remains visible in the URL. */
+/** Only an explicit edit resolves a duplicate or an unrecognized value in a link. */
 export function writeCharityCatalogFilters(
   params: URLSearchParams,
-  filters: CharityCatalogUrlFilters,
+  changes: Partial<CharityCatalogUrlFilters>,
 ): URLSearchParams {
   const next = new URLSearchParams(params);
-  const normalized: CharityCatalogUrlFilters = {
-    query: catalogQuery(filters.query),
-    allowedForMe: catalogAccess(filters.allowedForMe),
-    allowedLevel: catalogLevel(filters.allowedLevel),
-    currentlyAvailable: catalogAccess(filters.currentlyAvailable),
-    modelType: catalogModelType(filters.modelType),
-  };
-  const values: [string, string][] = [
-    [CATALOG_URL_FILTER_NAMES.query, normalized.query],
-    [CATALOG_URL_FILTER_NAMES.allowedForMe, normalized.allowedForMe],
-    [CATALOG_URL_FILTER_NAMES.allowedLevel, normalized.allowedLevel],
-    [CATALOG_URL_FILTER_NAMES.currentlyAvailable, normalized.currentlyAvailable],
-    [CATALOG_URL_FILTER_NAMES.modelType, normalized.modelType],
-  ];
-  for (const [name, value] of values) {
-    next.delete(name);
-    if (value !== '') next.set(name, value);
+  for (const field of Object.keys(CATALOG_URL_FILTER_NAMES) as (keyof CharityCatalogUrlFilters)[]) {
+    const name = CATALOG_URL_FILTER_NAMES[field];
+    if (changes[field] === undefined && params.has(name)) continue;
+    const value = changes[field] ?? DEFAULT_CHARITY_CATALOG_FILTERS[field];
+    if (value === '') next.delete(name);
+    else next.set(name, value);
   }
   return next;
 }
@@ -522,8 +404,7 @@ export function useCharityCatalog(
     queryKey,
     queryFn: ({ signal }) => getCharityCatalog(filter, signal),
     enabled: enabled && Boolean(accountID),
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[3] === accountID ? previous : undefined,
+    placeholderData: accountID && enabled ? retainQueryScope(queryKey.slice(0, -2)) : undefined,
     retry: false,
     staleTime: 15_000,
   });

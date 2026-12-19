@@ -313,7 +313,7 @@ function RiskBody({ canConfigure, rights, embedded, ...permissions }: ReviewProp
       {tab === 'users' && (
         <div className="review-entry" ref={entry} hidden={selectedUser !== null}>
           <Lookup inspect={(id) => inspect(id, undefined, true)} c={c} />
-          <Fold plain title={t('common.audit.presentation.basis')}>
+          <Fold plain className="nb-fold--inline" title={t('common.audit.presentation.basis')}>
             <p>{c.caveat}</p>
             <p>{c.configHelp}</p>
             <p>{c.autoBanHelp}</p>

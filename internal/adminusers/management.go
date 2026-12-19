@@ -143,7 +143,11 @@ func usersCursorOwner(query UserListQuery, role managementRole, actorID int64) s
 	if query.IsBanned != nil {
 		filter = strconv.FormatBool(*query.IsBanned)
 	}
-	return filterOwner("users", role.actorKind(), strconv.FormatInt(actorID, 10), filter, query.Q, strconv.Itoa(query.Level), strconv.FormatInt(query.UserID, 10))
+	parts := []string{"users", role.actorKind(), strconv.FormatInt(actorID, 10), filter, query.Q, strconv.Itoa(query.Level), strconv.FormatInt(query.UserID, 10)}
+	if query.DiscordID != "" {
+		parts = append(parts, query.DiscordID)
+	}
+	return filterOwner(parts...)
 }
 
 func (s *Service) authorizeManagementTx(ctx context.Context, tx *sql.Tx, actorID int64, role managementRole, allowTrainee bool) (bool, error) {

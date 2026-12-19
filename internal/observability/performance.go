@@ -197,7 +197,8 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 func (p *Performance) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
-		finish := p.begin(performanceKey{performanceRoute(r.URL.Path), performanceMethod(r.Method)})
+		key := performanceKey{performanceRoute(r.URL.Path), performanceMethod(r.Method)}
+		finish := p.begin(key)
 		writer := &performanceWriter{ResponseWriter: w, started: started}
 		returned := false
 		defer func() {
@@ -208,7 +209,7 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 			}
 			finish(elapsed, first, !returned || writer.status >= 500, r.Context().Err() != nil)
 		}()
-		root := "http." + performanceMethod(r.Method) + "." + performanceRoute(r.URL.Path)
+		root := "http." + key.method + "." + key.route
 		ctx := context.WithValue(p.Context(r.Context()), connectionRootKey{}, root)
 		next.ServeHTTP(writer, r.WithContext(ctx))
 		returned = true
@@ -448,9 +449,12 @@ func logQueryRoute(path string) string {
 		switch tail {
 		case "export.csv", "export.json":
 			return root + "/" + tail
-		default:
-			return root + "/{id}"
+		case "pressure", "diagnostic-capacity":
+			if root != "/api/logs" {
+				return root + "/" + tail
+			}
 		}
+		return root + "/{id}"
 	}
 	return ""
 }

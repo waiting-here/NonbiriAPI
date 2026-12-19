@@ -34,6 +34,32 @@ func TestConnectionOccupancyAcrossWindowsAndCancellation(t *testing.T) {
 	})
 }
 
+func TestRetentionWriterContextAcceptsOnlyFixedDomains(t *testing.T) {
+	p := NewPerformance()
+	for _, domain := range []string{"ledger", "terminal_requests", "request_logs", "private-number", "ledger/23"} {
+		ctx := RetentionWriterContext(t.Context(), domain)
+		p.StartConnectionSpan(ctx, "transaction")(nil)
+	}
+	rows, httpStats := p.drain()
+	if len(rows) != 4 || httpStats != (HTTPPerformance{}) {
+		t.Fatal(rows, httpStats)
+	}
+	for _, row := range rows {
+		switch row.Route {
+		case "occupancy.transaction.retention.ledger", "occupancy.transaction.retention.terminal_requests", "occupancy.transaction.retention.request_logs":
+			if row.Completed != 1 {
+				t.Fatal(row)
+			}
+		case "occupancy.transaction.unclassified":
+			if row.Completed != 2 {
+				t.Fatal(row)
+			}
+		default:
+			t.Fatal(row)
+		}
+	}
+}
+
 func TestConnectionOccupancyUsesOnlyFixedHTTPAndOperationRoots(t *testing.T) {
 	p := NewPerformance()
 	p.StartConnectionSpan(t.Context(), "private SQL")(nil)

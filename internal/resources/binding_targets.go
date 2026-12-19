@@ -25,12 +25,12 @@ func listBindingsTx(ctx context.Context, tx *sql.Tx, userID, modelID int64) ([]B
 }
 
 func readBindingsTx(ctx context.Context, tx *sql.Tx, userID, modelID int64, includeLabels bool) ([]Binding, error) {
-	serviceName := "''"
+	labels := "'',''"
 	if includeLabels {
-		serviceName = ownedServiceName
+		labels = ownedBindingLabels
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT b.id,b.ord,t.id,t.revision,t.endpoint_key_id,t.upstream_model_id,t.native_service_mask,
- e.id,e.connector_type,e.base_url,e.note,k.note,k.display_head,k.display_tail,k.credential_id,k.credential_version,k.grant_revision,`+serviceName+`
+ e.id,e.connector_type,e.base_url,e.note,k.note,k.display_head,k.display_tail,k.credential_id,k.credential_version,k.grant_revision,`+labels+`
  FROM model_bindings b JOIN models m ON m.id=b.model_id JOIN model_binding_targets t ON t.binding_id=b.id
  JOIN endpoint_key_current_credentials k ON k.id=t.endpoint_key_id JOIN endpoints e ON e.id=k.endpoint_id
  WHERE m.user_id=? AND m.id=? AND e.user_id=? ORDER BY b.ord,b.id,t.ord,t.id`, userID, modelID, userID)
@@ -46,7 +46,7 @@ func readBindingsTx(ctx context.Context, tx *sql.Tx, userID, modelID int64, incl
 		var ord int
 		var target BindingTarget
 		var endpointNote, keyNote, head, tail string
-		if err := rows.Scan(&bindingID, &ord, &targetID, &revision, &keyID, &target.UpstreamModelID, &mask, &endpointID, &target.ConnectorType, &target.BaseURL, &endpointNote, &keyNote, &head, &tail, &credentialID, &version, &grantRevision, &target.ConnectionName); err != nil {
+		if err := rows.Scan(&bindingID, &ord, &targetID, &revision, &keyID, &target.UpstreamModelID, &mask, &endpointID, &target.ConnectorType, &target.BaseURL, &endpointNote, &keyNote, &head, &tail, &credentialID, &version, &grantRevision, &target.ConnectionName, &target.CredentialNote); err != nil {
 			rows.Close()
 			return nil, err
 		}

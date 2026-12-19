@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
+import { ErrorState, LoadingState } from '@shared/components/States';
 import { getDetail, getWallet } from '@shared/limitedactivities/api';
 import { usePictureBookText } from '@shared/picturebook/copy';
 import { useUserSession } from '../../data';
@@ -42,18 +42,7 @@ function Experience({ account }: { readonly account: string }) {
         {wallet.error ? (
           <ErrorState error={wallet.error} onRetry={() => void wallet.refetch()} />
         ) : null}
-        {models.data && catalog.length === 0 ? (
-          <Card>
-            <h2>{t('创作图片', 'Create images')}</h2>
-            <EmptyState
-              title={t('暂无已开放的图像模型。', 'No image models have been made available.')}
-              body={t(
-                '管理员开放图像模型后即可在此提交创作任务。',
-                'Image creation will open here once an administrator enables a model.',
-              )}
-            />
-          </Card>
-        ) : models.data ? (
+        {models.data ? (
           <ModelForm
             account={account}
             models={catalog}

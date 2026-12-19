@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -354,7 +353,7 @@ func (service *Service) ListUsers(ctx context.Context, adminID int64, query User
 
 func (service *Service) listUsers(ctx context.Context, adminID int64, role managementRole, query UserListQuery) (Page[AdminUser], error) {
 	limit := normalizePageLimit(query.Page, query.Cursor, query.Limit)
-	if limit == 0 || query.Level < 0 || query.Level > 6 {
+	if limit == 0 || query.Level < 0 || query.Level > 6 || query.UserID < 0 || (query.DiscordID != "" && !validDiscordID(query.DiscordID)) {
 		return Page[AdminUser]{}, ErrInvalidRequest
 	}
 	if query.Page != nil {
@@ -384,34 +383,12 @@ func (service *Service) listUsers(ctx context.Context, adminID int64, role manag
 	if err != nil {
 		return Page[AdminUser]{}, err
 	}
-	args := []any{query.Q, query.Q, query.Q, query.UserID, query.UserID, after}
-	filter := ""
-	if query.IsBanned != nil {
-		filter = " AND (CASE WHEN is_banned=1 AND (banned_until IS NULL OR banned_until>?) THEN 1 ELSE 0 END)=?"
-		want := 0
-		if *query.IsBanned {
-			want = 1
-		}
-		args = append(args, now, want)
+	filter, args := activeUserFilter(query, config, now)
+	if after > 0 {
+		filter += " AND id>?"
+		args = append(args, after)
 	}
-	if query.Level != 0 {
-		// Fixed-width big-endian unsigned blobs compare in numeric order.
-		filter += " AND COALESCE(level, MAX(auto_level"
-		for level := 2; level <= 4; level++ {
-			filter += ", CASE WHEN ? > 0 AND donation_credit_mag >= ? THEN ? ELSE 1 END"
-			var threshold db.U128
-			binary.BigEndian.PutUint64(threshold[8:], uint64(config.thresholds[level]))
-			args = append(args, config.thresholds[level], db.EncodeU128(threshold), level)
-		}
-		filter += ")) = ?"
-		args = append(args, query.Level)
-	}
-	selection, args, metadata, err := listPageQuery(ctx, tx, `
-SELECT id FROM users
-WHERE is_admin=0
- AND (?='' OR instr(username,?)>0 OR instr(COALESCE(discord_id,''),?)>0)
- AND (?=0 OR id=?)
- AND id>?`+filter, ` ORDER BY id ASC`, ` ORDER BY id ASC`, args, query.Page, limit)
+	selection, args, metadata, err := listPageQuery(ctx, tx, `SELECT id `+filter, ` ORDER BY id ASC`, ` ORDER BY id ASC`, args, query.Page, limit)
 	if err != nil {
 		return Page[AdminUser]{}, err
 	}
@@ -1051,23 +1028,55 @@ func (service *Service) setBan(ctx context.Context, adminID, userID int64, role 
 	return MutationResult[struct{}]{Status: http.StatusNoContent, Body: []byte{}}, nil
 }
 
-func beginControlMutation(ctx context.Context, tx *sql.Tx, adminID int64, role managementRole, control ControlMutation, now int64) (idempotency.Decision, error) {
+func controlReceiptInput(adminID int64, role managementRole, control ControlMutation, now int64) (idempotency.BeginInput, error) {
 	actor, err := idempotency.ActorScopeHash(role.actorKind(), strconv.FormatInt(adminID, 10))
 	if err != nil {
-		return idempotency.Decision{}, ErrInvalidRequest
+		return idempotency.BeginInput{}, ErrInvalidRequest
 	}
-	managementlog.ChangedFields(ctx, control.CanonicalBody)
 	digest, err := idempotency.RequestDigest(idempotency.DigestInput{
 		ActorScopeHash: actor, Method: control.Method, Route: control.Route,
 		PathResourceIDs: control.PathIDs, Body: control.CanonicalBody,
 	})
 	if err != nil {
-		return idempotency.Decision{}, ErrInvalidRequest
+		return idempotency.BeginInput{}, ErrInvalidRequest
 	}
-	decision, err := idempotency.Begin(ctx, tx, idempotency.BeginInput{
+	return idempotency.BeginInput{
 		Scope: idempotency.ScopeControlMutation, ActorHash: actor, Key: control.IdempotencyKey,
 		RequestHash: digest, DecisionNow: now,
-	})
+	}, nil
+}
+
+// controlReceiptStatus runs inside the same read transaction that authorized
+// the actor and target. A missing receipt is not a decision to replay.
+func (s *Service) controlReceiptStatus(ctx context.Context, tx *sql.Tx, actor int64, role managementRole, control ControlMutation) (string, error) {
+	now := s.now().Unix()
+	if !validNow(now) {
+		return "", ErrUnavailable
+	}
+	input, err := controlReceiptInput(actor, role, control, now)
+	if err != nil {
+		return "", err
+	}
+	applied, err := idempotency.ControlApplied(ctx, tx, input)
+	if errors.Is(err, idempotency.ErrConflict) || errors.Is(err, idempotency.ErrInProgress) {
+		return "", ErrConflict
+	}
+	if err != nil {
+		return "", classifyDatabaseError("check control receipt", err)
+	}
+	if applied {
+		return "applied", nil
+	}
+	return "not_recorded", nil
+}
+
+func beginControlMutation(ctx context.Context, tx *sql.Tx, adminID int64, role managementRole, control ControlMutation, now int64) (idempotency.Decision, error) {
+	input, err := controlReceiptInput(adminID, role, control, now)
+	if err != nil {
+		return idempotency.Decision{}, err
+	}
+	managementlog.ChangedFields(ctx, control.CanonicalBody)
+	decision, err := idempotency.Begin(ctx, tx, input)
 	if errors.Is(err, idempotency.ErrConflict) || errors.Is(err, idempotency.ErrInProgress) {
 		return idempotency.Decision{}, ErrConflict
 	}

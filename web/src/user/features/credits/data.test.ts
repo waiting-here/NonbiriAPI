@@ -33,6 +33,29 @@ afterEach(() => {
 });
 
 describe('owner credit history projection', () => {
+  it('sends a complete ID and rejects an unrelated line in its response', async () => {
+    const fetchMock = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify(page), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const filter = { page: '1', page_size: 20, request_id: entry.request_id } as const;
+    expect((await loadHistory(filter)).data).toEqual([entry]);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      '/api/credits/history?page=1&page_size=20&request_id=' + entry.request_id,
+    );
+    await expect(
+      loadHistory({ ...filter, request_id: 'req_' + 'A'.repeat(22) }),
+    ).rejects.toMatchObject({ code: 'invalid_response' });
+    for (const request_id of ['', entry.request_id + '0', entry.operation_id]) {
+      expect(() => loadHistory({ ...filter, request_id })).toThrow();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('preserves wide signed decimal values without coercion', () => {
     expect(normalizeHistory(page).current_balance).toBe('9000000000000.007');
     expect(normalizeHistory({ ...page, data: [{ ...entry, delta: '-0.007' }] }).data[0].delta).toBe(

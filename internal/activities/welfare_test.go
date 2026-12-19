@@ -20,7 +20,7 @@ func TestWelfareZeroValuesThresholdBoundaryAndDailySlot(t *testing.T) {
 	fixture.setActivityConfig(true, true, false, 0, 0)
 
 	zero, facts, err := fixture.repository.ClaimWelfare(context.Background(), user,
-		fixture.control(http.MethodPost, routeWelfareClaims, nil))
+		fixture.control(http.MethodPost, routeWelfareClaims, nil), "")
 	if err != nil {
 		t.Fatalf("zero-cap claim: %v", err)
 	}
@@ -32,7 +32,7 @@ func TestWelfareZeroValuesThresholdBoundaryAndDailySlot(t *testing.T) {
 		t.Fatalf("zero award consumed claim: count=%d err=%v", claims, err)
 	}
 	if _, _, err := fixture.repository.ClaimWelfare(context.Background(), equalUser,
-		fixture.control(http.MethodPost, routeWelfareClaims, nil)); !errors.Is(err, ErrConflict) {
+		fixture.control(http.MethodPost, routeWelfareClaims, nil), ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("assets == threshold error = %v", err)
 	}
 
@@ -42,7 +42,7 @@ func TestWelfareZeroValuesThresholdBoundaryAndDailySlot(t *testing.T) {
 	}
 	fixture.setActivityConfig(true, true, false, 0, 100)
 	paid, facts, err := fixture.repository.ClaimWelfare(context.Background(), user,
-		fixture.control(http.MethodPost, routeWelfareClaims, nil))
+		fixture.control(http.MethodPost, routeWelfareClaims, nil), "")
 	if err != nil {
 		t.Fatalf("paid claim: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestWelfareZeroValuesThresholdBoundaryAndDailySlot(t *testing.T) {
 		t.Fatalf("welfare export=%+v err=%v", exported.WelfareClaims, err)
 	}
 	if _, _, err := fixture.repository.ClaimWelfare(context.Background(), user,
-		fixture.control(http.MethodPost, routeWelfareClaims, nil)); !errors.Is(err, ErrConflict) {
+		fixture.control(http.MethodPost, routeWelfareClaims, nil), ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second successful daily claim error = %v", err)
 	}
 }
@@ -69,11 +69,11 @@ func TestWelfareControlMutationExactReplay(t *testing.T) {
 	fixture.fundPool(welfarePool, 1000)
 	fixture.setActivityConfig(true, true, false, 0, 100)
 	mutation := fixture.control(http.MethodPost, routeWelfareClaims, nil)
-	first, _, err := fixture.repository.ClaimWelfare(context.Background(), user, mutation)
+	first, _, err := fixture.repository.ClaimWelfare(context.Background(), user, mutation, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, facts, err := fixture.repository.ClaimWelfare(context.Background(), user, mutation)
+	second, facts, err := fixture.repository.ClaimWelfare(context.Background(), user, mutation, "")
 	if err != nil {
 		t.Fatal(err)
 	}

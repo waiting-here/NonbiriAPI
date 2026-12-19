@@ -1,20 +1,17 @@
+import { responseOutcomeUnknown } from '@shared/operations/api';
+import { startAttempt, withinWindow, type Attempt } from '@shared/operations/receiptAttempt';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-  type MutateOptions,
-} from '@tanstack/react-query';
+import { keyExpiryDeadline } from '@shared/operations/resourceHealth';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   captureStationSession,
   clearStationSession,
-  isStationSessionChanged,
   StationSessionChangedError,
   stationSessionMatches,
 } from '@shared/charityManagement';
-import { ApiError, isApiError, isUnauthorized } from '@shared/query/http';
+import { ApiError, isUnauthorized } from '@shared/query/http';
 import { creditHistoryKeys } from '../credits/queries';
 import {
   claimWelfare,
@@ -24,33 +21,33 @@ import {
   getActivities,
   getDonationIntake,
   getDonation,
-  isResponseUnknown,
+  checkWelfareClaim,
+  checkThursdayContribution,
   terminateDonation,
   withdrawDonation,
   type CreateDonationInput,
 } from './api';
 import { connectActivityAccountEvents } from './accountEvents';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
 import type { ActivitiesSnapshot, Donation } from './types';
 
-export const economyKeys = {
-  all: ['user', 'economy'] as const,
-  donationIntake: ['user', 'economy', 'donation-intake'] as const,
-  donations: ['user', 'economy', 'donations'] as const,
-  donation: (id: string) => ['user', 'economy', 'donations', id] as const,
-  endpointChoicesRoot: ['user', 'economy', 'endpoint-choices'] as const,
-  activities: ['user', 'economy', 'activities'] as const,
-};
+import { economyKeys } from './queryKeys';
+
+export { economyKeys } from './queryKeys';
+
+function requireEconomyAccount(queryClient: QueryClient, accountID?: string) {
+  const station = captureStationSession(queryClient, 'steward');
+  if (accountID !== undefined && JSON.parse(station.subject)[1] !== accountID) {
+    throw new StationSessionChangedError();
+  }
+  return station;
+}
 
 export async function economySessionRequest<T>(
   queryClient: QueryClient,
   request: () => Promise<T>,
   accountID?: string,
 ): Promise<T> {
-  const station = captureStationSession(queryClient, 'steward');
-  if (accountID !== undefined && JSON.parse(station.subject)[1] !== accountID) {
-    throw new StationSessionChangedError();
-  }
+  const station = requireEconomyAccount(queryClient, accountID);
   try {
     const value = await request();
     if (!stationSessionMatches(queryClient, 'steward', station)) {
@@ -78,23 +75,22 @@ export function useDonationIntake(enabled = true) {
   });
 }
 
-export function useDonation(id: string | undefined, enabled = true) {
+export function useDonation(accountID: string | undefined, id: string | undefined) {
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: id ? economyKeys.donation(id) : ([...economyKeys.donations, 'none'] as const),
+    queryKey:
+      accountID && id
+        ? economyKeys.donation(accountID, id)
+        : ([...economyKeys.donations, 'none'] as const),
     queryFn: ({ signal }) => {
-      if (!id) throw new Error('A donation id is required.');
-      return economySessionRequest(queryClient, () => getDonation(id, signal));
+      if (!accountID || !id) throw new Error('A donation and its owner are required.');
+      return economySessionRequest(queryClient, () => getDonation(id, signal), accountID);
     },
-    enabled: enabled && Boolean(id),
+    enabled: Boolean(accountID && id),
   });
-  useRateLimitRefresh(
-    enabled
-      ? (query.data?.keys
-          .filter((key) => key.charityState === 'rate_limited')
-          .map((key) => key.rateLimitedUntil) ?? [])
-      : [],
-    () => query.refetch({ throwOnError: true }),
+  useSnapshotRefresh(
+    query,
+    query.data?.keys.map((key) => keyExpiryDeadline(key.charityState, key.expiresAt)) ?? [],
   );
   return query;
 }
@@ -103,12 +99,14 @@ async function reconcileDonations(
   queryClient: QueryClient,
   donationId?: string,
   includeIntake = false,
-): Promise<void> {
-  await economySessionRequest(queryClient, async () => {
+) {
+  return economySessionRequest(queryClient, async () => {
     const station = captureStationSession(queryClient, 'steward');
+    const accountID = JSON.parse(station.subject)[1] as string;
+    const detailKey = donationId ? economyKeys.donation(accountID, donationId) : undefined;
     const roots = [
-      economyKeys.donations,
-      economyKeys.endpointChoicesRoot,
+      economyKeys.owner(accountID),
+      economyKeys.choices(accountID),
       ...(includeIntake ? [economyKeys.donationIntake] : []),
     ];
     await Promise.all(roots.map((queryKey) => queryClient.cancelQueries({ queryKey })));
@@ -127,15 +125,13 @@ async function reconcileDonations(
     }
     if (
       donationId &&
-      !queryClient
-        .getQueryCache()
-        .find({ queryKey: economyKeys.donation(donationId), exact: true })
-        ?.isActive()
+      detailKey &&
+      !queryClient.getQueryCache().find({ queryKey: detailKey, exact: true })?.isActive()
     ) {
       const value = await getDonation(donationId);
       if (!stationSessionMatches(queryClient, 'steward', station))
         throw new StationSessionChangedError();
-      queryClient.setQueryData(economyKeys.donation(donationId), value);
+      queryClient.setQueryData(detailKey, value);
     }
     await Promise.all(
       roots
@@ -144,134 +140,59 @@ async function reconcileDonations(
           queryClient.refetchQueries({ queryKey, type: 'active' }, { throwOnError: true }),
         ),
     );
+    return detailKey ? queryClient.getQueryState<Donation>(detailKey) : undefined;
   });
 }
 
-function isStationBoundaryError(error: unknown): boolean {
-  return (
-    isStationSessionChanged(error) ||
-    isUnauthorized(error) ||
-    (isApiError(error) && error.code === 'forbidden')
-  );
-}
+type OwnerAction = { id: string; expectedRevision: string };
 
-interface AuthoritativeReconciliation {
-  reconcileGeneration: number;
-  reconcileError: unknown;
-  isReconciling: boolean;
-  runReconcile: (request: () => Promise<unknown>) => Promise<void>;
-  retryReconcile: () => Promise<void>;
-}
-
-function useAuthoritativeReconciliation(): AuthoritativeReconciliation {
-  const [reconcileGeneration, setReconcileGeneration] = useState(0);
-  const [reconcileError, setReconcileError] = useState<unknown>(null);
-  const [isReconciling, setIsReconciling] = useState(false);
-  const requestRef = useRef<(() => Promise<unknown>) | null>(null);
-  const inFlightRef = useRef<Promise<void> | null>(null);
-
-  const runReconcile = useCallback((request: () => Promise<unknown>) => {
-    requestRef.current = request;
-    if (inFlightRef.current) return inFlightRef.current;
-    setIsReconciling(true);
-    setReconcileError(null);
-    const operation = Promise.resolve()
-      .then(request)
-      .then(() => {
-        setReconcileGeneration((current) => current + 1);
-        setReconcileError(null);
-      })
-      .catch((error: unknown) => {
-        setReconcileError(error);
-      })
-      .finally(() => {
-        if (inFlightRef.current === operation) inFlightRef.current = null;
-        setIsReconciling(false);
-      });
-    inFlightRef.current = operation;
-    return operation;
-  }, []);
-
-  const retryReconcile = useCallback(() => {
-    const request = requestRef.current;
-    return request ? runReconcile(request) : Promise.resolve();
-  }, [runReconcile]);
-
-  return {
-    reconcileGeneration,
-    reconcileError,
-    isReconciling,
-    runReconcile,
-    retryReconcile,
-  };
-}
-
-interface PreparedDonation<T> {
-  variables: T;
-  station?: ReturnType<typeof captureStationSession>;
-  error?: unknown;
-}
-
-function useDonationOperation<T>(
-  execute: (variables: T) => Promise<Donation>,
-  reconcile: (client: QueryClient, variables: T) => Promise<void>,
+function useDonationOperation<T extends OwnerAction>(
+  execute: (variables: T, key: string, signal: AbortSignal) => Promise<Donation>,
 ) {
   const client = useQueryClient();
-  const reconciliation = useAuthoritativeReconciliation();
-  const current = (input: PreparedDonation<T>) =>
-    input.station !== undefined && stationSessionMatches(client, 'steward', input.station);
-  const prepare = (variables: T): PreparedDonation<T> => {
+  const [reconcileGeneration, setGeneration] = useState(0);
+  const [reading, setReading] = useState(false);
+  const operation = useRetainedOperation<T, Donation>(
+    (variables, key, context) => execute(variables, key, context.signal),
+    async (input, error, context) => {
+      const detail = await reconcileDonations(client, input.id);
+      context.assertCurrent();
+      const current = detail?.data;
+      if (
+        !current ||
+        current.id !== input.id ||
+        detail.error ||
+        detail.isInvalidated ||
+        detail.fetchStatus !== 'idle' ||
+        BigInt(current.revision) < BigInt(input.expectedRevision)
+      )
+        throw new ApiError('service_unavailable', 'Could not verify the current donation.', 503);
+      setGeneration((previous) => previous + 1);
+      // Every owner change advances the version. A matching value by itself
+      // cannot prove which page wrote it, or authorize replay on a new version.
+      if (error)
+        return current.revision === input.expectedRevision
+          ? { retryAllowed: true }
+          : { operationSuperseded: true };
+    },
+    economyKeys.donations,
+  );
+  const retryReconcile = async () => {
+    if (reading || operation.isChecking || operation.isPending) return;
+    if (!operation.isSuccess) return operation.check();
+    setReading(true);
     try {
-      return { variables, station: captureStationSession(client, 'steward') };
-    } catch (error) {
-      return { variables, error };
+      await operation.refresh();
+    } finally {
+      setReading(false);
     }
   };
-  const mutation = useMutation<Donation, Error, PreparedDonation<T>>({
-    retry: false,
-    mutationFn: async (input) => {
-      if (input.error) throw input.error;
-      if (!current(input)) throw new StationSessionChangedError();
-      return economySessionRequest(client, async () => {
-        const result = await execute(input.variables);
-        if (!current(input)) throw new StationSessionChangedError();
-        return result;
-      });
-    },
-    onSettled: (_data, error, input) => {
-      if (isStationBoundaryError(error) || !current(input)) return;
-      return reconciliation.runReconcile(() => {
-        if (!current(input)) throw new StationSessionChangedError();
-        return reconcile(client, input.variables);
-      });
-    },
-  });
-  const callbacks = (
-    options: MutateOptions<Donation, Error, T> | undefined,
-  ): MutateOptions<Donation, Error, PreparedDonation<T>> => ({
-    onSuccess: (result, input, context, mutationContext) => {
-      if (current(input)) options?.onSuccess?.(result, input.variables, context, mutationContext);
-    },
-    onError: (error, input, context, mutationContext) => {
-      if (current(input)) options?.onError?.(error, input.variables, context, mutationContext);
-    },
-    onSettled: (result, error, input, context, mutationContext) => {
-      if (current(input))
-        options?.onSettled?.(result, error, input.variables, context, mutationContext);
-    },
-  });
   return {
-    ...mutation,
-    ...reconciliation,
-    variables: mutation.variables?.variables,
-    mutate: (input: T, options?: MutateOptions<Donation, Error, T>) =>
-      mutation.mutate(prepare(input), callbacks(options)),
-    mutateAsync: async (variables: T, options?: MutateOptions<Donation, Error, T>) => {
-      const input = prepare(variables);
-      const result = await mutation.mutateAsync(input, callbacks(options));
-      if (!current(input)) throw new StationSessionChangedError();
-      return result;
-    },
+    ...operation,
+    reconcileGeneration,
+    reconcileError: operation.refreshError,
+    isReconciling: operation.isChecking || reading,
+    retryReconcile,
   };
 }
 
@@ -279,40 +200,34 @@ export function useCreateDonation() {
   const client = useQueryClient();
   return useRetainedOperation<CreateDonationInput, Donation>(
     (input, key, context) => createDonation(input, key, context.signal),
-    (_input, error) => {
+    async (_input, error) => {
       // A list refresh cannot establish whether this particular POST was saved.
       if (
         error &&
         !(error instanceof ApiError && (error.status === 409 || error.code === 'result_unknown'))
       )
         return;
-      return reconcileDonations(client, undefined, true);
+      await reconcileDonations(client, undefined, true);
     },
     economyKeys.all,
   );
 }
 
 export function useEditDonation() {
-  return useDonationOperation(
-    (input: { id: string; description: string; expectedRevision: string }) =>
-      editDonation(input.id, input.description, input.expectedRevision),
-    (client, input) => reconcileDonations(client, input.id),
+  return useDonationOperation<OwnerAction & { description: string }>((input, key, signal) =>
+    editDonation(input.id, input.description, input.expectedRevision, key, signal),
   );
 }
 
 export function useWithdrawDonation() {
-  return useDonationOperation(
-    (input: { id: string; expectedRevision: string }) =>
-      withdrawDonation(input.id, input.expectedRevision),
-    (client, input) => reconcileDonations(client, input.id),
+  return useDonationOperation<OwnerAction>((input, key, signal) =>
+    withdrawDonation(input.id, input.expectedRevision, key, signal),
   );
 }
 
 export function useTerminateDonation() {
-  return useDonationOperation(
-    (input: { id: string; expectedRevision: string }) =>
-      terminateDonation(input.id, input.expectedRevision),
-    (client, input) => reconcileDonations(client, input.id),
+  return useDonationOperation<OwnerAction>((input, key, signal) =>
+    terminateDonation(input.id, input.expectedRevision, key, signal),
   );
 }
 
@@ -341,8 +256,12 @@ export function useActivities(enabled = true) {
 async function reconcileActivities(
   queryClient: QueryClient,
   signal?: AbortSignal,
+  account?: string,
 ): Promise<ActivitiesSnapshot> {
+  const station = requireEconomyAccount(queryClient, account);
   await queryClient.cancelQueries({ queryKey: economyKeys.activities, exact: true });
+  if (signal?.aborted || !stationSessionMatches(queryClient, 'steward', station))
+    throw new StationSessionChangedError();
   const beforeData = queryClient.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
   const beforeUpdatedAt =
     queryClient.getQueryState<ActivitiesSnapshot>(economyKeys.activities)?.dataUpdatedAt ?? 0;
@@ -357,43 +276,155 @@ async function reconcileActivities(
   return snapshot;
 }
 
-export function useClaimWelfare(account: string) {
-  const queryClient = useQueryClient();
-  const reconciliation = useAuthoritativeReconciliation();
-  const mutation = useMutation({
-    mutationFn: () => economySessionRequest(queryClient, claimWelfare, account),
+type EntryInput = { periodId: string; expectedRevision: string };
+
+function useActivityAction<Input, Result, Receipt extends object>(
+  account: string,
+  write: (input: Input, key: string, signal: AbortSignal) => Promise<Result>,
+  check: (input: Input, key: string, signal: AbortSignal) => Promise<Receipt | null>,
+  canRetry: (input: Input, snapshot: ActivitiesSnapshot) => boolean,
+) {
+  const client = useQueryClient();
+  const [recovered, setRecovered] = useState<Receipt | null>(null);
+  const [decision, setDecision] = useState<'retry' | 'changed' | 'expired' | null>(null);
+  // A receipt describes one user's attempt. The live snapshot may also
+  // contain later claims, other entries or a new period.
+  const latest = useMutation({
     retry: false,
-    onSettled: (_data, error) => {
-      if (isStationBoundaryError(error)) return;
-      if (!error || isResponseUnknown(error)) {
-        void queryClient.invalidateQueries({ queryKey: creditHistoryKeys.account(account) });
-      }
-      return reconciliation.runReconcile(() => reconcileActivities(queryClient));
-    },
+    mutationFn: (signal: AbortSignal | undefined) => reconcileActivities(client, signal, account),
   });
-  return { ...mutation, ...reconciliation };
+  const stillCurrent = (input: Input) => {
+    const current = client.getQueryData<ActivitiesSnapshot>(economyKeys.activities);
+    return !!current && canRetry(input, current);
+  };
+  const operation = useRetainedOperation<Attempt<Input>, Result>(
+    ({ input }, key, context) => {
+      requireEconomyAccount(client, account);
+      setRecovered(null);
+      setDecision(null);
+      return write(input, key, context.signal);
+    },
+    async (attempt, error, context) => {
+      const { input } = attempt;
+      const readReceipt = async () => {
+        const key = context.operationKey;
+        if (!key) throw error;
+        const value = await economySessionRequest(
+          client,
+          () => check(input, key, context.signal),
+          account,
+        );
+        context.assertCurrent();
+        if (value) setRecovered(value);
+        return value;
+      };
+      const uncertain = error && responseOutcomeUnknown(error);
+      let proof: Receipt | null | undefined;
+      let checkError: unknown;
+      if (uncertain) {
+        setDecision(null);
+        try {
+          proof = await readReceipt();
+        } catch (failure) {
+          context.assertCurrent();
+          checkError = failure;
+        }
+      }
+      if (!error || uncertain) {
+        void client.invalidateQueries({ queryKey: creditHistoryKeys.account(account) });
+      }
+      const fresh = await latest.mutateAsync(context.signal).catch(() => undefined);
+      context.assertCurrent();
+      if (proof) return { operationConfirmed: true };
+      if (checkError) throw checkError;
+      if (!fresh || proof !== null) return;
+      if (!withinWindow(attempt)) {
+        setDecision('expired');
+        return { operationSuperseded: true };
+      }
+      if (!stillCurrent(input)) {
+        // The original write may have committed between the miss and this
+        // new revision. Confirm only our own receipt, never the live count.
+        if (await readReceipt()) return { operationConfirmed: true };
+        setDecision('changed');
+        return { operationSuperseded: true };
+      }
+      setDecision('retry');
+      return { retryAllowed: true };
+    },
+    economyKeys.activities,
+    { reconcileRejected: true },
+  );
+  const unknown = operation.outcome === 'unknown';
+  const active = operation.variables !== undefined;
+  const reconcileError = active ? (latest.error ?? operation.refreshError) : null;
+  const isReconciling = operation.isChecking || latest.isPending;
+  const busy = isReconciling || operation.isPending;
+  const retryable = unknown && decision === 'retry' && !reconcileError;
+  const retry = async () => {
+    const original = operation.variables;
+    if (!original || !retryable || busy) return;
+    if (!(await operation.checkForRetry())) return;
+    // A tab can receive an SSE snapshot or resume from suspension while
+    // checking. Revalidate the in-memory view immediately before dispatch.
+    if (!withinWindow(original) || !stillCurrent(original.input)) {
+      await operation.check();
+      return;
+    }
+    operation.mutate(original);
+  };
+  const retryReconcile = async () => {
+    if (busy) return;
+    if (unknown) return operation.check();
+    await latest.mutateAsync(undefined).catch(() => undefined);
+  };
+  return {
+    data: active ? (recovered ?? operation.data) : undefined,
+    error: operation.error,
+    isPending: operation.isPending,
+    isReconciling,
+    reconcileError,
+    retryReconcile,
+    retryable,
+    retry,
+    unknown,
+    decision: active ? decision : null,
+    input: operation.variables?.input,
+    mutateAsync: (input: Input) => operation.mutateAsync(startAttempt(input)),
+    snapshotFailed: active && Boolean(latest.error),
+  };
+}
+
+export function useClaimWelfare(account: string) {
+  return useActivityAction(
+    account,
+    (siteDay: string, key, signal) => claimWelfare(siteDay, key, signal),
+    checkWelfareClaim,
+    (siteDay, snapshot) =>
+      snapshot.master.available &&
+      snapshot.welfare.siteDay === siteDay &&
+      snapshot.welfare.state === 'available',
+  );
 }
 
 export function useContributeThursday(account: string) {
-  const queryClient = useQueryClient();
-  const reconciliation = useAuthoritativeReconciliation();
-  const mutation = useMutation({
-    mutationFn: ({ periodId, expectedRevision }: { periodId: string; expectedRevision: string }) =>
-      economySessionRequest(
-        queryClient,
-        () => contributeThursday(periodId, expectedRevision),
-        account,
-      ),
-    retry: false,
-    onSettled: (_data, error) => {
-      if (isStationBoundaryError(error)) return;
-      if (!error || isResponseUnknown(error)) {
-        void queryClient.invalidateQueries({ queryKey: creditHistoryKeys.account(account) });
-      }
-      return reconciliation.runReconcile(() => reconcileActivities(queryClient));
+  return useActivityAction(
+    account,
+    ({ periodId, expectedRevision }: EntryInput, key, signal) =>
+      contributeThursday(periodId, expectedRevision, key, signal),
+    ({ periodId, expectedRevision }, key, signal) =>
+      checkThursdayContribution(periodId, expectedRevision, key, signal),
+    ({ periodId, expectedRevision }, snapshot) => {
+      const { current, state } = snapshot.thursday;
+      return (
+        snapshot.master.available &&
+        state === 'open' &&
+        current?.periodId === periodId &&
+        current.revision === expectedRevision &&
+        BigInt(current.myCount) < BigInt(current.perUserLimit)
+      );
     },
-  });
-  return { ...mutation, ...reconciliation };
+  );
 }
 
 export type ActivityConnectionState = 'connecting' | 'connected' | 'disconnected';

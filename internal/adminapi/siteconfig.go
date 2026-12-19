@@ -280,7 +280,7 @@ var knownSiteConfig = func() map[string]keySpec {
 		KeyDiscordRegisteredUserGateExempt: {kind: kindBool, def: 0},
 		KeyArtworkR18Disabled:              {kind: kindBool, def: 1},
 
-		KeySiteName:                       {kind: kindText, allowEmpty: false, max: maxSiteNameBytes},
+		KeySiteName:                       {kind: kindText, allowEmpty: true, max: maxSiteNameBytes},
 		KeySiteLogoURL:                    {kind: kindText, allowEmpty: true, max: maxSiteLogoURLBytes},
 		KeyLegalPrivacyOverrideZh:         {kind: kindMultilineText, allowEmpty: true, max: maxLegalOverrideBytes},
 		KeyLegalPrivacyOverrideEn:         {kind: kindMultilineText, allowEmpty: true, max: maxLegalOverrideBytes},
@@ -721,10 +721,9 @@ func typedSiteConfigValue(key, stored string) any {
 // validateSiteConfigValue checks a JSON request value against the key's typed
 // spec and returns the canonical stored string. A non-JSON type, an
 // out-of-range or non-integral number, or an out-of-bounds text is
-// invalid_request. JSON null is always rejected: clearing an int cap is
-// expressed through the per-user/user-level NULL semantics, clearing a text
-// value is expressed as "", and the timezone offset cannot be cleared at all
-// once configured.
+// invalid_request. validateSiteConfigPatch handles JSON null before this
+// function. Clear a text override with an empty string. A configured
+// timezone offset cannot be cleared.
 func validateSiteConfigValue(key string, raw json.RawMessage) (string, httperr.Error) {
 	invalid := httperr.New(httperr.CodeInvalidRequest, "invalid configuration value")
 	if key == KeyDiscordAccessRules {

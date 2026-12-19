@@ -18,7 +18,7 @@ import { useCharityModelScope } from './charityModelScopeContext';
 import { DonationManualCandidates } from './DonationManualCandidates';
 import { BindingHealth } from './ResourceHealth';
 import { serviceHealthDeadlines } from '@shared/operations/resourceHealth';
-import { useRateLimitRefresh } from '@shared/operations/useRateLimitRefresh';
+import { useSnapshotRefresh } from '@shared/operations/useSnapshotRefresh';
 
 interface Props {
   role: CharityRole;
@@ -150,92 +150,104 @@ function KeyModelPages({
     };
   }, [keyId, location.state, pendingQueries, query.data, query.error, setParams]);
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
-  if (query.isPending) return <LoadingState />;
-  if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   return (
     <div className="nb-stack" role="region" aria-label={t('common.keyModels.title')}>
       <p>{t('common.keyModels.help')}</p>
-      <button
-        type="button"
-        className="nb-btn nb-btn--ghost"
-        disabled={query.isFetching}
-        onClick={() => void query.refetch()}
-      >
-        {t('common.refresh')}
-      </button>
-      {query.data.data.length === 0 ? (
-        <EmptyState title={t('common.keyModels.empty')} body={t('common.keyModels.emptyBody')} />
-      ) : (
-        <div className="nb-list">
-          {query.data.data.map((model) => (
-            <section className="nb-row nb-stack nb-stack--sm" key={model.model_id}>
-              <h4 className="nb-wrap-anywhere">{model.full_name}</h4>
-              <p>
-                {t(
-                  model.enabled
-                    ? model.available_binding_count === '0'
-                      ? 'common.keyModels.unavailable'
-                      : 'common.keyModels.available'
-                    : 'common.keyModels.disabled',
-                )}
-              </p>
-              <p>
-                {t('common.keyModels.count', {
-                  count: model.binding_count,
-                  available: model.available_binding_count,
-                })}
-              </p>
-              <div className="nb-actions">
-                <button
-                  className="nb-btn nb-btn--secondary"
-                  type="button"
-                  aria-expanded={expanded === model.model_id}
-                  onClick={() =>
-                    setParams((previous) => {
-                      const next = new URLSearchParams(previous);
-                      if (expanded === model.model_id) next.delete(`${prefix}_expanded`);
-                      else next.set(`${prefix}_expanded`, model.model_id);
-                      return next;
-                    })
-                  }
-                >
-                  {t('common.keyModels.connections')}
-                </button>
-                <button
-                  className="nb-btn nb-btn--ghost"
-                  type="button"
-                  onClick={() =>
-                    setParams(
-                      (previous) => openRelatedModel(previous, model.model_id, donationId, keyId),
-                      { state: { ...location.state, donationKeyScroll: window.scrollY } },
-                    )
-                  }
-                >
-                  {t('common.keyModels.manage')}
-                </button>
+      {query.isSuccess ? (
+        <button
+          type="button"
+          className="nb-btn nb-btn--ghost"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          {t('common.refresh')}
+        </button>
+      ) : null}
+      <div {...pager.results(t('common.keyModels.title'))} className="nb-stack">
+        {query.isPending ? (
+          <LoadingState />
+        ) : query.error ? (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : (
+          <>
+            {query.data.data.length === 0 ? (
+              <EmptyState
+                title={t('common.keyModels.empty')}
+                body={t('common.keyModels.emptyBody')}
+              />
+            ) : (
+              <div className="nb-list">
+                {query.data.data.map((model) => (
+                  <section className="nb-row nb-stack nb-stack--sm" key={model.model_id}>
+                    <h4 className="nb-wrap-anywhere">{model.full_name}</h4>
+                    <p>
+                      {t(
+                        model.enabled
+                          ? model.available_binding_count === '0'
+                            ? 'common.keyModels.unavailable'
+                            : 'common.keyModels.available'
+                          : 'common.keyModels.disabled',
+                      )}
+                    </p>
+                    <p>
+                      {t('common.keyModels.count', {
+                        count: model.binding_count,
+                        available: model.available_binding_count,
+                      })}
+                    </p>
+                    <div className="nb-actions">
+                      <button
+                        className="nb-btn nb-btn--secondary"
+                        type="button"
+                        aria-expanded={expanded === model.model_id}
+                        onClick={() =>
+                          setParams((previous) => {
+                            const next = new URLSearchParams(previous);
+                            if (expanded === model.model_id) next.delete(`${prefix}_expanded`);
+                            else next.set(`${prefix}_expanded`, model.model_id);
+                            return next;
+                          })
+                        }
+                      >
+                        {t('common.keyModels.connections')}
+                      </button>
+                      <button
+                        className="nb-btn nb-btn--ghost"
+                        type="button"
+                        onClick={() =>
+                          setParams(
+                            (previous) =>
+                              openRelatedModel(previous, model.model_id, donationId, keyId),
+                            { state: { ...location.state, donationKeyScroll: window.scrollY } },
+                          )
+                        }
+                      >
+                        {t('common.keyModels.manage')}
+                      </button>
+                    </div>
+                    {expanded === model.model_id && managementResourceID(expanded) ? (
+                      <BindingPages
+                        role={role}
+                        accountId={accountId}
+                        donationId={donationId}
+                        keyId={keyId}
+                        modelId={model.model_id}
+                        prefix={`${prefix}_${model.model_id}`}
+                        onCapabilityLoss={onCapabilityLoss}
+                      />
+                    ) : null}
+                  </section>
+                ))}
               </div>
-              {expanded === model.model_id && managementResourceID(expanded) ? (
-                <BindingPages
-                  role={role}
-                  accountId={accountId}
-                  donationId={donationId}
-                  keyId={keyId}
-                  modelId={model.model_id}
-                  prefix={`${prefix}_${model.model_id}`}
-                  onCapabilityLoss={onCapabilityLoss}
-                />
-              ) : null}
-            </section>
-          ))}
-        </div>
-      )}
-      <PagePagination
-        metadata={query.data.pagination}
-        requestedPage={pager.page}
-        onPageChange={pager.setPage}
-        onPageSizeChange={pager.setPageSize}
-        busy={query.isFetching}
-      />
+            )}
+            <PagePagination
+              metadata={query.data.pagination}
+              {...pager.controls}
+              busy={query.isFetching}
+            />
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -283,49 +295,53 @@ function BindingPages({
       ),
     retry: false,
   });
-  useRateLimitRefresh(
+  useSnapshotRefresh(
+    query,
     query.data?.data.flatMap(
       (binding) =>
         binding.targets?.flatMap((target) =>
           serviceHealthDeadlines(target.availability?.service_statuses),
         ) ?? [],
     ) ?? [],
-    () => query.refetch({ throwOnError: true }),
   );
   const lost = isForbidden(query.error) || isUnauthorized(query.error);
   useEffect(() => {
     if (lost) onCapabilityLoss?.();
   }, [lost, onCapabilityLoss]);
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
-  if (query.isPending) return <LoadingState />;
-  if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   return (
-    <div className="nb-stack">
-      <ul>
-        {query.data.data.map((binding) => (
-          <li key={binding.binding_id} className="nb-wrap-anywhere">
-            {binding.targets?.length ? (
-              binding.targets.map((target) => (
-                <div key={target.target_id}>
-                  <strong>{target.upstream_model_id}</strong>
-                  <BindingHealth value={target.availability} />
-                </div>
-              ))
-            ) : (
-              <>
-                {binding.upstream_model_id} · {t(bindingStateCopy[binding.state])}
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-      <PagePagination
-        metadata={query.data.pagination}
-        requestedPage={pager.page}
-        onPageChange={pager.setPage}
-        onPageSizeChange={pager.setPageSize}
-        busy={query.isFetching}
-      />
+    <div {...pager.results(t('common.keyModels.connections'))} className="nb-stack">
+      {query.isPending ? (
+        <LoadingState />
+      ) : query.error ? (
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      ) : (
+        <>
+          <ul>
+            {query.data.data.map((binding) => (
+              <li key={binding.binding_id} className="nb-wrap-anywhere">
+                {binding.targets?.length ? (
+                  binding.targets.map((target) => (
+                    <div key={target.target_id}>
+                      <strong>{target.upstream_model_id}</strong>
+                      <BindingHealth value={target.availability} />
+                    </div>
+                  ))
+                ) : (
+                  <>
+                    {binding.upstream_model_id} · {t(bindingStateCopy[binding.state])}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+          <PagePagination
+            metadata={query.data.pagination}
+            {...pager.controls}
+            busy={query.isFetching}
+          />
+        </>
+      )}
     </div>
   );
 }

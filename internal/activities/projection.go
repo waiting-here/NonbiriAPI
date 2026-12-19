@@ -58,8 +58,11 @@ func (r *Repository) ProjectActivities(ctx context.Context, userID int64) (_ Sna
 	if err := projectWelfareTx(ctx, tx, userID, now, config, &snapshot.Welfare); err != nil {
 		return SnapshotProjection{}, err
 	}
-	if err := projectThursdayTx(ctx, tx, userID, now, config, &snapshot.Thursday); err != nil {
+	if err := projectThursdayTx(ctx, tx, userID, now, config, &snapshot); err != nil {
 		return SnapshotProjection{}, err
+	}
+	if config.masterEnabled && config.welfareEnabled && config.timezoneSet {
+		snapshot.refreshBy(nextSiteMidnight(now, config.timezoneMinutes))
 	}
 	if err := projectLoanTx(ctx, tx, userID, now, config, &snapshot.Loan); err != nil {
 		return SnapshotProjection{}, err
@@ -145,10 +148,8 @@ func projectWelfareTx(ctx context.Context, tx *sql.Tx, userID, now int64, config
 	return nil
 }
 
-func projectThursdayTx(ctx context.Context, tx *sql.Tx, userID, now int64, config activityConfig, view *ThursdayView) error {
-	if view == nil {
-		return ErrInvariant
-	}
+func projectThursdayTx(ctx context.Context, tx *sql.Tx, userID, now int64, config activityConfig, snapshot *ActivitiesSnapshot) error {
+	view := &snapshot.Thursday
 	view.Enabled = config.thursdayEnabled
 	view.ServerNow = now
 	periods, err := readProjectionPeriodsTx(ctx, tx)
@@ -201,6 +202,7 @@ func projectThursdayTx(ctx context.Context, tx *sql.Tx, userID, now int64, confi
 		}
 	}
 	if next != nil && config.masterEnabled && config.thursdayEnabled {
+		snapshot.refreshBy(next.opensAt)
 		poolBalance, err := poolBalanceTx(ctx, tx, next.currentPoolID)
 		if err != nil {
 			return err
@@ -219,6 +221,7 @@ func projectThursdayTx(ctx context.Context, tx *sql.Tx, userID, now int64, confi
 			return err
 		}
 		if found && participant.settled {
+			snapshot.refreshBy(latestSettled.opensAt + thursdayResultWindow)
 			var reason *string
 			if participant.unpaidReason.Valid {
 				value := participant.unpaidReason.String
@@ -243,6 +246,7 @@ func projectThursdayTx(ctx context.Context, tx *sql.Tx, userID, now int64, confi
 	switch {
 	case openNow:
 		view.State = ThursdayStateOpen
+		snapshot.refreshBy(current.closesAt)
 	case current != nil && (current.state == PeriodStateSettling || now >= current.closesAt && current.state != PeriodStateSettled):
 		view.State = ThursdayStateSettling
 	case latestSettled != nil:

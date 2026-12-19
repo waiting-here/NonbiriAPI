@@ -13,6 +13,7 @@ import {
   timeDraftKey,
   timeDraftLocal,
   timeDraftValue,
+  timeDraftValueOrOriginal,
 } from '../../src/shared/time';
 import { installJsonFetchFixtures } from './support';
 
@@ -83,6 +84,32 @@ describe('time drafts', () => {
     const unavailable = rezoneSiteTimeDraft(createTimeDraft(0, 'minute', zone), null);
     expect(unavailable.text).toBe('');
     expect(timeDraftValue(unavailable, zone)).toBeUndefined();
+  });
+  it('only carries unchanged site instants through an unrelated edit', () => {
+    for (const epoch of [null, 0, 2044444444]) {
+      const draft = rezoneSiteTimeDraft(createTimeDraft(epoch, 'second'), null);
+      expect(timeDraftValue(draft)).toBeUndefined();
+      expect(timeDraftValueOrOriginal(draft)).toBe(epoch);
+      expect(timeDraftValueOrOriginal(editTimeDraft(draft, '', true))).toBeUndefined();
+      expect(timeDraftValueOrOriginal(editTimeDraft(draft, '2030-01-01T02:34:56'))).toBeUndefined();
+      expect(timeDraftValueOrOriginal({ ...draft, siteOffsetChanged: true })).toBeUndefined();
+    }
+  });
+
+  it('keeps a cleared optional date through loss and restoration of site time', () => {
+    const saved = rezoneSiteTimeDraft(createTimeDraft(2044444444, 'second'), 330);
+    const cleared = editTimeDraft(saved, '');
+    expect(timeDraftValueOrOriginal(cleared)).toBeNull();
+    const unavailable = rezoneSiteTimeDraft(cleared, null);
+    expect(unavailable.text).toBe('');
+    expect(timeDraftValueOrOriginal(unavailable)).toBeUndefined();
+    const restored = rezoneSiteTimeDraft(unavailable, 330);
+    expect(restored.text).toBe('');
+    expect(timeDraftValueOrOriginal(restored)).toBeNull();
+    const moved = rezoneSiteTimeDraft(unavailable, -270);
+    expect(moved.siteOffsetChanged).toBe(true);
+    expect(timeDraftValueOrOriginal(moved)).toBeUndefined();
+    expect(timeDraftValueOrOriginal(editTimeDraft(moved, ''))).toBeNull();
   });
 });
 

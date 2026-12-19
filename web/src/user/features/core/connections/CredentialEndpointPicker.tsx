@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ChoiceRow, Field, FilterBar } from '@shared/components/ui';
 import { PagePagination } from '@shared/operations/PagePagination';
+import { usePageResults } from '@shared/operations/usePageResults';
 import type { NumberedPage, PageWindow } from '../pageTypes';
 import type { Endpoint } from '../types';
 import { CoreErrorPanel, CoreLoading } from '../components';
@@ -27,6 +28,7 @@ export function CredentialEndpointPicker({
   disabled: boolean;
 }) {
   const { t } = useTranslation();
+  const results = usePageResults(t('common.connections.entries'));
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState('');
   const [pageWindow, setPageWindow] = useState<PageWindow>({
@@ -86,53 +88,56 @@ export function CredentialEndpointPicker({
           </span>
         </>
       ) : null}
-      {query.error && !initial ? (
-        <CoreErrorPanel compact error={query.error} onRetry={() => void query.refetch()} />
-      ) : !current ? (
-        <CoreLoading compact />
-      ) : (
-        <>
-          {paged && current.data.length > 1 ? (
-            <button
-              type="button"
-              className="nb-btn nb-btn--secondary nb-btn--sm"
-              disabled={
-                disabled ||
-                remaining.length === 0 ||
-                selected.length + remaining.length > selectionLimit
-              }
-              onClick={() => onChange([...selected, ...remaining])}
-            >
-              {t('user.services.selectEndpointPage')}
-            </button>
-          ) : null}
-          {current.data.length === 0 ? (
-            <p>{t('common.connections.noMatches')}</p>
-          ) : (
-            current.data.map((ep) => (
-              <ChoiceRow
-                key={ep.id}
-                label={ep.note || ep.base_url}
-                description={ep.note ? ep.base_url : undefined}
-                checked={ids.has(ep.id)}
-                disabled={disabled || (!ids.has(ep.id) && selected.length >= selectionLimit)}
-                onChange={(checked) =>
-                  onChange(checked ? [...selected, ep.id] : selected.filter((id) => id !== ep.id))
+      <div {...results} className="nb-stack nb-stack--xs">
+        {query.error && !initial ? (
+          <CoreErrorPanel compact error={query.error} onRetry={() => void query.refetch()} />
+        ) : !current ? (
+          <CoreLoading compact />
+        ) : (
+          <>
+            {paged && current.data.length > 1 ? (
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary nb-btn--sm"
+                disabled={
+                  disabled ||
+                  remaining.length === 0 ||
+                  selected.length + remaining.length > selectionLimit
                 }
+                onClick={() => onChange([...selected, ...remaining])}
+              >
+                {t('user.services.selectEndpointPage')}
+              </button>
+            ) : null}
+            {current.data.length === 0 ? (
+              <p>{t('common.connections.noMatches')}</p>
+            ) : (
+              current.data.map((ep) => (
+                <ChoiceRow
+                  key={ep.id}
+                  label={ep.note || ep.base_url}
+                  description={ep.note ? ep.base_url : undefined}
+                  checked={ids.has(ep.id)}
+                  disabled={disabled || (!ids.has(ep.id) && selected.length >= selectionLimit)}
+                  onChange={(checked) =>
+                    onChange(checked ? [...selected, ep.id] : selected.filter((id) => id !== ep.id))
+                  }
+                />
+              ))
+            )}
+            {paged ? (
+              <PagePagination
+                resultsId={results.id}
+                metadata={current.pagination}
+                requestedPage={pageWindow.page}
+                busy={!initial && query.isFetching}
+                onPageChange={(page) => setPageWindow({ ...pageWindow, page })}
+                onPageSizeChange={(pageSize) => setPageWindow({ page: '1', pageSize })}
               />
-            ))
-          )}
-          {paged ? (
-            <PagePagination
-              metadata={current.pagination}
-              requestedPage={pageWindow.page}
-              busy={!initial && query.isFetching}
-              onPageChange={(page) => setPageWindow({ ...pageWindow, page })}
-              onPageSizeChange={(pageSize) => setPageWindow({ page: '1', pageSize })}
-            />
-          ) : null}
-        </>
-      )}
+            ) : null}
+          </>
+        )}
+      </div>
     </div>
   );
 }

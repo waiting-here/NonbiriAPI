@@ -103,3 +103,37 @@ func TestSharedBindingSourcesPreserveStewardBoundaryAndPagination(t *testing.T) 
 		t.Fatalf("lost authority accepted: %d", got.Code)
 	}
 }
+
+func TestBindingSourceApprovalNoteFollowsTheReviewedSubmission(t *testing.T) {
+	env := newRoutingTestEnv(t)
+	admin := env.seedUser(t, true, nil)
+	donor := env.seedUser(t, false, nil)
+	model := env.createModel(t, 'n')
+	_, key, _ := env.seedCandidate(t, donor, 'n', "model-n")
+	var id int64
+	if err := env.store.DB().QueryRow(`SELECT donation_id FROM donation_keys WHERE id=?`, key).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	for i, decision := range []string{"approve", "reject", "approve"} {
+		note := fmt.Sprintf("review %d", i)
+		presetExec(t, env, `UPDATE donations SET review_note=?,reviewed_at=?,reviewed_by_user_id=? WHERE id=?`, note, routingTestNow, admin, id)
+		presetExec(t, env, `INSERT INTO donation_reviews(donation_id,reviewer_user_id,reviewer_role,action,note,created_at) VALUES(?,?,'admin',?,?,?),(?,?,'admin','limit_update','',?)`,
+			id, admin, decision, note, routingTestNow, id, admin, routingTestNow)
+		for _, query := range []string{"limit=1", "page=1&page_size=20"} {
+			r := httptest.NewRequest(http.MethodGet, "/?"+query, nil)
+			r.SetPathValue("id", model.ID)
+			r.SetPathValue("donationId", fmt.Sprint(id))
+			w := httptest.NewRecorder()
+			api := httpAPI{service: env.service}
+			api.bindingSources(w, r, roleAdmin, 0, true)
+			var page Page[BindingSourceKey]
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Data) != 1 {
+				t.Fatalf("%s: %d %s", query, w.Code, w.Body.String())
+			}
+			got := page.Data[0].ApprovalNote
+			if decision == "reject" && got != nil || decision == "approve" && (got == nil || *got != note) {
+				t.Errorf("%s after %s: %s", query, decision, w.Body.String())
+			}
+		}
+	}
+}

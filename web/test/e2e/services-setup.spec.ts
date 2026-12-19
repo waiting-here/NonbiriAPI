@@ -143,6 +143,10 @@ for (const locale of ['en', 'zh'] as const) {
     };
     const donated = () => ({
       ...key,
+      max_concurrency: 8,
+      max_rpm: 120,
+      concurrency_overflow: 'queue',
+      concurrency_queue_limit: 7,
       browse: { ...key.browse, donation_eligibility: 'already_donated', discovery: current },
     });
     await page.route(`${USER_ORIGIN}/api/endpoints/11**`, async (route) => {
@@ -193,8 +197,12 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(rowRefresh).toHaveCount(0);
     await expect(fetchModels).toBeDisabled();
     await expect(panel.getByText(core['endpoints.discoveryChecking'])).toBeVisible();
-    for (const width of [390, 768, 1440]) {
+    for (const width of [390, 768, 960, 1024, 1440]) {
       await page.setViewportSize({ width, height: 900 });
+      const largeText = width === 960 || width === 1024;
+      await page.evaluate((large) => {
+        document.documentElement.style.fontSize = large ? '22px' : '';
+      }, largeText);
       await expect
         .poll(
           () =>
@@ -222,7 +230,7 @@ for (const locale of ['en', 'zh'] as const) {
           { message: `${locale} ${width}px key actions` },
         )
         .toEqual({ labelFits: true, alignedActions: true, tableFits: true, pageFits: true });
-      if (width !== 768 && process.env.NONBIRI_VISUAL_DIR) {
+      if (!largeText && width !== 768 && process.env.NONBIRI_VISUAL_DIR) {
         const out = process.env.NONBIRI_VISUAL_DIR;
         await mkdir(out, { recursive: true });
         await row.evaluate((element) => element.scrollIntoView({ block: 'center' }));
@@ -270,12 +278,19 @@ for (const locale of ['en', 'zh'] as const) {
       .filter({ hasText: backup.note })
       .getByRole('button', { name: services.viewModels })
       .click();
-    await expect(
-      page
-        .getByRole('region', { name: `${services.viewModels} · ${backup.note}` })
-        .getByText(core['endpoints.discoveryUnknown']),
-    ).toBeVisible();
+    const backupPanel = page.getByRole('region', {
+      name: `${services.viewModels} · ${backup.note}`,
+    });
+    await expect(backupPanel.getByText(core['endpoints.discoveryUnknown'])).toBeVisible();
     await expect(page.getByText(services.retainedCatalog)).toHaveCount(0);
+    await expect(backupPanel.getByRole('button', { name: services.fetchModels })).toHaveCount(0);
+    await expect(backupPanel.getByText(services.pulledListEmpty)).toBeVisible();
+    expect(services.pulledListEmpty).toContain(services.manualModels);
+    await backupPanel.getByRole('tab', { name: services.manualModels }).click();
+    await expect(
+      backupPanel.getByLabel(core['endpoints.manualModel'], { exact: true }),
+    ).toBeVisible();
+    expect(starts).toBe(1);
   });
 }
 
@@ -708,6 +723,48 @@ for (const locale of ['en', 'zh'] as const) {
         page.locator('.core-key-card strong').filter({ hasText: /^Primary key$/ }),
       ).toBeVisible();
       await shot(`detail-${n}`);
+      if (n === 1) {
+        const size = page.viewportSize()!;
+        for (const [width, font] of [
+          [305, 32],
+          [320, 24],
+          [320, 32],
+          [390, 32],
+          [480, 32],
+          [390, 16],
+          [768, 16],
+          [768, 32],
+          [1024, 32],
+          [1366, 32],
+        ]) {
+          await page.setViewportSize({ width, height: 800 });
+          const overflow = await page.evaluate((px) => {
+            document.documentElement.style.fontSize = px + 'px';
+            const items = document.querySelectorAll(
+              '.services-key-table,.core-key-card,.core-key-card td,.core-key-card button,.core-key-card .nb-badge,.nb-filter__more > summary,.core-row-actions > button',
+            );
+            const issues = [document.documentElement, ...items]
+              .filter((node) => node.clientWidth > 1 && node.scrollWidth > node.clientWidth + 1)
+              .map((node) => node.tagName + '.' + node.className);
+            for (const row of document.querySelectorAll('.core-key-card')) {
+              const state = row.querySelector('[data-cell="status"]')!.getBoundingClientRect();
+              const actions = row.querySelector('[data-cell="action"]')!.getBoundingClientRect();
+              if (state.top > actions.bottom) issues.push('key state below actions');
+              for (const button of row.querySelectorAll('[data-cell="action"] button')) {
+                const box = button.getBoundingClientRect();
+                if (box.width && (box.left < actions.left - 1 || box.right > actions.right + 1))
+                  issues.push('button outside actions');
+              }
+            }
+            return issues;
+          }, font);
+          expect(overflow, `endpoint keys at ${width}px and ${font}px text`).toEqual([]);
+        }
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '';
+        });
+        await page.setViewportSize(size);
+      }
     }
     const openPrimaryModels = page
       .getByRole('row')
@@ -727,6 +784,26 @@ for (const locale of ['en', 'zh'] as const) {
     });
     const closeModels = modelPanel.getByRole('button', { name: core['common.close'], exact: true });
     await manual.fill('draft-model');
+    await modelPanel.getByRole('button', { name: serviceUI.chooseManualModels }).click();
+    await expect(manual).toBeHidden();
+    await expect(modelPanel.getByText(serviceUI.manualListEmpty)).toBeVisible();
+    expect(serviceUI.manualListEmpty).toContain(serviceUI.manageManualModels);
+    await modelPanel.getByRole('button', { name: serviceUI.manageManualModels }).click();
+    await expect(manual).toHaveValue('draft-model');
+    await modelPanel.getByRole('tab', { name: serviceUI.pulledModels }).click();
+    await expect(manual).toBeHidden();
+    await page
+      .getByRole('button', { name: `${serviceUI.more} · ${key.note}`, exact: true })
+      .click();
+    await page.getByRole('menuitem', { name: core['endpoints.manualTitle'], exact: true }).click();
+    await expect(modelPanel.getByRole('tab', { name: serviceUI.manualModels })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(
+      modelPanel.getByRole('heading', { name: core['endpoints.manualTitle'] }),
+    ).toBeInViewport();
+    await expect(manual).toHaveValue('draft-model');
     await closeModels.click();
     await expect(modelPanel).toBeHidden();
     await openPrimaryModels.click();

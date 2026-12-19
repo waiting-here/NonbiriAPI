@@ -115,6 +115,10 @@ func TestResourceBrowseCountsCompleteOwnerSetWithBoundedPreviewsAndIndexedPages(
 				t.Fatalf("binding projection=%+v", binding)
 			}
 		}
+		all, err := env.repository.ListEndpointBindingsPage(t.Context(), owner, eid, window)
+		if err != nil || all.Pagination == nil || all.Pagination.TotalItems != "10017" || len(all.Data) != 10_017-(last-1)*size || all.Data[len(all.Data)-1].ModelFullName != "logical/model-10016" {
+			t.Fatalf("endpoint last page: size %d, %v", size, err)
+		}
 		models, err := env.repository.ListModelsPage(context.Background(), owner, window)
 		if err != nil || models.Pagination.TotalItems != "10017" {
 			t.Fatalf("models=%+v err=%v", models.Pagination, err)
@@ -138,28 +142,33 @@ func TestResourceBrowseCountsCompleteOwnerSetWithBoundedPreviewsAndIndexedPages(
 		t.Fatal("browse mutated storage")
 	}
 	t.Logf("complete 10017-model summaries and four page sizes in %s", time.Since(started))
-	rows, err := env.store.DB().Query(`EXPLAIN QUERY PLAN `+ownedBindingIDSelect+ownedBindingScope+` AND e.id=? AND k.id=? ORDER BY t.upstream_model_id,b.id,t.id LIMIT 20 OFFSET 9980`, owner, owner, eid, kid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var plans []string
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+	checkPlan := func(scope, order string, args ...any) {
+		t.Helper()
+		rows, err := env.store.DB().Query(`EXPLAIN QUERY PLAN `+ownedBindingIDSelect+ownedBindingScope+scope+" ORDER BY "+order+" LIMIT 20 OFFSET 9980", args...)
+		if err != nil {
 			t.Fatal(err)
 		}
-		plans = append(plans, detail)
+		var plans []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plans = append(plans, detail)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		rows.Close()
+		plan := strings.Join(plans, "\n")
+		t.Log(plan)
+		if !strings.Contains(plan, "idx_model_binding_targets_key") || strings.Contains(plan, "CORRELATED") {
+			t.Fatalf("inverse page must use the target index without per-row eligibility: %s", plan)
+		}
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	rows.Close()
-	plan := strings.Join(plans, "\n")
-	t.Log(plan)
-	if !strings.Contains(plan, "idx_model_binding_targets_key") || strings.Contains(plan, "CORRELATED") {
-		t.Fatalf("inverse page must use the target index without per-row eligibility: %s", plan)
-	}
+	checkPlan(" AND e.id=? AND k.id=?", "t.upstream_model_id,b.id,t.id", owner, owner, eid, kid)
+	checkPlan(" AND e.id=?", endpointBindingOrder, owner, owner, eid)
 	for _, legacy := range []any{ep, key} {
 		body, err := json.Marshal(legacy)
 		if err != nil || strings.Contains(string(body), `"browse"`) {
@@ -344,6 +353,93 @@ func TestDonationSelectionBrowseUsesSubmissionOccupancyAndLiteralSearch(t *testi
 			t.Fatalf("malformed key search: %s %d", query, w.Code)
 		}
 	}
+}
+
+func TestEndpointBindingPagesCoverAllKeysAndOnlyThisEndpoint(t *testing.T) {
+	env := newResourceTestEnvironment(t)
+	owner, other := env.seedUser(t, "by-endpoint"), env.seedUser(t, "second-owner")
+	ep := env.createEndpoint(t, owner, resourceTestKey('a'))
+	eid := resourceTestID(t, ep.ID)
+	registrar := &resourceTestRegistrar{}
+	if err := RegisterRoutes(registrar, env.repository); err != nil {
+		t.Fatal(err)
+	}
+	handler := registrar.handlers["GET /api/endpoints/{id}/bindings"]
+	if handler == nil {
+		t.Fatal("missing endpoint binding list")
+	}
+	read := func(user int64, query, body string, status int) Page[KeyBindingView] {
+		t.Helper()
+		w := resourceHTTPCall(t, handler, UserPrincipal{UserID: user}, "GET", "/api/endpoints/"+ep.ID+"/bindings"+query, body, "", map[string]string{"id": ep.ID})
+		if w.Code != status {
+			t.Fatalf("read %q: status %d, want %d", query, w.Code, status)
+		}
+		var page Page[KeyBindingView]
+		if status == 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || page.Pagination == nil || page.Data == nil || page.NextCursor != nil {
+				t.Fatalf("expected a numbered page, err=%v", err)
+			}
+		}
+		return page
+	}
+	if empty := read(owner, "", "", 200); empty.Pagination.TotalItems != "0" || len(empty.Data) != 0 {
+		t.Fatal("new endpoint is not empty")
+	}
+	key := env.createEndpointKey(t, owner, eid, resourceTestKey('b'))
+	kid := resourceTestID(t, key.ID)
+	seedBrowseModels(t, env, owner, other, kid, 11)
+	key2 := env.createEndpointKey(t, owner, eid, resourceTestKey('c'))
+	kid2 := resourceTestID(t, key2.ID)
+	otherEndpoint := env.createEndpointWithConnector(t, owner, resourceTestKey('d'), "anthropic-compatible", true)
+	extraKey := env.createEndpointKey(t, owner, resourceTestID(t, otherEndpoint.ID), resourceTestKey('e'))
+	// Give one model a second source on this endpoint and one on another endpoint.
+	tx, err := env.store.DB().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var modelID int64
+	if err := tx.QueryRow("SELECT id FROM models WHERE user_id=? ORDER BY id LIMIT 1", owner).Scan(&modelID); err != nil {
+		t.Fatal(err)
+	}
+	seedResourceBindingTx(t, tx, modelID, kid2, "target-b", 1)
+	seedResourceBindingTx(t, tx, modelID, resourceTestID(t, extraKey.ID), "outside", 2)
+	if _, err := tx.Exec("UPDATE endpoint_keys SET enabled=0 WHERE id=?", kid2); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	before := env.rowCount(t, "SELECT total_changes()")
+	first := read(owner, "?page=1&page_size=10", "", 200)
+	last := read(owner, "?page=999&page_size=10", "", 200)
+	if first.Pagination.TotalItems != "12" || len(first.Data) != 10 || last.Pagination.Page != "2" || len(last.Data) != 2 {
+		t.Fatalf("first and last: %+v %+v", first.Pagination, last.Pagination)
+	}
+	seen := map[string]bool{}
+	models := map[string]bool{}
+	for i, item := range append(first.Data, last.Data...) {
+		if item.EndpointID != ep.ID || seen[item.TargetID] || item.UpstreamModelID == "outside" {
+			t.Fatalf("unexpected endpoint target on row %d", i)
+		}
+		seen[item.TargetID] = true
+		models[item.ModelID] = true
+		if i == 1 {
+			if item.ModelID != first.Data[0].ModelID || item.EndpointKeyID != key2.ID || item.State != "key_disabled" || item.UpstreamModelID != "target-b" {
+				t.Fatalf("lost the second source: %+v", item)
+			}
+		} else if item.EndpointKeyID != key.ID {
+			t.Fatalf("unexpected key on row %d", i)
+		}
+	}
+	if len(models) != 11 || env.rowCount(t, "SELECT total_changes()") != before {
+		t.Fatal("changed storage or lost a model")
+	}
+	read(other, "?page=1", "", 404)
+	for _, query := range []string{"?cursor=x", "?page=1&page=2", "?page_size=8", "?upstream_model_id=ignored", "?key_id=" + key.ID} {
+		read(owner, query, "", 400)
+	}
+	read(owner, "", "{}", 400)
 }
 
 func TestKeyBindingPageHTTPStrictScopeAndWindow(t *testing.T) {

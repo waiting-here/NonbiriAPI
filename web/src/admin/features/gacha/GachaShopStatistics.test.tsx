@@ -60,6 +60,53 @@ async function setup({ fail = false, empty = false, route = '/' } = {}) {
   return { ...view, requests };
 }
 describe('administrator mystery-shop card statistics', () => {
+  it('requires a single search and supported sort before fetching a linked report', async () => {
+    const { user, requests } = await setup({
+      route: '/?stats_shop_q=north&stats_shop_q=south&stats_shop_sort=missing',
+    });
+    const input = screen.getByRole('searchbox', { name: 'Search cards' });
+    const sort = screen.getByRole('combobox', { name: 'Card order' });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(sort).toHaveAttribute('aria-invalid', 'true');
+    expect(requests).toHaveLength(0);
+    await user.selectOptions(sort, 'name');
+    expect(requests).toHaveLength(0);
+    await user.type(input, 'silver{Enter}');
+    await screen.findByRole('table', { name: 'Card redemption counts' });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].searchParams.getAll('q')).toEqual(['silver']);
+    expect(requests[0].searchParams.get('sort')).toBe('name');
+  });
+  it('keeps the shop search editable on an invalid link and leaves full exports independent', async () => {
+    const long = '🐳'.repeat(129);
+    const { requests, user } = await setup({
+      route:
+        '/?stats_shop_q=' + encodeURIComponent(long) + '&stats_shop_page=3&stats_shop_sort=rarity',
+    });
+    const search = screen.getByRole('searchbox', { name: 'Search cards' });
+    expect(search).toHaveValue(long);
+    expect(search).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Download full CSV' })).toHaveAttribute(
+      'href',
+      '/admin/api/gacha/statistics/shop/export?format=csv',
+    );
+    expect(requests).toEqual([]);
+    await user.clear(search);
+    await user.paste('  ' + '🐳'.repeat(128) + '  ');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].searchParams.get('q')).toBe('🐳'.repeat(128));
+    expect(requests[0].searchParams.get('page')).toBe('1');
+    expect(requests[0].searchParams.get('sort')).toBe('rarity');
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(search).toHaveValue('');
+    await user.click(search);
+    await user.paste('unsubmitted');
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('searchbox', { name: 'Search cards' })).toHaveValue('');
+  });
+
   it('shows exact redemption totals and people without a redundant first-acquisition column', async () => {
     await setup();
     const panel = screen.getByRole('region', { name: 'Mystery-shop card statistics' });
@@ -118,6 +165,7 @@ describe('administrator mystery-shop card statistics', () => {
     expect(await within(panel).findByRole('alert')).toHaveTextContent(
       'Shop statistics unavailable',
     );
+    expect(within(panel).getByRole('searchbox', { name: 'Search cards' })).toHaveValue('silver');
     await view.user.click(within(panel).getByRole('button', { name: 'Retry' }));
     await within(panel).findByText('Limited silver moon');
     expect(within(panel).getByLabelText('Search cards')).toHaveValue('silver');

@@ -12,6 +12,7 @@ import {
 } from '@shared/components/States';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { responseOutcomeUnknown } from '@shared/operations/api';
+import { isApiError } from '@shared/query/http';
 import {
   decodeSupply,
   exchange,
@@ -71,7 +72,7 @@ export function LimitedActivitiesSection({
         <div className="limited-grid">
           {query.data?.map((activity) => {
             const isBook = activity.key === 'picture-book';
-            const name = isBook ? text('common.pictureBook') : text('common.raiseABigFish');
+            const name = isBook ? text('common.pictureBook') : text('common.fatFish');
             return (
               <Link
                 key={activity.key}
@@ -163,9 +164,11 @@ function ActivityInformation({ detail }: { readonly detail: ActivityDetail }) {
 function ExchangePanel({
   account,
   detail,
+  refreshing,
 }: {
   readonly account: string;
   readonly detail: ActivityDetail;
+  readonly refreshing: boolean;
 }) {
   const text = useActivityText(),
     client = useQueryClient();
@@ -176,31 +179,52 @@ function ExchangePanel({
     queryKey: limitedActivityKeys.wallet(account),
     queryFn: () => economySessionRequest(client, getWallet, account),
   });
+  const refresh = () => client.invalidateQueries({ queryKey: limitedActivityKeys.root(account) });
   const operation = useRetainedOperation(
     (input: ExchangeInput, key: string) =>
       economySessionRequest(client, () => exchange(input, key), account),
     async (_input, error) => {
-      if (!error || responseOutcomeUnknown(error)) {
-        await Promise.all([
-          client.invalidateQueries({ queryKey: limitedActivityKeys.root(account) }),
-          client.invalidateQueries({ queryKey: creditHistoryKeys.account(account) }),
-        ]);
-      }
+      // Conflicts need a fresh price. Only a successful or uncertain write
+      // can have changed the owner's credit history.
+      await Promise.all([
+        refresh(),
+        !error || responseOutcomeUnknown(error)
+          ? client.invalidateQueries({ queryKey: creditHistoryKeys.account(account) })
+          : undefined,
+      ]);
     },
     ['user', 'limited-activities'],
   );
-  const uncertain = operation.isError && responseOutcomeUnknown(operation.error),
-    locked = operation.isPending || uncertain;
-  const supply = decodeSupply(detail.module_config),
-    cost = exchangeCost(
-      asset === 'sketch_paper' ? supply.paper_price : supply.brush_price,
-      quantity,
-    );
+  const uncertain = operation.outcome === 'unknown';
+  const locked = operation.isPending || uncertain;
+  const supply = decodeSupply(detail.module_config);
+  const price = asset === 'sketch_paper' ? supply.paper_price : supply.brush_price;
+  const previous = operation.variables;
+  const request = locked && previous ? previous : { asset, quantity, expected_unit_price: price };
+  const cost = exchangeCost(request.expected_unit_price, request.quantity);
+  const exceedsSupply =
+    asset === 'sketch_brush' && cost !== null && BigInt(quantity) > BigInt(supply.brush_remaining);
+  const waiting = refreshing || wallet.isFetching || !wallet.data || wallet.isError;
+  const canExchange = !waiting && detail.status === 'open' && cost !== null && !exceedsSupply;
+  const priceChanged = previous && previous.expected_unit_price !== price;
+  const reset = () => {
+    operation.reset();
+    setReceipt(null);
+  };
   const submit = () => {
-    const input = uncertain && operation.variables ? operation.variables : { asset, quantity };
-    if (operation.isPending || (!uncertain && (cost === null || detail.status !== 'open'))) return;
-    operation.mutate(input, {
+    if (operation.isPending || (uncertain ? !previous : !canExchange)) return;
+    setReceipt(null);
+    operation.mutate(request, {
       onSuccess: setReceipt,
+      onError: (error) => {
+        if (
+          isApiError(error) &&
+          ['resource_limit_exceeded', 'insufficient_credits', 'feature_disabled'].includes(
+            error.code,
+          )
+        )
+          void refresh();
+      },
     });
   };
   return (
@@ -240,6 +264,8 @@ function ExchangePanel({
           </p>
           <form
             className="limited-form"
+            onChange={reset}
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               submit();
@@ -259,15 +285,17 @@ function ExchangePanel({
                     </select>
                   )}
                 </Field>
-                <Field label={text('common.quantity')} size="short">
+                <Field
+                  label={text('common.quantity')}
+                  size="short"
+                  error={cost === null ? text('common.invalidQuantity') : undefined}
+                >
                   {(props) => (
                     <input
                       {...props}
                       className="limited-exchange-quantity"
                       value={quantity}
                       inputMode="numeric"
-                      pattern="[1-9][0-9]*"
-                      maxLength={39}
                       onChange={(event) => setQuantity(event.target.value)}
                       required
                     />
@@ -278,20 +306,52 @@ function ExchangePanel({
             {uncertain ? (
               <p role="status">{text('common.thePreviousResultIsUnconfirmedRetryThe')}</p>
             ) : null}
-            {operation.error ? <ErrorState error={operation.error} /> : null}
+            {!locked && exceedsSupply && !waiting ? (
+              <Note
+                tone="warn"
+                action={
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--secondary"
+                    onClick={() => void refresh()}
+                  >
+                    {text('common.reloadSupply')}
+                  </button>
+                }
+              >
+                {text('common.brushLimit')}
+              </Note>
+            ) : null}
+            {!waiting && operation.outcome === 'conflict' ? (
+              <Note tone="warn">
+                {priceChanged && previous ? (
+                  <>
+                    {text('common.reviewPrice')} {text('common.earlierPrice')}{' '}
+                    <ExactCredits value={previous.expected_unit_price} />
+                  </>
+                ) : (
+                  text('common.reviewExchange')
+                )}
+              </Note>
+            ) : null}
+            {operation.outcome === 'failed' && !exceedsSupply ? (
+              <ErrorState error={operation.error} />
+            ) : null}
             <div className="limited-exchange-footer">
-              <p className="limited-exchange-cost">
-                {text('common.generalCreditsCharged')}:{' '}
-                <output>{cost === null ? '—' : <ExactCredits value={cost} />}</output>
-              </p>
+              <div className="limited-exchange-cost">
+                <span className="nb-small nb-muted">
+                  {text('common.pricePerItem')} <ExactCredits value={request.expected_unit_price} />
+                </span>
+                <span>
+                  {text('common.totalDue')}{' '}
+                  <output>{cost === null ? '—' : <ExactCredits value={cost} />}</output>
+                </span>
+              </div>
               <FormActions>
                 <button
                   className="nb-btn nb-btn--primary"
                   type="submit"
-                  disabled={
-                    operation.isPending ||
-                    (!uncertain && (detail.status !== 'open' || cost === null || !wallet.data))
-                  }
+                  disabled={operation.isPending || (!uncertain && !canExchange)}
                 >
                   {uncertain ? text('common.retryTheSameExchange') : text('common.confirmExchange')}
                 </button>
@@ -335,10 +395,14 @@ function PictureBookContent({
       ) : query.error ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : null}
-      {query.data ? (
+      {query.data && (!query.error || responseOutcomeUnknown(query.error)) ? (
         <>
           <ActivityInformation detail={query.data} />
-          <ExchangePanel account={account} detail={query.data} />
+          <ExchangePanel
+            account={account}
+            detail={query.data}
+            refreshing={query.isFetching || query.isError}
+          />
           {children}
         </>
       ) : null}

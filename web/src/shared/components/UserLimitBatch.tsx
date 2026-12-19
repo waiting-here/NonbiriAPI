@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { revealPageResults, usePageResults } from '@shared/operations/usePageResults';
 import { useTranslation } from 'react-i18next';
 import {
   type AdminUser,
@@ -10,10 +11,11 @@ import type { StewardPermissions } from '@shared/operations/stewardPermissions';
 import { ConfirmDialog } from './ConfirmDialog';
 import { responseOutcomeUnknown, operationKey } from '@shared/operations/api';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
-import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import { isApiError, isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import { formatCount } from '@shared/utils/formatNumber';
-import { Button, Field, Fold, Note } from './ui';
-import { ErrorState } from './States';
+import { Button, Field, Fold } from './ui';
+import { ErrorState, RequestErrorText } from './States';
+import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import {
   INFERENCE_LIMITS,
   parseInferenceLimit,
@@ -37,39 +39,100 @@ const statusLabels: Record<ItemState, string> = {
   running: 'common.governance.saving',
   saved: 'management.users.batchLimitSaved',
   failed: 'management.users.batchLimitFailed',
-  unknown: 'common.connections.unknownResult',
+  unknown: 'management.users.batchLimitUnknown',
 };
-export function UserLimitBatch({
-  role,
-  users,
-  selected,
-  onSelected,
-  refresh,
-  onBusy,
-  loading,
-  limits,
-  blockedInheritedLimits,
-}: {
+
+type BatchProps = {
   role: ManagementRole;
+  scope?: string;
   users: AdminUser[];
   selected: string[];
   onSelected: (ids: string[]) => void;
   refresh: () => Promise<unknown>;
   onBusy: (busy: boolean) => void;
+  pendingFilters?: boolean;
   loading: boolean;
   limits?: StewardPermissions['limits'];
   blockedInheritedLimits?: ManagedLimitKey[];
-}) {
+};
+
+function LimitValues({ values }: { values: InferenceLimitPatch }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState(
-    () =>
-      Object.fromEntries(
-        INFERENCE_LIMITS.map(({ key }) => [key, { mode: 'keep', value: '' }]),
-      ) as Record<InferenceLimitKey, DraftValue>,
+  return (
+    <dl className="user-limit-values">
+      {INFERENCE_LIMITS.filter(({ key }) => key in values).map(({ key, label }) => (
+        <div key={key}>
+          <dt>{t(label)}</dt>
+          <dd>{values[key] ?? t('management.users.batchLimitInherit')}</dd>
+        </div>
+      ))}
+    </dl>
   );
+}
+
+function reviewable(row: ItemResult) {
+  return row.state === 'failed' && !(isApiError(row.error) && row.error.status === 429);
+}
+
+function ResultRow({ row, current }: { row: ItemResult; current?: AdminUser }) {
+  const { t } = useTranslation();
+  const { item, state, error } = row;
+  const conflict = isApiError(error) && error.status === 409;
+  const compare = conflict && current && current.revision !== item.body.expected_revision;
+  return (
+    <li>
+      <strong>
+        {item.username} · #{item.id}
+      </strong>
+      {' · '}
+      {t(statusLabels[state])}
+      {compare ? (
+        <div className="nb-sub">
+          {INFERENCE_LIMITS.filter(({ key }) => key in item.body).map(({ key, label }) => (
+            <p key={key}>
+              {t('management.users.batchLimitChanged', {
+                label: t(label),
+                now: current[key] ?? t('management.users.batchLimitInherit'),
+                sent: item.body[key] ?? t('management.users.batchLimitInherit'),
+              })}
+            </p>
+          ))}
+        </div>
+      ) : error && state !== 'unknown' ? (
+        <p className="nb-sub">
+          <RequestErrorText error={error} />
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+export function UserLimitBatch(props: BatchProps) {
+  const { role, users, selected, scope = '', onSelected, refresh, onBusy, loading } = props;
+  const { t } = useTranslation();
   const [results, setResults] = useState<ItemResult[]>([]);
-  const [confirmation, setConfirmation] = useState<BatchItem[] | null>(null);
-  const confirmedValues = confirmation?.[0]?.body;
+  const [submittedScope, setSubmittedScope] = useState<string>();
+  const [restart, setRestart] = useState(false);
+  const [correction, setCorrection] = useState<InferenceLimitPatch>();
+  const section = usePageResults(t('management.users.batchLimits'));
+  const reveal = useRef(false);
+  useLayoutEffect(() => {
+    // Restore the start once after a confirmation. Later replies must not move the reader.
+    if (!reveal.current) return;
+    reveal.current = false;
+    revealPageResults(section.id);
+  });
+  const clearReport = () => {
+    setResults([]);
+    setRestart(false);
+    setCorrection(undefined);
+    setSubmittedScope(undefined);
+  };
+  if (submittedScope !== undefined && submittedScope !== scope) {
+    setSubmittedScope(undefined);
+    setCorrection(undefined);
+    setRestart(false);
+  }
   const update = (item: BatchItem, state: ItemState, error?: unknown) =>
     setResults((current) =>
       current.map((row) => (row.item.id === item.id ? { item, state, error } : row)),
@@ -92,28 +155,12 @@ export function UserLimitBatch({
     },
     refresh,
     managementRoot(role),
+    {
+      clearSecrets: (reason) => {
+        if (reason === 'authority-lost') clearReport();
+      },
+    },
   );
-  const values: InferenceLimitPatch = {};
-  let invalid = false;
-  for (const { key, max } of INFERENCE_LIMITS) {
-    const field = draft[key];
-    if (field.mode === 'inherit') {
-      if (blockedInheritedLimits?.includes(key)) invalid = true;
-      else values[key] = null;
-    } else if (field.mode === 'set') {
-      const value = parseInferenceLimit(field.value, inferenceCeiling(key, max, limits));
-      if (value === undefined || value === null) invalid = true;
-      else values[key] = value;
-    }
-  }
-  const chosen = users.filter((user) => selected.includes(user.id));
-  const failed = results.filter(
-    ({ state }) => state === 'failed' || state === 'unknown' || state === 'queued',
-  );
-  const complete = results.filter(
-    ({ state }) => state === 'saved' || state === 'failed' || state === 'unknown',
-  ).length;
-  const locked = operation.isPending || results.length > 0 || loading;
   const execute = async (items: BatchItem[]) => {
     onBusy(true);
     try {
@@ -124,6 +171,177 @@ export function UserLimitBatch({
       onBusy(false);
     }
   };
+  const recovering = results.filter(
+    (row) =>
+      row.state === 'unknown' ||
+      row.state === 'queued' ||
+      (row.state === 'failed' && !reviewable(row)),
+  );
+  const rejected = results.filter(reviewable);
+  const uncertain = results.some(({ state }) => state === 'unknown');
+  const writing =
+    operation.isPending && results.some(({ state }) => state === 'queued' || state === 'running');
+  const saved = results.filter((row) => row.state === 'saved').length;
+  const first = results[0];
+  const startNew = () => {
+    reveal.current = true;
+    operation.reset();
+    clearReport();
+    if (submittedScope !== scope) return;
+    const originalSelection =
+      results.length === selected.length && results.every(({ item }) => selected.includes(item.id));
+    if (!originalSelection) return;
+    const rejectedHere = rejected.filter(({ item }) => users.some((user) => user.id === item.id));
+    onSelected(rejectedHere.map(({ item }) => item.id));
+    setCorrection(rejectedHere[0]?.item.body);
+    setSubmittedScope(scope);
+  };
+  if (!first && !users.length && !operation.error) return null;
+  return (
+    <div className="user-limit-batch" {...section} hidden={props.pendingFilters && !first}>
+      <Fold
+        plain
+        title={t('management.users.batchLimits')}
+        summary={
+          first ? (
+            <span role="status">
+              {writing
+                ? t('management.users.batchLimitPending')
+                : t('management.users.batchLimitSummary', { saved, total: results.length })}
+            </span>
+          ) : selected.length ? (
+            t('management.users.limitSelectionCount', { count: selected.length })
+          ) : undefined
+        }
+      >
+        {first ? (
+          <div className="nb-form user-limit-report">
+            <DraftLeaveGuard
+              dirty={writing || uncertain}
+              allowNavigation={({ currentLocation, nextLocation }) =>
+                currentLocation.pathname === nextLocation.pathname &&
+                new URLSearchParams(currentLocation.search).get('tab') ===
+                  new URLSearchParams(nextLocation.search).get('tab')
+              }
+            />
+            <LimitValues values={first.item.body} />
+            <ul aria-label={t('management.users.batchResultList')}>
+              {results.map((row) => (
+                <ResultRow
+                  key={row.item.id}
+                  row={row}
+                  current={loading ? undefined : users.find((u) => u.id === row.item.id)}
+                />
+              ))}
+            </ul>
+            {!writing && recovering.length > 0 && (
+              <p className="nb-sub">
+                {t('management.users.batchLimitRecovery', { count: recovering.length })}
+              </p>
+            )}
+            {rejected.length > 0 && (
+              <p className="nb-sub">{t('management.users.batchLimitReview')}</p>
+            )}
+            <div className="nb-actions">
+              {recovering.length > 0 && !writing && (
+                <Button
+                  variant="primary"
+                  disabled={loading || operation.isPending}
+                  onClick={() => {
+                    reveal.current = true;
+                    void execute(recovering.map((row) => row.item));
+                  }}
+                >
+                  {t('management.users.batchLimitRetry')}
+                </Button>
+              )}
+              <Button
+                disabled={operation.isPending || loading}
+                onClick={() => (uncertain ? setRestart(true) : startNew())}
+              >
+                {t('management.users.batchLimitNew')}
+              </Button>
+            </div>
+            <ConfirmDialog
+              open={restart}
+              title={t('management.users.batchLimitNew')}
+              description={t('management.users.batchLimitLeave')}
+              confirmLabel={t('management.users.batchLimitNew')}
+              onCancel={() => setRestart(false)}
+              onConfirm={startNew}
+            />
+          </div>
+        ) : users.length > 0 ? (
+          <LimitEditor
+            {...props}
+            loading={loading || !!props.pendingFilters}
+            key={scope}
+            correction={correction}
+            onApply={(items) => {
+              reveal.current = true;
+              setSubmittedScope(scope);
+              setResults(items.map((item) => ({ item, state: 'queued' })));
+              void execute(items);
+            }}
+          />
+        ) : null}
+        {operation.error ? <ErrorState error={operation.error} /> : null}
+        {operation.refreshError ? (
+          <ErrorState error={operation.refreshError} onRetry={() => void operation.refresh()} />
+        ) : null}
+      </Fold>
+    </div>
+  );
+}
+
+function LimitEditor({
+  users,
+  selected,
+  onSelected,
+  loading,
+  limits,
+  blockedInheritedLimits,
+  correction,
+  onApply,
+}: Pick<
+  BatchProps,
+  'users' | 'selected' | 'onSelected' | 'loading' | 'limits' | 'blockedInheritedLimits'
+> & { correction?: InferenceLimitPatch; onApply: (items: BatchItem[]) => void }) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(
+    () =>
+      Object.fromEntries(
+        INFERENCE_LIMITS.map(({ key }) => [
+          key,
+          {
+            mode:
+              correction?.[key] === null
+                ? 'inherit'
+                : correction?.[key] === undefined
+                  ? 'keep'
+                  : 'set',
+            value: correction?.[key] ?? '',
+          },
+        ]),
+      ) as Record<InferenceLimitKey, DraftValue>,
+  );
+  const [confirmation, setConfirmation] = useState<BatchItem[] | null>(null);
+  const confirmedValues = confirmation?.[0]?.body;
+  const values: InferenceLimitPatch = {};
+  const invalidKeys = new Set<InferenceLimitKey>();
+  for (const { key, max } of INFERENCE_LIMITS) {
+    const field = draft[key];
+    if (field.mode === 'inherit') {
+      if (blockedInheritedLimits?.includes(key)) invalidKeys.add(key);
+      else values[key] = null;
+    } else if (field.mode === 'set') {
+      const value = parseInferenceLimit(field.value, inferenceCeiling(key, max, limits));
+      if (value === undefined || value === null) invalidKeys.add(key);
+      else values[key] = value;
+    }
+  }
+  const invalid = invalidKeys.size > 0;
+  const chosen = users.filter((user) => selected.includes(user.id));
   const start = () => {
     if (loading || invalid || Object.keys(values).length === 0 || chosen.length === 0) return;
     const items = chosen.map((user) => ({
@@ -134,16 +352,9 @@ export function UserLimitBatch({
     }));
     setConfirmation(items);
   };
+
   return (
-    <Fold
-      plain
-      title={t('management.users.batchLimits')}
-      summary={
-        chosen.length
-          ? t('management.users.limitSelectionCount', { count: chosen.length })
-          : undefined
-      }
-    >
+    <>
       <ConfirmDialog
         open={confirmation !== null}
         title={t('management.users.batchLimitApply')}
@@ -153,20 +364,10 @@ export function UserLimitBatch({
         onCancel={() => setConfirmation(null)}
         onConfirm={() => {
           if (!confirmation || loading || invalid) return;
-          setResults(confirmation.map((item) => ({ item, state: 'queued' })));
-          void execute(confirmation);
-          setConfirmation(null);
+          onApply(confirmation);
         }}
       >
-        <dl>
-          {confirmedValues &&
-            INFERENCE_LIMITS.filter(({ key }) => key in confirmedValues).map(({ key, label }) => (
-              <div key={key}>
-                <dt>{t(label)}</dt>
-                <dd>{confirmedValues[key] ?? t('management.users.batchLimitInherit')}</dd>
-              </div>
-            ))}
-        </dl>
+        {confirmedValues && <LimitValues values={confirmedValues} />}
         <ul>
           {confirmation?.map((item) => (
             <li key={item.id}>
@@ -180,147 +381,112 @@ export function UserLimitBatch({
         <div className="nb-actions">
           <Button
             type="button"
-            disabled={locked || users.length === 0}
+            disabled={loading || users.length === 0}
             onClick={() => onSelected(users.map((user) => user.id))}
           >
             {t('management.users.selectPageLimits')}
           </Button>
           <Button
             type="button"
-            disabled={locked || selected.length === 0}
+            disabled={loading || selected.length === 0}
             onClick={() => onSelected([])}
           >
             {t('management.users.clearLimitSelection')}
           </Button>
-          <span className="nb-amount">
-            {t('management.users.limitSelectionCount', { count: chosen.length })}
-          </span>
         </div>
-        <fieldset className="nb-form user-limit-batch-fields" disabled={locked}>
-          {INFERENCE_LIMITS.map(({ key, label, max }) => (
-            <div className="nb-grid nb-grid--2" key={key}>
-              <Field
-                label={t('management.users.batchLimitAction', { label: t(label) })}
-                help={
-                  blockedInheritedLimits?.includes(key)
-                    ? t('common.governance.inheritAboveCeiling')
-                    : undefined
-                }
-              >
-                {(props) => (
-                  <select
-                    {...props}
-                    value={draft[key].mode}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        [key]: { ...draft[key], mode: event.target.value as DraftValue['mode'] },
-                      })
-                    }
-                  >
-                    <option value="keep">{t('management.users.batchLimitKeep')}</option>
-                    <option value="inherit" disabled={blockedInheritedLimits?.includes(key)}>
-                      {t('management.users.batchLimitInherit')}
-                    </option>
-                    <option value="set">{t('management.users.batchLimitSet')}</option>
-                  </select>
-                )}
-              </Field>
-              {draft[key].mode === 'set' && (
+        <fieldset className="nb-form user-limit-batch-fields" disabled={loading}>
+          {INFERENCE_LIMITS.map(({ key, label, max }) => {
+            const ceiling = inferenceCeiling(key, max, limits);
+            const blocked = blockedInheritedLimits?.includes(key);
+            return (
+              <div className="nb-grid nb-grid--2" key={key}>
                 <Field
-                  label={t(label)}
+                  label={t('management.users.batchLimitAction', { label: t(label) })}
                   help={
-                    limits &&
-                    t('common.governance.ceiling', { max: inferenceCeiling(key, max, limits) })
+                    blocked
+                      ? t('common.governance.inheritAboveCeiling')
+                      : ceiling === 0
+                        ? t('management.users.batchNoValue')
+                        : undefined
                   }
                 >
                   {(props) => (
-                    <input
+                    <select
                       {...props}
-                      inputMode="numeric"
-                      value={draft[key].value}
+                      value={draft[key].mode}
                       onChange={(event) =>
-                        setDraft({ ...draft, [key]: { ...draft[key], value: event.target.value } })
+                        setDraft({
+                          ...draft,
+                          [key]: { ...draft[key], mode: event.target.value as DraftValue['mode'] },
+                        })
                       }
-                    />
+                    >
+                      <option value="keep">{t('management.users.batchLimitKeep')}</option>
+                      <option value="inherit" disabled={blocked}>
+                        {t('management.users.batchLimitInherit')}
+                      </option>
+                      <option value="set" disabled={ceiling === 0}>
+                        {t('management.users.batchLimitSet')}
+                      </option>
+                    </select>
                   )}
                 </Field>
-              )}
-            </div>
-          ))}
-        </fieldset>
-        {invalid && <Note tone="bad">{t('management.users.limitInvalid')}</Note>}
-        <div className="nb-actions">
-          {results.length === 0 ? (
-            <Button
-              variant="primary"
-              disabled={
-                operation.isPending ||
-                loading ||
-                invalid ||
-                chosen.length === 0 ||
-                Object.keys(values).length === 0
-              }
-              onClick={start}
-            >
-              {t('management.users.batchLimitApply')}
-            </Button>
-          ) : (
-            <>
-              {failed.length > 0 &&
-                (failed.some((row) => row.state !== 'queued') || !operation.isPending) && (
-                  <Button
-                    variant="primary"
-                    disabled={operation.isPending || loading}
-                    onClick={() => void execute(failed.map((r) => r.item))}
+                {draft[key].mode === 'set' && (
+                  <Field
+                    label={t(label)}
+                    error={
+                      invalidKeys.has(key)
+                        ? ceiling === 0
+                          ? t('management.users.batchNoValue')
+                          : t('management.users.batchValueRange', {
+                              max: formatCount(String(ceiling)).display,
+                            })
+                        : undefined
+                    }
+                    help={
+                      limits && !invalidKeys.has(key)
+                        ? t('common.governance.ceiling', { max: ceiling })
+                        : undefined
+                    }
                   >
-                    {t('management.users.batchLimitRetry')}
-                  </Button>
+                    {(props) => (
+                      <input
+                        {...props}
+                        inputMode="numeric"
+                        value={draft[key].value}
+                        onChange={(event) =>
+                          setDraft({
+                            ...draft,
+                            [key]: { ...draft[key], value: event.target.value },
+                          })
+                        }
+                      />
+                    )}
+                  </Field>
                 )}
-              <Button
-                disabled={operation.isPending || loading}
-                onClick={() => {
-                  operation.reset();
-                  setResults([]);
-                  onSelected(failed.map((r) => r.item.id));
-                }}
-              >
-                {t('management.users.batchLimitNew')}
-              </Button>
-            </>
-          )}
+              </div>
+            );
+          })}
+        </fieldset>
+        <div className="nb-actions">
+          <Button
+            variant="primary"
+            disabled={loading || invalid || chosen.length === 0 || Object.keys(values).length === 0}
+            onClick={start}
+          >
+            {t('management.users.batchLimitApply')}
+          </Button>
         </div>
-        {operation.outcome === 'pending' && (
-          <p role="status">{t('management.users.batchLimitPending')}</p>
-        )}
-        {results.length > 0 && (
-          <>
-            <p role="status">
-              {complete} / {results.length} · {t('management.users.batchLimitRecovery')}
-            </p>
-            <ul>
-              {results.map(({ item, state, error }) => (
-                <li key={item.id}>
-                  <strong>{item.username}</strong>
-                  {' · '}
-                  {t(statusLabels[state])}
-                  {error ? <ErrorState error={error} /> : null}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {operation.error ? <ErrorState error={operation.error} /> : null}
-        {operation.refreshError ? (
-          <ErrorState error={operation.refreshError} onRetry={() => void operation.refresh()} />
-        ) : null}
-        {chosen.length > 0 && !locked && (
+        {chosen.length > 0 && !loading && (
           <Fold plain title={t('management.users.inferenceLimitRules')}>
             <p>{t('management.users.inferenceLimitHelp')}</p>
             <ul>
               {chosen.map((user) => (
                 <li key={user.id}>
-                  <strong>{user.username}</strong>:{' '}
+                  <strong>
+                    {user.username} · #{user.id}
+                  </strong>
+                  :{' '}
                   {INFERENCE_LIMITS.map(({ key, label }, index) => (
                     <span className="nb-amount" key={key}>
                       {t(label)}{' '}
@@ -334,6 +500,6 @@ export function UserLimitBatch({
           </Fold>
         )}
       </div>
-    </Fold>
+    </>
   );
 }

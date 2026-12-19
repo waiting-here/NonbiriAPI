@@ -21,6 +21,10 @@ it('loads the open source only and keeps the chosen model and search across page
   const names = Array.from({ length: 12 }, (_, i) => 'embed-' + (i + 1));
   names.push("reader's-v2");
   let failCharity = true;
+  let finishPage!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    finishPage = resolve;
+  });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string) => {
@@ -47,6 +51,7 @@ it('loads the open source only and keeps the chosen model and search across page
       const filtered = names.filter((name) => ('mine/' + name).includes(q));
       const page = Number(url.searchParams.get('page'));
       const size = Number(url.searchParams.get('page_size'));
+      if (page === 2) await waiting;
       return Response.json({
         data: filtered.slice((page - 1) * size, page * size).map((name) => ({
           id: String(names.indexOf(name) + 1),
@@ -98,15 +103,19 @@ it('loads the open source only and keeps the chosen model and search across page
   await view.user.click(dialog.getByRole('tab', { name: 'My models' }));
   expect(await dialog.findByText('mine/embed-10')).toBeVisible();
   await view.user.click(dialog.getByRole('button', { name: 'Next' }));
+  const heading = dialog.getByRole('heading', { name: 'Available models' });
+  expect(heading).toHaveFocus();
+  const search = dialog.getByRole('searchbox', { name: 'Search models' });
+  await view.user.type(search, 'mis');
+  finishPage();
   const target = "mine/reader's-v2";
   expect(await dialog.findByText(target)).toBeVisible();
-  await waitFor(() =>
-    expect(dialog.getByRole('heading', { name: 'Available models' })).toHaveFocus(),
-  );
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue('mis');
   await view.user.selectOptions(dialog.getByRole('combobox', { name: 'Items per page' }), '20');
   expect(await dialog.findByText('mine/embed-1')).toBeVisible();
-  const search = dialog.getByRole('searchbox', { name: 'Search models' });
-  await view.user.type(search, 'missing{Enter}');
+  expect(heading).toHaveFocus();
+  await view.user.type(search, 'sing{Enter}');
   await dialog.findByText('No matching models');
   await view.user.clear(search);
   await view.user.type(search, "reader's{Enter}");

@@ -1,0 +1,2280 @@
+[
+  {
+    "name": "front-probe-memory",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 7296,
+                "y": 6144
+              },
+              {
+                "x": 7424,
+                "y": 6144
+              },
+              {
+                "x": 7424,
+                "y": 6656
+              },
+              {
+                "x": 7296,
+                "y": 6656
+              }
+            ],
+            "holes": null
+          }
+        }
+      ],
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        16,
+        99,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "31dcf155d2d98b649ef3873c1d17e418c2e029129f4af35b8c85f6c64d08f90c",
+    "tick_states": 18,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "1ef6c81e4a0da767611891fab91ece00ebc7204fd95a17fb6e5c7728b6059128",
+      "final_state_hash": "0bdbabd5fda928cca52d84f9d4c7e91f1ac5a761a22605e40167c8b5db7fb7d2",
+      "terminal_tick": 16,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "right-probe-left-turn",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6912,
+                "y": 6720
+              },
+              {
+                "x": 7040,
+                "y": 6720
+              },
+              {
+                "x": 7040,
+                "y": 6848
+              },
+              {
+                "x": 6912,
+                "y": 6848
+              }
+            ],
+            "holes": null
+          }
+        }
+      ],
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        16,
+        99,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "872561afbeccf06a6fd51446163709c82b37c545bfb6f4e5e278830b9fc3bd37",
+    "tick_states": 18,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "b0d40169c99e0e8190737bdd1e86b66ffb1176417319eb3a6e4ce1a01cdcff1f",
+      "final_state_hash": "b12842fb6d7a769bf35d2b9e216c70d4d7e9383f89e95002cd5423286a3cd31c",
+      "terminal_tick": 16,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "left-probe-right-turn",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6912,
+                "y": 5952
+              },
+              {
+                "x": 7040,
+                "y": 5952
+              },
+              {
+                "x": 7040,
+                "y": 6080
+              },
+              {
+                "x": 6912,
+                "y": 6080
+              }
+            ],
+            "holes": null
+          }
+        }
+      ],
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        16,
+        99,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "b2c8f921645041a9e43184e82253ea667aa4015f88da4867fff9da76c55583d0",
+    "tick_states": 18,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "f1b06bdf4db8fbae9963c0a6095ed07f52b20ad6e5d0b0762de59dfbec2d4251",
+      "final_state_hash": "df5af0105edd427c270bfc5826d561b29e88c84459cba7ba05519fff17c2d654",
+      "terminal_tick": 16,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "both-side-probes-memory",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6912,
+                "y": 6720
+              },
+              {
+                "x": 7040,
+                "y": 6720
+              },
+              {
+                "x": 7040,
+                "y": 6848
+              },
+              {
+                "x": 6912,
+                "y": 6848
+              }
+            ],
+            "holes": null
+          }
+        },
+        {
+          "id": 3,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6912,
+                "y": 5952
+              },
+              {
+                "x": 7040,
+                "y": 5952
+              },
+              {
+                "x": 7040,
+                "y": 6080
+              },
+              {
+                "x": 6912,
+                "y": 6080
+              }
+            ],
+            "holes": null
+          }
+        }
+      ],
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        16,
+        99,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "b52b1bba93107b04528f0319ecf5d98eb75a6297c1a156b2d5dff6ca83328da9",
+    "tick_states": 18,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "c36fbf581501a16f8da7a323b8e6c5f4da282a63795c983cf80530459c9a93c8",
+      "final_state_hash": "6306fb4493ca5be40af65129253f9d729d3b3627a0d2309b864a0e4dc01443db",
+      "terminal_tick": 16,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "thin-wall-canmove-fallback",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6912,
+                "y": 6272
+              },
+              {
+                "x": 7040,
+                "y": 6272
+              },
+              {
+                "x": 7040,
+                "y": 6528
+              },
+              {
+                "x": 6912,
+                "y": 6528
+              }
+            ],
+            "holes": null
+          }
+        }
+      ],
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        24,
+        99,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "aa662788431854d75958091922bcbc51ae6cbe6c51428b56f68e34f604263fba",
+    "tick_states": 26,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "9f69cb808239c9b1d2137f878fcf8c6e8e6bd8b03cfe847188a8570f54d82864",
+      "final_state_hash": "a7d417d4437edc122c5a238d27544d24795d6697584deb4c15ce42d2386092b8",
+      "terminal_tick": 24,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "partial-escape-overrides-front-probe",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 5632,
+                "y": 5888
+              },
+              {
+                "x": 6016,
+                "y": 5888
+              },
+              {
+                "x": 6016,
+                "y": 6912
+              },
+              {
+                "x": 5632,
+                "y": 6912
+              }
+            ],
+            "holes": null
+          }
+        },
+        {
+          "id": 3,
+          "polygon": {
+            "outer": [
+              {
+                "x": 7296,
+                "y": 6272
+              },
+              {
+                "x": 7424,
+                "y": 6272
+              },
+              {
+                "x": 7424,
+                "y": 6528
+              },
+              {
+                "x": 7296,
+                "y": 6528
+              }
+            ],
+            "holes": null
+          }
+        }
+      ],
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        24,
+        99,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "3499820871a0c0ac3141cbfbfdbf78834b27b393726cd57822d6a95ba2654a68",
+    "tick_states": 26,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "73ece40a7b3862ad48a06de41b759a8c76801266892b673b284039a6843eb56f",
+      "final_state_hash": "5295aa8510f9f5ef3a3a722168f37b9968e701ac960a67ac7a8cd85caf5f1e69",
+      "terminal_tick": 24,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "full-cover-and-return",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": [
+        {
+          "id": 2,
+          "resource_key": "barrier",
+          "polygon": {
+            "outer": [
+              {
+                "x": -640,
+                "y": -640
+              },
+              {
+                "x": 640,
+                "y": -640
+              },
+              {
+                "x": 640,
+                "y": 640
+              },
+              {
+                "x": -640,
+                "y": 640
+              }
+            ],
+            "holes": null
+          },
+          "placed": false,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "solids": null,
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        0,
+        1,
+        "place",
+        2,
+        6400,
+        6400
+      ],
+      [
+        5,
+        2,
+        "return",
+        2
+      ],
+      [
+        16,
+        3,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "202aad43a8518210598de0e5ecf8e67b8cdd73b6c26fd30fd42001a7fc5e36cc",
+    "tick_states": 18,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "7c804b95fde9e469efdaf8b9bd723179d7be3713182f3e44b7e203b8a4425cc6",
+      "final_state_hash": "77408ff56877ae13922be42893c3ff4ec9bea38476d5b9b62b57070ef8d4c6d7",
+      "terminal_tick": 16,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "tool-memory-release-and-reencounter",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": [
+        {
+          "id": 2,
+          "resource_key": "barrier",
+          "polygon": {
+            "outer": [
+              {
+                "x": -64,
+                "y": -256
+              },
+              {
+                "x": 64,
+                "y": -256
+              },
+              {
+                "x": 64,
+                "y": 256
+              },
+              {
+                "x": -64,
+                "y": 256
+              }
+            ],
+            "holes": null
+          },
+          "placed": true,
+          "x": 7360,
+          "y": 6400
+        }
+      ],
+      "solids": null,
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        3,
+        1,
+        "place",
+        2,
+        6912,
+        6720
+      ],
+      [
+        6,
+        2,
+        "return",
+        2
+      ],
+      [
+        9,
+        3,
+        "place",
+        2,
+        7680,
+        6400
+      ],
+      [
+        16,
+        4,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "5b214a7e374ed2620d1970bb8ae4d8aef71e5f50f41d7accce48474975c87aee",
+    "tick_states": 18,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "469d936e49a89d06e5efb25fc3cafb7b2e52e736f364e89dfdbcb41c55f317a1",
+      "final_state_hash": "a3a25170420758f469989bc0ed3742f32e932a53c2d58038f7cb025c02a2f1c4",
+      "terminal_tick": 16,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "four-floor-boundaries",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        4,
+        4
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 512,
+          "y": 6400,
+          "heading": 2048
+        },
+        {
+          "id": 2,
+          "x": 30208,
+          "y": 6400,
+          "heading": 0
+        },
+        {
+          "id": 3,
+          "x": 6400,
+          "y": 512,
+          "heading": 3072
+        },
+        {
+          "id": 4,
+          "x": 6400,
+          "y": 35328,
+          "heading": 1024
+        }
+      ],
+      "tools": null,
+      "solids": null,
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 4
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        24,
+        99,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "cad83f21690b7cc81936ba682be671f747a387e5b91848d9254ae3f26b72e5b7",
+    "tick_states": 26,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "55f9027cfe7e8e9fe4941ba3eb7b0beb886b1fa7fc5ef4264759ffe1e4c6aa07",
+      "final_state_hash": "9fc0084c274bd490420fc156eebf79c0e9792c4b8df6f32a9627e385bd7f67ec",
+      "terminal_tick": 24,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 4,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "diagonal-fixed-point-probe",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 512
+        }
+      ],
+      "tools": null,
+      "solids": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6407,
+                "y": 7000
+              },
+              {
+                "x": 6535,
+                "y": 7000
+              },
+              {
+                "x": 6535,
+                "y": 7128
+              },
+              {
+                "x": 6407,
+                "y": 7128
+              }
+            ],
+            "holes": null
+          }
+        }
+      ],
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        16,
+        99,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "ae711922508a159af8750da36b3ad6e2d612cc12072b1ba01c13e9234e328642",
+    "tick_states": 18,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "388815a2ce6e2a32ca60e9dbebbb5214352c7ca000e1bca531f8a4c13867933a",
+      "final_state_hash": "09227454fecb5e666e37181049b43df46b26ba08b73bf9a02bcd3ba21768feea",
+      "terminal_tick": 16,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "independent-random-word-streams",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        2,
+        2
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        },
+        {
+          "id": 2,
+          "x": 6400,
+          "y": 12800,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": [
+        {
+          "id": 3,
+          "polygon": {
+            "outer": [
+              {
+                "x": 7296,
+                "y": 6144
+              },
+              {
+                "x": 7424,
+                "y": 6144
+              },
+              {
+                "x": 7424,
+                "y": 6656
+              },
+              {
+                "x": 7296,
+                "y": 6656
+              }
+            ],
+            "holes": null
+          }
+        },
+        {
+          "id": 4,
+          "polygon": {
+            "outer": [
+              {
+                "x": 7296,
+                "y": 12544
+              },
+              {
+                "x": 7424,
+                "y": 12544
+              },
+              {
+                "x": 7424,
+                "y": 13056
+              },
+              {
+                "x": 7296,
+                "y": 13056
+              }
+            ],
+            "holes": null
+          }
+        }
+      ],
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 2
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        24,
+        99,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "6bd18de781c6af64ccbbc96d20edb88b8ce82642b3038ab617bd15d1718119c0",
+    "tick_states": 26,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "d857a181bd8e2b9dc65f94184394aaf86c2d232ad66a9607244c80ccc25d0d52",
+      "final_state_hash": "a572cb943e610b523f470f1b64774dea77f1be45c32029ed4d87b2838e7175f8",
+      "terminal_tick": 24,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 2,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "minimum-and-capacity",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 16,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": null,
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6528,
+                "y": 6144
+              },
+              {
+                "x": 6912,
+                "y": 6144
+              },
+              {
+                "x": 6912,
+                "y": 6656
+              },
+              {
+                "x": 6528,
+                "y": 6656
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": null,
+    "trace_hash": "192859b207da62c3974e6f0f9607818aa38125d20c5f4179b866395b82542165",
+    "tick_states": 9,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "db48a68105283a45c23a022d0ca067f00fbe0fd5ace1c818acb05c85a24e33ce",
+      "final_state_hash": "277951e4dc3d6b7590a8ea00fa91a2d828a73014e546f9bbcf942af113a75113",
+      "terminal_tick": 8,
+      "reason": "all_resolved",
+      "fed": 1,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 2,
+          "count": 1
+        }
+      ],
+      "passed": true,
+      "stars": 3,
+      "score_units": 99333888
+    }
+  },
+  {
+    "name": "hazard-hole-exit",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": null,
+      "hazards": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 5120,
+                "y": 5120
+              },
+              {
+                "x": 7680,
+                "y": 5120
+              },
+              {
+                "x": 7680,
+                "y": 7680
+              },
+              {
+                "x": 5120,
+                "y": 7680
+              }
+            ],
+            "holes": [
+              [
+                {
+                  "x": 6016,
+                  "y": 6016
+                },
+                {
+                  "x": 6784,
+                  "y": 6016
+                },
+                {
+                  "x": 6784,
+                  "y": 6784
+                },
+                {
+                  "x": 6016,
+                  "y": 6784
+                }
+              ]
+            ]
+          }
+        }
+      ],
+      "bowls": [
+        {
+          "id": 3,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26240,
+                "y": 25600
+              },
+              {
+                "x": 26240,
+                "y": 26240
+              },
+              {
+                "x": 25600,
+                "y": 26240
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": null,
+    "trace_hash": "a2cc58c4d7a886b690764b2af2dcf22d81ba6dece9fd4a08c0b1d733ce172df6",
+    "tick_states": 4,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "60630f8657ed73385a75d78889059a61ae864da4e57bd120d41a5c765431184e",
+      "final_state_hash": "f403fc54c2b5af12c841f834f4ce88c28ed1e9cbd82a0b29a803cc985768f350",
+      "terminal_tick": 3,
+      "reason": "all_resolved",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 3,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "explicit-finish",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        2,
+        2
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        },
+        {
+          "id": 2,
+          "x": 12800,
+          "y": 12800,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": null,
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 3,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6528,
+                "y": 6144
+              },
+              {
+                "x": 6912,
+                "y": 6144
+              },
+              {
+                "x": 6912,
+                "y": 6656
+              },
+              {
+                "x": 6528,
+                "y": 6656
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 2
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        30,
+        1,
+        "finish",
+        0
+      ]
+    ],
+    "trace_hash": "3c7afb3c8235e32f903cd7fb79cd98de227609e9e568742d64ffa9541bf0de68",
+    "tick_states": 32,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "aa632849532034e32c4c1787fcc480d66b6f4d732b1091fd576cdb4ca0c8e888",
+      "final_state_hash": "9f14afbdab7bddaffc25def99da96b0b0ab469e8e985070e03b6e0af945d99b2",
+      "terminal_tick": 30,
+      "reason": "finish",
+      "fed": 1,
+      "total": 2,
+      "bowl_counts": [
+        {
+          "id": 3,
+          "count": 1
+        }
+      ],
+      "passed": true,
+      "stars": 1,
+      "score_units": 64983351
+    }
+  },
+  {
+    "name": "hold-switch-and-deferred-gate",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": null,
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 4,
+          "polygon": {
+            "outer": [
+              {
+                "x": 8960,
+                "y": 6144
+              },
+              {
+                "x": 9472,
+                "y": 6144
+              },
+              {
+                "x": 9472,
+                "y": 6656
+              },
+              {
+                "x": 8960,
+                "y": 6656
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6144,
+                "y": 6144
+              },
+              {
+                "x": 6656,
+                "y": 6144
+              },
+              {
+                "x": 6656,
+                "y": 6656
+              },
+              {
+                "x": 6144,
+                "y": 6656
+              }
+            ],
+            "holes": null
+          },
+          "mode": "hold"
+        }
+      ],
+      "gates": [
+        {
+          "id": 3,
+          "polygon": {
+            "outer": [
+              {
+                "x": 7040,
+                "y": 6016
+              },
+              {
+                "x": 7168,
+                "y": 6016
+              },
+              {
+                "x": 7168,
+                "y": 6784
+              },
+              {
+                "x": 7040,
+                "y": 6784
+              }
+            ],
+            "holes": null
+          },
+          "initially_open": false,
+          "mode": "any",
+          "switch_ids": [
+            2
+          ]
+        }
+      ],
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": null,
+    "trace_hash": "ceb6f0a756ef3f17babdf581fec6e1945cdccbfbd079f1954d6abf51578b95d5",
+    "tick_states": 16,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "b9421c62ad208337b745e845516ce737088e8e4b56a13200f93ed9b043f2d1fd",
+      "final_state_hash": "66e8341cfab95192a85b0140567de4f0b685cad9db29fb92052ae769c1f08a29",
+      "terminal_tick": 15,
+      "reason": "all_resolved",
+      "fed": 1,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 4,
+          "count": 1
+        }
+      ],
+      "passed": true,
+      "stars": 3,
+      "score_units": 98751040
+    }
+  },
+  {
+    "name": "oneway-direction-entry",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 1024
+        }
+      ],
+      "tools": null,
+      "solids": null,
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 3,
+          "polygon": {
+            "outer": [
+              {
+                "x": 7680,
+                "y": 6144
+              },
+              {
+                "x": 8192,
+                "y": 6144
+              },
+              {
+                "x": 8192,
+                "y": 6656
+              },
+              {
+                "x": 7680,
+                "y": 6656
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6144,
+                "y": 6144
+              },
+              {
+                "x": 6784,
+                "y": 6144
+              },
+              {
+                "x": 6784,
+                "y": 6656
+              },
+              {
+                "x": 6144,
+                "y": 6656
+              }
+            ],
+            "holes": null
+          },
+          "mode": "oneway",
+          "heading": 0
+        }
+      ]
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": null,
+    "trace_hash": "586285423ebe08552810c32b73e8749ad3fd1e62ab6ea1c468eda916b158a787",
+    "tick_states": 9,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "c31eded1c9fcac618c4d22e05538f2653c5bb8c469fb30ddbe2ee7ed0e71c209",
+      "final_state_hash": "f965255bdbd5d5db2d428671c8ca236aeced9f7aa212d55270fd1423ce22960d",
+      "terminal_tick": 8,
+      "reason": "all_resolved",
+      "fed": 1,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 3,
+          "count": 1
+        }
+      ],
+      "passed": true,
+      "stars": 3,
+      "score_units": 99333888
+    }
+  },
+  {
+    "name": "entry-direction-keeps-turn-episode",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 160,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 6400,
+          "y": 6400,
+          "heading": 1024
+        }
+      ],
+      "tools": null,
+      "solids": [
+        {
+          "id": 3,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6976,
+                "y": 6144
+              },
+              {
+                "x": 7104,
+                "y": 6144
+              },
+              {
+                "x": 7104,
+                "y": 6656
+              },
+              {
+                "x": 6976,
+                "y": 6656
+              }
+            ],
+            "holes": null
+          }
+        }
+      ],
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 4,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 6144,
+                "y": 5760
+              },
+              {
+                "x": 7424,
+                "y": 5760
+              },
+              {
+                "x": 7424,
+                "y": 7040
+              },
+              {
+                "x": 6144,
+                "y": 7040
+              }
+            ],
+            "holes": null
+          },
+          "mode": "entry",
+          "heading": 0
+        }
+      ]
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": [
+      [
+        20,
+        1,
+        "abandon",
+        0
+      ]
+    ],
+    "trace_hash": "81b689725a24cfccc956a3657da558ab23e04a2509d58b008611e616d970a341",
+    "tick_states": 22,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "7813673f4ff9804fbfe848c76375b86b24984928f28fa3d4216d1b394cc1e7e8",
+      "final_state_hash": "fe44d691234d82c56633d33c502ce3116eea3b53768207b6a39fce57d1ea0c25",
+      "terminal_tick": 20,
+      "reason": "abandon",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 4,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "corner-and-open-field",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 45,
+      "speed_pixels_per_second": 80,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 30144,
+          "y": 35264,
+          "heading": 512
+        }
+      ],
+      "tools": null,
+      "solids": null,
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 25600,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 25600
+              },
+              {
+                "x": 26112,
+                "y": 26112
+              },
+              {
+                "x": 25600,
+                "y": 26112
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": null,
+    "trace_hash": "ca8b5c733097c5739fbb0ef76bccee153fd3b5929360bde45c06d5884b0c807c",
+    "tick_states": 2701,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "62d462874b51576ea8dcc61a80c034a72e26c8ff75fb04647c613d52d266e759",
+      "final_state_hash": "c0c58915362f0592c01b0cba5952f8508667cdafbba84b7c1f9b6496de3255c3",
+      "terminal_tick": 2700,
+      "reason": "timeout",
+      "fed": 0,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 0
+        }
+      ],
+      "passed": false,
+      "stars": 0,
+      "score_units": 0
+    }
+  },
+  {
+    "name": "narrow-return",
+    "level": {
+      "format": "nonbiri-fatfish-level",
+      "format_version": 1,
+      "engine_version": 4,
+      "scoring_version": 1,
+      "duration_seconds": 10,
+      "speed_pixels_per_second": 80,
+      "thresholds": [
+        1,
+        1,
+        1
+      ],
+      "fish": [
+        {
+          "id": 1,
+          "x": 14720,
+          "y": 17920,
+          "heading": 0
+        }
+      ],
+      "tools": null,
+      "solids": [
+        {
+          "id": 2,
+          "polygon": {
+            "outer": [
+              {
+                "x": 15360,
+                "y": 15360
+              },
+              {
+                "x": 16000,
+                "y": 15360
+              },
+              {
+                "x": 16000,
+                "y": 20480
+              },
+              {
+                "x": 15360,
+                "y": 20480
+              }
+            ],
+            "holes": null
+          }
+        },
+        {
+          "id": 3,
+          "polygon": {
+            "outer": [
+              {
+                "x": 9600,
+                "y": 17056
+              },
+              {
+                "x": 15360,
+                "y": 17056
+              },
+              {
+                "x": 15360,
+                "y": 17376
+              },
+              {
+                "x": 9600,
+                "y": 17376
+              }
+            ],
+            "holes": null
+          }
+        },
+        {
+          "id": 4,
+          "polygon": {
+            "outer": [
+              {
+                "x": 9600,
+                "y": 18464
+              },
+              {
+                "x": 15360,
+                "y": 18464
+              },
+              {
+                "x": 15360,
+                "y": 18784
+              },
+              {
+                "x": 9600,
+                "y": 18784
+              }
+            ],
+            "holes": null
+          }
+        }
+      ],
+      "hazards": null,
+      "bowls": [
+        {
+          "id": 9,
+          "polygon": {
+            "outer": [
+              {
+                "x": 7680,
+                "y": 15680
+              },
+              {
+                "x": 8640,
+                "y": 15680
+              },
+              {
+                "x": 8640,
+                "y": 20160
+              },
+              {
+                "x": 7680,
+                "y": 20160
+              }
+            ],
+            "holes": null
+          },
+          "required": 0,
+          "capacity": 1
+        }
+      ],
+      "switches": null,
+      "gates": null,
+      "directions": null
+    },
+    "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "inputs": null,
+    "trace_hash": "9af7752c7f532a8871b2a8d126a3dfc215eb56a9f5c7253e94106af9902255a2",
+    "tick_states": 117,
+    "result": {
+      "engine_version": 4,
+      "scoring_version": 1,
+      "content_hash": "3c09c1e9e03bd5c94a25ff000996d9199f85f7f22102d02a2d18692f18727f85",
+      "final_state_hash": "b8b5b13d8d03df3549aae99c100c95d337fdedea512b4d31a58a37e09976fe85",
+      "terminal_tick": 116,
+      "reason": "all_resolved",
+      "fed": 1,
+      "total": 1,
+      "bowl_counts": [
+        {
+          "id": 9,
+          "count": 1
+        }
+      ],
+      "passed": true,
+      "stars": 3,
+      "score_units": 90341382
+    }
+  }
+]

@@ -4,6 +4,7 @@ import { useSearchState } from './useSearchState';
 import { isPageNumber, isPageSize, PAGE_SIZES, type PageSize } from './pageNumbers';
 import {
   DEFAULT_PAGE,
+  usePageBindings,
   readPageSizePreference,
   type PagePager,
   type PageStation,
@@ -303,11 +304,11 @@ export function useUrlPagePager({
     );
   }, [parsed.page, parsed.pageNeedsNormalization, resolvedPageParam, setSearchParams]);
 
-  return {
+  return usePageBindings({
     page: pendingReset ? DEFAULT_PAGE : parsed.page,
     pageSize: parsed.pageSize,
     setPage,
     setPageSize,
     reset,
-  };
+  });
 }

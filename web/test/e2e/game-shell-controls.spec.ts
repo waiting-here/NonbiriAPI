@@ -391,26 +391,31 @@ for (const width of [1440, 768, 390])
       await page.route('**/api/limited-activities', (route) => route.fulfill({ json: [] }));
       const evidence = process.env.NONBIRI_GAME_PRESENTATION_EVIDENCE;
       if (evidence) mkdirSync(evidence, { recursive: true });
+      function closeActivities() {
+        activity.master = { enabled: false, available: false, reason: 'disabled' };
+        activity.loan = { ...activity.loan, available: false, reason: 'disabled', enabled: false };
+        activity.welfare.state = 'unavailable';
+        activity.thursday.state = 'unavailable';
+      }
       for (const open of [true, false]) {
-        activity.master = {
-          enabled: open,
-          available: open,
-          reason: open ? 'available' : 'disabled',
-        };
-        if (!open) {
-          activity.loan = {
-            ...activity.loan,
-            available: false,
-            reason: 'disabled',
-            enabled: false,
-          };
-          activity.welfare.state = 'unavailable';
-          activity.thursday.state = 'unavailable';
-        }
+        if (!open) closeActivities();
         await page.goto(`${USER_ORIGIN}/activities`);
         const slots = page.locator('.activity-slot');
         await expect(slots).toHaveCount(2);
         await expect(page.locator('.activity-slot.is-available')).toHaveCount(open ? 2 : 0);
+        if (open && width === 768) {
+          // Leave room for a non-overlay scrollbar as on a desktop browser.
+          const style = await page.addStyleTag({
+            content: 'body { max-width: calc(100% - 15px); }',
+          });
+          const a = await page.locator('.economy-welfare-card').boundingBox();
+          const b = await page.locator('.economy-thursday-card').boundingBox();
+          expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
+          expect(b!.x).toBeGreaterThanOrEqual(a!.x + a!.width);
+          await style.evaluate((element) => {
+            element.parentNode?.removeChild(element);
+          });
+        }
         const loan = page.locator('.loan-card');
         await expect(loan.locator('.loan-promo__rules')).toBeVisible();
         await expect(loan.locator('details')).toHaveCount(0);
@@ -446,6 +451,52 @@ for (const width of [1440, 768, 390])
             path: `${evidence}/activities-${open ? 'open' : 'closed'}-${locale}-${width}.png`,
             fullPage: true,
           });
+        if (open) {
+          const writes: string[] = [],
+            checks: string[] = [];
+          const path = '**/api/activities/thursday/contributions';
+          await page.route(path, (route) => {
+            writes.push(route.request().headers()['idempotency-key'] ?? '');
+            closeActivities();
+            Object.assign(activity.thursday.current, {
+              revision: '8',
+              my_count: '2',
+              my_contributed: '100',
+              pool_balance: '12345678901234567940.123',
+            });
+            // The server accepted the entry but the response was incomplete.
+            return route.fulfill({ json: {} });
+          });
+          await page.route(path + '/status', (route) => {
+            checks.push(route.request().headers()['idempotency-key'] ?? '');
+            return route.fulfill({ json: { status: 'applied', count: '2' } });
+          });
+          const card = page.locator('.economy-thursday-card');
+          const enter = card.getByRole('button', {
+            name: locale === 'zh' ? '再投入 50 通用积分' : 'Enter again · 50 general credits',
+          });
+          await enter.click();
+          await expect(page.locator('.activity-slot.is-available')).toHaveCount(0);
+          await expect(
+            card.getByText(
+              locale === 'zh' ? '已记为本期第 2 次投入。' : 'Entry #2 accepted for this round.',
+            ),
+          ).toBeVisible();
+          await expect(card.locator('.nb-form-actions button')).toHaveCount(0);
+          expect(writes).toEqual([expect.stringMatching(/.+/)]);
+          expect(checks).toEqual(writes);
+          await page.evaluate(() => {
+            document.documentElement.style.fontSize = '200%';
+          });
+          expect(
+            await card.evaluate((el) =>
+              Math.max(
+                el.scrollWidth - el.clientWidth,
+                document.documentElement.scrollWidth - innerWidth,
+              ),
+            ),
+          ).toBeLessThanOrEqual(1);
+        }
       }
       guard.assertNone();
     });

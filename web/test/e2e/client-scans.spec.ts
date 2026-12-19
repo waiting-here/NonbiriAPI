@@ -23,7 +23,7 @@ test('completed scans paginate matches, restore history and refresh without resc
     changed: false,
     truncated_reason: '',
     scanned_candidates: '257',
-    model: '',
+    model: '云'.repeat(170) + 'aZ',
     candidates: '257',
     scanned: '257',
     matched: 119,
@@ -39,6 +39,7 @@ test('completed scans paginate matches, restore history and refresh without resc
       creates++;
       expect(route.request().postDataJSON()).toMatchObject({
         kind: 'client_hits',
+        model: scan.model,
         call_kind: 'total',
         request_token: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
       });
@@ -63,7 +64,7 @@ test('completed scans paginate matches, restore history and refresh without resc
             request_id: 'matched-request-' + ((current - 1) * size + i + 1),
             call_kind: 'self',
             occurred_at: 1800000010,
-            model: 'example/model',
+            model: scan.model,
             outcome: 'succeeded',
             dispatched: true,
             error_code: '',
@@ -107,7 +108,20 @@ test('completed scans paginate matches, restore history and refresh without resc
     await route.fulfill({ json: { items: creates ? [scan] : [] } });
   });
   await page.goto(ADMIN_ORIGIN + '/abuse-audit?audit_tab=clients');
-  await page.getByRole('button', { name: 'Start new scan', exact: true }).click();
+  const model = page.getByRole('textbox', { name: 'Model', exact: true });
+  const start = page.getByRole('button', { name: 'Start new scan', exact: true });
+  for (const input of ['a'.repeat(512) + 'Z', '云'.repeat(171)]) {
+    await model.fill('');
+    await model.focus();
+    await page.keyboard.insertText(input);
+    await expect(model).toHaveValue(input);
+    await expect(model).toHaveAccessibleDescription(/512 bytes/);
+    await expect(start).toBeDisabled();
+    await model.press('Enter');
+    expect(creates).toBe(0);
+  }
+  await model.fill(scan.model);
+  await start.click();
   const pager = page.getByRole('navigation', { name: 'Pagination', exact: true });
   await expect(pager).toContainText('119 items');
   await pager.getByRole('button', { name: 'Next', exact: true }).click();

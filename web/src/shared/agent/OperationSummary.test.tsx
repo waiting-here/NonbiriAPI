@@ -235,6 +235,43 @@ it('keeps unchanged interior lines and limits very large memory diffs', async ()
   expect(screen.getByText(/700 additional diff lines omitted/)).toBeVisible();
 });
 
+it('shows a change at the end of a long line without splitting a Unicode character', async () => {
+  const prefix = 'x'.repeat(999) + '𠮷' + '。'.repeat(1800);
+  const before = prefix + 'Original',
+    after = prefix + 'Revised';
+  const view = await renderWithProviders(<MemoryDiff before={before} after={after} />, {
+    station: 'admin',
+    role: 'admin',
+  });
+  const preview = view.container.querySelector('.agent-diff')!;
+  expect(preview.textContent).not.toMatch(/[\ud800-\udfff]/u);
+  expect(preview.textContent).toContain('Original');
+  expect(preview.textContent).toContain('Revised');
+  await view.user.click(screen.getByRole('button', { name: 'Show both texts in full' }));
+  expect(
+    Array.from(view.container.querySelectorAll('.agent-diff pre'), (el) => el.textContent),
+  ).toEqual([before, after]);
+  await view.user.click(screen.getByRole('button', { name: 'Show changes' }));
+  expect(view.container.querySelector('.agent-diff__add')).toBeVisible();
+});
+it('offers both versions when changed rows in the middle do not fit the preview', async () => {
+  const old = Array.from({ length: 550 }, (_, index) => 'Old ' + index).join('\n');
+  const next = old.replaceAll('Old', 'New');
+  const view = await renderWithProviders(<MemoryDiff before={old} after={next} />, {
+    station: 'user',
+    role: 'level6',
+    locale: 'zh',
+  });
+  expect(view.container.querySelectorAll('.agent-diff span')).toHaveLength(401);
+  await view.user.click(screen.getByRole('button', { name: '查看修改前后的全文' }));
+  expect(
+    Array.from(view.container.querySelectorAll('.agent-diff pre'), (el) => el.textContent),
+  ).toEqual([old, next]);
+  view.rerender(<MemoryDiff before="Before" after="After" />);
+  expect(screen.queryByRole('button', { name: /全文|差异/ })).toBeNull();
+  expect(screen.getByText(/− Before/)).toBeVisible();
+});
+
 it('retains a single edited line in the middle of a long memory', async () => {
   const old = Array.from({ length: 1000 }, (_, i) => 'line ' + i);
   const next = [...old];

@@ -1,6 +1,13 @@
 import { TableCheckbox } from './ui/TableCheckbox';
 import { CreditNumber } from '@shared/components/CreditNumber';
-import { FilterBar } from '@shared/components/ui/FilterBar';
+import { DirectoryFilterBar } from '@shared/components/DirectoryFilterBar';
+import { useDirectoryChoice, useDirectoryFilters } from '@shared/operations/useDirectoryFilters';
+import { singleFilter } from '@shared/operations/useSearchDraft';
+import { validUserID } from '@shared/utils/identifiers';
+import { managementReason } from '@shared/utils/textLimits';
+import { ManagedUserRestrictions } from './ManagedUserRestrictions';
+import { UserActionDescription } from './UserActionDescription';
+import { UserReasonField } from './UserReasonField';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
 import { InferenceLimitFields, InferenceLimitSummary } from './userInferenceLimits';
 import { decimalAmount, scaledAmount } from '@shared/inactivity/amounts';
@@ -38,6 +45,7 @@ import {
   OutcomeNote,
   Segmented,
   Tabs,
+  type DataColumn,
   type OutcomePresentation,
 } from '@shared/components/ui';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
@@ -58,7 +66,7 @@ import {
   StatusBadge,
 } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
-import { isPageNumber } from '@shared/operations/pageNumbers';
+import { usePageResults } from '@shared/operations/usePageResults';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import {
   isForbidden,
@@ -66,23 +74,22 @@ import {
   isNotFoundError,
   isUnauthorized,
 } from '@shared/query/http';
+import { retainQueryScope } from '@shared/query/retain';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { accountCopy, accountHistoryCopy } from './accountCopy';
 import { formatCredits } from '../../user/games/common/strict';
 import { DeletedAccountCard } from './DeletedAccountCard';
 import {
-  banManagedUser,
   getManagedCallerKey,
   revokeManagedCallerKey,
   mutateManagedUser,
-  unbanManagedUser,
   getManagedUserDetail,
   getManagedAccountsPage,
   getDeletedAccountDetail,
   managedUserKeys,
   managementRoot,
   type AdminUser,
-  type AccountState,
+  type ManagedAccount,
   type ManagementRole,
 } from '@shared/operations/managedUsers';
 import {
@@ -102,13 +109,11 @@ interface UserDraft {
   economyDirection: 'increase' | 'decrease';
   economyAmount: string;
   economyReason: string;
-  banReason: string;
-  banDuration: string;
-  banDurationUnit: 'days' | 'seconds';
 }
 
 interface EconomyIntent {
   revision: string;
+  beforeBalance: string;
   body: {
     mode: 'economy';
     target: UserDraft['economyTarget'];
@@ -133,9 +138,6 @@ const draftFor = (user: AdminUser): UserDraft => ({
   economyDirection: 'increase',
   economyAmount: '',
   economyReason: '',
-  banReason: '',
-  banDuration: '',
-  banDurationUnit: 'days',
 });
 
 function projectedBalance(current: string, amount: string, direction: 'increase' | 'decrease') {
@@ -286,7 +288,11 @@ function ManagedCallerKeyControl({
         open={confirmGeneration !== null}
         danger
         title={t('management.users.callerKeyConfirmTitle')}
-        description={t('management.users.callerKeyConfirmBody', { user: user.username })}
+        description={
+          <UserActionDescription user={user}>
+            {t('management.users.callerKeyConfirmBody')}
+          </UserActionDescription>
+        }
         confirmLabel={t('management.users.callerKeyRevoke')}
         onCancel={() => setConfirmGeneration(null)}
         onConfirm={() => {
@@ -369,20 +375,28 @@ function UserAuthority({
     'overview' | 'limits' | 'economy' | 'resources' | 'penalties' | 'donations' | 'permissions';
   const [params, setParams] = useSearchState();
   const [selectedTab, setSelectedTab] = useState<UserTab>('overview');
-  const grantsRequested = params.get('panel') === 'permissions';
+  const grantsRequested = singleFilter(params, 'panel') === 'permissions';
 
   const setTab = (next: UserTab) => {
     setSelectedTab(next === 'permissions' ? 'overview' : next);
-    if (grantsRequested === (next === 'permissions')) return;
-    const address = new URLSearchParams(params);
-    if (next === 'permissions') address.set('panel', 'permissions');
-    else address.delete('panel');
-    setParams(address, { replace: true, preventScrollReset: true });
+    setParams(
+      (address) => {
+        if (next === 'permissions') address.set('panel', 'permissions');
+        else address.delete('panel');
+        return address;
+      },
+      { replace: true, preventScrollReset: true },
+    );
   };
   const [penaltiesVisited, setPenaltiesVisited] = useState(false);
+  const [resourcesVisited, setResourcesVisited] = useState(false);
   const [coordinating, setCoordinating] = useState(false);
-  const [confirm, setConfirm] = useState<'ban' | 'unban' | null>(null);
-  const [economyConfirm, setEconomyConfirm] = useState<EconomyIntent | null>(null);
+  const [economyReview, setEconomyReview] = useState<{
+    intent: EconomyIntent;
+    retry: boolean;
+  } | null>(null);
+  const economyConfirm = economyReview?.intent;
+  const retryingAdjustment = !!economyReview?.retry;
   const editable =
     role === 'admin' ||
     (!user.is_admin && user.id !== account && user.level.effective < actorLevel);
@@ -394,6 +408,7 @@ function UserAuthority({
   const endpointMax = Number(limits?.['users.endpoint_limit_max'] ?? 10000);
   const profileEditable = editable && may('users.profile');
   const levelEditable = editable && may('users.level');
+  const resourcesEditable = editable && may('users.resources');
   const limitsEditable = editable && may('users.limits');
   const economyTargets = (['balance', 'game_balance', 'donation_credit'] as const).filter(
     (target) =>
@@ -415,7 +430,6 @@ function UserAuthority({
     (role === 'admin' || (user.id !== account && user.level.effective < actorLevel));
   const canBan = editable && may('users.ban');
   const canUnban = editable && may('users.unban');
-  const banActionAllowed = user.is_banned ? canUnban : canBan;
   const canManagePermissions = mayEditGrants(user, role, actorLevel, account);
   const tab: UserTab = grantsRequested && canManagePermissions ? 'permissions' : selectedTab;
   const [lostGrantAccess, setLostGrantAccess] = useState(false);
@@ -449,30 +463,9 @@ function UserAuthority({
     reconcile,
     root,
   );
-  const ban = useRetainedOperation(
-    (input: { revision: string; reason: string; duration_seconds: number | null }, key) =>
-      banManagedUser(
-        role,
-        user.id,
-        {
-          reason: input.reason,
-          duration_seconds: input.duration_seconds,
-          expected_revision: input.revision,
-        },
-        key,
-      ),
-    reconcile,
-    root,
-  );
-  const unban = useRetainedOperation(
-    (input: { revision: string }, key) => unbanManagedUser(role, user.id, input.revision, key),
-    reconcile,
-    root,
-  );
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setConfirm(null);
-    setEconomyConfirm(null);
+    setEconomyReview(null);
   }, [user.revision]);
   const endpoint = nullableLimit(draft.endpointLimit, endpointMax < 10000 ? 1 : 0, endpointMax);
   const inferenceLimits = Object.fromEntries(
@@ -553,28 +546,17 @@ function UserAuthority({
       setCoordinating(false);
     }
   };
-  const secondsUnit = maxBanSeconds < 86_400 || draft.banDurationUnit === 'seconds';
-  const duration = draft.banDuration.trim();
-  const banSeconds = duration ? Number(duration) * (secondsUnit ? 1 : 86_400) : undefined;
-  const validBan =
-    Boolean(draft.banReason.trim()) &&
-    (banSeconds === undefined
-      ? may('users.ban_permanent')
-      : /^[1-9][0-9]*$/.test(duration) &&
-        Number.isSafeInteger(banSeconds) &&
-        banSeconds <= maxBanSeconds);
-  const banDurationLabel = duration
-    ? secondsUnit
-      ? t('management.users.banSecondsLabel', { seconds: duration })
-      : t('management.users.banPresetLabel', { days: duration })
-    : t('management.users.banPermanent');
-  const mutationError =
-    patch.error ?? profile.error ?? manualLevel.error ?? ban.error ?? unban.error;
+  const mutationError = patch.error ?? profile.error ?? manualLevel.error;
+  const economyReason = managementReason(draft.economyReason);
   useEffect(() => {
     if (isUnauthorized(mutationError) || isForbidden(mutationError)) onAuthorityLoss?.();
   }, [mutationError, onAuthorityLoss]);
   const economyUnknown = patch.outcome === 'unknown';
+  const originalAdjustment = economyUnknown ? patch.variables : undefined;
   const economyLocked = patch.isPending || economyUnknown;
+  const canReviewAdjustment = (intent: EconomyIntent) =>
+    economyTargets.includes(intent.body.target) &&
+    (intent === originalAdjustment || intent.revision === user.revision);
   const checkEconomy = () => void (patch.isSuccess ? patch.refresh() : patch.check());
   const economyFeedback =
     patch.outcome !== 'idle' && patch.outcome !== 'pending' ? (
@@ -596,102 +578,12 @@ function UserAuthority({
             body={economyUnknown ? t('management.users.economyUnknown') : undefined}
           />
         )}
-        {patch.error && patch.outcome !== 'conflict' ? <ErrorState error={patch.error} /> : null}
+        {patch.outcome === 'failed' && patch.error ? <ErrorState error={patch.error} /> : null}
         {patch.refreshError ? (
           <ErrorState error={patch.refreshError} onRetry={checkEconomy} />
         ) : null}
       </div>
     ) : null;
-
-  const banControls = banActionAllowed ? (
-    <Card>
-      <h2>{t('management.users.banSectionTitle')}</h2>
-      {!user.is_banned && (
-        <Fields>
-          <Field label={t('management.users.banReason')} size="long">
-            {(field) => (
-              <input
-                {...field}
-                maxLength={1024}
-                value={draft.banReason}
-                onChange={(event) => setDraft({ ...draft, banReason: event.target.value })}
-              />
-            )}
-          </Field>
-          {maxBanSeconds >= 86_400 && (
-            <Field label={t('management.users.banDurationUnit')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={draft.banDurationUnit}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      banDurationUnit: event.target.value === 'seconds' ? 'seconds' : 'days',
-                    })
-                  }
-                >
-                  <option value="days">{t('management.users.durationUnitDays')}</option>
-                  <option value="seconds">{t('management.users.durationUnitSeconds')}</option>
-                </select>
-              )}
-            </Field>
-          )}
-          <Field
-            label={
-              may('users.ban_permanent')
-                ? t(
-                    secondsUnit
-                      ? 'management.users.banDurationSeconds'
-                      : 'management.users.banDurationDays',
-                  )
-                : t(
-                    secondsUnit
-                      ? 'management.users.temporaryBanSeconds'
-                      : 'management.users.temporaryBanDays',
-                  )
-            }
-            size="short"
-            help={
-              limits
-                ? t('common.governance.ceiling', {
-                    max: secondsUnit ? maxBanSeconds : Math.floor(maxBanSeconds / 86_400),
-                  })
-                : undefined
-            }
-          >
-            {(field) => (
-              <input
-                {...field}
-                type="number"
-                min="1"
-                max={secondsUnit ? maxBanSeconds : Math.floor(maxBanSeconds / 86_400)}
-                value={draft.banDuration}
-                onChange={(event) => setDraft({ ...draft, banDuration: event.target.value })}
-              />
-            )}
-          </Field>
-        </Fields>
-      )}
-      <FormActions>
-        {user.is_banned ? (
-          <Button variant="danger-outline" type="button" onClick={() => setConfirm('unban')}>
-            {t('management.users.unban')}
-          </Button>
-        ) : (
-          <Button
-            variant="danger-outline"
-            type="button"
-            disabled={!validBan}
-            onClick={() => setConfirm('ban')}
-          >
-            {t('management.users.ban')}
-          </Button>
-        )}
-      </FormActions>
-      {ban.error || unban.error ? <ErrorState error={ban.error ?? unban.error} /> : null}
-    </Card>
-  ) : null;
 
   return (
     <div className="nb-stack user-authority">
@@ -758,6 +650,7 @@ function UserAuthority({
         onChange={(next) => {
           setTab(next);
           if (next === 'penalties') setPenaltiesVisited(true);
+          if (next === 'resources') setResourcesVisited(true);
         }}
       />
       <section
@@ -1046,203 +939,162 @@ function UserAuthority({
         </>
       )}
       {editable ? (
-        <>
-          <section
-            role="tabpanel"
-            id={`${tabID}-economy-panel`}
-            aria-labelledby={`${tabID}-economy`}
-            hidden={tab !== 'economy'}
-          >
-            <Card>
-              <h2>{t('management.users.economyTitle')}</h2>
-              {economyTargets.length === 0 ? (
-                <StewardPermissionNotice />
-              ) : (
-                <>
-                  <p>{t('management.users.economyPositiveHint')}</p>
-                  <Fields columns={2}>
-                    <Fields columns={1} legend={t('management.users.economyTarget')}>
-                      <Segmented
-                        label={t('management.users.economyTarget')}
-                        value={target ?? 'balance'}
-                        disabled={economyLocked}
-                        options={economyTargets.map((value) => ({
-                          value,
-                          label: t(economyTargetLabels[value]),
-                        }))}
-                        onChange={(economyTarget) => setDraft({ ...draft, economyTarget })}
-                      />
-                    </Fields>
-                    <Fields columns={1} legend={t('management.users.economyDirection')}>
-                      <Segmented
-                        label={t('management.users.economyDirection')}
-                        value={draft.economyDirection}
-                        disabled={economyLocked}
-                        options={[
-                          { value: 'increase', label: t('management.users.economyIncrease') },
-                          { value: 'decrease', label: t('management.users.economyDecrease') },
-                        ]}
-                        onChange={(economyDirection) => setDraft({ ...draft, economyDirection })}
-                      />
-                    </Fields>
+        <section
+          role="tabpanel"
+          id={`${tabID}-economy-panel`}
+          aria-labelledby={`${tabID}-economy`}
+          hidden={tab !== 'economy'}
+        >
+          <Card>
+            <h2>{t('management.users.economyTitle')}</h2>
+            {economyTargets.length === 0 ? (
+              <StewardPermissionNotice />
+            ) : (
+              <>
+                <p>{t('management.users.economyPositiveHint')}</p>
+                <Fields columns={2}>
+                  <Fields columns={1} legend={t('management.users.economyTarget')}>
+                    <Segmented
+                      label={t('management.users.economyTarget')}
+                      value={target ?? 'balance'}
+                      disabled={economyLocked}
+                      options={economyTargets.map((value) => ({
+                        value,
+                        label: t(economyTargetLabels[value]),
+                      }))}
+                      onChange={(economyTarget) => setDraft({ ...draft, economyTarget })}
+                    />
                   </Fields>
-                  <Fields columns={1}>
-                    <Field
-                      label={t('management.users.economyPositiveAmount')}
-                      size="medium"
-                      help={
-                        amountMax !== null
-                          ? t('common.governance.ceiling', {
-                              max: decimalAmount(amountMax.toString(), 3),
-                            })
-                          : undefined
-                      }
-                    >
-                      {(field) => (
-                        <Affix
-                          {...field}
-                          aria-label={t('management.users.economyPositiveAmount')}
-                          unit={t(economyTargetLabels[target ?? 'balance'])}
-                          inputMode="decimal"
-                          value={draft.economyAmount}
-                          disabled={economyLocked}
-                          placeholder="1.5"
-                          onChange={(event) =>
-                            setDraft({ ...draft, economyAmount: event.target.value })
-                          }
-                        />
-                      )}
-                    </Field>
-                    <Field
-                      label={t('management.users.economyReason')}
-                      size="long"
-                      help={t('management.users.reasonRequired')}
-                    >
-                      {(field) => (
-                        <input
-                          {...field}
-                          aria-label={t('management.users.economyReason')}
-                          required
-                          maxLength={1024}
-                          value={draft.economyReason}
-                          disabled={economyLocked}
-                          onChange={(event) =>
-                            setDraft({ ...draft, economyReason: event.target.value })
-                          }
-                        />
-                      )}
-                    </Field>
+                  <Fields columns={1} legend={t('management.users.economyDirection')}>
+                    <Segmented
+                      label={t('management.users.economyDirection')}
+                      value={draft.economyDirection}
+                      disabled={economyLocked}
+                      options={[
+                        { value: 'increase', label: t('management.users.economyIncrease') },
+                        { value: 'decrease', label: t('management.users.economyDecrease') },
+                      ]}
+                      onChange={(economyDirection) => setDraft({ ...draft, economyDirection })}
+                    />
                   </Fields>
-                  <FormActions>
-                    <Button
-                      variant="primary"
-                      type="button"
-                      disabled={
-                        patch.isPending || !amountValid || !target || !draft.economyReason.trim()
-                      }
-                      onClick={() =>
-                        setEconomyConfirm(
-                          economyUnknown && patch.variables
-                            ? patch.variables
-                            : {
-                                revision: user.revision,
-                                body: {
-                                  mode: 'economy',
-                                  target: target ?? 'balance',
-                                  direction: draft.economyDirection,
-                                  amount: draft.economyAmount,
-                                  reason: draft.economyReason.trim(),
-                                },
-                              },
-                        )
-                      }
-                    >
-                      {t(
-                        economyUnknown
-                          ? 'management.users.economyRetry'
-                          : 'management.users.economySubmit',
-                      )}
-                    </Button>
-                  </FormActions>
-                  {!economyConfirm ? economyFeedback : null}
-                </>
-              )}
-            </Card>
-          </section>
-          <section
-            role="tabpanel"
-            id={`${tabID}-penalties-panel`}
-            aria-labelledby={`${tabID}-penalties`}
-            hidden={tab !== 'penalties'}
-          >
-            {penaltiesVisited && may('users.penalties.read') ? (
-              <Card>
-                <PenaltyHistory inline role={role} account={account} userID={user.id} />
-              </Card>
-            ) : null}
-            {banControls}
-          </section>
-          {(tab === 'overview' || tab === 'penalties') && (banActionAllowed || renderDeletion) ? (
-            <Card className="user-danger">
-              <h2>{t('management.users.dangerTitle')}</h2>
-              {banActionAllowed && (
-                <div className="user-danger-row">
-                  <p>{t('management.users.banConsequence')}</p>
+                </Fields>
+                <Fields columns={1}>
+                  <Field
+                    label={t('management.users.economyPositiveAmount')}
+                    size="medium"
+                    help={
+                      amountMax !== null
+                        ? t('common.governance.ceiling', {
+                            max: decimalAmount(amountMax.toString(), 3),
+                          })
+                        : undefined
+                    }
+                  >
+                    {(field) => (
+                      <Affix
+                        {...field}
+                        aria-label={t('management.users.economyPositiveAmount')}
+                        unit={t(economyTargetLabels[target ?? 'balance'])}
+                        inputMode="decimal"
+                        value={draft.economyAmount}
+                        disabled={economyLocked}
+                        placeholder="1.5"
+                        onChange={(event) =>
+                          setDraft({ ...draft, economyAmount: event.target.value })
+                        }
+                      />
+                    )}
+                  </Field>
+                  <UserReasonField
+                    label={t('management.users.economyReason')}
+                    help={t('management.users.reasonRequired')}
+                    value={draft.economyReason}
+                    disabled={economyLocked}
+                    onChange={(economyReason) => setDraft({ ...draft, economyReason })}
+                  />
+                </Fields>
+                <FormActions>
                   <Button
-                    variant="danger-outline"
+                    variant="primary"
                     type="button"
+                    disabled={
+                      patch.isPending ||
+                      (economyUnknown
+                        ? !originalAdjustment || !canReviewAdjustment(originalAdjustment)
+                        : !amountValid || !target || !economyReason)
+                    }
                     onClick={() => {
-                      if (user.is_banned) setConfirm('unban');
-                      else {
-                        setTab('penalties');
-                        setPenaltiesVisited(true);
+                      if (originalAdjustment)
+                        setEconomyReview({ intent: originalAdjustment, retry: true });
+                      else if (target && amountValid && economyReason) {
+                        patch.reset();
+                        setEconomyReview({
+                          retry: false,
+                          intent: {
+                            revision: user.revision,
+                            beforeBalance: user[target],
+                            body: {
+                              mode: 'economy',
+                              target,
+                              direction: draft.economyDirection,
+                              amount: draft.economyAmount,
+                              reason: economyReason,
+                            },
+                          },
+                        });
                       }
                     }}
                   >
                     {t(
-                      user.is_banned
-                        ? 'management.users.unbanAction'
-                        : 'management.users.banAction',
+                      economyUnknown
+                        ? 'management.users.economyRetry'
+                        : 'management.users.economySubmit',
                     )}
                   </Button>
-                </div>
-              )}
-              {renderDeletion ? (
-                <div className="user-danger-row">
-                  <p>{t('management.users.deleteConsequence')}</p>
-                  {renderDeletion(user, refresh)}
-                </div>
-              ) : null}
-            </Card>
-          ) : null}
-        </>
+                </FormActions>
+                {!economyConfirm ? economyFeedback : null}
+              </>
+            )}
+          </Card>
+        </section>
       ) : (
-        <>
-          <section
-            role="tabpanel"
-            id={`${tabID}-economy-panel`}
-            aria-labelledby={`${tabID}-economy`}
-            hidden={tab !== 'economy'}
-          >
-            <Card>
-              <p>{t('management.users.readOnly')}</p>
-            </Card>
-          </section>
-          <section
-            role="tabpanel"
-            id={`${tabID}-penalties-panel`}
-            aria-labelledby={`${tabID}-penalties`}
-            hidden={tab !== 'penalties'}
-          >
-            {penaltiesVisited && may('users.penalties.read') ? (
-              <Card>
-                <PenaltyHistory inline role={role} account={account} userID={user.id} />
-              </Card>
-            ) : null}
-            {banControls}
-          </section>
-        </>
+        <section
+          role="tabpanel"
+          id={`${tabID}-economy-panel`}
+          aria-labelledby={`${tabID}-economy`}
+          hidden={tab !== 'economy'}
+        >
+          <Card>
+            <p>{t('management.users.readOnly')}</p>
+          </Card>
+        </section>
       )}
+      <ManagedUserRestrictions
+        role={role}
+        user={user}
+        tabID={tabID}
+        limits={{ maxSeconds: maxBanSeconds, permanent: may('users.ban_permanent') }}
+        canBan={canBan}
+        canUnban={canUnban}
+        onAuthorityLoss={onAuthorityLoss}
+        overview={tab === 'overview'}
+        visible={tab === 'penalties'}
+        refresh={refresh}
+        onShow={() => {
+          setTab('penalties');
+          setPenaltiesVisited(true);
+        }}
+        history={
+          !may('users.penalties.read') ? (
+            <StewardPermissionNotice permission="users.penalties.read" />
+          ) : penaltiesVisited ? (
+            <Card>
+              <PenaltyHistory inline role={role} account={account} userID={user.id} />
+            </Card>
+          ) : null
+        }
+        deletion={editable && renderDeletion ? renderDeletion(user, refresh) : null}
+      />
       {tab === 'donations' ? (
         <section
           role="tabpanel"
@@ -1262,24 +1114,21 @@ function UserAuthority({
           )}
         </section>
       ) : null}
-      {tab === 'resources' ? (
+      {tab === 'resources' || resourcesVisited ? (
         <section
+          hidden={tab !== 'resources'}
           role="tabpanel"
           id={`${tabID}-resources-panel`}
           aria-labelledby={`${tabID}-resources`}
         >
           <UserResources
+            key={JSON.stringify([role, account, user.id, resourcesEditable])}
+            userName={user.username}
+            onAuthorityLoss={onAuthorityLoss}
             role={role}
             account={account}
             userId={user.id}
-            editable={
-              editable &&
-              (role === 'admin' ||
-                actorLevel === 6 ||
-                (permissions ?? defaultStewardPermissions(actorLevel)).permissions[
-                  'users.resources'
-                ])
-            }
+            editable={resourcesEditable}
           />
         </section>
       ) : null}
@@ -1300,52 +1149,34 @@ function UserAuthority({
           />
         </section>
       ) : null}
-      {confirm ? (
-        <ConfirmDialog
-          open
-          title={t(confirm === 'ban' ? 'management.users.banTitle' : 'management.users.unbanTitle')}
-          description={
-            confirm === 'ban'
-              ? t('management.users.banSummary', { duration: banDurationLabel })
-              : t('management.users.unbanBody')
-          }
-          confirmLabel={t(
-            confirm === 'ban' ? 'management.users.banConfirm' : 'management.users.unbanConfirm',
-          )}
-          danger
-          busy={ban.isPending || unban.isPending}
-          confirmDisabled={confirm === 'ban' ? !canBan || !validBan : !canUnban}
-          onCancel={() => setConfirm(null)}
-          onConfirm={() => {
-            if (confirm === 'ban' && canBan && validBan)
-              ban.mutate(
-                {
-                  revision: user.revision,
-                  reason: draft.banReason.trim(),
-                  duration_seconds: banSeconds ?? null,
-                },
-                { onSuccess: () => setConfirm(null) },
-              );
-            else if (confirm === 'unban' && canUnban)
-              unban.mutate({ revision: user.revision }, { onSuccess: () => setConfirm(null) });
-          }}
-        />
-      ) : null}
       {economyConfirm ? (
         <ConfirmDialog
           open
           danger={economyConfirm.body.direction === 'decrease'}
-          title={t('management.users.economyConfirmTitle')}
-          description={t('management.users.economyConfirmBody', { user: user.username })}
+          title={t(
+            retryingAdjustment
+              ? 'management.users.economyRetryTitle'
+              : 'management.users.economyConfirmTitle',
+          )}
+          description={
+            <UserActionDescription user={user}>
+              {t(
+                retryingAdjustment
+                  ? 'management.users.economyRetryBody'
+                  : 'management.users.economyConfirmBody',
+              )}
+            </UserActionDescription>
+          }
           confirmLabel={t(
-            economyUnknown ? 'management.users.economyRetry' : 'management.users.economySubmit',
+            retryingAdjustment ? 'management.users.economyRetry' : 'management.users.economySubmit',
           )}
           busy={patch.isPending}
-          onCancel={() => setEconomyConfirm(null)}
+          confirmDisabled={!canReviewAdjustment(economyConfirm)}
+          onCancel={() => setEconomyReview(null)}
           onConfirm={() =>
             patch.mutate(economyConfirm, {
               onSuccess: () => {
-                setEconomyConfirm(null);
+                setEconomyReview(null);
                 setDraft((value) => ({ ...value, economyAmount: '', economyReason: '' }));
               },
             })
@@ -1373,9 +1204,9 @@ function UserAuthority({
             <div>
               <dt>{t('management.users.balances')}</dt>
               <dd>
-                {user[economyConfirm.body.target]} →{' '}
+                {economyConfirm.beforeBalance} →{' '}
                 {projectedBalance(
-                  user[economyConfirm.body.target],
+                  economyConfirm.beforeBalance,
                   economyConfirm.body.amount,
                   economyConfirm.body.direction,
                 )}
@@ -1383,7 +1214,9 @@ function UserAuthority({
             </div>
             <div>
               <dt>{t('management.users.economyReason')}</dt>
-              <dd>{economyConfirm.body.reason}</dd>
+              <dd className="user-action-reason">
+                <bdi>{economyConfirm.body.reason}</bdi>
+              </dd>
             </div>
           </dl>
           {economyFeedback}
@@ -1427,34 +1260,59 @@ export function UserManagement({
   const accountLabels = accountCopy(t);
   const client = useQueryClient();
   const [searchParams, setSearchParams] = useSearchState();
-  const rawBanned = searchParams.get('is_banned');
-  const banned: '' | 'true' | 'false' =
-    rawBanned === 'true' || rawBanned === 'false' ? rawBanned : '';
-  const rawAccountState = searchParams.get('account_state');
-  const accountState: AccountState =
-    rawAccountState === 'active' || rawAccountState === 'deleted' ? rawAccountState : 'all';
-  const query = searchParams.get('q') ?? '';
-  const rawLevel = searchParams.get('level') ?? '';
-  const level = ['1', '2', '3', '4', '5', '6'].includes(rawLevel) ? rawLevel : '';
-  const rawUserID = searchParams.get('user_id') ?? '';
-  const userID = rawUserID;
-  const invalidCommittedUserID = userID !== '' && !isPageNumber(userID, 9_223_372_036_854_775_807n);
-  const discordID = searchParams.get('discord_id') ?? '';
-  const invalidCommittedDiscordID =
-    discordID !== '' && !isPageNumber(discordID, 18_446_744_073_709_551_615n);
-  const selectedValue = searchParams.get('user');
-  const selected = isPageNumber(selectedValue, 9_223_372_036_854_775_807n) ? selectedValue : '';
-  const selectedDeletedValue = searchParams.get('deleted');
-  const selectedDeleted = isPageNumber(selectedDeletedValue, 9_223_372_036_854_775_807n)
-    ? selectedDeletedValue
-    : '';
-  const [queryDraft, setQueryDraft] = useState(query);
-  const [userIDDraft, setUserIDDraft] = useState(userID);
-  const [discordIDDraft, setDiscordIDDraft] = useState(discordID);
-  const invalidUserIDDraft =
-    userIDDraft !== '' && !isPageNumber(userIDDraft, 9_223_372_036_854_775_807n);
-  const invalidDiscordIDDraft =
-    discordIDDraft !== '' && !isPageNumber(discordIDDraft, 18_446_744_073_709_551_615n);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const stateFilter = useDirectoryChoice(
+    searchParams,
+    'account_state',
+    t('common.account.stateFilter'),
+    [
+      ['all', accountLabels.allAccounts],
+      ['active', accountLabels.activeAccounts],
+      ['deleted', accountLabels.deletedAccounts],
+    ],
+  );
+  const banFilter = useDirectoryChoice(
+    searchParams,
+    'is_banned',
+    t('management.users.filterStatus'),
+    [
+      ['', t('common.all')],
+      ['false', t('management.users.active')],
+      ['true', t('management.users.banned')],
+    ],
+  );
+  const levelFilter = useDirectoryChoice(searchParams, 'level', t('management.users.level'), [
+    ['', t('common.all')],
+    ...['1', '2', '3', '4', '5', '6'].map((value) => [value, value] as const),
+  ]);
+  const filters = useDirectoryFilters(searchParams, setSearchParams, {
+    userField: 'user_id',
+    choices: [stateFilter, banFilter, levelFilter],
+    close: ['user', 'panel', 'deleted'],
+    disabled: batchBusy,
+  });
+  const { valid: filtersValid, showResults } = filters;
+  const accountState = stateFilter.applied;
+  const banned = banFilter.applied;
+  const level = levelFilter.applied;
+  const query = filters.query.applied;
+  const userID = filters.user.applied;
+  const discordID = filters.discord.applied;
+  const activeID = singleFilter(searchParams, 'user');
+  const deletedID = singleFilter(searchParams, 'deleted');
+  const invalidSelection =
+    activeID === null ||
+    deletedID === null ||
+    (!!activeID &&
+      (!validUserID(activeID) ||
+        !!deletedID ||
+        accountState === 'deleted' ||
+        (!!userID && activeID !== userID))) ||
+    (!!deletedID && (!validUserID(deletedID) || accountState === 'active'));
+  const selected = filtersValid && !invalidSelection ? activeID : '';
+  const selectedDeleted = filtersValid && !invalidSelection ? deletedID : '';
+  const userResults = usePageResults(t('management.users.listTitle'));
+  const rowPrefix = useId();
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
     listType: `${role}.users`,
@@ -1462,19 +1320,20 @@ export function UserManagement({
     scopeReady,
     resetKey: `${accountState}|${banned}|${query}|${level}|${userID}|${discordID}`,
   });
+  const listKey = managedUserKeys.list(
+    role,
+    account,
+    banned,
+    query,
+    level,
+    userID,
+    pager.page,
+    pager.pageSize,
+    accountState,
+    discordID,
+  );
   const users = useQuery({
-    queryKey: managedUserKeys.list(
-      role,
-      account,
-      banned,
-      query,
-      level,
-      userID,
-      pager.page,
-      pager.pageSize,
-      accountState,
-      discordID,
-    ),
+    queryKey: listKey,
     queryFn: ({ signal }) =>
       getManagedAccountsPage(
         role,
@@ -1489,51 +1348,29 @@ export function UserManagement({
         discordID,
       ),
     retry: false,
-    enabled: scopeReady && !invalidCommittedUserID && !invalidCommittedDiscordID,
-    placeholderData: (previous, previousQuery) =>
-      !invalidCommittedUserID &&
-      !invalidCommittedDiscordID &&
-      previousQuery?.queryKey[3] === account &&
-      previousQuery.queryKey[10] === accountState
-        ? previous
-        : undefined,
+    enabled: scopeReady && filtersValid,
+    // Only the final page and page size can change while showing the previous rows.
+    placeholderData: filtersValid ? retainQueryScope(listKey.slice(0, -2)) : undefined,
   });
+  const listLoading = users.isFetching || users.isPlaceholderData;
   const detail = useQuery({
     queryKey: managedUserKeys.detail(role, account, selected),
     queryFn: ({ signal }) => getManagedUserDetail(role, selected, signal),
     retry: false,
-    enabled:
-      Boolean(selected) && scopeReady && !invalidCommittedUserID && !invalidCommittedDiscordID,
+    enabled: Boolean(selected) && scopeReady,
   });
   const deletedDetail = useQuery({
     queryKey: [...managementRoot(role), 'deleted-account', account, selectedDeleted],
     queryFn: ({ signal }) => getDeletedAccountDetail(role, selectedDeleted, signal),
     retry: false,
-    enabled:
-      Boolean(selectedDeleted) &&
-      scopeReady &&
-      !invalidCommittedUserID &&
-      !invalidCommittedDiscordID,
+    enabled: Boolean(selectedDeleted) && scopeReady,
   });
-  const batchScope = JSON.stringify([
-    account,
-    role,
-    actorLevel,
-    permissions?.revision,
-    query,
-    banned,
-    level,
-    userID,
-    discordID,
-    accountState,
-    pager.page,
-    pager.pageSize,
-  ]);
+  const batchAuthority = JSON.stringify([account, role, actorLevel, permissions?.revision]);
+  const batchScope = JSON.stringify([batchAuthority, listKey]);
   const [limitSelection, setLimitSelection] = useState<{ scope: string; ids: string[] }>({
     scope: '',
     ids: [],
   });
-  const [batchBusy, setBatchBusy] = useState(false);
   useEffect(() => {
     // Returning to a previous page starts a fresh explicit selection.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1567,22 +1404,6 @@ export function UserManagement({
     isManagementForbidden(deletedDetail.error) ||
     isNotFoundError(deletedDetail.error);
   useEffect(() => {
-    // Browser back/forward can change the committed filter while this draft
-    // remains mounted. Keep the input aligned with that URL state.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setQueryDraft(query);
-  }, [query]);
-  useEffect(() => {
-    // Keep the ID field aligned when browser history changes the URL.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setUserIDDraft(userID);
-  }, [userID]);
-  useEffect(() => {
-    // Keep the exact identity filter aligned with browser navigation.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDiscordIDDraft(discordID);
-  }, [discordID]);
-  useEffect(() => {
     if (
       isUnauthorized(users.error) ||
       isManagementForbidden(users.error) ||
@@ -1596,43 +1417,6 @@ export function UserManagement({
         clearStationSession(client, role);
     }
   }, [client, detail.error, deletedDetail.error, users.error, role, onAuthorityLoss]);
-  const commitListState = (
-    nextQuery: string,
-    nextBanned: typeof banned,
-    nextLevel = level,
-    nextUserID = userID,
-    nextAccountState: AccountState = accountState,
-    nextDiscordID = discordID,
-  ) => {
-    if (batchBusy) return;
-    if (
-      (nextUserID !== '' && !isPageNumber(nextUserID, 9_223_372_036_854_775_807n)) ||
-      (nextDiscordID !== '' && !isPageNumber(nextDiscordID, 18_446_744_073_709_551_615n))
-    )
-      return;
-    setSearchParams((previous) => {
-      const next = new URLSearchParams(previous);
-      if (nextQuery) next.set('q', nextQuery);
-      else next.delete('q');
-      if (nextBanned) next.set('is_banned', nextBanned);
-      else next.delete('is_banned');
-      if (nextLevel) next.set('level', nextLevel);
-      else next.delete('level');
-      if (nextUserID) next.set('user_id', nextUserID);
-      else next.delete('user_id');
-      if (nextDiscordID) next.set('discord_id', nextDiscordID);
-      else next.delete('discord_id');
-      next.set('account_state', nextAccountState);
-      next.delete('page');
-      next.set('page', '1');
-      next.delete('page_size');
-      next.set('page_size', String(pager.pageSize));
-      next.delete('user');
-      next.delete('panel');
-      next.delete('deleted');
-      return next;
-    });
-  };
   const selection = selected
     ? `user:${selected}`
     : selectedDeleted
@@ -1640,7 +1424,7 @@ export function UserManagement({
       : '';
   const navigationReady =
     !users.isPending &&
-    !users.isFetching &&
+    !listLoading &&
     (!selection ||
       (selected
         ? !detail.isPending && !detail.isFetching
@@ -1699,163 +1483,44 @@ export function UserManagement({
       <div className={`nb-md${selection ? ' has-selection' : ''}`}>
         <div className="nb-md__list nb-stack" ref={listRef} tabIndex={-1}>
           <Card>
-            <FilterBar
+            <DirectoryFilterBar
+              filters={filters}
               query={users}
-              activeCount={
-                [userID, discordID, banned, level, accountState !== 'all'].filter(Boolean).length
-              }
-              onReset={() => {
-                if (batchBusy) return;
-                setQueryDraft('');
-                setUserIDDraft('');
-                setDiscordIDDraft('');
-                commitListState('', '', '', '', 'all', '');
-              }}
-              onSubmit={() => {
-                commitListState(
-                  queryDraft.trim(),
-                  banned,
-                  level,
-                  userIDDraft,
-                  accountState,
-                  discordIDDraft,
-                );
-              }}
-              search={
-                <Field label={t('common.search')} size="medium">
-                  {(field) => (
-                    <input
-                      {...field}
-                      aria-label={t('management.users.searchAria')}
-                      placeholder={t('management.users.searchPlaceholder')}
-                      value={queryDraft}
-                      onChange={(event) => setQueryDraft(event.target.value)}
-                    />
-                  )}
-                </Field>
-              }
-              secondary={
-                <>
-                  <Field label={t('management.users.userId')} size="short">
-                    {(field) => (
-                      <input
-                        {...field}
-                        aria-label={t('management.users.userId')}
-                        aria-invalid={invalidUserIDDraft}
-                        placeholder="#ID"
-                        inputMode="numeric"
-                        maxLength={64}
-                        value={userIDDraft}
-                        onChange={(event) => setUserIDDraft(event.target.value)}
-                      />
-                    )}
-                  </Field>
-                  <Field label={t('management.users.discordId')} size="short">
-                    {(field) => (
-                      <input
-                        {...field}
-                        aria-label={t('management.users.discordId')}
-                        aria-invalid={invalidDiscordIDDraft}
-                        placeholder="Discord ID"
-                        inputMode="numeric"
-                        maxLength={20}
-                        value={discordIDDraft}
-                        onChange={(event) => setDiscordIDDraft(event.target.value)}
-                      />
-                    )}
-                  </Field>
-                  <Field label={t('common.account.stateFilter')} size="short">
-                    {(field) => (
-                      <select
-                        {...field}
-                        disabled={batchBusy}
-                        value={accountState}
-                        onChange={(event) =>
-                          commitListState(
-                            query,
-                            banned,
-                            level,
-                            userID,
-                            event.target.value as AccountState,
-                          )
-                        }
-                      >
-                        <option value="all">{accountLabels.allAccounts}</option>
-                        <option value="active">{accountLabels.activeAccounts}</option>
-                        <option value="deleted">{accountLabels.deletedAccounts}</option>
-                      </select>
-                    )}
-                  </Field>
-                  <Field label={t('management.users.filterStatus')} size="short">
-                    {(field) => (
-                      <select
-                        {...field}
-                        disabled={batchBusy}
-                        value={banned}
-                        onChange={(event) =>
-                          commitListState(query, event.target.value as typeof banned, level, userID)
-                        }
-                      >
-                        <option value="">{t('common.all')}</option>
-                        <option value="false">{t('management.users.active')}</option>
-                        <option value="true">{t('management.users.banned')}</option>
-                      </select>
-                    )}
-                  </Field>
-                  <Field label={t('management.users.level')} size="short">
-                    {(field) => (
-                      <select
-                        {...field}
-                        disabled={batchBusy}
-                        value={level}
-                        onChange={(event) =>
-                          commitListState(query, banned, event.target.value, userID)
-                        }
-                      >
-                        <option value="">{t('common.all')}</option>
-                        {[1, 2, 3, 4, 5, 6].map((value) => (
-                          <option key={value} value={value}>
-                            {value}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </Field>
-                </>
-              }
+              label={t('management.users.searchAria')}
+              placeholder={t('management.users.searchPlaceholder')}
             />
-            {invalidUserIDDraft ? (
-              <p className="field-error" role="alert">
-                {t('management.users.userIdInvalid')}
-              </p>
-            ) : null}
-            {invalidDiscordIDDraft ? (
-              <p className="field-error" role="alert">
-                {accountLabels.discordInvalid}
-              </p>
+            {invalidSelection ? (
+              <Note tone="warn">
+                <p>{t('management.users.userInvalid')}</p>
+                <Button type="button" onClick={closeUser}>
+                  {t('management.users.clearUser')}
+                </Button>
+              </Note>
             ) : null}
           </Card>
           <Card>
             {embedded ? <h2>{t('management.users.listTitle')}</h2> : null}
-            {accountState === 'deleted' ? <p>{accountHistoryCopy(t).coverage}</p> : null}
-            {scopeReady &&
-            !sessionError &&
-            !users.error &&
-            users.data &&
-            eligibleUsers.length > 0 ? (
+            {showResults && accountState === 'deleted' ? (
+              <p>{accountHistoryCopy(t).coverage}</p>
+            ) : null}
+            {scopeReady && !sessionError && mayBatch ? (
               <UserLimitBatch
-                key={batchScope}
+                key={batchAuthority}
+                scope={batchScope}
                 role={role}
-                users={eligibleUsers}
+                users={filtersValid && !users.error ? eligibleUsers : []}
                 limits={batchPolicy?.limits}
                 blockedInheritedLimits={batchPolicy ? blockedInheritedLimits : undefined}
                 selected={limitSelected}
                 onSelected={setLimitSelected}
                 onBusy={setBatchBusy}
-                loading={users.isFetching}
+                pendingFilters={!showResults}
+                loading={listLoading}
                 refresh={async () => {
+                  if (!filtersValid) return;
                   const result = await users.refetch();
-                  if (result.error) throw result.error;
+                  // The list has its own read-only retry below the per-user report.
+                  if (result.error) return;
                   if (selected) {
                     const current = await detail.refetch();
                     if (current.error) throw current.error;
@@ -1863,27 +1528,26 @@ export function UserManagement({
                 }}
               />
             ) : null}
-            {invalidCommittedUserID || invalidCommittedDiscordID ? (
-              <p role="status">
-                {invalidCommittedUserID
-                  ? t('management.users.userIdInvalid')
-                  : accountLabels.discordInvalid}
-              </p>
-            ) : sessionError ? (
+            {!showResults ? null : sessionError ? (
               <ErrorState error={sessionError} />
             ) : users.isPending ? (
               <LoadingState />
             ) : users.error ? (
-              <ErrorState error={users.error} onRetry={() => void users.refetch()} />
+              <ErrorState
+                error={users.error}
+                retryLabel={t('management.users.reloadList')}
+                onRetry={() => void users.refetch()}
+              />
             ) : users.data.data.length === 0 ? (
               <EmptyState
                 title={t('management.users.empty')}
                 body={t('management.users.emptyBody')}
               />
             ) : (
-              <div aria-busy={users.isFetching}>
+              <div {...userResults} aria-busy={listLoading}>
                 <DataTable
                   dense
+                  tableClassName="user-list-table"
                   caption={t('management.users.listTitle')}
                   rows={users.data.data}
                   rowKey={(entry) =>
@@ -1893,55 +1557,58 @@ export function UserManagement({
                   }
                   selectedKey={selection}
                   columns={[
-                    {
-                      key: 'limit_selection',
-                      header: (
-                        <span className="user-list-selection-heading">
-                          <span className="nb-sr">{t('management.users.limitSelection')}</span>
-                          <TableCheckbox
-                            aria-label={t('management.users.selectPageLimits')}
-                            checked={
-                              eligibleUsers.length > 0 &&
-                              limitSelected.length === eligibleUsers.length
-                            }
-                            indeterminate={
-                              limitSelected.length > 0 &&
-                              limitSelected.length < eligibleUsers.length
-                            }
-                            disabled={batchBusy || users.isFetching || eligibleUsers.length === 0}
-                            onChange={(event) =>
-                              setLimitSelected(
-                                event.target.checked ? eligibleUsers.map((user) => user.id) : [],
-                              )
-                            }
-                          />
-                        </span>
-                      ),
-                      cell: 'select',
-                      render: (entry) => (
-                        <span className="user-list-selection">
-                          {entry.account_state === 'active' &&
-                          mayBatch &&
-                          canEditInferenceLimits(entry.user, role, account, actorLevel === 5) ? (
-                            <TableCheckbox
-                              aria-label={t('management.users.selectLimitUser', {
-                                user: entry.user.username,
-                              })}
-                              checked={limitSelected.includes(entry.user.id)}
-                              disabled={batchBusy || users.isFetching}
-                              onChange={(event) =>
-                                setLimitSelected(
-                                  event.target.checked
-                                    ? [...limitSelected, entry.user.id]
-                                    : limitSelected.filter((id) => id !== entry.user.id),
-                                )
-                              }
-                            />
-                          ) : null}
-                        </span>
-                      ),
-                    },
-
+                    ...(eligibleUsers.length
+                      ? ([
+                          {
+                            key: 'limit_selection',
+                            header: (
+                              <span className="user-list-selection-heading">
+                                <TableCheckbox
+                                  aria-label={t('management.users.selectPageLimits')}
+                                  text={t('management.users.selectPageLimits')}
+                                  title={t('management.users.selectPageLimits')}
+                                  checked={limitSelected.length === eligibleUsers.length}
+                                  indeterminate={
+                                    limitSelected.length > 0 &&
+                                    limitSelected.length < eligibleUsers.length
+                                  }
+                                  disabled={batchBusy || listLoading}
+                                  onChange={(event) =>
+                                    setLimitSelected(
+                                      event.target.checked
+                                        ? eligibleUsers.map((user) => user.id)
+                                        : [],
+                                    )
+                                  }
+                                />
+                              </span>
+                            ),
+                            cell: 'select',
+                            render: (entry) => (
+                              <span className="user-list-selection">
+                                {entry.account_state === 'active' &&
+                                eligibleUsers.some((user) => user.id === entry.user.id) ? (
+                                  <TableCheckbox
+                                    aria-describedby={`${rowPrefix}-user-${entry.user.id}`}
+                                    aria-label={t('management.users.selectLimitUser', {
+                                      user: entry.user.username,
+                                    })}
+                                    checked={limitSelected.includes(entry.user.id)}
+                                    disabled={batchBusy || listLoading}
+                                    onChange={(event) =>
+                                      setLimitSelected(
+                                        event.target.checked
+                                          ? [...limitSelected, entry.user.id]
+                                          : limitSelected.filter((id) => id !== entry.user.id),
+                                      )
+                                    }
+                                  />
+                                ) : null}
+                              </span>
+                            ),
+                          },
+                        ] satisfies DataColumn<ManagedAccount>[])
+                      : []),
                     {
                       key: 'user',
                       header: (
@@ -1964,7 +1631,7 @@ export function UserManagement({
                               className="user-list-name"
                               title={deleted ? accountLabels.deleted : entry.user.username}
                               type="button"
-                              disabled={!scopeReady || users.isFetching}
+                              disabled={!scopeReady || listLoading}
                               aria-label={deleted ? t('management.users.view') : undefined}
                               onClick={() =>
                                 deleted
@@ -1975,6 +1642,7 @@ export function UserManagement({
                               {deleted ? accountLabels.deleted : entry.user.username}
                             </button>
                             <span
+                              id={deleted ? undefined : `${rowPrefix}-user-${id}`}
                               title={
                                 '#' +
                                 (id ?? accountLabels.unknown) +
@@ -1984,7 +1652,9 @@ export function UserManagement({
                             >
                               #{id ?? accountLabels.unknown} ·{' '}
                               {discord
-                                ? `${discord.slice(0, 4)}…${discord.slice(-4)}`
+                                ? discord.length <= 9
+                                  ? discord
+                                  : `${discord.slice(0, 4)}…${discord.slice(-4)}`
                                 : t('management.users.discordUnlinked')}
                             </span>
                           </div>
@@ -2017,7 +1687,7 @@ export function UserManagement({
                               <button
                                 type="button"
                                 className="user-list-grants"
-                                disabled={!scopeReady || users.isFetching}
+                                disabled={!scopeReady || listLoading}
                                 onClick={() => selectUser(entry.user.id, true)}
                                 aria-label={t('management.permissions.openFor', {
                                   name: entry.user.username,
@@ -2087,11 +1757,12 @@ export function UserManagement({
                 />
               </div>
             )}
-            {scopeReady && !sessionError && !users.error && users.data ? (
+            {showResults && scopeReady && !sessionError && !users.error && users.data ? (
               <PagePagination
+                resultsId={userResults.id}
                 metadata={users.data.pagination}
                 requestedPage={pager.page}
-                busy={users.isFetching || batchBusy}
+                busy={listLoading || batchBusy}
                 onPageChange={pager.setPage}
                 onPageSizeChange={pager.setPageSize}
               />
@@ -2112,12 +1783,7 @@ export function UserManagement({
               {t('management.users.backToList')}
             </Button>
           ) : null}
-          {scopeReady &&
-          !sessionError &&
-          !invalidCommittedUserID &&
-          !invalidCommittedDiscordID &&
-          selected &&
-          !detailUnavailable ? (
+          {scopeReady && !sessionError && selected && !detailUnavailable ? (
             detail.isPending ? (
               <LoadingState />
             ) : detail.error && !detail.data ? (
@@ -2145,12 +1811,7 @@ export function UserManagement({
           {selected && detailUnavailable ? (
             <ErrorState error={detail.error ?? users.error} onRetry={closeUser} />
           ) : null}
-          {scopeReady &&
-          !sessionError &&
-          !invalidCommittedUserID &&
-          !invalidCommittedDiscordID &&
-          selectedDeleted &&
-          !detailUnavailable ? (
+          {scopeReady && !sessionError && selectedDeleted && !detailUnavailable ? (
             deletedDetail.isPending ? (
               <LoadingState />
             ) : deletedDetail.error ? (

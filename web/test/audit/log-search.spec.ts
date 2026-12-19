@@ -84,7 +84,11 @@ test('request logs hand off to a real search and show the exact results', async 
         new URL(response.url()).pathname.startsWith('/admin/api/log-searches/') &&
         response.status() === 200,
     );
-    await page.goto(origin + '/logs?page=1&page_size=20', { waitUntil: 'domcontentloaded' });
+    await page.clock.setFixedTime(Date.now() - 3600_000);
+    const opened = Math.floor(Date.now() / 1000);
+    await page.goto(origin + '/logs?page=1&page_size=20&range=15m', {
+      waitUntil: 'domcontentloaded',
+    });
     await expect(progress(page, 'loading')).toContainText(copy.loading);
     await expect(progress(page, 'loading').locator('.log-search-feedback__icon')).toHaveCSS(
       'animation-name',
@@ -99,7 +103,13 @@ test('request logs hand off to a real search and show the exact results', async 
     );
     await screenshot(page, 'long-desktop-light');
 
-    const receipt = await (await accepted).json();
+    const initial = await accepted;
+    expect(new URL(initial.url()).searchParams.get('lookback_seconds')).toBe('900');
+    const [from, to] = (await initial.headerValue('x-nonbiri-log-window'))!.split(',').map(Number);
+    expect(to - from).toBe(900);
+    expect(to).toBeGreaterThan(opened);
+    expect(to).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 1);
+    const receipt = await initial.json();
     const response = await result;
     const items = await response.json();
     expect(new URL(response.url()).pathname).toBe('/admin/api/log-searches/' + receipt.search_id);
@@ -117,6 +127,15 @@ test('request logs hand off to a real search and show the exact results', async 
     await expect(page.getByRole('button', { name: copy.cancel })).toHaveCount(0);
     expect(initialRequests).toBe(1);
     await screenshot(page, 'complete-desktop-light');
+    await page.getByText('Export ▾').click();
+    for (const format of ['csv', 'json']) {
+      const link = page.locator('a[download][href*="logs/export.' + format + '"]');
+      await expect(link).toHaveAttribute(
+        'href',
+        `/admin/api/logs/export.${format}?from=${from}&to=${to}`,
+      );
+    }
+    await page.keyboard.press('Escape');
 
     const released = page.waitForResponse(
       (candidate) =>
@@ -128,7 +147,13 @@ test('request logs hand off to a real search and show the exact results', async 
     );
     await page.getByRole('button', { name: commonEn.common.refresh, exact: true }).click();
     expect((await released).status()).toBe(204);
-    await refreshed;
+    const next = await refreshed;
+    expect(new URL(next.url()).searchParams.get('lookback_seconds')).toBe('900');
+    const [newFrom, newTo] = (await next.headerValue('x-nonbiri-log-window'))!
+      .split(',')
+      .map(Number);
+    expect(newTo - newFrom).toBe(900);
+    expect(newTo).toBeGreaterThan(to);
     await expect(progress(page, 'complete')).toContainText(copy.complete);
     expect(initialRequests).toBe(2);
   } finally {

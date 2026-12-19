@@ -1,3 +1,4 @@
+import { validDiscordID } from '@shared/utils/identifiers';
 import { Button } from '@shared/components/ui/Button';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -28,8 +29,7 @@ export function DeletedAccountCard({
   const location = useLocation();
   const [abortPage, setAbortPage] = useState(1);
   const canReadAborts =
-    role === 'admin' &&
-    Boolean(account.discord_id && /^[1-9][0-9]{0,19}$/.test(account.discord_id));
+    role === 'admin' && Boolean(account.discord_id && validDiscordID(account.discord_id));
   const aborts = useQuery({
     queryKey: ['admin', 'deletion-duel-aborts', account.discord_id, abortPage],
     queryFn: ({ signal }) => getDeletionDuelAborts(account.discord_id!, String(abortPage), signal),

@@ -20,9 +20,12 @@ import {
   useWithdrawDonation,
 } from './queries';
 import type { ActivitiesSnapshot, Donation } from './types';
+import { useActivityRefresh } from './useActivityRefresh';
 
 const mocks = vi.hoisted(() => ({
   claimWelfare: vi.fn(),
+  checkWelfareClaim: vi.fn(),
+  checkThursdayContribution: vi.fn(),
   connect: vi.fn(),
   contributeThursday: vi.fn(),
   createDonation: vi.fn(),
@@ -43,6 +46,8 @@ vi.mock('./accountEvents', () => ({
 vi.mock('./api', async (loadOriginal) => ({
   ...(await loadOriginal<typeof import('./api')>()),
   claimWelfare: mocks.claimWelfare,
+  checkWelfareClaim: mocks.checkWelfareClaim,
+  checkThursdayContribution: mocks.checkThursdayContribution,
   contributeThursday: mocks.contributeThursday,
   createDonation: mocks.createDonation,
   editDonation: mocks.editDonation,
@@ -116,7 +121,15 @@ const DONATION: Donation = {
 const OWNER_ACCOUNT_ID = '7';
 
 function ownerDonationsPageKey(page: string, pageSize = 20) {
-  return [...economyKeys.donations, 'pages', OWNER_ACCOUNT_ID, '', '', page, pageSize] as const;
+  return [
+    ...economyKeys.owner(OWNER_ACCOUNT_ID),
+    'pages',
+    'current',
+    '',
+    '',
+    page,
+    pageSize,
+  ] as const;
 }
 
 function deferred<T>() {
@@ -137,6 +150,8 @@ describe('activity query authority recovery', () => {
       user: { id: '7', username: 'tester', effective_level: 1 },
     });
     mocks.claimWelfare.mockReset();
+    mocks.checkWelfareClaim.mockReset().mockResolvedValue(null);
+    mocks.checkThursdayContribution.mockReset().mockResolvedValue(null);
     mocks.contributeThursday.mockReset();
     mocks.createDonation.mockReset();
     mocks.editDonation.mockReset();
@@ -173,6 +188,124 @@ describe('activity query authority recovery', () => {
     const unsubscribe = observer.subscribe(() => undefined);
     return { observer, unsubscribe };
   }
+
+  it('reads once on the server schedule even if the device clock is wrong, then retries only the read', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2045-07-11T11:59:21Z'));
+    const live = { ...OLD_SNAPSHOT, refreshAt: OLD_SNAPSHOT.thursday.serverNow + 2 };
+    const next = { ...NEW_SNAPSHOT, welfare: { ...NEW_SNAPSHOT.welfare, siteDay: '2026-09-01' } };
+    mocks.getActivities
+      .mockResolvedValueOnce(live)
+      .mockRejectedValueOnce(new ApiError('network_error', 'offline', 0))
+      .mockResolvedValue(next);
+    const { result, unmount } = renderHook(() => useActivityRefresh(useActivities()), { wrapper });
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(1999));
+      expect(mocks.getActivities).toHaveBeenCalledTimes(1);
+      expect(result.current).toBeUndefined();
+      await act(() => vi.advanceTimersByTimeAsync(50));
+      expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+      expect(result.current?.pending).toBe(false);
+      await act(async () => {
+        window.dispatchEvent(new Event('pageshow'));
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(65_000);
+      });
+      expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        result.current?.retry();
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(mocks.getActivities).toHaveBeenCalledTimes(3);
+      expect(queryClient.getQueryData(economyKeys.activities)).toEqual(next);
+      expect(result.current).toBeUndefined();
+      expect(mocks.claimWelfare).not.toHaveBeenCalled();
+      expect(mocks.contributeThursday).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['paused', 'running'])(
+    'reschedules on an event and reads once when resuming with a %s monotonic clock',
+    async (clock) => {
+      vi.useFakeTimers();
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+      const now = OLD_SNAPSHOT.thursday.serverNow;
+      mocks.getActivities
+        .mockResolvedValueOnce({ ...OLD_SNAPSHOT, refreshAt: now + 2 })
+        .mockResolvedValue(NEW_SNAPSHOT);
+      const { unmount } = renderHook(
+        () => {
+          const read = useActivities();
+          useActivityAccountEvents(true, '7');
+          return useActivityRefresh(read);
+        },
+        { wrapper },
+      );
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(500));
+        await act(async () => {
+          handlers.onReplace({ ...OLD_SNAPSHOT, refreshAt: now + 90 }, '5');
+          await vi.advanceTimersByTimeAsync(20);
+        });
+        await act(() => vi.advanceTimersByTimeAsync(3000));
+        expect(mocks.getActivities).toHaveBeenCalledTimes(1);
+        hidden.mockReturnValue(true);
+        act(() => {
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        if (clock === 'paused') vi.setSystemTime(Date.now() + 100_000);
+        else await act(() => vi.advanceTimersByTimeAsync(100_000));
+        expect(mocks.getActivities).toHaveBeenCalledTimes(1);
+        hidden.mockReturnValue(false);
+        await act(async () => {
+          document.dispatchEvent(new Event('visibilitychange'));
+          window.dispatchEvent(new Event('pageshow'));
+          await vi.advanceTimersByTimeAsync(25);
+        });
+        expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+        expect(queryClient.getQueryData(economyKeys.activities)).toEqual(NEW_SNAPSHOT);
+      } finally {
+        unmount();
+        hidden.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('discards a late timer response if the account stream delivers a complete result first', async () => {
+    vi.useFakeTimers();
+    const request = deferred<ActivitiesSnapshot>();
+    mocks.getActivities
+      .mockResolvedValueOnce({ ...OLD_SNAPSHOT, refreshAt: OLD_SNAPSHOT.thursday.serverNow + 1 })
+      .mockReturnValue(request.promise);
+    const { unmount, result } = renderHook(
+      () => {
+        const read = useActivities();
+        useActivityAccountEvents(true, '7');
+        return useActivityRefresh(read);
+      },
+      { wrapper },
+    );
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(1100));
+      expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+      expect(result.current?.pending).toBe(true);
+      await act(async () => {
+        handlers.onReplace(NEW_SNAPSHOT, '8');
+        request.resolve(OLD_SNAPSHOT);
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(queryClient.getQueryData(economyKeys.activities)).toEqual(NEW_SNAPSHOT);
+      expect(result.current).toBeUndefined();
+      expect(mocks.getActivities).toHaveBeenCalledTimes(2);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
 
   it('keeps its stream across a refresh with the same account and permissions', async () => {
     const rendered = renderHook(() => useActivityAccountEvents(true, '7'), {
@@ -376,7 +509,7 @@ describe('activity query authority recovery', () => {
     let caught: unknown;
     await act(async () => {
       try {
-        await rendered.result.current.mutateAsync();
+        await rendered.result.current.mutateAsync(OLD_SNAPSHOT.welfare.siteDay);
       } catch (error) {
         caught = error;
       }
@@ -399,10 +532,15 @@ describe('activity query authority recovery', () => {
       mocks.getActivities.mockResolvedValue(NEW_SNAPSHOT);
       const rendered = renderHook(() => useClaimWelfare(OWNER_ACCOUNT_ID), { wrapper });
       await act(async () => {
-        await expect(rendered.result.current.mutateAsync()).rejects.toBe(rejected);
+        await expect(
+          rendered.result.current.mutateAsync(OLD_SNAPSHOT.welfare.siteDay),
+        ).rejects.toBe(rejected);
       });
       await waitFor(() => expect(mocks.getActivities).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(rendered.result.current.reconcileGeneration).toBe(1));
+      await waitFor(() => expect(rendered.result.current.isPending).toBe(false));
+      expect(rendered.result.current.decision).toBe(
+        _name === 'response unknown' ? 'changed' : null,
+      );
       expect(rendered.result.current.reconcileError).toBeNull();
       expect(mocks.claimWelfare).toHaveBeenCalledTimes(1);
       expect(queryClient.getQueryData(economyKeys.activities)).toEqual(NEW_SNAPSHOT);
@@ -467,21 +605,164 @@ describe('activity query authority recovery', () => {
     page.unsubscribe();
   });
 
-  it('keeps an activity reconcile generation blocked after GET failure and retries only the GET', async () => {
+  const lost = new ApiError('network_error', 'response lost', 0);
+  const day = OLD_SNAPSHOT.welfare.siteDay;
+  const claimProof = { siteDay: day, awarded: '1.25' };
+
+  it('checks again when a late claim commits between the empty receipt and the live read', async () => {
+    mocks.claimWelfare.mockRejectedValue(lost);
+    mocks.checkWelfareClaim.mockResolvedValueOnce(null).mockResolvedValueOnce(claimProof);
+    mocks.getActivities.mockResolvedValue(NEW_SNAPSHOT);
+    const { result, unmount } = renderHook(() => useClaimWelfare(OWNER_ACCOUNT_ID), { wrapper });
+    await act(async () => {
+      await expect(result.current.mutateAsync(day)).rejects.toBe(lost);
+    });
+    await waitFor(() => expect(result.current.data).toEqual(claimProof));
+    const key = mocks.claimWelfare.mock.calls[0]![1];
+    expect(mocks.checkWelfareClaim.mock.calls.map(([d, k]) => [d, k])).toEqual([
+      [day, key],
+      [day, key],
+    ]);
+    expect(result.current.retryable).toBe(false);
+    expect(result.current.unknown).toBe(false);
+    expect(mocks.claimWelfare).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it.each(['reply', 'receipt'])(
+    'keeps an awarded %s while refreshing a stale balance',
+    async (source) => {
+      if (source === 'reply') mocks.claimWelfare.mockResolvedValue(claimProof);
+      else mocks.claimWelfare.mockRejectedValue(lost);
+      mocks.checkWelfareClaim.mockResolvedValue(claimProof);
+      mocks.getActivities.mockRejectedValueOnce(lost).mockResolvedValueOnce(NEW_SNAPSHOT);
+      const { result, unmount } = renderHook(() => useClaimWelfare(OWNER_ACCOUNT_ID), { wrapper });
+      await act(async () => {
+        const write = result.current.mutateAsync(day);
+        if (source === 'receipt') await expect(write).rejects.toBe(lost);
+        else await write;
+      });
+      await waitFor(() => expect(result.current.snapshotFailed).toBe(true));
+      expect(result.current.data).toEqual(claimProof);
+      expect(result.current.unknown).toBe(false);
+      await act(async () => {
+        await result.current.retryReconcile();
+      });
+      await waitFor(() => expect(result.current.snapshotFailed).toBe(false));
+      expect(result.current.data).toEqual(claimProof);
+      expect(mocks.checkWelfareClaim).toHaveBeenCalledTimes(source === 'receipt' ? 1 : 0);
+      expect(mocks.claimWelfare).toHaveBeenCalledTimes(1);
+      expect(queryClient.getQueryData(economyKeys.activities)).toEqual(NEW_SNAPSHOT);
+      unmount();
+    },
+  );
+
+  it('does not turn a failed receipt check into a fresh claim or merge a later day into a zero award', async () => {
+    mocks.claimWelfare.mockRejectedValue(lost);
+    const zero = { siteDay: day, awarded: '0' };
+    mocks.checkWelfareClaim.mockRejectedValueOnce(lost).mockResolvedValueOnce(zero);
+    const next = { ...NEW_SNAPSHOT, welfare: { ...NEW_SNAPSHOT.welfare, siteDay: '2026-09-01' } };
+    mocks.getActivities.mockResolvedValue(next);
+    const { result, unmount } = renderHook(() => useClaimWelfare(OWNER_ACCOUNT_ID), { wrapper });
+    await act(async () => {
+      await expect(result.current.mutateAsync(day)).rejects.toBe(lost);
+    });
+    await waitFor(() => expect(result.current.reconcileError).toBe(lost));
+    expect(result.current.retryable).toBe(false);
+    expect(result.current.unknown).toBe(true);
+    await act(async () => {
+      await result.current.retryReconcile();
+    });
+    await waitFor(() => expect(result.current.data).toEqual(zero));
+    expect(queryClient.getQueryData(economyKeys.activities)).toEqual(next);
+    expect(mocks.claimWelfare).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it.each(['retry', 'late', 'day', 'expired'])(
+    'checks the receipt, clock and day before retrying a claim (%s)',
+    async (situation) => {
+      mocks.claimWelfare.mockRejectedValueOnce(lost).mockResolvedValueOnce(claimProof);
+      mocks.getActivities.mockResolvedValue(OLD_SNAPSHOT);
+      const { result, unmount } = renderHook(() => useClaimWelfare(OWNER_ACCOUNT_ID), { wrapper });
+      await act(async () => {
+        await expect(result.current.mutateAsync(day)).rejects.toBe(lost);
+      });
+      await waitFor(() => expect(result.current.retryable).toBe(true));
+      expect(mocks.claimWelfare).toHaveBeenCalledTimes(1);
+      if (situation === 'late') mocks.checkWelfareClaim.mockResolvedValueOnce(claimProof);
+      if (situation === 'day')
+        mocks.getActivities.mockResolvedValue({
+          ...OLD_SNAPSHOT,
+          welfare: { ...OLD_SNAPSHOT.welfare, siteDay: '2026-09-01' },
+        });
+      const now = Date.now();
+      const clock = vi.spyOn(Date, 'now');
+      try {
+        if (situation === 'expired') clock.mockReturnValue(now + 86_400_000);
+        await act(async () => {
+          await result.current.retry();
+        });
+      } finally {
+        clock.mockRestore();
+      }
+      if (situation === 'day' || situation === 'expired') {
+        await waitFor(() =>
+          expect(result.current.decision).toBe(situation === 'day' ? 'changed' : 'expired'),
+        );
+      } else {
+        await waitFor(() => expect(result.current.data).toEqual(claimProof));
+      }
+      const key = mocks.claimWelfare.mock.calls[0]![1];
+      expect(mocks.checkWelfareClaim).toHaveBeenNthCalledWith(2, day, key, expect.any(AbortSignal));
+      expect(mocks.claimWelfare).toHaveBeenCalledTimes(situation === 'retry' ? 2 : 1);
+      if (situation === 'retry')
+        expect(mocks.claimWelfare).toHaveBeenLastCalledWith(day, key, expect.any(AbortSignal));
+      unmount();
+    },
+  );
+
+  it('hides the previous account’s receipt when the session changes during the live read', async () => {
+    mocks.claimWelfare.mockRejectedValue(lost);
+    mocks.checkWelfareClaim.mockResolvedValue(claimProof);
+    const pending = deferred<ActivitiesSnapshot>();
+    mocks.getActivities.mockReturnValue(pending.promise);
+    const { result, unmount } = renderHook(() => useClaimWelfare(OWNER_ACCOUNT_ID), { wrapper });
+    let operation!: Promise<unknown>;
+    await act(async () => {
+      operation = result.current.mutateAsync(day).catch(() => undefined);
+    });
+    await waitFor(() => expect(mocks.getActivities).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      queryClient.setQueryData(['user', 'session'], {
+        user: { id: '8', username: 'second', effective_level: 1 },
+      });
+      pending.resolve(NEW_SNAPSHOT);
+      await operation;
+    });
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.input).toBeUndefined();
+    expect(queryClient.getQueryData(economyKeys.activities)).toBeUndefined();
+    unmount();
+  });
+
+  it('keeps a claim blocked after the activity read fails and checks again without writing', async () => {
     const rejected = new ApiError('network_error', 'response lost', 0);
     const refreshFailure = new ApiError('network_error', 'refresh failed', 0);
     mocks.claimWelfare.mockRejectedValue(rejected);
     mocks.getActivities.mockRejectedValueOnce(refreshFailure).mockResolvedValueOnce(OLD_SNAPSHOT);
     const rendered = renderHook(() => useClaimWelfare(OWNER_ACCOUNT_ID), { wrapper });
     await act(async () => {
-      await expect(rendered.result.current.mutateAsync()).rejects.toBe(rejected);
+      await expect(rendered.result.current.mutateAsync(OLD_SNAPSHOT.welfare.siteDay)).rejects.toBe(
+        rejected,
+      );
     });
     await waitFor(() => expect(rendered.result.current.reconcileError).toBe(refreshFailure));
-    expect(rendered.result.current.reconcileGeneration).toBe(0);
+    expect(rendered.result.current.retryable).toBe(false);
     expect(mocks.claimWelfare).toHaveBeenCalledTimes(1);
 
     await act(async () => rendered.result.current.retryReconcile());
-    await waitFor(() => expect(rendered.result.current.reconcileGeneration).toBe(1));
+    await waitFor(() => expect(rendered.result.current.retryable).toBe(true));
     expect(rendered.result.current.reconcileError).toBeNull();
     expect(mocks.getActivities).toHaveBeenCalledTimes(2);
     expect(mocks.claimWelfare).toHaveBeenCalledTimes(1);
@@ -501,7 +782,7 @@ describe('activity query authority recovery', () => {
         }),
       ).rejects.toBe(rejected);
     });
-    await waitFor(() => expect(rendered.result.current.reconcileGeneration).toBe(1));
+    await waitFor(() => expect(rendered.result.current.decision).toBe('changed'));
     expect(rendered.result.current.reconcileError).toBeNull();
     expect(mocks.getActivities).toHaveBeenCalledTimes(1);
     expect(mocks.contributeThursday).toHaveBeenCalledTimes(1);
@@ -591,6 +872,61 @@ describe('activity query authority recovery', () => {
     inactivePage.destroy();
   });
 
+  it.each(['edit', 'withdraw', 'terminate'] as const)(
+    'rechecks an uncertain %s and keeps its operation id until another version supersedes it',
+    async (action) => {
+      const method = {
+        edit: mocks.editDonation,
+        withdraw: mocks.withdrawDonation,
+        terminate: mocks.terminateDonation,
+      }[action];
+      const input = {
+        id: DONATION.id,
+        description: 'Only this description',
+        expectedRevision: DONATION.revision,
+      };
+      const disconnected = new ApiError('network_error', 'unknown', 0);
+      method.mockRejectedValue(disconnected);
+      mocks.getDonation.mockResolvedValue(DONATION);
+      const view = renderHook(
+        () => {
+          const edit = useEditDonation();
+          const withdraw = useWithdrawDonation();
+          const terminate = useTerminateDonation();
+          return { edit, withdraw, terminate }[action];
+        },
+        { wrapper },
+      );
+      const send = () => view.result.current.mutateAsync(input);
+      await act(async () => {
+        await expect(send()).rejects.toBe(disconnected);
+      });
+      const keyIndex = action === 'edit' ? 3 : 2;
+      const key = method.mock.calls[0][keyIndex];
+      expect(key).toMatch(/^[a-zA-Z0-9_-]{22,128}$/);
+      expect(method).toHaveBeenCalledTimes(1);
+      expect(view.result.current.outcome).toBe('unknown');
+      mocks.getDonation.mockRejectedValueOnce(disconnected);
+      await act(async () => {
+        expect(await view.result.current.checkForRetry()).toBe(false);
+      });
+      expect(view.result.current.reconcileError).toBe(disconnected);
+      expect(method).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        expect(await view.result.current.checkForRetry()).toBe(true);
+        await expect(send()).rejects.toBe(disconnected);
+      });
+      expect(method.mock.calls[1][keyIndex]).toBe(key);
+      mocks.getDonation.mockResolvedValue({ ...DONATION, revision: '10' });
+      await act(async () => {
+        expect(await view.result.current.checkForRetry()).toBe(false);
+      });
+      expect(view.result.current.outcome).toBe('conflict');
+      expect(method).toHaveBeenCalledTimes(2);
+      view.unmount();
+    },
+  );
+
   it('advances edit, withdraw, and terminate only from their successful list/detail GETs', async () => {
     const rejected = new ApiError('network_error', 'response lost', 0);
     const donationPageRead = vi.fn().mockResolvedValue({ marker: 'refreshed donation page' });
@@ -660,7 +996,7 @@ describe('activity query authority recovery', () => {
     let caught: unknown;
     await act(async () => {
       try {
-        await rendered.result.current.mutateAsync();
+        await rendered.result.current.mutateAsync(OLD_SNAPSHOT.welfare.siteDay);
       } catch (error) {
         caught = error;
       }

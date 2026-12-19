@@ -9,7 +9,9 @@ import {
 } from '@shared/charityManagement';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { OwnerDonationKeys, OwnerDonationsPanel } from './OwnerDonationsPanel';
+import { normalizeDonationKey } from './normalize';
 import { economyKeys } from './queries';
+import { invalidateConnectionResources, invalidateResourceDependents } from '../core/queries';
 
 const source = {
   kind: 'custom',
@@ -123,7 +125,9 @@ function Detail() {
         accountID={session.data.user.id}
         donationID={id}
         status={id === '99' ? 'deleted' : 'pending'}
-        singleKey={id === '1'}
+        directory={Array.from({ length: id === '1' ? 1 : 21 }, (_, index) =>
+          normalizeDonationKey(key(index + 1)),
+        )}
       />
     </div>
   ) : (
@@ -151,6 +155,126 @@ afterEach(() => {
 });
 
 describe('owner donation pages', () => {
+  it('waits for a correction before showing history from an invalid search link', async () => {
+    const reads: URL[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input), 'https://fixture.example');
+        reads.push(url);
+        return json(page([], url.searchParams));
+      }),
+    );
+    const long = 'n'.repeat(129);
+    const view = await renderWithProviders(<App />, {
+      station: 'user',
+      role: 'user',
+      route: '/charity?tab=donations&donation_view=history&donation_q=' + long,
+    });
+    login(view.queryClient, '7');
+    const search = await screen.findByRole('searchbox');
+    expect(search).toHaveValue(long);
+    expect(search).toHaveAccessibleDescription(/128/);
+    expect(reads).toHaveLength(0);
+    fireEvent.change(search, { target: { value: 'needle' } });
+    await view.user.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(reads).toHaveLength(1));
+    expect(reads[0]!.searchParams.get('view')).toBe('history');
+    expect(reads[0]!.searchParams.get('q')).toBe('needle');
+  });
+
+  it('requests services for live keys only, keeping the original positions in the list', async () => {
+    const requests: string[] = [];
+    const mixed = [
+      key(1),
+      { ...key(2), charity_state: 'expired' },
+      key(3),
+      { ...key(4), ended_reason: 'member_removed', charity_state: 'ended' },
+      key(5),
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input), 'https://fixture.example');
+        if (url.pathname === '/api/donations/21/keys') return json(page(mixed, url.searchParams));
+        if (url.pathname === '/api/donations/21/uses') {
+          requests.push(
+            url.searchParams.get('donation_key_ids') ??
+              url.searchParams.get('donation_key_id') ??
+              '',
+          );
+          return json(page([], url.searchParams));
+        }
+        throw new Error('Unexpected request ' + url.pathname);
+      }),
+    );
+    const view = await renderWithProviders(<App />, {
+      station: 'user',
+      role: 'user',
+      route: '/charity/donations/21?donation_keys_view=all',
+    });
+    login(view.queryClient, '7');
+    await screen.findByText('head5…tail');
+    expect(screen.getByText('head2…tail')).toBeVisible();
+    expect(screen.getByText('head4…tail')).toBeVisible();
+    await waitFor(() => expect(requests).toEqual(['1,3,5']));
+  });
+
+  it('keeps the paused key visible in current results, with historical keys only where requested', async () => {
+    const requests: string[] = [];
+    const active = { ...key(11), charity_state: 'available' };
+    const stopped = {
+      ...key(12),
+      charity_state: 'disabled',
+      physical_enabled: false,
+      display_tail: 'blocked-tail',
+      streak: { generation: '2', count: '10', failure_disabled: true },
+    };
+    const ended = {
+      ...key(13),
+      charity_state: 'ended',
+      ended_reason: 'member_removed',
+      display_tail: 'ended-tail',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input), 'https://fixture.example');
+        if (url.pathname === '/api/donations/21/uses') return json(page([], url.searchParams));
+        if (url.pathname !== '/api/donations/21/keys') throw new Error('Unexpected request');
+        const mode = url.searchParams.get('view') ?? 'current';
+        requests.push(mode);
+        return json(
+          page(
+            mode === 'ended'
+              ? [ended]
+              : mode === 'all'
+                ? [active, stopped, ended]
+                : [active, stopped],
+            url.searchParams,
+          ),
+        );
+      }),
+    );
+    const view = await renderWithProviders(<App />, {
+      station: 'user',
+      role: 'user',
+      route: '/charity/donations/21',
+    });
+    login(view.queryClient, '7');
+    await screen.findByText('head12…blocked-tail');
+    expect(screen.getByText('head11…tail')).toBeVisible();
+    expect(screen.queryByText('head13…ended-tail')).toBeNull();
+    const region = within(screen.getByRole('region', { name: 'View donated keys' }));
+    await view.user.click(region.getByRole('tab', { name: 'Ended' }));
+    await screen.findByText('head13…ended-tail');
+    expect(screen.queryByText('head12…blocked-tail')).toBeNull();
+    await view.user.click(region.getByRole('tab', { name: 'All keys' }));
+    await screen.findByText('head12…blocked-tail');
+    expect(screen.getByText('head13…ended-tail')).toBeVisible();
+    expect(screen.getByText('head11…tail')).toBeVisible();
+    expect(requests).toEqual(['current', 'ended', 'all']);
+  });
   it('keeps independent key pages and list context through filtering and detail return', async () => {
     const requests: string[] = [];
     vi.stubGlobal(
@@ -169,6 +293,7 @@ describe('owner donation pages', () => {
               url.searchParams,
             ),
           );
+        if (url.pathname === '/api/donations/21/uses') return json(page([], url.searchParams));
         if (url.pathname === '/api/donations/21/keys')
           return json(
             page(
@@ -365,17 +490,98 @@ describe('owner donation pages', () => {
     expect(screen.getByTestId('location').textContent).toBe('/charity/donations/99');
     await within(region).findByRole('tab', { name: 'Ended', selected: true });
     await waitFor(() => expect(keyViews).toEqual(['ended']));
+    await within(region).findByText('No keys have ended.');
     await view.user.click(within(region).getByRole('tab', { name: 'All keys' }));
-    await waitFor(() => expect(keyViews).toEqual(['ended', 'all']));
+    await within(region).findByText('No resource details remain on this donation.');
+    await view.user.click(within(region).getByRole('tab', { name: 'Current keys' }));
+    await within(region).findByText(/No current keys/);
+    expect(within(region).queryByText(/No resource details remain/)).toBeNull();
+    expect(keyViews).toEqual(['ended', 'all', 'current']);
   });
 
-  it('flattens single-key donation detail without inner key filter tabs or pagination', async () => {
+  it.each(['key', 'connection'])(
+    'rereads the saved limit on immediate return after a %s change',
+    async (change) => {
+      let rpm = 123;
+      const reads: number[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(async (input) => {
+          const url = new URL(String(input), 'https://fixture.example');
+          if (url.pathname === '/api/donations/1/uses') return json(page([], url.searchParams));
+          if (url.pathname !== '/api/donations/1/keys') throw new Error('unexpected request');
+          reads.push(rpm);
+          const row = key(1);
+          return json(
+            page(
+              [
+                {
+                  ...row,
+                  donation_id: '1',
+                  endpoint_id: '8',
+                  service_limits: {
+                    max_concurrency: 0,
+                    max_rpm: rpm,
+                    concurrency_overflow: 'reject',
+                    rpm_overflow: 'queue',
+                    concurrency_queue_limit: 0,
+                    rpm_queue_limit: 9,
+                  },
+                },
+              ],
+              url.searchParams,
+            ),
+          );
+        }),
+      );
+      const view = await renderWithProviders(<App />, {
+        station: 'user',
+        role: 'user',
+        route: '/charity/donations/1',
+      });
+      view.queryClient.setDefaultOptions({
+        queries: { staleTime: 30_000, gcTime: 300_000, retry: false },
+      });
+      login(view.queryClient, '7');
+      const region = await screen.findByRole('region', { name: 'View donated keys' });
+      await within(region).findByText(/head1…tail/);
+      expect(region).toHaveTextContent('Maximum RPM: 123');
+      expect(region).toHaveTextContent('Wait in queue · Queue limit: 9');
+      view.rerender(<p>Resource editor</p>);
+      rpm = 456;
+      if (change === 'key')
+        await invalidateResourceDependents(view.queryClient, '7', {
+          endpointId: '8',
+          charity: true,
+        });
+      else await invalidateConnectionResources(view.queryClient, '7');
+      expect(reads).toEqual([123]);
+      view.rerender(<App />);
+      const current = await screen.findByRole('region', { name: 'View donated keys' });
+      await waitFor(() => expect(current).toHaveTextContent('Maximum RPM: 456'));
+      expect(current).not.toHaveTextContent('Maximum RPM: 123');
+      expect(reads).toEqual([123, 456]);
+    },
+  );
+
+  it('shows a single key through temporary errors without nested filters or a pager', async () => {
+    let keyStatus = 200;
     const keyViews: (string | null)[] = [];
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(async (input) => {
         const url = new URL(String(input), 'https://fixture.example');
         if (url.pathname === '/api/donations/1/keys') {
+          if (keyStatus !== 200)
+            return json(
+              {
+                error: {
+                  code: keyStatus === 404 ? 'not_found' : 'unavailable',
+                  message: 'Test read failure',
+                },
+              },
+              keyStatus,
+            );
           keyViews.push(url.searchParams.get('view'));
           return json(page([{ ...key(1), donation_id: '1' }], url.searchParams));
         }
@@ -394,6 +600,13 @@ describe('owner donation pages', () => {
     expect(keyViews).toEqual(['all']);
     expect(within(region).queryByRole('tablist')).not.toBeInTheDocument();
     expect(within(region).queryByRole('navigation')).not.toBeInTheDocument();
+    keyStatus = 503;
+    await view.queryClient.invalidateQueries({ queryKey: economyKeys.donations });
+    await within(region).findByRole('button', { name: 'Retry' });
+    expect(within(region).getByText(/head1…tail/)).toBeVisible();
+    keyStatus = 404;
+    await view.user.click(within(region).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(within(region).queryByText(/head1…tail/)).not.toBeInTheDocument());
   });
   it('does not follow a late batch cursor after the account changes', async () => {
     let finish!: (response: Response) => void;

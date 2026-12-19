@@ -284,6 +284,8 @@ export interface Request {
 export interface Page<T> {
   items: T[];
   next: string;
+  next_at?: number;
+  revision?: string;
   has_more: boolean;
   from: number;
   to: number;
@@ -522,6 +524,8 @@ function page<T>(v: unknown, decode: (v: unknown) => T): Page<T> {
   return {
     items: list(o.items, decode),
     next: text(o.next ?? '', 64),
+    ...(o.next_at == null ? {} : { next_at: num(o.next_at) }),
+    ...(o.revision == null ? {} : { revision: text(o.revision, 64) }),
     has_more: bool(o.has_more),
     from: num(o.from),
     to: num(o.to),

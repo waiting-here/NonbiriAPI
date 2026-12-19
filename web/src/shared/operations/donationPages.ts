@@ -1,3 +1,4 @@
+import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { keyQueueFields } from './keyQueue';
 import { codePointEnd } from '@shared/utils/textLimits';
 import {
@@ -267,10 +268,7 @@ function pageArguments(page: unknown, pageSize: unknown): asserts page is string
 
 function queryText(value: unknown, label: string): string {
   if (typeof value !== 'string') return invalidInput(label);
-  if (
-    codePointEnd(value, 128) < value.length ||
-    value.includes('\0')
-  ) {
+  if (codePointEnd(value, 128) < value.length || value.includes('\0')) {
     return invalidInput(label);
   }
   return value;
@@ -801,11 +799,11 @@ export function getManagedDonationsPage(
   page: string,
   pageSize: PageSize,
   signal?: AbortSignal,
-): Promise<DonationPageResult<AdminDonationPageItem | StewardDonationPageItem>> {
+): Promise<Snapshot<DonationPageResult<AdminDonationPageItem | StewardDonationPageItem>>> {
   const root = basePath(role);
   const normalizedFilters = donationFilters(filters);
   pageArguments(page, pageSize);
-  return decoded(
+  return readSnapshot(
     queryPath(`${root}/donations`, {
       sort: normalizedFilters.sort || undefined,
       status: normalizedFilters.status || undefined,
@@ -829,11 +827,11 @@ export function getManagedDonationKeysPage(
   pageSize: PageSize,
   signal?: AbortSignal,
   charityModelID?: string,
-): Promise<DonationPageResult<ManagedDonationKeySummary>> {
+): Promise<Snapshot<DonationPageResult<ManagedDonationKeySummary>>> {
   const root = basePath(role);
   const id = decimalID(donationID, 'donation id');
   pageArguments(page, pageSize);
-  return decoded(
+  return readSnapshot(
     charityScopePath(
       queryPath(`${root}/donations/${encodeURIComponent(id)}/keys`, { page, page_size: pageSize }),
       charityModelID,
@@ -879,12 +877,12 @@ export function getDonationSourceKeysPage(
   pageSize: PageSize,
   signal?: AbortSignal,
   charityModelID?: string,
-): Promise<DonationPageResult<ManagedDonationKeySummary>> {
+): Promise<Snapshot<DonationPageResult<ManagedDonationKeySummary>>> {
   const root = basePath(role);
   const normalizedSourceKey = canonicalSourceKey(sourceKey, 'source page key');
   const normalizedFilters = sourceFilters(filters, true);
   pageArguments(page, pageSize);
-  return decoded(
+  return readSnapshot(
     charityScopePath(
       queryPath(`${root}/donation-sources/${encodeURIComponent(normalizedSourceKey)}/keys`, {
         q: normalizedFilters.q || undefined,

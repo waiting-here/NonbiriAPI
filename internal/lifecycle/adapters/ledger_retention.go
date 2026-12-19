@@ -9,6 +9,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 type LedgerRetention struct {
@@ -35,7 +36,8 @@ func (a *LedgerRetention) Retain(ctx context.Context, now int64, limit int, dead
 	if result.Processed > 0 {
 		return lifecycle.WorkResult{Processed: result.Processed, More: true}, nil
 	}
-	page, err := a.requests.Retain(ctx, a.store.DB(), now, limit)
+	requestCtx := observability.RetentionWriterContext(ctx, "terminal_requests")
+	page, err := a.requests.Retain(requestCtx, a.store.DB(), now, limit)
 	if errors.Is(err, claim.ErrInvariant) {
 		return lifecycle.WorkResult{}, errors.Join(lifecycle.ErrInvariant, err)
 	}

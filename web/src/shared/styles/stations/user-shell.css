@@ -1,6 +1,7 @@
 /* Layer 5: user station shell. */
 
 .nb-user-shell {
+  container: user-shell / inline-size;
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
@@ -53,7 +54,7 @@
   border-bottom: 1px solid color-mix(in srgb, var(--nb-color-border) 82%, transparent);
   padding: var(--nb-space-2) clamp(var(--nb-space-4), 2vw, var(--nb-space-8));
   background: var(--nb-portal-header);
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--nb-user-header-filter, blur(10px));
 }
 
 .nb-user-header__nav {
@@ -105,8 +106,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-1);
-  margin: var(--nb-space-1) 0 var(--nb-space-2) var(--nb-space-6);
-  padding: 0 0 0 var(--nb-space-3);
+  margin: var(--nb-space-1) 0 var(--nb-space-2) min(var(--nb-space-6), 5vw);
+  padding: 0 0 0 min(var(--nb-space-3), 2vw);
   border-left: 2px solid var(--nb-color-border);
   list-style: none;
 }
@@ -116,7 +117,9 @@
   align-items: center;
   min-height: 2.5rem;
   border-radius: var(--nb-radius-control);
-  padding: var(--nb-space-1) var(--nb-space-3);
+  padding: var(--nb-space-1) min(var(--nb-space-3), 3vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
   font-weight: var(--nb-font-weight-medium);
@@ -142,6 +145,12 @@
   min-width: 0;
 }
 
+/* Inert page actions still paint. Keep fixed bars and notices below the
+   header's stacking context only while its navigation is open. */
+.nb-user-header:has(.nb-user-header__nav.is-open) ~ .nb-user-shell__main {
+  isolation: isolate;
+}
+
 .nb-user-drawer-overlay {
   position: fixed;
   inset: 0;
@@ -157,8 +166,8 @@
   border-top: 1px solid var(--nb-color-border);
 }
 
-/* Desktop bar: text-only entries; icons appear in the drawer and on page headers. */
-@media (width >= 70rem) {
+/* Keep the usual 1120px switch while allowing for enlarged text in the app. */
+@container user-shell (width >= max(1120px, 62rem)) {
   .nb-user-header:has(.nb-menu-button) {
     grid-template-columns: minmax(2rem, max-content) max-content minmax(14rem, 1fr);
   }
@@ -185,7 +194,7 @@
   }
 }
 
-@media (width < 70rem) {
+@container user-shell (width < max(1120px, 62rem)) {
   .nb-user-header {
     grid-template-columns: auto minmax(2rem, max-content) minmax(7rem, 1fr);
     /* A backdrop filter makes fixed descendants relative to the header,
@@ -195,7 +204,7 @@
   }
 
   .nb-user-header:has(.donation-pending-badge) {
-    grid-template-columns: auto minmax(2rem, max-content) minmax(11rem, 1fr);
+    grid-template-columns: auto minmax(2rem, max-content) minmax(14rem, 1fr);
   }
 
   .nb-user-header .nb-menu-button {
@@ -214,13 +223,13 @@
   .nb-user-header .nb-user-header__nav {
     display: block;
     position: fixed;
-    top: 3.85rem;
+    top: 0;
     left: 0;
     bottom: 0;
     overflow-y: auto;
-    overscroll-behavior: contain;
+    scroll-padding-block-start: var(--nb-drawer-heading-height, 0px);
     z-index: var(--nb-z-drawer);
-    width: min(21rem, calc(100vw - 3.5rem));
+    width: min(21rem, calc(100% - clamp(44px, 14vw, 56px)));
     /* Keep the closed drawer's box inside the viewport. Moving a fixed
        element off the right edge changes document.scrollWidth on narrow
        screens even though the page itself has no horizontal content. */
@@ -229,7 +238,7 @@
     opacity: 0;
     pointer-events: none;
     border-right: 1px solid var(--nb-color-border);
-    padding: var(--nb-space-4);
+    padding: 0;
     background: var(--nb-color-surface-raised);
     box-shadow: var(--nb-elevation-overlay);
     transition: opacity var(--nb-motion-standard) var(--nb-motion-ease);
@@ -244,8 +253,10 @@
   }
 
   .nb-user-header .nb-user-header__nav .nb-user-header__nav-list {
+    flex: none;
+    padding: var(--nb-space-4) min(var(--nb-space-4), 3vw);
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     justify-content: stretch;
     gap: var(--nb-space-1);
   }
@@ -255,7 +266,9 @@
     width: 100%;
     min-height: 2.9rem;
     border-radius: var(--nb-radius-control);
-    padding-inline: var(--nb-space-3);
+    padding-inline: min(var(--nb-space-3), 3vw);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .nb-user-header__actions {
@@ -273,12 +286,12 @@
     white-space: nowrap;
   }
 
-  .nb-user-header__actions--anonymous {
-    grid-column: 1 / -1;
+  .nb-user-header:not(:has(.nb-menu-button)) {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .nb-user-drawer-overlay {
-    top: 3.85rem;
+  .nb-user-header__actions--anonymous {
+    grid-column: 2;
   }
 }
 
@@ -355,7 +368,7 @@
   white-space: nowrap;
 }
 
-@media (width < 26rem) {
+@container user-shell (width <= max(480px, 21rem)) {
   .nb-user-header__actions--anonymous {
     gap: var(--nb-space-1);
   }
@@ -371,6 +384,100 @@
   .nb-user-header:not(:has(.nb-menu-button)) .nb-brand__name {
     display: none;
   }
+
+  .nb-user-header {
+    grid-template-columns: auto minmax(0, max-content) minmax(min(7rem, 44vw), 1fr);
+    padding-inline: min(2vw, var(--nb-space-2));
+    gap: min(2vw, var(--nb-space-2));
+  }
+  .nb-user-header:has(.donation-pending-badge) {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+  .nb-user-header .nb-menu-button {
+    min-inline-size: 44px;
+    inline-size: clamp(44px, 14vw, 50px);
+    padding-inline: 0;
+  }
+}
+@container account-tools (width < 11rem) {
+  .nb-user-header__actions .nb-appearance-control > button,
+  .nb-user-header__actions .nb-account-trigger,
+  .nb-user-header .donation-pending-badge a,
+  .nb-user-header .donation-pending-badge button {
+    min-width: 44px;
+  }
+  .nb-user-header .donation-pending-badge__count {
+    padding-inline: var(--nb-space-1);
+  }
+}
+@container user-shell (width < 16rem) {
+  .nb-user-header .nb-brand {
+    min-height: 44px;
+  }
+
+  .nb-user-header .nb-brand__mark {
+    width: 10vw;
+    height: 10vw;
+  }
+
+  .nb-user-header__actions--anonymous :is(.lang-switcher button, .theme-select, .nb-btn) {
+    padding-inline: min(0.22rem, 1vw);
+  }
+}
+
+/* Text can grow independently of the viewport. Keep the whole sign-in
+ * action together on a second row when the two switches fill the first. */
+@container user-shell (width < 14rem) {
+  .nb-user-header {
+    padding-inline: 4px;
+  }
+  .nb-user-header,
+  .nb-user-header__actions--signed-in,
+  .nb-user-header .donation-pending-badge {
+    gap: 4px;
+  }
+  .nb-user-header .nb-brand__name {
+    display: none;
+  }
+  .nb-user-header .donation-pending-badge a,
+  .nb-user-header .donation-pending-badge button {
+    padding-inline: 2px;
+  }
+  .nb-user-header:not(:has(.nb-menu-button)) {
+    grid-template-columns: 10vw minmax(0, 1fr);
+  }
+  .nb-user-header__actions--anonymous {
+    gap: 2px;
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+  .nb-user-header__actions--anonymous .lang-switcher {
+    flex: none;
+  }
+  .nb-user-header__actions--anonymous .nb-btn {
+    flex-grow: 1;
+  }
+}
+
+/* Keep every primary link reachable when size containers are unavailable. */
+@supports not (container-type: inline-size) {
+  .nb-user-header {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .nb-user-header .nb-menu-button {
+    display: none !important;
+  }
+  .nb-user-header .nb-user-header__nav {
+    display: block;
+    width: 100%;
+    order: 4;
+  }
+  .nb-user-header .nb-user-header__nav-list,
+  .nb-user-header .nb-user-header__actions {
+    flex-wrap: wrap;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -380,16 +487,8 @@
   }
 }
 
-@media (width < 32rem) {
+@container user-shell (width < max(512px, 22rem)) {
   .nb-user-header:has(.donation-pending-badge) .nb-brand__name {
     display: none;
-  }
-}
-@media (width < 70rem) {
-  .nb-user-header:not(:has(.nb-menu-button)) {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .nb-user-header:not(:has(.nb-menu-button)) .nb-user-header__actions--anonymous {
-    grid-column: 2;
   }
 }

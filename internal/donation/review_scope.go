@@ -15,13 +15,21 @@ const reviewerGranted reviewerRole = "level5"
 // Review actions use the same live donation scope as every other steward action.
 func (s *Service) beginReviewTx(ctx context.Context, role reviewerRole, userID int64, readOnly bool) (*sql.Tx, reviewerRole, int64, error) {
 	if role == reviewerAdmin {
+		if readOnly {
+			tx, id, err := s.beginBrowseActorTx(ctx, role, userID)
+			return tx, role, id, err
+		}
 		tx, id, err := s.beginRoleTx(ctx, role, userID)
 		return tx, role, id, err
 	}
 	if s == nil {
 		return nil, role, 0, ErrUnavailable
 	}
-	return s.beginStewardReviewTx(ctx, s.db, role, userID, readOnly)
+	database := s.db
+	if readOnly {
+		database = s.readDB
+	}
+	return s.beginStewardReviewTx(ctx, database, role, userID, readOnly)
 }
 
 func (s *Service) beginStewardReviewTx(ctx context.Context, database *sql.DB, role reviewerRole, userID int64, readOnly bool) (*sql.Tx, reviewerRole, int64, error) {

@@ -55,7 +55,22 @@ describe('personal managed session headers', () => {
     await view.user.type(screen.getByRole('textbox', { name: 'Model name' }), 'test');
     await view.user.click(screen.getByText('Managed session headers', { selector: 'strong' }));
     await view.user.click(screen.getByRole('button', { name: 'Add managed header' }));
-    await view.user.type(screen.getByLabelText('Header 1 name'), 'X-Session-ID');
+    const name = screen.getByLabelText('Header 1 name');
+    const expiry = screen.getByLabelText('Idle expiry (seconds)');
+    const save = screen.getByRole('button', { name: 'Save' });
+    await view.user.click(name);
+    await view.user.paste('x'.repeat(129));
+    expect(name).toHaveValue('x'.repeat(129));
+    expect(save).toBeDisabled();
+    await view.user.clear(name);
+    await view.user.type(name, 'X-Session-ID');
+    await view.user.clear(expiry);
+    expect(save).toBeEnabled();
+    await view.user.type(expiry, '1e');
+    expect(expiry).toHaveValue('1e');
+    expect(expiry).toHaveAttribute('aria-invalid', 'true');
+    expect(save).toBeDisabled();
+    expect(sent).toBeUndefined();
     await view.user.clear(screen.getByLabelText('Idle expiry (seconds)'));
     await view.user.type(screen.getByLabelText('Idle expiry (seconds)'), '0');
     await view.user.selectOptions(screen.getByLabelText('Random value format'), 'opencode_session');
@@ -85,7 +100,7 @@ describe('personal managed session headers', () => {
     await view.user.type(screen.getByLabelText('Idle expiry (seconds)'), '0');
     await view.user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(screen.getByLabelText('Idle expiry (seconds)')).toHaveValue(0);
+    expect(screen.getByLabelText('Idle expiry (seconds)')).toHaveValue('0');
     expect(screen.getByLabelText('Header 1 name')).toHaveValue('x-session-id');
     await view.user.click(screen.getByRole('button', { name: 'Remove header 1' }));
     await view.user.click(screen.getByRole('button', { name: 'Save' }));
@@ -121,7 +136,7 @@ describe('personal managed session headers', () => {
       if (match) await waitFor(() => expect(view.saved).toHaveBeenCalled());
       else {
         await waitFor(() => expect(screen.getByLabelText('Header 1 name')).toBeDisabled());
-        expect(screen.getByLabelText('Idle expiry (seconds)')).toHaveValue(0);
+        expect(screen.getByLabelText('Idle expiry (seconds)')).toHaveValue('0');
         expect(screen.getByLabelText('Random value format')).toHaveValue('opencode_part');
         expect(view.saved).not.toHaveBeenCalled();
       }
@@ -145,7 +160,9 @@ describe('personal managed session headers', () => {
     await view.user.type(screen.getByLabelText('Idle expiry (seconds)'), '0');
     await view.user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.getByLabelText('Header 1 name')).toBeDisabled());
-    await view.user.click(screen.getByRole('button', { name: 'Check result' }));
+    await view.user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(calls).toHaveLength(1);
+    await view.user.click(screen.getByRole('button', { name: 'Retry the original action' }));
     await waitFor(() => expect(view.saved).toHaveBeenCalled());
     expect(calls).toHaveLength(2);
     expect(calls[1].body).toBe(calls[0].body);

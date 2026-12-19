@@ -133,7 +133,26 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--nb-space-2);
-  min-width: min-content;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.nb-page-header__actions > .nb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+@media (width >= 40rem) {
+  /* Leave space for a legible heading next to the actions, even with a sidebar. */
+  .nb-page-header {
+    flex-wrap: wrap;
+  }
+  .nb-page-header__lead {
+    flex-basis: min(100%, 18rem);
+  }
 }
 
 .nb-section-nav {

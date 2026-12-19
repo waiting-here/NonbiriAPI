@@ -1,3 +1,4 @@
+import { mapConcurrent } from '@shared/query/mapConcurrent';
 import { throwIfAborted } from '@shared/query/cancellation';
 import { ApiError } from '@shared/query/http';
 import { NATIVE_SERVICES, type NativeService } from '@shared/nativeServices';
@@ -26,42 +27,53 @@ export function reviewedUseLabels(
   }));
 }
 
-export async function collectPendingDonationUses(
+type UseScope = { donationId: string } & (
+  | { pendingOnly: true; keyIds?: never }
+  | { pendingOnly?: false; keyIds?: readonly string[] | undefined }
+);
+
+export async function collectDonationUses(
   read: (page: string) => Promise<UsePage>,
   signal: AbortSignal,
+  { donationId, pendingOnly, keyIds }: UseScope,
 ): Promise<DonationUse[]> {
-  const rows: DonationUse[] = [];
+  throwIfAborted(signal);
+  const first = await read('1');
+  throwIfAborted(signal);
+  const total = Number(first.pagination.total_items);
+  const pages = Math.max(1, Math.ceil(total / 100));
   const seen = new Set<string>();
-  let total: string | undefined;
-  let pages = 1n;
-  for (let page = 1n; page <= pages; page++) {
-    throwIfAborted(signal);
-    const result = await read(page.toString());
-    throwIfAborted(signal);
-    if (total === undefined) {
-      total = result.pagination.total_items;
-      pages = BigInt(result.pagination.total_pages);
-    }
-    // Donation creation caps members at 100; each member has one use per service.
+  const changed = () =>
+    new ApiError('conflict', 'Donation services changed. Refresh the list.', 409);
+  // A donation has at most 100 keys with one use per native service.
+  if (total > (keyIds?.length ?? 100) * NATIVE_SERVICES.length) throw changed();
+  const accept = ({ data, pagination }: UsePage, page: number) => {
     if (
-      BigInt(total) > BigInt(100 * NATIVE_SERVICES.length) ||
-      result.pagination.total_items !== total ||
-      BigInt(result.pagination.total_pages) !== pages ||
-      result.pagination.page !== page.toString() ||
-      result.pagination.page_size !== 100 ||
-      pages !== BigInt(Math.max(1, Math.ceil(Number(total) / 100)))
-    ) {
-      throw new ApiError('conflict', 'Pending content changed. Try the review again.', 409);
-    }
-    for (const row of result.data) {
-      if (!row.pending || seen.has(row.id)) {
-        throw new ApiError('conflict', 'Pending content changed. Try the review again.', 409);
-      }
+      pagination.page !== String(page) ||
+      pagination.page_size !== 100 ||
+      pagination.total_items !== String(total) ||
+      pagination.total_pages !== String(pages) ||
+      data.length !== Math.min(100, total - (page - 1) * 100)
+    )
+      throw changed();
+    for (const row of data) {
+      if (
+        seen.has(row.id) ||
+        row.donation_id !== donationId ||
+        (keyIds && !keyIds.includes(row.donation_key_id)) ||
+        (pendingOnly && !row.pending)
+      )
+        throw changed();
       seen.add(row.id);
-      rows.push(row);
     }
-  }
-  if (String(rows.length) !== total)
-    throw new ApiError('conflict', 'Pending content changed. Try the review again.', 409);
-  return rows;
+    return data;
+  };
+  const rows = accept(first, 1);
+  if (pages === 1) return rows;
+  const rest = await mapConcurrent(
+    Array.from({ length: pages - 1 }, (_, i) => i + 2),
+    signal,
+    async (page) => accept(await read(String(page)), page),
+  );
+  return rows.concat(...rest);
 }

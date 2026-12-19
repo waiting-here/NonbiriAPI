@@ -64,6 +64,75 @@ func (in AppendUsesInput) services() (contract.NativeServiceSet, error) {
 	return services, nil
 }
 
+type appendMember struct {
+	revision int64
+	keyID    sql.NullInt64
+	live     bool
+}
+
+func readAppendMemberTx(ctx context.Context, tx *sql.Tx, userID, donationID, key, now int64) (appendMember, error) {
+	var member appendMember
+	err := tx.QueryRowContext(ctx, `SELECT d.revision,dk.endpoint_key_id,
+`+liveDonationMemberSQL+`
+FROM donations d JOIN donation_keys dk ON dk.donation_id=d.id
+WHERE d.id=? AND d.user_id=? AND dk.id=?`, now, donationID, userID, key).Scan(&member.revision, &member.keyID, &member.live)
+	if errors.Is(err, sql.ErrNoRows) {
+		return member, ErrNotFound
+	}
+	if err != nil {
+		return member, fmt.Errorf("donation: read append member: %w", err)
+	}
+	return member, nil
+}
+
+func (member appendMember) grantTx(ctx context.Context, tx *sql.Tx, userID int64, input AppendUsesInput, services contract.NativeServiceSet) (connectionstore.GrantAuthorization, bool, error) {
+	var empty connectionstore.GrantAuthorization
+	if !member.live || !member.keyID.Valid || member.revision != input.ExpectedRevision {
+		return empty, false, ErrConflict
+	}
+	if enabled, err := configBool(ctx, tx, "donation_accept_enabled"); err != nil {
+		return empty, false, err
+	} else if !enabled {
+		return empty, false, ErrFeatureDisabled
+	}
+	var suspended bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM endpoint_key_suspensions WHERE endpoint_key_id=?)", member.keyID.Int64).Scan(&suspended); err != nil {
+		return empty, false, err
+	}
+	if suspended {
+		return empty, false, ErrNotFound
+	}
+	grant, err := connectionstore.LoadSelfGrantTx(ctx, tx, userID, member.keyID.Int64)
+	if err != nil {
+		return empty, false, connectionError(err)
+	}
+	if grant.CredentialID != input.CredentialID || grant.CredentialVersion != input.CredentialVersion || grant.GrantRevision != input.GrantRevision {
+		return empty, false, ErrConflict
+	}
+	full, err := contract.SupportedNativeServices(grant.ConfiguredType)
+	if err != nil {
+		return empty, false, ErrInvariant
+	}
+	wholeProtocol := services.Mask() == full.Mask()
+	if !wholeProtocol && !services.IsSubsetOf(grant.EffectiveServices) {
+		return empty, false, ErrConflict
+	}
+	return grant, wholeProtocol, nil
+}
+
+func (input AppendUsesInput) discoverySourceTx(ctx context.Context, tx *sql.Tx, userID, credentialVersionID int64) (connectionstore.SourceAuthorization, error) {
+	source, err := connectionstore.LoadDiscoveryAuthorizationTx(ctx, tx, connectionstore.SourceAuthorizationRef{
+		OwnerUserID: userID, SourceID: *input.DiscoverySourceID, Purpose: connectionstore.SourceSelf,
+	})
+	if err != nil {
+		return connectionstore.SourceAuthorization{}, connectionError(err)
+	}
+	if source.SourceRevision != *input.DiscoverySourceRevision || source.CredentialVersionID != credentialVersionID {
+		return connectionstore.SourceAuthorization{}, ErrConflict
+	}
+	return source, nil
+}
+
 // AppendUses explicitly submits additional services without replacing the member's budget.
 func (s *Service) AppendUses(ctx context.Context, userID, donationID int64, input AppendUsesInput, mutation resources.ControlMutation) (resources.MutationResult[AppendUsesReceipt], error) {
 	var empty resources.MutationResult[AppendUsesReceipt]
@@ -83,22 +152,11 @@ func (s *Service) AppendUses(ctx context.Context, userID, donationID int64, inpu
 		return empty, err
 	}
 	// Ownership remains required on replay; lifecycle and CAS apply only once.
-	var revision int64
-	var keyID sql.NullInt64
-	var live bool
-	err = tx.QueryRowContext(ctx, `SELECT d.revision,dk.endpoint_key_id,
-d.status IN ('pending','approved') AND d.terminal_at IS NULL
-AND dk.ended_at IS NULL AND (dk.expires_at IS NULL OR dk.expires_at>?)
-AND EXISTS(SELECT 1 FROM donation_key_memberships m
- WHERE m.donation_key_id=dk.id AND m.donation_id=d.id AND m.endpoint_key_id=dk.endpoint_key_id)
-FROM donations d JOIN donation_keys dk ON dk.donation_id=d.id
-WHERE d.id=? AND d.user_id=? AND dk.id=?`, now, donationID, userID, input.DonationKeyID).Scan(&revision, &keyID, &live)
-	if errors.Is(err, sql.ErrNoRows) {
-		return empty, ErrNotFound
-	}
+	member, err := readAppendMemberTx(ctx, tx, userID, donationID, input.DonationKeyID, now)
 	if err != nil {
-		return empty, fmt.Errorf("donation: read append member: %w", err)
+		return empty, err
 	}
+	revision, keyID := member.revision, member.keyID
 	decision, err := beginMutation(ctx, tx, "user", userID, idempotency.ScopeDonation, mutation, now)
 	if err != nil {
 		return empty, err
@@ -106,33 +164,10 @@ WHERE d.id=? AND d.user_id=? AND dk.id=?`, now, donationID, userID, input.Donati
 	if decision.Kind == idempotency.Replay {
 		return replay[AppendUsesReceipt](decision)
 	}
-	if !live || !keyID.Valid || revision != input.ExpectedRevision {
-		return empty, ErrConflict
-	}
-	if enabled, err := configBool(ctx, tx, "donation_accept_enabled"); err != nil {
-		return empty, err
-	} else if !enabled {
-		return empty, ErrFeatureDisabled
-	}
-	var suspended bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM endpoint_key_suspensions WHERE endpoint_key_id=?)", keyID.Int64).Scan(&suspended); err != nil {
+	grant, wholeProtocol, err := member.grantTx(ctx, tx, userID, input, services)
+	if err != nil {
 		return empty, err
 	}
-	if suspended {
-		return empty, ErrNotFound
-	}
-	grant, err := connectionstore.LoadSelfGrantTx(ctx, tx, userID, keyID.Int64)
-	if err != nil {
-		return empty, connectionError(err)
-	}
-	if grant.CredentialID != input.CredentialID || grant.CredentialVersion != input.CredentialVersion || grant.GrantRevision != input.GrantRevision {
-		return empty, ErrConflict
-	}
-	full, err := contract.SupportedNativeServices(grant.ConfiguredType)
-	if err != nil {
-		return empty, ErrInvariant
-	}
-	wholeProtocol := services.Mask() == full.Mask()
 	if wholeProtocol {
 		if _, err := resources.AuthorizeProtocolServicesTx(ctx, tx, userID, keyID.Int64, now, false); err != nil {
 			return empty, protocolAuthorizationError(err)
@@ -141,22 +176,15 @@ WHERE d.id=? AND d.user_id=? AND dk.id=?`, now, donationID, userID, input.Donati
 		if err != nil {
 			return empty, connectionError(err)
 		}
-	} else if !services.IsSubsetOf(grant.EffectiveServices) {
-		return empty, ErrConflict
 	}
 	sourceRevisionID, err := connectionstore.ConfiguredDiscoverySourceRevisionTx(ctx, tx, grant)
 	if err != nil {
 		return empty, connectionError(err)
 	}
 	if input.DiscoverySourceID != nil {
-		source, err := connectionstore.LoadDiscoveryAuthorizationTx(ctx, tx, connectionstore.SourceAuthorizationRef{
-			OwnerUserID: userID, SourceID: *input.DiscoverySourceID, Purpose: connectionstore.SourceSelf,
-		})
+		source, err := input.discoverySourceTx(ctx, tx, userID, grant.CredentialVersionID)
 		if err != nil {
-			return empty, connectionError(err)
-		}
-		if source.SourceRevision != *input.DiscoverySourceRevision || source.CredentialVersionID != grant.CredentialVersionID {
-			return empty, ErrConflict
+			return empty, err
 		}
 		if err := connectionstore.ClaimDiscoverySourceKeyTx(ctx, tx, userID, keyID.Int64, source.SourceID); err != nil {
 			return empty, connectionError(err)

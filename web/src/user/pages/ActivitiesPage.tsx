@@ -13,6 +13,7 @@ import {
   WelfareCard,
 } from '../features/economy/ActivitiesPanels';
 import { useActivities, useActivityAccountEvents } from '../features/economy/queries';
+import { useActivityRefresh } from '../features/economy/useActivityRefresh';
 import { LoanCard } from '../features/economy/LoanCard';
 import { GachaEntry, GachaPoolEntries } from '../activities/gacha/GachaEntry';
 import { useGachaEntry } from '../activities/gacha/entry';
@@ -32,7 +33,9 @@ function ActivitySlot({
 }) {
   const { t } = useTranslation();
   const [state, setState] = useState({ available, expanded: false });
-  if (state.available !== available) setState({ available, expanded: false });
+  // Keep an open card visible when the service closes during a request.
+  // Arriving at a closed station still starts with the details collapsed.
+  if (state.available !== available) setState({ available, expanded: state.available });
   return (
     <Fold
       title={title}
@@ -54,6 +57,7 @@ function ActivitiesContent() {
   const { t } = useTranslation();
   const session = useUserSession();
   const activities = useActivities();
+  const refresh = useActivityRefresh(activities);
   const gacha = useGachaEntry();
   const accountID = session.data?.user.id;
   const stream = useActivityAccountEvents(
@@ -126,6 +130,7 @@ function ActivitiesContent() {
                   key={`welfare:${accountID}`}
                   account={accountID ?? ''}
                   welfare={activities.data.welfare}
+                  refresh={refresh}
                   masterAvailable={activities.data.master.available}
                 />
               </ActivitySlot>
@@ -137,6 +142,7 @@ function ActivitiesContent() {
                   key={`thursday:${accountID}`}
                   account={accountID ?? ''}
                   thursday={activities.data.thursday}
+                  refresh={refresh}
                   masterAvailable={activities.data.master.available}
                 />
               </ActivitySlot>

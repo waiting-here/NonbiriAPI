@@ -1,26 +1,18 @@
-import { QueryFeedback } from '@shared/components/QueryFeedback';
-import { retainQueryScope } from '@shared/query/retain';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '@shared/query/http';
 import { responseOutcomeUnknown } from '@shared/operations/api';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { LoadingState } from '@shared/components/States';
-import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { Button, Field, Note, Panel, PanelBody, PanelHead, Tabs } from '@shared/components/ui';
-import {
-  agentRoot,
-  getMemory,
-  getMemoryOwners,
-  pageMetadata,
-  putMemory,
-  type AgentRole,
-  type MemoryKind,
-} from './api';
+import { agentRoot, getMemory, putMemory, type AgentRole, type MemoryKind } from './api';
 import { AgentError, AgentMarkdown, AgentTime, MemoryDiff } from './AgentParts';
+import { validUserID } from '@shared/utils/identifiers';
+import { OperatorPicker } from './OperatorPicker';
+import { useRetainedEditors } from './useRetainedEditors';
 
 function MemoryEditor({
   role,
@@ -192,20 +184,15 @@ export function MemoriesPanel({
   const [kind, setKind] = useState<MemoryKind>('personal');
   const [params, setParams] = useSearchState();
   const [currentOwner, setCurrentOwner] = useState('');
-  const selectedOwner = role === 'admin' ? (params.get('ai_memory_owner') ?? '') : '';
+  const targets = role === 'admin' ? params.getAll('ai_memory_owner') : [];
+  const selectedOwner = targets[0] ?? '';
+  const invalidOwner = targets.length > 1 || (selectedOwner !== '' && !validUserID(selectedOwner));
   const owner = selectedOwner === currentOwner ? '' : selectedOwner;
-  const currentEditor = kind + ':' + (kind === 'personal' ? owner : '');
+  const currentEditor =
+    kind === 'personal' && invalidOwner ? '' : kind + ':' + (kind === 'personal' ? owner : '');
   const ownerReady =
     role !== 'admin' || kind !== 'personal' || !selectedOwner || Boolean(currentOwner);
-  const [retainedEditors, setRetainedEditors] = useState<string[]>([]);
-  const retainEditor = useCallback(
-    (id: string, retain: boolean) =>
-      setRetainedEditors((current) => {
-        if (retain) return current.includes(id) ? current : [...current, id];
-        return current.includes(id) ? current.filter((value) => value !== id) : current;
-      }),
-    [],
-  );
+  const { editors, retainEditor } = useRetainedEditors(currentEditor);
   const selectOwner = (id: string) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -229,22 +216,29 @@ export function MemoriesPanel({
         >
           {role === 'admin' ? (
             <div hidden={kind !== 'personal'}>
-              <MemoryOwnerPicker
-                account={account}
-                active={active && kind === 'personal'}
-                owner={owner}
-                onSelect={selectOwner}
-                onCurrentOwner={setCurrentOwner}
-              />
+              {invalidOwner ? (
+                <Note tone="warn">
+                  <p>{t('common.agent.invalidMemoryOwner')}</p>
+                  <Button type="button" variant="secondary" onClick={() => selectOwner('')}>
+                    {t('common.agent.myMemory')}
+                  </Button>
+                </Note>
+              ) : (
+                <MemoryOwnerPicker
+                  account={account}
+                  active={active && kind === 'personal'}
+                  owner={owner}
+                  onSelect={selectOwner}
+                  onCurrentOwner={setCurrentOwner}
+                />
+              )}
             </div>
           ) : null}
-          {[...new Set([currentEditor, ...retainedEditors])].map((id) => {
+          {editors.map((id) => {
             const [editorKind, editorOwner] = id.split(':') as [MemoryKind, string];
             return (
               <div key={id} hidden={id !== currentEditor}>
-                {id === currentEditor && !ownerReady ? (
-                  <LoadingState />
-                ) : (
+                {id === currentEditor && !ownerReady ? null : (
                   <MemoryEditor
                     role={role}
                     account={account}
@@ -277,71 +271,22 @@ function MemoryOwnerPicker({
   onSelect: (id: string) => void;
   onCurrentOwner: (id: string) => void;
 }) {
-  const { t } = useTranslation();
-  const [query, setQuery] = useState('');
   const pager = useUrlPagePager({
     station: 'admin',
     listType: 'ai-memory-owners',
     scopeKey: account,
-    resetKey: query,
     pageParam: 'ai_memory_page',
     pageSizeParam: 'ai_memory_page_size',
   });
-  const list = useQuery({
-    queryKey: [...agentRoot('admin', account), 'memory-owners', query, pager.page, pager.pageSize],
-    placeholderData: retainQueryScope([...agentRoot('admin', account), 'memory-owners']),
-    queryFn: ({ signal }) => getMemoryOwners(query, pager.page, pager.pageSize, signal),
-    enabled: active,
-    retry: false,
-  });
-  const currentOwner = list.data?.current_owner_id;
-  useEffect(() => {
-    if (currentOwner) onCurrentOwner(currentOwner);
-  }, [currentOwner, onCurrentOwner]);
   return (
-    <div className="nb-stack nb-stack--sm">
-      <Field label={t('common.agent.memoryOwnerSearch')}>
-        {(props) => (
-          <input
-            {...props}
-            type="search"
-            value={query}
-            placeholder={t('common.agent.memoryOwnerPlaceholder')}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        )}
-      </Field>
-      <Field label={t('common.agent.memoryOwner')}>
-        {(props) => (
-          <select {...props} value={owner} onChange={(event) => onSelect(event.target.value)}>
-            <option value="">{t('common.agent.myMemory')}</option>
-            {owner && !list.data?.items.some((item) => item.id === owner) ? (
-              <option value={owner}>{t('common.agent.targetUser', { id: owner })}</option>
-            ) : null}
-            {list.data?.items
-              .filter((item) => item.id !== currentOwner)
-              .map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label || item.id} · {item.id}
-                </option>
-              ))}
-          </select>
-        )}
-      </Field>
-      <QueryFeedback query={list} />
-      {list.error ? (
-        <AgentError error={list.error} onRetry={() => void list.refetch()} />
-      ) : list.data ? (
-        <PagePagination
-          metadata={pageMetadata(list.data)}
-          requestedPage={pager.page}
-          busy={list.isFetching}
-          onPageChange={pager.setPage}
-          onPageSizeChange={pager.setPageSize}
-        />
-      ) : (
-        <LoadingState />
-      )}
-    </div>
+    <OperatorPicker
+      account={account}
+      active={active}
+      scope="others"
+      owner={owner}
+      onSelect={onSelect}
+      onCurrentOwner={onCurrentOwner}
+      pager={pager}
+    />
   );
 }

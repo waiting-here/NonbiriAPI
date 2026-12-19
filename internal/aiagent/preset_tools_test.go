@@ -11,7 +11,7 @@ type presetToolsOperations struct{ *fakeOperations }
 
 func TestPresetToolDefaultDescriptionExplainsCustomCandidatesAndFilters(t *testing.T) {
 	description := defaultSettings().ToolDescriptions["charity_binding_presets"]
-	for _, fact := range []string{"query", "channel_id", "recommended=true", "模型映射", "授权服务", "5000", "1 MiB", "无分页"} {
+	for _, fact := range []string{"query", "主地址", "channel_id", "recommended=true", "模型映射", "授权服务", "5000", "1 MiB", "无分页"} {
 		if !strings.Contains(description, fact) {
 			t.Fatal("preset tool description missing", fact)
 		}

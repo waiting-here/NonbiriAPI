@@ -1,3 +1,4 @@
+import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { defaultBindingServices } from '../nativeServices';
 import { codePointEnd } from '@shared/utils/textLimits';
 import { readKeyManagementReceipt } from './keyManagementReceipt';
@@ -17,7 +18,7 @@ import {
   type ConnectorType,
   type ServiceProjection,
 } from '@shared/connections';
-import { normalizeUseSummary, type UseSummary } from './donationUses';
+import { normalizeUseSummary, readDonationStatus, type UseSummary } from './donationUses';
 import {
   normalizeServiceStatuses,
   normalizeBindingAvailability,
@@ -1289,8 +1290,8 @@ export const getManagedDonation = (
   role: CharityRole,
   id: string,
   signal?: AbortSignal,
-): Promise<AdminDonation | StewardDonation> =>
-  decoded(
+): Promise<Snapshot<AdminDonation | StewardDonation>> =>
+  readSnapshot(
     `${base(role)}/donations/${encodeURIComponent(decimalID(id, `${role} donation id`))}`,
     (value) => {
       const item = normalizeManagementDonation(value);
@@ -1352,6 +1353,15 @@ export interface PendingDonationReviewInput {
   reason: string;
   uses: { use_id: string; expected_revision: string; expected_review_revision: string | null }[];
 }
+const pendingReviewPath = (role: CharityRole, id: string) =>
+  `${base(role)}/donations/${encodeURIComponent(decimalID(id, `${role} donation id`))}/pending-review`;
+export const checkPendingDonationReview = async (
+  role: CharityRole,
+  id: string,
+  body: PendingDonationReviewInput,
+  key: string,
+  signal?: AbortSignal,
+) => (await readDonationStatus(pendingReviewPath(role, id), body, key, signal)).status;
 export const reviewPendingDonation = (
   role: CharityRole,
   id: string,
@@ -1360,7 +1370,7 @@ export const reviewPendingDonation = (
   signal?: AbortSignal,
 ): Promise<AdminDonation | StewardDonation> =>
   decoded(
-    `${base(role)}/donations/${encodeURIComponent(decimalID(id, `${role} donation id`))}/pending-review`,
+    pendingReviewPath(role, id),
     (value) => {
       const item = normalizeManagementDonation(value);
       if (item.id !== id) invalidResponse('donation identity');
@@ -1433,7 +1443,7 @@ export async function deleteManagedCharityModel(
   );
 }
 export const getManagedBindings = (role: CharityRole, id: string, signal?: AbortSignal) =>
-  decoded(
+  readSnapshot(
     `${base(role)}/charity-models/${encodeURIComponent(decimalID(id, `${role} charity model id`))}/bindings`,
     (value) => normalizeBindings(value, `${role} charity bindings`),
     { signal },

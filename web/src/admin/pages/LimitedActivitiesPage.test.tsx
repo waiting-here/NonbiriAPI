@@ -111,6 +111,26 @@ describe('limited activity configuration', () => {
       expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled(),
     );
     expect(cap).toBeEnabled();
+    expect(cap).toHaveFocus();
+    const tooMany = '3402823669209384634633746074317682114556';
+    await rendered.user.clear(cap);
+    await rendered.user.paste(tooMany);
+    expect(cap).toHaveValue(tooMany);
+    expect(cap).toHaveAttribute('aria-invalid', 'true');
+    expect(cap).toHaveAccessibleDescription(/340,282.*455/);
+    await rendered.user.keyboard('{Enter}');
+    const paper = screen.getByLabelText('General credits per sheet');
+    const brush = screen.getByLabelText('General credits per brush');
+    for (const field of [paper, brush]) {
+      await rendered.user.clear(field);
+      await rendered.user.paste('9000000000000.00000007');
+      expect(field).toHaveValue('9000000000000.00000007');
+    }
+    await rendered.user.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(paper).toHaveFocus();
+    fireEvent.change(paper, { target: { value: '3.000' } });
+    await rendered.user.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(brush).toHaveFocus();
     expect(writes).toBe(0);
   });
   it('keeps local price changes across a concurrent pause and reviews the current revision before saving', async () => {
@@ -181,6 +201,14 @@ describe('limited activity configuration', () => {
       role: 'admin',
     });
     const cap = await screen.findByLabelText('Total cumulative brush exchange cap');
+    const max = '340282366920938463463374607431768211455';
+    await user.clear(cap);
+    await user.paste(max);
+    expect(cap).toHaveValue(max);
+    expect(cap).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(/Remaining at this cap/)).toHaveTextContent(
+      (BigInt(max) - 9007199254740993n).toLocaleString('en-US'),
+    );
     fireEvent.change(cap, { target: { value: '9007199254740994' } });
     expect(screen.getByText(/Remaining at this cap/)).toHaveTextContent(/cap 1$/);
     fireEvent.change(cap, { target: { value: '0' } });

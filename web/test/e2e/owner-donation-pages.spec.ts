@@ -77,6 +77,26 @@ function key(index: number) {
     rules: [],
   };
 }
+function detail(
+  rows: (Omit<ReturnType<typeof key>, 'expires_at'> & { expires_at: number | null })[],
+  status = 'pending',
+) {
+  const header = Object.fromEntries(
+    Object.entries(summary(21)).filter(
+      ([name]) => !['key_count', 'state_counts', 'source_count', 'sources'].includes(name),
+    ),
+  );
+  const keys = rows.map((item) =>
+    Object.fromEntries(
+      Object.entries(item).filter(
+        ([name]) =>
+          !['key_id', 'donation_id', 'donation_revision', 'rule_count', 'rules'].includes(name),
+      ),
+    ),
+  );
+  return { ...header, status, keys };
+}
+
 function pageWindow(rows: unknown[], params: URLSearchParams) {
   const size = Number(params.get('page_size'));
   const total = Math.max(1, Math.ceil(rows.length / size));
@@ -143,29 +163,19 @@ for (const [width, locale, theme] of [
       expect(request.method()).toBe('GET');
       reads.push(url.pathname + url.search);
       if (url.pathname === '/api/donations/21') {
-        const header = Object.fromEntries(
-          Object.entries(summary(21)).filter(
-            ([name]) => !['key_count', 'state_counts', 'source_count', 'sources'].includes(name),
-          ),
-        );
-        const keys = Array.from({ length: 21 }, (_, index) => {
-          return Object.fromEntries(
-            Object.entries(key(index + 1)).filter(
-              ([name]) =>
-                !['key_id', 'donation_id', 'donation_revision', 'rule_count', 'rules'].includes(
-                  name,
-                ),
-            ),
-          );
-        });
-        await route.fulfill({ json: { ...header, keys } });
+        await route.fulfill({ json: detail(Array.from({ length: 21 }, (_, i) => key(i + 1))) });
         return;
       }
       expect(url.searchParams.has('page')).toBe(true);
       expect(url.searchParams.has('cursor')).toBe(false);
       if (url.pathname === '/api/donations/21/uses') {
         expect(url.searchParams.get('page_size')).toBe('100');
-        expect(url.searchParams.get('donation_key_id')).toMatch(/^[1-9][0-9]*$/);
+        if (url.searchParams.has('donation_key_id')) {
+          expect(url.searchParams.has('donation_key_ids')).toBe(false);
+          expect(url.searchParams.get('donation_key_id')).toBe('21');
+        } else {
+          expect(url.searchParams.get('donation_key_ids')?.split(',')).toHaveLength(5);
+        }
         await route.fulfill({ json: pageWindow([], url.searchParams) });
         return;
       }
@@ -207,16 +217,31 @@ for (const [width, locale, theme] of [
     }
 
     await panel.getByRole('button', { name: common.next, exact: true }).click();
-    await expect(panel.getByText('needle submission', { exact: true })).toBeVisible();
-    await panel.getByRole('searchbox').fill('needle');
+    await expect(panel.getByText('needle submission', { exact: true })).toBeInViewport();
+    await expect(panel.locator('[data-page-results]')).toBeFocused();
+    const search = panel.getByRole('searchbox');
+    await search.focus();
+    await page.keyboard.insertText('🐋'.repeat(129));
+    expect(Array.from(await search.inputValue())).toHaveLength(129);
+    await expect(search).toHaveAccessibleDescription(/128/);
+    await search.press('Enter');
+    await expect(page).not.toHaveURL(/donation_q=/);
+    await search.fill('needle');
     await panel.getByRole('button', { name: common.search, exact: true }).click();
     await expect(page).toHaveURL(/donation_q=needle/);
     await panel.getByRole('link', { name: copy.manageDonation, exact: true }).click();
     await expect(page).toHaveURL(/\/charity\/donations\/21/);
     const keys = page.locator('.economy-owner-keys');
     await expect(keys.getByText('head1…tail', { exact: true })).toBeVisible();
+    const serviceReads = () => reads.filter((path) => path.startsWith('/api/donations/21/uses?'));
+    await expect.poll(() => serviceReads().length).toBe(4);
+    const requestedIds = serviceReads().flatMap((path) =>
+      new URL(path, USER_ORIGIN).searchParams.get('donation_key_ids')!.split(',').map(Number),
+    );
+    expect(requestedIds.sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
     await keys.getByRole('button', { name: common.next, exact: true }).click();
-    await expect(keys.getByText('head21…tail', { exact: true })).toBeVisible();
+    await expect(keys.getByText('head21…tail', { exact: true })).toBeInViewport();
+    await expect.poll(() => serviceReads().length).toBe(5);
     await page.reload();
     await expect(keys.getByText('head21…tail', { exact: true })).toBeVisible();
     const layout = await page.evaluate(() => ({
@@ -296,3 +321,194 @@ for (const [width, locale, theme] of [
     errors.assertNone();
   });
 }
+
+test('a donor finds duplicate masks across pages and goes straight to a key from a stale link', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  const items = Array.from({ length: 23 }, (_, index) => ({
+    ...key(index + 1),
+    ...(index === 1 || index === 21 ? { display_head: 'shared' } : {}),
+    ...(index === 0 ? { charity_state: 'expired', expires_at: 2 } : {}),
+  }));
+  const keys = page.locator('.economy-owner-keys');
+  const reads: string[] = [];
+  await page.route('**/api/donations/21**', async (route) => {
+    const url = new URL(route.request().url());
+    expect(route.request().method()).toBe('GET');
+    if (url.pathname === '/api/donations/21') return route.fulfill({ json: detail(items) });
+    if (url.pathname === '/api/donations/21/uses')
+      return route.fulfill({ json: pageWindow([], url.searchParams) });
+    expect(url.pathname).toBe('/api/donations/21/keys');
+    const view = url.searchParams.get('view');
+    reads.push(url.search);
+    const visible = items.filter(
+      (row) => view === 'all' || (row.charity_state === 'expired') === (view === 'ended'),
+    );
+    await route.fulfill({ json: pageWindow(visible, url.searchParams) });
+  });
+  const url = USER_ORIGIN + '/charity/donations/21?donation_keys_view=current&donation_keys_page=1';
+  await page.goto(url + '&donation_key=22');
+  const focused = keys.locator('.economy-donation-key.is-selected');
+  await expect(focused.getByRole('heading', { name: /shared…tail/ })).toBeInViewport();
+  await expect(page).toHaveURL(/donation_keys_page=2/);
+  await expect(focused.locator('.donation-key-details')).toHaveAttribute('open', '');
+  const initialReads = reads.length;
+  const jump = keys.getByRole('searchbox', { name: 'Find a key' });
+  await jump.fill('no such source');
+  await expect(keys.getByText('No matching keys in this view.')).toBeVisible();
+  await jump.fill('shared…tail');
+  await expect(keys.getByRole('button', { name: /shared…tail/ })).toHaveCount(2);
+  await expect(keys.getByRole('button', { name: /^#1 · / })).toHaveCount(0);
+  expect(reads).toHaveLength(initialReads);
+  await keys.getByRole('button', { name: /^#2 · shared…tail/ }).click();
+  await expect(page).toHaveURL(/donation_key=2(?:&|$)/);
+  await expect(page).toHaveURL(/donation_keys_page=1/);
+  await expect(focused).toContainText('shared…tail');
+  await expect(focused.getByRole('heading', { name: /shared…tail/ })).toBeFocused();
+  await expect(jump).toHaveValue('');
+  const panel = focused.locator('.donation-key-details');
+  const threshold = panel.getByLabel(commonEn.common.failurePolicy.label);
+  await threshold.fill('17');
+  await panel.locator(':scope > summary').click();
+  await expect(threshold).toBeHidden();
+  await jump.fill('#2');
+  await jump.press('Enter');
+  await expect(threshold).toHaveValue('17');
+  await expect(focused.getByRole('heading', { name: /shared…tail/ })).toBeFocused();
+  await jump.fill('#3');
+  await jump.press('Enter');
+  await expect(focused.getByRole('heading', { name: /head3…tail/ })).toBeFocused();
+  await expect(focused.getByLabel(commonEn.common.failurePolicy.label)).toHaveValue('10');
+  await jump.fill('#2');
+  await jump.press('Enter');
+  await expect(threshold).toHaveValue('17');
+  await expect(focused.getByRole('heading')).toBeInViewport();
+  await keys.getByRole('button', { name: commonEn.common.next, exact: true }).click();
+  await expect(page).toHaveURL(/donation_keys_page=2/);
+  await expect(page).not.toHaveURL(/donation_key=/);
+  await expect(focused).toHaveCount(0);
+  await expect(keys.locator('.economy-donation-key h4').first()).toBeInViewport();
+  await expect(keys.locator('[data-page-results]')).toBeFocused();
+  await page.goto(url + '&donation_key=99');
+  await expect(keys.getByText(commonEn.common.operations.charity.selectedKeyMissing)).toBeVisible();
+  await expect(focused).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(1);
+});
+
+test('the empty ended view gains keys as they expire without losing the selected filter', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await page.clock.install({ time: new Date('2040-04-01T23:59:00Z') });
+  await page.clock.pauseAt(new Date('2040-04-02T00:00:00Z'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  let now = NOW;
+  const views: string[] = [];
+  const times = [NOW + 8, NOW + 16];
+  await page.route('**/api/donations/21**', async (route) => {
+    const url = new URL(route.request().url());
+    expect(route.request().method()).toBe('GET');
+    const headers = { Date: new Date(now * 1000).toUTCString() };
+    const rows = times.map((time, i) => ({
+      ...key(i + 1),
+      expires_at: time,
+      charity_state: time <= now ? 'expired' : 'pending',
+    }));
+    const next = times.find((time) => time > now);
+    if (url.pathname === '/api/donations/21') {
+      await route.fulfill({ headers, json: detail(rows, next ? 'pending' : 'expired') });
+      return;
+    }
+    if (url.pathname === '/api/donations/21/keys') {
+      const filter = url.searchParams.get('view')!;
+      views.push(filter);
+      const visible = rows.filter(
+        (item) => filter === 'all' || item.expires_at <= now === (filter === 'ended'),
+      );
+      await route.fulfill({
+        headers,
+        json: {
+          ...pageWindow(visible, url.searchParams),
+          refresh_at: filter === 'all' ? undefined : next,
+        },
+      });
+      return;
+    }
+    if (url.pathname === '/api/donations/21/uses') {
+      await route.fulfill({ json: pageWindow([], url.searchParams) });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto(USER_ORIGIN + '/charity/donations/21?donation_keys_view=ended');
+  const keys = page.getByRole('region', { name: 'View donated keys' });
+  const waitForText = (pattern: RegExp) =>
+    expect
+      .poll(async () => {
+        await page.clock.runFor(25);
+        return keys.getByText(pattern).count();
+      })
+      .toBe(1);
+  await waitForText(/No keys have ended/);
+  await expect(keys).not.toContainText('No resource details remain');
+  for (const [index, time] of times.entries()) {
+    now = time;
+    await page.clock.fastForward(8000);
+    await waitForText(new RegExp(`head${index + 1}…tail`));
+    await expect(keys.getByRole('tab', { name: 'Ended', selected: true })).toBeVisible();
+    await expect(keys).not.toContainText('No keys have ended');
+    await expect(keys.getByRole('button', { name: 'Save failure policy' })).toHaveCount(0);
+    await expect(keys.getByText('The disable threshold was 10 when sharing ended.')).toHaveCount(
+      index + 1,
+    );
+    if (index === 0) {
+      await expect(keys.getByText('Donation key expired', { exact: true })).toBeVisible();
+      await expect(keys).not.toContainText('Not ended');
+    }
+  }
+  await page.clock.fastForward(15000);
+  expect(views).toEqual(['ended', 'ended', 'ended']);
+});
+
+test('an unavailable donation contains the return link with enlarged text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'user');
+  await mockRoleSession(page, 'user', 'user');
+  await page.route('**/api/donations/51', (route) =>
+    route.fulfill({
+      status: 404,
+      json: { error: { code: 'not_found', message: 'Unavailable.' } },
+    }),
+  );
+  await page.goto(USER_ORIGIN + '/charity/donations/51');
+  const state = page.locator('.empty-state');
+  const link = state.getByRole('link', { name: en.user.charity.backToDonations });
+  await expect(link).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  const bounds = await state.evaluate((element) => {
+    const frame = element.getBoundingClientRect();
+    const target = element.querySelector('a')!.getBoundingClientRect();
+    return Math.max(
+      frame.left - target.left,
+      target.right - frame.right,
+      element.scrollWidth - element.clientWidth,
+    );
+  });
+  expect(bounds).toBeLessThanOrEqual(1);
+  await link.click();
+  await expect(page).toHaveURL(USER_ORIGIN + '/charity?tab=donations');
+});

@@ -721,6 +721,76 @@ test('user endpoint source wizard submits an immutable mainstream channel select
   await assertClean(page, guard);
 });
 
+test('long review notes preserve the title and keyboard control on a narrow donation page', async ({
+  context,
+  page,
+}) => {
+  const guard = await prepare(context, page, 'user', 'user');
+  const key = endpointKey('11', 'available');
+  const donation = {
+    ...userDonation('9', [key]),
+    review_result: {
+      decision: 'reject',
+      reason: 'Provide a model name for the replacement.',
+      reviewed_at: 1_800_000_001,
+    },
+  };
+  await mockJson(page, {
+    origin: USER_ORIGIN,
+    method: 'GET',
+    path: '/api/donations/9',
+    body: donation,
+  });
+  await mockJson(page, {
+    origin: USER_ORIGIN,
+    method: 'GET',
+    path: '/api/donations/9/keys?view=all&page=1&page_size=20',
+    body: numberedResponse(
+      [
+        {
+          ...key,
+          donation_id: donation.id,
+          key_id: key.id,
+          donation_revision: donation.revision,
+          rule_count: '0',
+          rules: [],
+        },
+      ],
+      '1',
+      20,
+    ),
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${USER_ORIGIN}/charity/donations/9`);
+  const summary = page.locator('.economy-review-result > summary');
+  await expect(summary).toContainText('Update rejected. The previous approval still applies');
+  await expect(page.getByText('Prior approval kept', { exact: true })).toBeVisible();
+  await expect(page.getByText('Update rejected', { exact: true })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const reason = page.getByText(donation.review_result.reason, { exact: true });
+  await expect(reason).toBeVisible();
+  await summary.focus();
+  await summary.press('Enter');
+  await expect(reason).toBeHidden();
+  await expect(summary).toBeFocused();
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    const title = summary.getByText('Review result', { exact: true });
+    expect(
+      await title.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return new Set(Array.from(range.getClientRects(), (box) => Math.round(box.top))).size;
+      }),
+    ).toBe(1);
+    expect(await summary.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await summary.press('Space');
+  await expect(reason).toBeVisible();
+  await expect(summary).toBeFocused();
+  await assertClean(page, guard);
+});
+
 test.describe('donation expiry in UTC', () => {
   test.use({ timezoneId: 'UTC' });
   test('user charity overview reads numbered state summaries and key pages, and submits per-key expiry', async ({
@@ -1259,18 +1329,25 @@ test('user charity overview fails closed on an invalid numbered page and privacy
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
   await page.goto(`${USER_ORIGIN}/privacy`);
   await expect(page.getByRole('heading', { name: 'Privacy policy' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Retention and deletion' })).toBeVisible();
-  await expect(page.locator('body')).toContainText(
-    'It excludes full keys, encrypted key content, sign-in tokens, raw diagnostics, source IP and client clues',
+  const privacy = page.locator('.legal-layout__body');
+  const deletion = privacy.locator('section:has(#privacy-deletion)');
+  await expect(deletion).toContainText('removes personal settings, wallets, saves and rankings');
+  await expect(deletion).toContainText(
+    'Logs retain original account and Discord links until expiry',
   );
-  await expect(page.locator('body')).toContainText(
-    'A new account using the same Discord identity cannot read or export old logs.',
+  await expect(privacy).toContainText(
+    /exclude full keys, encrypted key data, sign-in tokens, source IPs, client clues, raw diagnostics/,
   );
-  await expect(page.locator('body')).toContainText(
-    'Request logs and necessary sources remain until 30 days after completion or an applicable hold, including after self, administrator or inactivity deletion.',
+  await expect(privacy).toContainText(/same Discord ID cannot read or export old logs/);
+  await expect(privacy).toContainText(
+    /Request logs, necessary sources, headers and diagnostics last 30 days after a request ends or for the applicable hold/,
   );
-  await expect(page.locator('body')).toContainText('clears private account projections');
-  await expect(page.locator('body')).toContainText('up to 90 days');
+  await expect(privacy).toContainText(
+    /Self-deletion, administrator deletion and inactivity removal do not shorten this period/,
+  );
+  await expect(privacy).toContainText(
+    /matches for new reports last at most 90 days after donation expiry or key deletion/,
+  );
   await assertClean(page, guard);
 });
 

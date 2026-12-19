@@ -1,8 +1,8 @@
 import { screen } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
 import { ApiError } from '@shared/query/http';
-import { CoreErrorPanel } from './components';
+import { CoreErrorPanel, SafeCopyValue } from './components';
 
 it('preserves a query-unavailable reason and only uses maintenance copy for the maintenance code', async () => {
   const view = await renderWithProviders(
@@ -62,4 +62,27 @@ it('distinguishes a business 403 from a forbidden operation', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent(
     'This account no longer has permission for that action.',
   );
+});
+
+it('retires the copied indicator when a service address changes and reports a rejected copy', async () => {
+  const address = (value: string) => <SafeCopyValue value={value} label="Address" />;
+  const view = await renderWithProviders(address('first'), { station: 'user' });
+  const button = screen.getByRole('button', { name: 'Copy Address' });
+  await view.user.click(button);
+  expect(button).toHaveTextContent('Copied');
+  view.rerender(address('second'));
+  expect(button).toHaveTextContent('Copy');
+  const write = vi
+    .spyOn(navigator.clipboard, 'writeText')
+    .mockRejectedValueOnce(new Error('unavailable'));
+  try {
+    await view.user.click(button);
+    expect(write).toHaveBeenCalledWith('second');
+    expect(screen.getByRole('status')).toHaveTextContent('Copy failed.');
+    expect(screen.getByText('second')).toBeVisible();
+    await view.user.click(button);
+    expect(button).toHaveTextContent('Copied');
+  } finally {
+    write.mockRestore();
+  }
 });

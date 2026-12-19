@@ -184,7 +184,8 @@ type CastResult struct {
 	Profile ProfileView `json:"profile"`
 }
 type MutationResult[T any] struct {
-	Value     T
-	Replayed  bool
-	freshJSON []byte
+	Value        T
+	Replayed     bool
+	freshJSON    []byte
+	freshDeflate []byte
 }

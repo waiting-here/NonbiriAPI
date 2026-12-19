@@ -1,47 +1,131 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Fold, FormActions, Note, StatusBadge } from '@shared/components/ui';
-import { Card, ErrorState } from '@shared/components/States';
+import { Card } from '@shared/components/States';
 import { MarkdownText } from '@shared/components/MarkdownText';
+import { elapsedClock } from '@shared/operations/elapsedClock';
 import { formatDateTime } from '@shared/utils/datetime';
-import { isConflictError, isResponseUnknown } from './api';
+import { formatCredits } from '@shared/utils/formatNumber';
+import { isConflictError } from './api';
 import { CreditAmount, ExactCount } from './ExactValue';
 import { calculateWelfareAward } from './normalize';
 import { useClaimWelfare, useContributeThursday, type ActivityConnectionState } from './queries';
 import type { ActivitiesSnapshot, ThursdayView, WelfareView } from './types';
+import type { ActivityRefresh } from './useActivityRefresh';
 
-function mutationNotice(error: unknown, success: ReactNode, t: (key: string) => string) {
-  if (error) {
-    const key = isResponseUnknown(error)
-      ? 'user.activities.mutationResponseUnknown'
-      : isConflictError(error)
-        ? 'user.activities.mutationConflictRefreshed'
-        : 'user.activities.mutationRejected';
-    return (
-      <p className="inline-notice economy-notice economy-notice--warning" role="alert">
-        {t(key)}
-      </p>
-    );
-  }
-  return success ? (
-    <div className="inline-notice economy-notice" role="status">
-      {success}
-    </div>
-  ) : null;
+function ActivityActions({
+  refresh,
+  action,
+  success,
+  canSubmit,
+  submit,
+  label,
+  retryLabel,
+  same,
+}: {
+  refresh?: ActivityRefresh;
+  action: ReturnType<typeof useClaimWelfare> | ReturnType<typeof useContributeThursday>;
+  success: ReactNode;
+  canSubmit: boolean;
+  submit: () => Promise<unknown>;
+  label: string | null;
+  retryLabel: string;
+  same: boolean;
+}) {
+  const { t } = useTranslation();
+  const pending = action.isPending || action.isReconciling || refresh?.pending;
+  const check = action.unknown || Boolean(action.reconcileError);
+  const update = check ? action.retryReconcile : refresh?.retry;
+  const canRetry = !refresh && action.retryable && canSubmit && same;
+  const warning = action.unknown
+    ? action.reconcileError
+      ? t('user.activities.checkFailed')
+      : canRetry
+        ? t('user.activities.missingReceipt')
+        : t('user.activities.mutationResponseUnknown')
+    : action.decision === 'expired'
+      ? t('user.activities.retryExpired')
+      : action.decision === 'changed'
+        ? t('user.activities.attemptChanged')
+        : isConflictError(action.error)
+          ? t('user.activities.mutationConflictRefreshed')
+          : action.error
+            ? t('user.activities.mutationRejected')
+            : null;
+  return (
+    <>
+      {success ? (
+        <div className="inline-notice economy-notice" role="status">
+          {success}
+        </div>
+      ) : !pending && warning ? (
+        <p className="inline-notice economy-notice economy-notice--warning" role="alert">
+          {warning}
+        </p>
+      ) : null}
+      {(action.snapshotFailed || refresh) && !pending ? (
+        <p className="inline-notice economy-notice economy-notice--warning" role="alert">
+          {t('user.activities.snapshotFailed')}
+        </p>
+      ) : null}
+      {(update || label || pending) && (
+        <FormActions>
+          {update ? (
+            <>
+              <button
+                type="button"
+                className="nb-btn nb-btn--secondary"
+                disabled={pending}
+                onClick={() => void update()}
+              >
+                {pending
+                  ? t('common.working')
+                  : action.unknown
+                    ? t('user.activities.checkAttempt')
+                    : t('user.activities.refreshActivity')}
+              </button>
+              {canRetry && !pending ? (
+                <button
+                  type="button"
+                  className="nb-btn nb-btn--primary"
+                  onClick={() => void action.retry()}
+                >
+                  {retryLabel}
+                </button>
+              ) : null}
+            </>
+          ) : (
+            <button
+              type="button"
+              className="nb-btn nb-btn--primary"
+              disabled={!canSubmit || pending}
+              onClick={() => void submit().catch(() => undefined)}
+            >
+              {pending ? t('common.working') : label}
+            </button>
+          )}
+        </FormActions>
+      )}
+    </>
+  );
 }
 
-function useServerCountdown(serverNow: number, target: number | null): number | null {
-  const [receivedAt] = useState(Date.now);
-  const [localNow, setLocalNow] = useState(receivedAt);
+function useServerCountdown(serverNow: number, target: number) {
+  const [seconds, setSeconds] = useState(0);
   useEffect(() => {
-    const timer = window.setInterval(() => setLocalNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
+    const elapsed = elapsedClock();
+    const tick = () => {
+      const age = elapsed();
+      if (!document.hidden) setSeconds(Math.floor(age / 1000));
+    };
+    const timer = window.setInterval(tick, 1_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, []);
-  if (target === null) return null;
-  return Math.max(
-    0,
-    Math.ceil((target * 1000 - (localNow + serverNow * 1000 - receivedAt)) / 1000),
-  );
+  return Math.max(0, target - serverNow - seconds);
 }
 
 function Countdown({
@@ -50,12 +134,11 @@ function Countdown({
   labelKey,
 }: {
   serverNow: number;
-  target: number | null;
+  target: number;
   labelKey: string;
 }) {
   const { t } = useTranslation();
   const remaining = useServerCountdown(serverNow, target);
-  if (target === null || remaining === null) return null;
   const days = Math.floor(remaining / 86_400);
   const hours = Math.floor((remaining % 86_400) / 3_600);
   const minutes = Math.floor((remaining % 3_600) / 60);
@@ -116,47 +199,40 @@ export function WelfareCard({
   account,
   welfare,
   masterAvailable,
+  refresh,
 }: {
   account: string;
   welfare: WelfareView;
   masterAvailable: boolean;
+  refresh?: ActivityRefresh;
 }) {
   const { t } = useTranslation();
   const mutation = useClaimWelfare(account);
-  const [blockedAuthority, setBlockedAuthority] = useState<{
-    baselineGeneration: number;
-  } | null>(null);
-  const authorityAdvanced =
-    blockedAuthority !== null && mutation.reconcileGeneration > blockedAuthority.baselineGeneration;
-  const waitingForAuthority = blockedAuthority !== null && !authorityAdvanced;
+  const stale = mutation.snapshotFailed || Boolean(refresh);
   const award = welfare.state === 'available' ? calculateWelfareAward(welfare) : '0';
+  const receipt = mutation.data;
+  const same = mutation.input === welfare.siteDay;
   const canClaim =
+    !stale &&
     masterAvailable &&
     welfare.enabled &&
     welfare.state === 'available' &&
     award !== '0' &&
-    !waitingForAuthority;
-  const claim = async () => {
-    mutation.reset();
-    setBlockedAuthority(null);
-    const baselineGeneration = mutation.reconcileGeneration;
-    try {
-      await mutation.mutateAsync();
-    } catch (error) {
-      if (isConflictError(error) || isResponseUnknown(error)) {
-        setBlockedAuthority({ baselineGeneration });
-      }
-      // The hook performs an authoritative GET after every terminal response.
-    }
-  };
-  const success = authorityAdvanced ? (
-    t('user.activities.mutationReconciled')
-  ) : mutation.data ? (
-    mutation.data.awarded === '0' ? (
-      t('user.activities.welfare.zeroAward')
+    !(receipt && receipt.siteDay === welfare.siteDay && receipt.awarded !== '0');
+  const success = receipt ? (
+    receipt.awarded === '0' ? (
+      t('user.activities.welfare.noClaimUsed', { day: receipt.siteDay })
     ) : (
       <span>
-        {t('user.activities.welfare.claimedAmount')} <CreditAmount value={mutation.data.awarded} />
+        {receipt.siteDay} · {t('user.activities.welfare.claimedAmount')}{' '}
+        <CreditAmount
+          value={receipt.awarded}
+          unit={t(
+            receipt.awarded === '1'
+              ? 'user.activities.welfare.awardUnit_one'
+              : 'user.activities.welfare.awardUnit_other',
+          )}
+        />
       </span>
     )
   ) : null;
@@ -168,31 +244,34 @@ export function WelfareCard({
         </div>
         <StatusBadge
           tone={
-            welfare.state === 'available'
-              ? 'ok'
-              : stateDanger(welfare.state)
-                ? 'bad'
-                : welfare.state === 'empty'
-                  ? 'warn'
-                  : 'neutral'
+            stale
+              ? 'warn'
+              : welfare.state === 'available'
+                ? 'ok'
+                : stateDanger(welfare.state)
+                  ? 'bad'
+                  : welfare.state === 'empty'
+                    ? 'warn'
+                    : 'neutral'
           }
         >
-          {t(`user.activities.welfare.state.${welfare.state}`)}
+          {stale ? t('user.activities.stale') : t(`user.activities.welfare.state.${welfare.state}`)}
         </StatusBadge>
       </div>
-      <p>{t(`user.activities.welfare.body.${welfare.state}`)}</p>
+      {!stale ? <p>{t(`user.activities.welfare.body.${welfare.state}`)}</p> : null}
+      {!stale && welfare.siteDay && (
+        <p className="muted">
+          {t('user.activities.siteDay')} <time dateTime={welfare.siteDay}>{welfare.siteDay}</time>
+        </p>
+      )}
       <div className="nb-stats economy-stat-grid">
         <section>
           <span>{t('user.activities.welfare.poolBalance')}</span>
-          <strong>
-            <CreditAmount value={welfare.poolBalance} />
-          </strong>
+          <strong>{stale ? '—' : <CreditAmount value={welfare.poolBalance} />}</strong>
         </section>
         <section>
           <span>{t('user.activities.welfare.availableAmount')}</span>
-          <strong>
-            <CreditAmount value={award} />
-          </strong>
+          <strong>{stale ? '—' : <CreditAmount value={award} />}</strong>
         </section>
         <section>
           <span>{t('user.activities.welfare.threshold')}</span>
@@ -201,43 +280,34 @@ export function WelfareCard({
           </strong>
         </section>
       </div>
-      <Fold plain title={t('user.activities.presentation.rules')}>
-        <p>{t('user.activities.welfare.funding')}</p>
-        <dl className="detail-grid economy-activity-details">
-          <div className="detail-row">
-            <dt>{t('user.activities.siteDay')}</dt>
-            <dd>{welfare.siteDay || '—'}</dd>
-          </div>
-          <div className="detail-row">
-            <dt>{t('user.activities.welfare.claimedToday')}</dt>
-            <dd>{t(welfare.claimedToday ? 'common.yes' : 'common.no')}</dd>
-          </div>
-        </dl>
-      </Fold>
-      {welfare.state === 'empty' ? (
+      {!stale && (
+        <Fold plain title={t('user.activities.presentation.rules')}>
+          <p>{t('user.activities.welfare.funding')}</p>
+          {welfare.siteDay && (
+            <p>
+              {t('user.activities.welfare.claimedToday')} ·{' '}
+              {t(welfare.claimedToday ? 'common.yes' : 'common.no')}
+            </p>
+          )}
+        </Fold>
+      )}
+      {welfare.state === 'empty' &&
+      !stale &&
+      !(receipt?.awarded === '0' && receipt.siteDay === welfare.siteDay) ? (
         <p className="inline-notice economy-notice" role="note">
           {t('user.activities.welfare.zeroAward')}
         </p>
       ) : null}
-      {mutationNotice(authorityAdvanced ? null : mutation.error, success, t)}
-      {waitingForAuthority && mutation.reconcileError ? (
-        <ErrorState
-          error={mutation.reconcileError}
-          onRetry={() => void mutation.retryReconcile()}
-        />
-      ) : null}
-      <FormActions>
-        <button
-          type="button"
-          className="nb-btn nb-btn--primary"
-          disabled={!canClaim || mutation.isPending || mutation.isReconciling}
-          onClick={() => void claim()}
-        >
-          {mutation.isPending || mutation.isReconciling
-            ? t('common.working')
-            : t('user.activities.welfare.claim')}
-        </button>
-      </FormActions>
+      <ActivityActions
+        refresh={refresh}
+        action={mutation}
+        success={success}
+        canSubmit={canClaim}
+        same={same}
+        label={t('user.activities.welfare.claim')}
+        retryLabel={t('user.activities.welfare.retry')}
+        submit={() => mutation.mutateAsync(welfare.siteDay)}
+      />
     </Card>
   );
 }
@@ -279,58 +349,111 @@ function ThursdayResult({ thursday }: { thursday: ThursdayView }) {
   );
 }
 
+function ThursdayPreview({
+  next,
+  serverNow,
+  compact,
+}: {
+  next: NonNullable<ThursdayView['next']>;
+  serverNow: number;
+  compact: boolean;
+}) {
+  const { t } = useTranslation();
+  const preview = (
+    <section
+      className="economy-thursday-preview"
+      aria-label={t('user.activities.thursday.nextPreview')}
+    >
+      {!compact && <h3>{t('user.activities.thursday.nextPreview')}</h3>}
+      {next.literature ? (
+        <MarkdownText className="economy-literature">{next.literature}</MarkdownText>
+      ) : null}
+      <div className="nb-stats economy-stat-grid">
+        <section>
+          <span>{t('user.activities.thursday.nextPoolBalance')}</span>
+          <strong>
+            <CreditAmount value={next.poolBalance} />
+          </strong>
+        </section>
+        <section>
+          <span>{t('user.activities.thursday.fixedEntry')}</span>
+          <strong>
+            <CreditAmount value={next.entry} />
+          </strong>
+        </section>
+        <section>
+          <span>{t('user.activities.thursday.perUserLimit')}</span>
+          <strong>
+            <ExactCount value={String(next.perUserLimit)} />
+          </strong>
+        </section>
+      </div>
+      <Countdown
+        key={`next:${serverNow}:${next.opensAt}`}
+        serverNow={serverNow}
+        target={next.opensAt}
+        labelKey="user.activities.thursday.opensIn"
+      />
+      <p>
+        {t('user.activities.thursday.closesAt')} {formatDateTime(next.closesAt)}
+      </p>
+    </section>
+  );
+  return compact ? (
+    <Fold plain title={t('user.activities.thursday.nextPreview')}>
+      {preview}
+    </Fold>
+  ) : (
+    preview
+  );
+}
+
 export function ThursdayCard({
   account,
   thursday,
   masterAvailable,
+  refresh,
 }: {
   account: string;
   thursday: ThursdayView;
   masterAvailable: boolean;
+  refresh?: ActivityRefresh;
 }) {
   const { t } = useTranslation();
   const mutation = useContributeThursday(account);
   const current = thursday.current;
-  const [blockedAuthority, setBlockedAuthority] = useState<{
-    baselineGeneration: number;
-  } | null>(null);
-  const authorityAdvanced =
-    blockedAuthority !== null && mutation.reconcileGeneration > blockedAuthority.baselineGeneration;
-  const waitingForAuthority = blockedAuthority !== null && !authorityAdvanced;
+  const stale = mutation.snapshotFailed || Boolean(refresh);
   const limitReached = current ? BigInt(current.myCount) >= BigInt(current.perUserLimit) : true;
-  const canContribute = Boolean(
-    masterAvailable &&
-    thursday.enabled &&
-    thursday.state === 'open' &&
-    current &&
-    !limitReached &&
-    !waitingForAuthority,
-  );
-  const contribute = async () => {
-    if (!current) return;
-    mutation.reset();
-    setBlockedAuthority(null);
-    const baselineGeneration = mutation.reconcileGeneration;
-    try {
-      await mutation.mutateAsync({
-        periodId: current.periodId,
-        expectedRevision: current.revision,
-      });
-    } catch (error) {
-      if (isConflictError(error) || isResponseUnknown(error)) {
-        setBlockedAuthority({ baselineGeneration });
-      }
-      // A fresh GET reconciles conflicts and response-unknown outcomes.
-    }
-  };
-  const success = authorityAdvanced ? (
-    t('user.activities.mutationReconciled')
-  ) : mutation.data ? (
-    <span>
-      {t('user.activities.thursday.contributionAccepted')}{' '}
-      <ExactCount value={mutation.data.count} />
-    </span>
-  ) : null;
+  const open = masterAvailable && thursday.enabled && thursday.state === 'open' && current !== null;
+  const canContribute = open && !stale && !limitReached;
+  const samePeriod = !!current && mutation.input?.periodId === current.periodId;
+  const same = samePeriod && mutation.input?.expectedRevision === current?.revision;
+  const success = mutation.data
+    ? t(
+        samePeriod
+          ? 'user.activities.thursday.contributionAccepted'
+          : 'user.activities.thursday.earlierEntry',
+        { entryNumber: mutation.data.count },
+      )
+    : null;
+  const cost = current
+    ? t(
+        current.entry === '1'
+          ? 'user.activities.thursday.cost_one'
+          : 'user.activities.thursday.cost_other',
+        { amount: formatCredits(current.entry) },
+      )
+    : '';
+  const label = !open
+    ? null
+    : limitReached
+      ? t('user.activities.thursday.limitReached')
+      : t(
+          current.myCount === '0'
+            ? 'user.activities.thursday.enter'
+            : 'user.activities.thursday.again',
+          { cost },
+        );
   return (
     <Card className="economy-activity-card economy-thursday-card">
       <div className="card-title-row">
@@ -339,39 +462,34 @@ export function ThursdayCard({
         </div>
         <StatusBadge
           tone={
-            thursday.state === 'open'
-              ? 'ok'
-              : stateDanger(thursday.state)
-                ? 'bad'
-                : thursday.state === 'settling'
-                  ? 'info'
-                  : 'neutral'
+            stale
+              ? 'warn'
+              : thursday.state === 'open'
+                ? 'ok'
+                : stateDanger(thursday.state)
+                  ? 'bad'
+                  : thursday.state === 'settling'
+                    ? 'info'
+                    : 'neutral'
           }
         >
-          {t(`user.activities.thursday.state.${thursday.state}`)}
+          {stale
+            ? t('user.activities.stale')
+            : t(`user.activities.thursday.state.${thursday.state}`)}
         </StatusBadge>
       </div>
-      <p>{t(`user.activities.thursday.body.${thursday.state}`)}</p>
+      {!stale ? <p>{t(`user.activities.thursday.body.${thursday.state}`)}</p> : null}
       {current ? <h3>{t('user.activities.thursday.currentPeriod')}</h3> : null}
       {current?.literature ? (
         <MarkdownText className="economy-literature">{current.literature}</MarkdownText>
       ) : null}
-      <div className="nb-stats economy-stat-grid">
-        {current ? (
-          <section>
-            <span>{t('user.activities.thursday.currentPoolBalance')}</span>
-            <strong>
-              <CreditAmount value={current.poolBalance} />
-            </strong>
-          </section>
-        ) : !thursday.next ? (
-          <section>
-            <span>{t('user.activities.poolBalance')}</span>
-            <strong>{t('user.activities.poolUnavailable')}</strong>
-          </section>
-        ) : null}
-        {current ? (
-          <>
+      {current && (
+        <>
+          <div className="nb-stats economy-stat-grid">
+            <section>
+              <span>{t('user.activities.thursday.currentPoolBalance')}</span>
+              <strong>{stale ? '—' : <CreditAmount value={current.poolBalance} />}</strong>
+            </section>
             <section>
               <span>{t('user.activities.thursday.fixedEntry')}</span>
               <strong>
@@ -380,103 +498,49 @@ export function ThursdayCard({
             </section>
             <section>
               <span>{t('user.activities.thursday.myCount')}</span>
-              <strong className="economy-count-ratio">
-                <ExactCount value={current.myCount} /> /{' '}
+              <strong>
+                {stale ? '—' : <ExactCount value={current.myCount} />} /{' '}
                 <ExactCount value={String(current.perUserLimit)} />
               </strong>
             </section>
-          </>
-        ) : null}
-      </div>
-      {current ? (
-        <Countdown
-          key={`${thursday.serverNow}:${current.closesAt}`}
-          serverNow={thursday.serverNow}
-          target={current.closesAt}
-          labelKey={
-            thursday.state === 'open'
-              ? 'user.activities.thursday.closesIn'
-              : 'user.activities.thursday.currentDeadline'
-          }
-        />
-      ) : null}
-      <Fold plain title={t('user.activities.presentation.rules')}>
-        {current ? (
-          <p>
-            {t('user.activities.thursday.myContributed')}:{' '}
-            <CreditAmount value={current.myContributed} />
-          </p>
-        ) : null}
-        {thursday.next ? (
-          <section
-            className="economy-thursday-preview"
-            aria-label={t('user.activities.thursday.nextPreview')}
-          >
-            <h3>{t('user.activities.thursday.nextPreview')}</h3>
-            {thursday.next.literature ? (
-              <MarkdownText className="economy-literature">{thursday.next.literature}</MarkdownText>
-            ) : null}
-            <div className="nb-stats economy-stat-grid">
-              <section>
-                <span>{t('user.activities.thursday.nextPoolBalance')}</span>
-                <strong>
-                  <CreditAmount value={thursday.next.poolBalance} />
-                </strong>
-              </section>
-              <section>
-                <span>{t('user.activities.thursday.fixedEntry')}</span>
-                <strong>
-                  <CreditAmount value={thursday.next.entry} />
-                </strong>
-              </section>
-              <section>
-                <span>{t('user.activities.thursday.perUserLimit')}</span>
-                <strong>
-                  <ExactCount value={String(thursday.next.perUserLimit)} />
-                </strong>
-              </section>
-            </div>
+          </div>
+          {!stale && thursday.state === 'open' ? (
             <Countdown
-              key={`next:${thursday.serverNow}:${thursday.next.opensAt}`}
+              key={`${thursday.serverNow}:${current.closesAt}`}
               serverNow={thursday.serverNow}
-              target={thursday.next.opensAt}
-              labelKey="user.activities.thursday.opensIn"
+              target={current.closesAt}
+              labelKey="user.activities.thursday.closesIn"
             />
+          ) : null}
+          {!stale && current.myCount !== '0' && (
             <p>
-              {t('user.activities.thursday.closesAt')} {formatDateTime(thursday.next.closesAt)}
+              {t('user.activities.thursday.myContributed')}{' '}
+              <CreditAmount value={current.myContributed} />
             </p>
-          </section>
-        ) : null}
-        {thursday.state === 'settling' ? (
-          <p className="inline-notice economy-notice" role="status">
-            {t('user.activities.thursday.noPrediction')}
-          </p>
-        ) : null}
-        <ThursdayResult thursday={thursday} />
-      </Fold>
-      {mutationNotice(authorityAdvanced ? null : mutation.error, success, t)}
-      {waitingForAuthority && mutation.reconcileError ? (
-        <ErrorState
-          error={mutation.reconcileError}
-          onRetry={() => void mutation.retryReconcile()}
+          )}
+        </>
+      )}
+      {!stale && <ThursdayResult thursday={thursday} />}
+      {!stale && thursday.next && (
+        <ThursdayPreview
+          next={thursday.next}
+          compact={Boolean(current)}
+          serverNow={thursday.serverNow}
         />
-      ) : null}
-      <FormActions>
-        <button
-          type="button"
-          className="nb-btn nb-btn--primary"
-          disabled={!canContribute || mutation.isPending || mutation.isReconciling}
-          onClick={() => void contribute()}
-        >
-          {mutation.isPending || mutation.isReconciling
-            ? t('common.working')
-            : t(
-                current && limitReached
-                  ? 'user.activities.thursday.limitReached'
-                  : 'user.activities.thursday.contributeOnce',
-              )}
-        </button>
-      </FormActions>
+      )}
+      <ActivityActions
+        refresh={refresh}
+        action={mutation}
+        success={success}
+        canSubmit={canContribute}
+        same={same}
+        label={label}
+        retryLabel={t('user.activities.thursday.retry', { cost })}
+        submit={async () =>
+          current &&
+          mutation.mutateAsync({ periodId: current.periodId, expectedRevision: current.revision })
+        }
+      />
     </Card>
   );
 }

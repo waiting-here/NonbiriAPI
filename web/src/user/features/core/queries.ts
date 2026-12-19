@@ -3,11 +3,14 @@ import {
   useQuery,
   useQueryClient,
   type QueryClient,
+  type Query,
   type QueryKey,
 } from '@tanstack/react-query';
 import { clearManagementSession } from '@shared/charityManagement';
 import { ApiError } from '@shared/query/http';
 import { useUserSession, userKeys } from '../../data';
+import { issuePageKeys } from '../operations/issuePage';
+import { donationResourceQueries, economyKeys } from '../economy/queryKeys';
 import {
   getBindings,
   getBindingCandidates,
@@ -429,8 +432,17 @@ export function applyBindingsResponse(
   response: BindingsResponse,
 ): boolean {
   if (!coreSessionMatchesAccount(queryClient, accountId)) return false;
-  queryClient.setQueryData(coreKeys.bindings(accountId, modelId), response);
-  queryClient.setQueryData<Model>(coreKeys.model(accountId, modelId), (current) =>
+  const bindingKey = coreKeys.bindings(accountId, modelId);
+  const modelKey = coreKeys.model(accountId, modelId);
+  const olderThan = (current?: { binding_revision: string }) =>
+    current && BigInt(current.binding_revision) > BigInt(response.binding_revision);
+  if (
+    olderThan(queryClient.getQueryData<BindingsResponse>(bindingKey)) ||
+    olderThan(queryClient.getQueryData<Model>(modelKey))
+  )
+    return false;
+  storeConfirmedResource(queryClient, bindingKey, response);
+  queryClient.setQueryData<Model>(modelKey, (current) =>
     current
       ? {
           ...current,
@@ -445,7 +457,7 @@ export function applyBindingsResponse(
   })) {
     const current = query.state.data as Page<Model> | undefined;
     const existing = current?.data.find((model) => model.id === modelId);
-    if (!existing) continue;
+    if (!existing || olderThan(existing)) continue;
     queryClient.setQueryData(
       query.queryKey,
       replaceModelInPage(current, {
@@ -455,7 +467,6 @@ export function applyBindingsResponse(
       }),
     );
   }
-  void invalidateResourceDependents(queryClient, accountId);
   return true;
 }
 
@@ -485,6 +496,40 @@ export function applyManualUpdateToCache(
   return true;
 }
 
+// Invalidation alone can reuse a first read. An inactive page's pending
+// refresh can also mark stale data fresh after the write.
+function invalidateResources(
+  client: QueryClient,
+  keys: readonly QueryKey[],
+  options: { defer?: boolean | undefined; confirmedDetail?: Query | undefined } = {},
+) {
+  const matches = (query: Query) =>
+    query !== options.confirmedDetail && keys.some((queryKey) => matchQuery({ queryKey }, query));
+  void client.cancelQueries({ fetchStatus: 'fetching', predicate: matches });
+  return client.invalidateQueries({
+    predicate: matches,
+    refetchType: options.defer ? 'none' : 'active',
+  });
+}
+
+export function invalidateConnectionResources(
+  client: QueryClient,
+  accountId: string,
+  options: { defer?: boolean | undefined; confirmedDetail?: Query | undefined } = {},
+) {
+  if (!coreSessionMatchesAccount(client, accountId)) return;
+  return invalidateResources(
+    client,
+    [
+      coreKeys.account(accountId),
+      [...issuePageKeys.root, accountId],
+      economyKeys.choices(accountId),
+      ...donationResourceQueries(accountId),
+    ],
+    options,
+  );
+}
+
 export interface ResourceDependentInvalidation {
   endpointId?: string;
   modelIds?: readonly string[] | 'all';
@@ -504,6 +549,7 @@ export async function invalidateResourceDependents(
   if (!coreSessionMatchesAccount(queryClient, accountId)) return false;
 
   const queryKeys: QueryKey[] = [
+    [...issuePageKeys.root, accountId],
     [...coreKeys.account(accountId), 'connections'],
     coreKeys.endpointsRoot(accountId),
     coreKeys.modelsRoot(accountId),
@@ -515,7 +561,7 @@ export async function invalidateResourceDependents(
     userKeys.keyModelsRoot,
     [...coreKeys.account(accountId), 'binding-candidates'],
     coreKeys.endpointRoutingAll(accountId),
-    ['user', 'economy', 'endpoint-choices', accountId],
+    economyKeys.choices(accountId),
     ...(options.queryKeys ?? []),
   ];
 
@@ -534,14 +580,12 @@ export async function invalidateResourceDependents(
   }
 
   if (options.charity) {
-    queryKeys.push(userKeys.charityModels, userKeys.donations);
+    queryKeys.push(...donationResourceQueries(accountId));
   }
 
   // A query can match several resource prefixes. Refetch it once so a second
   // invalidation cannot cancel and restart the same post-write request.
-  await queryClient.invalidateQueries({
-    predicate: (query) => queryKeys.some((queryKey) => matchQuery({ queryKey }, query)),
-  });
+  await invalidateResources(queryClient, queryKeys);
   return coreSessionMatchesAccount(queryClient, accountId);
 }
 

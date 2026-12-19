@@ -1,5 +1,5 @@
 import { formatBowlGrams, guestVisitLabel, useWhaleText, visitMealDetail } from '../copy';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Toggle } from '@shared/components/ui/Toggle';
@@ -19,6 +19,7 @@ interface Props {
   profile: Profile;
   dispatch: Dispatch;
   busy: boolean;
+  recovering?: boolean;
   onPreview: (neighbor: NeighborStation) => void;
   onDepart: (neighbor: NeighborStation) => void;
   onRefresh: () => void;
@@ -42,6 +43,7 @@ export function SocialPane({
   profile,
   dispatch,
   busy,
+  recovering,
   onPreview,
   onDepart,
   onRefresh,
@@ -203,7 +205,7 @@ export function SocialPane({
         </button>
       )}
       <ConfirmDialog
-        open={!!guestAction}
+        open={!!guestAction && !recovering}
         title={guestAction?.label ?? ''}
         confirmDisabled={!activeGuest}
         description={
@@ -248,17 +250,13 @@ export function SocialPane({
               )}
           </p>
         )}
-        <label>
-          {t('给客鲸的口信', 'Message for the guest')}{' '}
-          <select value={message} onChange={(e) => setMessage(e.target.value)}>
-            <option value="">{t('不留口信', 'No message')}</option>
-            {PRESET_MESSAGES.filter((m) => m.category === guestAction?.action).map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.text}
-              </option>
-            ))}
-          </select>
-        </label>
+        <VisitMessage
+          label={t('给客鲸的口信', 'Message for the guest')}
+          category={guestAction?.action}
+          value={message}
+          onChange={setMessage}
+          busy={busy}
+        />
       </ConfirmDialog>
       <section className="voyage-card">
         <h3 className="kit-section-title">{t('我的小筑', 'My haven')}</h3>
@@ -336,7 +334,7 @@ export function SocialPane({
         )}
       </section>
       <ConfirmDialog
-        open={close}
+        open={close && !recovering}
         title={t('关闭小筑？', 'Close your haven?')}
         description={t(
           '正在串门或帮工的小鲸会回家，所有来往一并结算。出海找食的小鲸仍要摇铃接回。',
@@ -354,16 +352,23 @@ export function SocialPane({
       {social.open ? (
         <section className="voyage-card">
           <h3 className="kit-section-title">{t('邻居海湾', 'Neighbor havens')}</h3>
-          <label className="wh-field">
-            {t('查找邻居', 'Find neighbors')}
+          <div className="wh-field">
+            <label htmlFor="whale-neighbors">{t('查找邻居', 'Find neighbors')}</label>
             <input
               className="kit-input"
               type="search"
+              id="whale-neighbors"
               value={search}
-              placeholder={t('门牌、鲸名或公开的饲养员', 'Haven code, whale name or public keeper')}
+              aria-describedby="whale-neighbor-hint"
               onChange={(e) => setSearch(e.target.value)}
             />
-          </label>
+            <small id="whale-neighbor-hint">
+              {t(
+                '可搜门牌、鲸名或饲养员的公开信息。',
+                'Search by haven code, whale name or public keeper details.',
+              )}
+            </small>
+          </div>
           <label className="wh-field">
             {t('筛选', 'Filter')}{' '}
             <select
@@ -456,28 +461,73 @@ export function SocialPane({
     </>
   );
 }
+
+function VisitMessage({
+  label,
+  category,
+  value,
+  onChange,
+  busy,
+}: {
+  label: string;
+  category: CatchActionKind | 'visit' | undefined;
+  value: string;
+  onChange: (value: string) => void;
+  busy: boolean;
+}) {
+  const t = useWhaleText();
+  const description = useId();
+  const messages = PRESET_MESSAGES.filter((m) => m.category === category);
+  const selected = messages.find((m) => m.id === value);
+  return (
+    <>
+      <label className="wh-field">
+        {label}
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          disabled={busy}
+          aria-describedby={selected ? description : undefined}
+        >
+          <option value="">{t('不留口信', 'No message')}</option>
+          {messages.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.text}
+            </option>
+          ))}
+        </select>
+      </label>
+      {selected && (
+        <p lang="zh" id={description} className="wh-message">
+          {selected.text}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function DepartureDialog({
   neighbor,
   busy,
+  recovering,
   dispatch,
   onClose,
-  initialMessage = '',
   dailyWageLimitReached = false,
 }: {
   neighbor: NeighborStation;
   busy: boolean;
+  recovering?: boolean;
   dispatch: Dispatch;
   onClose: () => void;
-  initialMessage?: string;
   dailyWageLimitReached?: boolean;
 }) {
   const t = useWhaleText();
   const [hire, setHire] = useState(false);
-  const [message, setMessage] = useState(initialMessage);
+  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   return (
     <ConfirmDialog
-      open
+      open={!recovering}
       title={t(
         '去' + displayNeighborName(neighbor) + '家串门？',
         'Visit ' + displayNeighborName(neighbor, 'Anonymous keeper') + '?',
@@ -506,7 +556,12 @@ export function DepartureDialog({
     >
       {error && !busy && <p role="alert">{error}</p>}
       <label className="wh-choice">
-        <input type="checkbox" checked={hire} onChange={(e) => setHire(e.target.checked)} />{' '}
+        <input
+          type="checkbox"
+          disabled={busy}
+          checked={hire}
+          onChange={(e) => setHire(e.target.checked)}
+        />{' '}
         {t('本次允许主人雇佣帮工', 'Allow the host to hire my whale on this visit')}
       </label>
       <p>
@@ -520,17 +575,13 @@ export function DepartureDialog({
               'Wages count toward your daily social whale coin limit.',
             )}
       </p>
-      <label>
-        {t('串门口信', 'Message for the host')}{' '}
-        <select value={message} onChange={(e) => setMessage(e.target.value)}>
-          <option value="">{t('不留口信', 'No message')}</option>
-          {PRESET_MESSAGES.filter((m) => m.category === 'visit').map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.text}
-            </option>
-          ))}
-        </select>
-      </label>
+      <VisitMessage
+        label={t('串门口信', 'Message for the host')}
+        category="visit"
+        value={message}
+        onChange={setMessage}
+        busy={busy}
+      />
     </ConfirmDialog>
   );
 }

@@ -5637,7 +5637,7 @@ CREATE TABLE fatfish_level_versions (
  id TEXT PRIMARY KEY CHECK(length(id)=26 AND substr(id,1,4)='ffv_' AND substr(id,5) NOT GLOB '*[^A-Za-z0-9_-]*' AND substr(id,-1,1) IN ('A','Q','g','w')),
  level_id TEXT NOT NULL REFERENCES fatfish_levels(id),
  content_hash BLOB NOT NULL CHECK(length(content_hash)=32),
- engine_version INTEGER NOT NULL CHECK(engine_version IN (1,2,3)),
+ engine_version INTEGER NOT NULL CHECK(engine_version IN (1,2,3,4)),
  scoring_version INTEGER NOT NULL CHECK(scoring_version=1),
  content_json TEXT NOT NULL CHECK(json_valid(content_json) AND json_type(content_json)='object' AND length(CAST(content_json AS BLOB))<=262144),
  duration_seconds INTEGER NOT NULL CHECK(duration_seconds BETWEEN 10 AND 600),
@@ -6298,7 +6298,7 @@ CREATE TABLE schema_state (
  version INTEGER NOT NULL CHECK(version>=1),
  release TEXT NOT NULL
 ) STRICT;
-INSERT INTO schema_state(id,version,release) VALUES(1,64,'v1.6.0');
+INSERT INTO schema_state(id,version,release) VALUES(1,65,'v1.6.1');
 CREATE TABLE game_ai_settings (
  game_key TEXT PRIMARY KEY NOT NULL,
  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),

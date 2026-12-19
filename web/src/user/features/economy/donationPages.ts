@@ -1,16 +1,18 @@
+import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import {
   DONATION_DISPLAY_STATUSES,
   normalizeUseSummary,
   type DonationDisplayStatus,
   type UseSummary,
 } from '@shared/operations/donationUses';
-import { ApiError, apiFetch } from '@shared/query/http';
+import { ApiError } from '@shared/query/http';
 import { codePointEnd } from '@shared/utils/textLimits';
 import {
   array,
   boolean,
   decimal,
   decimalID,
+  integer,
   invalidResponse,
   oneOf,
   record,
@@ -26,6 +28,11 @@ import {
   type PageSize,
 } from '@shared/operations/pageNumbers';
 import { queryPath } from '@shared/operations/api';
+import {
+  keyQueueFields,
+  normalizeKeyQueue,
+  type KeyQueueConfig,
+} from '@shared/operations/keyQueue';
 import { normalizeRuleView, type RecurringLimitRuleView } from '@shared/operations/recurringLimits';
 import { normalizeDonationKey, normalizeDonationSafeSource } from './normalize';
 import type { DonationKey, DonationKeySource, DonationReviewResult, DonationStatus } from './types';
@@ -60,6 +67,7 @@ export interface OwnerDonationSummary {
 }
 
 export interface OwnerDonationKeySummary extends DonationKey {
+  serviceLimits?: KeyQueueConfig & { maxConcurrency: number; maxRPM: number };
   donationId: string;
   keyId: string;
   donationRevision: string;
@@ -160,10 +168,7 @@ function wellFormedText(value: string): boolean {
 
 function requestSearch(value: unknown): string {
   if (typeof value !== 'string' || !wellFormedText(value)) invalidInput('donation search');
-  if (
-    codePointEnd(value, 128) < value.length ||
-    value.includes('\u0000')
-  ) {
+  if (codePointEnd(value, 128) < value.length || value.includes('\u0000')) {
     invalidInput('donation search');
   }
   return value;
@@ -285,6 +290,19 @@ function normalizeOwnerDonation(value: unknown, index: number): OwnerDonationSum
   };
 }
 
+function normalizeServiceLimits(value: unknown) {
+  const settings = record(
+    value,
+    ['max_concurrency', 'max_rpm', ...keyQueueFields],
+    'service limits',
+  );
+  return {
+    maxConcurrency: integer(settings.max_concurrency, 'maximum concurrency', 0, 2_147_483_647),
+    maxRPM: integer(settings.max_rpm, 'maximum RPM', 0, 2_147_483_647),
+    ...normalizeKeyQueue(settings),
+  };
+}
+
 function normalizeOwnerKey(
   value: unknown,
   index: number,
@@ -296,6 +314,7 @@ function normalizeOwnerKey(
     [
       ...OWNER_KEY_FIELDS,
       'endpoint_id',
+      'service_limits',
       'review',
       'rate_limited_until',
       'service_statuses',
@@ -354,6 +373,9 @@ function normalizeOwnerKey(
   }
   return {
     ...key,
+    ...(key.endpointId && key.endpointKeyId && root.service_limits != null
+      ? { serviceLimits: normalizeServiceLimits(root.service_limits) }
+      : {}),
     donationId: donationID,
     keyId: keyID,
     donationRevision,
@@ -413,10 +435,10 @@ export async function getOwnerDonationsPage(
   page: string,
   pageSize: PageSize,
   signal?: AbortSignal,
-): Promise<OwnerDonationPage<OwnerDonationSummary>> {
+): Promise<Snapshot<OwnerDonationPage<OwnerDonationSummary>>> {
   const normalizedFilters = normalizeOwnerFilters(filters);
   const window = requestPage(page, pageSize);
-  const payload = await apiFetch<unknown>(
+  return readSnapshot(
     queryPath('/api/donations', {
       view: filters.view === undefined ? undefined : normalizedFilters.view,
       status: normalizedFilters.status || undefined,
@@ -425,9 +447,9 @@ export async function getOwnerDonationsPage(
       page: window.page,
       page_size: window.pageSize,
     }),
+    (value) => normalizeOwnerDonationsPage(value, normalizedFilters, window.page, window.pageSize),
     { signal },
   );
-  return normalizeOwnerDonationsPage(payload, normalizedFilters, window.page, window.pageSize);
 }
 
 export async function getOwnerDonationKeysPage(
@@ -436,16 +458,16 @@ export async function getOwnerDonationKeysPage(
   pageSize: PageSize,
   signal?: AbortSignal,
   view?: OwnerDonationKeyView,
-): Promise<OwnerDonationPage<OwnerDonationKeySummary>> {
+): Promise<Snapshot<OwnerDonationPage<OwnerDonationKeySummary>>> {
   const id = requestDonationID(donationID);
   const window = requestPage(page, pageSize);
-  const payload = await apiFetch<unknown>(
+  return readSnapshot(
     queryPath(`/api/donations/${encodeURIComponent(id)}/keys`, {
       view,
       page: window.page,
       page_size: window.pageSize,
     }),
+    (value) => normalizeOwnerDonationKeysPage(value, id, window.page, window.pageSize),
     { signal },
   );
-  return normalizeOwnerDonationKeysPage(payload, id, window.page, window.pageSize);
 }

@@ -132,5 +132,9 @@ export function useFatFishMusic(session: object, active: boolean) {
     };
   }, [pause, play]);
 
-  return { enabled, unavailable, toggle, host };
+  const attachHost = useCallback((node: HTMLSpanElement | null) => {
+    host.current = node;
+    if (node && audio.current && !node.contains(audio.current)) node.append(audio.current);
+  }, []);
+  return { enabled, unavailable, toggle, host: attachHost };
 }

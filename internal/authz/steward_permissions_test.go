@@ -79,9 +79,48 @@ func TestStewardPermissionsRejectUnknownMissingAndNumericOverflow(t *testing.T) 
 	}
 }
 
+func TestRetiredRouteGrantOnlyReadAsStoredData(t *testing.T) {
+	for _, level := range []int{1, 5, 6} {
+		if _, exists := DefaultStewardPermissions(level).Permissions["egress.read"]; exists {
+			t.Fatalf("level %d has a retired grant", level)
+		}
+	}
+	p := DefaultStewardPermissions(5)
+	p.Permissions["charity.backoff"] = true
+	p.Limits["users.rpm_limit_max"] = "73"
+	limits, _ := json.Marshal(p.Limits)
+	for _, old := range []bool{true, false} {
+		p.Permissions["egress.read"] = old
+		if ValidateStewardPermissions(p) == nil {
+			t.Fatal("a new write accepted a retired permission")
+		}
+		raw, _ := json.Marshal(p.Permissions)
+		active, err := DecodeStewardPermissions(5, 3, string(raw), string(limits), "enhanced")
+		if err != nil || !active.AllowsOperation("charity.backoff") || active.DonationScope != DonationScopeEnhanced || active.Limits["users.rpm_limit_max"] != "73" || active.Revision != "3" {
+			t.Fatalf("unrelated settings changed: %+v %v", active, err)
+		}
+		if _, exists := active.Permissions["egress.read"]; exists || active.AllowsOperation("egress.read") {
+			t.Fatal("retired grant entered the live policy")
+		}
+	}
+	if got := StewardRoutePermission("GET", "/api/steward/egress/cloudflare-routes"); got != "unconfigured" {
+		t.Fatal("unexpected steward route permission", got)
+	}
+	raw, _ := json.Marshal(p.Permissions)
+	for _, bad := range []string{
+		strings.Replace(string(raw), `"egress.read":false`, `"egress.read":null`, 1),
+		strings.Replace(string(raw), `"egress.read":false`, `"egress.read":false,"egress.read":true`, 1),
+		strings.Replace(string(raw), `"users.read":true`, `"unknown":true`, 1),
+	} {
+		if _, err := DecodeStewardPermissions(5, 3, bad, string(limits), "enhanced"); err == nil {
+			t.Fatal("an unrelated invalid record was accepted")
+		}
+	}
+}
+
 func TestAIPermissionsDefaultsCurrentFormatAndRoutes(t *testing.T) {
 	p := DefaultStewardPermissions(5)
-	if !p.Permissions["ai.chat"] || p.Permissions["ai.review.read"] || p.Permissions["ai.memory.edit"] || len(p.Permissions) != 56 {
+	if !p.Permissions["ai.chat"] || p.Permissions["ai.review.read"] || p.Permissions["ai.memory.edit"] || len(p.Permissions) != 55 {
 		t.Fatal("AI defaults", p)
 	}
 	for key := range p.Permissions {

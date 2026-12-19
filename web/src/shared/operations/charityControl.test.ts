@@ -5,6 +5,7 @@ import {
   charityManagementKeys,
   noteManagementSessionSuccess,
 } from '@shared/charityManagement';
+import { charityKeys } from './charity';
 import { charityScopePath, excludedFields, halfPrice } from './charityScope';
 import { normalizeCharitySuccess } from './charitySuccess';
 
@@ -13,6 +14,11 @@ describe('charity control boundaries', () => {
     ['0', '0'],
     ['0.001', '0'],
     ['0.003', '0.001'],
+    ['0.000', '0'],
+    ['1.0', '0.5'],
+    ['0.010', '0.005'],
+    ['3.500', '1.75'],
+    ['9000000000000.000', '4500000000000'],
     ['3.127', '1.563'],
     ['9000000000000', '4500000000000'],
   ])('halves %s in integer milli-credits', (input, output) => {
@@ -20,7 +26,7 @@ describe('charity control boundaries', () => {
   });
 
   it('rejects invalid or oversized prices instead of truncating them', () => {
-    for (const value of ['', '01', '-1', '1.0', '0.010', '1.0001', '1e3', '9000000000000.001'])
+    for (const value of ['', '01', '-1', '1.', '1.0000', '1.0001', '1e3', '9000000000000.001'])
       expect(halfPrice(value)).toBeNull();
   });
 
@@ -60,7 +66,7 @@ describe('charity control boundaries', () => {
         beginManagementSessionRequest(client, 'steward'),
       );
     expect(accept(6)).toBe(true);
-    const key = charityManagementKeys.donations('steward', 1, 'all');
+    const key = charityKeys.donations('steward', 'all', null);
     client.setQueryData(key, { privateDonation: true });
     expect(accept(5)).toBe(true);
     expect(client.getQueryData(key)).toBeUndefined();

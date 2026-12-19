@@ -465,14 +465,14 @@
   border-radius: 0;
   padding-block: var(--nb-space-1);
 }
-.economy-audit .audit-operation.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) {
+.economy-audit .audit-operation.nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
   width: 100%;
   margin-inline: 0;
   padding: var(--nb-space-2);
 }
 .economy-audit
   .audit-operation.nb-fold--plain
-  > summary:not(:has(> .nb-fold__meta))
+  > summary:not(:has(> .nb-fold__heading))
   > .nb-fold__title {
   display: grid;
   flex: 1;

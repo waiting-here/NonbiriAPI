@@ -124,6 +124,112 @@ describe('retained operation station authority', () => {
     hook.unmount();
     client.clear();
   });
+  it('retires a superseded intent without confirming it or retrying a stale version', async () => {
+    const { client, wrapper } = setup();
+    const keys: string[] = [];
+    const execute = async (_input: { id: string }, key: string) => {
+      keys.push(key);
+      throw new ApiError('network_error', 'Lost reply', 0);
+    };
+    const reconcile = vi
+      .fn()
+      .mockResolvedValueOnce({ retryAllowed: true })
+      .mockResolvedValue({ operationSuperseded: true, retryAllowed: true });
+    const hook = renderHook(() => useRetainedOperation(execute, reconcile), { wrapper });
+    await act(async () => {
+      await hook.result.current.mutateAsync({ id: '9' }).catch(() => undefined);
+    });
+    expect(hook.result.current.outcome).toBe('unknown');
+    await act(async () => {
+      expect(await hook.result.current.checkForRetry()).toBe(false);
+    });
+    expect(hook.result.current.outcome).toBe('conflict');
+    expect(hook.result.current.isSuccess).toBe(false);
+    expect(keys).toHaveLength(1);
+    await act(async () => {
+      await hook.result.current.mutateAsync({ id: '9' }).catch(() => undefined);
+    });
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
+    hook.unmount();
+    client.clear();
+  });
+
+  it('allows only the current unresolved action to use an explicit result of a fresh read', async () => {
+    const { client, wrapper } = setup();
+    const execute = vi.fn(async (input: { id: string }) => {
+      expect(input.id).toBeTruthy();
+      throw new ApiError('network_error', 'Unknown', 0);
+    });
+    const reconcile = vi
+      .fn()
+      .mockResolvedValueOnce({ retryAllowed: true })
+      .mockRejectedValueOnce(new Error('Read failed'))
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ retryAllowed: true })
+      .mockResolvedValue({ operationConfirmed: true, retryAllowed: true });
+    const hook = renderHook(() => useRetainedOperation(execute, reconcile), { wrapper });
+    await act(async () => {
+      await hook.result.current.mutateAsync({ id: '9' }).catch(() => undefined);
+    });
+    for (const allowed of [false, false, true, false]) {
+      await act(async () => {
+        expect(await hook.result.current.checkForRetry()).toBe(allowed);
+      });
+    }
+    expect(hook.result.current.outcome).toBe('confirmed');
+    expect(execute).toHaveBeenCalledOnce();
+    hook.unmount();
+    client.clear();
+  });
+
+  it.each(['cancel', 'reset', 'unmount', 'replace'] as const)(
+    'drops a late retry decision after %s',
+    async (boundary) => {
+      const { client, wrapper } = setup();
+      const execute = vi.fn(async (input: { id: string }) => {
+        expect(input.id).toBeTruthy();
+        throw new ApiError('network_error', 'Unknown', 0);
+      });
+      let release!: () => void;
+      const reconcile = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockImplementationOnce(async () => {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          return { retryAllowed: true };
+        });
+      const hook = renderHook(() => useRetainedOperation(execute, reconcile), { wrapper });
+      await act(async () => {
+        await hook.result.current.mutateAsync({ id: '9' }).catch(() => undefined);
+      });
+      let pending!: Promise<boolean>;
+      act(() => {
+        pending = hook.result.current.checkForRetry();
+      });
+      expect(hook.result.current.isChecking).toBe(true);
+      expect(await hook.result.current.checkForRetry()).toBe(false);
+      expect(reconcile).toHaveBeenCalledTimes(2);
+      if (boundary === 'unmount') hook.unmount();
+      else if (boundary === 'replace')
+        await act(async () => {
+          await hook.result.current.mutateAsync({ id: '10' }).catch(() => undefined);
+        });
+      else
+        act(() => {
+          hook.result.current[boundary]();
+        });
+      await act(async () => {
+        release();
+        expect(await pending).toBe(false);
+      });
+      if (boundary !== 'unmount') hook.unmount();
+      client.clear();
+    },
+  );
+
   it('captures an immutable click snapshot and coalesces duplicate clicks', async () => {
     const { client, wrapper } = setup();
     let finish!: (value: string) => void;
@@ -153,6 +259,52 @@ describe('retained operation station authority', () => {
     client.clear();
   });
 
+  it('retries a failed read after a later rejection without rereading a previous success', async () => {
+    const { client, wrapper } = setup();
+    const rejected = new ApiError('conflict', 'The source changed.', 409);
+    const execute = vi.fn(async (input: { id: string }) => {
+      if (input.id === '9') throw rejected;
+      return 'done';
+    });
+    const reconcile = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Read failed'))
+      .mockResolvedValue(undefined);
+    const hook = renderHook(
+      () =>
+        useRetainedOperation(execute, reconcile, ['admin', 'operations'], {
+          reconcileRejected: true,
+        }),
+      { wrapper },
+    );
+    await act(async () => {
+      await hook.result.current.mutateAsync({ id: '7' });
+    });
+    await act(async () => {
+      await expect(hook.result.current.mutateAsync({ id: '9' })).rejects.toBe(rejected);
+    });
+    expect(hook.result.current.outcome).toBe('conflict');
+    expect(hook.result.current.refreshError).toBeInstanceOf(Error);
+    await act(async () => {
+      await Promise.all([hook.result.current.refresh(), hook.result.current.refresh()]);
+    });
+    expect(hook.result.current.refreshError).toBeNull();
+    expect(hook.result.current.outcome).toBe('conflict');
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(reconcile.mock.calls.map((c) => [c[0].id, c[1]])).toEqual([
+      ['7', null],
+      ['9', rejected],
+      ['9', rejected],
+    ]);
+    act(() => login(client, 'second'));
+    await act(async () => {
+      await hook.result.current.refresh();
+    });
+    expect(reconcile).toHaveBeenCalledTimes(3);
+    hook.unmount();
+    client.clear();
+  });
   it('keeps a confirmed save when its refresh fails and retries only the read', async () => {
     const { client, wrapper } = setup();
     const execute = vi.fn(async () => 'saved');

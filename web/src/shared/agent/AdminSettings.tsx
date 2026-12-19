@@ -1,7 +1,14 @@
+import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { keepsSettingsEditor, settingsSection } from './settingsNavigation';
+import { useSearchState } from '@shared/operations/useSearchState';
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { driverTextErrors } from './driverText';
+import { useDriverNumbers } from './useDriverNumbers';
+import { isTemporaryReadError } from '@shared/query/http';
+import { useDriverReview } from './useDriverReview';
 import { LoadingState } from '@shared/components/States';
 import {
   captureStationSession,
@@ -38,7 +45,18 @@ import { ChatGPTConnection } from './ChatGPTConnection';
 import { CodexConnection } from './CodexConnection';
 import { DriverPanel } from './DriverPanel';
 import { ReasoningEffortField } from './ReasoningEffortField';
+import { isToolSetting, mergeAgentSettings, type SettingChoice } from './settingsRevision';
+import { SettingsReview } from './SettingsReview';
 
+const configurationLabels: Record<string, string> = {
+  chat_enabled: 'common.agent.chatEnabled',
+  mode: 'common.agent.autoMode',
+  auto_template: 'common.agent.reviewTemplate',
+  chat_template: 'common.agent.chatTemplate',
+  auto_prefill: 'common.agent.reviewPrefill',
+  chat_prefill: 'common.agent.chatPrefill',
+  search_url: 'common.agent.searchURL',
+};
 const toolLabels: Record<string, string> = {
   donations: 'common.agent.tools.donations',
   donation_models: 'common.agent.tools.donation_models',
@@ -272,21 +290,48 @@ function TemplateEditor({
     </div>
   );
 }
-function DriverForm({ initial, account }: { initial: DriverSettings; account: string }) {
+function DriverForm({
+  initial,
+  account,
+  stale,
+}: {
+  initial: DriverSettings;
+  account: string;
+  stale: boolean;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const guard = useAdminRequestGuard();
   const [base, setBase] = useState(initial);
   const [draft, setDraft] = useState(initial);
+  const numbers = useDriverNumbers(draft);
+  const text = driverTextErrors(t, draft);
+  const invalid = numbers.invalid || text.invalid;
   const [key, setKey] = useState<string>();
   const [extra, setExtra] = useState(JSON.stringify(initial.extra_parameters ?? {}, null, 2));
   const [models, setModels] = useState<string[]>([]);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const review = useDriverReview(base, draft, {
+    edits: numbers.edits,
+    extra,
+    keyEdited: key !== undefined,
+  });
+  const update = (saved: DriverSettings, choice?: SettingChoice) => {
+    const merged = review.merge(saved, undefined, choice);
+    setBase(saved);
+    setDraft(merged.values);
+    numbers.setEdits(merged.edits);
+    setExtra(merged.extra);
+    if (merged.clearKey) setKey(undefined);
+    setModels([]);
+    setError(null);
+  };
   const patch = (change: Partial<DriverSettings>) => setDraft((old) => ({ ...old, ...change }));
   const dirty =
     key !== undefined ||
-    JSON.stringify(draft) !== JSON.stringify(base) ||
+    invalid ||
+    JSON.stringify(numbers.values) !== JSON.stringify(base) ||
     extra !== JSON.stringify(base.extra_parameters ?? {}, null, 2);
   const save = useMutation({
     mutationFn: async () => {
@@ -295,13 +340,13 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
         output_token_parameter: draft.output_token_parameter,
         base_url: draft.base_url,
         model: draft.model,
-        context_window: draft.context_window,
-        max_output_tokens: draft.max_output_tokens,
-        temperature: draft.temperature,
-        top_p: draft.top_p,
+        context_window: numbers.values.context_window,
+        max_output_tokens: numbers.values.max_output_tokens,
+        temperature: numbers.values.temperature,
+        top_p: numbers.values.top_p,
         extra_parameters: draft.extra_parameters,
-        concurrency: draft.concurrency,
-        timeout_seconds: draft.timeout_seconds,
+        concurrency: numbers.values.concurrency,
+        timeout_seconds: numbers.values.timeout_seconds,
       };
       const parameters: unknown = JSON.parse(extra);
       if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters))
@@ -313,8 +358,11 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
         ...(key !== undefined ? { api_key: key } : {}),
       });
       request.assertCurrent();
+      review.reset();
+      setError(null);
       setBase(value);
       setDraft(value);
+      numbers.setEdits({});
       setExtra(JSON.stringify(value.extra_parameters ?? {}, null, 2));
       setKey(undefined);
       client.setQueryData([...agentRoot('admin', account), 'driver'], value);
@@ -322,6 +370,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
     },
   });
   const loadModels = async () => {
+    if (invalid || review.blocked || busy) return;
     const request = guard();
     setReading(true);
     setError(null);
@@ -340,28 +389,36 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
     }
   };
   const reload = async () => {
+    setReading(true);
     const request = guard();
     setError(null);
     try {
       const current = await getDriver();
       request.assertCurrent();
-      setBase(current);
+      update(current);
       save.reset();
       client.setQueryData([...agentRoot('admin', account), 'driver'], current);
     } catch (failure) {
       if (request.current()) setError(failure);
+    } finally {
+      if (request.current()) setReading(false);
     }
   };
-  const busy = save.isPending || reading;
+  const busy = stale || save.isPending || reading;
+  const canSave = dirty && !busy && !invalid && !review.blocked;
   return (
     <Panel>
       <PanelHead title={t('common.agent.driver')} description={t('common.agent.driverHelp')} />
+      <DraftLeaveGuard
+        dirty={dirty || save.isPending || review.blocked}
+        allowNavigation={keepsSettingsEditor}
+      />
       <PanelBody>
         <form
           className="nb-form"
           onSubmit={(event) => {
             event.preventDefault();
-            save.mutate();
+            if (canSave) save.mutate();
           }}
         >
           <fieldset className="nb-stack" disabled={busy}>
@@ -369,6 +426,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
               <Field
                 size="long"
                 label={t('common.connections.entryURL')}
+                error={text.urlError}
                 help={t('common.agent.driverURLHelp')}
               >
                 {(props) => (
@@ -376,18 +434,24 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                     {...props}
                     type="url"
                     value={draft.base_url}
-                    onChange={(event) => patch({ base_url: event.target.value })}
+                    onChange={(event) => {
+                      setModels([]);
+                      patch({ base_url: event.target.value });
+                    }}
                   />
                 )}
               </Field>
               <SecretField
                 hasKey={base.has_key}
                 value={key}
-                onChange={setKey}
+                onChange={(value) => {
+                  setModels([]);
+                  setKey(value);
+                }}
                 label={t('common.connections.secret')}
               />
               <div className="agent-template-row">
-                <Field label={t('common.connections.model')}>
+                <Field label={t('common.connections.model')} error={text.modelError}>
                   {(props) => (
                     <SuggestInput
                       disabled={busy}
@@ -401,10 +465,14 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={busy || !draft.base_url || (!base.has_key && !key)}
-                  onClick={() => void loadModels()}
+                  disabled={
+                    busy || review.blocked || invalid || !draft.base_url || !(key ?? base.has_key)
+                  }
+                  onClick={(event) => {
+                    if (event.currentTarget.form?.reportValidity()) void loadModels();
+                  }}
                 >
-                  {t('common.agent.discoverModels')}
+                  {t(dirty ? 'common.agent.saveAndDiscover' : 'common.agent.discoverModels')}
                 </Button>
               </div>
               <ReasoningEffortField
@@ -413,31 +481,10 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 onChange={setExtra}
                 disabled={busy}
               />
-              <Field size="short" label={t('common.agent.contextWindow')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    type="number"
-                    min={1024}
-                    step={1}
-                    value={draft.context_window}
-                    onChange={(event) => patch({ context_window: Number(event.target.value) })}
-                  />
-                )}
-              </Field>
-              <Field size="short" label={t('common.agent.maxOutput')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    type="number"
-                    min={1}
-                    value={draft.max_output_tokens}
-                    onChange={(event) => patch({ max_output_tokens: Number(event.target.value) })}
-                  />
-                )}
-              </Field>
+              {numbers.field('context_window')}
+              {numbers.field('max_output_tokens')}
             </Fields>
-            <Fold title={t('common.agent.advanced')}>
+            <Fold title={t('common.agent.advanced')} summary={numbers.summary}>
               <Fields>
                 <Field size="short" label={t('common.agent.tokenParameter')}>
                   {(props) => (
@@ -451,57 +498,10 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                     </select>
                   )}
                 </Field>
-                <Field size="short" label={t('common.agent.concurrency')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="number"
-                      min={1}
-                      max={128}
-                      value={draft.concurrency}
-                      onChange={(event) => patch({ concurrency: Number(event.target.value) })}
-                    />
-                  )}
-                </Field>
-                <Field size="short" label={t('common.agent.timeout')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="number"
-                      min={1}
-                      max={1200}
-                      value={draft.timeout_seconds}
-                      onChange={(event) => patch({ timeout_seconds: Number(event.target.value) })}
-                    />
-                  )}
-                </Field>
-                {(['temperature', 'top_p'] as const).map((name) => (
-                  <Field
-                    key={name}
-                    size="short"
-                    label={t(
-                      name === 'temperature' ? 'common.agent.temperature' : 'common.agent.topP',
-                    )}
-                    optional
-                  >
-                    {(props) => (
-                      <input
-                        {...props}
-                        type="number"
-                        min={0}
-                        max={name === 'temperature' ? 2 : 1}
-                        step="any"
-                        value={draft[name] ?? ''}
-                        onChange={(event) =>
-                          patch({
-                            [name]:
-                              event.target.value === '' ? undefined : Number(event.target.value),
-                          })
-                        }
-                      />
-                    )}
-                  </Field>
-                ))}
+                {numbers.field('concurrency')}
+                {numbers.field('timeout_seconds')}
+                {numbers.field('temperature')}
+                {numbers.field('top_p')}
               </Fields>
               <Field
                 size="long"
@@ -519,8 +519,12 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 )}
               </Field>
             </Fold>
+            <SettingsReview {...review.fields} choose={(choice) => update(base, choice)} />
+            {review.compared && (
+              <Note>{t(dirty ? 'common.keyLimits.compared' : 'common.keyLimits.matched')}</Note>
+            )}
             <FormActions>
-              <Button variant="primary" type="submit" disabled={busy || !dirty}>
+              <Button variant="primary" type="submit" disabled={!canSave}>
                 {t('common.save')}
               </Button>
               <Button
@@ -536,7 +540,11 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
                 variant="secondary"
                 disabled={busy}
                 onClick={() => {
+                  setError(null);
+                  setModels([]);
+                  review.reset();
                   setDraft(base);
+                  numbers.setEdits({});
                   setKey(undefined);
                   setExtra(JSON.stringify(base.extra_parameters ?? {}, null, 2));
                   save.reset();
@@ -547,7 +555,7 @@ function DriverForm({ initial, account }: { initial: DriverSettings; account: st
             </FormActions>
             {save.error ? <AgentError error={save.error} /> : null}
             {error ? <AgentError error={error} /> : null}
-            {save.isSuccess ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
+            {save.isSuccess && !dirty ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
             <p className="nb-small nb-muted">{t('common.agent.configRecovery')}</p>
           </fieldset>
         </form>
@@ -571,9 +579,11 @@ function configurationFields(conversation: AgentSettings, tools: AgentSettings) 
 function AgentConfigForm({
   initial,
   account,
+  stale,
   toolsView,
 }: {
   initial: AgentSettings;
+  stale: boolean;
   account: string;
   toolsView: boolean;
 }) {
@@ -584,6 +594,28 @@ function AgentConfigForm({
   const [draft, setDraft] = useState(initial);
   const [key, setKey] = useState<string>();
   const [error, setError] = useState<unknown>(null);
+  const [pending, setPending] = useState<string[]>([]);
+  const [reading, setReading] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
+  const unresolved = pending.length
+    ? mergeAgentSettings(base, draft, base, pending, key !== undefined).conflicts.filter(
+        (item) => isToolSetting(item.id) === toolsView,
+      )
+    : [];
+  const update = (saved: AgentSettings, choice?: SettingChoice) => {
+    const merged = mergeAgentSettings(base, draft, saved, pending, key !== undefined, choice);
+    setDraft(merged.value);
+    setBase(saved);
+    if (merged.clearKey) setKey(undefined);
+    setPending(merged.conflicts.map((item) => item.id));
+    setReviewed(true);
+  };
+  function fieldName(id: string) {
+    if (configurationLabels[id]) return t(configurationLabels[id]);
+    const [group, name] = id.split('.');
+    const tool = toolLabels[name] ? t(toolLabels[name]) : name;
+    return group === 'tools' ? tool : t('common.agent.toolDescriptionFor', { tool });
+  }
   const [lastToolsView, setLastToolsView] = useState(toolsView);
   if (lastToolsView !== toolsView) {
     setLastToolsView(toolsView);
@@ -599,6 +631,8 @@ function AgentConfigForm({
       ...saved,
       ...(toolsView ? configurationFields(old, saved) : configurationFields(saved, old)),
     }));
+    setPending((old) => old.filter((id) => isToolSetting(id) !== toolsView));
+    setReviewed(false);
     setKey(undefined);
   };
   const save = useMutation({
@@ -619,26 +653,37 @@ function AgentConfigForm({
   const reload = async () => {
     const request = guard();
     setError(null);
+    setReading(true);
     try {
       const current = await getSettings();
       request.assertCurrent();
-      setBase(current);
+      update(current);
       save.reset();
       client.setQueryData([...agentRoot('admin', account), 'settings'], current);
     } catch (failure) {
       if (request.current()) setError(failure);
+    } finally {
+      if (request.current()) setReading(false);
     }
   };
-  const busy = save.isPending;
+  const busy = stale || save.isPending || reading;
+  const canSave = dirty && !busy && unresolved.length === 0;
+  const anyChanges =
+    key !== undefined ||
+    pending.length > 0 ||
+    save.isPending ||
+    JSON.stringify(configurationFields(draft, draft)) !==
+      JSON.stringify(configurationFields(base, base));
   return (
     <Panel>
       <PanelHead title={t('common.agent.agentSettings')} />
+      <DraftLeaveGuard dirty={anyChanges} allowNavigation={keepsSettingsEditor} />
       <PanelBody>
         <form
           className="nb-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (dirty && !busy) save.mutate();
+            if (canSave) save.mutate();
           }}
         >
           <fieldset className="nb-stack" disabled={busy}>
@@ -771,18 +816,31 @@ function AgentConfigForm({
                       onChange={setKey}
                       label={t('common.agent.searchKey')}
                     />
+                    {key !== undefined && (
+                      <p className="nb-sub" role="status">
+                        {t('common.agent.searchKeyDraft')}
+                      </p>
+                    )}
                   </Fields>
                 </Fold>
               </>
             )}
+            <SettingsReview
+              changes={unresolved}
+              label={fieldName}
+              choose={(choice) => update(base, choice)}
+            />
+            {reviewed && !unresolved.length && (
+              <Note>{t(dirty ? 'common.keyLimits.compared' : 'common.keyLimits.matched')}</Note>
+            )}
             <FormActions>
-              <Button variant="primary" type="submit" disabled={busy || !dirty}>
+              <Button variant="primary" type="submit" disabled={!canSave}>
                 {t('common.save')}
               </Button>
               <Button
                 type="button"
                 variant="secondary"
-                disabled={save.isPending}
+                disabled={busy}
                 onClick={() => void reload()}
               >
                 {t('common.agent.loadCurrent')}
@@ -801,7 +859,7 @@ function AgentConfigForm({
             </FormActions>
             {save.error ? <AgentError error={save.error} /> : null}
             {error ? <AgentError error={error} /> : null}
-            {save.isSuccess ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
+            {save.isSuccess && !dirty ? <Note tone="ok">{t('common.outcome.saved')}</Note> : null}
             <p className="nb-small nb-muted">{t('common.agent.configRecovery')}</p>
           </fieldset>
         </form>
@@ -811,9 +869,17 @@ function AgentConfigForm({
 }
 export function AdminSettings({ account, active }: { account: string; active: boolean }) {
   const { t } = useTranslation();
-  const [section, setSection] = useState<'drivers' | 'accounts' | 'conversation' | 'tools'>(
-    'drivers',
-  );
+  const [params, setParams] = useSearchState();
+  const section = settingsSection(params);
+  const setSection = (next: ReturnType<typeof settingsSection>) =>
+    setParams(
+      (updated) => {
+        if (next === 'drivers') updated.delete('ai_settings');
+        else updated.set('ai_settings', next);
+        return updated;
+      },
+      { preventScrollReset: true },
+    );
   const [defaultDriverOpen, setDefaultDriverOpen] = useState(false);
   const driver = useQuery({
     queryKey: [...agentRoot('admin', account), 'driver'],
@@ -856,29 +922,38 @@ export function AdminSettings({ account, active }: { account: string; active: bo
               onOpenChange={setDefaultDriverOpen}
               title={t('common.agent.drivers.defaultDriver')}
             >
-              {driver.isPending ? (
-                <LoadingState />
-              ) : driver.error ? (
+              {driver.isPending && <LoadingState />}
+              {driver.error && (
                 <AgentError error={driver.error} onRetry={() => void driver.refetch()} />
-              ) : (
-                <DriverForm key={account} initial={driver.data} account={account} />
+              )}
+              {driver.data && (!driver.error || isTemporaryReadError(driver.error)) && (
+                <DriverForm
+                  key={account}
+                  initial={driver.data}
+                  account={account}
+                  stale={!!driver.error}
+                />
               )}
             </Fold>
           </>
         )}
-        {(section === 'conversation' || section === 'tools') &&
-          (settings.isPending ? (
-            <LoadingState />
-          ) : settings.error ? (
-            <AgentError error={settings.error} onRetry={() => void settings.refetch()} />
-          ) : (
-            <AgentConfigForm
-              key={account}
-              initial={settings.data}
-              account={account}
-              toolsView={section === 'tools'}
-            />
-          ))}
+        {(section === 'conversation' || section === 'tools') && (
+          <>
+            {settings.isPending && <LoadingState />}
+            {settings.error && (
+              <AgentError error={settings.error} onRetry={() => void settings.refetch()} />
+            )}
+            {settings.data && (!settings.error || isTemporaryReadError(settings.error)) && (
+              <AgentConfigForm
+                key={account}
+                initial={settings.data}
+                account={account}
+                toolsView={section === 'tools'}
+                stale={!!settings.error}
+              />
+            )}
+          </>
+        )}
       </Tabs>
     </div>
   );

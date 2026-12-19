@@ -16,6 +16,22 @@ func exampleCapabilityProfile() CapabilityProfile {
 
 func numberPointer(n float64) *float64 { return &n }
 
+func TestCapabilityProfileIntersectsDecimalStepsAtTheirOriginalOffsets(t *testing.T) {
+	profile := exampleCapabilityProfile()
+	metadata := []byte(`{"support":{"guidance":true},"guidance":{"min":0.1,"max":2,"step":0.1,"default":0.3}}`)
+	manual := []ManualCapability{{Rule: ParameterRule{Key: Guidance, Supported: true, Type: "number", Minimum: numberPointer(0.3), Maximum: numberPointer(1.9), Step: numberPointer(0.2)}, Support: CapabilitySupported}}
+	compiled, err := CompileCapability(profile, metadata, manual)
+	if err != nil || compiled.Readiness != "ready" {
+		t.Fatalf("0.3 and a step of 0.2 fit the source grid starting at 0.1: %v", err)
+	}
+	for _, minimum := range []float64{0.29, 0.30000000000000004, 0.31} {
+		manual[0].Rule.Minimum = numberPointer(minimum)
+		if _, err := CompileCapability(profile, metadata, manual); !errors.Is(err, ErrConflict) {
+			t.Fatalf("off-grid minimum %v: %v", minimum, err)
+		}
+	}
+}
+
 func TestCapabilityProfileExtractionAndManualConflict(t *testing.T) {
 	p := exampleCapabilityProfile()
 	metadata := []byte(`{"support":{"guidance":true},"guidance":{"min":0,"max":2,"step":0.25,"default":0.5}}`)

@@ -19,7 +19,7 @@ func automationPage[T any](page Page[T]) AutomationPage[T] {
 
 func (r *Repository) AutomationEndpoints(ctx context.Context, userID int64, q string, page pagination.Request) (AutomationPage[Endpoint], error) {
 	result, err := userPageRead(ctx, r, userID, page, func(ctx context.Context, tx *sql.Tx) (Page[Endpoint], error) {
-		query, args := endpointPageQuery(userID, EndpointPageFilters{Query: q})
+		query, args := endpointPageQuery(userID, 0, EndpointPageFilters{Query: q})
 		return readNumberedPage(ctx, tx, page, query, "e.updated_at DESC,e.id DESC", "updated_at DESC,id DESC", args, func(s pageScanner) (Endpoint, error) { return scanEndpoint(s) })
 	})
 	return automationPage(result), err

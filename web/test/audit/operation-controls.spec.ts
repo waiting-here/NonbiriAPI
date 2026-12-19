@@ -121,6 +121,73 @@ test('administrator loads inactivity execution records and opens the persisted c
   }
 });
 
+test('two inactivity policy tabs resolve a clock conflict and check a lost reply without a duplicate save', async ({
+  browser,
+}) => {
+  const context = await administrator(browser);
+  try {
+    const path = '/admin/api/inactivity-policy';
+    const target = fixture().admin_url + '/inactivity-policy';
+    const initial = await read(context, path);
+    const times = ['11:35', '15:21', '09:40'].filter((time) => time !== initial.execution_time);
+    const first = await context.newPage();
+    const second = await context.newPage();
+    await second.setViewportSize({ width: 390, height: 844 });
+    const clock = (page: typeof first) =>
+      page.getByLabel('Execution time (optional)', { exact: true });
+    const save = (page: typeof first) =>
+      page.getByRole('button', { name: 'Save policy', exact: true });
+    await first.goto(target);
+    await second.goto(target);
+    for (const page of [first, second])
+      await expect(clock(page)).toHaveValue(initial.execution_time ?? '');
+    await clock(first).fill(times[0]);
+    await clock(second).fill(times[1]);
+    await save(first).click();
+    await expect(first.getByText('Policy saved.', { exact: true })).toBeVisible();
+    const start = await read(context, path);
+    expect(start.execution_time).toBe(times[0]);
+
+    let writes = 0;
+    let hideReply = false;
+    await second.route('**' + path, async (route) => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      writes++;
+      if (!hideReply) return route.continue();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: 'internal', message: 'Test reply unavailable' } },
+      });
+    });
+    await save(second).click();
+    const combine = second.getByRole('button', { name: 'Combine in draft' });
+    await expect(combine).toBeDisabled();
+    await expect(clock(second)).toHaveValue(times[1]);
+    await expect(save(second)).toBeDisabled();
+    await second.getByRole('radio', { name: 'Keep mine' }).check();
+    await combine.click();
+    await expect(clock(second)).toHaveValue(times[1]);
+    expect(writes).toBe(1);
+    expect((await read(context, path)).revision).toBe(start.revision);
+    hideReply = true;
+    await save(second).click();
+    await second.getByRole('button', { name: 'Retry save' }).click();
+    await expect(second.getByText(/saved settings already match/i)).toBeVisible();
+    await expect(clock(second)).toHaveValue(times[1]);
+    expect(writes).toBe(2);
+    const final = await read(context, path);
+    expect(final.execution_time).toBe(times[1]);
+    expect(BigInt(final.revision)).toBe(BigInt(start.revision) + 1n);
+    expect(final.enabled).toBe(initial.enabled);
+    expect(final.decay).toEqual(initial.decay);
+    expect(final.protection).toEqual(initial.protection);
+  } finally {
+    await context.close();
+  }
+});
+
 test('inactivity histories paginate independently with recovery in both languages and responsive themes', async ({
   browser,
 }, info) => {

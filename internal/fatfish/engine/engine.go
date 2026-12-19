@@ -311,6 +311,10 @@ func (engine *Engine) moveSubstep(fish *FishState) {
 		}
 		return
 	}
+	if engine.level.EngineVersion == engineV4 {
+		engine.moveSubstepV4(fish, start, distance)
+		return
+	}
 	if engine.level.EngineVersion != LegacyEngineVersion {
 		engine.moveSubstepV2(fish, start, distance)
 		return

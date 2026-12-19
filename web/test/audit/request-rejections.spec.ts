@@ -116,6 +116,23 @@ test('real rejection details show safe top-level positions and explain historica
           } else {
             await expect(page.locator('.nb-sheet:has(.log-detail-content)')).toBeVisible();
             await expect(routing).toHaveCount(0);
+            const alternatives = page.getByRole('link', { name: '查看当前可用的同类公益模型' });
+            await expect(alternatives).toHaveAttribute(
+              'href',
+              '/charity?tab=models&allowed_for_me=true&currently_available=true&model_type=chat_completions',
+            );
+            await alternatives.click();
+            await expect(page).toHaveURL(
+              (url) =>
+                url.pathname === '/charity' &&
+                url.searchParams.get('model_type') === 'chat_completions' &&
+                url.searchParams.get('allowed_for_me') === 'true' &&
+                url.searchParams.get('currently_available') === 'true',
+            );
+            await page.goBack();
+            await expect(alternatives).toBeVisible();
+            expect(new URL(page.url()).searchParams.get('status')).toBe('400');
+            expect(new URL(page.url()).searchParams.get('request_id')).toBe(samples.unbound_id);
           }
           for (const sample of ['precise', 'historical'] as const) {
             const id = sample === 'precise' ? samples.precise_id : samples.historical_id;

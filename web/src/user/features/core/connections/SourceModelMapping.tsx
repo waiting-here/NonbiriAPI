@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Field, FormActions, Fold, Note } from '@shared/components/ui';
 import { NativeServicesSummary } from '@shared/components/ServiceRoutesSummary';
 import { connectionAPI } from './api';
+import { catalogTextError } from '../catalogInput';
 import { ConnectionResourceList } from './ResourceList';
 import { DirectoryBatch } from './DirectoryBatch';
 import type { DiscoveryModel, DiscoverySource } from './types';
@@ -21,16 +22,22 @@ export function SourceModelMapping({
   const { t } = useTranslation();
   const [selected, setSelected] = useState<DiscoveryModel[]>([]);
   const [params, setParams] = useSearchState();
-  const rawState = params.get('source_models_state');
+  const states = params.getAll('source_models_state');
+  const rawState = states.length === 1 ? states[0] : '';
   const state = rawState === 'current' || rawState === 'stale' ? rawState : '';
+  const stateError =
+    states.length > 1 || (rawState && !state) ? t('common.invalidFilterChoice') : undefined;
   const setState = (value: string) =>
     setParams((previous) => {
       const next = new URLSearchParams(previous);
       if (value) next.set('source_models_state', value);
       else next.delete('source_models_state');
+      if (next.has('source-models_page')) next.set('source-models_page', '1');
       return next;
     });
   const [manual, setManual] = useState('');
+  const manualError = catalogTextError(t, manual);
+  const canAdd = Boolean(manual && !manualError);
   const add = (row: DiscoveryModel) =>
     setSelected((previous) =>
       previous.some((item) => item.id === row.id) ? previous : [...previous, row],
@@ -41,17 +48,25 @@ export function SourceModelMapping({
         accountId={accountId}
         scope={source.id}
         listType="source-models"
+        searchLimit={512}
+        invalidFilter={Boolean(stateError)}
+        clearFilters={() => setState('')}
         title={t('common.connections.catalog')}
         searchPlaceholder={t('common.connections.modelSearch')}
         filterKey={state}
         filters={
-          <Field label={t('common.connections.catalogState')}>
+          <Field label={t('common.connections.catalogState')} error={stateError}>
             {(props) => (
               <select
                 {...props}
-                value={state}
-                onChange={(event) => setState(event.target.value as typeof state)}
+                value={stateError ? 'invalid' : state}
+                onChange={(event) => setState(event.target.value)}
               >
+                {stateError ? (
+                  <option disabled value="invalid">
+                    {t('common.chooseFilter')}
+                  </option>
+                ) : null}
                 <option value="">{t('common.connections.all')}</option>
                 <option value="current">{t('common.connections.currentCatalog')}</option>
                 <option value="stale">{t('common.connections.staleCatalog')}</option>
@@ -98,9 +113,10 @@ export function SourceModelMapping({
           className="nb-form"
           onSubmit={(event) => {
             event.preventDefault();
+            if (!canAdd) return;
             add({
-              id: 'manual:' + manual.trim(),
-              upstream_model_id: manual.trim(),
+              id: 'manual:' + manual,
+              upstream_model_id: manual,
               provider: '',
               native_services: [],
               service_evidence: 'unknown',
@@ -110,19 +126,18 @@ export function SourceModelMapping({
           }}
         >
           <Note>{t('common.connections.manualModelNote')}</Note>
-          <Field label={t('common.connections.upstreamModel')}>
+          <Field label={t('common.connections.upstreamModel')} error={manualError}>
             {(props) => (
               <input
                 {...props}
                 value={manual}
                 required
-                maxLength={512}
                 onChange={(event) => setManual(event.target.value)}
               />
             )}
           </Field>
           <FormActions>
-            <button type="submit" className="nb-btn nb-btn--secondary" disabled={!manual.trim()}>
+            <button type="submit" className="nb-btn nb-btn--secondary" disabled={!canAdd}>
               {t('common.connections.configureModel')}
             </button>
           </FormActions>

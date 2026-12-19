@@ -17,7 +17,6 @@ import { isActivityLiterature } from '@shared/utils/activityLiterature';
 import type {
   ActivitiesMaster,
   ActivitiesSnapshot,
-  CharityCapability,
   CharityCapabilityModel,
   CharityCapabilityTokenPrices,
   CursorPage,
@@ -101,7 +100,8 @@ function text(
   if (
     typeof value !== 'string' ||
     codePointEnd(value, maximum) < value.length ||
-    (value.length * 3 > maximumBytes && new TextEncoder().encode(value).byteLength > maximumBytes) ||
+    (value.length * 3 > maximumBytes &&
+      new TextEncoder().encode(value).byteLength > maximumBytes) ||
     hasForbiddenControl(value)
   )
     invalid(field);
@@ -459,43 +459,6 @@ export function normalizeCharityCapabilityModel(value: unknown): CharityCapabili
       startAt,
       endAt,
     },
-  };
-}
-
-export function normalizeCharityCapability(value: unknown): CharityCapability {
-  const root = record(value, 'charity capability', [
-    'state',
-    'models',
-    'donation_intake',
-    'server_now',
-  ]);
-  const state = root.state;
-  if (
-    state !== 'feature_disabled' &&
-    state !== 'no_models' &&
-    state !== 'no_candidates' &&
-    state !== 'available'
-  ) {
-    invalid('charity capability state');
-  }
-  const models = array(root.models, 'charity capability models', 1000).map(
-    normalizeCharityCapabilityModel,
-  );
-  const donationIntake = root.donation_intake;
-  if (donationIntake !== 'open' && donationIntake !== 'closed') {
-    invalid('charity donation intake');
-  }
-  if (state === 'feature_disabled' && donationIntake !== 'closed') {
-    invalid('charity donation intake');
-  }
-  if ((state === 'available') !== models.length > 0) invalid('charity capability models');
-  requireUnique(models, (model) => model.id, 'charity model identities');
-  requireUnique(models, (model) => model.fullName, 'charity model names');
-  return {
-    state,
-    models,
-    donationIntake,
-    serverNow: timestamp(root.server_now, 'charity capability server time'),
   };
 }
 
@@ -1077,7 +1040,12 @@ function normalizeThursday(value: unknown): ActivitiesSnapshot['thursday'] {
 }
 
 export function normalizeActivitiesSnapshot(value: unknown): ActivitiesSnapshot {
-  const item = record(value, 'activities snapshot', ['master', 'welfare', 'thursday', 'loan']);
+  const item = record(
+    value,
+    'activities snapshot',
+    ['master', 'welfare', 'thursday', 'loan'],
+    ['refresh_at'],
+  );
   const loan = normalizeLoanView(item.loan);
   const master = normalizeMaster(item.master);
   const welfare = normalizeWelfare(item.welfare);
@@ -1096,7 +1064,49 @@ export function normalizeActivitiesSnapshot(value: unknown): ActivitiesSnapshot 
     }
   }
   if (loan.available && !master.available) invalid('loan availability overlay');
-  return { master, welfare, thursday, loan };
+  // A missing or unusable scheduling hint must not discard balances. The
+  // opening and closing times also work with snapshots from older servers.
+  const deadlines = [
+    item.refresh_at,
+    thursday.state === 'open' && thursday.current?.closesAt,
+    thursday.next?.opensAt,
+  ].filter(
+    (at): at is number =>
+      typeof at === 'number' &&
+      Number.isSafeInteger(at) &&
+      at > thursday.serverNow &&
+      at <= MAX_UNIX_SECONDS,
+  );
+  return {
+    master,
+    welfare,
+    thursday,
+    loan,
+    ...(deadlines.length ? { refreshAt: Math.min(...deadlines) } : {}),
+  };
+}
+
+export function normalizeWelfareReceipt(
+  value: unknown,
+  siteDay: string,
+): Pick<WelfareClaimResult, 'siteDay' | 'awarded'> | null {
+  const row = record(value, 'welfare receipt', ['status'], ['site_day', 'awarded']);
+  if (row.status === 'not_recorded' && !('site_day' in row) && !('awarded' in row)) return null;
+  if (
+    row.status !== 'applied' ||
+    canonicalSiteDay(row.site_day, 'welfare result site day') !== siteDay
+  )
+    invalid('welfare receipt');
+  return { siteDay, awarded: creditAmount(row.awarded, 'welfare awarded amount', MAX_MONEY_MILLI) };
+}
+
+export function normalizeContributionReceipt(
+  value: unknown,
+): Pick<ThursdayContributionResult, 'count'> | null {
+  const row = record(value, 'Thursday receipt', ['status'], ['count']);
+  if (row.status === 'not_recorded' && !('count' in row)) return null;
+  if (row.status !== 'applied') invalid('Thursday receipt');
+  return { count: positiveDecimal(row.count, 'Thursday contribution count', 1_000n) };
 }
 
 export function normalizeWelfareClaimResult(value: unknown): WelfareClaimResult {
@@ -1139,22 +1149,7 @@ export function calculateWelfareAward(view: ActivitiesSnapshot['welfare']): stri
   return `${whole}${fraction ? `.${fraction}` : ''}`;
 }
 
-export function isDimensionExhausted(
-  limit: string | null,
-  used: string,
-  inflight: string,
-  amount = false,
-): boolean {
-  if (limit === null) return false;
-  const parse = amount
-    ? amountToMilli
-    : (value: unknown) => BigInt(decimal(value, 'usage dimension'));
-  return parse(used) + parse(inflight) >= parse(limit);
-}
-
-function normalizeBasePricing(
-  pricing: UnknownRecord,
-): import('./types').CharityBasePricing {
+function normalizeBasePricing(pricing: UnknownRecord): import('./types').CharityBasePricing {
   let normalizedPricing: import('./types').CharityBasePricing;
   if (pricing.mode === 'per_request' || pricing.mode === 'per_search_unit') {
     if (

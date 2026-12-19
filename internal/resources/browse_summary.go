@@ -36,6 +36,7 @@ type ModelBrowse struct {
 // describes configured routing eligibility, not a promise that a call succeeds.
 type KeyBindingView struct {
 	ConnectionName        string `json:"connection_name,omitempty"`
+	CredentialNote        string `json:"credential_note,omitempty"`
 	TargetID              string `json:"target_id"`
 	ID                    string `json:"id"`
 	ModelID               string `json:"model_id"`
@@ -75,9 +76,10 @@ WHEN NOT EXISTS(SELECT 1 FROM self_grant_availability a WHERE a.endpoint_key_id=
 ELSE 'available' END`
 
 const ownedServiceName = `COALESCE((SELECT sc.name FROM service_connections sc WHERE sc.id=e.connection_id AND sc.user_id=e.user_id),'')`
+const ownedBindingLabels = ownedServiceName + `,` + ownedCredentialNote
 
 const ownedBindingSelect = `SELECT b.id,m.id,m.full_name,e.id,k.id,e.base_url,e.connector_type,e.note,
-k.display_head,k.display_tail,k.note,t.upstream_model_id,b.ord,COALESCE(kl.max_concurrency,0),COALESCE(kl.max_rpm,0),COALESCE(kl.concurrency_overflow,'reject'),COALESCE(kl.rpm_overflow,'reject'),COALESCE(kl.concurrency_queue_limit,0),COALESCE(kl.rpm_queue_limit,0),` + ownedBindingState + `,t.id,` + ownedServiceName + ownedBindingJoin
+k.display_head,k.display_tail,k.note,t.upstream_model_id,b.ord,COALESCE(kl.max_concurrency,0),COALESCE(kl.max_rpm,0),COALESCE(kl.concurrency_overflow,'reject'),COALESCE(kl.rpm_overflow,'reject'),COALESCE(kl.concurrency_queue_limit,0),COALESCE(kl.rpm_queue_limit,0),` + ownedBindingState + `,t.id,` + ownedBindingLabels + ownedBindingJoin
 
 const ownedBindingIDSelect = `SELECT t.id` + ownedBindingJoin
 
@@ -88,7 +90,7 @@ func scanKeyBinding(s pageScanner) (KeyBindingView, error) {
 	var bindingID, modelID, endpointID, keyID int64
 	err := s.Scan(&bindingID, &modelID, &value.ModelFullName, &endpointID, &keyID,
 		&value.EndpointBaseURL, &value.ConnectorType, &value.EndpointNote, &value.DisplayHead, &value.DisplayTail,
-		&value.KeyNote, &value.UpstreamModelID, &value.Ord, &value.MaxConcurrency, &value.MaxRPM, &value.ConcurrencyOverflow, &value.RPMOverflow, &value.ConcurrencyQueueLimit, &value.RPMQueueLimit, &value.State, &value.TargetID, &value.ConnectionName)
+		&value.KeyNote, &value.UpstreamModelID, &value.Ord, &value.MaxConcurrency, &value.MaxRPM, &value.ConcurrencyOverflow, &value.RPMOverflow, &value.ConcurrencyQueueLimit, &value.RPMQueueLimit, &value.State, &value.TargetID, &value.ConnectionName, &value.CredentialNote)
 	if err != nil {
 		return value, err
 	}
@@ -185,6 +187,23 @@ func attachModelBrowseTx(ctx context.Context, tx *sql.Tx, userID int64, models [
 	return rows.Err()
 }
 
+const endpointBindingOrder = "m.full_name,b.model_id,b.ord,t.ord,t.id"
+
+// ListEndpointBindingsPage includes every target on the endpoint, regardless
+// of the filters, page or focused key in the separate key list. Keep a model's
+// sources adjacent, including temporarily unavailable ones.
+func (r *Repository) ListEndpointBindingsPage(ctx context.Context, userID, endpointID int64, page pagination.Request) (Page[KeyBindingView], error) {
+	if endpointID <= 0 {
+		return Page[KeyBindingView]{}, ErrInvalidRequest
+	}
+	return userPageRead(ctx, r, userID, page, func(ctx context.Context, tx *sql.Tx) (Page[KeyBindingView], error) {
+		if _, err := getEndpointTx(ctx, tx, userID, endpointID); err != nil {
+			return Page[KeyBindingView]{}, err
+		}
+		return bindingTargetsPageTx(ctx, tx, page, ownedBindingScope+" AND e.id=?", endpointBindingOrder, []any{userID, userID, endpointID})
+	})
+}
+
 func (r *Repository) ListKeyBindingsPage(ctx context.Context, userID, endpointID, keyID int64, upstreamModel string, page pagination.Request) (Page[KeyBindingView], error) {
 	if endpointID <= 0 || keyID <= 0 || upstreamModel != "" && !validateCatalogText(upstreamModel, 1, 512) {
 		return Page[KeyBindingView]{}, ErrInvalidRequest
@@ -199,36 +218,39 @@ func (r *Repository) ListKeyBindingsPage(ctx context.Context, userID, endpointID
 			scope += ` AND t.upstream_model_id=?`
 			args = append(args, upstreamModel)
 		}
-		const order = "t.upstream_model_id,b.id,t.id"
-		// Count and order only target identities. Hydrate the selected page in
-		// this same snapshot and deadline, without evaluating skipped states.
-		selected, err := readNumberedPage(ctx, tx, page, ownedBindingIDSelect+scope, order, "id", args, func(s pageScanner) (int64, error) {
-			var targetID int64
-			err := s.Scan(&targetID)
-			return targetID, err
-		})
-		if err != nil {
-			return Page[KeyBindingView]{}, err
-		}
-		result := Page[KeyBindingView]{Data: make([]KeyBindingView, 0, len(selected.Data)), Pagination: selected.Pagination}
-		if len(selected.Data) == 0 {
-			return result, nil
-		}
-		for _, targetID := range selected.Data {
-			args = append(args, targetID)
-		}
-		rows, err := tx.QueryContext(ctx, ownedBindingSelect+scope+` AND t.id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(selected.Data)), ",")+`) ORDER BY `+order, args...)
-		if err != nil {
-			return Page[KeyBindingView]{}, err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			item, err := scanKeyBinding(rows)
-			if err != nil {
-				return Page[KeyBindingView]{}, err
-			}
-			result.Data = append(result.Data, item)
-		}
-		return result, rows.Err()
+		return bindingTargetsPageTx(ctx, tx, page, scope, "t.upstream_model_id,b.id,t.id", args)
 	})
+}
+
+func bindingTargetsPageTx(ctx context.Context, tx *sql.Tx, page pagination.Request, scope, order string, args []any) (Page[KeyBindingView], error) {
+	// Count and order only target identities. Hydrate the selected page in
+	// this same snapshot and deadline, without evaluating skipped states.
+	selected, err := readNumberedPage(ctx, tx, page, ownedBindingIDSelect+scope, order, "id", args, func(s pageScanner) (int64, error) {
+		var targetID int64
+		err := s.Scan(&targetID)
+		return targetID, err
+	})
+	if err != nil {
+		return Page[KeyBindingView]{}, err
+	}
+	result := Page[KeyBindingView]{Data: make([]KeyBindingView, 0, len(selected.Data)), Pagination: selected.Pagination}
+	if len(selected.Data) == 0 {
+		return result, nil
+	}
+	for _, targetID := range selected.Data {
+		args = append(args, targetID)
+	}
+	rows, err := tx.QueryContext(ctx, ownedBindingSelect+scope+` AND t.id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(selected.Data)), ",")+`) ORDER BY `+order, args...)
+	if err != nil {
+		return Page[KeyBindingView]{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		item, err := scanKeyBinding(rows)
+		if err != nil {
+			return Page[KeyBindingView]{}, err
+		}
+		result.Data = append(result.Data, item)
+	}
+	return result, rows.Err()
 }

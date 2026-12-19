@@ -1,6 +1,7 @@
 import { ApiError } from '@shared/query/http';
 import { screen, waitFor, within } from '@testing-library/react';
 import { type ReactElement, type ReactNode } from 'react';
+import { Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installNativeDialog } from '../../../../test/unit/nativeDialog';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../../test/unit/support';
@@ -8,16 +9,14 @@ import userEn from '../../i18n/en.json';
 import { CharityPage } from '../../pages/CharityPage';
 import * as catalogModule from './catalog';
 import {
-  CharityCapabilityPanel,
   DonationCard,
   DonationComposer,
   DonationIntakePanel,
-  DonationKeyOverview,
   DonationKeyPanel,
 } from './CharityPanels';
 import * as economyQueries from './queries';
 import * as coreQueries from '../core/queries';
-import type { CharityCapability, Donation, DonationKey, EndpointKeyChoice } from './types';
+import type { Donation, DonationKey, EndpointKeyChoice } from './types';
 
 installNativeDialog();
 
@@ -49,6 +48,7 @@ vi.mock('../../data', async (loadOriginal) => ({
 vi.mock('./queries', async (loadOriginal) => ({
   ...(await loadOriginal<typeof import('./queries')>()),
   useDonationIntake: vi.fn(),
+  useDonation: vi.fn(),
   useCreateDonation: vi.fn(),
   useEditDonation: vi.fn(),
   useWithdrawDonation: vi.fn(),
@@ -212,37 +212,6 @@ const otherMainstreamChoice: EndpointKeyChoice = {
   key: { ...mainstreamChoice.key, id: '63', endpointId: '13' },
 };
 
-const CHARITY_OPEN: CharityCapability = {
-  state: 'available',
-  models: [
-    {
-      recurringDiscount: { enabled: false, time_zone: 'UTC', default_percent: 100, periods: [] },
-      effectiveDiscount: { source: 'fixed', percent: 80, next_change_at: null },
-
-      modelTypes: ['chat_completions', 'embeddings'],
-      id: '7',
-      provider: 'provider',
-      model: 'charity-model',
-      fullName: '[公益]provider/charity-model',
-      pricing: {
-        currentUserPriceMilli: '2400',
-
-        mode: 'per_request',
-        userPriceMilli: '3000',
-        discountedUserPriceMilli: '2400',
-      },
-      discount: {
-        enabled: true,
-        percent: 80,
-        startAt: 1_788_099_000,
-        endAt: 1_788_101_000,
-      },
-    },
-  ],
-  donationIntake: 'open',
-  serverNow: 1_788_100_000,
-};
-
 const charityCopy = userEn.user.charity;
 
 function withPickerChoices(
@@ -260,6 +229,7 @@ function createMutation(error: ApiError) {
     isPending: false,
     outcome: 'idle' as string,
     variables: undefined as unknown,
+    checkForRetry: vi.fn(async () => true),
     refreshError: null as unknown,
     refresh: vi.fn(async () => undefined),
     reconcileGeneration: 0,
@@ -324,94 +294,195 @@ describe('donation intake authority', () => {
   );
 });
 
-describe('public charity pricing', () => {
-  it('keeps active filters reachable when a refresh leaves only one model', async () => {
-    const extra = {
-      ...CHARITY_OPEN.models[0],
-      id: '8',
-      fullName: '[公益]provider/extra',
-      model: 'extra',
-    };
-    const rendered = await renderWithProviders(
-      <CharityCapabilityPanel
-        capability={{ ...CHARITY_OPEN, models: [...CHARITY_OPEN.models, extra] }}
-      />,
-      { station: 'user', role: 'user' },
+describe('donation description and decision', () => {
+  const donation: Donation = {
+    id: '41',
+    status: 'pending',
+    revision: '9',
+    description: 'Original note',
+    reviewResult: null,
+    keys: [],
+    createdAt: 1788100000,
+    updatedAt: 1788100010,
+  };
+  const options = { station: 'user', role: 'user' } as const;
+  const button = (name: string) => screen.getByRole('button', { name });
+  const field = () => screen.getByRole('textbox', { name: /donation description/i });
+  const open = async (edit = successfulMutation()) => {
+    vi.mocked(economyQueries.useEditDonation).mockReturnValue(edit as never);
+    const view = await renderWithProviders(<DonationCard donation={donation} />, options);
+    await view.user.click(button('Edit'));
+    return view;
+  };
+  beforeEach(() => {
+    vi.mocked(economyQueries.useEditDonation).mockReturnValue(successfulMutation() as never);
+    vi.mocked(economyQueries.useWithdrawDonation).mockReturnValue(successfulMutation() as never);
+    vi.mocked(economyQueries.useTerminateDonation).mockReturnValue(successfulMutation() as never);
+  });
+  it('compares both edits after a refresh and requires another decision if the saved note changes again', async () => {
+    const edit = successfulMutation();
+    const view = await open(edit);
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(button('Save')).toBeDisabled();
+    const shared = '两页同一项 🐋 ' + 'first paragraph '.repeat(6);
+    const mine = shared + 'second copy';
+    await view.user.clear(field());
+    await view.user.paste(mine);
+    const latest = { ...donation, revision: '10', description: shared + 'first copy' };
+    view.rerender(<DonationCard donation={latest} />);
+    expect(field()).toHaveValue(mine);
+    expect(button('Save')).toBeDisabled();
+    const comparison = () =>
+      [...view.container.querySelectorAll('.nb-key-limits__versions dd')].map(
+        (dd) => dd.textContent,
+      );
+    expect(comparison()).toEqual([
+      donation.description,
+      expect.stringContaining('first copy'),
+      expect.stringContaining('second copy'),
+    ]);
+    await view.user.click(button('Show full descriptions'));
+    expect(comparison()).toEqual([donation.description, latest.description, mine]);
+    await view.user.click(button('Keep my edits'));
+    expect(field()).toHaveFocus();
+    expect(button('Save')).toBeEnabled();
+    expect(edit.mutateAsync).not.toHaveBeenCalled();
+    view.rerender(
+      <DonationCard donation={{ ...latest, revision: '11', description: 'A later edit' }} />,
     );
-    await rendered.user.type(screen.getByRole('searchbox'), 'extra');
-    expect(screen.getAllByRole('table')).toHaveLength(2);
-    await rendered.user.click(screen.getByRole('button', { name: 'Search' }));
-    rendered.rerender(<CharityCapabilityPanel capability={CHARITY_OPEN} />);
-    expect(screen.getByRole('searchbox')).toHaveValue('extra');
-    expect(screen.queryByRole('table')).toBeNull();
-    await rendered.user.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(screen.getByRole('table', { name: charityCopy.priceCaption })).toBeVisible();
-  });
-
-  it('shows the server-projected current offer without donor economics', async () => {
-    await renderWithProviders(<CharityCapabilityPanel capability={CHARITY_OPEN} />, {
-      station: 'user',
-      role: 'user',
+    expect(button('Save')).toBeDisabled();
+    await view.user.click(button('Keep my edits'));
+    await view.user.click(button('Save'));
+    expect(edit.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(edit.mutateAsync).toHaveBeenCalledWith({
+      id: donation.id,
+      expectedRevision: '11',
+      description: mine,
     });
-    const table = screen.getByRole('table', { name: charityCopy.priceCaption });
-    expect(within(table).getByLabelText(`${charityCopy.originalPrice}: 3`)).toBeVisible();
-    expect(within(table).getByLabelText(`${charityCopy.currentPrice}: 2.4`)).toBeVisible();
-    expect(
-      screen.getByText(charityCopy.discountPercent.replace('{{percent}}', '20')),
-    ).toBeVisible();
-    expect(screen.queryByText(charityCopy.donorReward)).toBeNull();
+  });
+  it('follows clean and matching reads, preserves unrelated edits, and allows adopting the saved note', async () => {
+    const edit = successfulMutation();
+    const view = await open(edit);
+    const update = (description: string, revision: string) =>
+      view.rerender(<DonationCard donation={{ ...donation, description, revision }} />);
+    update('Latest', '10');
+    expect(field()).toHaveValue('Latest');
+    await view.user.type(field(), ' note');
+    update('Latest', '11');
+    expect(field()).toHaveValue('Latest note');
+    expect(button('Save')).toBeEnabled();
+    update('Latest note', '12');
+    expect(button('Save')).toBeDisabled();
+    update('Next value', '13');
+    expect(field()).toHaveValue('Next value');
+    await view.user.type(field(), ' changed');
+    update('Saved instead', '14');
+    await view.user.click(button('Use saved value'));
+    expect(field()).toHaveValue('Saved instead');
+    expect(field()).toHaveFocus();
+    expect(button('Save')).toBeDisabled();
+    expect(edit.mutateAsync).not.toHaveBeenCalled();
+  });
+  it('keeps a local draft available to copy when a reviewer closes the edit window', async () => {
+    const edit = successfulMutation();
+    const view = await open(edit);
+    expect(field()).toHaveFocus();
+    await view.user.type(field(), ' for next time');
+    view.rerender(<DonationCard donation={{ ...donation, revision: '10', status: 'approved' }} />);
+    expect(field()).toHaveAttribute('readonly');
+    expect(field()).toHaveValue('Original note for next time');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.getByText(charityCopy.descriptionClosed)).toBeVisible();
+    await view.user.click(button('Close'));
+    expect(screen.getByText(donation.description)).toBeVisible();
+    expect(button('Terminate')).toBeEnabled();
+    expect(edit.mutateAsync).not.toHaveBeenCalled();
   });
 
-  it('announces a scheduled token offer while showing base prices', async () => {
-    const scheduled: CharityCapability = {
-      ...CHARITY_OPEN,
-      models: [
-        {
-          ...CHARITY_OPEN.models[0],
-          effectiveDiscount: {
-            source: 'fixed',
-            percent: 100,
-            next_change_at: CHARITY_OPEN.serverNow + 600,
-          },
-          pricing: {
-            currentUserPricesMilli: {
-              uncachedInput: '1000',
-              cacheWriteInput: '2000',
-              cacheReadInput: '500',
-              output: '3000',
-            },
-
-            mode: 'per_token',
-            userPricesMilli: {
-              uncachedInput: '1000',
-              cacheWriteInput: '2000',
-              cacheReadInput: '500',
-              output: '3000',
-            },
-            discountedUserPricesMilli: {
-              uncachedInput: '500',
-              cacheWriteInput: '1000',
-              cacheReadInput: '250',
-              output: '1500',
-            },
-          },
-          discount: {
-            enabled: true,
-            percent: 50,
-            startAt: CHARITY_OPEN.serverNow + 600,
-            endAt: CHARITY_OPEN.serverNow + 1200,
-          },
-        },
-      ],
-    };
-    await renderWithProviders(<CharityCapabilityPanel capability={scheduled} />, {
-      station: 'user',
-      role: 'user',
-    });
-    expect(screen.getByText(charityCopy.discountUpcoming, { exact: false })).toBeVisible();
-    expect(screen.getByLabelText(`${charityCopy.currentPrice}: 0.5`)).toBeVisible();
-    expect(screen.queryByLabelText(`${charityCopy.currentPrice}: 0.25`)).toBeNull();
+  it('unlocks an interrupted save after the detail itself reloads, including a same-value read', async () => {
+    const conflict = createMutation(new ApiError('conflict', 'changed', 409));
+    conflict.reconcileError = new ApiError('service_unavailable', 'read unavailable', 503);
+    vi.mocked(economyQueries.useEditDonation).mockReturnValue(conflict as never);
+    const view = await renderWithProviders(
+      <DonationCard donation={donation} readAt={1} />,
+      options,
+    );
+    await view.user.click(button('Edit'));
+    await view.user.type(field(), ' in progress');
+    await view.user.click(button('Save'));
+    view.rerender(<DonationCard donation={donation} readAt={1} disabled />);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(field()).toHaveValue('Original note in progress');
+    view.rerender(<DonationCard donation={donation} readAt={2} />);
+    expect(button('Save')).toBeEnabled();
+    expect(conflict.retryReconcile).not.toHaveBeenCalled();
+    expect(conflict.mutateAsync).toHaveBeenCalledTimes(1);
   });
+
+  it('shows a confirmed edit with a failed read next to the description and only retries the read', async () => {
+    const edit = successfulMutation(new ApiError('service_unavailable', 'not available', 503));
+    const view = await open(edit);
+    await view.user.type(field(), ' shared');
+    await view.user.click(button('Save'));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(button('Edit')).toBeDisabled();
+    expect(button('Withdraw')).toBeDisabled();
+    await view.user.click(retry);
+    expect(edit.retryReconcile).toHaveBeenCalledTimes(1);
+    expect(edit.mutateAsync).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <DonationCard
+        donation={{ ...donation, revision: '10', description: 'Original note shared' }}
+      />,
+    );
+    expect(button('Edit')).toBeEnabled();
+    expect(screen.getByText('Original note shared')).toBeVisible();
+    expect(screen.getByText(charityCopy.descriptionSaved)).toBeVisible();
+  });
+  it.each([
+    ['withdraw', 'pending'],
+    ['terminate', 'approved'],
+  ] as const)(
+    'pins the original saved donation during %s confirmation',
+    async (operation, status) => {
+      const mutation = successfulMutation();
+      vi.mocked(
+        operation === 'withdraw'
+          ? economyQueries.useWithdrawDonation
+          : economyQueries.useTerminateDonation,
+      ).mockReturnValue(mutation as never);
+      const current = { ...donation, status };
+      const view = await renderWithProviders(<DonationCard donation={current} />, options);
+      if (status === 'pending') {
+        await view.user.click(button('Edit'));
+        await view.user.type(field(), ' unsaved');
+      }
+      const label = charityCopy[operation];
+      await view.user.click(button(label));
+      const dialog = screen.getByRole('alertdialog');
+      expect(dialog).toHaveTextContent('Donation #41');
+      expect(dialog).toHaveTextContent('Original note');
+      expect(dialog).not.toHaveTextContent('unsaved');
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      view.rerender(
+        <DonationCard donation={{ ...current, revision: '10', description: 'Another note' }} />,
+      );
+      expect(dialog).toHaveTextContent('Original note');
+      const confirm = within(dialog).getByRole('button', { name: label });
+      expect(confirm).toBeDisabled();
+      await view.user.click(confirm);
+      expect(mutation.mutateAsync).not.toHaveBeenCalled();
+      await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      if (status === 'pending') expect(field()).toHaveValue('Original note unsaved');
+      await view.user.click(button(label));
+      expect(screen.getByRole('alertdialog')).toHaveTextContent('Another note');
+      await view.user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', { name: label }),
+      );
+      expect(mutation.mutateAsync).toHaveBeenCalledTimes(1);
+      expect(mutation.mutateAsync).toHaveBeenCalledWith({ id: '41', expectedRevision: '10' });
+    },
+  );
 });
 
 type TestUser = Awaited<ReturnType<typeof renderWithProviders>>['user'];
@@ -484,6 +555,74 @@ describe('donation composer recovery', () => {
       isFetching: false,
       refetch: vi.fn(),
     } as never);
+  });
+
+  it('retains the same owner editor only over temporary detail read failures', async () => {
+    const edit = successfulMutation(),
+      withdraw = successfulMutation();
+    vi.mocked(economyQueries.useEditDonation).mockReturnValue(edit as never);
+    vi.mocked(economyQueries.useWithdrawDonation).mockReturnValue(withdraw as never);
+    vi.mocked(economyQueries.useTerminateDonation).mockReturnValue(successfulMutation() as never);
+    const detail = {
+      data: {
+        id: '41',
+        status: 'pending',
+        revision: '9',
+        description: 'Original',
+        keys: [],
+        createdAt: 1_788_100_000,
+        updatedAt: 1_788_100_010,
+      },
+      error: null as Error | null,
+      isFetching: false,
+      isPending: false,
+      refetch: vi.fn(),
+    };
+    vi.mocked(economyQueries.useDonation).mockReturnValue(detail as never);
+    const page = () => (
+      <Routes>
+        <Route path="/charity/donations/:donationId" element={<CharityPage />} />
+      </Routes>
+    );
+    const view = await renderWithProviders(page(), {
+      station: 'user',
+      role: 'user',
+      route: '/charity/donations/41',
+    });
+    await view.user.click(screen.getByRole('button', { name: 'Edit' }));
+    const field = screen.getByRole('textbox', { name: /donation description/i });
+    await view.user.clear(field);
+    await view.user.type(field, 'My draft');
+    detail.error = new ApiError('service_unavailable', 'Temporary problem', 503);
+    view.rerender(page());
+    expect(field).toBeInTheDocument();
+    expect(field).toBeDisabled();
+    expect(field).toHaveValue('My draft');
+    detail.error = null;
+    view.rerender(page());
+    expect(field).toBeEnabled();
+    expect(field).toHaveValue('My draft');
+    await view.user.click(screen.getByRole('button', { name: 'Withdraw' }));
+    const dialog = await screen.findByRole('alertdialog');
+    detail.error = new ApiError('service_unavailable', 'Temporary problem', 503);
+    view.rerender(page());
+    expect(within(dialog).getByRole('button', { name: 'Withdraw' })).toBeDisabled();
+    await view.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(withdraw.mutateAsync).not.toHaveBeenCalled();
+    expect(field).toHaveValue('My draft');
+    for (const status of [403, 404]) {
+      detail.error = new ApiError(
+        status === 404 ? 'not_found' : 'forbidden',
+        'No longer available',
+        status,
+      );
+      view.rerender(page());
+      expect(
+        screen.queryByRole('textbox', { name: /donation description/i }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText('Original')).not.toBeInTheDocument();
+    }
+    expect(edit.mutateAsync).not.toHaveBeenCalled();
   });
 
   it('shows the configured donation notice and falls back to the built-in copy', async () => {
@@ -1020,10 +1159,19 @@ describe('donation composer recovery', () => {
     await view.user.click(first.querySelector('summary')!);
     const threshold = (element: HTMLElement) =>
       within(element).getByRole('textbox', { name: 'Consecutive failure disable threshold' });
+    const overflow = '1'.repeat(40);
+    await view.user.clear(threshold(first));
+    await view.user.paste(overflow);
+    expect(threshold(first)).toHaveValue(overflow);
+    expect(threshold(first)).toHaveAccessibleDescription(/340282366920938463463374607431768211455/);
     await view.user.clear(threshold(first));
     await view.user.type(threshold(first), '4');
     const bulk = screen.getByText('Fill selected keys').closest('details')!;
     await view.user.click(bulk.querySelector('summary')!);
+    await view.user.clear(threshold(bulk));
+    await view.user.paste(overflow);
+    expect(threshold(bulk)).toHaveValue(overflow);
+    expect(within(bulk).getByRole('button', { name: 'Apply failure threshold' })).toBeDisabled();
     await view.user.clear(threshold(bulk));
     await view.user.type(threshold(bulk), '7');
     await view.user.click(within(bulk).getByRole('button', { name: 'Apply failure threshold' }));
@@ -1110,81 +1258,6 @@ describe('donation composer recovery', () => {
     );
   });
 
-  it('shows the account-level key overview with local blocked and ended filters', async () => {
-    const key = {
-      id: '51',
-      endpointKeyId: '61',
-      displayHead: 'sk-head',
-      displayTail: 'available-tail',
-      source: {
-        kind: 'custom' as const,
-        baseUrl: 'https://safe.example.test/v1',
-        connectorType: 'openai-compatible',
-      },
-      physicalEnabled: true,
-      charityState: 'available' as const,
-      rateLimitedUntil: null,
-      limits: { price: '5', calls: '6', tokens: '7' },
-      usage: {
-        priceUsed: '1',
-        priceInflight: '2',
-        callsUsed: '3',
-        callsInflight: '4',
-        tokensUsed: '5',
-        tokensInflight: '6',
-      },
-      tokenReserve: 8,
-      expiresAt: 1_900_000_000,
-      failureDisableThreshold: '10',
-      smartBackoff: null,
-      streak: { generation: '2', count: '3', failureDisabled: false },
-      endedReason: null,
-    } satisfies DonationKey;
-    const blocked = {
-      ...key,
-      id: '52',
-      displayTail: 'blocked-tail',
-      physicalEnabled: false,
-      charityState: 'disabled' as const,
-      streak: { ...key.streak, failureDisabled: true },
-    };
-    const ended = {
-      ...key,
-      id: '53',
-      displayTail: 'ended-tail',
-      charityState: 'ended' as const,
-      expiresAt: null,
-      endedReason: 'withdrawn' as const,
-    };
-    const donation: Donation = {
-      id: '41',
-      status: 'approved',
-      revision: '9',
-      description: 'overview donation',
-      reviewResult: { decision: 'approve', reason: 'ok', reviewedAt: 1_788_100_005 },
-      keys: [key, blocked, ended],
-      createdAt: 1_788_100_000,
-      updatedAt: 1_788_100_010,
-    };
-    vi.mocked(economyQueries.useEditDonation).mockReturnValue(successfulMutation() as never);
-    vi.mocked(economyQueries.useWithdrawDonation).mockReturnValue(successfulMutation() as never);
-    vi.mocked(economyQueries.useTerminateDonation).mockReturnValue(successfulMutation() as never);
-    const rendered = await renderWithProviders(<DonationKeyOverview donations={[donation]} />, {
-      station: 'user',
-      role: 'user',
-    });
-    expect(rendered.container.innerHTML).not.toContain('61');
-    expect(screen.getByText('sk-head…available-tail')).toBeInTheDocument();
-    expect(screen.getByText('sk-head…blocked-tail')).toBeInTheDocument();
-    expect(screen.getByText('sk-head…ended-tail')).toBeInTheDocument();
-    await rendered.user.selectOptions(screen.getByRole('combobox'), 'blocked');
-    expect(screen.queryByText('sk-head…available-tail')).not.toBeInTheDocument();
-    expect(screen.getByText('sk-head…blocked-tail')).toBeInTheDocument();
-    await rendered.user.selectOptions(screen.getByRole('combobox'), 'ended');
-    expect(screen.queryByText('sk-head…blocked-tail')).not.toBeInTheDocument();
-    expect(screen.getByText('sk-head…ended-tail')).toBeInTheDocument();
-  });
-
   it('keeps physical, failure, quota and temporary rate-limit states visibly separate', async () => {
     const key: DonationKey = {
       id: '51',
@@ -1219,7 +1292,7 @@ describe('donation composer recovery', () => {
       station: 'user',
       role: 'user',
     });
-    expect(screen.getByText(charityCopy.keyState.physical_disabled)).toBeInTheDocument();
+    expect(screen.getByText(charityCopy.physicalDisabled)).toBeInTheDocument();
     expect(screen.getByText(charityCopy.keyState.failure_disabled)).toBeInTheDocument();
     expect(screen.getByText('Upstream wait')).toBeInTheDocument();
     rendered.rerender(
@@ -1244,9 +1317,40 @@ describe('donation composer recovery', () => {
         }}
       />,
     );
-    expect(screen.getByText(charityCopy.keyState.price_exhausted)).toBeInTheDocument();
-    expect(screen.getByText(charityCopy.keyState.calls_exhausted)).toBeInTheDocument();
-    expect(screen.getByText(charityCopy.keyState.tokens_exhausted)).toBeInTheDocument();
+    expect(screen.getByText('The limit is 0 for credits, calls, and total tokens.')).toBeVisible();
+    expect(screen.getByText(charityCopy.keyState.exhausted)).toBeVisible();
+    rendered.rerender(
+      <DonationKeyPanel
+        donationKey={{
+          ...key,
+          physicalEnabled: true,
+          charityState: 'exhausted',
+          limits: {
+            price: '0.3',
+            calls: '0',
+            tokens: null,
+            inputTokens: '9007199254740993',
+            outputTokens: '9',
+          },
+          usage: {
+            ...key.usage,
+            priceUsed: '0.1',
+            priceInflight: '0.2',
+            inputTokensUsed: '9007199254740992',
+            inputTokensInflight: '1',
+            outputTokensUsed: '9',
+          },
+          streak: { generation: '1', count: '2', failureDisabled: false },
+        }}
+      />,
+    );
+    const notice = screen.getByText(/The limit is 0 for calls\./);
+    expect(notice).toHaveTextContent('The full quota for output tokens has been used.');
+    expect(notice).toHaveTextContent(
+      'Pending requests hold the remaining quota for credits and input tokens.',
+    );
+    expect(screen.getByText('No pause due to failures')).toBeInTheDocument();
+    expect(screen.queryByText(charityCopy.keyState.available)).not.toBeInTheDocument();
     expect(screen.getByText('Upstream wait')).toBeInTheDocument();
     rendered.rerender(
       <DonationKeyPanel
@@ -1259,11 +1363,12 @@ describe('donation composer recovery', () => {
         }}
       />,
     );
-    expect(screen.getAllByText(charityCopy.keyState.rate_limited).length).toBeGreaterThan(0);
+    expect(screen.getByText(charityCopy.keyState.rate_limited)).toBeInTheDocument();
+    expect(screen.queryByText(/Pending requests hold/)).not.toBeInTheDocument();
     expect(screen.getByText(/Expected recovery:/)).toBeInTheDocument();
-    expect(screen.queryByText(charityCopy.keyState.physical_disabled)).not.toBeInTheDocument();
+    expect(screen.queryByText(charityCopy.physicalDisabled)).not.toBeInTheDocument();
     expect(screen.queryByText(charityCopy.keyState.disabled)).not.toBeInTheDocument();
-    rendered.rerender(<DonationKeyPanel donationKey={{ ...key, rateLimitedUntil: 1 }} />);
+    rendered.rerender(<DonationKeyPanel donationKey={{ ...key, rateLimitedUntil: null }} />);
     expect(screen.queryByRole('region', { name: 'Recovery status' })).not.toBeInTheDocument();
     expect(screen.queryByText('Recovery status')).not.toBeInTheDocument();
   });
@@ -1282,67 +1387,73 @@ describe('donation composer recovery', () => {
       updatedAt: 1788100001,
       reviewResult: { decision: 'approve', reason: '', reviewedAt: 1788100001 },
     };
-    const view = await renderWithProviders(
-      <DonationCard donation={historical} showDetailLink={false} />,
-      { station: 'user', role: 'user' },
-    );
+    const view = await renderWithProviders(<DonationCard donation={historical} />, {
+      station: 'user',
+      role: 'user',
+    });
     expect(screen.getByText(charityCopy.reviewResult).closest('.detail-row')).toHaveTextContent(
       charityCopy.status.approved,
     );
     expect(view.container.querySelector('details.economy-review-result')).not.toBeInTheDocument();
+    view.rerender(
+      <DonationCard
+        donation={{
+          ...historical,
+          reviewResult: { decision: 'reject', reason: 'Please revise', reviewedAt: 1788100002 },
+        }}
+      />,
+    );
+    expect(view.container.querySelector('details.economy-review-result')).toHaveTextContent(
+      'Update rejected. The previous approval still applies',
+    );
+    expect(screen.getByText('Please revise')).toBeVisible();
     expect(screen.queryByText(charityCopy.presentation.modelSetupHelp)).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['list card', true],
-    ['detail card', false],
-  ])(
-    'unlocks a 409 edit on a same-value authority GET in the %s',
-    async (_label, showDetailLink) => {
-      const conflict = createMutation(new ApiError('conflict', 'revision changed', 409));
-      conflict.reconcileError = new ApiError('network_error', 'refresh failed', 0);
-      vi.mocked(economyQueries.useEditDonation).mockReturnValue(conflict as never);
-      vi.mocked(economyQueries.useWithdrawDonation).mockReturnValue(successfulMutation() as never);
-      vi.mocked(economyQueries.useTerminateDonation).mockReturnValue(successfulMutation() as never);
-      const donation: Donation = {
-        id: '41',
-        status: 'pending',
-        revision: '9',
-        description: 'original draft',
-        reviewResult: null,
-        keys: [],
-        createdAt: 1_788_100_000,
-        updatedAt: 1_788_100_010,
-      };
-      const rendered = await renderWithProviders(
-        <DonationCard donation={donation} showDetailLink={showDetailLink} />,
-        { station: 'user', role: 'user' },
-      );
-      expect(screen.queryByText(charityCopy.presentation.modelSetupHelp)).not.toBeInTheDocument();
-      await rendered.user.click(screen.getByRole('button', { name: /edit/i }));
-      const description = screen.getByRole('textbox', { name: /donation description/i });
-      await rendered.user.clear(description);
-      await rendered.user.type(description, 'preserved safe edit');
-      await rendered.user.click(screen.getByRole('button', { name: /save/i }));
-      expect(conflict.mutateAsync).toHaveBeenCalledWith({
-        id: '41',
-        description: 'preserved safe edit',
-        expectedRevision: '9',
-      });
-      expect(screen.getByRole('button', { name: /working/i })).toBeDisabled();
-      await rendered.user.click(screen.getByRole('button', { name: /retry/i }));
-      expect(conflict.retryReconcile).toHaveBeenCalledTimes(1);
-      expect(conflict.mutateAsync).toHaveBeenCalledTimes(1);
-      conflict.reconcileGeneration = 1;
-      conflict.reconcileError = null;
-      rendered.rerender(<DonationCard donation={donation} showDetailLink={showDetailLink} />);
-      expect(screen.getByRole('textbox', { name: /donation description/i })).toHaveValue(
-        'preserved safe edit',
-      );
-      expect(screen.getByRole('button', { name: /save/i })).toBeEnabled();
-      expect(screen.getByText(charityCopy.mutationReconciled)).toBeInTheDocument();
-    },
-  );
+  it('unlocks a conflicted detail edit after a successful read of the same value', async () => {
+    const conflict = createMutation(new ApiError('conflict', 'revision changed', 409));
+    conflict.reconcileError = new ApiError('network_error', 'refresh failed', 0);
+    vi.mocked(economyQueries.useEditDonation).mockReturnValue(conflict as never);
+    vi.mocked(economyQueries.useWithdrawDonation).mockReturnValue(successfulMutation() as never);
+    vi.mocked(economyQueries.useTerminateDonation).mockReturnValue(successfulMutation() as never);
+    const donation: Donation = {
+      id: '41',
+      status: 'pending',
+      revision: '9',
+      description: 'original draft',
+      reviewResult: null,
+      keys: [],
+      createdAt: 1_788_100_000,
+      updatedAt: 1_788_100_010,
+    };
+    const rendered = await renderWithProviders(<DonationCard donation={donation} />, {
+      station: 'user',
+      role: 'user',
+    });
+    expect(screen.queryByText(charityCopy.presentation.modelSetupHelp)).not.toBeInTheDocument();
+    await rendered.user.click(screen.getByRole('button', { name: /edit/i }));
+    const description = screen.getByRole('textbox', { name: /donation description/i });
+    await rendered.user.clear(description);
+    await rendered.user.type(description, 'preserved safe edit');
+    await rendered.user.click(screen.getByRole('button', { name: /save/i }));
+    expect(conflict.mutateAsync).toHaveBeenCalledWith({
+      id: '41',
+      description: 'preserved safe edit',
+      expectedRevision: '9',
+    });
+    expect(screen.getByRole('button', { name: /working/i })).toBeDisabled();
+    await rendered.user.click(screen.getByRole('button', { name: /retry/i }));
+    expect(conflict.retryReconcile).toHaveBeenCalledTimes(1);
+    expect(conflict.mutateAsync).toHaveBeenCalledTimes(1);
+    conflict.reconcileGeneration = 1;
+    conflict.reconcileError = null;
+    rendered.rerender(<DonationCard donation={donation} />);
+    expect(screen.getByRole('textbox', { name: /donation description/i })).toHaveValue(
+      'preserved safe edit',
+    );
+    expect(screen.getByRole('button', { name: /save/i })).toBeEnabled();
+    expect(screen.getByText(charityCopy.mutationReconciled)).toBeInTheDocument();
+  });
 
   it.each([
     ['withdraw', 'pending'],
@@ -1380,18 +1491,26 @@ describe('donation composer recovery', () => {
       });
       await rendered.user.click(operationButtons[operationButtons.length - 1]);
       await waitFor(() => expect(rejected.mutateAsync).toHaveBeenCalledTimes(1));
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: operationLabel })).toBeDisabled(),
-      );
-      await rendered.user.click(screen.getByRole('button', { name: /retry/i }));
+      const retryLabel =
+        operation === 'withdraw' ? charityCopy.retryWithdraw : charityCopy.retryTerminate;
+      await waitFor(() => expect(screen.getByRole('button', { name: retryLabel })).toBeDisabled());
+      await rendered.user.click(screen.getByRole('button', { name: 'Retry' }));
       expect(rejected.retryReconcile).toHaveBeenCalledTimes(1);
       expect(rejected.mutateAsync).toHaveBeenCalledTimes(1);
 
       rejected.reconcileGeneration = 1;
       rejected.reconcileError = null;
       rendered.rerender(<DonationCard donation={donation} />);
-      expect(screen.getByRole('button', { name: operationLabel })).toBeEnabled();
-      expect(screen.getByText(charityCopy.mutationReconciled)).toBeInTheDocument();
+      const retryAction = screen.getByRole('button', { name: retryLabel });
+      expect(retryAction).toBeEnabled();
+      expect(screen.getByText(charityCopy.retryDecisionHelp)).toBeVisible();
+      rejected.checkForRetry.mockResolvedValueOnce(false);
+      await rendered.user.click(retryAction);
+      const dialog = screen.getByRole('alertdialog');
+      expect(dialog).toHaveTextContent(charityCopy.retryDecisionHelp);
+      await rendered.user.click(within(dialog).getByRole('button', { name: retryLabel }));
+      expect(rejected.checkForRetry).toHaveBeenCalledTimes(1);
+      expect(rejected.mutateAsync).toHaveBeenCalledTimes(1);
     },
   );
 });

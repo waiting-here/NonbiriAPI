@@ -1,5 +1,5 @@
 import { decimalAmount, scaledAmount } from '@shared/inactivity/amounts';
-import { validLoanConfig } from '@shared/operations/loans';
+import { loanMilli, MAX_LOAN_MILLI, type LoanConfig } from '@shared/operations/loans';
 import type { ActivitiesConfig } from '../operations/economy';
 
 // The write grammar accepts e.g. 2.500, unlike a canonical API response.
@@ -26,9 +26,36 @@ export function normalizedConfig(config: ActivitiesConfig): ActivitiesConfig {
   };
 }
 
+export const tierFields = ['first', 'second', 'third'] as const;
+
+// Validate the full edits before converting them or building a repayment preview.
+export function checkLoanDraft(config: LoanConfig) {
+  const a = activityAmount(config.loan_a);
+  const b = activityAmount(config.loan_b);
+  const issues: Partial<Record<ConfigKey, 'amount' | 'order' | 'limit' | 'ratio'>> = {};
+  if (!a || a === '0' || loanMilli(a) >= 1000n) issues.disbursement = 'ratio';
+  const repayment = b ? loanMilli(b) : 0n;
+  const limit = repayment > 1000n ? MAX_LOAN_MILLI / repayment : null;
+  if (limit === null) issues.repayment = 'ratio';
+  else if (limit < BigInt(tierFields.length)) issues.repayment = 'limit';
+  const tiers = config.loan_tiers.map((value) => {
+    if (!/^[1-9][0-9]{0,12}$/.test(value)) return null;
+    const amount = BigInt(value);
+    return amount * 1000n <= MAX_LOAN_MILLI ? amount : null;
+  });
+  tiers.forEach((value, index) => {
+    const key = tierFields[index];
+    const previous = tiers[index - 1];
+    if (value === null) issues[key] = 'amount';
+    else if (previous != null && value <= previous) issues[key] = 'order';
+    else if (!issues.repayment && limit !== null && value > limit) issues[key] = 'limit';
+  });
+  return { issues, limit, valid: Object.keys(issues).length === 0 };
+}
+
 export function validConfig(config: ActivitiesConfig) {
   return (
-    validLoanConfig(normalizedConfig(config)) &&
+    checkLoanDraft(config).valid &&
     activityAmount(config.welfare.threshold) !== null &&
     activityAmount(config.welfare.cap) !== null
   );

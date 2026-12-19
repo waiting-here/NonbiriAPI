@@ -1,8 +1,10 @@
+import { validDiscordID } from '@shared/utils/identifiers';
 import { apiFetch } from '@shared/query/http';
 import type { ManagementRole } from '@shared/operations/managedUsers';
 import { decoded, idempotentOptions, queryPath } from '@shared/operations/api';
 import {
   array,
+  decimal,
   decimalID,
   invalidResponse,
   oneOf,
@@ -16,21 +18,29 @@ import {
   type PageSize,
 } from '@shared/operations/pageNumbers';
 
-export function validDiscordID(value: string): boolean {
-  return /^[1-9][0-9]{0,19}$/.test(value) && BigInt(value) <= (1n << 64n) - 1n;
-}
 export interface BlacklistEntry {
   discord_id: string;
   reason: string;
   created_at: number;
   user_id: string | null;
+  version?: string;
+  event_count?: string;
   first_actor_kind: 'admin' | 'steward5' | 'steward6' | 'automatic' | 'unknown';
   first_actor_user_id: string | null;
 }
 function entry(value: unknown): BlacklistEntry {
   const root = record(
     value,
-    ['discord_id', 'reason', 'created_at', 'user_id', 'first_actor_kind', 'first_actor_user_id'],
+    [
+      'discord_id',
+      'reason',
+      'created_at',
+      'user_id',
+      'first_actor_kind',
+      'first_actor_user_id',
+      'version',
+      'event_count',
+    ],
     'blacklist entry',
     ['discord_id', 'reason', 'created_at', 'user_id'],
   );
@@ -38,6 +48,12 @@ function entry(value: unknown): BlacklistEntry {
   if (!validDiscordID(id)) invalidResponse('Discord ID');
   return {
     discord_id: id,
+    version:
+      typeof root.version === 'string' && /^[0-9a-f]{64}$/.test(root.version)
+        ? root.version
+        : undefined,
+    event_count:
+      root.event_count === undefined ? undefined : decimal(root.event_count, 'reason count'),
     reason: string(root.reason, 'blacklist reason', { min: 1, multiline: true }),
     created_at: unixSecond(root.created_at, 'blacklist creation time'),
     user_id: root.user_id === null ? null : decimalID(root.user_id, 'blacklisted user'),
@@ -105,10 +121,10 @@ export function addBlacklist(
     idempotentOptions(key, { method: 'POST', json: { discord_id, reason }, signal }),
   );
 }
-export function removeBlacklist(id: string, key: string, signal?: AbortSignal) {
+export function removeBlacklist(id: string, version: string, key: string, signal: AbortSignal) {
   return apiFetch<void>(
     `/admin/api/blacklist/${encodeURIComponent(id)}/remove`,
-    idempotentOptions(key, { method: 'POST', signal }),
+    idempotentOptions(key, { method: 'POST', json: { expected_version: version }, signal }),
   );
 }
 

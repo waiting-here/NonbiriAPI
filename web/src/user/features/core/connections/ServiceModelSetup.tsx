@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChoiceRow, Field, Note, Sheet, Tabs } from '@shared/components/ui';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { usePagePager } from '@shared/operations/usePagePager';
+import { useSearchError } from '@shared/operations/useSearchError';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
 import type { CatalogEntry, Endpoint, EndpointKey } from '../types';
 import type { DiscoveryModel, DiscoverySource } from './types';
@@ -22,7 +23,13 @@ export function ServiceModelSetup({
   autoRefresh = false,
   onAutoRefreshStarted,
   onLockChange,
+  manualActive,
+  manualRequest = 0,
+  onManualChange,
 }: {
+  manualActive?: boolean;
+  manualRequest?: number;
+  onManualChange?: (active: boolean) => void;
   onLockChange?: (locked: boolean) => void;
   accountId: string;
   entry: Endpoint;
@@ -37,13 +44,17 @@ export function ServiceModelSetup({
     onLockChange?.(batchLocked);
     return () => onLockChange?.(false);
   }, [batchLocked, onLockChange]);
-  const [view, setView] = useState<'automatic' | 'manual'>(
-    autoRefresh && !entryKey.discovery_source_id ? 'manual' : 'automatic',
-  );
+  // The endpoint owns its catalog in the URL. Setup forms have no such route.
+  const [localManual, setLocalManual] = useState(autoRefresh && !entryKey.discovery_source_id);
+  const view = (manualActive ?? localManual) ? 'manual' : 'automatic';
+  const manualEditor = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<DiscoveryModel[]>([]);
   const [manageManual, setManageManual] = useState(true);
   const [listSettingsOpen, setListSettingsOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [searchDraft, setSearchDraft] = useState('');
+  const searchError = useSearchError(searchDraft.trim(), 512);
+  const unapplied = searchDraft.trim() !== search || Boolean(searchError);
   const [selectionError, setSelectionError] = useState<Error>();
   const [selecting, setSelecting] = useState(false);
   const selectionRequest = useRef<AbortController | null>(null);
@@ -63,16 +74,28 @@ export function ServiceModelSetup({
     pageSizeParam: `manual_${entryKey.id}_page_size`,
   });
   const editingManual = view === 'manual' && manageManual;
-  const pager = editingManual ? manualPager : selectionPager;
-  const catalog = useNumberedCatalog(
+  const [manualVisited, setManualVisited] = useState(editingManual);
+  if (editingManual && !manualVisited) setManualVisited(true);
+  // The editor owns unsaved text and any unresolved operation. Keep its
+  // unfiltered page independent of the search or selection currently shown.
+  const manualCatalog = useNumberedCatalog(
+    accountId,
+    entry.id,
+    entryKey.id,
+    'manual',
+    { page: manualPager.page, pageSize: manualPager.pageSize },
+    editingManual,
+  );
+  const choices = useNumberedCatalog(
     accountId,
     entry.id,
     entryKey.id,
     view,
-    { page: pager.page, pageSize: pager.pageSize },
-    true,
-    editingManual ? '' : search,
+    { page: selectionPager.page, pageSize: selectionPager.pageSize },
+    !editingManual,
+    search,
   );
+  const catalog = editingManual ? manualCatalog : choices;
   const refresh = useConnectionOperation(accountId, () => undefined);
   const available =
     entry.enabled &&
@@ -142,9 +165,10 @@ export function ServiceModelSetup({
       return [...byName.values()];
     });
   };
+  const selectionDisabled = batchLocked || selecting || catalog.isPlaceholderData || unapplied;
   const selectMatches = async () => {
     const snapshot = catalog.data;
-    if (!snapshot?.selection_revision || selecting) return;
+    if (!snapshot?.selection_revision || selectionDisabled) return;
     const request = new AbortController();
     selectionRequest.current = request;
     setSelecting(true);
@@ -175,6 +199,39 @@ export function ServiceModelSetup({
     setSelecting(false);
     setSelectionError(undefined);
   };
+  // Restoring a history entry changes the catalog without asking the
+  // editor to take focus. An explicit menu command does both.
+  const [lastTarget, setLastTarget] = useState({ view, manualRequest });
+  if (view !== lastTarget.view || manualRequest !== lastTarget.manualRequest) {
+    setLastTarget({ view, manualRequest });
+    setSelecting(false);
+    setSelectionError(undefined);
+    setManageManual(true);
+  }
+  useLayoutEffect(() => {
+    selectionRequest.current?.abort();
+  }, [view, manualRequest]);
+  const focusedRequest = useRef(0);
+  useLayoutEffect(() => {
+    if (view !== 'manual' || focusedRequest.current === manualRequest) return;
+    // The menu returns focus to its trigger while closing. Wait until the
+    // editor is visible, but don't follow a delayed key over another control.
+    const frame = requestAnimationFrame(() => {
+      focusedRequest.current = manualRequest;
+      const editor = manualEditor.current;
+      if (!editor || editor.hidden) return;
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== document.body &&
+        !editor.closest('.services-key-table')?.contains(active)
+      )
+        return;
+      editor.focus({ preventScroll: true });
+      editor.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [view, manualRequest]);
   return (
     <div className="nb-stack service-key-models">
       <div className="nb-stack nb-stack--sm">
@@ -257,15 +314,17 @@ export function ServiceModelSetup({
         ]}
         onChange={(next) => {
           changeScope();
-          setView(next);
-          setManageManual(true);
+          (onManualChange ?? setLocalManual)(next === 'manual');
         }}
       >
         {view === 'manual' ? (
           <button
             type="button"
             className="nb-btn nb-btn--secondary"
-            onClick={() => setManageManual(!manageManual)}
+            onClick={() => {
+              changeScope();
+              setManageManual(!manageManual);
+            }}
           >
             {t(
               manageManual
@@ -277,109 +336,127 @@ export function ServiceModelSetup({
         <CatalogSearch
           visible={!editingManual}
           search={search}
+          searchDraft={searchDraft}
+          error={searchError}
+          onDraftChange={(value) => {
+            changeScope();
+            setSearchDraft(value);
+          }}
           onApply={(value) => {
             changeScope();
             setSearch(value);
+            if (!value) setSearchDraft('');
           }}
         />
-        {editingManual ? (
-          <PairManualCatalog
-            accountId={accountId}
-            endpointId={entry.id}
-            keyId={entryKey.id}
-            catalog={catalog}
-            pager={manualPager}
-          />
-        ) : (
+        {manualVisited ? (
+          <div
+            ref={manualEditor}
+            hidden={!editingManual}
+            tabIndex={-1}
+            data-page-results=""
+            role="group"
+            aria-label={t('user.services.manualModels')}
+          >
+            <PairManualCatalog
+              key={scopeKey}
+              accountId={accountId}
+              endpointId={entry.id}
+              keyId={entryKey.id}
+              catalog={manualCatalog}
+              pager={manualPager}
+            />
+          </div>
+        ) : null}
+        {!editingManual ? (
           <>
             {selectionError ? (
               <CoreErrorPanel compact error={selectionError} onRetry={() => void selectMatches()} />
             ) : null}
-            {catalog.isPending ? (
-              <CoreLoading compact />
-            ) : catalog.error ? (
-              <CoreErrorPanel
-                compact
-                error={catalog.error}
-                onRetry={() => void catalog.refetch()}
-              />
-            ) : (
-              <div className="nb-stack">
-                {models?.length ? (
-                  <>
-                    <div className="nb-actions">
-                      <button
-                        type="button"
-                        className="nb-btn nb-btn--secondary"
-                        disabled={batchLocked || selecting || catalog.isPlaceholderData}
-                        onClick={() => selectRows(models)}
-                      >
-                        {t('user.services.selectPage', { count: models.length })}
-                      </button>
-                      {catalog.data &&
-                      Number(catalog.data.pagination.total_items) > models.length ? (
-                        catalog.data.selection_revision ? (
-                          <button
-                            type="button"
-                            className="nb-btn nb-btn--secondary"
-                            disabled={batchLocked || selecting || catalog.isPlaceholderData}
-                            onClick={() => void selectMatches()}
-                          >
-                            {t('user.services.selectMatches', {
-                              count: catalog.data.pagination.total_items,
-                            })}
-                          </button>
-                        ) : (
-                          <span className="nb-small">{t('user.services.narrowMatches')}</span>
-                        )
-                      ) : null}
-                    </div>
-                    <div className="service-model-grid">
-                      {models.map((row) => (
-                        <ChoiceRow
-                          key={row.id}
-                          label={<span className="core-mono">{row.upstream_model_id}</span>}
-                          checked={selected.some(
-                            (item) => item.upstream_model_id === row.upstream_model_id,
-                          )}
-                          disabled={batchLocked || selecting || catalog.isPlaceholderData}
-                          onChange={(checked) =>
-                            checked
-                              ? selectRows([row])
-                              : setSelected((current) =>
-                                  current.filter(
-                                    (item) => item.upstream_model_id !== row.upstream_model_id,
-                                  ),
-                                )
-                          }
-                        />
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <Note>
-                    {t(
-                      search
-                        ? 'user.services.noMatchingModels'
-                        : view === 'manual'
-                          ? 'user.services.manualListEmpty'
-                          : 'user.services.pulledListEmpty',
-                    )}
-                  </Note>
-                )}
-                {catalog.data ? (
-                  <PagePagination
-                    metadata={catalog.data.pagination}
-                    requestedPage={pager.page}
-                    busy={catalog.isFetching}
-                    onPageChange={pager.setPage}
-                    onPageSizeChange={pager.setPageSize}
-                  />
-                ) : null}
-              </div>
-            )}
+            <div {...selectionPager.results(t('user.services.modelsForKey', { key: keyLabel }))}>
+              {catalog.isPending ? (
+                <CoreLoading compact />
+              ) : catalog.error ? (
+                <CoreErrorPanel
+                  compact
+                  error={catalog.error}
+                  onRetry={() => void catalog.refetch()}
+                />
+              ) : (
+                <div className="nb-stack">
+                  {models?.length ? (
+                    <>
+                      <div className="nb-actions">
+                        <button
+                          type="button"
+                          className="nb-btn nb-btn--secondary"
+                          disabled={selectionDisabled}
+                          onClick={() => selectRows(models)}
+                        >
+                          {t('user.services.selectPage', { count: models.length })}
+                        </button>
+                        {catalog.data &&
+                        Number(catalog.data.pagination.total_items) > models.length ? (
+                          catalog.data.selection_revision ? (
+                            <button
+                              type="button"
+                              className="nb-btn nb-btn--secondary"
+                              disabled={selectionDisabled}
+                              onClick={() => void selectMatches()}
+                            >
+                              {t('user.services.selectMatches', {
+                                count: catalog.data.pagination.total_items,
+                              })}
+                            </button>
+                          ) : (
+                            <span className="nb-small">{t('user.services.narrowMatches')}</span>
+                          )
+                        ) : null}
+                      </div>
+                      <div className="service-model-grid">
+                        {models.map((row) => (
+                          <ChoiceRow
+                            key={row.id}
+                            label={<span className="core-mono">{row.upstream_model_id}</span>}
+                            checked={selected.some(
+                              (item) => item.upstream_model_id === row.upstream_model_id,
+                            )}
+                            disabled={selectionDisabled}
+                            onChange={(checked) =>
+                              checked
+                                ? selectRows([row])
+                                : setSelected((current) =>
+                                    current.filter(
+                                      (item) => item.upstream_model_id !== row.upstream_model_id,
+                                    ),
+                                  )
+                            }
+                          />
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <Note>
+                      {t(
+                        search
+                          ? 'user.services.noMatchingModels'
+                          : view === 'manual'
+                            ? 'user.services.manualListEmpty'
+                            : 'user.services.pulledListEmpty',
+                      )}
+                    </Note>
+                  )}
+                  {catalog.data ? (
+                    <PagePagination
+                      metadata={catalog.data.pagination}
+                      {...selectionPager.controls}
+                      busy={catalog.isFetching || unapplied}
+                    />
+                  ) : null}
+                </div>
+              )}
+            </div>
           </>
-        )}
+        ) : null}
         {selected.length ? (
           <div className="nb-stack">
             <div className="nb-between">
@@ -390,7 +467,10 @@ export function ServiceModelSetup({
                 type="button"
                 className="nb-btn nb-btn--ghost nb-btn--sm"
                 disabled={batchLocked}
-                onClick={() => setSelected([])}
+                onClick={() => {
+                  changeScope();
+                  setSelected([]);
+                }}
               >
                 {t('user.services.clearSelected')}
               </button>
@@ -413,46 +493,51 @@ export function ServiceModelSetup({
 function CatalogSearch({
   visible,
   search,
+  searchDraft,
+  error,
+  onDraftChange,
   onApply,
 }: {
   visible: boolean;
   search: string;
+  searchDraft: string;
+  error?: string;
+  onDraftChange: (value: string) => void;
   onApply: (value: string) => void;
 }) {
   const { t } = useTranslation();
-  const [searchDraft, setSearchDraft] = useState('');
   if (!visible) return null;
   return (
     <form
       className="nb-actions service-model-search"
       onSubmit={(event) => {
         event.preventDefault();
-        onApply(searchDraft.trim());
+        if (!error) onApply(searchDraft.trim());
       }}
     >
-      <Field label={t('user.charity.searchModels')}>
+      <Field
+        label={t('user.charity.searchModels')}
+        error={error}
+        help={
+          !error && searchDraft.trim() !== search
+            ? t('user.services.searchBeforeSelect')
+            : undefined
+        }
+      >
         {(props) => (
           <input
             {...props}
             type="search"
-            maxLength={512}
             value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
+            onChange={(event) => onDraftChange(event.target.value)}
           />
         )}
       </Field>
-      <button type="submit" className="nb-btn nb-btn--secondary">
+      <button type="submit" className="nb-btn nb-btn--secondary" disabled={Boolean(error)}>
         {t('common.search')}
       </button>
       {search || searchDraft ? (
-        <button
-          type="button"
-          className="nb-btn nb-btn--ghost"
-          onClick={() => {
-            onApply('');
-            setSearchDraft('');
-          }}
-        >
+        <button type="button" className="nb-btn nb-btn--ghost" onClick={() => onApply('')}>
           {t('common.resetFilter')}
         </button>
       ) : null}

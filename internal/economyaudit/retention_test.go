@@ -285,6 +285,7 @@ func TestLedgerRetentionProtectsSettlementAndHeldRequest(t *testing.T) {
 	}
 	assertReserve(0)
 	hold := auditID(t, "lgh_")
+	var logID int64
 	f.tx(t, func(tx *sql.Tx) {
 		if err := ledger.ValidateRecovery(ctx, tx); err != nil {
 			t.Fatal(err)
@@ -304,11 +305,44 @@ func TestLedgerRetentionProtectsSettlementAndHeldRequest(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		id, _ := result.LastInsertId()
-		if _, e = tx.Exec(`INSERT INTO legal_holds(id,object_kind,object_ref,state,revision,basis,created_by_user_id,created_at,expires_at) VALUES(?,'request_log',?,'active',1,'test hold',?,?,?)`, hold, strconv.FormatInt(id, 10), f.admin, auditNow, auditNow+3600); e != nil {
+		logID, e = result.LastInsertId()
+		if e != nil {
 			t.Fatal(e)
 		}
 	})
+
+	// The read pool can see that settlement finished, but the hold will
+	// only be visible once retention acquires the writer.
+	waitCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	checked := make(chan error, 1)
+	f.tx(t, func(tx *sql.Tx) {
+		before := f.database.Stats().WaitCount
+		go func() {
+			result, err := ledger.RetainDetails(waitCtx, f.store, auditNow+1, 3)
+			if err == nil && result.Processed != 1 {
+				err = errors.New("expected one reservation recheck")
+			}
+			checked <- err
+		}()
+		ticker := time.NewTicker(time.Millisecond)
+		defer ticker.Stop()
+		for f.database.Stats().WaitCount == before {
+			select {
+			case <-waitCtx.Done():
+				t.Fatal("retention did not reach the writer", waitCtx.Err())
+			case err := <-checked:
+				t.Fatal("recheck returned before the hold was committed", err)
+			case <-ticker.C:
+			}
+		}
+		if _, e := tx.Exec(`INSERT INTO legal_holds(id,object_kind,object_ref,state,revision,basis,created_by_user_id,created_at,expires_at) VALUES(?,'request_log',?,'active',1,'test hold',?,?,?)`, hold, strconv.FormatInt(logID, 10), f.admin, auditNow, auditNow+3600); e != nil {
+			t.Fatal(e)
+		}
+	})
+	if err := <-checked; err != nil {
+		t.Fatal(err)
+	}
 	drainLedgerRetention(t, f, auditNow+1)
 	assertReserve(0)
 	if _, err := f.database.Exec(`UPDATE legal_holds SET state='released',revision=2,ended_by_user_id=?,ended_at=?,end_reason='resolved',retain_until=? WHERE id=?`, f.admin, auditNow+2, auditNow+2+400*86400, hold); err != nil {

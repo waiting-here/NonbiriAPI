@@ -29,6 +29,7 @@ export default defineConfig({
     'shared-credential-deletion.spec.ts',
     'donation-compatibility.spec.ts',
     'donation-context.spec.ts',
+    'donation-recovery.spec.ts',
     'recurring-discounts.spec.ts',
     'model-quotas.spec.ts',
     'key-queue.spec.ts',

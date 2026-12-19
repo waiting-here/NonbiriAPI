@@ -1,3 +1,5 @@
+import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { keepsSettingsEditor } from './settingsNavigation';
 import { CopyValue } from '@shared/components/CopyValue';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { useRef, useState } from 'react';
@@ -126,6 +128,10 @@ export function ChatGPTConnection({ account, active }: { account: string; active
   const localUsage = status.data?.local_usage;
   return (
     <Panel aria-label={t('common.agent.drivers.connection')}>
+      <DraftLeaveGuard
+        dirty={!!filename || action.isPending || unresolved}
+        allowNavigation={keepsSettingsEditor}
+      />
       <PanelHead
         title={t('common.agent.drivers.connection')}
         description={t('common.agent.drivers.connectionHelp')}

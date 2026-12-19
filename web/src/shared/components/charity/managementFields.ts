@@ -1,10 +1,10 @@
+import { normalizeCreditInput, wholeNumberInput } from '@shared/utils/numberInput';
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
 import {
   containsForbiddenControl as hasForbiddenControl,
   normalizePublicDescription,
   type CharityRole,
   type CharityState,
-  type DonationStatus,
   type TokenPrices,
 } from '@shared/operations/charity';
 import { managementResourceID } from '@shared/operations/charityModelPages';
@@ -51,8 +51,6 @@ export function samePageFamily(
 
 export const charityCopyKey = (role: CharityRole, key: string) =>
   `${role === 'admin' ? 'admin.charity' : 'user.steward'}.${key}`;
-export const charityStatusKey = (role: CharityRole, status: DonationStatus) =>
-  charityCopyKey(role, `status.${status}`);
 export const charityStateKey = (state: CharityState) =>
   `common.operations.charity.charityState.${state}`;
 export const reviewerRoleKey = (role: 'admin' | 'steward') =>
@@ -74,7 +72,7 @@ export const tokenPriceCopyKey = (
   );
 
 export const MAX_MONEY_MILLI = 9_000_000_000_000_000n;
-export const MAX_TOKEN_RESERVE = 2_147_483_647;
+const MAX_TOKEN_RESERVE = 2_147_483_647;
 export const MAX_UNIX_SECOND = 253_402_300_799;
 export const CANONICAL_DECIMAL = /^(0|[1-9][0-9]*)$/;
 export const MODEL_LEVELS = [1, 2, 3, 4, 5, 6] as const;
@@ -100,6 +98,19 @@ export function validPublicDescription(value: string): boolean {
   }
 }
 
+export function focusPriceInput(input: HTMLInputElement | null | undefined) {
+  if (!input) return;
+  for (
+    let fold = input.closest('details');
+    fold;
+    fold = fold.parentElement?.closest('details') ?? null
+  ) {
+    fold.open = true;
+  }
+  input.focus({ preventScroll: true });
+  input.scrollIntoView?.({ block: 'center' });
+}
+
 export function validCount(value: string | null): boolean {
   if (value === null) return true;
   if (!CANONICAL_DECIMAL.test(value)) return false;
@@ -112,6 +123,7 @@ export function validCount(value: string | null): boolean {
 
 export function validAmount(value: string | null): boolean {
   if (value === null) return true;
+  if (value.length > '9000000000000.000'.length) return false;
   try {
     amount(value, 'credits', false, MAX_MONEY_MILLI);
     return true;
@@ -121,9 +133,11 @@ export function validAmount(value: string | null): boolean {
 }
 
 export function validTokenReserveCredits(value: string | null): boolean {
-  return value === null || (value !== '0' && validAmount(value));
+  if (value === null) return true;
+  const reserve = normalizeCreditInput(value);
+  return reserve !== '0' && validAmount(reserve);
 }
 
-export function validTokenReserve(value: number): boolean {
-  return Number.isSafeInteger(value) && value >= 0 && value <= MAX_TOKEN_RESERVE;
+export function tokenReserveInput(raw: string): number | null {
+  return wholeNumberInput(raw, 0, MAX_TOKEN_RESERVE);
 }

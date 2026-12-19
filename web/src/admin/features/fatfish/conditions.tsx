@@ -4,7 +4,7 @@ import type { Condition, NodeRecord } from './api';
 
 type Kind = 'none' | 'all' | 'any' | 'passed' | 'stars' | 'passed_count' | 'total_stars';
 const kinds: Kind[] = ['none', 'all', 'any', 'passed', 'stars', 'passed_count', 'total_stars'];
-export function conditionKind(value: Condition): Kind {
+function conditionKind(value: Condition): Kind {
   const key = Object.keys(value)[0];
   return kinds.includes(key as Kind) ? (key as Kind) : 'none';
 }
@@ -26,52 +26,6 @@ function create(kind: Kind, nodes: NodeRecord[]): Condition {
       return { total_stars: 1 };
   }
 }
-export function conditionReferences(value: Condition): string[] {
-  if ('all' in value) return value.all.flatMap(conditionReferences);
-  if ('any' in value) return value.any.flatMap(conditionReferences);
-  if ('passed' in value) return [value.passed];
-  if ('stars' in value) return [value.stars.node];
-  return [];
-}
-export function validateCondition(
-  value: Condition,
-  ids: Set<string>,
-  depth = 1,
-  budget = { count: 0 },
-): string | null {
-  if (depth === 1 && new TextEncoder().encode(JSON.stringify(value)).byteLength > 32768)
-    return 'Condition exceeds 32 KiB';
-  budget.count++;
-  if (depth > 8 || budget.count > 128) return 'Condition exceeds depth 8 or 128 entries';
-  if ('all' in value || 'any' in value) {
-    const children = 'all' in value ? value.all : value.any;
-    if (!children.length) return 'All/any group needs at least one child';
-    for (const child of children) {
-      const error = validateCondition(child, ids, depth + 1, budget);
-      if (error) return error;
-    }
-  } else if ('passed' in value && !ids.has(value.passed))
-    return 'Condition references an unknown node';
-  else if (
-    'stars' in value &&
-    (!ids.has(value.stars.node) ||
-      !Number.isInteger(value.stars.min) ||
-      value.stars.min < 1 ||
-      value.stars.min > 3)
-  )
-    return 'Star prerequisite is invalid';
-  else if (
-    'passed_count' in value &&
-    (!Number.isSafeInteger(value.passed_count) || value.passed_count < 0)
-  )
-    return 'Passed count is invalid';
-  else if (
-    'total_stars' in value &&
-    (!Number.isSafeInteger(value.total_stars) || value.total_stars < 0)
-  )
-    return 'Total stars is invalid';
-  return null;
-}
 export function ConditionEditor({
   value,
   nodes,
@@ -88,11 +42,17 @@ export function ConditionEditor({
   const text = useFatFishText(),
     kind = conditionKind(value);
   const choices = nodes;
+  const current = nodes.findIndex((n) => n.id === currentID);
+  const recommended =
+    current > 0 ? nodes[current - 1] : current === 0 ? (nodes[1] ?? nodes[0]) : nodes.at(-1);
+  const tooHigh =
+    ('passed_count' in value && value.passed_count > nodes.length) ||
+    ('total_stars' in value && value.total_stars > nodes.length * 3);
   const nodeOptions = (
     <>
-      {choices.map((node) => (
+      {choices.map((node, index) => (
         <option key={node.id} value={node.id}>
-          {node.order + 1}. {node.title}
+          {index + 1}. {node.title}
           {node.id === currentID ? text('this_node') : ''}
         </option>
       ))}
@@ -106,13 +66,23 @@ export function ConditionEditor({
             <select
               {...props}
               value={kind}
-              onChange={(event) => onChange(create(event.target.value as Kind, choices))}
+              onChange={(event) =>
+                onChange(create(event.target.value as Kind, recommended ? [recommended] : []))
+              }
             >
               <option value="none">{text('always')}</option>
-              <option value="all">{text('all_of')}</option>
-              <option value="any">{text('any_of')}</option>
-              <option value="passed">{text('passed_node')}</option>
-              <option value="stars">{text('node_stars')}</option>
+              <option value="all" disabled={depth >= 8}>
+                {text('all_of')}
+              </option>
+              <option value="any" disabled={depth >= 8}>
+                {text('any_of')}
+              </option>
+              <option value="passed" disabled={!choices.length}>
+                {text('passed_node')}
+              </option>
+              <option value="stars" disabled={!choices.length}>
+                {text('node_stars')}
+              </option>
               <option value="passed_count">{text('passed_count')}</option>
               <option value="total_stars">{text('total_stars')}</option>
             </select>
@@ -207,9 +177,9 @@ export function ConditionEditor({
                   type="number"
                   min={1}
                   max={3}
-                  value={value.stars.min}
+                  value={Number.isFinite(value.stars.min) ? value.stars.min : ''}
                   onChange={(event) =>
-                    onChange({ stars: { ...value.stars, min: Number(event.target.value) } })
+                    onChange({ stars: { ...value.stars, min: event.target.valueAsNumber } })
                   }
                 />
               )}
@@ -224,8 +194,8 @@ export function ConditionEditor({
                 type="number"
                 min={0}
                 max={128}
-                value={value.passed_count}
-                onChange={(event) => onChange({ passed_count: Number(event.target.value) })}
+                value={Number.isFinite(value.passed_count) ? value.passed_count : ''}
+                onChange={(event) => onChange({ passed_count: event.target.valueAsNumber })}
               />
             )}
           </Field>
@@ -238,13 +208,17 @@ export function ConditionEditor({
                 type="number"
                 min={0}
                 max={384}
-                value={value.total_stars}
-                onChange={(event) => onChange({ total_stars: Number(event.target.value) })}
+                value={Number.isFinite(value.total_stars) ? value.total_stars : ''}
+                onChange={(event) => onChange({ total_stars: event.target.valueAsNumber })}
               />
             )}
           </Field>
         ) : null}
       </Fields>
+      {'any' in value && value.any.some((child) => !Object.keys(child).length) ? (
+        <p className="nb-small">{text('cond_trivial')}</p>
+      ) : null}
+      {tooHigh ? <p className="nb-small">{text('cond_excess')}</p> : null}
     </div>
   );
 }

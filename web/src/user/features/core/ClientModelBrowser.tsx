@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { CopyValue } from '@shared/components/CopyValue';
@@ -54,16 +54,8 @@ export default function ModelBrowser({
     ? charity.data?.models.map((model) => ({ name: model.fullName, types: model.modelTypes }))
     : own.data?.data.map((model) => ({ name: model.full_name, types: model.model_types }));
   const [invalid, setInvalid] = useState(false);
-  const resultsTitle = useRef<HTMLHeadingElement>(null);
   const resultsId = useId();
-  const focusNextPage = useRef(false);
   const pagination = query.data?.pagination;
-  useEffect(() => {
-    if (focusNextPage.current && !query.isPlaceholderData && !query.isPending) {
-      resultsTitle.current?.focus();
-      focusNextPage.current = false;
-    }
-  }, [pagination, query.isPending, query.isPlaceholderData]);
 
   const search = () => {
     const next = view.draft.trim();
@@ -89,7 +81,6 @@ export default function ModelBrowser({
   };
   const changePage = (window: Partial<PageWindow>) => {
     if (window.page === view.page && (window.pageSize ?? view.pageSize) === view.pageSize) return;
-    focusNextPage.current = true;
     updateView(window);
   };
 
@@ -126,7 +117,7 @@ export default function ModelBrowser({
         activeCount={view.query ? 1 : 0}
       />
       <div className="api-model-browser__head">
-        <h3 ref={resultsTitle} tabIndex={-1}>
+        <h3 id={resultsId} tabIndex={-1} data-page-results="">
           {t('user.core.keys.availableModels')}
         </h3>
         <Button
@@ -194,6 +185,7 @@ export default function ModelBrowser({
       )}
       {pagination && !query.isError && !query.isPlaceholderData ? (
         <PagePagination
+          resultsId={resultsId}
           metadata={pagination}
           requestedPage={view.page}
           busy={query.isFetching}

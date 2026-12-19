@@ -1,6 +1,7 @@
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
-import { useDrawerOverlay } from '@shared/components/OverlaySurface';
+import { DrawerHeader } from '@shared/components/DrawerHeader';
+import { useDrawerOverlay } from '@shared/components/overlayBehavior';
 import { MfaChallenge } from '../features/mfa/MfaChallenge';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -25,7 +26,7 @@ import { ThemeToggle } from '@shared/theme/ThemeToggle';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { routePath } from '@shared/routing/routeRegistry';
 import { useStationTitle } from '@shared/routing/useStationTitle';
-import { SHELL_DRAWER_MEDIA_QUERY } from '@shared/styles/tokens';
+
 import { useUserSession } from '../data';
 import {
   captureStationSession,
@@ -162,13 +163,9 @@ export function UserLayout() {
     // The menu button is intentionally hidden on desktop. Only restore focus
     // when the drawer can actually be opened, otherwise a desktop navigation
     // click would move focus to an invisible control.
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia(SHELL_DRAWER_MEDIA_QUERY.user).matches
-    ) {
-      menuButtonRef.current?.focus({ preventScroll: true });
-    }
+    const trigger = menuButtonRef.current;
+    if (trigger && getComputedStyle(trigger).display !== 'none')
+      trigger.focus({ preventScroll: true });
   }, []);
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
@@ -202,16 +199,19 @@ export function UserLayout() {
   const drawerProps = useDrawerOverlay(menuOpen, closeMenu, navRef);
 
   useEffect(() => {
-    if (!menuOpen || typeof window === 'undefined' || typeof window.matchMedia !== 'function')
-      return;
-    const media = window.matchMedia(SHELL_DRAWER_MEDIA_QUERY.user);
-    const closeForDesktop = (event?: MediaQueryListEvent) => {
-      if (event && event.matches) return;
-      if (!media.matches) setMenuOpen(false);
+    const trigger = menuButtonRef.current;
+    if (!menuOpen || !trigger) return;
+    const closeForDesktop = () => {
+      if (getComputedStyle(trigger).display === 'none') setMenuOpen(false);
     };
     closeForDesktop();
-    media.addEventListener('change', closeForDesktop);
-    return () => media.removeEventListener('change', closeForDesktop);
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(closeForDesktop);
+      observer.observe(trigger);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', closeForDesktop);
+    return () => window.removeEventListener('resize', closeForDesktop);
   }, [menuOpen]);
 
   const signedIn = !logoutRequested && Boolean(session.data?.user);
@@ -439,16 +439,7 @@ export function UserLayout() {
                   </li>
                 )}
               </ul>
-              {menuOpen && (
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--secondary nb-drawer-close"
-                  aria-label={t('shell.closeMenu')}
-                  onClick={closeMenu}
-                >
-                  <Icon name="close" />
-                </button>
-              )}
+              {menuOpen && <DrawerHeader onClose={closeMenu} />}
             </nav>
           </FocusScope>
           {signedIn && menuOpen ? (

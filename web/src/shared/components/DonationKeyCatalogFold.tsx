@@ -234,37 +234,37 @@ function DonationKeyCatalogBody({
         }
       />
 
-      {query.isPending ? (
-        <LoadingState />
-      ) : query.error ? (
-        <ErrorState error={query.error} onRetry={lost ? undefined : () => void query.refetch()} />
-      ) : items.length === 0 ? (
-        <p className="nb-small nb-muted">
-          {t(
-            committedQ
-              ? 'common.connections.keyCatalog.emptySearch'
-              : 'common.connections.keyCatalog.empty',
-          )}
-        </p>
-      ) : (
-        <DataTable
-          dense
-          caption={t('common.connections.keyCatalog.title')}
-          rows={items}
-          rowKey={(item) =>
-            `${item.discovery_source_id ?? ''}:${item.discovery_source_revision ?? ''}:${item.model_id}`
-          }
-          columns={columns}
-        />
-      )}
+      <div {...pager.results(t('common.connections.keyCatalog.title'))}>
+        {query.isPending ? (
+          <LoadingState />
+        ) : query.error ? (
+          <ErrorState error={query.error} onRetry={lost ? undefined : () => void query.refetch()} />
+        ) : items.length === 0 ? (
+          <p className="nb-small nb-muted">
+            {t(
+              committedQ
+                ? 'common.connections.keyCatalog.emptySearch'
+                : 'common.connections.keyCatalog.empty',
+            )}
+          </p>
+        ) : (
+          <DataTable
+            dense
+            caption={t('common.connections.keyCatalog.title')}
+            rows={items}
+            rowKey={(item) =>
+              `${item.discovery_source_id ?? ''}:${item.discovery_source_revision ?? ''}:${item.model_id}`
+            }
+            columns={columns}
+          />
+        )}
+      </div>
 
       {query.data ? (
         <PagePagination
           metadata={query.data.pagination}
-          requestedPage={pager.page}
+          {...pager.controls}
           busy={query.isFetching}
-          onPageChange={pager.setPage}
-          onPageSizeChange={pager.setPageSize}
         />
       ) : null}
     </div>

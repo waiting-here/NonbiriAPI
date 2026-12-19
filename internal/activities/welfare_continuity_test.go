@@ -37,7 +37,7 @@ func TestWelfareContinuityAcrossAccountTurnoverAndOriginalExpiry(t *testing.T) {
 	prepareContinuityWelfare(t, fixture)
 	claim := func(user int64) error {
 		_, _, err := fixture.repository.ClaimWelfare(context.Background(), user,
-			fixture.control(http.MethodPost, routeWelfareClaims, nil))
+			fixture.control(http.MethodPost, routeWelfareClaims, nil), "")
 		return err
 	}
 	if err := claim(first); err != nil {
@@ -91,7 +91,7 @@ func TestWelfareContinuityZeroAndFailedAwardDoNotConsume(t *testing.T) {
 	fixture.setActivityConfig(true, true, false, 1000, 0)
 	claim := func(user int64) error {
 		_, _, err := fixture.repository.ClaimWelfare(context.Background(), user,
-			fixture.control(http.MethodPost, routeWelfareClaims, nil))
+			fixture.control(http.MethodPost, routeWelfareClaims, nil), "")
 		return err
 	}
 	if err := claim(first); err != nil {
@@ -141,7 +141,7 @@ func TestWelfareContinuityConcurrentAccountsOneAward(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			_, _, result[i] = fixture.repository.ClaimWelfare(context.Background(), users[i], mutations[i])
+			_, _, result[i] = fixture.repository.ClaimWelfare(context.Background(), users[i], mutations[i], "")
 		}(i)
 	}
 	close(start)
@@ -149,7 +149,7 @@ func TestWelfareContinuityConcurrentAccountsOneAward(t *testing.T) {
 	successes := 0
 	for i, err := range result {
 		if errors.Is(err, ErrRetryable) {
-			_, _, err = fixture.repository.ClaimWelfare(context.Background(), users[i], mutations[i])
+			_, _, err = fixture.repository.ClaimWelfare(context.Background(), users[i], mutations[i], "")
 		}
 		if err == nil {
 			successes++
@@ -174,7 +174,7 @@ func TestWelfareContinuityMissingBindingFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, _, err := fixture.repository.ClaimWelfare(context.Background(), user,
-		fixture.control(http.MethodPost, routeWelfareClaims, nil)); !errors.Is(err, continuity.ErrNotFound) {
+		fixture.control(http.MethodPost, routeWelfareClaims, nil), ""); !errors.Is(err, continuity.ErrNotFound) {
 		t.Fatalf("unbound claim: %v", err)
 	}
 	if _, err := fixture.repository.GetActivities(context.Background(), user); !errors.Is(err, continuity.ErrNotFound) {

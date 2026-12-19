@@ -43,11 +43,10 @@ describe('shared memory recovery', () => {
   it('releases clean editors and their bodies while preserving an unsaved personal draft', async () => {
     mocks.owners.mockResolvedValue({
       items: [
-        { id: '1', role: 'admin', label: 'Current administrator' },
         { id: '2', role: 'level5', label: 'First interlocutor' },
         { id: '3', role: 'level6', label: 'Second interlocutor' },
       ],
-      total: '3',
+      total: '2',
       page: 1,
       page_size: 20,
       current_owner_id: '1',
@@ -86,10 +85,53 @@ describe('shared memory recovery', () => {
     await screen.findByDisplayValue('Original 2');
     expect(document.querySelectorAll('textarea')).toHaveLength(1);
   });
+  it('checks the search in bytes and includes a former operator without listing the administrator', async () => {
+    mocks.get.mockResolvedValue({ ...original, kind: 'personal', owner_id: '1', writable: true });
+    const { user } = await renderWithProviders(
+      <MemoriesPanel role="admin" account="synthetic" active />,
+      { station: 'admin', role: 'admin' },
+    );
+    await screen.findByText('Only your personal memory is available.');
+    const search = screen.getByRole('searchbox', { name: 'Find an interlocutor' });
+    await user.click(search);
+    const term = '雪'.repeat(42);
+    await user.paste(term + '雪');
+    expect(screen.getByText(/up to 128 bytes/)).toBeInTheDocument();
+    expect(mocks.owners).toHaveBeenCalledTimes(1);
+    mocks.owners.mockResolvedValue({
+      items: [{ id: '902', role: 'level5', label: 'Former' }],
+      total: '1',
+      page: 1,
+      page_size: 20,
+      current_owner_id: '1',
+    });
+    await user.keyboard('{Backspace}');
+    await screen.findByRole('option', { name: '#902 · Former' });
+    expect(mocks.owners).toHaveBeenLastCalledWith('others', term, '1', 20, expect.anything());
+    expect(screen.queryByText(/up to 128 bytes/)).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Interlocutor' })).toHaveValue('');
+  });
+
+  it.each(['2:3', '2&ai_memory_owner=3'])(
+    'does not load the wrong editor for an ambiguous owner link %s',
+    async (owner) => {
+      mocks.get.mockResolvedValue({ ...original, kind: 'personal', owner_id: '1', writable: true });
+      const { user } = await renderWithProviders(
+        <MemoriesPanel role="admin" account="synthetic" active />,
+        { station: 'admin', role: 'admin', route: '/ai?ai_memory_owner=' + owner },
+      );
+      await screen.findByText(/invalid interlocutor ID/);
+      expect(mocks.get).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'My personal memory' }));
+      await screen.findByRole('textbox', { name: 'Markdown content' });
+      expect(mocks.get.mock.calls.map((call) => call[3])).toEqual(['']);
+    },
+  );
+
   it('normalizes a current-administrator ID link to the same personal editor and cache', async () => {
     mocks.owners.mockResolvedValue({
-      items: [{ id: '1', role: 'admin', label: 'Current administrator' }],
-      total: '1',
+      items: [],
+      total: '0',
       page: 1,
       page_size: 20,
       current_owner_id: '1',

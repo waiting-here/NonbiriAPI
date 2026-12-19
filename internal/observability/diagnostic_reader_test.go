@@ -291,6 +291,212 @@ func TestIndependentDiagnosticsImageRootsExpiryAndAnonymization(t *testing.T) {
 		t.Fatalf("expiry visible %v", err)
 	}
 }
+func TestIndependentDiagnosticRelativeWindow(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	now := f.repository.now().Unix()
+	id := f.discovery(t, now)
+	f.capture(t, DiagnosticRef{RequestID: id, AttemptSeq: 1}, "text/plain", []byte("current second"))
+	read := func(query string, want int) DiagnosticPage {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api/steward/diagnostics?"+query, nil).WithContext(diagContext(f.steward))
+		res := httptest.NewRecorder()
+		f.reader.serve(res, req, diagActor(f.steward))
+		if res.Code != want {
+			t.Fatalf("query %s returned %d, want %d", query, res.Code, want)
+		}
+		var page DiagnosticPage
+		if want == 200 && json.Unmarshal(res.Body.Bytes(), &page) != nil {
+			t.Fatal("invalid diagnostic list")
+		}
+		return page
+	}
+	for _, hours := range []int64{1, 24, 168, 720} {
+		result := read(fmt.Sprintf("kind=model_discovery&lookback_hours=%d", hours), 200)
+		if result.From != now+1-hours*3600 || result.To != now+1 || len(result.Data) != 1 || result.Data[0].SubjectID != id {
+			t.Fatalf("window %d: %d..%d (%d items)", hours, result.From, result.To, len(result.Data))
+		}
+		same := read(fmt.Sprintf("kind=model_discovery&from=%d&to=%d", result.From, result.To), 200)
+		if len(same.Data) != 1 || same.Data[0].ID != result.Data[0].ID {
+			t.Fatal("lost the matching request when using the resolved window")
+		}
+	}
+	if len(read(fmt.Sprintf("from=%d&to=%d", now-86400, now), 200).Data) != 0 {
+		t.Fatal("explicit end is exclusive")
+	}
+	for _, raw := range []string{"", "0", "-1", "01", "1.5", "721", "9223372036854775807", "24&from=0", "24&to=1", "24&lookback_hours=168"} {
+		read("lookback_hours="+raw, 400)
+	}
+	for _, filter := range []DiagnosticFilter{{LookbackHours: -1}, {LookbackHours: 721}, {From: 1, LookbackHours: 1}, {To: now, LookbackHours: 1}} {
+		if _, err := normalizeDiagnosticFilter(filter, now); !errors.Is(err, ErrInvalid) {
+			t.Errorf("invalid filter %+v: %v", filter, err)
+		}
+	}
+}
+
+func TestDiagnosticListLocatesSingleSubject(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	task, operation := f.imageRoots(t)
+	now := f.repository.now().Unix()
+	pull := f.discovery(t, now)
+	ordinary, _ := observedLog(t, f.repository, f.owner, now)
+	first := f.capture(t, DiagnosticRef{RequestID: pull, AttemptSeq: 1}, "text/plain", []byte("test"))
+	other := f.capture(t, DiagnosticRef{TaskID: task, AttemptSeq: 1}, "text/plain", []byte("test"))
+	latest := f.capture(t, DiagnosticRef{RequestID: pull, AttemptSeq: 1, EventSeq: 1}, "text/plain", []byte("test"))
+	refresh := f.capture(t, DiagnosticRef{OperationID: operation, AttemptSeq: 1}, "text/plain", []byte("test"))
+	missing := f.capture(t, DiagnosticRef{RequestID: ordinary, AttemptSeq: 1}, "text/plain", []byte("test"))
+	if _, err := f.repository.db.Exec("UPDATE request_error_bodies SET save_state='unavailable',body=NULL,bytes_saved=0,failure_reason='read_failure' WHERE id=?", missing); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		filter DiagnosticFilter
+		want   string
+	}{
+		{DiagnosticFilter{SubjectID: pull}, latest + "," + first},
+		{DiagnosticFilter{SubjectID: pull, Before: latest}, first},
+		{DiagnosticFilter{SubjectID: task}, other},
+		{DiagnosticFilter{SubjectID: operation}, refresh},
+		{DiagnosticFilter{SubjectID: task, Kind: "model_discovery"}, ""},
+		{DiagnosticFilter{SubjectID: operation, UserID: f.owner}, ""},
+		{DiagnosticFilter{SubjectID: ordinary}, ""},
+		{DiagnosticFilter{SubjectID: ordinary, Storage: "read_failure"}, missing},
+		{DiagnosticFilter{SubjectID: ordinary, Storage: "storage_failure"}, ""},
+		{DiagnosticFilter{SubjectID: diagnosticID(t, "req_")}, ""},
+	} {
+		page, err := f.reader.List(diagContext(f.trainee), diagActor(f.trainee), tc.filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(page.Data))
+		for _, item := range page.Data {
+			if item.SubjectID != tc.filter.SubjectID {
+				t.Fatalf("unexpected subject for %+v", tc.filter)
+			}
+			ids = append(ids, item.ID)
+		}
+		if got := strings.Join(ids, ","); got != tc.want || page.NextBefore != nil {
+			t.Fatalf("%+v: got %q want %q", tc.filter, got, tc.want)
+		}
+	}
+}
+
+func TestDiagnosticListFindsOlderEventsAcrossGaps(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	now := f.repository.now().Unix()
+	task, operation := f.imageRoots(t)
+	pull := f.discovery(t, now)
+	first := f.capture(t, DiagnosticRef{RequestID: pull, AttemptSeq: 1}, "text/plain", []byte("test"))
+	second := f.capture(t, DiagnosticRef{TaskID: task, AttemptSeq: 1}, "text/plain", []byte("test"))
+	third := f.capture(t, DiagnosticRef{OperationID: operation, AttemptSeq: 1}, "text/plain", []byte("test"))
+	// Older events remain visible even when the most recent id range has
+	// no matches or exactly one full page but no proof of the next page.
+	ordinary, _ := observedLog(t, f.repository, f.owner, now)
+	if _, err := f.repository.db.Exec(`INSERT INTO request_error_bodies(id,request_log_id,attempt_seq,event_seq,http_status,content_type,bytes_saved,truncated,save_state,created_at,expires_at)
+ SELECT 1000000,id,1,1,503,'text/plain',0,0,'capacity_exhausted',?,? FROM request_logs WHERE logical_request_id=?`, now, now+RetentionSeconds, ordinary); err != nil {
+		t.Fatal(err)
+	}
+	last := f.capture(t, DiagnosticRef{RequestID: pull, AttemptSeq: 1, EventSeq: 1}, "text/plain", []byte("latest"))
+	for _, tc := range []struct {
+		filter     DiagnosticFilter
+		want, next string
+	}{
+		{DiagnosticFilter{Limit: 1}, last, last},
+		{DiagnosticFilter{Before: last, Limit: 2}, third + "," + second, second},
+		{DiagnosticFilter{Before: second, Limit: 2}, first, ""},
+		{DiagnosticFilter{Kind: "image_discovery"}, third, ""},
+		{DiagnosticFilter{Kind: "image_task"}, second, ""},
+		{DiagnosticFilter{Kind: "model_discovery"}, last + "," + first, ""},
+		{DiagnosticFilter{UserID: f.admin.UserID}, third, ""},
+		{DiagnosticFilter{UserID: f.admin.UserID, Kind: "image_discovery"}, third, ""},
+		{DiagnosticFilter{UserID: f.owner, Limit: 2}, last + "," + second, second},
+		{DiagnosticFilter{UserID: f.owner, Before: second, Limit: 2}, first, ""},
+		{DiagnosticFilter{UserID: f.owner, Kind: "model_discovery"}, last + "," + first, ""},
+		{DiagnosticFilter{UserID: f.owner, Kind: "image_task"}, second, ""},
+		{DiagnosticFilter{UserID: f.owner, Kind: "image_discovery"}, "", ""},
+		{DiagnosticFilter{UserID: f.owner, Kind: "api_request"}, "", ""},
+		{DiagnosticFilter{UserID: f.owner, Kind: "api_request", Storage: "missing"}, "1000000", ""},
+		{DiagnosticFilter{UserID: f.ordinary.UserID}, "", ""},
+		{DiagnosticFilter{Kind: "api_request"}, "", ""},
+		{DiagnosticFilter{Storage: "missing"}, "1000000", ""},
+	} {
+		page, err := f.reader.List(diagContext(f.steward), diagActor(f.steward), tc.filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, item := range page.Data {
+			ids = append(ids, item.ID)
+		}
+		var next string
+		if page.NextBefore != nil {
+			next = *page.NextBefore
+		}
+		if got := strings.Join(ids, ","); got != tc.want || next != tc.next {
+			t.Fatalf("%+v: got %q next %q want %q next %q", tc.filter, got, next, tc.want, tc.next)
+		}
+	}
+}
+
+func TestDiagnosticListLimitsOrdinaryHistory(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	now := f.repository.now().Unix()
+	filter, err := normalizeDiagnosticFilter(DiagnosticFilter{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, recent := range []bool{false, true} {
+		query, args := diagnosticListQuery(filter, now, recent)
+		plan := errorLookupPlan(t, f.repository.db, query, args...)
+		if strings.Contains(plan, "SCAN e;") || strings.Contains(plan, "SCAN b;") {
+			t.Fatalf("full event scan: %s", plan)
+		}
+		if recent {
+			if !strings.Contains(plan, "SEARCH e USING INTEGER PRIMARY KEY (rowid>?)") {
+				t.Fatalf("unbounded newest page: %s", plan)
+			}
+			continue
+		}
+		for _, index := range []string{"idx_request_logs_operation_started", "idx_request_errors_request", "idx_request_errors_task", "idx_request_errors_operation"} {
+			if !strings.Contains(plan, index) {
+				t.Fatalf("missing %s: %s", index, plan)
+			}
+		}
+	}
+}
+
+func TestDiagnosticListNarrowsCandidatesByAccount(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	now := f.repository.now().Unix()
+	filter, err := normalizeDiagnosticFilter(DiagnosticFilter{UserID: f.ordinary.UserID}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, args := diagnosticListQuery(filter, now, false)
+	plan := errorLookupPlan(t, f.repository.db, q, args...)
+	// On a fresh database the selected account can drive all three lookups.
+	// After ANALYZE the planner may prefer the narrower operation index.
+	for _, predicate := range []string{"(user_id=?)", "(actor_user_id=?)"} {
+		if !strings.Contains(plan, predicate) {
+			t.Fatalf("unscoped diagnostic lookup, missing %s: %s", predicate, plan)
+		}
+	}
+}
+
+func TestDiagnosticListUsesSubjectIndex(t *testing.T) {
+	f := newDiagnosticFixture(t)
+	now := f.repository.now().Unix()
+	for _, tc := range []struct{ prefix, index string }{{"req_", "request"}, {"op_", "operation"}, {"img_", "task"}} {
+		filter, err := normalizeDiagnosticFilter(DiagnosticFilter{SubjectID: diagnosticID(t, tc.prefix)}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, args := diagnosticListQuery(filter, now, false)
+		plan := errorLookupPlan(t, f.repository.db, q, args...)
+		if !strings.Contains(plan, "idx_request_errors_"+tc.index+" (") || strings.Contains(plan, "SCAN e ") {
+			t.Fatalf("%s lookup reads unrelated events: %s", tc.prefix, plan)
+		}
+	}
+}
+
 func TestIndependentDiagnosticHTTPValidationAndBodySafety(t *testing.T) {
 	f := newDiagnosticFixture(t)
 	request := f.discovery(t, f.repository.now().Unix())

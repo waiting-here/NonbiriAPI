@@ -1,11 +1,12 @@
 import { useLongPending } from '@shared/components/QueryFeedback';
 import { useTranslation } from 'react-i18next';
 import { CreditNumber } from '@shared/components/CreditNumber';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { AuthRequired, ErrorState, RequestErrorText } from '@shared/components/States';
 import { Icon, type IconName } from '@shared/components/Icon';
 import { Illustration, type IllustrationName } from '@shared/components/Illustration';
-import { copyText } from '@shared/utils/clipboard';
+import { CopyStatus } from '@shared/components/CopyValue';
+import { useCopyFeedback } from '@shared/components/useCopyFeedback';
 import { isApiError, isNotFoundError, isUnauthorized } from '@shared/query/http';
 import { CONNECTOR_COPY_KEYS, useCoreCopy } from './copy';
 import { Note, OutcomeNote } from '@shared/components/ui';
@@ -184,21 +185,20 @@ export function CoreTime({ value }: { value: number | null }) {
 }
 
 export function SafeCopyValue({ value, label }: { value: string; label: string }) {
-  const { t } = useCoreCopy();
-  const [copied, setCopied] = useState(false);
+  const { t } = useTranslation();
+  const { copy, copied, failed } = useCopyFeedback(value);
   return (
     <span className="core-copy-value">
       <code className="core-mono">{value}</code>
       <button
         type="button"
         className="nb-btn nb-btn--ghost core-copy-value__button"
-        aria-label={`${t('common.copy')} ${label}`}
-        onClick={() => {
-          void copyText(value).then((ok) => setCopied(ok));
-        }}
+        aria-label={t('common.copyValue', { label })}
+        onClick={() => void copy()}
       >
         {copied ? t('common.copied') : t('common.copy')}
       </button>
+      <CopyStatus copied={copied} failed={failed} />
     </span>
   );
 }
@@ -288,6 +288,26 @@ export function DiscoveryStatus({
     );
   }
   return <DiscoveryFailureNotice failure={evidence.safe_class} hint={failureHint} />;
+}
+
+export function PendingCheck({
+  operation,
+}: {
+  operation: {
+    isPending: boolean;
+    isChecking: boolean;
+    refreshError: unknown;
+    check: () => Promise<void>;
+  };
+}) {
+  const { t } = useCoreCopy();
+  return (
+    <OutcomeNote
+      busy={operation.isPending || operation.isChecking}
+      outcome={{ kind: 'unknown', recheck: () => void operation.check() }}
+      body={operation.refreshError ? t('common.checkFailed') : undefined}
+    />
+  );
 }
 
 export function MutationNotice({

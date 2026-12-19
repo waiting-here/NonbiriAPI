@@ -16,14 +16,28 @@ import (
 )
 
 const routeUserResources = "/admin/api/users/{id}/resources"
+const routeResourceStatus = routeUserResources + "/status"
 
-func (s *Service) beginResourceManagement(ctx context.Context, actor, user int64, role managementRole, readOnly bool) (*sql.Tx, userRow, bool, error) {
-	tx, trainee, err := s.beginManagementAccess(ctx, actor, role, readOnly, true)
+type resourceAccess uint8
+
+const (
+	inventoryView resourceAccess = iota
+	adjustmentCheck
+	adjustmentWrite
+)
+
+func (s *Service) beginResourceManagement(ctx context.Context, actor, user int64, role managementRole, access resourceAccess) (*sql.Tx, userRow, bool, error) {
+	permission := "users.resources"
+	if access == inventoryView {
+		permission = "users.read"
+	}
+	ctx = authz.WithStewardPermission(ctx, permission)
+	tx, trainee, err := s.beginManagementAccess(ctx, actor, role, access != adjustmentWrite, true)
 	if err != nil {
 		return nil, userRow{}, false, err
 	}
 	row, err := readUserRow(ctx, tx, user)
-	if err == nil && !readOnly && role == roleSteward && !canManageUser(row, actor, trainee) {
+	if err == nil && access != inventoryView && role == roleSteward && !canManageUser(row, actor, trainee) {
 		err = ErrForbidden
 	}
 	if err == nil {
@@ -41,8 +55,7 @@ func (s *Service) beginResourceManagement(ctx context.Context, actor, user int64
 }
 
 func (s *Service) managedResources(ctx context.Context, actor, user int64, role managementRole) ([]rewards.ManagedResource, error) {
-	ctx = authz.WithStewardPermission(ctx, "users.read")
-	tx, _, _, err := s.beginResourceManagement(ctx, actor, user, role, true)
+	tx, _, _, err := s.beginResourceManagement(ctx, actor, user, role, inventoryView)
 	if err != nil {
 		return nil, err
 	}
@@ -63,12 +76,11 @@ func (s *Service) adjustResource(ctx context.Context, actor, user int64, role ma
 	if !validResourceAdjustment(input) {
 		return zero, ErrInvalidRequest
 	}
-	ctx = authz.WithStewardPermission(ctx, "users.resources")
 	now := s.now().Unix()
 	if !validNow(now) {
 		return zero, ErrUnavailable
 	}
-	tx, row, trainee, err := s.beginResourceManagement(ctx, actor, user, role, false)
+	tx, row, trainee, err := s.beginResourceManagement(ctx, actor, user, role, adjustmentWrite)
 	if err != nil {
 		return zero, err
 	}
@@ -130,34 +142,66 @@ func (api *httpAPI) getResources(w http.ResponseWriter, r *http.Request, actor A
 	writeJSON(w, http.StatusOK, map[string]any{"resources": items})
 }
 
-func (api *httpAPI) patchResources(w http.ResponseWriter, r *http.Request, actor AdminPrincipal) {
+func (api *httpAPI) readResourceAdjustment(w http.ResponseWriter, r *http.Request) (int64, rewards.ResourceAdjustment, ControlMutation, bool) {
 	id, ok := pathUserID(r)
 	if !ok {
 		writeError(w, ErrNotFound)
-		return
+		return 0, rewards.ResourceAdjustment{}, ControlMutation{}, false
 	}
 	object, ok := decodeStrictObject(w, r)
 	if !ok {
-		return
+		return 0, rewards.ResourceAdjustment{}, ControlMutation{}, false
 	}
 	input := rewards.ResourceAdjustment{}
 	if !exactObject(object, "asset", "direction", "quantity", "expected_quantity", "reason") {
 		writeError(w, ErrInvalidRequest)
-		return
+		return 0, rewards.ResourceAdjustment{}, ControlMutation{}, false
 	}
 	for key, target := range map[string]*string{"asset": &input.Asset, "direction": &input.Direction, "quantity": &input.Quantity, "expected_quantity": &input.ExpectedQuantity, "reason": &input.Reason} {
 		value, valid := requiredString(object, key)
 		if !valid {
 			writeError(w, ErrInvalidRequest)
-			return
+			return 0, rewards.ResourceAdjustment{}, ControlMutation{}, false
 		}
 		*target = value
 	}
 	if !validResourceAdjustment(input) {
 		writeError(w, ErrInvalidRequest)
-		return
+		return 0, rewards.ResourceAdjustment{}, ControlMutation{}, false
 	}
 	control, ok := makeControl(w, r, api.role.route(routeUserResources), id, input)
+	if !ok {
+		return 0, rewards.ResourceAdjustment{}, ControlMutation{}, false
+	}
+	// Both requests identify the original PATCH, even when only looking up its status.
+	control.Method = http.MethodPatch
+	return id, input, control, true
+}
+
+func (api *httpAPI) resourceAdjustmentStatus(w http.ResponseWriter, r *http.Request, actor AdminPrincipal) {
+	id, _, control, ok := api.readResourceAdjustment(w, r)
+	if !ok {
+		return
+	}
+	tx, _, _, err := api.service.beginResourceManagement(r.Context(), actor.UserID, id, api.role, adjustmentCheck)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	defer tx.Rollback()
+	status, err := api.service.controlReceiptStatus(r.Context(), tx, actor.UserID, api.role, control)
+	if err == nil {
+		err = commitTx(tx, "commit resource receipt read")
+	}
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": status})
+}
+
+func (api *httpAPI) patchResources(w http.ResponseWriter, r *http.Request, actor AdminPrincipal) {
+	id, input, control, ok := api.readResourceAdjustment(w, r)
 	if !ok {
 		return
 	}

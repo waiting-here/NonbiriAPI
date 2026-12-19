@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
@@ -15,6 +15,7 @@ import {
   Toggle,
 } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
+import { U128_MAX } from '@shared/operations/wire';
 import { usePictureBookText } from '@shared/picturebook/copy';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { responseOutcomeUnknown } from '@shared/operations/api';
@@ -82,6 +83,7 @@ export function AvailabilityPanel({
     ((starts_at === null && ends_at === null) ||
       (starts_at !== null && ends_at !== null && starts_at >= 0 && ends_at > starts_at));
   const remaining = current ? brushCapacity(cap, current.brush_exchanged) : null;
+  const timeError = useId();
   const priceError = copy(
     '请填 0.001 到 9 万亿之间的积分，最多三位小数。',
     'Use 0.001 to 9 trillion credits, with up to three decimal places.',
@@ -177,6 +179,14 @@ export function AvailabilityPanel({
           onChange={changed}
           onSubmit={(e) => {
             e.preventDefault();
+            if (!valid && !uncertain) {
+              const problem = e.currentTarget.querySelector<HTMLInputElement>(
+                'input[aria-invalid="true"]:enabled',
+              );
+              problem?.focus({ preventScroll: true });
+              problem?.scrollIntoView?.({ block: 'center' });
+              return;
+            }
             submit();
           }}
         >
@@ -243,6 +253,8 @@ export function AvailabilityPanel({
                 label={text('common.openingTime')}
                 station="admin"
                 draft={start}
+                aria-invalid={(!timesValid && (starts_at == null || starts_at < 0)) || undefined}
+                aria-describedby={!timesValid ? timeError : undefined}
                 showZoneHint={false}
                 onChange={setStart}
               />
@@ -250,12 +262,20 @@ export function AvailabilityPanel({
                 label={text('common.closingTimeExclusive')}
                 station="admin"
                 draft={end}
+                aria-invalid={
+                  (!timesValid &&
+                    (ends_at == null || (starts_at != null && ends_at <= starts_at))) ||
+                  undefined
+                }
+                aria-describedby={!timesValid ? timeError : undefined}
                 showZoneHint={false}
                 onChange={setEnd}
               />
             </div>
             {!timesValid ? (
-              <Note tone="warn">{t('admin.audit.invalidActivityTimes')}</Note>
+              <Note tone="warn">
+                <span id={timeError}>{t('admin.audit.invalidActivityTimes')}</span>
+              </Note>
             ) : (
               <p className="nb-small nb-muted">
                 {current
@@ -282,7 +302,6 @@ export function AvailabilityPanel({
                         value={paper}
                         onChange={(event) => setPaper(event.target.value)}
                         required
-                        maxLength={20}
                       />
                     )}
                   </Field>
@@ -298,7 +317,6 @@ export function AvailabilityPanel({
                         value={brush}
                         onChange={(event) => setBrush(event.target.value)}
                         required
-                        maxLength={20}
                       />
                     )}
                   </Field>
@@ -306,7 +324,15 @@ export function AvailabilityPanel({
                     label={text('common.totalCumulativeBrushExchangeCap')}
                     error={
                       remaining === null
-                        ? copy('请填写非负整数，可填 0。', 'Enter a whole number, including 0.')
+                        ? /^(0|[1-9][0-9]*)$/.test(cap)
+                          ? copy(
+                              `最多可填 ${formatCount(U128_MAX).display} 支。`,
+                              `Use at most ${formatCount(U128_MAX).display} brushes.`,
+                            )
+                          : copy(
+                              '请填 0 或正整数，开头不加零。',
+                              'Enter 0 or a positive whole number without leading zeros.',
+                            )
                         : undefined
                     }
                   >
@@ -318,7 +344,6 @@ export function AvailabilityPanel({
                         value={cap}
                         onChange={(event) => setCap(event.target.value)}
                         required
-                        maxLength={39}
                       />
                     )}
                   </Field>

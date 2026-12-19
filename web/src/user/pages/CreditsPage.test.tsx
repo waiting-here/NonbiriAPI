@@ -244,16 +244,12 @@ describe('credit history numbered page controls', () => {
         screen.getByRole('combobox', { name: labels.category }),
         'picture_book',
       );
-      await waitFor(() =>
-        expect(table.queryByRole('cell', { name: '−2,000' })).not.toBeInTheDocument(),
-      );
-      expect(table.getByRole('cell', { name: '+2' })).toBeVisible();
+      expect(await screen.findByRole('cell', { name: '+2' })).toBeVisible();
+      expect(screen.queryByRole('cell', { name: '−2,000' })).toBeNull();
       await view.user.click(assets.getByRole('radio', { name: labels.brush }));
-      await waitFor(() =>
-        expect(table.queryByRole('cell', { name: '+2' })).not.toBeInTheDocument(),
-      );
-      expect(table.getByRole('cell', { name: '−3' })).toBeVisible();
-      expect(table.getByRole('cell', { name: '+3' })).toBeVisible();
+      expect(await screen.findByRole('cell', { name: '−3' })).toBeVisible();
+      expect(screen.getByRole('cell', { name: '+3' })).toBeVisible();
+      expect(screen.queryByRole('cell', { name: '+2' })).toBeNull();
       expect(requests).toContain(
         '/api/credits/history?asset_type=sketch_paper&page=1&page_size=20&category=picture_book',
       );
@@ -467,7 +463,76 @@ describe('credit history numbered page controls', () => {
     remounted.unmount();
   });
 
-  it('canonicalizes invalid URL values and applies category and direction filters from page one', async () => {
+  it('switches between requests without carrying charges across a pending or failed search', async () => {
+    const first = 'req_' + 'A'.repeat(22);
+    const next = 'req_' + 'B'.repeat(21) + 'Q';
+    let rejectNext!: (response: Response) => void;
+    const delayed = new Promise<Response>((resolve) => {
+      rejectNext = resolve;
+    });
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const { pathname, searchParams } = new URL(requestPath(input), window.location.origin);
+        if (pathname === '/api/time-zones')
+          return jsonResponse({ version: 'go1.26.6-zoneinfo', zones: ['UTC'] });
+        if (pathname !== '/api/credits/history') throw new Error('Unexpected request');
+        const request_id = searchParams.get('request_id') ?? '';
+        calls.push(request_id);
+        if (request_id === next) return delayed;
+        const row =
+          request_id === first
+            ? { ...entry(1, 'charity_reserve', '-0.007'), request_id }
+            : entry(4);
+        return jsonResponse(historyPage([row], '1', 20, 1));
+      }),
+    );
+    const view = await renderWithProviders(
+      <>
+        <LocationProbe />
+        <SessionCredits />
+      </>,
+      {
+        station: 'user',
+        role: 'user',
+        route: '/credits?request_id=' + first,
+      },
+    );
+    await view.user.click(await screen.findByText('Balances and filters'));
+    const input = await screen.findByRole('searchbox', { name: 'Request ID' });
+    expect(input).toHaveValue(first);
+    expect(await screen.findByRole('cell', { name: '−0.007' })).toBeVisible();
+    const submit = screen.getByRole('button', { name: 'Apply filters' });
+    await view.user.clear(input);
+    await view.user.click(input);
+    await view.user.paste(next + 'X');
+    expect(input).toHaveValue(next + 'X');
+    expect(submit).toBeDisabled();
+    expect(await screen.findByText(/Paste the full request ID/)).toBeVisible();
+    expect(calls).toEqual([first]);
+    await view.user.keyboard('{Backspace}');
+    await view.user.click(submit);
+    await waitFor(() => expect(calls.at(-1)).toBe(next));
+    expect(screen.queryByRole('cell', { name: '−0.007' })).toBeNull();
+    rejectNext(
+      jsonResponse({ error: { code: 'service_unavailable', message: 'The lookup failed.' } }, 503),
+    );
+    await screen.findByText('The lookup failed.');
+    expect(screen.getByRole('link', { name: 'View request' })).toHaveAttribute(
+      'href',
+      '/logs?request_id=' + next,
+    );
+    await view.user.click(screen.getByText('Balances and filters'));
+    expect(screen.getByRole('searchbox', { name: 'Request ID' })).toHaveValue(next);
+    expect(screen.queryByRole('cell', { name: '−0.007' })).toBeNull();
+    await view.user.click(screen.getByRole('button', { name: 'Clear request ID' }));
+    expect(await screen.findByRole('cell', { name: '+1' })).toBeVisible();
+    expect(screen.getByRole('searchbox', { name: 'Request ID' })).toHaveValue('');
+    expect(calls).toEqual([first, next, '']);
+  });
+
+  it('waits for confirmation to remove invalid filters before showing a broader wallet page', async () => {
     const baseEntry = entry(1);
     const filteredEntry = entry(2, 'charity_reserve', '-1');
     const requests: string[] = [];
@@ -503,6 +568,12 @@ describe('credit history numbered page controls', () => {
       },
     );
 
+    expect(await screen.findByText(/Some filters in this link/)).toBeVisible();
+    expect(requests.some((path) => path.startsWith('/api/credits/history'))).toBe(false);
+    expect(screen.getByTestId('location')).toHaveTextContent('category=charity&category=donation');
+    await view.user.click(
+      screen.getByRole('button', { name: 'Remove invalid filters and search' }),
+    );
     expect((await screen.findAllByRole('cell', { name: '+1' })).length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/credits'));
     expect(requests).not.toContain(

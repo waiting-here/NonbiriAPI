@@ -40,3 +40,15 @@ it('supports a controlled disclosure without losing native keyboard semantics', 
   fireEvent.click(screen.getByText('Settings'));
   expect(view.container.querySelector('details')).not.toHaveAttribute('open');
 });
+
+it('keeps a zero count next to its heading without inventing a value when absent', () => {
+  const { rerender } = render(
+    <Fold title="Changes" meta={0}>
+      Details
+    </Fold>,
+  );
+  expect(screen.getByText('0')).toBeVisible();
+  rerender(<Fold title="Changes">Details</Fold>);
+  expect(screen.queryByText('0')).not.toBeInTheDocument();
+  expect(screen.getByText('Changes')).toBeVisible();
+});

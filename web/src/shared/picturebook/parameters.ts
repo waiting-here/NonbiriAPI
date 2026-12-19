@@ -1,3 +1,4 @@
+import { parseInputNumber } from '@shared/utils/parseInputNumber';
 import type {
   ImageModel,
   LengthUnit,
@@ -121,13 +122,15 @@ export function retainModelValues(model: ImageModel, previous: ParameterValues):
   return next;
 }
 
-function scalarValue(rule: ParameterRule, raw: string): Scalar | null {
-  if (rule.type === 'string') return normalizeLines(raw);
-  if (!raw.trim()) return null;
-  const number = Number(raw);
-  return Number.isFinite(number) && (rule.type !== 'integer' || Number.isSafeInteger(number))
-    ? number
-    : null;
+export function parameterValue(rule: ParameterRule, raw: string | undefined) {
+  const value =
+    raw === undefined || raw === ''
+      ? (rule.default ?? (rule.key === 'n' ? 1 : undefined))
+      : rule.type === 'string'
+        ? normalizeLines(raw)
+        : parseInputNumber(raw);
+  if (value === undefined) return rule.required ? null : undefined;
+  return value !== null && validScalar(rule, value) ? value : null;
 }
 export function validScalar(rule: ParameterRule, value: Scalar): boolean {
   if (rule.type === 'string') {
@@ -163,6 +166,7 @@ export function validScalar(rule: ParameterRule, value: Scalar): boolean {
       (rule.type === 'integer' && !Number.isSafeInteger(value))
     )
       return false;
+    if (rule.key === 'n' && (!Number.isSafeInteger(value) || value < 1 || value > 16)) return false;
     if (rule.minimum !== undefined && value < rule.minimum) return false;
     if (rule.maximum !== undefined && value > rule.maximum) return false;
     if (rule.step !== undefined) {
@@ -204,11 +208,25 @@ function selectedSize(model: ImageModel, values: ParameterValues): ResolvedSize 
     : { values: {}, selection: {} };
 }
 
+export function imageCount(model: Pick<ImageModel, 'parameters'>, values: ParameterValues) {
+  const rule = model.parameters.find((rule) => rule.key === 'n' && rule.supported);
+  if (!rule) return 1;
+  const count = parameterValue(rule, values.n);
+  return typeof count === 'number' ? count : null;
+}
+
 export function previewPrice(model: ImageModel, values: ParameterValues) {
+  const count = imageCount(model, values);
+  return count === null ? null : priceForCount(model, values, count);
+}
+
+export function previewUnitPrice(model: ImageModel, values: ParameterValues) {
+  return priceForCount(model, values, 1);
+}
+
+function priceForCount(model: ImageModel, values: ParameterValues, count: number) {
   const resolved = selectedSize(model, values);
   if (!resolved) return null;
-  const countRule = model.parameters.find((rule) => rule.key === 'n' && rule.supported);
-  const count = Number(values.n || countRule?.default || 1);
   if (model.pricing)
     return quotePricing(model.pricing, resolved.selection, count, effectiveSizeCapability(model));
   const total = multipliedPrice(model.price.paper, model.price.brush, count);
@@ -230,15 +248,9 @@ export function prepareSubmission(
   const output: Partial<Record<ParameterKey, Scalar>> = {};
   for (const rule of model.parameters) {
     if (!rule.supported) continue;
-    const raw = effectiveValues[rule.key];
-    const fallback = rule.default ?? (rule.key === 'n' ? 1 : undefined);
-    const value = raw === undefined || raw === '' ? fallback : scalarValue(rule, raw);
-    if (value === undefined) {
-      if (rule.required) return { problem: rule.key };
-      continue;
-    }
-    if (value === null || !validScalar(rule, value)) return { problem: rule.key };
-    output[rule.key] = value;
+    const value = parameterValue(rule, effectiveValues[rule.key]);
+    if (value === null) return { problem: rule.key };
+    if (value !== undefined) output[rule.key] = value;
   }
   if (model.size_capability) {
     if (

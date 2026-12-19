@@ -288,81 +288,81 @@ function TargetEditor({
           />
         )}
       </Field>
-      {candidates.isPending ? (
-        <LoadingState />
-      ) : candidates.error ? (
-        <ErrorState error={candidates.error} onRetry={() => void candidates.refetch()} />
-      ) : candidates.data ? (
-        <>
-          <DataTable
-            caption={t('common.connections.availableTargets')}
-            rowKey={identity}
-            rows={candidates.data.data}
-            columns={[
-              {
-                key: 'name',
-                header: t('common.connections.upstreamModel'),
-                cell: 'title',
-                render: (row) => (
-                  <div>
-                    <strong>{row.upstream_model_id}</strong>
-                    <p className="nb-sub">
-                      {row.source.canonical_base_url} · {row.source.display_head}…
-                      {row.source.display_tail}
-                    </p>
-                  </div>
-                ),
-              },
-              {
-                key: 'routes',
-                header: t('common.connections.availableServices'),
-                cell: 'meta',
-                render: (row) =>
-                  row.binding_guide ? (
-                    row.binding_guide.routes.length ? (
-                      <Fold plain lazy title={t('common.bindingGuide.preview')}>
-                        <BindingRouteGuide
-                          guide={row.binding_guide}
-                          selected={row.native_services ?? []}
-                        />
-                      </Fold>
-                    ) : (
-                      <p>{t('common.bindingGuide.noMatch')}</p>
-                    )
-                  ) : row.service_routes ? (
-                    <ServiceRoutesSummary value={row.service_routes} />
-                  ) : null,
-              },
-              {
-                key: 'add',
-                header: t('common.connections.actions'),
-                cell: 'action',
-                render: (row) => (
-                  <button
-                    type="button"
-                    className="nb-btn nb-btn--secondary"
-                    disabled={
-                      locked ||
-                      !row.capabilities?.can_bind ||
-                      targets.some((target) => identity(target) === identity(row))
-                    }
-                    onClick={() => add(row)}
-                  >
-                    {t('common.connections.addTarget')}
-                  </button>
-                ),
-              },
-            ]}
-          />
-          <PagePagination
-            metadata={candidates.data.pagination}
-            requestedPage={pager.page}
-            busy={candidates.isFetching || locked}
-            onPageChange={pager.setPage}
-            onPageSizeChange={pager.setPageSize}
-          />
-        </>
-      ) : null}
+      <div {...pager.results(t('common.connections.availableTargets'))} className="nb-stack">
+        {candidates.isPending ? (
+          <LoadingState />
+        ) : candidates.error ? (
+          <ErrorState error={candidates.error} onRetry={() => void candidates.refetch()} />
+        ) : candidates.data ? (
+          <>
+            <DataTable
+              caption={t('common.connections.availableTargets')}
+              rowKey={identity}
+              rows={candidates.data.data}
+              columns={[
+                {
+                  key: 'name',
+                  header: t('common.connections.upstreamModel'),
+                  cell: 'title',
+                  render: (row) => (
+                    <div>
+                      <strong>{row.upstream_model_id}</strong>
+                      <p className="nb-sub">
+                        {row.source.canonical_base_url} · {row.source.display_head}…
+                        {row.source.display_tail}
+                      </p>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'routes',
+                  header: t('common.connections.availableServices'),
+                  cell: 'meta',
+                  render: (row) =>
+                    row.binding_guide ? (
+                      row.binding_guide.routes.length ? (
+                        <Fold plain lazy title={t('common.bindingGuide.preview')}>
+                          <BindingRouteGuide
+                            guide={row.binding_guide}
+                            selected={row.native_services ?? []}
+                          />
+                        </Fold>
+                      ) : (
+                        <p>{t('common.bindingGuide.noMatch')}</p>
+                      )
+                    ) : row.service_routes ? (
+                      <ServiceRoutesSummary value={row.service_routes} />
+                    ) : null,
+                },
+                {
+                  key: 'add',
+                  header: t('common.connections.actions'),
+                  cell: 'action',
+                  render: (row) => (
+                    <button
+                      type="button"
+                      className="nb-btn nb-btn--secondary"
+                      disabled={
+                        locked ||
+                        !row.capabilities?.can_bind ||
+                        targets.some((target) => identity(target) === identity(row))
+                      }
+                      onClick={() => add(row)}
+                    >
+                      {t('common.connections.addTarget')}
+                    </button>
+                  ),
+                },
+              ]}
+            />
+            <PagePagination
+              metadata={candidates.data.pagination}
+              {...pager.controls}
+              busy={candidates.isFetching || locked}
+            />
+          </>
+        ) : null}
+      </div>
       {operation.error ? <ErrorState error={operation.error} /> : null}
       {operation.refreshError ? (
         <ErrorState

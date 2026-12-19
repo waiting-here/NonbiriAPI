@@ -1,5 +1,16 @@
 import { amount, boolean, integer, invalidResponse, record } from '@shared/operations/wire';
-import { gameLabel, modeLabel, modesFor, type GameID } from './copy';
+import { modeLabel, modesFor, type GameID } from './copy';
+
+const MAX_AMOUNT_MILLI = 9_000_000_000_000_000n;
+
+// Bound the whole part before conversion. Input length includes any padding the
+// operator pasted, so truncating the raw string can change the amount.
+export function amountMilli(value: string): bigint | null {
+  const match = /^(0|[1-9][0-9]{0,12})(?:\.([0-9]{1,3}))?$/.exec(value.trim());
+  if (!match) return null;
+  const result = BigInt(match[1]) * 1_000n + BigInt((match[2] ?? '').padEnd(3, '0'));
+  return result <= MAX_AMOUNT_MILLI ? result : null;
+}
 
 export interface DuelModeConfig {
   enabled: boolean;
@@ -24,7 +35,7 @@ export function normalizeDuelConfig(value: unknown, game: GameID): DuelGameConfi
           welfare: integer(bp.welfare, 'welfare percentage', 0, 9999),
           thursday: integer(bp.thursday, 'Thursday percentage', 0, 9999),
         };
-        const ticket = amount(m.ticket, 'ticket', false, 9_000_000_000_000_000n);
+        const ticket = amount(m.ticket, 'ticket', false, MAX_AMOUNT_MILLI);
         if (ticket === '0' || rates.platform + rates.welfare + rates.thursday >= 10000)
           invalidResponse('mode configuration');
         return [mode, { enabled: boolean(m.enabled, 'mode enabled'), ticket, rake_bp: rates }];
@@ -37,31 +48,50 @@ export function percentBP(value: string): number {
   return match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : Number.NaN;
 }
 export function validateDuelConfigurations(
-  config: { master_enabled: boolean; bidding?: DuelGameConfig; likes?: DuelGameConfig; gwent?: DuelGameConfig },
+  config: {
+    master_enabled: boolean;
+    bidding?: DuelGameConfig;
+    likes?: DuelGameConfig;
+    gwent?: DuelGameConfig;
+  },
   t: (zh: string, en: string) => string,
-): string | null {
+): { game: GameID; message: string; field?: string } | null {
   for (const game of ['bidding', 'likes', 'gwent'] as const) {
     const value = config[game];
     if (!value) continue;
     if (value.enabled && !config.master_enabled)
-      return t('请先开启小游戏总开关。', 'Enable the games master switch first.');
+      return {
+        game,
+        message: t('请先开启小游戏总开关。', 'Enable the games master switch first.'),
+      };
     for (const mode of modesFor(game)) {
       const m = value.modes[mode],
-        label = `${gameLabel(game, t)} · ${modeLabel(mode, t)}`;
+        label = modeLabel(mode, t);
+      const invalid = (key: string, message: string) => ({
+        game,
+        field: game + '.' + mode + '.' + key,
+        message: `${label} · ${message}`,
+      });
       if (m.enabled && !value.enabled)
-        return `${label}: ${t('请先开启这个游戏。', 'Enable this game first.')}`;
-      const parts = /^(0|[1-9][0-9]*)(?:\.([0-9]{1,3}))?$/.exec(m.ticket.trim());
-      const milli = parts
-        ? BigInt(parts[1]) * 1000n + BigInt((parts[2] ?? '').padEnd(3, '0'))
-        : null;
-      if (milli === null || milli < 1n || milli > 9_000_000_000_000_000n)
-        return `${label}: ${t('票价需为0.001至9000000000000，最多三位小数。', 'Entry must be 0.001–9000000000000, with up to three decimal places.')}`;
-      const rates = Object.values(m.rake_bp);
-      if (
-        rates.some((r) => !Number.isInteger(r) || r < 0 || r > 9999) ||
-        rates.reduce((a, b) => a + b, 0) >= 10000
-      )
-        return `${label}: ${t('每项抽水需为0至99.99%，三项合计必须小于100%。', 'Each cut must be 0–99.99%, with a combined total below 100%.')}`;
+        return invalid('ticket', t('请先开启这个游戏。', 'Enable this game first.'));
+      if (!amountMilli(m.ticket))
+        return invalid(
+          'ticket',
+          t(
+            '票价为 0.001–9,000,000,000,000 积分，最多三位小数。',
+            'Enter 0.001–9,000,000,000,000 credits with up to three decimal places.',
+          ),
+        );
+      const rates = Object.entries(m.rake_bp);
+      const bad = rates.find(([, rate]) => !Number.isInteger(rate) || rate < 0 || rate > 9999);
+      if (bad || rates.reduce((sum, [, rate]) => sum + rate, 0) >= 10000)
+        return invalid(
+          'rake_bp.' + (bad?.[0] ?? 'platform'),
+          t(
+            '每项抽成为 0–99.99%，三项合计须低于 100%。',
+            'Each cut must be 0–99.99%, with a combined total below 100%.',
+          ),
+        );
     }
   }
   return null;

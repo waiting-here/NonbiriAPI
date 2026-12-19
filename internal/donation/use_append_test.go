@@ -91,6 +91,15 @@ func (f appendUseFixture) append(t *testing.T, seed byte, in AppendUsesInput) (r
 		donationMutation(t, seed, http.MethodPost, routeOwnerUses, []int64{f.donation}, in))
 }
 
+func (f appendUseFixture) checkStatus(t *testing.T, seed byte, in AppendUsesInput, want string, wantErr error) {
+	t.Helper()
+	cmd := &donationCommand[AppendUsesInput]{donationID: f.donation, input: in, mutation: donationMutation(t, seed, http.MethodPost, routeOwnerUses, []int64{f.donation}, in)}
+	status, err := f.e.service.appendStatus(t.Context(), f.owner, cmd)
+	if !errors.Is(err, wantErr) || status.Status != want || status.FailureReset != nil {
+		t.Fatalf("append receipt = %+v, %v, want %s, %v", status, err, want, wantErr)
+	}
+}
+
 func appendRows(t *testing.T, e *donationTestEnv, query string, args ...any) string {
 	t.Helper()
 	rows, err := e.store.DB().Query(query, args...)
@@ -304,6 +313,11 @@ func TestAppendUsesConflictsAndForeignOwnershipAreAtomic(t *testing.T) {
 			in := f.input
 			in.Items = append([]AppendUseItem(nil), f.input.Items...)
 			test.change(&in)
+			if test.want == ErrConflict {
+				f.checkStatus(t, byte('a'+i), in, "superseded", nil)
+			} else {
+				f.checkStatus(t, byte('a'+i), in, "", test.want)
+			}
 			if _, err := f.append(t, byte('a'+i), in); !errors.Is(err, test.want) {
 				t.Fatalf("want %v, got %v", test.want, err)
 			}
@@ -411,6 +425,8 @@ func TestAppendUsesResubmitsCancelledAndRejectedWithoutUnpausing(t *testing.T) {
 	staleRevision := secondRevision - 1
 	stale.Items[1].ExpectedRevision = &staleRevision
 	before := appendRows(t, f.e, "SELECT * FROM donation_uses WHERE donation_key_id=? ORDER BY id", f.member)
+	f.checkStatus(t, 'F', stale, "superseded", nil)
+	f.checkStatus(t, 'G', in, "not_recorded", nil)
 	if _, err := f.append(t, 'F', stale); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale stable CAS", err)
 	}
@@ -421,6 +437,7 @@ func TestAppendUsesResubmitsCancelledAndRejectedWithoutUnpausing(t *testing.T) {
 	if err != nil || len(resubmitted.Value.Uses) != 2 || resubmitted.Value.Uses[0].ID != first.ID || resubmitted.Value.Uses[1].ID != second.ID {
 		t.Fatal(resubmitted, err)
 	}
+	f.checkStatus(t, 'G', in, "applied", nil)
 	var enabled, sharing bool
 	if err := f.e.store.DB().QueryRow("SELECT enabled,discovery_enabled FROM donation_uses WHERE id=?", first.ID).Scan(&enabled, &sharing); err != nil || enabled || !sharing {
 		t.Fatalf("resubmission lost pause/explicit sharing: %t/%t %v", enabled, sharing, err)
@@ -489,7 +506,14 @@ func TestAppendUsesHTTPRequiresExplicitCanonicalFields(t *testing.T) {
 	r.SetPathValue("id", strconv.FormatInt(f.donation, 10))
 	r.Header.Set("Idempotency-Key", strings.Repeat("J", 22))
 	w := httptest.NewRecorder()
-	(&httpAPI{service: f.e.service}).appendUses(w, r, UserPrincipal{UserID: f.owner})
+	mux := http.NewServeMux()
+	if err := RegisterOwnerRoutes(recurringHTTPRegistrar{mux: mux, actor: f.owner}, f.e.service); err != nil {
+		t.Fatal(err)
+	}
+	expectServiceStatus(t, mux, r.URL.Path, string(raw), strings.Repeat("J", 22), "not_recorded")
+	mux.ServeHTTP(w, r)
+	expectServiceStatus(t, mux, r.URL.Path, string(raw), strings.Repeat("J", 22), "applied")
+	expectServiceStatus(t, mux, r.URL.Path, string(raw), strings.Repeat("K", 22), "superseded")
 	if w.Code != http.StatusCreated {
 		t.Fatalf("valid HTTP append: %d %s", w.Code, w.Body.String())
 	}

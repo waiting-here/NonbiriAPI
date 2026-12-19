@@ -4,6 +4,40 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
+## 1.6.1
+
+### Before you upgrade
+
+**Data loss warning. Upgrading to schema 65 erases Fat Fish levels and play history.**
+Export any level designs you want to keep before stopping the old site. Preserve a complete recovery set.
+The [Fat Fish reset](docs/database-upgrades.md#fat-fish-data-loss-in-schema-65) removes drafts, published versions, playtests, schedules, periods, maps, challenges, unlocks, scores and rankings. It leaves the activity closed. The converter refunds tickets for paid challenges still active or awaiting verification. Previously paid unlock fees and tickets for settled games are not refunded. Payment and reward records stay in the ledger.
+
+- Run the [offline upgrade](docs/database-upgrades.md) explicitly. The service requires schema 65. Fresh installations create it directly. Sites already on v1.6.0 keep their Blue Whale saves during conversion.
+- Reload open tabs. [Picture Book exchanges](docs/limited-activities.md) require the displayed `expected_unit_price`. Editing a scheduled Thursday period requires `expected_period_id` and `expected_revision`. A stale price or schedule requires a new review. See the [API contract](docs/api-contract.md).
+- Only the administrator can inspect outbound routes. Omit `egress.read` when saving [steward permissions](docs/steward-permissions.md). Access to endpoint backoff rules still uses `charity.backoff`.
+- Review the shorter privacy and service terms templates, including how the administrator and authorized stewards may exercise discretion. Installation-specific overrides survive conversion. Account export stays at format 43 and can include a saved Likes loadout name.
+
+### Fat Fish
+
+- Fish take shallower turns around obstacles and leave edges more readily. Drag a piece between the field and the bench, select a destination by tap, or use the keyboard for small adjustments. Zoom in to place a piece on a narrow screen.
+- See each bowl's target, the remaining fish and the star thresholds during play. Find a prerequisite from the locked stage, compare unlock and ticket prices, then check results and rewards after submission.
+- [Build a level](docs/fatfish-editor.md) from a blank field or eight playable examples. Stamp groups of fish, move and resize obstacles, rotate pieces, edit contours and link doors to switches. Review concurrent edits or keep a separate copy.
+- Preview a draft locally with pause, speed, single steps and trails. Pass a free verified playtest for each version used in a period. Preview a map arrangement before applying it, then check unlock conditions and rewards before publishing.
+
+### Accounts, donations and administration
+
+- Find models by their displayed names and distinguish a missing source from a failed lookup. Review the exact resource and dependent items before deleting a model, endpoint or key.
+- Compare donated keys, limits, cooldowns and review states together. Read the settings that applied to an ended share. Keep draft changes visible when another tab saves first.
+- Check a previous action after a lost response without issuing the change again. This includes resource adjustments, steward grants, donation actions and activity participation. Inspect individual results after bulk changes.
+- Follow a failed request to its diagnostics and credit entries. Use site time for log shortcuts and page through matching records. Compare the exact account, price or setting in the confirmation dialog, including on narrow screens and at large text sizes.
+- Load donation details in groups, reuse unchanged game and artwork files, and shorten routine cleanup work that can delay interactive writes.
+
+### Games and activities
+
+- Use a larger dash button in Blue Whale. After a touch interruption, resume inside the page or enter fullscreen again.
+- Pause and save Lake Notes on demand, retry a failed read and send less repeated data during autosave. In Whale Haven, identify the host while visiting and choose whether to leave a message. Visits start without a message.
+- Change companion memory and sharing independently. See when an activity opens, when participation closes, and which results remain available.
+
 ## 1.6.0
 
 ### Before you upgrade

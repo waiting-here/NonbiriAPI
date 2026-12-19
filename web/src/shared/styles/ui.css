@@ -35,6 +35,7 @@
 .nb-panel__head :is(h2, h3) {
   font-size: var(--nb-font-size-lg);
   font-weight: var(--nb-font-weight-semibold);
+  overflow-wrap: anywhere;
 }
 .nb-panel__head p {
   color: var(--nb-color-text-muted);
@@ -44,9 +45,6 @@
   padding: var(--nb-space-5);
   display: grid;
   gap: var(--nb-space-4);
-}
-.nb-panel__body--flush {
-  padding: 0;
 }
 .nb-panel__foot {
   display: flex;
@@ -67,11 +65,14 @@
 @media (width <= 40rem) {
   .nb-panel__head,
   .nb-panel__body {
-    padding: var(--nb-space-4);
+    padding: var(--nb-space-4) var(--nb-page-gutter);
   }
   .nb-panel__foot {
-    padding: var(--nb-space-3) var(--nb-space-4);
+    padding: var(--nb-space-3) var(--nb-page-gutter);
   }
+}
+.nb-panel__body--flush {
+  padding: 0;
 }
 
 .nb-fold {
@@ -89,8 +90,8 @@
   list-style: none;
   display: flex;
   align-items: center;
-  gap: var(--nb-space-3);
-  padding: var(--nb-space-4) var(--nb-space-5);
+  gap: min(var(--nb-space-3), 4vw);
+  padding: var(--nb-space-4) min(var(--nb-space-5), 6vw);
   cursor: pointer;
   border-radius: var(--nb-radius-card);
   transition: background-color var(--nb-motion-micro) var(--nb-motion-ease);
@@ -100,6 +101,7 @@
 }
 .nb-fold > summary::after {
   content: '';
+  flex: none;
   margin-left: auto;
   width: 0.55rem;
   height: 0.55rem;
@@ -118,10 +120,21 @@
   outline: none;
   box-shadow: var(--nb-focus-ring);
 }
+/* Keep the arrow outside the wrapping text. When the two labels cannot
+   share a line, each gets the full space beside it. */
+.nb-fold__heading {
+  display: flex;
+  flex: 1;
+  min-inline-size: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nb-space-1) min(var(--nb-space-3), 4vw);
+}
 .nb-fold__title {
   display: grid;
   gap: 2px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .nb-fold__title strong {
   font-size: var(--nb-font-size-md);
@@ -131,12 +144,18 @@
   color: var(--nb-color-text-muted);
 }
 .nb-fold__meta {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
-  white-space: nowrap;
+}
+.nb-fold__meta > .nb-badge {
+  max-inline-size: 100%;
+  white-space: normal;
 }
 .nb-fold__body {
-  padding: 0 var(--nb-space-5) var(--nb-space-5);
+  padding: 0 min(var(--nb-space-5), 6vw) var(--nb-space-5);
   display: grid;
   gap: var(--nb-space-4);
 }
@@ -146,8 +165,9 @@
 }
 .nb-fold--plain > summary {
   padding: var(--nb-space-2) 0;
+  padding-inline-end: var(--nb-space-1);
 }
-.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) {
+.nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
   width: fit-content;
   max-width: 100%;
   gap: var(--nb-space-2);
@@ -155,13 +175,13 @@
   margin-inline-start: calc(-1 * var(--nb-space-2));
   border-radius: var(--nb-radius-sm);
 }
-.nb-fold--plain > summary:not(:has(> .nb-fold__meta)) > .nb-fold__title {
+.nb-fold--plain > summary:not(:has(> .nb-fold__heading)) > .nb-fold__title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--nb-space-2);
 }
-.nb-fold--plain > summary:not(:has(> .nb-fold__meta))::after {
+.nb-fold--plain > summary:not(:has(> .nb-fold__heading))::after {
   margin-left: var(--nb-space-1);
 }
 .nb-fold--plain[open] > summary {
@@ -170,6 +190,37 @@
 }
 .nb-fold--plain > .nb-fold__body {
   padding: var(--nb-space-2) 0 0;
+}
+
+/* In a wrapping toolbar only the body needs a new line. Older engines
+   keep the whole disclosure on its own line in both states. */
+.nb-fold--inline {
+  flex: 0 1 100%;
+  min-inline-size: 0;
+}
+.nb-fold--inline.nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
+  margin: 0;
+  min-block-size: 2.5rem;
+  min-inline-size: 0;
+  border: 0;
+}
+.nb-fold--inline[open] > summary {
+  /* Keep the focused summary in view after a resize shortened the page. */
+  overflow-anchor: none;
+}
+.nb-fold--inline > .nb-fold__body {
+  flex: 0 1 100%;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+@supports selector(::details-content) {
+  .nb-fold--inline,
+  .nb-fold--inline::details-content {
+    display: contents;
+  }
+  .nb-fold--inline:not([open]) > .nb-fold__body {
+    display: none;
+  }
 }
 
 .nb-btn {
@@ -506,6 +557,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--nb-space-2);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.nb-form-actions__buttons > .nb-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 @media (width < 40rem) {
   .nb-form-actions__buttons {
@@ -559,6 +618,10 @@
   font-weight: 500;
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-subtle);
+}
+.nb-field__error,
+.nb-field__help {
+  overflow-wrap: anywhere;
 }
 .nb-field__help {
   font-size: var(--nb-font-size-sm);
@@ -837,6 +900,10 @@
   backdrop-filter: blur(8px);
   box-shadow: var(--nb-elevation-2);
 }
+.nb-savebar[data-inline] {
+  position: static;
+  z-index: auto;
+}
 .nb-savebar__state {
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
@@ -862,6 +929,7 @@
 
 .nb-filter {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-3);
   min-width: 0;
   container: nb-filter / inline-size;
@@ -1037,23 +1105,31 @@
 }
 .nb-chips {
   display: flex;
+  min-width: 0;
   gap: var(--nb-space-2);
   flex-wrap: wrap;
   align-items: center;
 }
 .nb-chip {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 0.35rem;
   padding: 0.2rem 0.35rem 0.2rem 0.65rem;
-  border-radius: 999px;
+  border-radius: 1.5rem;
   background: var(--nb-color-accent-soft);
   color: var(--nb-color-accent);
   font-size: var(--nb-font-size-sm);
   font-weight: 600;
 }
+.nb-chip > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .nb-chip button {
   all: unset;
+  flex: none;
   min-width: 24px;
   min-height: 24px;
   display: grid;
@@ -1068,6 +1144,14 @@
 }
 .nb-chips__clear {
   font-size: var(--nb-font-size-sm);
+}
+@container nb-filter (width < 12rem) {
+  .nb-filter__more > summary {
+    max-width: 100%;
+    padding-inline: 0.3rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 @media (width < 48rem) {
   .nb-filter__more {
@@ -1122,15 +1206,24 @@
   }
   .nb-filter__search > .nb-filter__actions {
     flex: 1 1 auto;
+    min-width: 0;
     display: flex;
   }
   .nb-filter__search > .nb-filter__actions > :is(button, .nb-btn),
   .nb-filter__search > :is(button, .nb-btn),
   .nb-filter__search > .nb-actions > :is(button, .nb-btn) {
     flex: 1 1 auto;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .nb-filter__fields {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container nb-filter (width < 16rem) {
+  .nb-filter__search .nb-btn {
+    padding-inline: min(var(--nb-space-3), 5%);
   }
 }
 
@@ -1268,6 +1361,7 @@
 @media (width < 48rem) {
   .nb-table-wrap {
     container: nb-card-table / inline-size;
+    overflow-x: visible;
   }
 }
 /* Dense lists also opt into these semantic rows when their own content area narrows. */
@@ -1407,12 +1501,47 @@
   }
   .nb-table .is-num {
     text-align: left;
+    white-space: normal;
   }
   .nb-table tr:is([aria-selected='true'], [aria-current='true']) {
     background: var(--nb-color-accent-soft);
   }
   .nb-table__detail {
     display: block !important;
+  }
+}
+
+/* When even the status or a field label needs its own line, keep the reading order. */
+@container nb-card-table (width < 22rem) {
+  .nb-table tbody tr {
+    padding-inline: min(var(--nb-space-4), 4%);
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+  .nb-table td:is([data-cell='title'], [data-cell='status'], [data-cell='select']) {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: stretch;
+  }
+  .nb-table td[data-cell='meta'][data-label]:not([data-label=''])::before {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .nb-table td[data-cell='meta'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-1);
+  }
+  .nb-table td[data-cell='meta'] > * {
+    max-width: 100%;
+  }
+  .nb-table td .nb-btn {
+    min-width: 0;
+    max-width: 100%;
+    /* A button's own grid track may be only as wide as the label. */
+    padding-inline: min(var(--nb-space-3), 4cqi);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -1516,13 +1645,28 @@ button.nb-row:hover {
   overflow-wrap: anywhere;
 }
 .nb-facts--inline {
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 0.4rem var(--nb-space-5);
+  container: nb-facts / inline-size;
+  min-inline-size: 0;
+  grid-template-columns: fit-content(42%) minmax(0, 1fr);
+  gap: 0.4rem min(6%, var(--nb-space-5));
   /* A label stays level with its value when the value row also holds a copy button. */
   align-items: baseline;
 }
 .nb-facts--inline > div {
   display: contents;
+}
+.nb-facts--inline dt {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+/* Both direct dt/dd pairs and groups using display: contents occur in cards. */
+@container nb-facts (width < 18rem) {
+  .nb-facts--inline :is(dt, dd) {
+    grid-column: 1 / -1;
+  }
+  .nb-facts--inline dt {
+    margin-block-start: var(--nb-space-1);
+  }
 }
 
 .nb-stats {
@@ -1585,9 +1729,9 @@ button.nb-row:hover {
 .nb-note {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: var(--nb-space-3);
+  gap: min(var(--nb-space-3), 4vw);
   align-items: start;
-  padding: var(--nb-space-3) var(--nb-space-4);
+  padding: var(--nb-space-3) var(--nb-page-gutter);
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-info-soft);
   border: 1px solid color-mix(in srgb, var(--nb-color-info) 22%, transparent);
@@ -1624,6 +1768,26 @@ button.nb-row:hover {
   color: var(--nb-color-success);
 }
 
+/* A long action must wrap below the explanation before it crowds out the text. */
+.nb-note:has(> .nb-btn:last-child) {
+  display: flex;
+  flex-wrap: wrap;
+  padding-inline: min(var(--nb-space-4), 6%);
+}
+.nb-note:has(> .nb-btn:last-child) > div {
+  flex: 1 1 min(18em, calc(100% - 2em));
+  min-width: 0;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.nb-note > .nb-btn:last-child {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
 @media (width < 40rem) {
   .nb-note {
     grid-template-columns: auto minmax(0, 1fr);
@@ -1637,6 +1801,10 @@ button.nb-row:hover {
     min-width: 0;
     max-width: 100%;
     white-space: normal;
+  }
+  .nb-note > .nb-btn:last-child {
+    flex: 1 1 100%;
+    padding-inline: min(0.65rem, 4%);
   }
 }
 
@@ -1700,6 +1868,7 @@ button.nb-row:hover {
 }
 .nb-tabs [role='tab'] {
   all: unset;
+  box-sizing: border-box;
   position: relative;
   flex: 0 0 auto;
   padding: 0.65rem 0.95rem;
@@ -1723,6 +1892,18 @@ button.nb-row:hover {
   box-shadow: var(--nb-focus-ring);
   border-radius: var(--nb-radius-sm);
 }
+/* Workspace labels can outgrow both rows even at tablet and desktop widths. */
+.nb-tabs--wrap {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+.nb-tabs--wrap [role='tab'] {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 /* Narrow screens: wrap instead of hiding tabs behind an invisible horizontal scroll. */
 @media (width < 40rem) {
   .nb-tabs {
@@ -1732,7 +1913,13 @@ button.nb-row:hover {
     padding-bottom: var(--nb-space-2);
   }
   .nb-tabs [role='tab'] {
-    padding: 0.45rem 0.7rem;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    text-align: center;
+    padding: 0.45rem min(0.7rem, 3vw);
     margin-bottom: 0;
     border-bottom: 0;
     border-radius: var(--nb-radius-control);
@@ -1751,6 +1938,17 @@ button.nb-row:hover {
   font-size: var(--nb-font-size-xs);
 }
 
+[data-page-results] {
+  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
+}
+/* Keep a page turn from dropping the list below the viewport while loading. */
+[data-page-results]:focus:has(> .nb-state[role='status']:only-child):not(.nb-sheet__body *) {
+  min-block-size: calc(100dvh - var(--nb-admin-header-height, 3.85rem));
+  align-content: start;
+}
+.nb-sheet__body [data-page-results] {
+  scroll-margin-block-start: var(--nb-space-3);
+}
 .nb-pager,
 .pagination.nb-pager {
   display: flex;
@@ -1765,9 +1963,12 @@ button.nb-row:hover {
   color: var(--nb-color-text-muted);
   border-top: 1px solid var(--nb-color-border);
 }
-.nb-pager > .nb-pager__total {
+.nb-pager > :is(.nb-pager__total, .nb-pager__pages, .nb-pager__notice) {
   min-width: 0;
+}
+.nb-pager > .nb-pager__total {
   text-align: start;
+  overflow-wrap: anywhere;
 }
 .nb-pager__pages {
   display: flex;
@@ -1804,31 +2005,54 @@ button.nb-row:hover {
 }
 .nb-pager__size {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--nb-space-2);
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .nb-pager__size select {
   width: auto;
-  min-width: 4rem;
+  min-width: min(4rem, 100%);
+  max-width: 100%;
   min-height: 2.1rem;
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-sm);
   background: var(--nb-color-surface);
   padding: var(--nb-space-1) var(--nb-space-2);
 }
+.nb-pager__target {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nb-space-1);
+  min-width: 0;
+  max-width: 100%;
+}
 .nb-pager__jump {
+  min-width: 0;
   width: 4.5rem;
   min-height: 2.1rem;
   margin-inline-start: var(--nb-space-2);
   padding: var(--nb-space-1) var(--nb-space-2);
 }
+.nb-pager__jump[data-long] {
+  width: 23ch;
+}
+.nb-pager__target button {
+  flex-shrink: 0;
+}
 .nb-pager__notice {
   flex-basis: 100%;
   overflow-wrap: anywhere;
 }
+.nb-pager__notice.field-error {
+  color: var(--nb-color-danger);
+}
 .nb-pager__mobile {
   display: none;
+  overflow-wrap: anywhere;
 }
 @media (width < 40rem) {
   .nb-pager__pages :is(button.nb-pager__number, span.nb-pager__number, .nb-pager__ellipsis) {
@@ -2011,11 +2235,6 @@ span.nb-inline {
     min-height: 2.5rem;
   }
 }
-@media (width <= 48rem) {
-  .nb-table-wrap {
-    overflow-x: visible;
-  }
-}
 
 /* Keep shared pattern spacing independent of legacy heading margins. */
 .nb-panel__head :is(h2, h3, p),
@@ -2082,6 +2301,12 @@ span.nb-inline {
   inset: 0;
   z-index: var(--nb-z-dialog);
 }
+.nb-account-popover {
+  width: min(18rem, calc(100vw - 32px));
+  overflow-y: auto;
+  scroll-padding-block: var(--nb-space-1);
+  overscroll-behavior: contain;
+}
 .nb-account-popover .nb-account-menu {
   position: relative;
   inset: auto;
@@ -2136,15 +2361,38 @@ span.nb-inline {
   min-width: 0;
 }
 
-.nb-drawer-close {
-  position: absolute;
-  inset-block-start: 0.5rem;
-  inset-inline-end: 0.5rem;
-}
-
 .nb-user-header .nb-user-header__nav.is-open,
 .nb-admin-sidebar.is-open {
-  padding-block-start: 3.5rem;
+  --nb-drawer-heading-height: clamp(56px, 3.5rem, 72px);
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+
+.nb-drawer-heading {
+  order: -1;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--nb-drawer-heading-height);
+  gap: var(--nb-space-2);
+  padding-inline: min(var(--nb-space-4), 4vw) min(var(--nb-space-2), 2vw);
+  border-bottom: 1px solid var(--nb-color-border);
+  background: var(--nb-color-surface-raised);
+  font-size: var(--nb-font-size-sm);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.nb-drawer-heading .nb-drawer-close {
+  flex: none;
+  width: clamp(44px, 2.5rem, 56px);
+  min-height: clamp(44px, 2.5rem, 56px);
+  padding-inline: 0;
 }
 
 @media (prefers-reduced-transparency: reduce) {

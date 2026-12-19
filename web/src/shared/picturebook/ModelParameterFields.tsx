@@ -7,6 +7,8 @@ import {
   effectiveSizeCapability,
   exactModelSizes,
   normalizeLines,
+  parameterValue,
+  textLength,
   type ParameterValues,
 } from './parameters';
 import { SizeSelector } from './SizeSelector';
@@ -68,6 +70,17 @@ function ParameterField({
       </fieldset>
     );
   }
+  const limit = rule.max_length;
+  const unit = rule.length_unit ?? 'utf8_bytes';
+  const used = limit !== undefined ? textLength(value, unit) : 0;
+  const invalid = value !== '' && parameterValue(rule, value) === null;
+  const range = rule.minimum !== undefined || rule.maximum !== undefined;
+  const showHelp = range || rule.step !== undefined || limit !== undefined || invalid;
+  const info = {
+    id,
+    'aria-describedby': showHelp ? id + '-help' : undefined,
+    'aria-invalid': invalid || undefined,
+  };
   return (
     <div
       className={`picturebook-field${rule.type === 'integer' || rule.type === 'number' ? ' picturebook-field--number' : ''}`}
@@ -80,7 +93,7 @@ function ParameterField({
       </label>
       {rule.enum ? (
         <select
-          id={id}
+          {...info}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           required={rule.required}
@@ -96,17 +109,16 @@ function ParameterField({
         </select>
       ) : rule.key === 'prompt' || rule.key === 'negative_prompt' ? (
         <textarea
-          id={id}
+          {...info}
           value={value}
           autoComplete="off"
           spellCheck={false}
           required={rule.required}
-          maxLength={rule.length_unit === 'utf16_units' ? rule.max_length : undefined}
           onChange={(event) => onChange(normalizeLines(event.target.value))}
         />
       ) : (
         <input
-          id={id}
+          {...info}
           value={value}
           type={rule.type === 'string' ? 'text' : 'number'}
           inputMode={
@@ -120,17 +132,51 @@ function ParameterField({
           onChange={(event) => onChange(event.target.value)}
         />
       )}
-      {rule.minimum !== undefined || rule.maximum !== undefined ? (
-        <small>
-          {t('范围', 'Range')}: {rule.minimum ?? '—'} – {rule.maximum ?? '—'}
-        </small>
-      ) : null}
-      {rule.max_length !== undefined ? (
-        <small>
-          {t('长度上限', 'Length limit')}: {formatCount(rule.max_length).exact}{' '}
-          {rule.length_unit === 'utf8_bytes' || !rule.length_unit
-            ? copy('common.picturebook.lengthBytes')
-            : copy('common.picturebook.lengthCharacters')}
+      {showHelp ? (
+        <small id={id + '-help'} className={invalid ? 'nb-field__error' : undefined}>
+          {range && (
+            <>
+              {t('范围', 'Range')} {rule.minimum ?? '—'} – {rule.maximum ?? '—'}{' '}
+            </>
+          )}
+          {rule.step !== undefined && (
+            <>
+              {t('步长', 'Step')} {rule.step}{' '}
+            </>
+          )}
+          {limit !== undefined && (
+            <>
+              {formatCount(used).exact} / {formatCount(limit).exact}{' '}
+              {unit === 'utf8_bytes'
+                ? copy('common.picturebook.lengthBytes')
+                : unit === 'unicode_scalars'
+                  ? copy('common.picturebook.lengthCharacters')
+                  : t('UTF-16 单元', 'UTF-16 units')}
+              {' · '}
+              {used > limit
+                ? t(
+                    '超出 ' + formatCount(used - limit).exact,
+                    formatCount(used - limit).exact + ' over',
+                  )
+                : t(
+                    '还可输入 ' + formatCount(limit - used).exact,
+                    formatCount(limit - used).exact + ' remaining',
+                  )}
+              {unit === 'utf16_units' ? t('（如 🐟 计 2）', ' (🐟 counts as 2)') : null}
+            </>
+          )}
+          {invalid && (limit === undefined || used <= limit)
+            ? rule.type === 'integer'
+              ? t('请输入符合要求的整数。', 'Enter a valid whole number.')
+              : rule.type === 'number'
+                ? t('请检查范围、步长和小数位数。', 'Check the range, step and decimal places.')
+                : rule.min_length !== undefined && textLength(value, unit) < rule.min_length
+                  ? t(
+                      ' 至少需要 ' + rule.min_length + '。',
+                      ' Minimum length: ' + rule.min_length + '.',
+                    )
+                  : t(' 请检查这个值。', ' Check this value.')
+            : null}
         </small>
       ) : null}
     </div>

@@ -320,6 +320,9 @@ func TestConchDrawAppliesCandyAndReplaysItsOwnPrize(t *testing.T) {
 		t.Fatal(err)
 	}
 	retry := f.call(t, user, "actions", first, firstKey, 200)
+	if got := f.call(t, user, "actions/receipt", first, firstKey, 200)["receipt"]; !reflect.DeepEqual(got, retry) {
+		t.Fatal("receipt did not return the original prize with current progress", got)
+	}
 	snap := retry["snapshot"].(map[string]any)
 	buffs := snap["home"].(map[string]any)["buffs"].(map[string]any)
 	if retry["operation_id"] != draw["operation_id"] || retry["conch_reward"] != draw["conch_reward"] ||
@@ -357,7 +360,13 @@ func TestStationExchangeSharedWalletAndReplay(t *testing.T) {
 	}
 	body := map[string]any{"quantity": "1", "expected_profile_revision": quote["profile_revision"], "expected_settings_revision": quote["settings_revision"]}
 	const token = "exchange-whale-once-for-owner"
+	if got := f.call(t, user, "exchange/receipt", body, token, 200)["receipt"]; got != nil {
+		t.Fatal("a quote is not a completed exchange")
+	}
 	value := f.call(t, user, "exchange", body, token, 200)
+	if got := f.call(t, user, "exchange/receipt", body, token, 200)["receipt"]; !reflect.DeepEqual(got, value) {
+		t.Fatal("exchange receipt changed balance or operation", got)
+	}
 	got := value["snapshot"].(map[string]any)["wallet"].(map[string]any)
 	if got["generalMilli"] != "4550000" || got["pearls"] != float64(75) || got["conchShards"] != float64(2) || got["dailyPearlExchanged"] != float64(5) {
 		t.Fatal(got)
@@ -442,6 +451,68 @@ func TestStationExchangeSharedWalletAndReplay(t *testing.T) {
 	f.call(t, user, "exchange", body, token, 409)
 	if err := f.store.ReadDB().QueryRow("SELECT count(*) FROM whale_haven_movements WHERE user_id=? AND reason='exchange'", user).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("exchange movements after receipt expiry=%d err=%v", n, err)
+	}
+}
+
+func TestHavenCheckReceiptNeverPlacesAnOrder(t *testing.T) {
+	f := newStationFixture(t)
+	f.enable(t)
+	user, neighbor := f.user(t, "buyer"), f.user(t, "neighbor")
+	f.adopt(t, user, "Ripple")
+	f.adopt(t, neighbor, "Mist")
+	f.fundWallet(t, user, ledger.General, 20_000_000)
+	order := map[string]any{"type": "buy_feed", "feedId": "silver_fish", "quantity": 1,
+		"expected_profile_revision": "2", "expected_settings_revision": "2"}
+	const key = "buy-food-lost-both-replies"
+	lookup := func(id int64, want any) {
+		t.Helper()
+		result := f.call(t, id, "actions/receipt", order, key, http.StatusOK)
+		if receipt, ok := result["receipt"]; !ok || !reflect.DeepEqual(receipt, want) {
+			t.Fatalf("receipt=%v, want %v", result, want)
+		}
+	}
+	lookup(user, nil)
+	first := f.call(t, user, "actions", order, key, http.StatusOK)
+	lookup(user, first)
+	lookup(neighbor, nil)
+	f.denied = true
+	f.call(t, user, "actions/receipt", order, key, http.StatusForbidden)
+	f.denied = false
+	f.call(t, user, "actions/receipt", order, "", http.StatusBadRequest)
+	order["quantity"] = 2
+	f.call(t, user, "actions/receipt", order, key, http.StatusConflict)
+	order["quantity"] = 1
+
+	// A receipt lookup must work even while another action holds the writer.
+	tx, err := f.store.DB().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	body, err := json.Marshal(order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequestWithContext(ctx, "POST", "/api/games/whale-haven/actions/receipt", bytes.NewReader(body))
+	req.Header.Set("Idempotency-Key", key)
+	if _, err := f.service.handle(req, user, "actions/receipt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	f.at = f.at.Add(24*time.Hour - time.Second)
+	existing := f.call(t, user, "actions/receipt", order, key, http.StatusOK)["receipt"]
+	if existing.(map[string]any)["operation_id"] != first["operation_id"] {
+		t.Fatal("receipt lost before expiry")
+	}
+	f.at = f.at.Add(time.Second)
+	lookup(user, nil)
+	var receipts int
+	if err := f.store.ReadDB().QueryRow("SELECT count(*) FROM whale_haven_receipts WHERE user_id=?", user).Scan(&receipts); err != nil || receipts != 2 {
+		t.Fatalf("lookup created or deleted a receipt: count=%d err=%v", receipts, err)
 	}
 }
 

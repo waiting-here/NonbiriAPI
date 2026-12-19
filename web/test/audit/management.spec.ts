@@ -231,15 +231,13 @@ test('independent diagnostics retain their filtered window when paging in both s
         })
         .toEqual({ revision: evidence.revision, state: 'failed', safe_class: 'region' });
     }
-    // The UI searches an exclusive end time at whole-second precision.
-    const completedAt = Math.floor(Date.now() / 1000);
-    await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(completedAt);
     for (const role of ['admin', 6] as const) {
       const context = await session(browser, role);
       try {
         const origin = role === 'admin' ? state.admin_url : state.user_url;
         const apiPath = role === 'admin' ? '/admin/api/diagnostics' : '/api/steward/diagnostics';
         const page = await context.newPage();
+        await page.clock.setFixedTime(Date.now() + (role === 'admin' ? 120_000 : -3_600_000));
         await page.goto(origin + (role === 'admin' ? '/logs' : '/steward?tab=logs'));
         await page.getByRole('tab', { name: 'Discovery and activity', exact: true }).click();
         const region = page.getByRole('region', { name: 'Discovery and activity diagnostics' });
@@ -258,7 +256,12 @@ test('independent diagnostics retain their filtered window when paging in both s
           });
         const firstResponse = responseFor();
         await region.getByRole('button', { name: 'Search', exact: true }).click();
-        const first = await (await firstResponse).json();
+        const response = await firstResponse;
+        const firstQuery = new URL(response.url()).searchParams;
+        expect(firstQuery.get('lookback_hours')).toBe('24');
+        expect(firstQuery.has('to')).toBe(false);
+        const first = await response.json();
+        expect(first.to - first.from).toBe(86400);
         expect(first.data).toHaveLength(20);
         expect(first.next_before).toBeTruthy();
         const rows = region.locator(':scope > div > details');
@@ -269,7 +272,12 @@ test('independent diagnostics retain their filtered window when paging in both s
         await expect(previous).toBeDisabled();
         const secondResponse = responseFor(first.next_before);
         await next.click();
-        const second = await (await secondResponse).json();
+        const continued = await secondResponse;
+        const continuation = new URL(continued.url()).searchParams;
+        expect(continuation.get('from')).toBe(String(first.from));
+        expect(continuation.get('to')).toBe(String(first.to));
+        expect(continuation.has('lookback_hours')).toBe(false);
+        const second = await continued.json();
         expect(second.data.length).toBeGreaterThan(0);
         expect([second.from, second.to]).toEqual([first.from, first.to]);
         const firstIds = first.data.map((entry: { id: string }) => entry.id);
@@ -748,9 +756,11 @@ test('level 6 forcibly rejects an automatic donation through one consequence con
             .locator('dt')
             .filter({ hasText: new RegExp(`^${copy.review}$`) })
             .locator('xpath=following-sibling::dd[1]');
-          await expect(resultValue).toContainText(
-            `${copy.decision.force_reject} · Synthetic review finding ·`,
-          );
+          await expect(resultValue).toContainText(`${copy.decision.force_reject} · `);
+          await expect(resultValue).toContainText(/ · \D*\d/);
+          await expect(
+            resultValue.getByText('Synthetic review finding', { exact: true }),
+          ).toBeVisible();
 
           if (
             process.env.NONBIRI_VISUAL_DIR &&
@@ -1451,7 +1461,17 @@ test('charity settings keep grouped controls, readable model sources, and action
         expect(placement.sourceWidth).toBeGreaterThanOrEqual(placement.labelWidth - 1);
       });
       await page.goto(origin + route + 'charity_section=donations&donation_id=' + donationID);
-      const disclosure = page.locator('.recurring-limits-disclosure').first();
+      const key = page.locator('.donation-key-editor').filter({
+        has: page.getByRole('heading', {
+          level: 4,
+          name: new RegExp(`^#${donation.keys[0].id}\\s*·`),
+        }),
+      });
+      await expect(key).toHaveCount(1);
+      const details = key.locator('.donation-key-details');
+      await expect(details).toHaveJSProperty('open', false);
+      await details.getByText(copy.operations.charity.keyDetails, { exact: true }).click();
+      const disclosure = details.locator('.recurring-limits-disclosure');
       await disclosure.locator(':scope > summary').click();
       const limits = disclosure.locator('.recurring-limits');
       await limits
@@ -1477,7 +1497,31 @@ test('charity settings keep grouped controls, readable model sources, and action
       await limits
         .getByLabel(language === 'zh' ? '时区' : 'Time zone', { exact: true })
         .fill('America/Indianapolis');
-      await limits.getByLabel(language === 'zh' ? '上限' : 'Limit', { exact: true }).fill('240000');
+      // Leaving the combo box restores the rest of the form to the accessibility tree.
+      await page.keyboard.press('Tab');
+      const amount = limits.getByLabel(language === 'zh' ? '上限' : 'Limit', { exact: true });
+      await expect(amount).toBeFocused();
+      await amount.fill('240000');
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const overflow = await limits.locator('.recurring-limits__rule-body').evaluate((body) =>
+          Array.from(body.querySelectorAll('.nb-fields, .nb-field, .nb-field__help'))
+            .filter((node) => node.scrollWidth > node.clientWidth + 1)
+            .map((node) => node.className),
+        );
+        expect(overflow, `Nested rule fields at ${width}px`).toEqual([]);
+        if (process.env.NONBIRI_VISUAL_DIR) {
+          await anchor.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+          await page.screenshot({
+            path: resolve(
+              process.env.NONBIRI_VISUAL_DIR,
+              `settings-${role}-reset-time-${width}.png`,
+            ),
+            animations: 'disabled',
+          });
+        }
+        await expect(anchor).toHaveValue('2026-10-30T23:59:59');
+      }
       const save = limits.getByRole('button', {
         name: language === 'zh' ? '保存循环限量' : 'Save recurring limits',
         exact: true,
@@ -1492,9 +1536,7 @@ test('charity settings keep grouped controls, readable model sources, and action
         language === 'zh' ? '首次刷新必须在未来' : 'The first reset must be in the future',
       );
       await expect(anchor).toHaveValue('2026-10-30T23:59:59');
-      await expect(
-        limits.getByLabel(language === 'zh' ? '上限' : 'Limit', { exact: true }),
-      ).toHaveValue('240000');
+      await expect(amount).toHaveValue('240000');
       await capture('reset-error', async () => {
         await limits.getByRole('alert').scrollIntoViewIfNeeded();
       });

@@ -140,7 +140,7 @@ SELECT e.id,e.connector_type,e.base_url,e.note,e.enabled,e.revision,
        (SELECT count(*) FROM endpoint_keys k WHERE k.endpoint_id=e.id),
        e.created_at,e.updated_at,e.mainstream_channel_id,e.mainstream_channel_revision,
        e.mainstream_channel_name,e.mainstream_channel_category,
-       e.connection_id,e.native_service_mask,e.rerank_format,e.rerank_path,COALESCE((SELECT name FROM service_connections WHERE id=e.connection_id),'')
+       e.connection_id,e.native_service_mask,e.rerank_format,e.rerank_path,`+ownedServiceName+`
 FROM endpoints e
 WHERE e.user_id=?
   AND (?=0 OR e.updated_at<? OR (e.updated_at=? AND e.id<?))
@@ -186,7 +186,7 @@ SELECT e.id,e.connector_type,e.base_url,e.note,e.enabled,e.revision,
        (SELECT count(*) FROM endpoint_keys k WHERE k.endpoint_id=e.id),
        e.created_at,e.updated_at,e.mainstream_channel_id,e.mainstream_channel_revision,
        e.mainstream_channel_name,e.mainstream_channel_category,
-       e.connection_id,e.native_service_mask,e.rerank_format,e.rerank_path,COALESCE((SELECT name FROM service_connections WHERE id=e.connection_id),'')
+       e.connection_id,e.native_service_mask,e.rerank_format,e.rerank_path,`+ownedServiceName+`
 FROM endpoints e WHERE e.id=? AND e.user_id=?`, endpointID, userID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Endpoint{}, ErrNotFound
@@ -545,6 +545,10 @@ WHERE id=? AND user_id=? AND revision=?`, note, boolInt(enabled), now, connectio
 }
 
 func (r *Repository) DeleteEndpoint(ctx context.Context, userID, endpointID int64, mutation ControlMutation, expectedRevision int64) (MutationResult[struct{}], error) {
+	return r.deleteEndpoint(ctx, userID, endpointID, mutation, expectedRevision, "")
+}
+
+func (r *Repository) deleteEndpoint(ctx context.Context, userID, endpointID int64, mutation ControlMutation, expectedRevision int64, scope string) (MutationResult[struct{}], error) {
 	if r == nil || userID <= 0 || endpointID <= 0 || expectedRevision < 1 || mutation.Route != routeEndpoint || mutation.Method != http.MethodDelete || !mutationPathIDs(mutation, endpointID) || mutation.Query != "" {
 		return MutationResult[struct{}]{}, ErrInvalidRequest
 	}
@@ -564,6 +568,15 @@ func (r *Repository) DeleteEndpoint(ctx context.Context, userID, endpointID int6
 	}
 	if decision.Kind == idempotency.Replay {
 		return replayMutation[struct{}](decision)
+	}
+	if scope != "" {
+		review, err := endpointDeletionReviewTx(ctx, tx, userID, endpointID)
+		if err != nil {
+			return MutationResult[struct{}]{}, err
+		}
+		if review.Scope != scope {
+			return MutationResult[struct{}]{}, ErrConflict
+		}
 	}
 	if err := r.deleteEndpointInTransaction(ctx, tx, userID, endpointID, expectedRevision, now); err != nil {
 		return MutationResult[struct{}]{}, err
@@ -645,7 +658,7 @@ SELECT e.id,e.connector_type,e.base_url,e.note,e.enabled,e.revision,
        (SELECT count(*) FROM endpoint_keys k WHERE k.endpoint_id=e.id),
        e.created_at,e.updated_at,e.mainstream_channel_id,e.mainstream_channel_revision,
        e.mainstream_channel_name,e.mainstream_channel_category,
-       e.connection_id,e.native_service_mask,e.rerank_format,e.rerank_path,COALESCE((SELECT name FROM service_connections WHERE id=e.connection_id),'')
+       e.connection_id,e.native_service_mask,e.rerank_format,e.rerank_path,`+ownedServiceName+`
 FROM endpoints e WHERE e.id=? AND e.user_id=?`, endpointID, userID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Endpoint{}, ErrNotFound
@@ -869,13 +882,15 @@ func scanEndpointKey(scanner interface{ Scan(...any) error }) (EndpointKey, erro
 
 const endpointKeyCredentialAvailableSQL = `EXISTS(SELECT 1 FROM credentials cr JOIN credential_versions cv ON cv.credential_id=cr.id AND cv.id=k.credential_version_id JOIN endpoint_key_secrets s ON s.id=cv.secret_ref_id WHERE cr.id=k.credential_id AND cr.deleted_at IS NULL AND cr.enabled=1 AND cv.enabled=1 AND s.orphaned_at IS NULL)`
 
+const ownedCredentialNote = `COALESCE((SELECT cr.note FROM credentials cr WHERE cr.id=k.credential_id AND cr.user_id=e.user_id),'')`
+
 const endpointKeySelect = `
 SELECT k.id,k.endpoint_id,k.display_head,k.display_tail,k.note,k.enabled,k.force_store_false,
        EXISTS(SELECT 1 FROM endpoint_key_suspensions s WHERE s.endpoint_key_id=k.id),
        k.revision,k.created_at,k.updated_at,COALESCE(kl.max_concurrency,0),COALESCE(kl.max_rpm,0),COALESCE(kl.concurrency_overflow,'reject'),COALESCE(kl.rpm_overflow,'reject'),COALESCE(kl.concurrency_queue_limit,0),COALESCE(kl.rpm_queue_limit,0),
        k.credential_id,k.credential_version,k.grant_revision,k.native_service_mask,ks.source_id,
  ` + endpointKeyCredentialAvailableSQL + `,
- COALESCE((SELECT note FROM credentials WHERE id=k.credential_id),'')
+ ` + ownedCredentialNote + `
 FROM endpoint_key_current_credentials k JOIN endpoints e ON e.id=k.endpoint_id
 LEFT JOIN endpoint_key_limits kl ON kl.endpoint_key_id=k.id
 LEFT JOIN endpoint_key_discovery_sources ks ON ks.endpoint_key_id=k.id`

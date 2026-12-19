@@ -130,30 +130,67 @@ test('fatfish editor and playtest fit the whole field without internal scrolling
   if (directory) await mkdir(directory, { recursive: true });
   const measurements: unknown[] = [];
   const measure = async (kind: 'editor' | 'playtest') => {
-    for (const size of sizes) {
+    const editing = kind === 'editor';
+    const viewport = editing
+      ? page.locator('.fatfish-editor-viewport')
+      : player.locator('.fatfish-player__viewport');
+    const board = viewport.locator(editing ? '.fatfish-level-stage' : '.fatfish-player__board');
+    for (const size of editing
+      ? sizes
+      : [
+          ...sizes,
+          { width: 744, height: 1133, name: 'tablet' },
+          { width: 1133, height: 744, name: 'tablet-landscape' },
+          { width: 568, height: 320, name: 'small-landscape' },
+        ]) {
       await page.setViewportSize(size);
-      const viewport = page.locator(
-        kind === 'editor'
-          ? '.fatfish-editor-viewport'
-          : '.fatfish-playtest .fatfish-player__viewport',
-      );
-      const board = viewport.locator(
-        kind === 'editor' ? '.fatfish-level-stage' : '.fatfish-player__board',
-      );
-      const header = await page.locator('.nb-admin-header').boundingBox();
-      const top = (header?.height ?? 0) + 16;
-      await viewport.evaluate((node, offset) => {
-        node.scrollIntoView({ block: 'start' });
-        window.scrollBy(0, -offset);
-      }, top);
-      const bounds = await viewport.evaluate((node) => ({
-        clientWidth: node.clientWidth,
-        clientHeight: node.clientHeight,
-        scrollWidth: node.scrollWidth,
-        scrollHeight: node.scrollHeight,
-      }));
-      const rect = await board.boundingBox();
-      if (!rect) throw new Error('The complete field is not rendered.');
+      const header = editing ? await page.locator('.nb-admin-header').boundingBox() : null;
+      if (editing)
+        await viewport.evaluate(
+          (node, offset) => {
+            node.scrollIntoView({ block: 'start' });
+            window.scrollBy(0, -offset);
+          },
+          (header?.height ?? 0) + 16,
+        );
+      // The player sizes the 736 by 816 workspace from a ResizeObserver.
+      const read = async () => {
+        const bounds = await viewport.evaluate((node) => ({
+          clientWidth: node.clientWidth,
+          clientHeight: node.clientHeight,
+          scrollWidth: node.scrollWidth,
+          scrollHeight: node.scrollHeight,
+        }));
+        const rect = await board.boundingBox();
+        if (!rect) throw new Error('The complete field is not rendered.');
+        return { bounds, rect };
+      };
+      await expect(async () => {
+        const { bounds, rect } = await read();
+        expect(
+          bounds.scrollHeight,
+          kind + ' vertical overflow at ' + size.name,
+        ).toBeLessThanOrEqual(bounds.clientHeight + 1);
+        expect(bounds.scrollWidth).toBeLessThanOrEqual(bounds.clientWidth + 1);
+        expect(rect.height).toBeGreaterThan(0);
+        expect(rect.width / rect.height).toBeCloseTo(736 / 816, 2);
+        expect(rect.y).toBeGreaterThanOrEqual((header?.height ?? 0) - 1);
+        expect(rect.y + rect.height).toBeLessThanOrEqual(size.height + 1);
+        expect(rect.x).toBeGreaterThanOrEqual(-1);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(size.width + 1);
+        if (editing) expect(rect.height).toBeLessThanOrEqual(size.height * 0.71);
+        else {
+          const expected = Math.min((bounds.clientWidth * 816) / 736, bounds.clientHeight);
+          expect(Math.abs(rect.height - expected)).toBeLessThan(2);
+          const controls = await player.locator('.fatfish-player__controls').boundingBox();
+          if (!controls) throw new Error('Missing controls.');
+          expect(controls.y + controls.height).toBeLessThanOrEqual(size.height + 1);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+      }).toPass({ timeout: 3000 });
+      const { bounds, rect } = await read();
       measurements.push({
         kind,
         ...size,
@@ -161,35 +198,31 @@ test('fatfish editor and playtest fit the whole field without internal scrolling
         boardWidth: rect.width,
         boardHeight: rect.height,
       });
-      expect(bounds.scrollHeight, kind + ' vertical overflow at ' + size.name).toBeLessThanOrEqual(
-        bounds.clientHeight + 1,
-      );
-      expect(bounds.scrollWidth).toBeLessThanOrEqual(bounds.clientWidth + 1);
-      expect(rect.height).toBeLessThanOrEqual(size.height * 0.71);
-      expect(rect.width / rect.height).toBeCloseTo(736 / 816, 2);
-      expect(rect.y).toBeGreaterThanOrEqual((header?.height ?? 0) - 1);
-      expect(rect.y + rect.height).toBeLessThanOrEqual(size.height + 1);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
       if (directory)
         await page.screenshot({
           path: join(directory, `after-${kind}-${size.name}.png`),
           animations: 'disabled',
         });
-      if (directory && [1440, 390].includes(size.width)) {
+      if ([1440, 390].includes(size.width)) {
         const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
-        await theme.selectOption('dark');
-        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-        await page.screenshot({
-          path: join(directory, `after-${kind}-${size.name}-dark.png`),
-          animations: 'disabled',
-        });
-        await theme.selectOption('light');
-        await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+        for (const value of ['dark', 'light']) {
+          if (!editing) await player.getByRole('button', { name: 'Minimize', exact: true }).click();
+          await theme.selectOption(value);
+          await expect(page.locator('html')).toHaveAttribute('data-theme', value);
+          if (!editing) {
+            await page.getByRole('button', { name: 'Return to play', exact: true }).click();
+            await expect(board).toBeVisible();
+          }
+          if (directory && value === 'dark')
+            await page.screenshot({
+              path: join(directory, `after-${kind}-${size.name}-dark.png`),
+              animations: 'disabled',
+            });
+        }
       }
     }
   };
+  const player = page.locator('.ff-window .fatfish-player');
   await measure('editor');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: text.zoom_in, exact: true }).click();
@@ -201,23 +234,19 @@ test('fatfish editor and playtest fit the whole field without internal scrolling
   );
   await page.getByLabel(text.title, { exact: true }).fill('Viewport level');
   await page.getByLabel(text.duration_seconds, { exact: true }).fill('300');
+  await page.getByLabel(text.speed_pixels_second, { exact: true }).fill('16');
   await page.getByRole('button', { name: text.playtest_this_level, exact: true }).click();
   await page.getByRole('button', { name: text.start_playtest, exact: true }).click();
-  await expect(page.locator('.fatfish-playtest .fatfish-player__board')).toBeVisible();
+  const board = player.locator('.fatfish-player__board');
+  await expect(board).toBeVisible();
   await measure('playtest');
-  const player = page.locator('.fatfish-playtest .fatfish-player');
+  const height = async () => (await board.boundingBox())?.height ?? 0;
+  const before = await height();
   await player.getByRole('button', { name: 'Enlarge field', exact: true }).click();
-  expect(
-    await player
-      .locator('.fatfish-player__viewport')
-      .evaluate((node) => node.scrollHeight > node.clientHeight),
-  ).toBe(true);
+  await expect.poll(height).toBeGreaterThan(before * 1.5);
   await player.getByRole('button', { name: 'Fit screen', exact: true }).click();
-  expect(
-    await player
-      .locator('.fatfish-player__viewport')
-      .evaluate((node) => node.scrollHeight <= node.clientHeight + 1),
-  ).toBe(true);
+  await expect.poll(height).toBeCloseTo(before, 0);
+  await expect(player.getByRole('alert')).toHaveCount(0);
   if (directory)
     await writeFile(
       join(directory, 'after-bounds.json'),

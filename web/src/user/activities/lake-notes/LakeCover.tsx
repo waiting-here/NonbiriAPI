@@ -1,3 +1,4 @@
+import { imageUrl } from '../../imageUrl';
 import { useState } from 'react';
 import { useLakeCopy } from './copy';
 import './cover.css';
@@ -12,7 +13,7 @@ export function LakeCover() {
   ) : (
     <img
       className="lake-cover"
-      src="/assets/lake-notes/cover.png"
+      src={imageUrl('/assets/lake-notes/cover.png')}
       alt={text('coverAlt')}
       width="1672"
       height="941"

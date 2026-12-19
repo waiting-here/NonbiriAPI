@@ -10,7 +10,10 @@ export function ResourceCost({ value }: { value: { paper: string; brush: string 
       </span>
       <span>
         {' '}
-        + <ExactCount value={value.brush} /> {t('common.picturebook.units.brushes')}
+        + <ExactCount value={value.brush} />{' '}
+        {value.brush === '1'
+          ? t('common.picturebook.units.brush')
+          : t('common.picturebook.units.brushes')}
       </span>
     </span>
   );

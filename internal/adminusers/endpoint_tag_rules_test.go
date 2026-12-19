@@ -101,17 +101,118 @@ func TestEndpointTagRuleStewardGrantsRevokeReceiptsAndPage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page, err := f.service.endpointTagRules(t.Context(), six, roleSteward, "future", pagination.Request{Page: 3, Size: 10})
+	page, err := f.service.endpointTagRules(t.Context(), six, roleSteward, "future", "", pagination.Request{Page: 3, Size: 10})
 	if err != nil || len(page.Data) != 4 || page.Pagination.TotalItems != "24" {
 		t.Fatal(page, err)
+	}
+	guarded := strings.TrimSuffix(body, "}") + `,"expected_rule":` + body + "}"
+	request(actor, http.MethodPut, guarded, "rules-grant-checked-0001", 204)
+	exact := stewardUserRequest(t, f, actor, 0, http.MethodGet, routeEndpointTagRules, "?pattern=*.future.test", "", "")
+	if exact.Code != 200 || !strings.Contains(exact.Body.String(), body) || strings.Contains(exact.Body.String(), "child-") {
+		t.Fatalf("steward lookup: %d %s", exact.Code, exact.Body.String())
 	}
 	if _, err := f.store.DB().Exec(`UPDATE steward_permissions SET permissions=json_set(permissions,'$."endpoints.tags"',json('false')),revision=revision+1 WHERE user_id=?`, actor); err != nil {
 		t.Fatal(err)
 	}
 	request(actor, http.MethodPut, body, "rules-grant-replay-0001", 403)
+	request(actor, http.MethodPut, guarded, "rules-grant-checked-0001", 403)
 	request(actor, http.MethodDelete, `{"pattern":"*.future.test"}`, "rules-delete-grant-0001", 403)
 	request(actor, http.MethodGet, "", "", 200)
 	if strings.TrimSpace(page.Data[0].Pattern) == "" {
 		t.Fatal("empty pattern")
+	}
+}
+
+func TestEndpointTagRuleComparesTheViewedRuleBeforeWriting(t *testing.T) {
+	f := newAdminUsersFixture(t)
+	const path = routeEndpointTagRules
+	const initial = `{"pattern":"*.Example.test.","action":"add","tags":["mysterious","invalid_entry"]}`
+	const clear = `{"pattern":"*.example.test","action":"remove","tags":[]}`
+	const create = `{"pattern":"*.example.test","action":"add","tags":["mysterious","invalid_entry"],"expected_rule":null}`
+	const change = `{"pattern":"*.example.test","action":"remove","tags":[],"expected_rule":` + initial + `}`
+	send := func(method, body, key string, want int) {
+		t.Helper()
+		got := f.request(method, path, "https://admin.example"+path, body, 0, "rule-test-"+key)
+		if got.Code != want {
+			t.Fatalf("%s %s: want %d, got %d %s", method, key, want, got.Code, got.Body.String())
+		}
+	}
+	check := func(want string) {
+		t.Helper()
+		got := f.request(http.MethodGet, path, "https://admin.example"+path+"?pattern=*.EXAMPLE.test.&page=1&page_size=20", "", 0, "")
+		var page Page[EndpointTagRule]
+		if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &page) != nil || page.Pagination == nil {
+			t.Fatal(got.Code, got.Body.String())
+		}
+		value, _ := json.Marshal(page.Data)
+		if string(value) != want || page.Pagination.TotalItems != fmt.Sprint(len(page.Data)) {
+			t.Fatalf("exact match: %s", got.Body.String())
+		}
+	}
+	send(http.MethodPut, `{"pattern":"*.a.example.test","action":"remove","tags":[]}`, "neighbor-rule-000000001", 204)
+	check("[]")
+	send(http.MethodPut, create, "create-rule-000000001", 204)
+	send(http.MethodPut, create, "create-rule-000000002", 409)
+	send(http.MethodPut, change, "change-rule-000000001", 204)
+	// Replaying an earlier creation confirms that write without reapplying it.
+	send(http.MethodPut, create, "create-rule-000000001", 204)
+	send(http.MethodPut, initial, "create-rule-000000001", 409)
+	send(http.MethodPut, strings.Replace(change, initial, clear, 1), "change-rule-000000001", 409)
+	send(http.MethodPut, strings.Replace(change, `"mysterious","invalid_entry"`, `"invalid_entry","mysterious"`, 1), "change-rule-000000001", 204)
+	send(http.MethodPut, change, "change-rule-000000002", 409)
+	send(http.MethodDelete, `{"pattern":"*.example.test","expected_rule":`+initial+`}`, "delete-rule-000000001", 409)
+	check("[" + clear + "]")
+	del := `{"pattern":"*.Example.test.","expected_rule":` + clear + `}`
+	send(http.MethodDelete, del, "delete-rule-000000002", 204)
+	send(http.MethodPut, change, "change-rule-000000003", 409)
+	check("[]")
+	send(http.MethodPut, initial, "legacy-upsert-000000001", 204)
+	send(http.MethodDelete, del, "delete-rule-000000002", 204)
+	check(`[{"pattern":"*.example.test","action":"add","tags":["invalid_entry","mysterious"]}]`)
+	send(http.MethodDelete, `{"pattern":"*.example.test"}`, "legacy-delete-000000001", 204)
+	check("[]")
+}
+
+func TestEndpointTagRuleInvalidExpectationsAndExactLookup(t *testing.T) {
+	f := newAdminUsersFixture(t)
+	const path = routeEndpointTagRules
+	const target = "https://admin.example" + path
+	for _, query := range []string{"?pattern=", "?pattern=example.test", "?pattern=*.example.test&q=example", "?pattern=*.example.test&pattern=*.example.test"} {
+		got := f.request(http.MethodGet, path, target+query, "", 0, "")
+		if got.Code != 400 {
+			t.Errorf("%s: %d", query, got.Code)
+		}
+	}
+	for i, expected := range []string{`false`, `{}`, `{"pattern":"*.other.test","action":"remove","tags":[]}`, `{"pattern":"*.example.test","action":"add","tags":[]}`, `{"pattern":"*.example.test","action":"remove","tags":null}`, `{"pattern":"*.example.test","action":"add","tags":["invalid"]}`, `{"pattern":"*.example.test","action":"remove","tags":[],"unused":0}`, `{"pattern":"*.example.test","action":"remove","tags":["mainstream"]}`, `null`} {
+		body := `{"pattern":"*.example.test","expected_rule":` + expected + `}`
+		got := f.request(http.MethodDelete, path, target, body, 0, fmt.Sprintf("invalid-rule-expectation-%03d", i))
+		if got.Code != 400 {
+			t.Errorf("invalid expectation %s: %d", expected, got.Code)
+		}
+	}
+}
+
+func TestEndpointTagRuleConcurrentEditors(t *testing.T) {
+	f := newAdminUsersFixture(t)
+	const path = routeEndpointTagRules
+	const target = "https://admin.example" + path
+	const original = `{"pattern":"*.both.test","action":"remove","tags":[]}`
+	if got := f.request(http.MethodPut, path, target, original, 0, "initial-rule-race-0001"); got.Code != 204 {
+		t.Fatal(got.Code, got.Body.String())
+	}
+	ready := make(chan struct{})
+	outcomes := make(chan int, 2)
+	for _, tag := range []string{"mysterious", "mainstream"} {
+		go func() {
+			<-ready
+			body := `{"pattern":"*.both.test","action":"add","tags":["` + tag + `"],"expected_rule":` + original + `}`
+			outcomes <- f.request(http.MethodPut, path, target, body, 0, "rule-update-race-"+tag).Code
+		}()
+	}
+	close(ready)
+	codes := []int{<-outcomes, <-outcomes}
+	slices.Sort(codes)
+	if !slices.Equal(codes, []int{204, 409}) {
+		t.Fatalf("expected exactly one writer: %v", codes)
 	}
 }

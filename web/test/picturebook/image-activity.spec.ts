@@ -12,6 +12,7 @@ import {
 } from '@playwright/test';
 import type { ImageTask } from '../../src/shared/picturebook/publicTypes';
 import type { SizeCapability } from '../../src/shared/picturebook/capabilities';
+import type { ActivityWallet, PictureBookDetail } from '../../src/shared/limitedactivities/api';
 import type { AdminModel } from '../../src/admin/features/picturebook/adminApi';
 
 interface FixtureState {
@@ -166,6 +167,64 @@ async function chooseLinkedSize(page: Page | Locator, mode: SizeCapability['mode
 }
 
 test.describe.configure({ mode: 'serial' });
+test('editing a draft while its real quote is in flight leaves the queue and wallet untouched', async ({
+  browser,
+}) => {
+  const user = await context(browser);
+  const snapshot = async () => {
+    const state = [];
+    for (const path of ['/wallet', '/queue', '/tasks?page_size=20']) {
+      const response = await api(user, base + path);
+      expect(response.status()).toBe(200);
+      state.push(await response.json());
+    }
+    return state;
+  };
+  try {
+    const page = await user.newPage();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(fixture().user_url + '/activities/picture-book');
+    const prompt = page.getByRole('textbox', { name: /^Prompt/ });
+    const count = page.getByLabel('Image count');
+    await prompt.fill('first private-browser-prompt');
+    await count.fill('2');
+    await page.getByLabel('Width', { exact: true }).fill('288');
+    await page.getByLabel('Height', { exact: true }).fill('400');
+    const before = await snapshot();
+    const posts: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST') posts.push(new URL(r.url()).pathname);
+    });
+    let complete!: (status: number) => void;
+    const delivered = new Promise<number>((resolve) => {
+      complete = resolve;
+    });
+    await page.route(
+      '**' + base + '/quote',
+      async (route) => {
+        const response = await route.fetch();
+        await count.fill('1');
+        await prompt.fill('updated private-browser-prompt');
+        await route.fulfill({ response });
+        complete(response.status());
+      },
+      { times: 1 },
+    );
+    const reserve = page.getByRole('button', { name: 'Reserve currency and join queue' });
+    await reserve.click();
+    expect(await delivered).toBe(200);
+    await expect(page.getByText(/Price check canceled/)).toBeVisible();
+    await expect(reserve).toBeEnabled();
+    await expect(prompt).toHaveValue('updated private-browser-prompt');
+    await expect(count).toHaveValue('1');
+    expect(await snapshot()).toEqual(before);
+    expect(posts).toEqual([base + '/quote']);
+    await noHorizontalOverflow(page);
+  } finally {
+    await user.close();
+  }
+});
+
 test('real queue cancellation and partial success retain exact accounting and browser privacy', async ({
   browser,
 }) => {
@@ -845,6 +904,100 @@ test('real linked size editors preserve drafts and quote all four modes without 
   }
 });
 
+test('two administrator tabs keep unrelated drafts when a model changes before the batch save', async ({
+  browser,
+}) => {
+  const admin = await context(browser, 0, 'en', true);
+  const user = await context(browser);
+  try {
+    const beforeStats = await control(user, 'stats');
+    const beforeWallet = await (await api(user, base + '/wallet')).json();
+    const beforeTasks = await (await api(user, base + '/tasks')).json();
+    const models = (await (await api(admin, adminBase + '/models', 'GET', undefined, true)).json())
+      .data as AdminModel[];
+    const first = models.find((item) => item.id === fixture().model_id)!;
+    const [second, third] = models.filter((item) => item.id !== first.id);
+    const read = async (model: AdminModel) =>
+      (await (
+        await api(admin, adminBase + '/models/' + model.id, 'GET', undefined, true)
+      ).json()) as AdminModel;
+    const open = async (width: number) => {
+      const tab = await admin.newPage();
+      await tab.setViewportSize({ width, height: 844 });
+      await tab.goto(fixture().admin_url + '/limited-activities?activity=picture-book');
+      await tab.getByRole('tab', { name: 'Model catalog', exact: true }).click();
+      const name = tab.getByLabel('Choose a model to configure');
+      const paper = tab.getByRole('textbox', { name: 'Sketch paper per image', exact: true });
+      const edit = async (model: AdminModel, price: string, keep = false) => {
+        await name.selectOption(model.id);
+        if (keep) await tab.getByRole('button', { name: 'Keep draft and switch' }).click();
+        await expect(name).toHaveValue(model.id);
+        await paper.fill(price);
+        await tab.getByRole('textbox', { name: 'Brushes per image', exact: true }).fill('1');
+      };
+      const saveOne = async (model: AdminModel, price: string) => {
+        await edit(model, price);
+        const written = tab.waitForResponse(
+          (r) => r.url().endsWith('/models/' + model.id) && r.request().method() === 'PUT',
+        );
+        await tab.getByRole('button', { name: 'Save model settings', exact: true }).click();
+        expect((await written).status()).toBe(200);
+        await expect(paper).toBeEditable();
+        expect((await read(model)).price.paper).toBe(price);
+      };
+      return { tab, paper, edit, saveOne };
+    };
+    const a = await open(390),
+      b = await open(1280);
+    const batchPosts: string[][] = [];
+    a.tab.on('request', (request) => {
+      if (request.url().endsWith('/models/batch') && request.method() === 'POST')
+        batchPosts.push(request.postDataJSON().models.map((row: { id: string }) => row.id));
+    });
+    const select = async (model: AdminModel) =>
+      a.tab.getByRole('checkbox', { name: model.upstream_model_id, exact: true }).check();
+    await select(first);
+    await select(second!);
+    await a.edit(first, '11');
+    await a.edit(second!, '22', true);
+    const save = a.tab.getByRole('button', { name: 'Save selected models', exact: true });
+    await expect(save).toBeEnabled();
+    expect(batchPosts).toHaveLength(0);
+    await b.saveOne(first, '77');
+    await save.click();
+    const discard = a.tab.getByRole('button', { name: 'Discard this draft and reload' });
+    await expect(discard).toBeVisible();
+    await noHorizontalOverflow(a.tab);
+    expect((await read(first)).price.paper).toBe('77');
+    expect((await read(second!)).revision).toBe(second!.revision);
+    await expect(a.paper).toHaveValue('22');
+    await discard.click();
+    await expect(save).toBeEnabled();
+    await expect(discard).toHaveCount(0);
+    await expect(a.paper).toHaveValue('22');
+    await b.saveOne(third!, '33');
+    await save.click();
+    await expect(a.tab.getByText('Saved 2 models together.')).toBeVisible();
+    await expect(a.paper).toBeEditable();
+    expect(batchPosts).toEqual([
+      [first.id, second!.id],
+      [first.id, second!.id],
+    ]);
+    for (const [model, price] of [
+      [first, '77'],
+      [second!, '22'],
+      [third!, '33'],
+    ] as const)
+      expect((await read(model)).price.paper).toBe(price);
+    expect(await control(user, 'stats')).toEqual(beforeStats);
+    expect(await (await api(user, base + '/wallet')).json()).toEqual(beforeWallet);
+    expect(await (await api(user, base + '/tasks')).json()).toEqual(beforeTasks);
+  } finally {
+    await admin.close();
+    await user.close();
+  }
+});
+
 test('real endpoint adaptation hides saved values and blocks stale browser writes', async ({
   browser,
 }) => {
@@ -939,5 +1092,94 @@ test('real endpoint adaptation hides saved values and blocks stale browser write
   } finally {
     await owner.close();
     await other.close();
+  }
+});
+
+test('exchange checks the displayed price and recovers the same receipt across price changes', async ({
+  browser,
+}) => {
+  const user = await context(browser, 1);
+  const admin = await context(browser, 0, 'en', true);
+  const readWallet = async () => {
+    const response = await api(user, base + '/wallet');
+    expect(response.status()).toBe(200);
+    return (await response.json()) as ActivityWallet;
+  };
+  const readConfig = async () => {
+    const response = await api(admin, adminBase, 'GET', undefined, true);
+    expect(response.status()).toBe(200);
+    return (await response.json()) as PictureBookDetail;
+  };
+  const price = async (paper_price: string) => {
+    const { revision, visible, paused, starts_at, ends_at, module_config } = await readConfig();
+    const { brush_price, brush_cap } = module_config;
+    const response = await api(
+      admin,
+      adminBase,
+      'PUT',
+      {
+        expected_revision: revision,
+        visible,
+        paused,
+        starts_at,
+        ends_at,
+        module_config: { paper_price, brush_price, brush_cap },
+      },
+      true,
+    );
+    expect(response.status()).toBe(200);
+  };
+  const original = (await readConfig()).module_config.paper_price;
+  try {
+    expect(original).toBe('1000');
+    const wallet = await readWallet();
+    const page = await user.newPage();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(fixture().user_url + '/activities/picture-book');
+    const panel = page.locator('.limited-exchange-card');
+    const confirm = panel.getByRole('button', { name: 'Confirm exchange' });
+    const quantity = panel.getByRole('textbox', { name: /^Quantity/ });
+    await quantity.fill('2');
+    await expect(panel.locator('output')).toHaveText('2,000');
+    await price('2750.5');
+    const exchangePath = base + '/exchange';
+    const conflict = page.waitForResponse(fixture().user_url + exchangePath);
+    await confirm.click();
+    expect((await conflict).status()).toBe(409);
+    await expect(panel.getByText(/No credits were charged/)).toBeVisible();
+    await expect(quantity).toHaveValue('2');
+    await expect(panel.locator('output')).toHaveText('5,501');
+    expect(await readWallet()).toEqual(wallet);
+
+    // Lose only the response. Change the offer again before the user sees the result.
+    await page.route(
+      '**' + exchangePath,
+      async (route) => {
+        const saved = await route.fetch();
+        expect(saved.status()).toBe(200);
+        await price(original);
+        await route.abort('failed');
+      },
+      { times: 1 },
+    );
+    await confirm.click();
+    const retry = panel.getByRole('button', { name: 'Retry the same exchange' });
+    await expect(retry).toBeEnabled();
+    await expect(quantity).toBeDisabled();
+    await expect(panel.locator('output')).toHaveText('5,501');
+    const paid = {
+      ...wallet,
+      general: String(BigInt(wallet.general) - 5501n),
+      sketch_paper: String(BigInt(wallet.sketch_paper) + 2n),
+    };
+    expect(await readWallet()).toEqual(paid);
+    await retry.click();
+    await expect(panel.getByText(/Exchanged 2 .*General credits charged 5,501/)).toBeVisible();
+    await expect(panel.locator('output')).toHaveText('2,000');
+    expect(await readWallet()).toEqual(paid);
+  } finally {
+    if ((await readConfig()).module_config.paper_price !== original) await price(original);
+    await admin.close();
+    await user.close();
   }
 });

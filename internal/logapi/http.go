@@ -250,6 +250,11 @@ func parseListFilter(rawQuery, role string, export bool) (ListFilter, error) {
 	if err != nil {
 		return ListFilter{}, ErrInvalid
 	}
+	return parseListValues(values, role, export)
+}
+
+func parseListValues(values url.Values, role string, export bool) (ListFilter, error) {
+	var err error
 	filter := ListFilter{}
 	allowed := map[string]bool{
 		"operation":  true,

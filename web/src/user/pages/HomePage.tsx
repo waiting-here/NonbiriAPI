@@ -200,6 +200,12 @@ function SignedOutHome() {
   );
 }
 
+declare const __NB_HOME_WHALE__: string;
+const homeWhale =
+  typeof __NB_HOME_WHALE__ === 'undefined'
+    ? '/assets/whale-haven/sprites/whale-home.webp'
+    : __NB_HOME_WHALE__;
+
 const WHALE_STATUS_TONES: Record<WhaleHomeStatus, StatusTone> = {
   unadopted: 'accent',
   foraging: 'warn',
@@ -305,13 +311,7 @@ function HomeReminders({
           aria-describedby="home-whale-status"
         >
           <span className="home-reminder__symbol" aria-hidden="true">
-            <img
-              src="/assets/whale-haven/sprites/whale-home.webp"
-              alt=""
-              width={36}
-              height={36}
-              decoding="async"
-            />
+            <img src={homeWhale} alt="" width={36} height={36} decoding="async" />
           </span>
           <span className="home-reminder__body">
             <strong id="home-whale-title" className="home-reminder__title">

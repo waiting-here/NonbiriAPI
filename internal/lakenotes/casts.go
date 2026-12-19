@@ -248,6 +248,20 @@ func (s *Service) capacityTx(ctx context.Context, tx *sql.Tx, now int64, except 
 	return nil
 }
 
+// A second start or a replay only reads the latest progress. Only a fresh
+// start or an explicit resume grants control of a running cast to this tab.
+func (s *Service) observeCastTx(ctx context.Context, tx *sql.Tx, c castRow, now time.Time, known profileProjection) (CastResult, error) {
+	out, err := s.castResultTx(ctx, tx, c, now, known)
+	if err != nil {
+		return CastResult{}, err
+	}
+	out.Cast.Readonly = true
+	if out.Profile.Cast != nil {
+		out.Profile.Cast.Readonly = true
+	}
+	return out, nil
+}
+
 // Start chooses an ID. Pause and resume already bind it into the request digest.
 // A full receipt issued earlier decodes into CastResult in exactly the same way.
 func (s *Service) controllerReplay(ctx context.Context, user int64, target string) *replayProjection[CastResult] {
@@ -279,7 +293,7 @@ func (s *Service) controllerReplay(ctx context.Context, user int64, target strin
 			if err != nil {
 				return CastResult{}, err
 			}
-			return s.castResultTx(ctx, tx, c, now, known)
+			return s.observeCastTx(ctx, tx, c, now, known)
 		},
 	}
 }
@@ -300,7 +314,7 @@ func (s *Service) Start(ctx context.Context, user int64, key string, in StartInp
 		c, e := currentCastTx(ctx, tx, user)
 		if e == nil {
 			event.passive = true
-			return s.castResultTx(ctx, tx, c, now, profileProjection{settings: &settings})
+			return s.observeCastTx(ctx, tx, c, now, profileProjection{settings: &settings})
 		}
 		if !errors.Is(e, ErrNotFound) {
 			return CastResult{}, e
@@ -485,6 +499,7 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 		return MutationResult[CastResult]{}, e
 	}
 	result, e := mutate(ctx, s, user, false, key, "POST", baseRoute+"/casts/"+id+"/checkpoint", in, func(tx *sql.Tx, now time.Time, event *mutation) (CastResult, error) {
+		event.checkpoint = true
 		c, e := visibleCastTx(ctx, tx, user, id, now.Unix())
 		if e != nil {
 			return CastResult{}, e

@@ -93,14 +93,14 @@ describe('Codex connection', () => {
           scope="auto_review"
           label="Automatic"
           account="synthetic"
-          onConfiguration={() => undefined}
+          reload={async () => config}
         />
         <BindingEditor
           config={config}
           scope="steward_chat"
           label="All stewards"
           account="synthetic"
-          onConfiguration={() => undefined}
+          reload={async () => config}
         />
         <BindingEditor
           config={config}
@@ -108,26 +108,26 @@ describe('Codex connection', () => {
           actor="7"
           label="Selected steward"
           account="synthetic"
-          onConfiguration={() => undefined}
+          reload={async () => config}
         />
         <BindingEditor
           config={config}
           scope="admin_chat"
           label="Administrator"
           account="synthetic"
-          onConfiguration={() => undefined}
+          reload={async () => config}
         />
       </>,
       { station: 'admin', role: 'admin' },
     );
     for (const label of ['Automatic', 'All stewards'])
       expect(
-        within(screen.getByLabelText(label)).queryByRole('option', { name: 'Codex source' }),
+        within(screen.getByLabelText(label)).queryByRole('option', { name: /Codex source/ }),
       ).not.toBeInTheDocument();
     for (const label of ['Selected steward', 'Administrator'])
       expect(
-        within(screen.getByLabelText(label)).getByRole('option', { name: 'Codex source' }),
-      ).toBeInTheDocument();
+        within(screen.getByLabelText(label)).getByRole('option', { name: '#1 · Codex source' }),
+      ).toHaveValue('1');
   });
 });
 

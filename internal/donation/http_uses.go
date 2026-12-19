@@ -3,6 +3,7 @@ package donation
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 )
@@ -39,27 +40,36 @@ func (api *httpAPI) usesPageHandler(role reviewerRole) AuthorizedUserHandler {
 		if !ok {
 			return
 		}
-		page, err := parseNumberedQuery(values, "state", "credential_id", "donation_key_id")
+		page, err := parseNumberedQuery(values, "state", "credential_id", "donation_key_id", "donation_key_ids")
 		if err != nil {
 			writeDonationError(w, err)
 			return
 		}
 		filter := UseFilter{State: values.Get("state")}
 		if values.Has("credential_id") {
-			id, err := strconv.ParseInt(values.Get("credential_id"), 10, 64)
-			if err != nil || id <= 0 || strconv.FormatInt(id, 10) != values.Get("credential_id") {
+			id, err := parseID(values.Get("credential_id"))
+			if err != nil {
 				writeDonationError(w, ErrInvalidRequest)
 				return
 			}
 			filter.CredentialID = id
 		}
 		if values.Has("donation_key_id") {
-			id, err := strconv.ParseInt(values.Get("donation_key_id"), 10, 64)
-			if err != nil || id <= 0 || strconv.FormatInt(id, 10) != values.Get("donation_key_id") {
+			id, err := parseID(values.Get("donation_key_id"))
+			if err != nil || values.Has("donation_key_ids") {
 				writeDonationError(w, ErrInvalidRequest)
 				return
 			}
-			filter.DonationKeyID = id
+			filter.DonationKeyIDs = []int64{id}
+		} else if values.Has("donation_key_ids") {
+			for raw := range strings.SplitSeq(values.Get("donation_key_ids"), ",") {
+				id, err := parseID(raw)
+				if err != nil || len(filter.DonationKeyIDs) >= maxDonationKeys {
+					writeDonationError(w, ErrInvalidRequest)
+					return
+				}
+				filter.DonationKeyIDs = append(filter.DonationKeyIDs, id)
+			}
 		}
 		if values.Has("state") && filter.State == "" {
 			writeDonationError(w, ErrInvalidRequest)
@@ -81,51 +91,71 @@ type usePatchWire struct {
 	DiscoveryEnabled requiredField[bool]   `json:"discovery_enabled"`
 }
 
+func readUsePatch(w http.ResponseWriter, r *http.Request, action string) (UsePatch, map[string]any, bool) {
+	if action == "rerank_path" {
+		return readRerankPath(w, r)
+	}
+	var wire usePatchWire
+	if !decodeStrictObject(w, r, &wire) {
+		return UsePatch{}, nil, false
+	}
+	revision, err := requiredRevision(wire.ExpectedRevision)
+	if err != nil || action != "patch" && (wire.Enabled.Set || wire.DiscoveryEnabled.Set) {
+		writeDonationError(w, ErrInvalidRequest)
+		return UsePatch{}, nil, false
+	}
+	input := UsePatch{ExpectedRevision: revision}
+	canonical := map[string]any{"expected_revision": wire.ExpectedRevision.Value}
+	if wire.Enabled.Set {
+		input.Enabled = &wire.Enabled.Value
+		canonical["enabled"] = wire.Enabled.Value
+	}
+	if wire.DiscoveryEnabled.Set {
+		input.DiscoveryEnabled = &wire.DiscoveryEnabled.Value
+		canonical["discovery_enabled"] = wire.DiscoveryEnabled.Value
+	}
+	return input, canonical, true
+}
+
+func readUseCommand(w http.ResponseWriter, r *http.Request, role reviewerRole, action string) *donationCommand[UsePatch] {
+	donationID, ok := parsePathID(w, r, "id")
+	if !ok {
+		return nil
+	}
+	useID, ok := parsePathID(w, r, "useId")
+	if !ok || !requireEmptyQuery(w, r) {
+		return nil
+	}
+	input, canonical, ok := readUsePatch(w, r, action)
+	if !ok {
+		return nil
+	}
+	method, route, err := useMutationTarget(role, action, input)
+	if err != nil {
+		writeDonationError(w, err)
+		return nil
+	}
+	mutation, ok := mutationFor(w, r, route, []int64{donationID, useID}, canonical)
+	if !ok {
+		return nil
+	}
+	mutation.Method = method
+	return &donationCommand[UsePatch]{donationID: donationID, useID: useID, input: input, mutation: mutation}
+}
+
 func (api *httpAPI) useMutationHandler(role reviewerRole, action string) AuthorizedUserHandler {
 	return func(w http.ResponseWriter, r *http.Request, p UserPrincipal) {
-		donationID, ok := parsePathID(w, r, "id")
-		if !ok {
+		cmd := readUseCommand(w, r, role, action)
+		if cmd == nil {
 			return
 		}
-		useID, ok := parsePathID(w, r, "useId")
-		if !ok || !requireEmptyQuery(w, r) {
-			return
-		}
-		var wire usePatchWire
-		if !decodeStrictObject(w, r, &wire) {
-			return
-		}
-		revision, err := requiredRevision(wire.ExpectedRevision)
-		if err != nil || action != "patch" && (wire.Enabled.Set || wire.DiscoveryEnabled.Set) {
-			writeDonationError(w, ErrInvalidRequest)
-			return
-		}
-		input := UsePatch{ExpectedRevision: revision}
-		canonical := map[string]any{"expected_revision": wire.ExpectedRevision.Value}
-		if wire.Enabled.Set {
-			input.Enabled = &wire.Enabled.Value
-			canonical["enabled"] = wire.Enabled.Value
-		}
-		if wire.DiscoveryEnabled.Set {
-			input.DiscoveryEnabled = &wire.DiscoveryEnabled.Value
-			canonical["discovery_enabled"] = wire.DiscoveryEnabled.Value
-		}
-		route := useRoute(role) + "/{useId}"
-		if action == "cancel" {
-			route += "/pending"
-		}
-		if action == "release_rate_limit" {
-			route += "/rate-limit-release"
+		switch action {
+		case "release_rate_limit":
 			managementlog.SetAction(r.Context(), "rate_limit.release", "解除限流")
+		case "rerank_path":
+			managementlog.SetAction(r.Context(), "rerank_path.update", "修改重排接口")
 		}
-		if action == "reset" {
-			route += "/failure-streak-reset"
-		}
-		mutation, ok := mutationFor(w, r, route, []int64{donationID, useID}, canonical)
-		if !ok {
-			return
-		}
-		result, err := api.service.mutateUse(r.Context(), role, p.UserID, donationID, useID, input, action, mutation)
+		result, err := api.service.mutateUse(r.Context(), role, p.UserID, cmd.donationID, cmd.useID, cmd.input, action, cmd.mutation)
 		if err != nil {
 			writeDonationError(w, err)
 			return

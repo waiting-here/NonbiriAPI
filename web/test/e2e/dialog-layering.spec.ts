@@ -32,6 +32,81 @@ async function expectUnobscured(dialog: ReturnType<Page['locator']>) {
   ).toBe(true);
 }
 
+async function expectReadableConfirmation(
+  page: Page,
+  dialog: ReturnType<Page['locator']>,
+  subject: string,
+) {
+  // Simulate large device text while rotating the same phone. A visible frame
+  // and usable actions alone do not ensure the description still has space.
+  const viewport = page.viewportSize()!;
+  const original = await page.evaluate(() => document.documentElement.style.fontSize);
+  try {
+    for (const [width, height, font] of [
+      [568, 320, 22],
+      [320, 568, 22],
+      [320, 568, 32],
+      [320, 512, 32],
+      [320, 320, 32],
+      [568, 320, 32],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate((px) => (document.documentElement.style.fontSize = px + 'px'), font);
+      const space = await dialog.evaluate((box) => {
+        const body = box.querySelector<HTMLElement>('.nb-dialog__scroll')!;
+        const controls = Array.from(
+          box.querySelectorAll<HTMLButtonElement>('.dialog-actions button'),
+        );
+        const visible = body.getBoundingClientRect();
+        body.scrollTo({ top: body.scrollHeight, behavior: 'instant' });
+        const bottom = body.lastElementChild!.getBoundingClientRect().bottom;
+        body.scrollTo({ top: 0, behavior: 'instant' });
+        const top = body.firstElementChild!.getBoundingClientRect().top;
+        return {
+          fits: box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1,
+          readable: bottom <= visible.bottom + 1 && top >= visible.top - 1,
+          lines: body.clientHeight / parseFloat(getComputedStyle(body).lineHeight),
+          overflow: body.scrollWidth - body.clientWidth,
+          actions:
+            controls.length >= 2 &&
+            controls.every((button) => {
+              const r = button.getBoundingClientRect();
+              return (
+                r.left >= 0 &&
+                r.right <= innerWidth + 1 &&
+                r.top >= 0 &&
+                r.bottom <= innerHeight + 1 &&
+                button.scrollWidth <= button.clientWidth + 1 &&
+                button.scrollHeight <= button.clientHeight + 1 &&
+                [0.12, 0.5, 0.88].every((portion) =>
+                  button.contains(
+                    document.elementFromPoint(r.x + r.width / 2, r.y + r.height * portion),
+                  ),
+                )
+              );
+            }),
+        };
+      });
+      const folder = process.env.NONBIRI_OVERLAY_SCREENSHOTS;
+      if (folder && width === 568) {
+        mkdirSync(folder, { recursive: true });
+        await page.screenshot({
+          path: join(folder, `landscape-${test.info().testId}-${subject}-${font}.png`),
+        });
+      }
+      const diagnostic = JSON.stringify({ width, height, font, space });
+      expect(space.lines, diagnostic).toBeGreaterThanOrEqual(2);
+      expect(space.fits, diagnostic).toBe(true);
+      expect(space.readable, diagnostic).toBe(true);
+      expect(space.overflow).toBeLessThanOrEqual(1);
+      expect(space.actions).toBe(true);
+    }
+  } finally {
+    await page.evaluate((font) => (document.documentElement.style.fontSize = font), original);
+    await page.setViewportSize(viewport);
+  }
+}
+
 for (const { station, design } of [
   { station: 'admin', design: 'default' },
   { station: 'user', design: 'default' },
@@ -126,7 +201,7 @@ for (const { station, design } of [
                 Array.from({ length: 20 }, (_, i) => ({
                   ...target,
                   id: String(i + 7),
-                  username: i ? `Member ${i}` : target.username,
+                  username: i > 1 ? `Member ${i}` : target.username,
                 })),
               ),
             });
@@ -141,8 +216,18 @@ for (const { station, design } of [
           origin + (station === 'admin' ? '/users?user=7' : '/steward?tab=users&user=7'),
         );
         await page.getByRole('tab', { name: copy.tabPenalties, exact: true }).click();
-        await page.getByLabel(copy.banReason, { exact: true }).fill('Synthetic review');
+        const reason = page.getByLabel(copy.banReason, { exact: true });
+        await reason.fill('Synthetic review');
         const trigger = page.getByRole('button', { name: copy.ban, exact: true });
+        await expect(page.getByRole('button', { name: copy.banAction, exact: true })).toHaveCount(
+          0,
+        );
+        const duration = page.getByLabel(copy.banDurationDays, { exact: true });
+        await expect(trigger).toBeDisabled();
+        await duration.pressSequentially('1e');
+        await expect(duration).toHaveValue('1e');
+        await expect(trigger).toBeDisabled();
+        await duration.fill('2');
         await expect(
           page.getByText(
             language === 'zh'
@@ -154,6 +239,10 @@ for (const { station, design } of [
         await trigger.click();
         const dialog = page.getByRole('alertdialog', { name: copy.banTitle });
         await expect(dialog).toBeVisible();
+        await expect(dialog).toContainText(target.username);
+        await expect(dialog).toContainText('#7');
+        await expect(dialog).toContainText('Synthetic review');
+        await expect(dialog).toContainText(copy.banPresetLabel.replace('{{days}}', '2'));
         if (width === 1440) {
           // Keep the real sticky table header crossing the confirmation, as when
           // the page is scrolled independently from its user-detail column.
@@ -164,6 +253,7 @@ for (const { station, design } of [
           });
         }
         await expectUnobscured(dialog);
+        if (width === 390) await expectReadableConfirmation(page, dialog, 'ban');
         if (station === 'user') {
           await expect(page.locator('html')).toHaveAttribute('data-appearance', design);
           expect(
@@ -194,6 +284,8 @@ for (const { station, design } of [
         await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden();
         await expect(trigger).toBeFocused();
+        await expect(reason).toHaveValue('Synthetic review');
+        await expect(duration).toHaveValue('2');
         await trigger.click();
         await dialog
           .getByRole('button', { name: language === 'zh' ? '取消' : 'Cancel', exact: true })
@@ -205,6 +297,10 @@ for (const { station, design } of [
         await page.getByRole('button', { name: copy.economySubmit, exact: true }).click();
         const economy = page.getByRole('alertdialog', { name: copy.economyConfirmTitle });
         await expectUnobscured(economy);
+        await expect(economy).toContainText(target.username);
+        await expect(economy).toContainText('#7');
+        await expect(economy).toContainText('Synthetic review');
+        if (width === 390) await expectReadableConfirmation(page, economy, 'economy');
         await economy
           .getByRole('button', { name: language === 'zh' ? '取消' : 'Cancel', exact: true })
           .click();
@@ -213,6 +309,9 @@ for (const { station, design } of [
           await page.getByRole('button', { name: copy.delete, exact: true }).click();
           const deletion = page.getByRole('alertdialog', { name: copy.deleteTitle });
           await expectUnobscured(deletion);
+          await expect(deletion).toContainText(target.username);
+          await expect(deletion).toContainText('#7');
+          if (width === 390) await expectReadableConfirmation(page, deletion, 'deletion');
           await expect(deletion.getByLabel(copy.elevatedPassword)).toBeVisible();
           await expect(
             deletion.getByRole('button', { name: copy.deleteConfirm, exact: true }),

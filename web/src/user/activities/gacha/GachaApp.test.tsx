@@ -112,7 +112,7 @@ it.each([
     render(<GachaApp port={port} />);
     fireEvent.click(await screen.findByTitle('兑换常驻抽奖券'));
     const dialog = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
-    fireEvent.change(dialog.getByRole('spinbutton', { name: '兑换数量' }), {
+    fireEvent.change(dialog.getByLabelText('兑换数量'), {
       target: { value: '1' },
     });
     expect(dialog.getByText(/优先消耗游戏积分：/)).toHaveTextContent('优先消耗游戏积分：' + split);
@@ -136,6 +136,108 @@ it.each([
   },
 );
 
+it('does not replace an invalid ticket quantity on blur or when switching tickets', async () => {
+  const state = snapshot();
+  state.credits = { game: '10000', general: '10000000' };
+  const act = vi.fn<GachaPort['act']>(async () => ({ snapshot: state }));
+  render(
+    <GachaApp
+      port={{
+        scope: 'user:ticket-count',
+        load: async () => state,
+        act,
+        history: async () => ({ items: [] }),
+      }}
+    />,
+  );
+  fireEvent.click(await screen.findByTitle('兑换常驻抽奖券'));
+  const dialog = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  const count = () => dialog.getByLabelText('兑换数量');
+  for (const value of ['0', '-1', '101', '1e2', '1e', '2.5', '1.0000000000000001', '']) {
+    fireEvent.change(count(), { target: { value } });
+    fireEvent.blur(count());
+    expect(dialog.getByRole('alert')).toHaveTextContent('整数');
+    expect(count()).toHaveAttribute('aria-invalid', 'true');
+    expect(count()).toHaveValue(value);
+    expect(dialog.queryByText('本次花费')).not.toBeInTheDocument();
+    expect(dialog.queryByText(/优先消耗游戏积分/)).not.toBeInTheDocument();
+    const button = dialog.getByRole('button', { name: '请检查张数' });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+  }
+  fireEvent.change(count(), { target: { value: '' } });
+  fireEvent.paste(count(), { clipboardData: { getData: () => '1\r\n2' } });
+  expect(count()).toHaveValue('1 2');
+  expect(dialog.getByRole('button', { name: '请检查张数' })).toBeDisabled();
+  expect(act.mock.calls.filter(([input]) => input.action === 'buy')).toHaveLength(0);
+  fireEvent.change(count(), { target: { value: '2.5' } });
+  fireEvent.click(dialog.getByRole('tab', { name: '限定抽奖券' }));
+  expect(count()).toHaveValue('2.5');
+  expect(dialog.getByRole('button', { name: '请检查张数' })).toBeDisabled();
+  fireEvent.change(count(), { target: { value: '0002.00' } });
+  fireEvent.blur(count());
+  expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
+  expect(dialog.getByText('本次花费').nextElementSibling).toHaveTextContent('20,000 积分');
+  fireEvent.click(dialog.getByRole('button', { name: '兑换 2 张' }));
+  await waitFor(() =>
+    expect(act).toHaveBeenCalledWith(
+      { action: 'buy', ticket: 'limited', quantity: 2, revision: state.shop.revision },
+      expect.any(String),
+    ),
+  );
+});
+
+it('requires a fresh price after a rejected exchange without buying on reload', async () => {
+  const state = snapshot();
+  state.credits = { general: '100000', game: '0' };
+  const fresh = structuredClone(state);
+  fresh.shop.revision++;
+  fresh.shop.permanent_price = '15000';
+  const load = vi
+    .fn<GachaPort['load']>()
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockRejectedValueOnce(new TypeError('still offline'))
+    .mockResolvedValue(fresh);
+  const act = vi.fn<GachaPort['act']>(async (input) => {
+    if (input.action === 'buy' && input.revision === state.shop.revision)
+      throw new Error('price-changed');
+    return { snapshot: input.action === 'enter' ? state : fresh };
+  });
+  render(
+    <GachaApp
+      port={{ scope: 'user:new-price', load, act, history: async () => ({ items: [] }) }}
+    />,
+  );
+  fireEvent.click(await screen.findByTitle('兑换常驻抽奖券'));
+  const dialog = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  fireEvent.change(dialog.getByLabelText('兑换数量'), { target: { value: '3' } });
+  fireEvent.click(dialog.getByRole('button', { name: '兑换 3 张' }));
+  const reload = await dialog.findByRole('button', { name: '刷新价格' });
+  expect(dialog.queryByText('本次花费')).not.toBeInTheDocument();
+  expect(dialog.queryByRole('button', { name: '兑换 3 张' })).not.toBeInTheDocument();
+  fireEvent.click(reload);
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(reload).toBeEnabled());
+  fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+  fireEvent.click(screen.getByRole('button', { name: '刷新价格' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: '刷新价格' })).not.toBeInTheDocument(),
+  );
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(act).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByTitle('兑换常驻抽奖券'));
+  const updated = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  expect(updated.getByLabelText('兑换数量')).toHaveValue('3');
+  expect(updated.getByText('本次花费').nextElementSibling).toHaveTextContent('45,000 积分');
+  fireEvent.click(updated.getByRole('button', { name: '兑换 3 张' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(act).toHaveBeenCalledTimes(3);
+  expect(act).toHaveBeenLastCalledWith(
+    { action: 'buy', ticket: 'permanent', quantity: 3, revision: fresh.shop.revision },
+    expect.any(String),
+  );
+});
+
 it('keeps rendering when an authoritative purchase response changes a wallet below zero', async () => {
   const state = snapshot();
   const act = vi.fn<GachaPort['act']>(async (input) => {
@@ -156,7 +258,7 @@ it('keeps rendering when an authoritative purchase response changes a wallet bel
     />,
   );
   fireEvent.click(await screen.findByTitle('兑换常驻抽奖券'));
-  fireEvent.change(screen.getByRole('spinbutton', { name: '兑换数量' }), {
+  fireEvent.change(screen.getByLabelText('兑换数量'), {
     target: { value: '1' },
   });
   fireEvent.click(screen.getByRole('button', { name: '兑换 1 张' }));
@@ -386,6 +488,51 @@ it.each(['draw', 'shop', 'reward'])(
     expect(act).toHaveBeenCalledTimes(calls);
   },
 );
+
+it('reopens the activity without sending a purchase and only retries the identified exchange', async () => {
+  const state = snapshot();
+  state.credits = { general: '100000', game: '0' };
+  const load = vi
+    .fn<GachaPort['load']>()
+    .mockRejectedValueOnce(new TypeError('unavailable'))
+    .mockResolvedValue(state);
+  const buys: { input: unknown; key: string }[] = [];
+  const port: GachaPort = {
+    scope: 'user:review-exchange',
+    load,
+    history: async () => ({ items: [] }),
+    act: async (input, key) => {
+      if (input.action === 'buy') {
+        buys.push({ input, key });
+        if (buys.length === 1) throw new TypeError('response lost');
+      }
+      return { snapshot: state };
+    },
+  };
+  const first = render(<GachaApp port={port} />);
+  fireEvent.click(await screen.findByTitle('兑换限定抽奖券'));
+  const dialog = within(screen.getByRole('dialog', { name: '兑换抽奖券' }));
+  fireEvent.change(dialog.getByLabelText('兑换数量'), { target: { value: '3' } });
+  fireEvent.click(dialog.getByRole('button', { name: '兑换 3 张' }));
+  await dialog.findByRole('button', { name: '重试原操作' });
+  expect(dialog.getByText(/3 张限定抽奖券/)).toBeVisible();
+  expect(dialog.queryByLabelText('兑换数量')).not.toBeInTheDocument();
+  fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+  expect(screen.queryByRole('dialog', { name: '兑换抽奖券' })).not.toBeInTheDocument();
+  expect(screen.getByTitle('兑换常驻抽奖券')).toBeDisabled();
+  first.unmount();
+  const second = render(<GachaApp port={port} english />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reload activity' }));
+  const retry = await screen.findByRole('button', { name: 'Retry original action' });
+  expect(screen.getByText(/3 limited tickets/)).toBeVisible();
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(buys).toHaveLength(1);
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.getByTitle('Buy standard tickets')).toBeEnabled());
+  expect(buys).toHaveLength(2);
+  expect(buys[1]).toEqual(buys[0]);
+  second.unmount();
+});
 
 it('retries a lost draw response with the original operation after remounting', async () => {
   const state = snapshot(),

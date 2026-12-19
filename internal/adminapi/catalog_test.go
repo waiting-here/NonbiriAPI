@@ -134,6 +134,44 @@ func TestSiteConfigCatalogCoversEveryKnownKey(t *testing.T) {
 	}
 }
 
+func TestSiteConfigCatalogTextLimitsAndReset(t *testing.T) {
+	entries, err := buildSiteConfigCatalog(map[string]string{"alert_prefs_test": "ok"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byKey := make(map[string]siteConfigCatalogEntry)
+	for _, entry := range entries {
+		byKey[entry.Key] = entry
+	}
+	for key, expected := range map[string]string{
+		KeySiteName: "UTF-8 bytes", KeySiteLogoURL: "UTF-8 bytes",
+		KeyLegalTermsOverrideZh: "UTF-8 bytes", KeyCharityDonationNoticeEn: "UTF-8 bytes",
+		"alert_prefs_test": "UTF-8 bytes", KeyLevelDisplayName1: "characters",
+		KeyLevelDisplayName5: "characters",
+	} {
+		entry := byKey[key]
+		if entry.Unit == nil || entry.Unit.En != expected {
+			t.Errorf("unit for %s = %+v, want %s", key, entry.Unit, expected)
+		}
+	}
+	name := byKey[KeySiteName]
+	if name.RawDefault != "" || name.Minimum != 0 || name.Maximum != 256 || name.NullWritable {
+		t.Fatal("site name boundaries", name)
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.WriteEndpoint, "/admin/api/site-config/") || entry.RawDefault == nil && !entry.NullWritable {
+			continue
+		}
+		raw, err := json.Marshal(entry.RawDefault)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := validateSiteConfigPatch(entry.Key, raw); err != nil {
+			t.Errorf("cannot restore %s to its own catalog default: %v", entry.Key, err)
+		}
+	}
+}
+
 func TestSiteConfigCatalogFrozenOptionalAndGameSemantics(t *testing.T) {
 	entries, err := buildSiteConfigCatalog(nil)
 	if err != nil {
@@ -398,7 +436,12 @@ func TestSiteConfigCatalogSemanticsMatchTypedValidatorsForEveryKnownKey(t *testi
 			if zeroAccepted != wantZero {
 				t.Fatalf("zero validator accepted=%v, want %v; entry=%+v", zeroAccepted, wantZero, entry)
 			}
-			if wantZero && strings.Contains(entry.ZeroSemantics.En, "rejected") {
+			if zero, _, _ := catalogSemantics(key, spec); wantZero && zero == nil {
+				t.Fatal("missing description for an accepted zero or off setting")
+			}
+			if wantZero && (strings.Contains(entry.ZeroSemantics.En, "rejected") ||
+				strings.Contains(entry.ZeroSemantics.En, "Zero is not allowed") ||
+				strings.Contains(entry.ZeroSemantics.Zh, "不能设为 0")) {
 				t.Fatalf("accepted zero has rejection semantics: %+v", entry.ZeroSemantics)
 			}
 
@@ -420,6 +463,11 @@ func TestSiteConfigCatalogSemanticsMatchTypedValidatorsForEveryKnownKey(t *testi
 		})
 	}
 
+	for _, key := range []string{KeyCheckinMode, KeyGameCheckinMode} {
+		if !slices.Contains(byKey[key].IndependentGates, KeySiteTimezoneOffsetMinutes) {
+			t.Errorf("%s does not mention the required site timezone", key)
+		}
+	}
 	for _, key := range []string{KeyDefaultRPMPerUser, KeyGlobalRPM} {
 		if byKey[key].Unit == nil || byKey[key].Unit.En != "requests/minute" {
 			t.Fatalf("%s unit=%+v", key, byKey[key].Unit)

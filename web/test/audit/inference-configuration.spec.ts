@@ -113,9 +113,9 @@ async function save(page: Page, control: Locator, path: string, method = 'PATCH'
 async function fold(scope: Page | Locator, title: string) {
   const exactTitle = new RegExp('^' + title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
   const summary = scope
-    .locator('summary > .nb-fold__title > strong')
+    .locator('summary .nb-fold__title > strong')
     .filter({ hasText: exactTitle })
-    .locator('../..');
+    .locator('xpath=ancestor::summary[1]');
   const panel = summary.locator('..');
   if ((await panel.getAttribute('open')) === null) await summary.click();
   return panel;
@@ -231,6 +231,15 @@ test('administrator saves inherited five-limit profiles and batches only the sel
     await expect(listName).toHaveAttribute('title', first.username);
     await page.setViewportSize({ width: 390, height: 844 });
     const selectionTarget = listRow.getByRole('checkbox').locator('..');
+    const selectPage = page.getByRole('checkbox', { name: limits.selectPageLimits, exact: true });
+    await expect(selectPage).toBeVisible();
+    await expect(listRow.getByRole('checkbox')).toHaveAccessibleDescription(
+      new RegExp('^#' + first.id + ' '),
+    );
+    await selectPage.check();
+    await expect(listRow.getByRole('checkbox')).toBeChecked();
+    await selectPage.uncheck();
+    await expect(listRow.getByRole('checkbox')).not.toBeChecked();
     await expect(selectionTarget).toBeVisible();
     const selectionBox = await selectionTarget.boundingBox();
     expect(selectionBox?.width).toBeGreaterThanOrEqual(40);
@@ -329,6 +338,99 @@ test('administrator saves inherited five-limit profiles and batches only the sel
     } finally {
       await trainee.context.close();
     }
+  } finally {
+    await context.close();
+  }
+});
+
+test('another tab changing one limit requires a fresh review for that user only', async ({
+  browser,
+}) => {
+  const { context, origin } = await session(browser, 'admin');
+  try {
+    const query = '?account_state=active&page=1&page_size=10';
+    const base = '/admin/api/users';
+    const list = await read<{ data: AdminUser[] }>(context, origin, base + query);
+    const [a, b] = list.data.filter((u) => !u.is_admin);
+    const path = base + '/' + b.id;
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(origin + '/users' + query);
+    const select = (u: AdminUser) =>
+      page.getByRole('checkbox', {
+        name: limits.selectLimitUser.replace('{{user}}', u.username),
+        exact: true,
+      });
+    await select(a).check();
+    await select(b).check();
+    const batch = await fold(page, limits.batchLimits);
+    const apply = (parent: Locator) =>
+      parent.getByRole('button', { name: limits.batchLimitApply, exact: true });
+    await batch
+      .getByLabel(limits.batchLimitAction.replace('{{label}}', limits.globalRPMLimit), {
+        exact: true,
+      })
+      .selectOption('set');
+    const field = batch.getByLabel(limits.globalRPMLimit, { exact: true });
+    await field.fill('63');
+    await apply(batch).click();
+    const confirm = page.getByRole('alertdialog', { name: limits.batchLimitApply });
+    await expect(confirm.getByRole('listitem')).toHaveCount(2);
+
+    const other = await context.newPage();
+    await other.goto(origin + '/users?user=' + b.id);
+    await other.getByRole('tab', { name: limits.tabLimits, exact: true }).click();
+    await other.getByLabel(limits.globalRPMLimit, { exact: true }).fill('65');
+    await save(other, other.getByRole('button', { name: limits.saveProfile, exact: true }), path);
+    const changed = await read<AdminUser>(context, origin, path);
+    expect(changed.global_rpm_limit).toBe('65');
+
+    const writes: { path: string; revision: string; key?: string }[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'PATCH' && new URL(r.url()).pathname.startsWith(base + '/')) {
+        writes.push({
+          path: new URL(r.url()).pathname,
+          revision: r.postDataJSON().expected_revision,
+          key: r.headers()['idempotency-key'],
+        });
+      }
+    });
+    const conflict = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === path && r.request().method() === 'PATCH',
+    );
+    await apply(confirm).click();
+    expect((await conflict).status()).toBe(409);
+    const report = batch.getByRole('list', { name: limits.batchResultList });
+    await expect(
+      report.getByRole('listitem').filter({ hasText: '#' + a.id + ' · ' + limits.batchLimitSaved }),
+    ).toHaveCount(1);
+    const rejected = report
+      .getByRole('listitem')
+      .filter({ hasText: '#' + b.id + ' · ' + limits.batchLimitFailed });
+    await expect(rejected).toContainText('65');
+    await expect(rejected).toContainText('63');
+    await expect(batch.getByRole('button', { name: limits.batchLimitRetry })).toHaveCount(0);
+    expect((await read<AdminUser>(context, origin, path)).global_rpm_limit).toBe('65');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(1);
+
+    await batch.getByRole('button', { name: limits.batchLimitNew }).click();
+    await expect(select(a)).not.toBeChecked();
+    await expect(select(b)).toBeChecked();
+    await expect(field).toHaveValue('63');
+    await apply(batch).click();
+    await expect(confirm.getByRole('listitem')).toHaveCount(1);
+    await expect(confirm.getByRole('listitem')).toContainText(b.username);
+    await save(page, apply(confirm), path);
+    await expect(report.getByRole('listitem')).toContainText(
+      '#' + b.id + ' · ' + limits.batchLimitSaved,
+    );
+    expect(writes.map((w) => w.path)).toEqual([base + '/' + a.id, path, path]);
+    expect(writes.map((w) => w.revision)).toEqual([a.revision, b.revision, changed.revision]);
+    expect(writes[2].key).toBeTruthy();
+    expect(writes[2].key).not.toBe(writes[1].key);
+    expect((await read<AdminUser>(context, origin, path)).global_rpm_limit).toBe('63');
   } finally {
     await context.close();
   }
@@ -454,9 +556,9 @@ test('modality prices, long-context rewards, template application and search-uni
     const page = await context.newPage();
     await openModel(page, origin, model.id);
     await modality(page, prices.user, prices.text, true, false, {
-      uncached_input: '10',
-      cache_write_input: '2',
-      cache_read_input: '1',
+      uncached_input: '10.00',
+      cache_write_input: '2.000',
+      cache_read_input: '1.0',
     });
     await modality(page, prices.user, prices.image, true, false, {});
     const donor = await modality(page, prices.donor, prices.audio, false, true, { output: '3' });
@@ -471,7 +573,7 @@ test('modality prices, long-context rewards, template application and search-uni
       long.getByRole('switch', { name: prices.longReward, exact: true }),
       true,
     );
-    await long.getByLabel('Output donor reward', { exact: true }).fill('11');
+    await long.getByLabel('Output donor reward', { exact: true }).fill('11.00');
     await modality(long, prices.longUser, prices.text, true, true, {
       uncached_input: '20',
       cache_write_input: '4',
@@ -483,8 +585,24 @@ test('modality prices, long-context rewards, template application and search-uni
       true,
     );
     const longDonor = await modality(long, prices.longDonor, prices.audio, false, true, {
-      output: '13',
+      output: '13.000',
     });
+    const audio = longDonor.getByRole('group', { name: prices.audio, exact: true });
+    const useAudio = audio.getByRole('switch', { name: prices.configure, exact: true });
+    await setControlChecked(useAudio, false);
+    await expect(audio.getByLabel(prices.outputRate, { exact: true })).toHaveCount(0);
+    await setControlChecked(useAudio, true);
+    await expect(audio.getByLabel(prices.outputRate, { exact: true })).toHaveValue('13.000');
+    for (const name of [prices.longDonorOverride, prices.longReward, operations.context.long]) {
+      const control = long.getByRole('switch', { name, exact: true });
+      await setControlChecked(control, false);
+      await setControlChecked(control, true);
+    }
+    await expect(long.getByLabel('Output donor reward', { exact: true })).toHaveValue('11.00');
+    await expect(longDonor.getByLabel(prices.outputRate, { exact: true })).toHaveValue('13.000');
+    await expect(long.getByLabel(operations.context.longThreshold, { exact: true })).toHaveValue(
+      '1000',
+    );
     await saveModel(page, model.id);
     const saved = await read<CharityModel>(context, origin, path);
     expect(saved.pricing).toMatchObject({
@@ -581,8 +699,12 @@ test('modality prices, long-context rewards, template application and search-uni
     expect((await read<CharityModel>(context, origin, path)).pricing).toEqual(updated.pricing);
 
     await page.getByLabel('Pricing mode', { exact: true }).selectOption('per_search_unit');
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: workflow.changePriceModeConfirm, exact: true })
+      .click();
     await page.getByLabel(prices.searchCharge, { exact: true }).fill('1.125');
-    await page.getByLabel(prices.searchReward, { exact: true }).fill('0.25');
+    await page.getByLabel(prices.searchReward, { exact: true }).fill('0.250');
     await expect(page.getByRole('switch', { name: prices.input, exact: true })).toHaveCount(0);
     await expect(
       page.getByRole('switch', { name: operations.context.long, exact: true }),

@@ -43,9 +43,11 @@
   gap: var(--nb-space-1) var(--nb-space-2);
 }
 .model-types-summary > span {
+  min-width: 0;
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-muted);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 @container nb-api-options (width < 32rem) {
   .model-types-field__choices {

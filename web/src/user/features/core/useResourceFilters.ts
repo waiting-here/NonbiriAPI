@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigationType } from 'react-router';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { resourceNavigation } from '@shared/operations/resourceNavigation';
 import {
@@ -23,38 +23,44 @@ export function useResourceFilters(
   const scope = `${resourceNavigation(client).epoch}:${accountId}`;
   const state = (location.state ?? {}) as Record<string, unknown>;
   const stale = state.resourceSession !== undefined && state.resourceSession !== scope;
+  const filters: ResourceFilters = {};
   const raw: ResourceFilters = {};
-  for (const field of resourceFilterFields[kind]) {
+  const errors: Partial<Record<keyof ResourceFilters, 'repeated' | 'invalid'>> = {};
+  const fields = resourceFilterFields[kind];
+  for (const field of fields) {
+    if (stale) break;
     const values = params.getAll(prefix + field);
-    if (values.length === 1 && !stale) raw[field] = values[0];
+    if (values.length > 1) {
+      errors[field] = 'repeated';
+      continue;
+    }
+    if (!values[0]) continue;
+    raw[field] = values[0];
+    try {
+      Object.assign(filters, canonicalResourceFilters(kind, { [field]: values[0] }));
+    } catch {
+      errors[field] = 'invalid';
+    }
   }
-  let filters: ResourceFilters;
-  try {
-    filters = canonicalResourceFilters(kind, raw);
-  } catch {
-    filters = {};
-  }
+  const blocked = Object.keys(errors).length > 0;
   const identity = resourceFilterIdentity(kind, filters);
-  const canonical = new URLSearchParams(identity);
-  const needsNormalization = resourceFilterFields[kind].some(
-    (field) =>
-      params.getAll(prefix + field).length > 1 ||
-      (params.get(prefix + field) ?? '') !== (canonical.get(field) ?? ''),
+  const needsNormalization = fields.some(
+    (field) => !errors[field] && (params.get(prefix + field) ?? '') !== (filters[field] ?? ''),
   );
   useEffect(() => {
     if (
       !stale &&
       !needsNormalization &&
-      (state.resourceSession === scope || (!identity && !params.has(pageParam)))
+      (state.resourceSession === scope || (!identity && !blocked && !params.has(pageParam)))
     )
       return;
     setParams(
       (previous) => {
         const next = new URLSearchParams(previous);
-        for (const field of resourceFilterFields[kind]) {
-          next.delete(prefix + field);
-          const value = canonical.get(field);
-          if (value) next.set(prefix + field, value);
+        for (const field of fields) {
+          if (errors[field]) continue;
+          if (filters[field]) next.set(prefix + field, filters[field]);
+          else next.delete(prefix + field);
         }
         if (stale) next.set(pageParam, '1');
         return next;
@@ -65,22 +71,18 @@ export function useResourceFilters(
       },
     );
   });
-  const update = (value: ResourceFilters | ((current: ResourceFilters) => ResourceFilters)) => {
+  // Only edit fields the user chose. An unrelated select change cannot discard
+  // a malformed field or promote incomplete conditions to a real query.
+  const update = (patch: ResourceFilters, clearAll = false) => {
+    const cleaned = canonicalResourceFilters(kind, patch);
     setParams(
       (previous) => {
-        const current: ResourceFilters = {};
-        for (const field of resourceFilterFields[kind]) {
-          const values = previous.getAll(prefix + field);
-          if (values.length === 1 && !stale) current[field] = values[0];
-        }
-        const nextFilters = canonicalResourceFilters(
-          kind,
-          typeof value === 'function' ? value(current) : value,
-        );
         const next = new URLSearchParams(previous);
-        for (const field of resourceFilterFields[kind]) {
-          next.delete(prefix + field);
-          if (nextFilters[field]) next.set(prefix + field, nextFilters[field]);
+        for (const field of fields) {
+          if (!clearAll && !stale && !Object.hasOwn(patch, field)) continue;
+          const value = cleaned[field];
+          if (value) next.set(prefix + field, value);
+          else next.delete(prefix + field);
         }
         next.set(pageParam, '1');
         return next;
@@ -93,44 +95,92 @@ export function useResourceFilters(
     accountId,
     scope,
     filters,
+    errors,
+    blocked,
+    raw,
+    textIdentity: JSON.stringify([scope, kind, raw.q, errors.q, raw.provider, errors.provider]),
     identity,
     update,
-    clear: () => update({}),
-    active: identity !== '',
+    clear: () => update({}, true),
+    active: blocked || identity !== '',
   };
 }
 
 export type ResourceFilterControl = ReturnType<typeof useResourceFilters>;
 
+// Retain recent visits and the latest position for a direct return from detail.
+// Keep the cache bounded even when each search or page has a different URL.
+function rememberPosition(positions: Map<string, number>, key: string, top: number) {
+  positions.delete(key);
+  positions.set(key, top);
+  if (positions.size > 256) {
+    const oldest = positions.keys().next().value;
+    if (oldest !== undefined) positions.delete(oldest);
+  }
+}
+
 /** Scroll positions remain in this session's memory and are erased on account changes. */
 export function useResourceListScroll(accountId: string, ready: boolean, visible = true) {
   const client = useQueryClient();
   const location = useLocation();
+  const navigation = useNavigationType();
   const nav = resourceNavigation(client);
   const search = new URLSearchParams(location.search);
   search.sort();
   const epoch = nav.epoch;
   const key = `${epoch}:${accountId}:${location.pathname}?${search.toString()}`;
-  // A pending page can still be displaying its neighbour's rows. Only remember
-  // positions after this page has shown its own rows at least once.
-  const position = useRef<number | null>(null);
+  const entry = `history:${location.key}:${key}`;
+  const active = useRef<{ entry: string; restore: number | undefined; top: number | null } | null>(
+    null,
+  );
   useLayoutEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      active.current = null;
+      return;
+    }
+    if (active.current?.entry !== entry) {
+      // Back and Forward return to a particular visit. The detail's return link
+      // can have a new history key. A page turn within this list owns its position.
+      const restore =
+        (navigation === 'POP' ? nav.scroll.get(entry) : undefined) ??
+        (!active.current ? nav.scroll.get(key) : undefined);
+      active.current = { entry, restore, top: null };
+    }
+    const visit = active.current;
     const remember = () => {
-      if (position.current !== null) position.current = window.scrollY;
+      if (visit.top !== null) visit.top = window.scrollY;
     };
     window.addEventListener('scroll', remember, { passive: true });
     return () => {
       window.removeEventListener('scroll', remember);
-      if (position.current !== null && nav.epoch === epoch) nav.scroll.set(key, position.current);
-      position.current = null;
+      if (visit.top !== null && nav.epoch === epoch) {
+        rememberPosition(nav.scroll, key, visit.top);
+        rememberPosition(nav.scroll, entry, visit.top);
+      }
     };
-  }, [epoch, key, nav, visible]);
+  }, [entry, epoch, key, nav, navigation, visible]);
   useLayoutEffect(() => {
-    // Restore before paint so a later frame cannot undo the reader's first scroll.
-    if (!visible || !ready || position.current !== null) return;
-    const saved = nav.scroll.get(key);
-    if (saved !== undefined) window.scrollTo({ top: saved, behavior: 'instant' });
-    position.current = window.scrollY;
-  }, [key, nav, ready, visible]);
+    const visit = active.current;
+    if (!visit || visit.top !== null) return;
+    if (!ready) {
+      // While old rows or a placeholder are visible, the reader may start a
+      // new search or scroll away. Never yank that interaction off screen.
+      if (visit.restore === undefined) return;
+      const cancel = () => {
+        visit.restore = undefined;
+      };
+      window.addEventListener('pointerdown', cancel, true);
+      window.addEventListener('keydown', cancel, true);
+      window.addEventListener('input', cancel, true);
+      window.addEventListener('wheel', cancel, { capture: true, passive: true });
+      return () => {
+        window.removeEventListener('pointerdown', cancel, true);
+        window.removeEventListener('keydown', cancel, true);
+        window.removeEventListener('input', cancel, true);
+        window.removeEventListener('wheel', cancel, true);
+      };
+    }
+    if (visit.restore !== undefined) window.scrollTo({ top: visit.restore, behavior: 'instant' });
+    visit.top = window.scrollY;
+  }, [entry, ready, visible]);
 }
