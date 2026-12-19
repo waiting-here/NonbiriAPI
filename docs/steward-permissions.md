@@ -366,7 +366,7 @@ account's history. Audit labels retain the actual acting level.
 The account export includes the owner's `steward_permissions` with
 `effective`, nullable `stored` and retained `history`, including donation scope.
 Only `effective` describes current permissions. An old route flag can remain
-in saved data and history. Schema 64 keeps the storage slot set to false on
+in saved data and history. The server stores the route flag as false on
 explicit replacement. Reads leave the saved data untouched.
 Each history entry
 contains `previous,next,created_at`; editor identities are excluded. Existing
