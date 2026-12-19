@@ -1127,6 +1127,29 @@ test('a local season publishes explicitly and the original user tab resumes, set
     await adminPage.getByRole('button', { name: /^2\. The connected pond/ }).click();
     await expect(adminPage.getByRole('heading', { name: 'Edit node', exact: true })).toBeVisible();
     await capture(adminPage, '05-period-layout-and-conditions');
+    await test.step('link stages on a narrow map without duplicating an existing condition', async () => {
+      const previous = adminPage.viewportSize();
+      await adminPage.setViewportSize({ width: 390, height: 844 });
+      const map = periodEditor.locator('.fatfish-node-map');
+      const markers = map.locator('svg > g');
+      await expect(markers).toHaveCount(3);
+      await expect
+        .poll(async () =>
+          markers
+            .first()
+            .locator('circle')
+            .first()
+            .evaluate((circle) => circle.getBoundingClientRect().width),
+        )
+        .toBeGreaterThanOrEqual(44);
+      await map.getByRole('button', { name: 'Link stages' }).click();
+      await markers.first().click();
+      await expect(map.getByText(/Choose a target.*Rice introduction/)).toBeVisible();
+      await markers.nth(1).click();
+      await expect(periodEditor.getByText('That clear is already required.')).toBeVisible();
+      await expect(map.locator('line')).toHaveCount(2);
+      if (previous) await adminPage.setViewportSize(previous);
+    });
     await test.step('two admin tabs keep different node edits and independent layout revisions', async () => {
       const peer = await administrator.newPage();
       await peer.goto(fixture().admin_url + '/limited-activities/fat-fish?tab=periods');

@@ -2077,6 +2077,8 @@
         "layout_apply": "保存排列",
         "layout_cancel": "取消排列",
         "layout_help": "从圆点连到目标节点可添加通关前提，保存节点后生效。",
+        "link_stages": "连接关卡",
+        "pick_link_source": "先点前置关卡，再点要解锁的关卡。保存目标节点后生效。",
         "layout_preview": "按节点顺序预览布局。只调整位置，条件和奖励保持不变。",
         "layout_saved": "节点位置已保存",
         "layout_release": "拖空白处平移，拖节点会按 8 像素吸附并保存。也可以在列表的节点按钮上用方向键移动。",

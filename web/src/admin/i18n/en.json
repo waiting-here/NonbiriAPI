@@ -2077,6 +2077,8 @@
         "layout_apply": "Save layout",
         "layout_cancel": "Cancel layout",
         "layout_help": "Drag from a dot to a target to add a prerequisite. Save the target node to apply.",
+        "link_stages": "Link stages",
+        "pick_link_source": "Select a prerequisite, then the stage it unlocks. Save the target node to apply.",
         "layout_preview": "Previewing a layout in node order. Only positions change. Conditions and rewards stay the same.",
         "layout_saved": "Positions saved",
         "layout_release": "Drag blank space to pan. Drag a node to snap and save it on an 8-pixel grid, or use arrow keys on a node button.",

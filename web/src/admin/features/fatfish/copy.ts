@@ -70,6 +70,8 @@ const keys = {
   layout_apply: 'admin.fatfish.workspace.layout_apply',
   layout_cancel: 'admin.fatfish.workspace.layout_cancel',
   layout_help: 'admin.fatfish.workspace.layout_help',
+  link_stages: 'admin.fatfish.workspace.link_stages',
+  pick_link_source: 'admin.fatfish.workspace.pick_link_source',
   layout_preview: 'admin.fatfish.workspace.layout_preview',
   layout_saved: 'admin.fatfish.workspace.layout_saved',
   layout_release: 'admin.fatfish.workspace.layout_release',

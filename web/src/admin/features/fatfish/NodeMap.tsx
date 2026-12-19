@@ -1,6 +1,14 @@
-import { useCallback, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type KeyboardEvent,
+} from 'react';
 import { releaseCapture, usePointerInterruption } from '@shared/fatfish/usePointerInterruption';
 import { useFatFishText } from './copy';
+import { closestNode, nodeMarkers, useMapStage } from './mapMarkers';
 import type { Condition, NodeRecord } from './api';
 import { conditionBadges, conditionEdges, type ConditionPath } from './conditionEdges';
 import {
@@ -26,6 +34,7 @@ interface Props {
 }
 type Gesture = {
   pointer: number;
+  threshold: number;
   startX: number;
   startY: number;
   kind: 'pan' | 'connect' | 'select' | 'move';
@@ -60,26 +69,37 @@ export function NodeMap({
   const [frame, setFrame] = useState(() => initialFrame(nodes));
   const { zoom } = frame;
   const overview = zoom < 0.65;
-  const radius = overview ? Math.max(4, zoom * 32) : 24;
-  const canLink = !previewing && !closed;
+  const { stage, compact, unit } = useMapStage();
+  const markers = useMemo(
+    () => nodeMarkers(nodes, zoom, unit, compact),
+    [nodes, zoom, unit, compact],
+  );
+  const inset = compact ? 23 * unit : 0;
+  const size = unit / zoom;
+  const canLink = !previewing && !closed && nodes.length > 1;
   const [preview, setPreview] = useState<{ id: string; x: number; y: number } | null>(null);
   const [connectionPoint, setConnectionPoint] = useState<{
     source: string;
     x: number;
     y: number;
   } | null>(null);
-  const [linkSource, setLinkSource] = useState<string | null>(null);
+  const [link, setLink] = useState<{ source?: string } | null>(null);
   const held = useRef<Gesture | null>(null);
-  const stage = useRef<SVGSVGElement>(null);
   const selected = nodes.find((node) => node.id === selectedID);
-  const sourceNode = canLink ? nodes.find((node) => node.id === linkSource) : undefined;
+  const sourceNode = canLink ? nodes.find((node) => node.id === link?.source) : undefined;
+  const picking = canLink && link !== null && !link.source;
+  const linking = picking || !!sourceNode;
+  const finishLink = (start: NodeRecord, target: NodeRecord) => {
+    setLink(null);
+    if (start.id !== target.id) onConnect(start.id, target.id);
+  };
   const cancel = useCallback(() => {
     const drag = held.current;
     held.current = null;
     if (drag) releaseCapture(stage.current, drag.pointer);
     setPreview(null);
     setConnectionPoint(null);
-  }, []);
+  }, [stage]);
   usePointerInterruption(cancel);
   const locate = (node: NodeRecord) => {
     setFrame((current) => centerFrame({ ...current, zoom: Math.max(1, current.zoom) }, node));
@@ -87,16 +107,22 @@ export function NodeMap({
   };
   const choose = async (node: NodeRecord, edit = false) => {
     if (sourceNode) {
-      onConnect(sourceNode.id, node.id);
-      setLinkSource(null);
+      finishLink(sourceNode, node);
       return;
     }
-    if (previewing || ((await onSelect(node.id, edit)) && (overview || !insideFrame(frame, node))))
+    if (picking) {
+      setLink({ source: node.id });
+      return;
+    }
+    if (
+      previewing ||
+      ((await onSelect(node.id, edit)) && (overview || !insideFrame(frame, node, inset)))
+    )
       locate(node);
   };
   const key = (event: KeyboardEvent<HTMLButtonElement>, node: NodeRecord) => {
     if (event.key === 'Escape') {
-      setLinkSource(null);
+      setLink(null);
       cancel();
       return;
     }
@@ -106,7 +132,7 @@ export function NodeMap({
       event.altKey ||
       event.metaKey ||
       event.ctrlKey ||
-      sourceNode ||
+      linking ||
       previewing ||
       event.repeat
     )
@@ -119,7 +145,7 @@ export function NodeMap({
       map_y: moveNode(node.map_y + delta[1] * step),
     };
     if (next.map_x === node.map_x && next.map_y === node.map_y) return;
-    if (!insideFrame(frame, next)) locate(next);
+    if (!insideFrame(frame, next, inset)) locate(next);
     onMove(node.id, next.map_x, next.map_y);
   };
   const begin = async (
@@ -130,19 +156,16 @@ export function NodeMap({
     event.stopPropagation();
     if (event.button > 0 || (event.pointerType && event.isPrimary === false) || held.current)
       return;
-    if (node && (overview || previewing)) {
+    if (node && ((overview && !linking) || previewing)) {
       await choose(node);
       return;
     }
-    if (node && sourceNode) {
-      onConnect(sourceNode.id, node.id);
-      setLinkSource(null);
-      return;
-    }
+    if (node && linking) kind = 'connect';
     const rect = stage.current?.getBoundingClientRect();
     if (!rect) return;
     const gesture: Gesture = {
       pointer: event.pointerId,
+      threshold: event.pointerType === 'touch' ? 7 : 3,
       kind,
       node,
       revision,
@@ -155,7 +178,7 @@ export function NodeMap({
     held.current = gesture;
     stage.current?.setPointerCapture?.(event.pointerId);
     if (kind === 'connect' && node) {
-      setConnectionPoint({ source: node.id, x: node.map_x, y: node.map_y });
+      setConnectionPoint({ source: sourceNode?.id ?? node.id, x: node.map_x, y: node.map_y });
       return;
     }
     if (kind === 'select' && node) {
@@ -178,29 +201,27 @@ export function NodeMap({
       return;
     }
     if (kind === 'select') return;
+    const mx = event.clientX - gesture.startX,
+      my = event.clientY - gesture.startY;
+    const tap = Math.hypot(mx, my) < gesture.threshold;
     if (kind === 'connect' && node && canLink) {
-      if (
-        finish &&
-        Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3
-      ) {
-        setLinkSource(node.id);
+      const start = sourceNode ?? node;
+      if (finish && tap) {
+        if (sourceNode) finishLink(sourceNode, node);
+        else setLink({ source: node.id });
         return;
       }
       const rect = event.currentTarget.getBoundingClientRect();
       const x = gesture.view.x + (event.clientX - rect.left) * gesture.dx;
       const y = gesture.view.y + (event.clientY - rect.top) * gesture.dy;
       if (!finish) {
-        setConnectionPoint({ source: node.id, x, y });
+        setConnectionPoint({ source: start.id, x, y });
         return;
       }
-      const target = nodes.find(
-        (target) => Math.hypot(target.map_x - x, target.map_y - y) <= 30 / zoom,
-      );
-      if (target) onConnect(node.id, target.id);
+      const target = closestNode(nodes, x, y, (compact ? 25 : 30) * size);
+      if (target) finishLink(start, target);
       return;
     }
-    const mx = event.clientX - gesture.startX,
-      my = event.clientY - gesture.startY;
     if (kind === 'pan') {
       setFrame({
         ...gesture.view,
@@ -210,7 +231,7 @@ export function NodeMap({
       return;
     }
     if (!node || previewing || kind !== 'move') return;
-    if (Math.hypot(mx, my) < 3) {
+    if (tap) {
       setPreview(null);
       return;
     }
@@ -218,7 +239,7 @@ export function NodeMap({
       y = moveNode(node.map_y + my * gesture.dy);
     if (!finish) setPreview({ id: node.id, x, y });
     else if (x !== node.map_x || y !== node.map_y) {
-      if (!insideFrame(frame, { map_x: x, map_y: y }))
+      if (!insideFrame(frame, { map_x: x, map_y: y }, inset))
         setFrame(centerFrame(frame, { map_x: x, map_y: y }));
       onMove(node.id, x, y);
     }
@@ -246,7 +267,7 @@ export function NodeMap({
       className="fatfish-node-map"
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
-          setLinkSource(null);
+          setLink(null);
           cancel();
         }
       }}
@@ -287,24 +308,36 @@ export function NodeMap({
         <button type="button" onClick={() => setFrame(fitNodes(nodes))}>
           {text('fit_nodes')}
         </button>
+        {canLink ? (
+          <button
+            type="button"
+            aria-pressed={linking}
+            onClick={() => {
+              cancel();
+              setLink(linking ? null : {});
+            }}
+          >
+            {linking ? text('cancel_connection') : text('link_stages')}
+          </button>
+        ) : null}
         {selected ? (
           <button type="button" onClick={() => locate(selected)}>
             {text('locate_node')}
           </button>
         ) : null}
       </div>
-      <p>
-        {overview ? text('layout_overview') : previewing ? '' : text('layout_release')}{' '}
-        {canLink ? text('layout_help') : ''}
+      <p role="status">
+        {sourceNode
+          ? text('connect_target', { name: sourceNode.title })
+          : picking
+            ? text('pick_link_source')
+            : overview
+              ? text('layout_overview')
+              : previewing
+                ? ''
+                : text('layout_release')}{' '}
+        {canLink && !linking && !compact && !overview ? text('layout_help') : ''}
       </p>
-      {sourceNode ? (
-        <div className="fatfish-actions" role="status">
-          {text('connect_target', { name: sourceNode.title })}
-          <button type="button" onClick={() => setLinkSource(null)}>
-            {text('cancel_connection')}
-          </button>
-        </div>
-      ) : null}
       <div className="ff-node-grid">
         <svg
           ref={stage}
@@ -320,8 +353,9 @@ export function NodeMap({
           <defs>
             <marker
               id="fatfish-graph-arrow"
-              markerWidth="8"
-              markerHeight="8"
+              viewBox="0 0 8 8"
+              markerWidth={compact ? 5 : 8}
+              markerHeight={compact ? 5 : 8}
               refX="7"
               refY="4"
               orient="auto"
@@ -342,29 +376,32 @@ export function NodeMap({
             const from = position(source),
               to = position(edge.target);
             const key = edge.target.id + JSON.stringify(edge.path);
+            const start = markers.get(source.id)!.radius;
+            const end = markers.get(edge.target.id)!.radius;
             if (source.id === edge.target.id)
               return (
                 <path
                   key={key}
-                  d={`M ${from.x - 16 / zoom} ${from.y - 18 / zoom} C ${from.x - 80 / zoom} ${from.y - 90 / zoom}, ${from.x + 80 / zoom} ${from.y - 90 / zoom}, ${from.x + 16 / zoom} ${from.y - 18 / zoom}`}
+                  transform={`translate(${from.x} ${from.y}) scale(${(size * start) / 24})`}
+                  d="M -16 -18 C -80 -90, 80 -90, 16 -18"
                   fill="none"
                   stroke="var(--nb-color-text-muted)"
                   markerEnd="url(#fatfish-graph-arrow)"
                 />
               );
             const length = Math.hypot(to.x - from.x, to.y - from.y);
-            if (length === 0) return null;
+            if (length <= (start + end + 4) * size) return null;
             const dx = (to.x - from.x) / length,
               dy = (to.y - from.y) / length;
             return (
               <line
                 key={key}
-                x1={from.x + (dx * (radius + 1)) / zoom}
-                y1={from.y + (dy * (radius + 1)) / zoom}
-                x2={to.x - (dx * (radius + 3)) / zoom}
-                y2={to.y - (dy * (radius + 3)) / zoom}
+                x1={from.x + dx * (start + 1) * size}
+                y1={from.y + dy * (start + 1) * size}
+                x2={to.x - dx * (end + 3) * size}
+                y2={to.y - dy * (end + 3) * size}
                 stroke="var(--nb-color-text-muted)"
-                strokeWidth={2 / zoom}
+                strokeWidth={(compact ? 1.5 : 2) * size}
                 markerEnd="url(#fatfish-graph-arrow)"
               />
             );
@@ -377,11 +414,12 @@ export function NodeMap({
               x2={connectionPoint.x}
               y2={connectionPoint.y}
               stroke="var(--nb-color-accent)"
-              strokeWidth={3 / zoom}
-              strokeDasharray={`${6 / zoom} ${4 / zoom}`}
+              strokeWidth={3 * size}
+              strokeDasharray={`${6 * size} ${4 * size}`}
             />
           ) : null}
           {nodes.map((node, index) => {
+            const { radius, hit } = markers.get(node.id)!;
             const point = position(node),
               current = node.id === selectedID,
               origin = node.id === sourceNode?.id;
@@ -391,25 +429,26 @@ export function NodeMap({
               <g
                 key={node.id}
                 style={{
-                  cursor: sourceNode ? 'crosshair' : previewing || overview ? 'zoom-in' : 'grab',
+                  cursor: linking ? 'crosshair' : previewing || overview ? 'zoom-in' : 'grab',
                 }}
-                transform={`translate(${point.x} ${point.y}) scale(${1 / zoom})`}
+                transform={`translate(${point.x} ${point.y}) scale(${size})`}
                 onPointerDown={(event) => void begin(event, 'select', node)}
               >
                 <title>
                   {index + 1}. {node.title}
                 </title>
+                {hit > radius ? <circle fill="transparent" r={hit} /> : null}
                 <circle
                   r={radius}
                   fill={current || origin ? 'var(--nb-color-accent)' : 'var(--nb-color-surface)'}
                   stroke={origin ? 'var(--nb-color-info)' : 'var(--nb-color-accent)'}
                   strokeWidth={origin ? 5 : 2}
                 />
-                {radius >= 14 ? (
+                {radius >= (compact ? 9 : 14) ? (
                   <text
                     textAnchor="middle"
                     y={radius / 4}
-                    fontSize={radius * 0.72}
+                    fontSize={compact ? Math.min(15, radius) : radius * 0.72}
                     fontWeight={650}
                     fill={
                       current || origin ? 'var(--nb-color-accent-contrast)' : 'var(--nb-color-text)'
@@ -418,7 +457,7 @@ export function NodeMap({
                     {index + 1}
                   </text>
                 ) : null}
-                {!overview ? (
+                {!overview && !compact ? (
                   <text
                     textAnchor="middle"
                     y={46}
@@ -432,7 +471,7 @@ export function NodeMap({
                     {caption}
                   </text>
                 ) : null}
-                {canLink && !overview && !sourceNode ? (
+                {canLink && !compact && !overview && !linking ? (
                   <g
                     style={{ cursor: 'crosshair' }}
                     onPointerDown={(event) => void begin(event, 'connect', node)}
@@ -469,7 +508,7 @@ export function NodeMap({
                   type="button"
                   onClick={() => {
                     if (sourceNode) void choose(node);
-                    else setLinkSource(node.id);
+                    else setLink({ source: node.id });
                   }}
                 >
                   {text(sourceNode ? 'connect_here' : 'connect_from_here')}

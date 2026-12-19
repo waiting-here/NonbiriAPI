@@ -60,10 +60,15 @@ export function fitNodes(nodes: Placed[]): Frame {
   const zoom = Math.min(1, 650 / Math.max(1, right - left), 376 / Math.max(1, bottom - top));
   return { zoom, x: (left + right) / 2 - 400 / zoom, y: (top + bottom) / 2 - 250 / zoom };
 }
-export function insideFrame(frame: Frame, node: Placed) {
+export function insideFrame(frame: Frame, node: Placed, inset = 0) {
   const x = (node.map_x - frame.x) * frame.zoom,
     y = (node.map_y - frame.y) * frame.zoom;
-  return x >= 54 && x <= 746 && y >= 42 && y <= 444;
+  return (
+    x >= Math.max(54, inset) &&
+    x <= 800 - Math.max(54, inset) &&
+    y >= Math.max(42, inset) &&
+    y <= 500 - Math.max(56, inset)
+  );
 }
 export function centerFrame(frame: Frame, point: Placed): Frame {
   return { ...frame, x: point.map_x - 400 / frame.zoom, y: point.map_y - 250 / frame.zoom };

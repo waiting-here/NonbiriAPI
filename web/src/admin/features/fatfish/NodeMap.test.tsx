@@ -139,3 +139,107 @@ it('uses release coordinates, ignores other pointers and cancels a lost drag', a
   });
   expect(onMove).toHaveBeenLastCalledWith('one', 240, 200);
 });
+
+const stages = [200, 384, 424].map((x, i) => ({
+  id: 'node-' + i,
+  title: 'Level ' + (i + 1),
+  period_id: 'period',
+  description: '',
+  map_x: x,
+  map_y: 200,
+  order: i,
+  revision: '1',
+  version_id: 'v',
+  hidden: false,
+}));
+
+async function mapForTouch() {
+  const onSelect = vi.fn(() => true);
+  const onMove = vi.fn();
+  const onConnect = vi.fn();
+  const view = await renderWithProviders(
+    <NodeMap
+      nodes={stages}
+      selectedID={null}
+      onSelect={onSelect}
+      onMove={onMove}
+      onConnect={onConnect}
+      onRemove={vi.fn()}
+    />,
+    { station: 'admin', role: 'admin' },
+  );
+  const stage = view.getByLabelText('Draggable node layout');
+  const items = stage.querySelectorAll(':scope > g');
+  const pointer = (x: number, y = 200) => ({
+    pointerType: 'touch',
+    isPrimary: true,
+    pointerId: 1,
+    clientX: x,
+    clientY: y,
+  });
+  const tap = (index: number) => {
+    const x = stages[index].map_x;
+    fireEvent.pointerDown(items[index], pointer(x));
+    fireEvent.pointerUp(stage, pointer(x + 5));
+  };
+  return { view, stage, items, pointer, tap, onSelect, onMove, onConnect };
+}
+
+it('allows small touch motion and defers a link until the target tap finishes', async () => {
+  const { view, stage, items, pointer, tap, onSelect, onMove, onConnect } = await mapForTouch();
+  await act(async () => {
+    fireEvent.pointerDown(items[0], pointer(200));
+  });
+  fireEvent.pointerUp(stage, pointer(205));
+  expect(onMove).not.toHaveBeenCalled();
+  await view.user.click(view.getByRole('button', { name: 'Link stages' }));
+  tap(0);
+  expect(view.getByText(/Choose a target.*Level 1/)).toBeVisible();
+  fireEvent.pointerDown(items[1], pointer(384));
+  fireEvent.pointerCancel(stage, pointer(384));
+  fireEvent.pointerUp(stage, pointer(384));
+  expect(onConnect).not.toHaveBeenCalled();
+  tap(0);
+  expect(onConnect).not.toHaveBeenCalled();
+  await view.user.click(view.getByRole('button', { name: 'Link stages' }));
+  tap(0);
+  tap(1);
+  expect(onConnect).toHaveBeenCalledExactlyOnceWith('node-0', 'node-1');
+  expect(onSelect).toHaveBeenCalledTimes(1);
+  expect(onMove).not.toHaveBeenCalled();
+});
+
+it('chooses the closest node when more than one target is within drop range', async () => {
+  const { view, stage, items, pointer, onConnect, onSelect, onMove } = await mapForTouch();
+  await view.user.click(view.getByRole('button', { name: 'Link stages' }));
+  fireEvent.pointerDown(items[0], pointer(200));
+  fireEvent.pointerUp(stage, pointer(412));
+  expect(onConnect).toHaveBeenCalledExactlyOnceWith('node-0', 'node-2');
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(onMove).not.toHaveBeenCalled();
+});
+
+it('preserves node coordinates when touch targets grow and keeps the list usable for links', async () => {
+  vi.stubGlobal('ResizeObserver', undefined);
+  try {
+    const { view, stage, items, tap, onConnect } = await mapForTouch();
+    const box = stage.getAttribute('viewBox');
+    Object.defineProperty(stage, 'clientWidth', { value: 320 });
+    fireEvent(window, new Event('resize'));
+    expect(stage.getAttribute('viewBox')).toBe(box);
+    expect(items[0].getAttribute('transform')).toContain('scale(2.5)');
+    expect(Number(items[0].querySelector('circle')?.getAttribute('r'))).toBeGreaterThanOrEqual(22);
+    expect(items[0].querySelector('g')).toBeNull();
+    const link = view.getByRole('button', { name: 'Link stages' });
+    await view.user.click(link);
+    tap(0);
+    fireEvent.keyDown(link, { key: 'Escape' });
+    expect(link).toHaveAttribute('aria-pressed', 'false');
+    await view.user.click(link);
+    await view.user.click(view.getByRole('button', { name: /1\. Level 1/ }));
+    tap(2);
+    expect(onConnect).toHaveBeenCalledExactlyOnceWith('node-0', 'node-2');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
