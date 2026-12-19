@@ -132,6 +132,8 @@ function Content({ account }: { account: string }) {
     [boardNode, setBoardNode] = useState('');
   const [mapZoom, setMapZoom] = useState(1);
   const [controller, setController] = useState<FatFishSessionController | null>(null);
+  const [receipt, setReceipt] = useState<FatFishChallenge | null>(null);
+  const mounted = useRef(true);
   const controllerRef = useRef<FatFishSessionController | null>(null);
   const attemptedRecovery = useRef('');
   const unlockKey = useRef<{
@@ -178,13 +180,14 @@ function Content({ account }: { account: string }) {
     queryFn: () => fatFishApi.leaderboard(periodID, boardNode, boardPage),
     enabled: !!account && !!periodID,
   });
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       controllerRef.current?.dispose();
       controllerRef.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     if (playSupportError) return;
     void cleanupLocalFishSessions().catch((failure: unknown) => setError(failure));
@@ -224,11 +227,14 @@ function Content({ account }: { account: string }) {
       });
     return () => {
       live = false;
-      session.dispose();
-      if (controllerRef.current === session) controllerRef.current = null;
+      // A terminal receipt remains open until its owner dismisses it.
+      if (controllerRef.current !== session || session.snapshot().phase !== 'terminal') {
+        session.dispose();
+        if (controllerRef.current === session) controllerRef.current = null;
+      }
       attemptedRecovery.current = '';
     };
-  }, [recoveryDescriptor, account]);
+  }, [recoveryDescriptor, account, receipt]);
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: root }),
@@ -279,6 +285,11 @@ function Content({ account }: { account: string }) {
         userChallengeTransport(periodID, nodeID, node.data.revision),
       );
       const prepared = await session.prepare();
+      if (!mounted.current) {
+        session.dispose();
+        return;
+      }
+      controllerRef.current?.dispose();
       controllerRef.current = session;
       setController(session);
       client.setQueryData([...keys, 'current'], prepared);
@@ -292,8 +303,9 @@ function Content({ account }: { account: string }) {
   };
   const doStart = async () => {
     const challenge = controller?.snapshot().challenge;
-    if (!challenge || working) return;
+    if (!challenge || working || challenge.state !== 'prepared') return;
     if (
+      challenge.ticket_price !== '0' &&
       !(await confirm(
         text('common.startingChargesGeneralCreditsPreparationIsFree', {
           ticket_price: challenge.ticket_price,
@@ -302,24 +314,42 @@ function Content({ account }: { account: string }) {
       ))
     )
       return;
+    if (
+      controller !== controllerRef.current ||
+      !mounted.current ||
+      controller.snapshot().challenge?.state !== 'prepared'
+    )
+      return;
     setWorking(true);
     setError(null);
     try {
-      client.setQueryData([...keys, 'current'], await controller.start());
+      const started = await controller.start();
+      if (controller !== controllerRef.current || !mounted.current) return;
+      client.setQueryData([...keys, 'current'], started);
       setNotice('');
-      await refresh();
+      void refresh();
     } catch (failure) {
       setError(failure);
     } finally {
       setWorking(false);
     }
   };
-  const finishSession = () => {
+  const finishSession = (view: FatFishChallenge) => {
+    if (!controller || controllerRef.current !== controller || !mounted.current) return;
+    setNotice('');
+    setError(null);
+    setReceipt(view);
+    client.setQueryData<FatFishChallenge | null>([...keys, 'current'], (old) =>
+      old?.id === view.id ? null : old,
+    );
+    void refresh();
+  };
+  const dismissReceipt = () => {
     controllerRef.current?.dispose();
     controllerRef.current = null;
     setController(null);
-    setNotice('');
-    void refresh();
+    setReceipt(null);
+    if (!receipt) void refresh();
   };
   const abandonReadOnly = async (challenge: FatFishChallenge) => {
     if (
@@ -370,8 +400,26 @@ function Content({ account }: { account: string }) {
     };
     visit(hint);
   }
-  const active = current.data && !terminal(current.data.state) ? current.data : null;
-  const activeController = controller?.snapshot().challenge?.id === active?.id ? controller : null;
+  const active = receipt ?? (current.data && !terminal(current.data.state) ? current.data : null);
+  const activeController =
+    active && controller?.snapshot().challenge?.id === active.id ? controller : null;
+  const target =
+    active &&
+    node.data &&
+    active.period_id === periodID &&
+    node.data.period_id === periodID &&
+    node.data.id === active.node_id &&
+    node.data.version_id === active.version_id &&
+    node.data.content_hash === active.content_hash
+      ? node.data
+      : null;
+  const replay =
+    !!receipt &&
+    target?.progress.unlocked &&
+    target.revision === active?.node_revision &&
+    period.data &&
+    canEnter(period.data) &&
+    !current.data;
   return (
     <div className="page fatfish-page">
       <ConfirmDialog
@@ -399,19 +447,29 @@ function Content({ account }: { account: string }) {
             <GameMoney value={active.ticket_price} />
           </p>
           {activeController ? (
-            <>
-              {activeController.snapshot().phase === 'prepared' ? (
-                <button
-                  type="button"
-                  className="nb-btn nb-btn--primary"
-                  disabled={working}
-                  onClick={() => void doStart()}
-                >
-                  {text('common.confirmTicketAndStart')}
-                </button>
-              ) : null}
-              <FatFishPlayer controller={activeController} onTerminal={finishSession} />
-            </>
+            <FatFishPlayer
+              key={active.id}
+              controller={activeController}
+              onTerminal={finishSession}
+              panel={{
+                title: target?.title,
+                hint: target?.description,
+                level: target?.level,
+                startLabel: text(
+                  active.ticket_price === '0' ? 'fish.startFree' : 'common.confirmTicketAndStart',
+                ),
+                busy: working,
+                onStart: () => void doStart(),
+                onLeave: dismissReceipt,
+                onReplay: replay
+                  ? () => {
+                      dismissReceipt();
+                      void doPrepare();
+                    }
+                  : undefined,
+                money: (amount) => <GameMoney value={amount} />,
+              }}
+            />
           ) : (
             <>
               <p>{text('common.thisTabCannotContinuePlayingWaitFor')}</p>

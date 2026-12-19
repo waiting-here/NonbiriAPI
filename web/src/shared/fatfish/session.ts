@@ -75,6 +75,7 @@ export class FatFishSessionController {
   private inputCursor = 0;
   private inputRevision = 0;
   private durableRevision = 0;
+  private saveFailed = false;
   private pendingWrite: Promise<void> | null = null;
   private pendingPoll: Promise<FatFishChallenge | null> | null = null;
   private lastRecoveryAttemptMS = -Infinity;
@@ -96,6 +97,12 @@ export class FatFishSessionController {
   // deadline. Reading the display clock must never advance the simulation.
   serverTimeMS(): number {
     return this.anchorServerNowMS + Math.max(0, performance.now() - this.anchorMonotonicMS, Date.now() - this.anchorWallMS);
+  }
+  get playableLevel() { return this.engine?.level; }
+  get recoveryClosed() { return this.phase === 'error' && (this.clearing || !this.record); }
+  get canRetrySave() {
+    return this.saveFailed && !!this.releaseLock && !this.permanentlyReadOnly &&
+      !this.disposed && !this.clearing && !!this.record && this.phase !== 'terminal';
   }
   get canPlay(): boolean {
     return this.phase === 'running' && !this.engine?.terminal && !this.permanentlyReadOnly;
@@ -358,6 +365,14 @@ export class FatFishSessionController {
   }
   advance(maxTicks = 64): void {
     if (!this.engine || !this.record || this.phase === 'read_only' || this.phase === 'terminal' || this.phase === 'error' || this.disposed) return;
+    if (this.view?.submit_until_ms !== null && this.view?.submit_until_ms !== undefined &&
+        !this.record.accepted && this.serverTimeMS() > this.view.submit_until_ms) {
+      void this.clear().catch(() => undefined);
+      this.phase = 'error';
+      this.error = 'The submission window has ended.';
+      this.publish();
+      return;
+    }
     const target = this.dueTick();
     if (this.view?.start_at_ms != null && this.serverTimeMS() < this.view.start_at_ms && target === 0) return;
     const started = this.phase === 'waiting';
@@ -395,13 +410,6 @@ export class FatFishSessionController {
       if (this.phase !== 'verifying') this.phase = 'running';
     }
     if (count || started) this.publish();
-    if (this.view?.submit_until_ms !== null && this.view?.submit_until_ms !== undefined &&
-        !this.record.accepted && this.serverTimeMS() > this.view.submit_until_ms) {
-      void this.clear().catch(() => undefined);
-      this.phase = 'error';
-      this.error = 'The submission window has ended.';
-      this.publish();
-    }
   }
   private async catchUp(): Promise<void> {
     while (this.engine && !this.engine.terminal && this.engine.tick < this.dueTick()) {
@@ -512,6 +520,7 @@ export class FatFishSessionController {
       await write;
       this.durableRevision = Math.max(this.durableRevision, revision);
     } catch (failure) {
+      this.saveFailed = true;
       this.error = failure instanceof Error ? failure.message : 'The local challenge record could not be saved.';
       this.phase = 'error';
       this.publish();
@@ -521,6 +530,31 @@ export class FatFishSessionController {
       if (this.pendingWrite === write) this.pendingWrite = null;
     }
     if (this.durableRevision < this.inputRevision) await this.flush();
+    if (this.phase !== 'error' && this.saveFailed) {
+      this.saveFailed = false;
+      this.publish();
+    }
+  }
+  retrySave(): Promise<void> {
+    return this.queueAction(async () => {
+      this.assertOwner();
+      if (!this.canRetrySave) return;
+      await this.flush();
+      this.saveFailed = false;
+      this.error = null;
+      if (this.view?.state === 'active') {
+        this.phase = 'waiting';
+        if (!this.engine) {
+          try { await this.installEngine(this.view); }
+          catch (error) { this.fail(error); }
+        } else {
+          await this.catchUp();
+          this.advance();
+        }
+      } else if (this.view?.state === 'prepared') this.phase = 'prepared';
+      else if (this.view?.state === 'verifying') this.phase = 'verifying';
+      this.publish();
+    });
   }
   async submit(): Promise<FatFishChallenge> {
     return this.queueAction(async () => {

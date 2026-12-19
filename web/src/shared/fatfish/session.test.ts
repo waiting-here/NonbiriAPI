@@ -494,6 +494,23 @@ describe('fat fish tab session', () => {
     await vi.waitFor(() => expect(locks.size).toBe(0));
     expect(writesWithoutLock).toBe(0);
   });
+  it('expires a suspended playtest before automatic submission and relinquishes local actions',async ()=>{
+    const submit=vi.fn(async()=>({...active,state:'verifying' as const}));
+    const session = createFatFishSessionController({
+      prepareScope:'playtest:ffv_test',autoSubmit:true,
+      prepare:async()=>base, start:async()=>active,read:async()=>active,submit,
+    });
+    await session.prepare();await session.start();
+    vi.spyOn(performance,'now').mockReturnValue(1820000);
+    session.advance();
+    expect(session.recoveryClosed).toBe(true);
+    expect(session.canRetrySave).toBe(false);
+    expect(session.canPlay).toBe(false);
+    await vi.waitFor(()=>expect(saved.has(id)).toBe(false));
+    expect(session.recoveryClosed).toBe(true);
+    expect(submit).not.toHaveBeenCalled();
+    session.dispose();
+  });
   it('clears retained input and capability after terminal receipt even when the prior write failed', async () => {
     let status: FatFishChallenge = active;
     const transport: FatFishChallengeTransport = {
@@ -523,8 +540,14 @@ describe('fat fish tab session', () => {
     await session.prepare(); await session.start();
     failWrite = true;
     await expect(session.flush()).rejects.toThrow(/IDB write failed/);
+    expect(session.canRetrySave).toBe(true);
+    expect(session.canPlay).toBe(false);
+    await expect(session.retrySave()).rejects.toThrow(/IDB write failed/);
     failWrite = false;
-    await session.flush();
+    await session.retrySave();
+    expect(session.canRetrySave).toBe(false);
+    expect(session.snapshot().error).toBeNull();
+    expect(session.canPlay).toBe(true);
     expect(saved.has(id)).toBe(true);
     status = { ...active, state: 'expired' };
     await session.poll();

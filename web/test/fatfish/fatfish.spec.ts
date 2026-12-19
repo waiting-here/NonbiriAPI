@@ -168,29 +168,42 @@ async function boardPoint(player: Locator, x: number, y: number) {
   return { x: box.x + ((x + 128) * box.width) / 736, y: box.y + ((y + 128) * box.height) / 816 };
 }
 async function returnPreplacedTool(player: Locator, toolID: number) {
-  await player
-    .getByRole('combobox', { name: /^Choose a piece \(or drag it directly\)/ })
-    .selectOption(String(toolID));
+  const piece = player.locator('[data-piece-id="' + toolID + '"]');
+  if (await piece.isVisible()) {
+    if ((await piece.getAttribute('aria-pressed')) !== 'true') await piece.click();
+  } else {
+    await player
+      .getByRole('combobox', { name: /^Choose a piece \(or drag it directly\)/ })
+      .selectOption(String(toolID));
+  }
   await player.getByRole('button', { name: 'Return tool', exact: true }).click();
 }
 async function submitCurrentResult(player: Locator, automatic = false) {
   const finish = player.getByRole('button', { name: 'Finish', exact: true });
   const submit = player.getByRole('button', { name: 'Submit for verification', exact: true });
-  if (await finish.isEnabled()) {
+  if ((await finish.isVisible()) && (await finish.isEnabled())) {
     try {
       await finish.click({ timeout: 2000 });
     } catch (error) {
       // Play can end while the click scrolls into view. The result assertion
       // below waits for asynchronous verification after that transition.
-      if (await finish.isEnabled()) throw error;
+      if ((await finish.isVisible()) && (await finish.isEnabled())) throw error;
     }
     const confirmation = player.page().getByRole('alertdialog', { name: 'Finish', exact: true });
     if (await confirmation.isVisible()) {
       await confirmation.getByRole('button', { name: 'Finish', exact: true }).click();
     }
   }
-  if (automatic) await expect(player.getByText(/^Verified · /)).toBeVisible();
-  else await submit.click();
+  if (!automatic) await submit.click();
+  await expect(player.getByText(/^Verified · /)).toBeVisible({ timeout: 20_000 });
+  if (!automatic) {
+    await expect(player.locator('.ff-receipt')).toContainText('Ticket charged');
+    await expect(player.locator('.ff-receipt')).toContainText('Rewards');
+    await capture(player.page(), '12a-receipt');
+  }
+  await player
+    .getByRole('button', { name: automatic ? 'Back to editor' : 'Back to levels', exact: true })
+    .click();
 }
 async function recordedInputs(page: Page, hash: string): Promise<InputTuple[]> {
   return page.evaluate(
@@ -1006,6 +1019,7 @@ test('a local season publishes explicitly and the original user tab resumes, set
       .click();
     expect((await starting).status()).toBe(200);
     let player = page.getByRole('region', { name: 'Fat fish play', exact: true });
+    await started(player);
     await returnPreplacedTool(player, 100);
     await verifyLocalMusic(page, player);
     await expect

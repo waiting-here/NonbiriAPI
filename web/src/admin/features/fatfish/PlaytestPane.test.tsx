@@ -2,7 +2,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
 import { renderWithProviders } from '../../../../test/unit/support';
-import { adminPlaytestTransport, PlaytestPane } from './PlaytestPane';
+import { PlaytestPane } from './PlaytestPane';
+import { adminPlaytestTransport } from './playtestApi';
 
 const http = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 const sessions = vi.hoisted(() => ({ create: vi.fn() }));
@@ -11,7 +12,8 @@ vi.mock('@shared/query/http', async (importOriginal) => ({
 }));
 vi.mock('@shared/fatfish/session', () => ({ createFatFishSessionController: sessions.create }));
 vi.mock('@shared/fatfish/storage', () => ({ localPlaySupportError: () => null }));
-vi.mock('@shared/fatfish/FatFishPlayer', () => ({ FatFishPlayer: () => <div>Shared playtest player</div> }));
+vi.mock('@shared/fatfish/FatFishPlayer', () => ({ FatFishPlayer: ({controller, panel}: {controller: {snapshot(): {phase: string}}; panel: {onStart():void; startLabel:string; busy:boolean}}) =>
+    <div>Shared playtest player{controller.snapshot().phase === 'prepared' ? <button disabled={panel.busy} onClick={panel.onStart}>{panel.startLabel}</button> : null}</div> }));
 const hash = 'a'.repeat(64);
 const prepared = { id: 'ffc_one', revision: '1', version_id: 'ffv_one', content_hash: hash, ticket_price: '0', state: 'prepared' };
 const metadata = { id: 'ffc_old', revision: '2', version_id: 'ffv_old', version_number: '3', level_title: 'Old level', content_hash: hash, state: 'active' };

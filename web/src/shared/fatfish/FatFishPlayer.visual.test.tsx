@@ -117,13 +117,30 @@ function controller(canPlay = true, scene = level, runState = state) {
   } as unknown as FatFishSessionController;
   return { value, place, returnTool, finish, abandon };
 }
-function pointer(target: Element, type: string, x: number, y: number, pointerID = 7) {
+function partlyFed(minimum = 0) {
+  const scene = structuredClone(level);
+  scene.thresholds = [1, 2, 2];
+  scene.fish.push({ ...scene.fish[0], id: 3, y: 120 * 64 });
+  scene.bowls[0] = { ...scene.bowls[0], capacity: 2, required: minimum };
+  const run = structuredClone(state);
+  run.fish.push({ ...run.fish[0], id: 3, status: 'fed', bowl_id: 2 });
+  run.bowls[0].count = 1;
+  return controller(true, scene, run);
+}
+function pointer(
+  target: Element,
+  type: string,
+  x: number,
+  y: number,
+  pointerID = 7,
+  kind = 'mouse',
+) {
   const event = new Event(type, { bubbles: true }) as PointerEvent;
   Object.defineProperties(event, {
     pointerId: { value: pointerID },
     isPrimary: { value: true },
     button: { value: 0 },
-    pointerType: { value: 'mouse' },
+    pointerType: { value: kind },
     clientX: { value: x },
     clientY: { value: y },
   });
@@ -239,10 +256,30 @@ describe('Fat Fish illustrated player controls', () => {
     expect(document.querySelector('[data-fatfish-music]')).toBeNull();
   });
 
+  it('shows the missing total or per-bowl requirement before offering an early finish', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    for (const [run, message] of [
+      [controller(), '1 more to pass'],
+      [partlyFed(2), 'Unmet bowl goals · 1'],
+    ] as const) {
+      const view = await renderWithProviders(<FatFishPlayer controller={run.value} />, {
+        station: 'user',
+        role: 'user',
+      });
+      expect(screen.getByText(message)).toBeInTheDocument();
+      const finish = screen.getByRole('button', { name: 'Finish' });
+      expect(finish).toBeDisabled();
+      fireEvent.click(finish);
+      expect(run.finish).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
   it('finishes free playtests directly and keeps a rejected finish playable', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const nativeConfirm = vi.spyOn(window, 'confirm');
-    const active = controller();
+    const active = partlyFed();
     active.finish.mockRejectedValueOnce(
       new Error('finish requires the minimum fish and bowl quotas'),
     );
@@ -264,7 +301,7 @@ describe('Fat Fish illustrated player controls', () => {
   it('confirms early user finishes in the page and supports cancellation', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const nativeConfirm = vi.spyOn(window, 'confirm');
-    const active = controller();
+    const active = partlyFed();
     await renderWithProviders(<FatFishPlayer controller={active.value} />, {
       station: 'user',
       role: 'user',
@@ -288,7 +325,7 @@ describe('Fat Fish illustrated player controls', () => {
   it('retains the ticket consequence before abandoning a user challenge', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const nativeConfirm = vi.spyOn(window, 'confirm');
-    const active = controller();
+    const active = partlyFed();
     const onTerminal = vi.fn();
     await renderWithProviders(<FatFishPlayer controller={active.value} onTerminal={onTerminal} />, {
       station: 'user',
@@ -416,6 +453,38 @@ describe('Fat Fish illustrated player controls', () => {
     expect(active.returnTool).not.toHaveBeenCalled();
     expect(active.place).toHaveBeenCalledTimes(applied);
     expect(active.place).toHaveBeenLastCalledWith(100, 191 * 64, 420 * 64);
+  });
+
+  it('places by tap on release only and recovers a touch after capture loss', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const active = controller();
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
+    const canvas = document.querySelector('[data-fish-board]')!;
+    bounds(canvas, -64, -64, 368, 408);
+    const tap = screen.getByRole('button', { name: 'Tap to place' });
+    expect(tap).toBeDisabled();
+    pointer(canvas, 'pointerdown', 94, 210, 1, 'touch');
+    pointer(canvas, 'pointerup', 94, 210, 1, 'touch');
+    fireEvent.click(tap);
+    pointer(canvas, 'pointerdown', 100, 100, 2, 'touch');
+    pointer(canvas, 'pointermove', 130, 100, 2, 'touch');
+    pointer(canvas, 'pointerdown', 180, 100, 3, 'touch');
+    pointer(canvas, 'pointerup', 180, 100, 3, 'touch');
+    expect(active.place).not.toHaveBeenCalled();
+    pointer(canvas, 'lostpointercapture', 130, 100, 2, 'touch');
+    pointer(canvas, 'pointerup', 130, 100, 2, 'touch');
+    expect(active.place).not.toHaveBeenCalled();
+    expect(tap).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(tap);
+    pointer(canvas, 'pointerdown', 110, 180, 4, 'touch');
+    pointer(canvas, 'pointermove', 111, 181, 4, 'touch');
+    expect(active.place).not.toHaveBeenCalled();
+    pointer(canvas, 'pointerup', 111, 181, 4, 'touch');
+    expect(active.place).toHaveBeenCalledExactlyOnceWith(100, 222 * 64, 362 * 64);
+    expect(tap).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('keeps zoomed pointer coordinates accurate and does not place an uncommitted cancelled drag', async () => {
