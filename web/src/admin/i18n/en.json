@@ -2008,6 +2008,14 @@
     },
     "fatfish": {
       "workspace": {
+        "file_loading": "Reading the level file…",
+        "file_newer_edits": "The draft changed while the file was loading. Your edits are still here. Choose the file again to import it.",
+        "file_size": "Level files must be 256 KiB or smaller.",
+        "file_format": "Could not read this file. Choose exported level JSON or a Workshop 0.6 file. Your draft is unchanged.",
+        "file_duplicate": "The file contains a duplicate field. Check the JSON and try again. Your draft is unchanged.",
+        "file_converted": "Place the fish and check the converted shapes and star targets. Previous clears do not carry over.",
+        "file_name": "Imported level",
+        "file_legacy_name": "Converted legacy level",
         "copy_level": "Save as new level",
         "copy_title": "New level title",
         "copy_suffix": " (copy)",

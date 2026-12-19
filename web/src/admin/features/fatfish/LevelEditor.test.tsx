@@ -2,7 +2,8 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ApiError } from '@shared/query/http';
 import { renderWithProviders } from '../../../../test/unit/support';
-import { blankLevel, utf8Bytes } from './draft';
+import { levelFileContents } from './useLevelFiles';
+import { blankLevel, importDraft, utf8Bytes } from './draft';
 import { levelCopyTitle, reviewLevel } from './levelRevisions';
 import { LevelManager } from './LevelEditor';
 
@@ -67,6 +68,113 @@ describe('Fat Fish level editor', () => {
     expect(screen.getByLabelText('Level canvas')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Local preview' })).toBeEnabled();
     expect(api.saveLevel).not.toHaveBeenCalled();
+  });
+
+  it('offers a file that fits back through the importer, even when pretty printing would exceed the limit', () => {
+    const record = { title: 'My draft', description: '', draft: blankLevel() };
+    const remaining = 256 * 1024 - utf8Bytes(JSON.stringify(record));
+    const full = { ...record, description: 'd'.repeat(remaining) };
+    const file = levelFileContents(full);
+    expect(file).not.toBeNull();
+    expect(utf8Bytes(file!)).toBe(256 * 1024);
+    expect(importDraft(file!).description).toBe(full.description);
+    expect(levelFileContents({ ...full, description: full.description + 'd' })).toBeNull();
+    expect(levelFileContents(record)).toMatch(/\n$/);
+  });
+
+  it('reports an oversized file without reading it or asking to replace the draft', async () => {
+    const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Keep this' } });
+    const read = vi.fn();
+    fireEvent.change(screen.getByLabelText('Import level file'), {
+      target: { files: [{ size: 256 * 1024 + 1, text: read }] },
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    const size = screen.getByText(/Level files must be/);
+    expect(size).toBeVisible();
+    await view.user.click(within(size.closest('[role=status]') as HTMLElement).getByRole('button'));
+    expect(screen.queryByText(/Level files must be/)).toBeNull();
+    expect(screen.getByDisplayValue('Keep this')).toBeVisible();
+  });
+
+  it('ignores a superseded file selection when it finishes last', async () => {
+    await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+    const title = screen.getByLabelText('Title');
+    const pick = (text: () => Promise<string>) =>
+      fireEvent.change(screen.getByLabelText('Import level file'), {
+        target: { files: [{ size: 500, text }] },
+      });
+    const input = (title: string) =>
+      JSON.stringify({ title, description: '', draft: blankLevel() });
+    let finish!: (value: string) => void;
+    const slow = () =>
+      new Promise<string>((resolve) => {
+        finish = resolve;
+      });
+    pick(slow);
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    pick(async () => input('Second choice'));
+    await waitFor(() => expect(title).toHaveValue('Second choice'));
+    await act(async () => {
+      finish(input('First choice'));
+    });
+    expect(title).toHaveValue('Second choice');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    fireEvent.change(title, { target: { value: 'Newer work' } });
+    expect(title).toHaveValue('Newer work');
+  });
+
+  it('does not replace edits made after choosing a file or ask to discard a draft for a broken file', async () => {
+    await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+    const title = screen.getByLabelText('Title');
+    const pick = (text: () => Promise<string>) =>
+      fireEvent.change(screen.getByLabelText('Import level file'), {
+        target: { files: [{ size: 123, text }] },
+      });
+    let finish!: (value: string) => void;
+    pick(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    fireEvent.change(title, { target: { value: 'New work' } });
+    await act(async () => {
+      finish(JSON.stringify(blankLevel()));
+    });
+    expect(title).toHaveValue('New work');
+    expect(await screen.findByText(/draft changed while the file was loading/i)).toBeVisible();
+    pick(async () => '{"draft":1,"draft":2}');
+    expect(await screen.findByText(/duplicate field/i)).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(title).toHaveValue('New work');
+    expect(api.saveLevel).not.toHaveBeenCalled();
+  });
+
+  it('ignores a successful level check when its layout was edited before the reply', async () => {
+    const view = await renderWithProviders(<LevelManager />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    let finish!: (value: unknown) => void;
+    api.validateLevelOnServer.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My pond' } });
+    await view.user.click(screen.getByRole('button', { name: 'File' }));
+    await view.user.click(await screen.findByRole('menuitem', { name: 'Check level' }));
+    await waitFor(() => expect(finish).toBeTypeOf('function'));
+    fireEvent.change(screen.getByLabelText('Duration (seconds)'), { target: { value: '142' } });
+    fireEvent.blur(screen.getByLabelText('Duration (seconds)'));
+    await act(async () => {
+      finish({ content_hash: 'f'.repeat(64) });
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save draft' })).toBeEnabled());
+    expect(screen.getByLabelText('Duration (seconds)')).toHaveValue(142);
+    expect(screen.queryByText(/Level check passed/)).toBeNull();
   });
 
   it('groups typing and restores the whole draft when undoing a legacy import', async () => {

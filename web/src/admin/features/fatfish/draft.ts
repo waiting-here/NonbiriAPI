@@ -231,7 +231,10 @@ export interface ImportedDraft {
   pendingFishCount: number;
   warning?: string;
 }
-export function importDraft(text: string): ImportedDraft {
+export function importDraft(
+  text: string,
+  defaults = { current: 'Imported level', legacy: 'Converted legacy level' },
+): ImportedDraft {
   if (new TextEncoder().encode(text).byteLength > MAX_LEVEL_BYTES)
     throw new Error('Import exceeds 256 KiB');
   const source = text.replace(/^\uFEFF/, '');
@@ -244,7 +247,7 @@ export function importDraft(text: string): ImportedDraft {
   const data = root as Record<string, unknown>;
   if (data.format === 'nonbiri-fatfish-level') {
     const level = normalizeLevel(data as unknown as Level);
-    return { title: 'Imported level', description: '', level, pendingFishCount: 0 };
+    return { title: defaults.current, description: '', level, pendingFishCount: 0 };
   }
   if (
     !legacy &&
@@ -379,7 +382,7 @@ export function importDraft(text: string): ImportedDraft {
   )
     throw new Error('Legacy target is invalid');
   return {
-    title: typeof old.title === 'string' ? old.title : 'Converted legacy level',
+    title: typeof old.title === 'string' ? old.title : defaults.legacy,
     description: typeof old.brief === 'string' ? old.brief : '',
     level,
     pendingFishCount: count,

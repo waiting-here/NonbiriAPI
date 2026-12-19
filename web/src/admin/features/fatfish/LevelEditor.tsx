@@ -2,6 +2,7 @@ import { StudioFrame } from './StudioFrame';
 import { EditorIcon } from './EditorIcon';
 import { MoreMenu } from '@shared/components/ui/MoreMenu';
 import { Field, Fold } from '@shared/components/ui';
+import { useLevelFiles } from './useLevelFiles';
 import { LevelTrial } from './LevelTrial';
 import { DraftRun } from './draftRun';
 import { useActivityText } from '@shared/limitedactivities/copy';
@@ -53,7 +54,6 @@ import {
   blankLevel,
   cloneLevel,
   convertToCurrentDraft,
-  importDraft,
   utf8Bytes,
   type ObjectKind,
   type Selection,
@@ -64,18 +64,6 @@ import { transformItem } from './transformItem';
 import { addObject, duplicate, removeObject, limits } from './layoutObjects';
 import { useHistory } from './history';
 import { useDraftGuard, useWorkspaceConfirm } from './useDraftGuard';
-
-function download(name: string, value: unknown) {
-  const blob = new Blob([JSON.stringify(value, null, 2) + '\n'], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = name;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
 
 function VersionShelf({
   levelID,
@@ -619,13 +607,19 @@ function LevelDraftEditor({
     () => undefined,
     ['admin', 'fatfish'],
   );
+  const currentLevel = useRef(level);
+  useLayoutEffect(() => {
+    currentLevel.current = level;
+  }, [level]);
   const validate = async () => {
     if (!ready.ready) return;
     setError(null);
+    setServerValidation(null);
     try {
-      setServerValidation(await validation.mutateAsync(level));
+      const result = await validation.mutateAsync(level);
+      if (currentLevel.current === level) setServerValidation(result);
     } catch (cause) {
-      setError(cause);
+      if (currentLevel.current === level) setError(cause);
     }
   };
   const publishCurrent = async () => {
@@ -673,14 +667,19 @@ function LevelDraftEditor({
       setError(cause);
     }
   };
-  const importFile = async (file: File | undefined) => {
-    if (!file) return;
-    if (!(await mayReplace(text('discard_unsaved_draft_and_import')))) return;
-    setError(null);
-    try {
-      if (file.size > 256 * 1024) throw new Error('Import exceeds 256 KiB');
-      const converted = importDraft(await file.text());
+  const {
+    importFile,
+    exportFile,
+    message: fileMessage,
+    dismiss: dismissFile,
+  } = useLevelFiles({
+    snapshot: history.state.present,
+    revision,
+    busy: editingLocked || geometryPending || playUncertain,
+    mayReplace,
+    onImport: (converted) => {
       clearGeometry(true);
+      setError(null);
       setSelected(null);
       history.commit({
         level: converted.level,
@@ -688,12 +687,14 @@ function LevelDraftEditor({
         description: converted.description,
         requiredPlacement: converted.pendingFishCount,
       });
-      setNotice(converted.warning ?? text('imported_revalidate_before_publishing'));
+      setNotice(
+        text(
+          converted.pendingFishCount ? 'file_converted' : 'imported_revalidate_before_publishing',
+        ),
+      );
       setServerValidation(null);
-    } catch (cause) {
-      setError(cause);
-    }
-  };
+    },
+  });
   const selectError = (raw: string, target: Selection | null) => {
     const selection = target ?? issueSelection(raw, level, selected);
     if (selection) {
@@ -795,8 +796,7 @@ function LevelDraftEditor({
       label: text('export_draft'),
       disabled:
         editingLocked || geometryPending || ready.issues.length > 0 || ready.missingFish > 0,
-      onSelect: () =>
-        download((title.trim() || 'fatfish-level') + '.json', { title, description, draft: level }),
+      onSelect: () => exportFile({ title, description, draft: level }),
     },
     {
       label: text('example_level'),
@@ -959,6 +959,14 @@ function LevelDraftEditor({
             {notice}
           </p>
         )}
+        {fileMessage ? (
+          <div role="status" className="ff-studio-notice fatfish-actions">
+            <span>{fileMessage}</span>
+            <button type="button" onClick={dismissFile} aria-label={activityText('fish.close')}>
+              <EditorIcon name="close" />
+            </button>
+          </div>
+        ) : null}
         {error && !(newer && error instanceof ApiError && error.status === 409) ? (
           <ErrorState error={error} />
         ) : null}

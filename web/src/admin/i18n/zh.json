@@ -2008,6 +2008,14 @@
     },
     "fatfish": {
       "workspace": {
+        "file_loading": "正在读取关卡文件…",
+        "file_newer_edits": "读取期间草稿有变化，已保留当前编辑。需要导入时请重新选取文件。",
+        "file_size": "关卡文件不能超过 256 KiB。",
+        "file_format": "无法读入这个文件。请使用导出的关卡 JSON 或 0.6 版设计文件。原草稿未改变。",
+        "file_duplicate": "文件中有重复字段。请检查 JSON 后重新导入。原草稿未改变。",
+        "file_converted": "请逐条放置鱼，检查转换后的形状和星级目标。旧通关记录不会一并导入。",
+        "file_name": "导入的关卡",
+        "file_legacy_name": "转换的旧关卡",
         "copy_level": "另存为新关卡",
         "copy_title": "新关卡名称",
         "copy_suffix": "（副本）",

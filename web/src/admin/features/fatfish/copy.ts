@@ -1,6 +1,14 @@
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 
 const keys = {
+  file_loading: 'admin.fatfish.workspace.file_loading',
+  file_newer_edits: 'admin.fatfish.workspace.file_newer_edits',
+  file_size: 'admin.fatfish.workspace.file_size',
+  file_format: 'admin.fatfish.workspace.file_format',
+  file_duplicate: 'admin.fatfish.workspace.file_duplicate',
+  file_converted: 'admin.fatfish.workspace.file_converted',
+  file_name: 'admin.fatfish.workspace.file_name',
+  file_legacy_name: 'admin.fatfish.workspace.file_legacy_name',
   copy_level: 'admin.fatfish.workspace.copy_level',
   copy_title: 'admin.fatfish.workspace.copy_title',
   copy_suffix: 'admin.fatfish.workspace.copy_suffix',
