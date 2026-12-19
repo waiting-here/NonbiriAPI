@@ -322,9 +322,12 @@ export function LevelCanvas({
       if (frame.current !== null) cancelAnimationFrame(frame.current);
     };
   }, [cancelGesture, scale]);
-  useEffect(() => {
-    onPendingChange?.(!!preview || drawing.length > 0);
-  }, [preview, drawing.length, onPendingChange]);
+  // A shortcut or save can follow pointerup before the next paint.
+  // Publish just the transition, never every frame of a resize.
+  const hasPendingEdit = !!preview || drawing.length > 0;
+  useLayoutEffect(() => {
+    onPendingChange?.(hasPendingEdit);
+  }, [hasPendingEdit, onPendingChange]);
   const point = (event: PointerEvent<SVGElement>): Point => {
     const rect = svg.current?.getBoundingClientRect();
     return rect ? workspacePoint(event.clientX, event.clientY, rect) : { x: 0, y: 0 };

@@ -588,9 +588,14 @@ test('expanded editor preserves palette drops, linked pieces and a shoal as sing
       { steps: 6 },
     );
     await page.mouse.up();
+    // The first key after pointerup must see a finished resize.
+    await canvas.press('r');
+    await expect(field('Width')).toHaveValue('56');
+    await expect(field('Height')).toHaveValue('96');
+    await canvas.press('Control+z');
     await expect(field('Width')).toHaveValue('96');
     await expect(field('Height')).toHaveValue('56');
-    await canvas.press('r');
+    await canvas.press('Control+Shift+z');
     await expect(field('Width')).toHaveValue('56');
     await expect(field('Height')).toHaveValue('96');
     await canvas.press('Control+d');

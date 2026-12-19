@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Field, Fields, Fold, Toggle } from '@shared/components/ui';
 import { transformItem } from './transformItem';
 import type { Level, Point, Shape, Switch, Gate, Direction } from '@shared/fatfish/engine/types';
@@ -80,9 +80,10 @@ export function ShapeInspector({
       ? pending
       : null;
   const shown = temporary?.level ?? level;
-  useEffect(() => {
-    onPendingChange?.(!!temporary);
-  }, [temporary, onPendingChange]);
+  const hasPendingEdit = !!temporary;
+  useLayoutEffect(() => {
+    onPendingChange?.(hasPendingEdit);
+  }, [hasPendingEdit, onPendingChange]);
   const apply = (next: Level) => {
     if (!selected) return;
     const error = editIssue(level, next, selected);
