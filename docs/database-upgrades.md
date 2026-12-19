@@ -63,9 +63,10 @@ row counts and the number of tickets to refund. The converter verifies
 the original payment and payer of each open paid challenge. A mismatch
 stops the conversion. In one transaction, `--apply` refunds these active
 or verifying tickets in General credits and resets the activity. Prepared
-challenges and free games receive no refund. Past unlocks and settled play
-stand. The ledger, payment and paid reward receipts, and administrative
-history remain under their existing retention rules.
+challenges and free games receive no refund. The reset erases unlock
+progress without refunding the original unlock fees. Charges and rewards
+for settled games remain final. The ledger, payment and reward receipts,
+and administrative history remain under their existing retention rules.
 
 Starting or restarting the service never performs this reset. Repeating
 the conversion on the exact target returns `current` and preserves new play.

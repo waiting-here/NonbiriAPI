@@ -10,7 +10,7 @@ Each version entry describes its source and compatibility boundary; a release ta
 
 **Data loss warning. Upgrading to schema 65 erases Fat Fish levels and play history.**
 Export any level designs you want to keep before stopping the old site. Preserve a complete recovery set.
-The [Fat Fish reset](docs/database-upgrades.md#fat-fish-data-loss-in-schema-65) removes drafts, published versions, playtests, schedules, periods, maps, challenges, unlocks, scores and rankings. It leaves the activity closed. The converter refunds tickets for paid challenges still active or awaiting verification. Past unlocks and settled games stand. Payment and reward records stay in the ledger.
+The [Fat Fish reset](docs/database-upgrades.md#fat-fish-data-loss-in-schema-65) removes drafts, published versions, playtests, schedules, periods, maps, challenges, unlocks, scores and rankings. It leaves the activity closed. The converter refunds tickets for paid challenges still active or awaiting verification. Previously paid unlock fees and tickets for settled games are not refunded. Payment and reward records stay in the ledger.
 
 - Run the [offline upgrade](docs/database-upgrades.md) explicitly. The service requires schema 65. Fresh installations create it directly. Sites already on v1.6.0 keep their Blue Whale saves during conversion.
 - Reload open tabs. [Picture Book exchanges](docs/limited-activities.md) require the displayed `expected_unit_price`. Editing a scheduled Thursday period requires `expected_period_id` and `expected_revision`. A stale price or schedule requires a new review. See the [API contract](docs/api-contract.md).
