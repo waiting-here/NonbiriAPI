@@ -37,7 +37,7 @@ interface Props {
   onDirty(dirty: boolean): void;
   onBusy?(busy: boolean): void;
   periodStale?: boolean;
-  savedNotice?: string;
+  savedRevision?: string;
   backToMap?(): void;
 }
 
@@ -110,7 +110,7 @@ function NodeForm({
   onDirty,
   onBusy,
   periodStale,
-  savedNotice,
+  savedRevision,
   backToMap,
 }: Props & { initial: NodeRecord | null }) {
   const text = useFatFishText(),
@@ -214,6 +214,7 @@ function NodeForm({
   };
   const setAmount = (name: keyof Omit<Amounts, 'star_rewards'>, value: string) =>
     update({ amounts: { ...amounts, [name]: value } });
+  const showSaved = !editingLocked && !dirty && !stale && !review && !error && !periodStale;
   const placed = positioned(nodes, layout());
   const overlap =
     !initial && coordinates && crowded(placed, { map_x: Number(mapX), map_y: Number(mapY) });
@@ -401,8 +402,8 @@ function NodeForm({
         <Note>{text('node_keep_note')}</Note>
       ) : null}
       {error && !stale && !periodStale ? <ErrorState error={error} /> : null}
-      {savedNotice && !busy && !dirty && !stale && !review ? (
-        <p role="status">{savedNotice}</p>
+      {initial && initial.revision === savedRevision && showSaved ? (
+        <p role="status">{text('node_saved', { name: initial.title })}</p>
       ) : null}
       {uncertain ? (
         <p role="status">{text('write_outcome_unknown_retry_the_same_operation')}</p>

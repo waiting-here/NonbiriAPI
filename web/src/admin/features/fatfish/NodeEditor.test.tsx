@@ -128,7 +128,7 @@ const season = {
   leaderboard_final: false,
   nodes: [source],
 };
-async function setup(edit: boolean) {
+async function setup(edit: boolean, savedRevision?: string) {
   const level = { id: 'ffl_1', title: 'From level', description: 'Bring fish here' };
   const versions = [
     { id: 'ffv_next', version_number: '5', playtest_summary: { best_stars: 0 } },
@@ -157,6 +157,7 @@ async function setup(edit: boolean) {
     <NodeEditor
       period={season}
       nodeID={edit ? source.id : null}
+      savedRevision={savedRevision}
       onDirty={() => {}}
       onSaved={() => {}}
     />,
@@ -204,6 +205,22 @@ it('selects a cleared version on demand and fills only empty fields at a free po
     amounts: { unlock_cost: '1.2' },
   });
 });
+it('shows the last confirmation only for the clean revision that was saved here', async () => {
+  const view = await setup(true, source.revision);
+  expect(await screen.findByText('Saved “Harbor”')).toBeVisible();
+  await view.user.type(screen.getByLabelText('Description'), 'A');
+  expect(screen.queryByText('Saved “Harbor”')).not.toBeInTheDocument();
+  await view.user.clear(screen.getByLabelText('Description'));
+  expect(screen.getByText('Saved “Harbor”')).toBeVisible();
+  view.queryClient.setQueryData(['fatfish', 'node', season.id, source.id], {
+    ...source,
+    revision: '4',
+    title: 'New harbor',
+  });
+  await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('New harbor'));
+  expect(screen.queryByText(/^Saved “/)).not.toBeInTheDocument();
+});
+
 it('retains the active draft after a background update, then merges individual rewards and uses the reviewed revision', async () => {
   const view = await setup(true);
   await view.user.type(screen.getByLabelText('Title'), ' local');

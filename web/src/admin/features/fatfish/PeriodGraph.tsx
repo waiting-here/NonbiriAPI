@@ -30,6 +30,7 @@ export function PeriodGraph({
   period,
   selectedID,
   selectedCondition,
+  conditionNotice,
   onSelect,
   onConnect,
   onRemove,
@@ -37,6 +38,7 @@ export function PeriodGraph({
   period: PeriodRecord;
   selectedID: string | null;
   selectedCondition?: Condition;
+  conditionNotice?: string;
   onSelect(id: string, edit?: boolean): boolean | Promise<boolean>;
   onConnect(source: string, target: string): void;
   onRemove(target: string, path: ConditionPath): void;
@@ -168,6 +170,7 @@ export function PeriodGraph({
           closed={period.state === 'closed'}
           selectedID={selectedID}
           selectedCondition={selectedCondition}
+          conditionNotice={conditionNotice}
           onSelect={onSelect}
           onConnect={onConnect}
           onRemove={onRemove}

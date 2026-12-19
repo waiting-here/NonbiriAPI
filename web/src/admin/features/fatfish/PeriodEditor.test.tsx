@@ -52,20 +52,22 @@ const period = {
   ],
 };
 
+const firstNode = () => ({
+  ...period.nodes[0],
+  condition: {},
+  amounts: {
+    unlock_cost: '0',
+    ticket_price: '0',
+    first_clear_reward: '0',
+    star_rewards: ['0', '0', '0'],
+  },
+});
+
 describe('Fat Fish period editor', () => {
   beforeEach(() => {
     api.listPeriods.mockResolvedValue({ items: [period], page: 1, page_size: 20, has_more: false });
     api.getPeriod.mockResolvedValue(period);
-    api.getNode.mockResolvedValue({
-      ...period.nodes[0],
-      condition: {},
-      amounts: {
-        unlock_cost: '0',
-        ticket_price: '0',
-        first_clear_reward: '0',
-        star_rewards: ['0', '0', '0'],
-      },
-    });
+    api.getNode.mockResolvedValue(firstNode());
     api.validatePeriod.mockResolvedValue({
       publishable: false,
       reachable: ['ffn_one'],
@@ -110,6 +112,53 @@ describe('Fat Fish period editor', () => {
     await view.user.click(screen.getByRole('button', { name: 'Add node' }));
     await screen.findByRole('heading', { name: 'New node' });
     expect(expression()).toHaveValue('none');
+  });
+
+  it('gives one map response for a repeated link and restores the next picking prompt', async () => {
+    const first = firstNode();
+    const next = {
+      ...first,
+      id: 'ffn_two',
+      title: 'Second node',
+      map_x: 500,
+      order: 1,
+      condition: { passed: first.id },
+    };
+    api.getPeriod.mockResolvedValue({ ...period, nodes: [first, next] });
+    api.getNode.mockResolvedValue(next);
+    api.getGraphLayout.mockResolvedValue({
+      revision: '0',
+      nodes: [first, next].map((n) => ({ node_id: n.id, map_x: n.map_x, map_y: n.map_y })),
+    });
+    api.getVersion.mockResolvedValue({
+      id: 'ffv_one',
+      level_id: 'ffl_first',
+      content_hash: 'ab'.repeat(32),
+    });
+    api.listLevels.mockResolvedValue({ items: [], has_more: false });
+    api.listVersions.mockResolvedValue({ items: [], has_more: false });
+    api.saveNode.mockClear();
+    const view = await renderWithProviders(<PeriodManager />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    await view.user.click(await screen.findByRole('button', { name: /Autumn · draft/ }));
+    const target = await screen.findByRole('button', { name: /2\. Second node/ });
+    await view.user.click(target);
+    await screen.findByRole('heading', { name: 'Edit node' });
+    const link = () => screen.getByRole('button', { name: 'Link stages' });
+    const start = () => screen.getByRole('button', { name: /1\. First node/ });
+    await view.user.click(link());
+    await view.user.click(start());
+    await view.user.click(target);
+    const msg = 'That clear is already required.';
+    const answer = await screen.findByText(msg);
+    expect(answer.closest('.fatfish-node-map')).not.toBeNull();
+    expect(answer).toHaveAttribute('role', 'status');
+    expect(view.container.querySelectorAll('.ff-node-edges li')).toHaveLength(1);
+    await view.user.click(link());
+    expect(screen.queryByText(msg)).not.toBeInTheDocument();
+    await view.user.click(start());
+    expect(screen.getByText(/Choose a target.*First node/)).toBeVisible();
+    expect(api.saveNode).not.toHaveBeenCalled();
   });
 
   it('previews missing playtest proof and refuses publish until the graph is valid', async () => {

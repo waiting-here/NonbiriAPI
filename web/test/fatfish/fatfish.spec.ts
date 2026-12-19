@@ -1146,7 +1146,8 @@ test('a local season publishes explicitly and the original user tab resumes, set
       await markers.first().click();
       await expect(map.getByText(/Choose a target.*Rice introduction/)).toBeVisible();
       await markers.nth(1).click();
-      await expect(periodEditor.getByText('That clear is already required.')).toBeVisible();
+      await expect(periodEditor.getByText('That clear is already required.')).toHaveCount(1);
+      await expect(map.getByText('That clear is already required.')).toBeVisible();
       await expect(map.locator('line')).toHaveCount(2);
       if (previous) await adminPage.setViewportSize(previous);
     });
@@ -1182,6 +1183,11 @@ test('a local season publishes explicitly and the original user tab resumes, set
       const confirmed = put(adminPage);
       await mine.getByRole('button', { name: 'Save node', exact: true }).click();
       expect((await confirmed).status()).toBe(200);
+      await expect(mine.getByText('Saved “The connected pond”', { exact: true })).toBeVisible();
+      await expect(
+        periodEditor.getByText('Saved “The connected pond”', { exact: true }),
+      ).toHaveCount(1);
+      await expect(periodEditor.getByText('That clear is already required.')).toHaveCount(0);
       const latest = await (
         await adminAPI(administrator, '/periods/' + period.id + '/nodes/' + nodes[1].id)
       ).json();

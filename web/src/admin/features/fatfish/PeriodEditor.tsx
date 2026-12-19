@@ -229,7 +229,9 @@ function PeriodDraftEditor({
   const [nodeDirty, setNodeDirty] = useState(false);
   const [nodeBusy, setNodeBusy] = useState(false);
   const [newNodeKey, setNewNodeKey] = useState(0);
-  const [nodeNotice, setNodeNotice] = useState('');
+  const [nodeNotice, setNodeNotice] = useState<
+    { kind: 'map'; message: string } | { kind: 'saved'; revision: string }
+  >();
   const noNodes = !initial?.nodes?.length;
   const showNodeEditor = () =>
     requestAnimationFrame(() =>
@@ -445,7 +447,7 @@ function PeriodDraftEditor({
     setNewNode(false);
     setNodeDirty(false);
     setSelectedCondition(undefined);
-    setNodeNotice('');
+    setNodeNotice(undefined);
     if (edit) showNodeEditor();
     return true;
   };
@@ -456,17 +458,18 @@ function PeriodDraftEditor({
     setSelectedCondition({});
     setNewNodeKey((key) => key + 1);
     setNodeDirty(false);
-    setNodeNotice('');
+    setNodeNotice(undefined);
     showNodeEditor();
   };
   const applyCondition = async (id: string, value: Condition) => {
     if (id !== selectedNodeID && !(await selectNode(id))) return;
     setSelectedCondition(value);
-    setNodeNotice(
-      text('node_new_link', {
+    setNodeNotice({
+      kind: 'map',
+      message: text('node_new_link', {
         name: period?.nodes?.find((node) => node.id === id)?.title ?? text('unknown_node'),
       }),
-    );
+    });
   };
   const graphCondition = (id: string) =>
     id === selectedNodeID && selectedCondition
@@ -784,18 +787,19 @@ function PeriodDraftEditor({
               {text('add_node')}
             </button>
           </div>
-          {nodeNotice ? <p role="status">{nodeNotice}</p> : null}
           {!noNodes ? (
             <div inert={nodeBusy}>
               <PeriodGraph
                 period={period}
                 selectedID={selectedNodeID}
                 selectedCondition={selectedCondition}
+                conditionNotice={nodeNotice?.kind === 'map' ? nodeNotice.message : undefined}
                 onSelect={selectNode}
                 onConnect={(source, target) => {
                   const value = graphCondition(target),
                     next = addPassedPrerequisite(value, source);
-                  if (next === value) setNodeNotice(text('node_already_linked'));
+                  if (next === value)
+                    setNodeNotice({ kind: 'map', message: text('node_already_linked') });
                   else void applyCondition(target, next);
                 }}
                 onRemove={removeEdge}
@@ -808,11 +812,14 @@ function PeriodDraftEditor({
               period={period}
               nodeID={selectedNodeID}
               conditionValue={selectedCondition}
-              onCondition={setSelectedCondition}
+              onCondition={(condition) => {
+                setSelectedCondition(condition);
+                setNodeNotice(undefined);
+              }}
               onDirty={setNodeDirty}
               onBusy={setNodeBusy}
               periodStale={stale}
-              savedNotice={nodeNotice}
+              savedRevision={nodeNotice?.kind === 'saved' ? nodeNotice.revision : undefined}
               backToMap={
                 !noNodes
                   ? () =>
@@ -823,7 +830,7 @@ function PeriodDraftEditor({
               }
               onSaved={(node) => {
                 setSelectedNodeID(node.id);
-                setNodeNotice(text('node_saved', { name: node.title }));
+                setNodeNotice({ kind: 'saved', revision: node.revision });
                 setSelectedCondition(undefined);
                 setNewNode(false);
                 setNodeDirty(false);

@@ -24,6 +24,7 @@ interface Props {
   nodes: NodeRecord[];
   selectedID: string | null;
   selectedCondition?: Condition;
+  conditionNotice?: string;
   onConnect(source: string, target: string): void;
   onRemove(target: string, path: ConditionPath): void;
   onSelect(id: string, edit?: boolean): boolean | Promise<boolean>;
@@ -57,6 +58,7 @@ export function NodeMap({
   nodes,
   selectedID,
   selectedCondition,
+  conditionNotice,
   onSelect,
   onMove,
   onConnect,
@@ -89,6 +91,16 @@ export function NodeMap({
   const sourceNode = canLink ? nodes.find((node) => node.id === link?.source) : undefined;
   const picking = canLink && link !== null && !link.source;
   const linking = picking || !!sourceNode;
+  const mapHint = () => {
+    if (sourceNode) return text('connect_target', { name: sourceNode.title });
+    if (picking) return text('pick_link_source');
+    if (conditionNotice && !previewing && !closed) return conditionNotice;
+    if (overview) return text('layout_overview');
+    if (previewing) return '';
+    return canLink && !compact
+      ? text('layout_release') + ' ' + text('layout_help')
+      : text('layout_release');
+  };
   const finishLink = (start: NodeRecord, target: NodeRecord) => {
     setLink(null);
     if (start.id !== target.id) onConnect(start.id, target.id);
@@ -326,18 +338,7 @@ export function NodeMap({
           </button>
         ) : null}
       </div>
-      <p role="status">
-        {sourceNode
-          ? text('connect_target', { name: sourceNode.title })
-          : picking
-            ? text('pick_link_source')
-            : overview
-              ? text('layout_overview')
-              : previewing
-                ? ''
-                : text('layout_release')}{' '}
-        {canLink && !linking && !compact && !overview ? text('layout_help') : ''}
-      </p>
+      <p role="status">{mapHint()}</p>
       <div className="ff-node-grid">
         <svg
           ref={stage}
