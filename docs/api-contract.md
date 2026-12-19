@@ -1804,7 +1804,7 @@ In the player, press N to cycle tool selection, use arrow keys to move a selecte
 
 | User method and suffix | Request and result |
 | --- | --- |
-| `GET /periods?page=1`; `GET /periods/{p}`; `GET /periods/{p}/nodes/{n}` | Visible period page, period detail, and the caller's eligible node/progress. A hidden ineligible node omits its content and exact configuration. The period list uses `page` only and returns `{items,page,page_size,has_more}`. |
+| `GET /periods?page=1`; `GET /periods/{p}`; `GET /periods/{p}/nodes/{n}` | Visible period page, period detail, and the caller's eligible node/progress. A hidden ineligible node omits its content and exact configuration. The period list uses `page` only and returns `{items,page,page_size,has_more}`. Each user period summary and detail includes `entry` with `state` (`scheduled`, `open`, `paused`, `ended` or `unavailable`), `server_now_ms` and, where applicable, `starts_at` and `ends_at` in Unix seconds. The effective schedule intersects the activity and period windows. Existing challenges keep their own deadlines. |
 | `POST /periods/{p}/nodes/{n}/unlock` | `{ "expected_revision":"1" }`; returns the caller's node `Progress`. One successful General-credit unlock persists for that period and node. |
 | `POST /challenges/prepare` | `{ "period_id":"ffp_…", "node_id":"ffn_…", "expected_revision":"1", "tab_capability_hash":"<64 lowercase hex>" }`; returns a prepared `ChallengeView`, including `seed_commit` and `prepare_until_ms`, without seed or charge. |
 | `POST /challenges/{id}/start` | `{ "tab_capability":"<original capability>" }`; returns the same challenge with the locked version, seed and server timestamps to its authorized tab. This is when the ticket is charged. |

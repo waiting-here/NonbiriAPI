@@ -154,6 +154,10 @@ func (s *Service) ListPeriods(ctx context.Context, userID int64, page int) (Peri
 	if err = s.authorizeUserTx(ctx, tx, userID, nowMS, false); err != nil {
 		return PeriodPage{}, err
 	}
+	schedule, err := readScheduleTx(ctx, tx)
+	if err != nil {
+		return PeriodPage{}, err
+	}
 	rows, err := tx.QueryContext(ctx, periodSummaryQuery+` WHERE p.visible=1 AND (p.state='open' AND (p.ends_at*1000>? OR p.past_public=1) OR p.state='closed' AND p.past_public=1) ORDER BY p.starts_at DESC,p.id LIMIT ? OFFSET ?`, nowMS, collectionPageSize+1, (page-1)*collectionPageSize)
 	if err != nil {
 		return PeriodPage{}, err
@@ -169,6 +173,7 @@ func (s *Service) ListPeriods(ctx context.Context, userID int64, page int) (Peri
 			out.HasMore = true
 			break
 		}
+		item.Entry = schedule.entry(&item, nowMS)
 		out.Items = append(out.Items, item)
 	}
 	if err = rows.Err(); err != nil {
@@ -196,6 +201,11 @@ func (s *Service) Period(ctx context.Context, userID int64, id string) (PeriodVi
 	if err != nil {
 		return PeriodView{}, err
 	}
+	schedule, err := readScheduleTx(ctx, tx)
+	if err != nil {
+		return PeriodView{}, err
+	}
+	value.Entry = schedule.entry(&value, nowMS)
 	return value, tx.Commit()
 }
 

@@ -56,18 +56,19 @@ type NodeView struct {
 }
 
 type PeriodView struct {
-	ID               string     `json:"id"`
-	Title            string     `json:"title"`
-	Description      string     `json:"description"`
-	State            string     `json:"state"`
-	Visible          bool       `json:"visible"`
-	Paused           bool       `json:"paused"`
-	PastPublic       bool       `json:"past_public"`
-	StartsAt         int64      `json:"starts_at"`
-	EndsAt           int64      `json:"ends_at"`
-	Revision         string     `json:"revision"`
-	LeaderboardFinal bool       `json:"leaderboard_final"`
-	Nodes            []NodeView `json:"nodes,omitempty"`
+	Entry            *EntryWindow `json:"entry,omitempty"`
+	ID               string       `json:"id"`
+	Title            string       `json:"title"`
+	Description      string       `json:"description"`
+	State            string       `json:"state"`
+	Visible          bool         `json:"visible"`
+	Paused           bool         `json:"paused"`
+	PastPublic       bool         `json:"past_public"`
+	StartsAt         int64        `json:"starts_at"`
+	EndsAt           int64        `json:"ends_at"`
+	Revision         string       `json:"revision"`
+	LeaderboardFinal bool         `json:"leaderboard_final"`
+	Nodes            []NodeView   `json:"nodes,omitempty"`
 }
 
 type PeriodPage struct {
@@ -260,12 +261,11 @@ func (s *Service) admissionTx(ctx context.Context, tx *sql.Tx, userID, nowMS int
 	if err := s.authorizeUserTx(ctx, tx, userID, nowMS, true); err != nil {
 		return err
 	}
-	var start, end sql.NullInt64
-	var paused int
-	if err := tx.QueryRowContext(ctx, `SELECT starts_at,ends_at,paused FROM limited_activity_configs WHERE activity_key='fat-fish'`).Scan(&start, &end, &paused); err != nil {
+	schedule, err := readScheduleTx(ctx, tx)
+	if err != nil {
 		return err
 	}
-	if paused != 0 || !start.Valid || !end.Valid || nowMS < start.Int64*1000 || nowMS >= end.Int64*1000 {
+	if !schedule.open(nowMS) {
 		return ErrClosed
 	}
 	return nil

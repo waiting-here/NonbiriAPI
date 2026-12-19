@@ -46,7 +46,14 @@ export interface FatFishNode {
   amounts?: FatFishAmounts;
   level?: Level;
 }
+export interface FatFishEntry {
+  state: 'scheduled' | 'open' | 'paused' | 'ended' | 'unavailable';
+  starts_at?: number;
+  ends_at?: number;
+  server_now_ms: number;
+}
 export interface FatFishPeriod {
+  entry: FatFishEntry;
   id: string;
   title: string;
   description: string;
