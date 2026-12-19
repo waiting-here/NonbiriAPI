@@ -8,30 +8,74 @@ import { adminPlaytestTransport } from './playtestApi';
 const http = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 const sessions = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@shared/query/http', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@shared/query/http')>(), apiFetch: http.apiFetch,
+  ...(await importOriginal<typeof import('@shared/query/http')>()),
+  apiFetch: http.apiFetch,
 }));
 vi.mock('@shared/fatfish/session', () => ({ createFatFishSessionController: sessions.create }));
 vi.mock('@shared/fatfish/storage', () => ({ localPlaySupportError: () => null }));
-vi.mock('@shared/fatfish/FatFishPlayer', () => ({ FatFishPlayer: ({controller, panel}: {controller: {snapshot(): {phase: string}}; panel: {onStart():void; startLabel:string; busy:boolean}}) =>
-    <div>Shared playtest player{controller.snapshot().phase === 'prepared' ? <button disabled={panel.busy} onClick={panel.onStart}>{panel.startLabel}</button> : null}</div> }));
+vi.mock('@shared/fatfish/FatFishPlayer', () => ({
+  FatFishPlayer: ({
+    controller,
+    panel,
+  }: {
+    controller: { snapshot(): { phase: string } };
+    panel: { onStart(): void; startLabel: string; busy: boolean };
+  }) => (
+    <div>
+      Shared playtest player
+      {controller.snapshot().phase === 'prepared' ? (
+        <button disabled={panel.busy} onClick={panel.onStart}>
+          {panel.startLabel}
+        </button>
+      ) : null}
+    </div>
+  ),
+}));
 const hash = 'a'.repeat(64);
-const prepared = { id: 'ffc_one', revision: '1', version_id: 'ffv_one', content_hash: hash, ticket_price: '0', state: 'prepared' };
-const metadata = { id: 'ffc_old', revision: '2', version_id: 'ffv_old', version_number: '3', level_title: 'Old level', content_hash: hash, state: 'active' };
+const prepared = {
+  id: 'ffc_one',
+  revision: '1',
+  version_id: 'ffv_one',
+  content_hash: hash,
+  ticket_price: '0',
+  state: 'prepared',
+};
+const metadata = {
+  id: 'ffc_old',
+  revision: '2',
+  version_id: 'ffv_old',
+  version_number: '3',
+  level_title: 'Old level',
+  content_hash: hash,
+  state: 'active',
+};
 function controller(initial = prepared) {
-  let snapshot = { phase: initial.state === 'prepared' ? 'prepared' : 'running', challenge: initial };
+  let snapshot = {
+    phase: initial.state === 'prepared' ? 'prepared' : 'running',
+    challenge: initial,
+  };
   const listeners = new Set<() => void>();
   return {
     snapshot: () => snapshot,
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     prepare: vi.fn(async () => snapshot.challenge),
     start: vi.fn(async () => {
       snapshot = { phase: 'running', challenge: { ...snapshot.challenge, state: 'active' } };
-      listeners.forEach((listener) => listener()); return snapshot.challenge;
+      listeners.forEach((listener) => listener());
+      return snapshot.challenge;
     }),
-    recover: vi.fn(async () => snapshot.challenge), dispose: vi.fn(),
+    recover: vi.fn(async () => snapshot.challenge),
+    dispose: vi.fn(),
   };
 }
-beforeEach(() => { http.apiFetch.mockReset().mockResolvedValue(null); sessions.create.mockReset(); sessionStorage.clear(); });
+beforeEach(() => {
+  http.apiFetch.mockReset().mockResolvedValue(null);
+  sessions.create.mockReset();
+  sessionStorage.clear();
+});
 
 it('uses the admin-only abandon revision and enables durable automatic submission', async () => {
   const transport = adminPlaytestTransport('ffv_one');
@@ -48,12 +92,20 @@ it('uses the admin-only abandon revision and enables durable automatic submissio
     '/admin/api/limited-activities/fat-fish/playtests/ffc_one/abandon',
   ]);
   expect(http.apiFetch.mock.calls[3][1].json).toEqual({ expected_revision: '4' });
-  expect((http.apiFetch.mock.calls[3][1].headers as Headers).get('Idempotency-Key')).toBe('abandon-key');
+  expect((http.apiFetch.mock.calls[3][1].headers as Headers).get('Idempotency-Key')).toBe(
+    'abandon-key',
+  );
 });
 it('prepares only on request and starts manually', async () => {
-  const candidate = controller(); sessions.create.mockReturnValue(candidate);
-  const view = await renderWithProviders(<PlaytestPane versionID="ffv_one" contentHash={hash} />, { station: 'admin', role: 'admin' });
-  await act(async () => { view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } }); });
+  const candidate = controller();
+  sessions.create.mockReturnValue(candidate);
+  const view = await renderWithProviders(<PlaytestPane versionID="ffv_one" contentHash={hash} />, {
+    station: 'admin',
+    role: 'admin',
+  });
+  await act(async () => {
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+  });
   expect(candidate.prepare).not.toHaveBeenCalled();
   await view.user.click(screen.getByRole('button', { name: 'Prepare playtest' }));
   await waitFor(() => expect(candidate.prepare).toHaveBeenCalledTimes(1));
@@ -63,10 +115,13 @@ it('prepares only on request and starts manually', async () => {
 });
 it('recovers the one unfinished playtest and exposes a lost-capability abandon choice', async () => {
   http.apiFetch.mockResolvedValue(metadata);
-  const candidate = controller(); candidate.recover.mockRejectedValue(new Error('missing capability'));
+  const candidate = controller();
+  candidate.recover.mockRejectedValue(new Error('missing capability'));
   sessions.create.mockReturnValue(candidate);
   const view = await renderWithProviders(<PlaytestPane />, { station: 'admin', role: 'admin' });
-  await act(async () => { view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } }); });
+  await act(async () => {
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+  });
   await waitFor(() => expect(candidate.recover).toHaveBeenCalledWith('ffc_old'));
   expect(screen.getByText(/Old level.*Version 3.*active/)).toBeInTheDocument();
   expect(candidate.prepare).not.toHaveBeenCalled();
@@ -75,7 +130,8 @@ it('recovers the one unfinished playtest and exposes a lost-capability abandon c
   expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
 });
 it('switches once after explicit abandon and retains a lost abandon reply key', async () => {
-  const old = controller({ ...prepared, ...metadata, ticket_price: '0' }), next = controller();
+  const old = controller({ ...prepared, ...metadata, ticket_price: '0' }),
+    next = controller();
   sessions.create.mockReturnValueOnce(old).mockReturnValueOnce(next);
   let abandonAttempts = 0;
   http.apiFetch.mockImplementation(async (path: string) => {
@@ -86,8 +142,13 @@ it('switches once after explicit abandon and retains a lost abandon reply key', 
     }
     throw new Error('Unexpected route');
   });
-  const view = await renderWithProviders(<PlaytestPane versionID="ffv_one" contentHash={hash} />, { station: 'admin', role: 'admin' });
-  await act(async () => { view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } }); });
+  const view = await renderWithProviders(<PlaytestPane versionID="ffv_one" contentHash={hash} />, {
+    station: 'admin',
+    role: 'admin',
+  });
+  await act(async () => {
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+  });
   await waitFor(() => expect(old.recover).toHaveBeenCalledWith('ffc_old'));
   await view.user.click(screen.getByRole('button', { name: 'Prepare playtest' }));
   const dialog = await screen.findByRole('alertdialog');
@@ -99,7 +160,9 @@ it('switches once after explicit abandon and retains a lost abandon reply key', 
   await waitFor(() => expect(next.prepare).toHaveBeenCalledTimes(1));
   const calls = http.apiFetch.mock.calls.filter((call) => call[0].endsWith('/abandon'));
   expect(calls[1][1].json).toEqual(calls[0][1].json);
-  expect((calls[1][1].headers as Headers).get('Idempotency-Key')).toBe((calls[0][1].headers as Headers).get('Idempotency-Key'));
+  expect((calls[1][1].headers as Headers).get('Idempotency-Key')).toBe(
+    (calls[0][1].headers as Headers).get('Idempotency-Key'),
+  );
   expect(old.dispose).toHaveBeenCalled();
   expect(next.start).not.toHaveBeenCalled();
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -107,14 +170,26 @@ it('switches once after explicit abandon and retains a lost abandon reply key', 
 it('disposes a late prepared response after the administrator session changes', async () => {
   const candidate = controller();
   let release: (value: typeof prepared) => void = () => {};
-  candidate.prepare.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  candidate.prepare.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
   sessions.create.mockReturnValue(candidate);
-  const view = await renderWithProviders(<PlaytestPane versionID="ffv_one" contentHash={hash} />, { station: 'admin', role: 'admin' });
-  await act(async () => { view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } }); });
+  const view = await renderWithProviders(<PlaytestPane versionID="ffv_one" contentHash={hash} />, {
+    station: 'admin',
+    role: 'admin',
+  });
+  await act(async () => {
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+  });
   await view.user.click(screen.getByRole('button', { name: 'Prepare playtest' }));
   await waitFor(() => expect(candidate.prepare).toHaveBeenCalledTimes(1));
   await act(async () => {
-    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'replacement-admin' } });
+    view.queryClient.setQueryData(['admin', 'session'], {
+      admin: { username: 'replacement-admin' },
+    });
     release(prepared);
   });
   await waitFor(() => expect(candidate.dispose).toHaveBeenCalled());
@@ -124,13 +199,22 @@ it('disposes an in-flight initial recovery after the administrator session chang
   http.apiFetch.mockResolvedValueOnce(metadata).mockResolvedValue(null);
   const candidate = controller({ ...prepared, ...metadata, ticket_price: '0' });
   let release: (value: typeof prepared) => void = () => {};
-  candidate.recover.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  candidate.recover.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
   sessions.create.mockReturnValue(candidate);
   const view = await renderWithProviders(<PlaytestPane />, { station: 'admin', role: 'admin' });
-  await act(async () => { view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } }); });
+  await act(async () => {
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+  });
   await waitFor(() => expect(candidate.recover).toHaveBeenCalledTimes(1));
   await act(async () => {
-    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'replacement-admin' } });
+    view.queryClient.setQueryData(['admin', 'session'], {
+      admin: { username: 'replacement-admin' },
+    });
     release({ ...prepared, ...metadata, ticket_price: '0' });
   });
   await waitFor(() => expect(candidate.dispose).toHaveBeenCalled());
@@ -139,16 +223,26 @@ it('disposes an in-flight initial recovery after the administrator session chang
 
 it('does not reopen an abandon dialog from an old account read', async () => {
   http.apiFetch.mockResolvedValueOnce(metadata).mockResolvedValue(null);
-  const candidate = controller(); candidate.recover.mockRejectedValue(new Error('missing capability'));
+  const candidate = controller();
+  candidate.recover.mockRejectedValue(new Error('missing capability'));
   sessions.create.mockReturnValue(candidate);
   const view = await renderWithProviders(<PlaytestPane />, { station: 'admin', role: 'admin' });
-  await act(async () => { view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } }); });
+  await act(async () => {
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+  });
   await waitFor(() => expect(candidate.recover).toHaveBeenCalledTimes(1));
   let release: (value: typeof metadata) => void = () => {};
-  http.apiFetch.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  http.apiFetch.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
   await view.user.click(screen.getByRole('button', { name: 'Abandon playtest' }));
   await act(async () => {
-    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'replacement-admin' } });
+    view.queryClient.setQueryData(['admin', 'session'], {
+      admin: { username: 'replacement-admin' },
+    });
     release(metadata);
   });
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();

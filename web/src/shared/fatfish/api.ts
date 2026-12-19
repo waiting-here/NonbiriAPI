@@ -67,7 +67,12 @@ export interface FatFishPeriod {
   leaderboard_final: boolean;
   nodes?: FatFishNode[];
 }
-export interface FatFishPage<T> { items: T[]; page: number; page_size: number; has_more: boolean }
+export interface FatFishPage<T> {
+  items: T[];
+  page: number;
+  page_size: number;
+  has_more: boolean;
+}
 export interface FatFishResult {
   state: string;
   reason: string;
@@ -92,7 +97,15 @@ export interface FatFishResult {
 export interface FatFishChallenge {
   revision?: string;
   id: string;
-  state: 'prepared' | 'active' | 'verifying' | 'settled_pass' | 'settled_fail' | 'abandoned' | 'expired' | 'cancelled_refunded';
+  state:
+    | 'prepared'
+    | 'active'
+    | 'verifying'
+    | 'settled_pass'
+    | 'settled_fail'
+    | 'abandoned'
+    | 'expired'
+    | 'cancelled_refunded';
   period_id?: string;
   node_id?: string;
   version_id: string;
@@ -131,51 +144,94 @@ export interface FatFishLeaderboard {
 
 const prefix = '/api/limited-activities/fat-fish';
 const segment = (id: string) => encodeURIComponent(id);
-const mutation = <T>(path: string, json: unknown, key: string) => apiFetch<T>(path, {
-  method: 'POST', json, headers: { 'Idempotency-Key': key },
-});
+const mutation = <T>(path: string, json: unknown, key: string) =>
+  apiFetch<T>(path, {
+    method: 'POST',
+    json,
+    headers: { 'Idempotency-Key': key },
+  });
 
 export const fatFishApi = {
   periods: (page = 1) => apiFetch<FatFishPage<FatFishPeriod>>(`${prefix}/periods?page=${page}`),
   period: (id: string) => apiFetch<FatFishPeriod>(`${prefix}/periods/${segment(id)}`),
-  node: (periodID: string, nodeID: string) => apiFetch<FatFishNode>(`${prefix}/periods/${segment(periodID)}/nodes/${segment(nodeID)}`),
+  node: (periodID: string, nodeID: string) =>
+    apiFetch<FatFishNode>(`${prefix}/periods/${segment(periodID)}/nodes/${segment(nodeID)}`),
   unlock: (periodID: string, nodeID: string, revision: string, key: string) =>
-    mutation<FatFishProgress>(`${prefix}/periods/${segment(periodID)}/nodes/${segment(nodeID)}/unlock`, { expected_revision: revision }, key),
-  current: (capability = '') => apiFetch<FatFishChallenge | null>(`${prefix}/challenges/current`, {
-    headers: capability ? { 'X-FatFish-Tab-Capability': capability } : {},
-  }),
-  history: (page = 1, limit: 20 | 50 | 100 = 20) => apiFetch<FatFishPage<FatFishChallenge>>(`${prefix}/history?page=${page}&limit=${limit}`),
+    mutation<FatFishProgress>(
+      `${prefix}/periods/${segment(periodID)}/nodes/${segment(nodeID)}/unlock`,
+      { expected_revision: revision },
+      key,
+    ),
+  current: (capability = '') =>
+    apiFetch<FatFishChallenge | null>(`${prefix}/challenges/current`, {
+      headers: capability ? { 'X-FatFish-Tab-Capability': capability } : {},
+    }),
+  history: (page = 1, limit: 20 | 50 | 100 = 20) =>
+    apiFetch<FatFishPage<FatFishChallenge>>(`${prefix}/history?page=${page}&limit=${limit}`),
   leaderboard: (periodID: string, nodeID = '', page = 1, pageSize: 20 | 50 | 100 = 20) =>
-    apiFetch<FatFishLeaderboard>(`${prefix}/periods/${segment(periodID)}/leaderboard?page=${page}&page_size=${pageSize}${nodeID ? `&node_id=${segment(nodeID)}` : ''}`),
+    apiFetch<FatFishLeaderboard>(
+      `${prefix}/periods/${segment(periodID)}/leaderboard?page=${page}&page_size=${pageSize}${nodeID ? `&node_id=${segment(nodeID)}` : ''}`,
+    ),
 };
 
-export interface FatFishSubmission { tab_capability: string; inputs: InputTuple[]; terminal_tick: number }
+export interface FatFishSubmission {
+  tab_capability: string;
+  inputs: InputTuple[];
+  terminal_tick: number;
+}
 export interface FatFishChallengeTransport {
   prepareScope: string;
   autoSubmit?: boolean;
   prepare(tabCapabilityHash: string, idempotencyKey: string): Promise<FatFishChallenge>;
-  start(challengeID: string, tabCapability: string, idempotencyKey: string): Promise<FatFishChallenge>;
+  start(
+    challengeID: string,
+    tabCapability: string,
+    idempotencyKey: string,
+  ): Promise<FatFishChallenge>;
   read(challengeID: string, tabCapability: string, signal?: AbortSignal): Promise<FatFishChallenge>;
-  submit(challengeID: string, payload: FatFishSubmission, idempotencyKey: string): Promise<FatFishChallenge>;
+  submit(
+    challengeID: string,
+    payload: FatFishSubmission,
+    idempotencyKey: string,
+  ): Promise<FatFishChallenge>;
   current?(tabCapability: string): Promise<FatFishChallenge | null>;
-  abandon?(challengeID: string, tabCapability: string, idempotencyKey: string, expectedRevision?: string): Promise<FatFishChallenge>;
+  abandon?(
+    challengeID: string,
+    tabCapability: string,
+    idempotencyKey: string,
+    expectedRevision?: string,
+  ): Promise<FatFishChallenge>;
 }
 
-export function userChallengeTransport(periodID: string, nodeID: string, revision: string): FatFishChallengeTransport {
+export function userChallengeTransport(
+  periodID: string,
+  nodeID: string,
+  revision: string,
+): FatFishChallengeTransport {
   const challengePath = (id: string) => `${prefix}/challenges/${segment(id)}`;
   return {
     prepareScope: `user:${periodID}:${nodeID}:${revision}`,
-    prepare: (tabCapabilityHash, key) => mutation(`${prefix}/challenges/prepare`, {
-      period_id: periodID, node_id: nodeID, expected_revision: revision,
-      tab_capability_hash: tabCapabilityHash,
-    }, key),
-    start: (id, tabCapability, key) => mutation(`${challengePath(id)}/start`, { tab_capability: tabCapability }, key),
-    read: (id, tabCapability, signal) => apiFetch(challengePath(id), {
-      signal,
-      headers: { 'X-FatFish-Tab-Capability': tabCapability },
-    }),
+    prepare: (tabCapabilityHash, key) =>
+      mutation(
+        `${prefix}/challenges/prepare`,
+        {
+          period_id: periodID,
+          node_id: nodeID,
+          expected_revision: revision,
+          tab_capability_hash: tabCapabilityHash,
+        },
+        key,
+      ),
+    start: (id, tabCapability, key) =>
+      mutation(`${challengePath(id)}/start`, { tab_capability: tabCapability }, key),
+    read: (id, tabCapability, signal) =>
+      apiFetch(challengePath(id), {
+        signal,
+        headers: { 'X-FatFish-Tab-Capability': tabCapability },
+      }),
     submit: (id, payload, key) => mutation(`${challengePath(id)}/submit`, payload, key),
     current: fatFishApi.current,
-    abandon: (id, tabCapability, key) => mutation(`${challengePath(id)}/abandon`, { tab_capability: tabCapability }, key),
+    abandon: (id, tabCapability, key) =>
+      mutation(`${challengePath(id)}/abandon`, { tab_capability: tabCapability }, key),
   };
 }
