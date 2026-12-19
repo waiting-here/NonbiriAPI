@@ -53,7 +53,42 @@ export async function checkStorage(page) {
       );
     try {
       await readAll(early, 'old format');
-      await writeFishSession(db, early);
+      // Older browsers commit when all request callbacks have returned.
+      // Both paths must wait for the actual transaction to finish.
+      for (const implicit of [true, false]) {
+        let completed = false;
+        const observed = {
+          transaction(...args) {
+            const tx = db.transaction(...args);
+            if (implicit) Object.defineProperty(tx, 'commit', { value: undefined });
+            tx.addEventListener('complete', () => {
+              completed = true;
+            });
+            return tx;
+          },
+        };
+        await writeFishSession(observed, early);
+        if (!completed) throw new Error('Input acknowledged before completion');
+        await readAll(early, 'transaction completion');
+      }
+      // Force a single update to fail asynchronously as well. If a browser
+      // still emits complete, the previous record must remain authoritative.
+      const blocked = {
+        transaction(...args) {
+          const tx = db.transaction(...args);
+          const sessions = tx.objectStore('sessions');
+          sessions.put = sessions.add.bind(sessions);
+          return tx;
+        },
+      };
+      let updated = false;
+      try {
+        await writeFishSession(blocked, { ...early, inputs: early.inputs.slice(0, -1) });
+        updated = true;
+      } catch {
+        await readAll(early, 'failed header update');
+      }
+      if (updated) throw new Error('Failed update acknowledged');
       const active = session('second', 1);
       active.expires_at_ms = 180000;
       for (const length of [1, 127, 128, 129, 255, 256, 257, 4096, 4097]) {
@@ -98,6 +133,25 @@ export async function checkStorage(page) {
       await readAll(changed, 'terminal receipt');
       const pieces = Array.from(db.objectStoreNames).find((n) => n !== 'sessions');
       if (!pieces) throw new Error('Long inputs were not partitioned');
+      // A duplicate sealed batch only fails after the write has been
+      // requested. A queued commit must not turn that failure into success.
+      const colliding = session('collision', 129);
+      await request(
+        db.transaction(pieces, 'readwrite').objectStore(pieces).add({}, [colliding.id, 0]),
+      );
+      let failed = false;
+      try {
+        await writeFishSession(db, colliding);
+      } catch {
+        failed = true;
+      }
+      if (!failed) throw new Error('Failed commit acknowledged');
+      const invalid = await request(
+        db.transaction('sessions').objectStore('sessions').get(colliding.id),
+      );
+      if (invalid) throw new Error('Header survived aborted commit');
+      await deleteFishSession(db, colliding.id);
+      equal(await counts(), before, 'failed commit cleanup');
       const firstKey = await request(
         db
           .transaction(pieces)

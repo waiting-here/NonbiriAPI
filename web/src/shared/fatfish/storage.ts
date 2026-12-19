@@ -313,11 +313,18 @@ export async function readFishSession(db: IDBDatabase, id: string): Promise<Stor
 
 function transactionDone(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onabort = () =>
+    // Some engines emit complete even after a request in an explicitly
+    // committed transaction failed. Never acknowledge that input.
+    let failed = false;
+    tx.onerror = () => {
+      failed = true;
+    };
+    const fail = () =>
       reject(
         tx.error ?? new Error('The local challenge record limit or storage transaction failed.'),
       );
+    tx.onabort = fail;
+    tx.oncomplete = () => (failed ? fail() : resolve());
   });
 }
 
@@ -353,6 +360,9 @@ export async function writeFishSession(
       batches.add(data, [record.id, offset]);
     }
     sessions.put(header);
+    // Start committing immediately only when this is the sole write.
+    // Sealing batches needs automatic rollback if any request fails.
+    if (from === archived) tx.commit?.();
   };
   existing.onsuccess = () => {
     const previous = existing.result as SessionHeader | undefined;
