@@ -72,7 +72,7 @@ export function LimitedActivitiesSection({
         <div className="limited-grid">
           {query.data?.map((activity) => {
             const isBook = activity.key === 'picture-book';
-            const name = isBook ? text('common.pictureBook') : text('common.raiseABigFish');
+            const name = isBook ? text('common.pictureBook') : text('common.fatFish');
             return (
               <Link
                 key={activity.key}

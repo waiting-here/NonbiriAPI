@@ -227,7 +227,6 @@ const keys = {
   'common.abandonThisChallengeAChargedTicketIs':
     'common.limitedActivities.common.abandonThisChallengeAChargedTicketIs',
   'common.limitedTimeActivity': 'common.limitedActivities.common.limitedTimeActivity',
-  'common.raiseABigFish': 'common.limitedActivities.common.raiseABigFish',
   'common.placeToolsAndGuideTheFishTo':
     'common.limitedActivities.common.placeToolsAndGuideTheFishTo',
   'common.backToActivities': 'common.limitedActivities.common.backToActivities',

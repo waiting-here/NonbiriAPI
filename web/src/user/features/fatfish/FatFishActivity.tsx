@@ -421,7 +421,7 @@ function Content({ account }: { account: string }) {
       />
       <PageHeader
         eyebrow={text('common.limitedTimeActivity')}
-        title={text('common.raiseABigFish')}
+        title={text('common.fatFish')}
         description={text('common.placeToolsAndGuideTheFishTo')}
         back={<Link to="/activities">{text('common.backToActivities')}</Link>}
       />
