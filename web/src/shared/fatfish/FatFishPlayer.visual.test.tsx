@@ -356,6 +356,20 @@ describe('Fat Fish illustrated player controls', () => {
     expect(screen.getByRole('option', { name: '2. Space keycap' })).toBeInTheDocument();
   });
 
+  it('keeps the final field available for inspection without offering another placement', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const active = controller(true, level, { ...state, terminal: true, reason: 'timeout' });
+    await renderWithProviders(<FatFishPlayer controller={active.value} />, {
+      station: 'user',
+      role: 'user',
+    });
+    expect(document.querySelector('[data-fish-board]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tap to place' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Drag pieces with a gold grip/)).not.toBeInTheDocument();
+    expect(document.querySelector('[data-piece-id]')).toBeNull();
+    expect(document.querySelector('.ff-zoom')).not.toBeNull();
+  });
+
   it('preserves a grab offset and sends real positions both inside and on the bench', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const active = controller();

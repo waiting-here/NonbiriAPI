@@ -165,38 +165,41 @@ export function LevelTrial({
           </>
         }
         actions={
-          <div className="ff-transport">
-            <button
-              className="ff-primary"
-              type="button"
-              title={label}
-              aria-label={label}
-              disabled={frame.terminal}
-              onClick={() => setPlaying(!playing)}
-            >
-              <ControlIcon name={playing ? 'pause' : 'play'} />
-              <span>{label}</span>
-            </button>
-            <button
-              type="button"
-              title={text('fish.nextFrame')}
-              aria-label={text('fish.nextFrame')}
-              disabled={playing || frame.terminal}
-              onClick={() => playFrames(1)}
-            >
-              <ControlIcon name="step" />
-            </button>
-            <select
-              aria-label={text('fish.speed')}
-              value={speed}
-              onChange={(e) => setSpeed(Number(e.target.value))}
-            >
-              {[0.25, 0.5, 1, 2, 4].map((value) => (
-                <option key={value} value={value}>
-                  {value}×
-                </option>
-              ))}
-            </select>
+          <div className="ff-transport" data-finished={frame.terminal}>
+            {!frame.terminal && (
+              <>
+                <button
+                  className="ff-primary"
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  onClick={() => setPlaying(!playing)}
+                >
+                  <ControlIcon name={playing ? 'pause' : 'play'} />
+                  <span>{label}</span>
+                </button>
+                <button
+                  type="button"
+                  title={text('fish.nextFrame')}
+                  aria-label={text('fish.nextFrame')}
+                  disabled={playing}
+                  onClick={() => playFrames(1)}
+                >
+                  <ControlIcon name="step" />
+                </button>
+                <select
+                  aria-label={text('fish.speed')}
+                  value={speed}
+                  onChange={(e) => setSpeed(Number(e.target.value))}
+                >
+                  {[0.25, 0.5, 1, 2, 4].map((value) => (
+                    <option key={value} value={value}>
+                      {value}×
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
             <button
               type="button"
               title={text('fish.path')}
@@ -213,6 +216,7 @@ export function LevelTrial({
               onClick={() => restart()}
             >
               <ControlIcon name="reset" />
+              {frame.terminal && <span>{text('fish.replay')}</span>}
             </button>
             <button
               type="button"
@@ -221,6 +225,7 @@ export function LevelTrial({
               onClick={() => restart(true)}
             >
               <ControlIcon name="pattern" />
+              {frame.terminal && <span>{text('fish.resample')}</span>}
             </button>
             <button type="button" className="ff-transport-exit" onClick={onClose}>
               {text('fish.backEdit')}

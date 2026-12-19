@@ -119,6 +119,7 @@ export function FishBoard({
   const [pan, setPan] = useState<Point>(center);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const tools = level.tools;
+  const showTools = tools.length > 0 && !state?.terminal;
   const positions = tools.map((tool, index) =>
     toolPosition(
       tool,
@@ -379,10 +380,10 @@ export function FishBoard({
             canvasRef={canvas}
             level={level}
             state={state}
-            selectedTool={selection}
+            selectedTool={showTools ? selection : null}
             preview={previewActive ? preview : null}
             trails={trails}
-            keyboardHelpID={keyboardID}
+            keyboardHelpID={canPlay && showTools ? keyboardID : undefined}
             onPointerDown={begin}
             onPointerMove={(event) => move(event)}
             onPointerEnd={(event) => release(event)}
@@ -392,7 +393,7 @@ export function FishBoard({
         </div>
         {children}
       </div>
-      {tools.length > 0 ? (
+      {showTools ? (
         <div
           className="ff-kit"
           role="group"
@@ -423,11 +424,11 @@ export function FishBoard({
               </button>
             );
           })}
-          <p>{text('fish.toolHint')}</p>
+          {canPlay && <p>{text('fish.toolHint')}</p>}
         </div>
       ) : null}
       <div className="fatfish-player__equipment">
-        {tools.length > 0 && (
+        {showTools && (
           <>
             <label className="fatfish-player__selection">
               <span className="ff-sr">{text('common.chooseAPieceOrDragItDirectly')}</span>

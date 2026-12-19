@@ -44,3 +44,18 @@
     display: none;
   }
 }
+.fatfish-player .ff-transport[data-finished='true'] {
+  grid-template-columns: 2.8rem repeat(2, minmax(0, 1fr));
+}
+.fatfish-player .ff-transport[data-finished='true'] button span {
+  display: inline;
+  overflow-wrap: anywhere;
+}
+.fatfish-player .ff-transport[data-finished='true'] .ff-transport-exit {
+  grid-column: 1/-1;
+}
+@media (width<=25rem) {
+  .fatfish-player .ff-transport[data-finished='true'] button:has(span) svg {
+    display: none;
+  }
+}
