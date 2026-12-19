@@ -1676,7 +1676,9 @@ Boards return `{as_of,mode,challenge?,window,rows,me}` with the best qualifying 
 
 In A5–A20, the seed selects a danger district at the start of combat. A warning appears at 25 seconds of combat and the district changes at 30 seconds, repeating every 30 seconds. A standard voyage continuing into endless retains the combat clock.
 
-Active play expires after 24 hours from start or resume. Sealed saves survive restarts. Restart recovery cancels active voyages and refunds their original wallets. During test-period rule changes, starting with schema 64, each playing or sealed non-Endless ticket is cancelled. Each wallet receives its original paid portion exactly once. An Endless ticket returns at the last server-confirmed checkpoint, including the standard clear when it is the only checkpoint. Settlement preserves the original fare, confirmed standard results, ranks and earned rewards. The terminal receipt identifies the rule change with `closure_reason="rules_changed"`. A late submission for a closed ticket returns its recorded outcome. Terminal results remain available for 30 days.
+Active play expires after 24 hours from start or resume. Sealed saves survive restarts. Restart recovery cancels active voyages and refunds their original wallets. Upgrading from schema 64 to 65 preserves existing saves.
+
+When converting a database older than schema 64, the upgrader closes test-period voyages. It cancels each playing or sealed non-Endless ticket. Each wallet receives its original paid portion exactly once. An Endless ticket returns at the last server-confirmed checkpoint, including the standard clear when it is the only checkpoint. Settlement preserves the original fare, confirmed standard results, ranks and earned rewards. The terminal receipt identifies the rule change with `closure_reason="rules_changed"`. A late submission for a closed ticket returns its recorded outcome. Terminal results remain available for 30 days.
 
 ### 5.5 Three-player rock-paper-scissors
 

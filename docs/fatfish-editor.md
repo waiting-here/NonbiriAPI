@@ -60,8 +60,10 @@ scene.
 | Ctrl + wheel, Space + drag | Zoom near the pointer or pan. Use **Fit screen** to return to the whole workspace. |
 | Escape | Cancel the current gesture or placement and clear the selection. |
 
-On a phone, drag a piece with one finger, pan empty space or pinch with two
-fingers to zoom. Use a desktop for editing vertices, outer contours and holes.
+On a phone, swipe the tool tray or choose **All 12 pieces** to see every
+object and tool. **Show less** restores the single row and keeps your
+selection. On the map, drag a piece with one finger, pan empty space or pinch
+with two fingers to zoom. Use a desktop for editing vertices, outer contours and holes.
 Finish or cancel a contour before saving. Select a reported problem beside the
 save controls to find its object or field.
 
@@ -94,7 +96,9 @@ scores. It prevents selecting those versions for new nodes or playtests.
    verified stars, then fill in the player-facing title and hint. Set the
    one-time unlock cost, ticket per run, first-clear reward and star rewards
    separately. All use General credits. Zero means free or no reward.
-3. Use **Connect from here** or drag the connection dot to the target.
+3. Choose **Link stages**. Tap the prerequisite, then the stage it unlocks.
+   Either tap can use the map or the numbered list. Tap the first stage
+   again to cancel. On a wide map you can also drag from a connection dot.
    Save the target node to apply its prerequisites. Combine all or any of
    the conditions. You can require a particular clear, a star rating, a
    distinct-stage count or a total star count. A hidden stage reveals its
