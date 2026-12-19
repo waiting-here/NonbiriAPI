@@ -26,6 +26,8 @@ interface Fixture {
 interface Example {
   id: string;
   title: string;
+  title_en: string;
+  hint: { en: string };
   url: string;
   content_hash: string;
 }
@@ -47,7 +49,7 @@ const examples = (
   JSON.parse(readFileSync('public/examples/fatfish/manifest.json', 'utf8')) as {
     examples: Example[];
   }
-).examples;
+).examples.map((example) => ({ ...example, title: example.title_en }));
 
 async function capture(page: Page, name: string) {
   const directory = process.env.NONBIRI_FISH_PREVIEW_DIR;
@@ -166,8 +168,6 @@ async function boardPoint(player: Locator, x: number, y: number) {
   return { x: box.x + ((x + 128) * box.width) / 736, y: box.y + ((y + 128) * box.height) / 816 };
 }
 async function returnPreplacedTool(player: Locator, toolID: number) {
-  // Select during the countdown so scrolling and pointer targeting do not
-  // delay the first move until after nearby fish meet the obstacle.
   await player
     .getByRole('combobox', { name: /^Choose a piece \(or drag it directly\)/ })
     .selectOption(String(toolID));
@@ -272,6 +272,7 @@ async function importedVersion(page: Page, example: Example) {
   await page.getByLabel('Example level', { exact: true }).selectOption(example.id);
   await page.getByRole('button', { name: 'Load into draft', exact: true }).click();
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(example.title);
+  await expect(page.getByLabel('Description', { exact: true })).toHaveValue(example.hint.en);
   if (example.id === examples[0].id) await capture(page, '01-level-editor');
   const downloadPromise = page.waitForEvent('download');
   await editorAction(page, 'Export draft');
@@ -322,20 +323,61 @@ async function playExample(page: Page, example: Example) {
   await page.getByRole('button', { name: 'Start playtest', exact: true }).click();
   const player = page.getByRole('region', { name: 'Fat fish play', exact: true });
   const level = parseLevel(readFileSync('public' + example.url, 'utf8'));
-  if (level.tools.some((tool) => tool.id === 100)) {
-    const tool = level.tools.find((item) => item.id === 100)!;
-    await returnPreplacedTool(player, tool.id);
+  await started(player);
+  const move = async (fromX: number, fromY: number, toX: number, toY: number) => {
+    const from = await boardPoint(player, fromX, fromY);
+    const to = await boardPoint(player, toX, toY);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await expect(player).toHaveAttribute('data-dragging', 'true');
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+    await expect(player).toHaveAttribute('data-dragging', 'false');
+  };
+  const waitForDiners = (count: number) =>
+    expect(player.locator('[data-fish-fed]')).toHaveAttribute('data-fish-fed', String(count), {
+      timeout: 30_000,
+    });
+  switch (example.id) {
+    case '01-first-rice':
+      await returnPreplacedTool(player, 100);
+      break;
+    case '02-buffer-pool':
+      await move(544, 280, 218, 280);
+      await returnPreplacedTool(player, 101);
+      break;
+    case '03-narrow-bridge':
+    case '04-two-turns':
+    case '06-power-button':
+      await returnPreplacedTool(player, 101);
+      await returnPreplacedTool(player, 100);
+      break;
+    case '05-last-barrier':
+      await move(235, 624, 240, 280);
+      await returnPreplacedTool(player, 101);
+      await returnPreplacedTool(player, 102);
+      break;
+    case '07-one-way-stream':
+      await move(262, 624, 269, 119);
+      await returnPreplacedTool(player, 100);
+      await waitForDiners(8);
+      await returnPreplacedTool(player, 101);
+      break;
+    case '08-rice-buffet':
+      await move(117, 94, 202, 94);
+      await move(117, 466, 202, 466);
+      await waitForDiners(8);
+      await returnPreplacedTool(player, 101);
+      await returnPreplacedTool(player, 100);
+      break;
+    default:
+      throw new Error('Missing playthrough for ' + example.id);
   }
   if (example.id === examples[0].id) {
     await verifyLocalMusic(page, player);
     await capture(page, '03-administrator-play');
   }
-  await expect
-    .poll(
-      async () => Number(await player.locator('[data-fish-fed]').getAttribute('data-fish-fed')),
-      { timeout: 45_000, message: example.id + ' reaches one-star rescue threshold' },
-    )
-    .toBeGreaterThanOrEqual(level.thresholds[0]);
+  await waitForDiners(level.fish.length);
   await submitCurrentResult(player, true);
   await expect(
     page
@@ -348,7 +390,7 @@ async function playExample(page: Page, example: Example) {
   const proofs = (await response.json()) as Proof[];
   expect(proofs).toHaveLength(1);
   expect(proofs[0].passed).toBe(true);
-  expect(proofs[0].stars).toBeGreaterThanOrEqual(1);
+  expect(proofs[0].stars).toBe(3);
   expect(proofs[0].result.content_hash).toBe(example.content_hash);
   expect(proofs[0].result.commitment_verified).toBe(true);
   expect(proofs[0].result.ticket_charge).toBe('0');

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button, Field, FormActions } from '@shared/components/ui';
 import { useQuery } from '@tanstack/react-query';
 import { ErrorState } from '@shared/components/States';
@@ -9,11 +10,16 @@ import { localValidation, type ImportedDraft } from './draft';
 interface Example {
   id: string;
   title: string;
+  title_en?: string;
+  hint?: { zh: string; en: string };
   url: string;
   content_hash: string;
 }
 export function ExamplePicker({ onImport }: { onImport(value: ImportedDraft): void }) {
   const text = useFatFishText();
+  const language = useTranslation().i18n.language.startsWith('en') ? 'en' : 'zh';
+  const exampleName = (item: Example) =>
+    language === 'en' && item.title_en ? item.title_en : item.title;
   const [error, setError] = useState<unknown>(null);
   const [selectedID, setSelectedID] = useState('');
   const manifest = useQuery({
@@ -41,7 +47,12 @@ export function ExamplePicker({ onImport }: { onImport(value: ImportedDraft): vo
     setError(null);
     try {
       const level = await load(example);
-      onImport({ title: example.title, description: '', level, pendingFishCount: 0 });
+      onImport({
+        title: exampleName(example),
+        description: example.hint?.[language] ?? '',
+        level,
+        pendingFishCount: 0,
+      });
     } catch (cause) {
       setError(cause);
     }
@@ -82,12 +93,13 @@ export function ExamplePicker({ onImport }: { onImport(value: ImportedDraft): vo
               >
                 {manifest.data?.map((example) => (
                   <option key={example.id} value={example.id}>
-                    {example.title}
+                    {exampleName(example)}
                   </option>
                 ))}
               </select>
             )}
           </Field>
+          {selected?.hint && <p>{selected.hint[language]}</p>}
           {selected ? (
             <FormActions>
               <Button variant="primary" onClick={() => void choose(selected)}>
