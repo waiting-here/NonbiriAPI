@@ -396,3 +396,80 @@
   gap: var(--nb-space-3);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
 }
+
+.fatfish-admin .fatfish-node-map {
+  container-type: inline-size;
+  min-width: 0;
+  margin-top: 0.75rem;
+}
+.fatfish-admin .ff-node-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 28%);
+  gap: 0.875rem;
+}
+.fatfish-admin .ff-node-grid svg {
+  display: block;
+  cursor: grab;
+  user-select: none;
+}
+.fatfish-admin .ff-map-nav > div {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.fatfish-admin .ff-map-nav > div span {
+  min-width: 4em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.fatfish-admin .ff-map-nav > div button {
+  min-width: 2.5rem;
+  padding-inline: 0.4rem;
+}
+.fatfish-admin .fatfish-node-map > p {
+  color: var(--nb-color-text-muted);
+  font-size: var(--nb-font-size-sm);
+  margin: 0.5rem 0;
+}
+.fatfish-admin .ff-node-grid ul,
+.fatfish-admin .ff-node-edges {
+  overflow-y: auto;
+  max-height: min(31rem, 44cqi);
+  min-width: 0;
+  padding-inline-end: 0.375rem;
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+}
+.fatfish-admin .ff-node-grid li {
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-bottom: 1px solid var(--nb-color-border);
+}
+.fatfish-admin .ff-node-grid [aria-current='true'] {
+  border-color: var(--nb-color-accent);
+  color: var(--nb-color-accent);
+  background: var(--nb-color-accent-soft);
+}
+.fatfish-admin .ff-node-grid .ff-join {
+  width: auto;
+  font-size: var(--nb-font-size-sm);
+  color: var(--nb-color-accent);
+  background: transparent;
+  border-color: transparent;
+}
+.fatfish-admin .ff-node-edges {
+  padding-left: 0;
+  max-height: 13rem;
+}
+.fatfish-admin .ff-node-edges li {
+  padding-block: 0.25rem;
+}
+@container (width < 50rem) {
+  .fatfish-admin .ff-node-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fatfish-admin .ff-node-grid ul {
+    max-height: 15rem;
+  }
+}
