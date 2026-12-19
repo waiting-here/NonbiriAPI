@@ -24,7 +24,7 @@ interface Props {
   selectedCondition?: Condition;
   onConnect(source: string, target: string): void;
   onRemove(target: string, path: ConditionPath): void;
-  onSelect(id: string): boolean | Promise<boolean>;
+  onSelect(id: string, edit?: boolean): boolean | Promise<boolean>;
   onMove(id: string, x: number, y: number): void;
   previewing?: boolean;
   closed?: boolean;
@@ -92,13 +92,13 @@ export function NodeMap({
     setFrame((current) => centerFrame({ ...current, zoom: Math.max(1, current.zoom) }, node));
     stage.current?.scrollIntoView?.({ block: 'nearest' });
   };
-  const choose = async (node: NodeRecord) => {
+  const choose = async (node: NodeRecord, edit = false) => {
     if (sourceNode) {
       onConnect(sourceNode.id, node.id);
       setLinkSource(null);
       return;
     }
-    if (previewing || ((await onSelect(node.id)) && (overview || !insideFrame(frame, node))))
+    if (previewing || ((await onSelect(node.id, edit)) && (overview || !insideFrame(frame, node))))
       locate(node);
   };
   const key = (event: KeyboardEvent<HTMLButtonElement>, node: NodeRecord) => {
@@ -466,7 +466,7 @@ export function NodeMap({
                 type="button"
                 aria-current={selectedID === node.id ? 'true' : undefined}
                 onKeyDown={(event) => key(event, node)}
-                onClick={() => void choose(node)}
+                onClick={() => void choose(node, true)}
               >
                 {node.order + 1}. {node.title} · ({node.map_x}, {node.map_y})
               </button>

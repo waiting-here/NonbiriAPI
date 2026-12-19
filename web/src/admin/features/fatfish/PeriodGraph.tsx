@@ -37,7 +37,7 @@ export function PeriodGraph({
   period: PeriodRecord;
   selectedID: string | null;
   selectedCondition?: Condition;
-  onSelect(id: string): boolean | Promise<boolean>;
+  onSelect(id: string, edit?: boolean): boolean | Promise<boolean>;
   onConnect(source: string, target: string): void;
   onRemove(target: string, path: ConditionPath): void;
 }) {

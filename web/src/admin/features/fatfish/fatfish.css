@@ -473,3 +473,62 @@
     max-height: 15rem;
   }
 }
+
+.fatfish-admin .fatfish-node-editor {
+  min-width: 0;
+  scroll-margin-block-start: 5rem;
+  container-type: inline-size;
+}
+.fatfish-admin .ff-version-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem;
+  border-radius: var(--nb-radius-md);
+  background: var(--nb-color-surface-muted);
+}
+.fatfish-admin .ff-version-preview > div:last-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.fatfish-admin .ff-version-preview canvas {
+  display: block;
+  width: min(10rem, 45cqi);
+  height: auto;
+  border-radius: var(--nb-radius-sm);
+  touch-action: auto;
+}
+.fatfish-admin .ff-version-preview p {
+  margin: 0.25rem 0;
+  font-size: var(--nb-font-size-sm);
+}
+.fatfish-admin .fatfish-condition > .nb-fields {
+  margin-block: 0;
+}
+@container (width < 42rem) {
+  .fatfish-admin .fatfish-condition {
+    padding: 0.375rem 0.125rem 0.375rem 0.375rem;
+    margin: 0.25rem 0;
+    border-left-width: 2px;
+  }
+  .fatfish-admin .fatfish-condition-children {
+    margin-left: 0;
+  }
+  .fatfish-admin .fatfish-condition .fatfish-condition .fatfish-condition {
+    padding-inline: 0.125rem 0;
+  }
+}
+
+.fatfish-admin .fatfish-node-map {
+  scroll-margin-block-start: 5rem;
+}
+.fatfish-admin .ff-node-changes {
+  max-height: 14rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.fatfish-admin .ff-node-changes ul {
+  margin-block: 0.375rem;
+  padding-inline-start: 1rem;
+}

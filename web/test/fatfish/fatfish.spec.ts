@@ -1030,6 +1030,61 @@ test('a local season publishes explicitly and the original user tab resumes, set
     await adminPage.getByRole('button', { name: /^2\. The connected pond/ }).click();
     await expect(adminPage.getByRole('heading', { name: 'Edit node', exact: true })).toBeVisible();
     await capture(adminPage, '05-period-layout-and-conditions');
+    await test.step('two admin tabs keep different node edits and independent layout revisions', async () => {
+      const peer = await administrator.newPage();
+      await peer.goto(fixture().admin_url + '/limited-activities/fat-fish?tab=periods');
+      await peer.getByRole('button', { name: 'Rice garden season · draft', exact: true }).click();
+      await peer.getByRole('button', { name: /^2\. The connected pond/ }).click();
+      const mine = adminPage.locator('.fatfish-node-editor'),
+        theirs = peer.locator('.fatfish-node-editor');
+      await expect(theirs.getByLabel('Title', { exact: true })).toHaveValue('The connected pond');
+      const hint = 'Stop the fish going astray before guiding them to rice.';
+      await mine.getByLabel('Description', { exact: true }).fill(hint);
+      await theirs.getByLabel('2★ reward', { exact: true }).fill('1.200');
+      const put = (tab: Page) =>
+        tab.waitForResponse(
+          (response) =>
+            response.request().method() === 'PUT' &&
+            response.url().endsWith('/nodes/' + nodes[1].id),
+        );
+      const saved = put(peer);
+      await theirs.getByRole('button', { name: 'Save node', exact: true }).click();
+      expect((await saved).status()).toBe(200);
+      await expect(theirs.getByLabel('2★ reward', { exact: true })).toHaveValue('1.2');
+      const keep = mine.getByRole('button', { name: 'Keep my changes and review', exact: true });
+      if (!(await keep.isVisible()))
+        await mine.getByRole('button', { name: 'Save node', exact: true }).click();
+      await expect(keep).toBeVisible();
+      await expect(mine.getByLabel('Description', { exact: true })).toHaveValue(hint);
+      await capture(adminPage, '05-conflicting-node');
+      await keep.click();
+      await expect(mine.getByLabel('2★ reward', { exact: true })).toHaveValue('1.2');
+      const confirmed = put(adminPage);
+      await mine.getByRole('button', { name: 'Save node', exact: true }).click();
+      expect((await confirmed).status()).toBe(200);
+      const latest = await (
+        await adminAPI(administrator, '/periods/' + period.id + '/nodes/' + nodes[1].id)
+      ).json();
+      expect(latest).toMatchObject({
+        description: hint,
+        amounts: { star_rewards: ['1', '1.2', '1'] },
+      });
+      await peer.close();
+      const layoutPath = '/periods/' + period.id + '/layout';
+      const readLayout = async () => (await adminAPI(administrator, layoutPath)).json();
+      const first = await readLayout();
+      await adminPage.getByRole('button', { name: 'Preview tidy layout', exact: true }).click();
+      await capture(adminPage, '05-arrange-preview');
+      await adminPage.getByRole('button', { name: 'Cancel layout', exact: true }).click();
+      expect(await readLayout()).toEqual(first);
+      await adminPage.getByRole('button', { name: 'Preview tidy layout', exact: true }).click();
+      await adminPage.getByRole('button', { name: 'Save layout', exact: true }).click();
+      await adminPage.getByRole('button', { name: 'Undo layout change', exact: true }).click();
+      await expect
+        .poll(async () => await readLayout())
+        .toEqual({ revision: '2', nodes: first.nodes });
+      await expect(mine.getByLabel('Description', { exact: true })).toHaveValue(hint);
+    });
     await adminPage.getByRole('button', { name: 'Preview publishing checks', exact: true }).click();
     await capture(adminPage, '06-publication-check');
     const publishing = adminPage.waitForResponse((response) =>

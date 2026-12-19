@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   saveGraphLayout: vi.fn(),
   changePeriodState: vi.fn(),
   getVersion: vi.fn(),
+  getLevel: vi.fn(async () => ({ id: 'ffl_first', title: 'First', description: '' })),
   listLevels: vi.fn(),
   listVersions: vi.fn(),
 }));

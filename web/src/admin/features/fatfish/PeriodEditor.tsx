@@ -227,6 +227,7 @@ function PeriodDraftEditor({
   const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null),
     [newNode, setNewNode] = useState(false);
   const [nodeDirty, setNodeDirty] = useState(false);
+  const [nodeBusy, setNodeBusy] = useState(false);
   const [newNodeKey, setNewNodeKey] = useState(0);
   const [nodeNotice, setNodeNotice] = useState('');
   const noNodes = !initial?.nodes?.length;
@@ -313,8 +314,8 @@ function PeriodDraftEditor({
     setError(null);
     setReview(keep);
   }
-  if (stale && !editingLocked && !nodeDirty && initial) {
-    if (!dirty) readLatest(initial, false);
+  if (stale && !editingLocked && !nodeBusy && initial) {
+    if (!dirty && !nodeDirty) readLatest(initial, false);
     else if (
       state === initial.state &&
       JSON.stringify(saved) === JSON.stringify(periodData(initial))
@@ -433,8 +434,11 @@ function PeriodDraftEditor({
       setChecking(false);
     }
   };
-  const selectNode = async (id: string): Promise<boolean> => {
-    if (id === selectedNodeID && !newNode) return true;
+  const selectNode = async (id: string, edit = false): Promise<boolean> => {
+    if (id === selectedNodeID && !newNode) {
+      if (edit) showNodeEditor();
+      return true;
+    }
     if (nodeDirty && !(await changingNode.confirm(text('discard_unsaved_node_changes'))))
       return false;
     setSelectedNodeID(id);
@@ -442,6 +446,7 @@ function PeriodDraftEditor({
     setNodeDirty(false);
     setSelectedCondition(undefined);
     setNodeNotice('');
+    if (edit) showNodeEditor();
     return true;
   };
   const newNodeForm = async () => {
@@ -643,6 +648,7 @@ function PeriodDraftEditor({
           variant="primary"
           disabled={
             pending ||
+            nodeBusy ||
             transitionUnknown ||
             (!uncertain && (!title.trim() || !textValid || !validDates || stale))
           }
@@ -772,7 +778,7 @@ function PeriodDraftEditor({
             <h3>{text('node_arrangement')}</h3>
             <button
               type="button"
-              disabled={state === 'closed' || (period.nodes?.length ?? 0) >= 128}
+              disabled={nodeBusy || state === 'closed' || (period.nodes?.length ?? 0) >= 128}
               onClick={newNodeForm}
             >
               {text('add_node')}
@@ -780,19 +786,21 @@ function PeriodDraftEditor({
           </div>
           {nodeNotice ? <p role="status">{nodeNotice}</p> : null}
           {!noNodes ? (
-            <PeriodGraph
-              period={period}
-              selectedID={selectedNodeID}
-              selectedCondition={selectedCondition}
-              onSelect={selectNode}
-              onConnect={(source, target) => {
-                const value = graphCondition(target),
-                  next = addPassedPrerequisite(value, source);
-                if (next === value) setNodeNotice(text('node_already_linked'));
-                else void applyCondition(target, next);
-              }}
-              onRemove={removeEdge}
-            />
+            <div inert={nodeBusy}>
+              <PeriodGraph
+                period={period}
+                selectedID={selectedNodeID}
+                selectedCondition={selectedCondition}
+                onSelect={selectNode}
+                onConnect={(source, target) => {
+                  const value = graphCondition(target),
+                    next = addPassedPrerequisite(value, source);
+                  if (next === value) setNodeNotice(text('node_already_linked'));
+                  else void applyCondition(target, next);
+                }}
+                onRemove={removeEdge}
+              />
+            </div>
           ) : null}
           {selectedNodeID || newNode ? (
             <NodeEditor
@@ -802,20 +810,24 @@ function PeriodDraftEditor({
               conditionValue={selectedCondition}
               onCondition={setSelectedCondition}
               onDirty={setNodeDirty}
+              onBusy={setNodeBusy}
+              periodStale={stale}
+              savedNotice={nodeNotice}
+              backToMap={
+                !noNodes
+                  ? () =>
+                      document
+                        .querySelector('.fatfish-node-map')
+                        ?.scrollIntoView?.({ block: 'start' })
+                  : undefined
+              }
               onSaved={(node) => {
                 setSelectedNodeID(node.id);
                 setNodeNotice(text('node_saved', { name: node.title }));
-                setSelectedCondition(node.condition ?? {});
+                setSelectedCondition(undefined);
                 setNewNode(false);
                 setNodeDirty(false);
                 setGraph(null);
-                void getPeriod(period.id)
-                  .then((latest) => {
-                    client.setQueryData<PeriodRecord>(['fatfish', 'period', period.id], (old) =>
-                      old && BigInt(old.revision) > BigInt(latest.revision) ? old : latest,
-                    );
-                  })
-                  .catch(setError);
               }}
             />
           ) : null}
