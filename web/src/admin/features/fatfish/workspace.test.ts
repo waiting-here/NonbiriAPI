@@ -38,6 +38,23 @@ describe('workspace geometry and history', () => {
     expect(polygonError(changed, selected)).toBeNull();
     expect(px(selectedPolygon(changed, selected)!.outer[1].x) * 64).toBe((a.x + b.x) / 2 + 1);
   });
+  it('counts UTF-8 bytes for snapshots, redo and replacing the current edit', () => {
+    const note = '鱼'.repeat(90000);
+    type Snapshot = { label: string; id: number };
+    let state: History<Snapshot> = { past: [], present: { label: note, id: 0 }, future: [] };
+    for (let i = 1; i <= 35; i++) {
+      state = historyReducer(state, { type: 'commit', value: { label: note, id: i } });
+    }
+    expect(state.past).toHaveLength(30);
+    expect(state.past[0].id).toBe(5);
+    state = historyReducer(state, { type: 'undo' });
+    expect(state.future[0].id).toBe(35);
+    state = historyReducer(state, { type: 'redo' });
+    state = historyReducer(state, { type: 'replace', value: { label: note + note, id: 36 } });
+    expect(state.past).toHaveLength(29);
+    expect(state.past[0].id).toBe(6);
+    expect(historyReducer(state, { type: 'undo' }).present.id).toBe(34);
+  });
   it('retains 100 undo actions, bounds bytes, and drops redo after a new edit', () => {
     let state: History<string> = { past: [], present: '0', future: [] };
     for (let i = 1; i <= 110; i++) state = historyReducer(state, { type: 'commit', value: String(i) });

@@ -8,7 +8,20 @@ export interface History<T> {
 type Action<T> = { type: 'commit' | 'reset' | 'replace'; value: T } | { type: 'undo' | 'redo' };
 const MAX_ENTRIES = 100;
 const MAX_BYTES = 8 * 1024 * 1024;
-const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+// Each edit creates an immutable snapshot. Cache its size, never its
+// contents, so typing in a large level only encodes the new snapshot.
+const sizes = new WeakMap<object, number>();
+const encoder = new TextEncoder();
+function bytes(value: unknown) {
+  if (value && typeof value === 'object') {
+    const known = sizes.get(value);
+    if (known !== undefined) return known;
+    const size = encoder.encode(JSON.stringify(value)).byteLength;
+    sizes.set(value, size);
+    return size;
+  }
+  return encoder.encode(JSON.stringify(value)).byteLength;
+}
 function bounded<T>(state: History<T>): History<T> {
   const past = [...state.past],
     future = [...state.future];
