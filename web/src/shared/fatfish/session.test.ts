@@ -18,7 +18,8 @@ let blockedOpen: Promise<void> | null = null;
 let failWrite = false;
 let closedDatabases = 0;
 let writesWithoutLock = 0;
-vi.mock('./storage', () => ({
+vi.mock('./storage', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./storage')>(),
   requireLocalPlaySupport: () => undefined,
   openFishDatabase: async () => {
     if (blockedOpen) await blockedOpen;
@@ -654,4 +655,130 @@ it('durably saves the automatic terminal submission before sending and retains i
     await expect(session.submit()).rejects.toThrow('reply lost');
     expect(submitted.mock.calls[1][2]).toBe(originalKey);
   } finally { session.dispose(); }
+});
+
+function playable(index: number) {
+  const sample = golden.cases[index];
+  const content = sample.result.content_hash;
+  const prepared: FatFishChallenge = {
+    ...base,
+    content_hash: content,
+    seed_commit: seedCommit(id, 'ffp_test', 'ffn_test', content, decodeHex(sample.seed)),
+  };
+  const playing: FatFishChallenge = {
+    ...active,
+    ...prepared,
+    state: 'active',
+    level: sample.level as unknown as Level,
+    start_at_ms: 1000,
+    end_at_ms: 11000,
+    submit_until_ms: 1811000,
+    seed: sample.seed,
+  };
+  const transport: FatFishChallengeTransport = {
+    prepareScope: 'user:ffp_test:ffn_test:1',
+    prepare: async () => prepared,
+    start: async () => playing,
+    read: async () => playing,
+    submit: async () => ({ ...playing, state: 'verifying' }),
+  };
+  return { sample, transport, playing };
+}
+
+it('recovers the running clock when the first two start responses were lost', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(10_000);
+  const { transport, playing } = playable(11);
+  const start = vi.fn(async () => {
+    throw new Error('missing response');
+  });
+  const read = vi.fn(async () => ({ ...playing, server_now_ms: 1400 }));
+  read.mockRejectedValueOnce(new Error('still offline'));
+  const session = createFatFishSessionController({ ...transport, start, read });
+  try {
+    await session.prepare();
+    await expect(session.start()).rejects.toThrow('missing response');
+    expect(session.snapshot().phase).toBe('prepared');
+    await session.poll();
+    expect(session.snapshot()).toMatchObject({
+      phase: 'running',
+      canPlay: true,
+      state: { tick: 24 },
+    });
+    expect(saved.get(id)).toMatchObject({ expires_at_ms: 10_000 + 1811000 - 1400 });
+    await session.start();
+    expect(start).toHaveBeenCalledTimes(1);
+  } finally {
+    session.dispose();
+  }
+});
+
+it('makes the exact start boundary playable even on a frame with no physics steps', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(10_000);
+  const { transport, playing } = playable(11);
+  const session = createFatFishSessionController({
+    ...transport,
+    start: async () => ({ ...playing, start_at_ms: 4000, end_at_ms: 14000 }),
+  });
+  try {
+    await session.prepare();
+    await session.start();
+    expect(session.snapshot().phase).toBe('waiting');
+    const changed = vi.fn();
+    session.subscribe(changed);
+    vi.spyOn(performance, 'now').mockReturnValue(3000);
+    session.advance();
+    expect(changed).toHaveBeenCalledOnce();
+    expect(session.snapshot()).toMatchObject({
+      phase: 'running',
+      canPlay: true,
+      state: { tick: 0 },
+    });
+    expect(session.serverTimeMS()).toBe(4000);
+  } finally {
+    session.dispose();
+  }
+});
+
+it('starts saving from the pointer event and consumes the final move on the next frame', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(10_000);
+  const { transport } = playable(5);
+  const session = createFatFishSessionController(transport);
+  try {
+    await session.prepare();
+    await session.start();
+    await session.place(2, 64, 64);
+    await session.place(2, -0, 18);
+    await vi.waitFor(() =>
+      expect(saved.get(id)).toMatchObject({ inputs: [[0, 0, 'place', 2, 0, 18]] }),
+    );
+    expect(session.snapshot().state?.tick).toBe(0);
+    vi.spyOn(performance, 'now').mockReturnValue(17);
+    session.advance();
+    expect(session.snapshot().state?.tick).toBe(1);
+    expect(session.snapshot().state?.tools[0]).toMatchObject({ x: 0, y: 18, placed: true });
+  } finally {
+    session.dispose();
+  }
+});
+
+it('finishes on the confirmed tick without an extra animation frame, then submits that result', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(10_000);
+  const { transport, sample } = playable(4);
+  const submit = vi.fn(transport.submit);
+  const session = createFatFishSessionController({ ...transport, submit });
+  try {
+    await session.prepare();
+    await session.start();
+    vi.spyOn(performance, 'now').mockReturnValue(500);
+    await session.finish();
+    expect(session.snapshot().provisional).toEqual(sample.result);
+    expect(saved.get(id)).toMatchObject({ terminal_tick: 30, inputs: [[30, 0, 'finish', 0]] });
+    await session.submit();
+    expect(submit.mock.calls[0][1]).toMatchObject({
+      terminal_tick: 30,
+      inputs: [[30, 0, 'finish', 0]],
+    });
+  } finally {
+    session.dispose();
+  }
 });

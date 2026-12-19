@@ -8,7 +8,7 @@ import type { FatFishChallenge, FatFishChallengeTransport, FatFishSubmission } f
 import { bindCapability, capabilityHash, clearLocalCapability, deleteFishSession, freshKey,
   clearPendingCapability, clearReadOnlyChallenge, isReadOnlyChallenge, markReadOnlyChallenge,
   openFishDatabase, pendingCapability, pruneExpiredFishSessions, readCapability, readFishSession, requireLocalPlaySupport,
-  writeFishSession, type StoredFishSession } from './storage';
+  snapshotFishSession, writeFishSession, type StoredFishSession } from './storage';
 
 export type PlayerPhase = 'idle' | 'prepared' | 'waiting' | 'running' | 'verifying' | 'terminal' | 'read_only' | 'error';
 export interface FatFishPlayerSnapshot {
@@ -71,6 +71,7 @@ export class FatFishSessionController {
   private anchorServerNowMS = 0;
   private highestTick = 0;
   private inputBytes = 2;
+  private lastSnapshot: FatFishPlayerSnapshot | null = null;
   private inputCursor = 0;
   private inputRevision = 0;
   private durableRevision = 0;
@@ -87,12 +88,20 @@ export class FatFishSessionController {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
-  private publish(): void { this.listeners.forEach((listener) => listener()); }
+  private publish(): void {
+    this.lastSnapshot = null;
+    this.listeners.forEach((listener) => listener());
+  }
+  // This clock also advances while a device is suspended. The server owns the
+  // deadline. Reading the display clock must never advance the simulation.
+  serverTimeMS(): number {
+    return this.anchorServerNowMS + Math.max(0, performance.now() - this.anchorMonotonicMS, Date.now() - this.anchorWallMS);
+  }
   get canPlay(): boolean {
     return this.phase === 'running' && !this.engine?.terminal && !this.permanentlyReadOnly;
   }
   snapshot(): FatFishPlayerSnapshot {
-    return {
+    return this.lastSnapshot ??= {
       phase: this.phase, challenge: this.view, state: this.engine?.state() ?? null,
       provisional: this.engine?.terminal ? this.engine.result() : null,
       error: this.error, canPlay: this.canPlay,
@@ -251,7 +260,8 @@ export class FatFishSessionController {
         throw new Error('The challenge content does not match its local record.');
       this.setView(view);
       if (terminalState(view.state)) { await this.clear(); return view; }
-      if (view.state !== 'prepared') await this.installEngine(view);
+      if (view.state === 'active') await this.resumeActive(view);
+      else if (view.state !== 'prepared') await this.installEngine(view);
       if (view.state === 'verifying' && this.record && this.record.submit_key && this.record.terminal_tick !== null &&
           !this.record.accepted) {
         this.record.accepted = true;
@@ -275,7 +285,10 @@ export class FatFishSessionController {
   private async startSerial(): Promise<FatFishChallenge> {
     try {
       this.assertOwner();
-      if (this.view?.state === 'active') return this.view;
+      if (this.view?.state === 'active') {
+        if (!this.engine) await this.resumeActive(this.view);
+        return this.view;
+      }
       if (this.view?.state !== 'prepared') throw new Error('The challenge is not prepared.');
       const record = this.record!;
       if (!record.start_key) record.start_key = freshKey();
@@ -290,9 +303,7 @@ export class FatFishSessionController {
       if (view.state !== 'active') throw new Error('The challenge did not start.');
       if (this.disposed) throw new Error('The challenge view has closed.');
       this.setView(view);
-      record.expires_at_ms = Date.now() + Math.max(0, (view.submit_until_ms ?? view.server_now_ms) - view.server_now_ms);
-      await this.flush();
-      await this.installEngine(view);
+      await this.resumeActive(view);
       return view;
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
@@ -301,6 +312,18 @@ export class FatFishSessionController {
       this.publish();
       throw error;
     }
+  }
+  private async resumeActive(view: FatFishChallenge): Promise<void> {
+    const record = this.record!;
+    // An uncertain start can be confirmed by a later poll or reload. In
+    // either case, replace the one-minute reservation expiry before playing.
+    const expiry = Date.now() + Math.max(0, (view.submit_until_ms ?? view.server_now_ms) - view.server_now_ms);
+    if (!record.accepted && view.submit_until_ms !== null && record.anchor_elapsed_ms === 0 &&
+        record.inputs.length === 0 && record.expires_at_ms !== expiry) {
+      record.expires_at_ms = expiry;
+      await this.flush();
+    }
+    await this.installEngine(view);
   }
   private async installEngine(view: FatFishChallenge): Promise<void> {
     const record = this.record;
@@ -334,20 +357,24 @@ export class FatFishSessionController {
     return this.highestTick;
   }
   advance(maxTicks = 64): void {
-    if (!this.engine || !this.record || this.phase === 'read_only' || this.phase === 'error' || this.disposed) return;
+    if (!this.engine || !this.record || this.phase === 'read_only' || this.phase === 'terminal' || this.phase === 'error' || this.disposed) return;
     const target = this.dueTick();
-    if (this.view?.start_at_ms !== null && this.anchorServerNowMS +
-        Math.max(0, performance.now() - this.anchorMonotonicMS, Date.now() - this.anchorWallMS) < this.view!.start_at_ms! && target === 0) {
-      this.phase = 'waiting';
-      return;
-    }
-    if (this.phase === 'waiting') this.phase = 'running';
+    if (this.view?.start_at_ms != null && this.serverTimeMS() < this.view.start_at_ms && target === 0) return;
+    const started = this.phase === 'waiting';
+    if (started) this.phase = 'running';
     if (this.durableRevision < this.inputRevision) {
       if (!this.pendingWrite) void this.flush().catch(() => undefined);
       return;
     }
     let count = 0;
-    while (!this.engine.terminal && this.engine.tick < target && count++ < maxTicks) {
+    const startTime = performance.now();
+    const last = this.record.inputs.at(-1);
+    // A finish is terminal at the current tick, even between two animation
+    // frames. A long resume yields to input and painting in short batches.
+    while (!this.engine.terminal && count < maxTicks &&
+           (this.engine.tick < target || last?.[2] === 'finish' && last[0] === this.engine.tick)) {
+      if (count && (count % 4) === 0 && performance.now() - startTime >= 8) break;
+      count++;
       const start = this.inputCursor;
       let end = start;
       while (end < this.record.inputs.length && this.record.inputs[end][0] === this.engine.tick) end++;
@@ -367,10 +394,9 @@ export class FatFishSessionController {
       }
       if (this.phase !== 'verifying') this.phase = 'running';
     }
-    if (count) this.publish();
+    if (count || started) this.publish();
     if (this.view?.submit_until_ms !== null && this.view?.submit_until_ms !== undefined &&
-        !this.record.accepted && this.anchorServerNowMS +
-        Math.max(0, performance.now() - this.anchorMonotonicMS, Date.now() - this.anchorWallMS) > this.view.submit_until_ms) {
+        !this.record.accepted && this.serverTimeMS() > this.view.submit_until_ms) {
       void this.clear().catch(() => undefined);
       this.phase = 'error';
       this.error = 'The submission window has ended.';
@@ -381,7 +407,7 @@ export class FatFishSessionController {
     while (this.engine && !this.engine.terminal && this.engine.tick < this.dueTick()) {
       if (this.disposed) throw new Error('The challenge view has closed.');
       if (this.phase === 'error') throw new Error(this.error ?? 'The challenge cannot continue.');
-      if (this.durableRevision < this.inputRevision) await this.flush();
+      if (this.durableRevision < this.inputRevision) await (this.pendingWrite ?? this.flush());
       if (this.disposed) throw new Error('The challenge view has closed.');
       this.advance(128);
       if (!this.engine.terminal && this.engine.tick < this.dueTick())
@@ -405,7 +431,7 @@ export class FatFishSessionController {
     if (!this.engine || !this.record || this.engine.terminal || this.view?.state !== 'active' || this.record.accepted)
       throw new Error('The challenge is no longer accepting actions.');
     if (this.view.start_at_ms === null ||
-        this.anchorServerNowMS + performance.now() - this.anchorMonotonicMS < this.view.start_at_ms)
+        this.serverTimeMS() < this.view.start_at_ms)
       throw new Error('The challenge has not started yet.');
     const tick = this.engine.tick;
     if (tick >= this.engine.level.duration_seconds * TICKS_PER_SECOND) throw new Error('Time is up.');
@@ -437,7 +463,9 @@ export class FatFishSessionController {
       throw error;
     }
     this.inputRevision++;
-    this.publish();
+    // Start the transaction from the input event. Waiting for the next frame
+    // would make every movement stall the following simulation tick.
+    if (input[2] !== 'finish' && !this.pendingWrite) void this.flush().catch(() => undefined);
   }
   place(toolID: number, x: number, y: number): Promise<void> {
     return this.queueAction(async () => {
@@ -445,7 +473,7 @@ export class FatFishSessionController {
           x < -DRAG_BUFFER || x > FIELD_WIDTH + DRAG_BUFFER ||
           y < -DRAG_BUFFER || y > FIELD_HEIGHT + DRAG_BUFFER)
         throw new Error('The tool position is outside the play area.');
-      await this.recordInput([0, 0, 'place', toolID, x, y]);
+      await this.recordInput([0, 0, 'place', toolID, x || 0, y || 0]);
     });
   }
   returnTool(toolID: number): Promise<void> {
@@ -460,8 +488,9 @@ export class FatFishSessionController {
       if (!stars(this.engine.level.thresholds, fed, this.engine.level.bowls, current.bowls)[1])
         throw new Error('The minimum fish and bowl goals have not been met.');
       await this.recordInput([0, 0, 'finish', 0]);
-      this.advance(1);
+      this.record!.terminal_tick = this.engine.tick;
       await this.flush();
+      this.advance(1);
     });
   }
   async flush(): Promise<void> {
@@ -469,11 +498,12 @@ export class FatFishSessionController {
     const record = this.record!;
     record.anchor_wall_ms = Date.now();
     record.anchor_elapsed_ms = Math.max(0, Math.floor(this.highestTick * 1000 / TICKS_PER_SECOND));
-    const snapshot = structuredClone(record);
+    const snapshot = snapshotFishSession(record);
+    const bytes = this.inputBytes;
     const revision = this.inputRevision;
     const write = this.writeTail.catch(() => undefined).then(async () => {
       const db = await this.databaseReady();
-      await writeFishSession(db, snapshot);
+      await writeFishSession(db, snapshot, bytes);
     });
     this.writeTail = write;
     this.pendingWrite = write;
@@ -560,7 +590,10 @@ export class FatFishSessionController {
       }
       this.setView(view);
       if (terminalState(view.state)) await this.clear();
-      else if (record.accepted && record.accepted_at_ms !== null &&
+      else if (view.state === 'active' && !this.engine) {
+        try { await this.resumeActive(view); }
+        catch (error) { return this.fail(error); }
+      } else if (record.accepted && record.accepted_at_ms !== null &&
                Date.now() > record.accepted_at_ms + 600000) {
         await this.clear();
         this.phase = 'error';

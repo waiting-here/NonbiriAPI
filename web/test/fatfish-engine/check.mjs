@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from '@playwright/test';
 import { createServer } from 'vite';
+import { checkStorage } from './storage.mjs';
 
 const browsers = { chromium, firefox, webkit };
 const selected = process.argv.slice(2);
@@ -145,7 +146,10 @@ try {
           elapsed_ms: Math.round(performance.now() - started),
         };
       });
-      console.log(JSON.stringify({ browser: name, version: browser.version(), ...result }));
+      const storage = await checkStorage(page);
+      console.log(
+        JSON.stringify({ browser: name, version: browser.version(), ...result, storage }),
+      );
     } finally {
       await browser.close();
     }

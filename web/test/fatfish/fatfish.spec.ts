@@ -198,7 +198,7 @@ async function recordedInputs(page: Page, hash: string): Promise<InputTuple[]> {
       indexedDB.databases().then((databases) => {
         if (!databases.some((database) => database.name === 'nonbiri-fatfish-inputs-v1')) return [];
         return new Promise<InputTuple[]>((resolve, reject) => {
-          const request = indexedDB.open('nonbiri-fatfish-inputs-v1', 1);
+          const request = indexedDB.open('nonbiri-fatfish-inputs-v1');
           request.onerror = () => reject(request.error);
           request.onsuccess = () => {
             const db = request.result;
@@ -207,14 +207,22 @@ async function recordedInputs(page: Page, hash: string): Promise<InputTuple[]> {
               reject(new Error('The durable input store is missing.'));
               return;
             }
-            const transaction = db.transaction('sessions', 'readonly');
+            const transaction = db.transaction(['sessions', 'input-batches'], 'readonly');
             const records = transaction.objectStore('sessions').getAll();
             let inputs: InputTuple[] = [];
             records.onsuccess = () => {
               const match = (
-                records.result as { content_hash: string; inputs: InputTuple[] }[]
+                records.result as { id: string; content_hash: string; inputs: InputTuple[] }[]
               ).find((record) => record.content_hash === expectedHash);
-              inputs = match?.inputs ?? [];
+              if (!match) return;
+              const prefix = transaction
+                .objectStore('input-batches')
+                .getAll(IDBKeyRange.bound([match.id, 0], [match.id, 72000]));
+              prefix.onsuccess = () => {
+                inputs = (prefix.result as { inputs: InputTuple[] }[])
+                  .flatMap((b) => b.inputs)
+                  .concat(match.inputs);
+              };
             };
             transaction.oncomplete = () => {
               db.close();
