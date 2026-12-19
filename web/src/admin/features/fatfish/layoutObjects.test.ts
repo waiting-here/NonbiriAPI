@@ -12,7 +12,7 @@ import {
 } from './draft';
 import { nearestPlacement, selectionBounds } from './editorState';
 import { duplicate, addObject, withFish, removeObject } from './layoutObjects';
-import { transformDrag, transformItem } from './transformItem';
+import { transformDrag, transformItem, rotationSide } from './transformItem';
 import { Engine } from '@shared/fatfish/engine/engine';
 
 const middle = { x: unit(240), y: unit(280) };
@@ -70,6 +70,18 @@ describe('draft layout', () => {
     copy.level.gates[1].switch_ids.length = 0;
     expect(copy.level.gates[0]).toEqual(gate.level.gates[0]);
   });
+  it('keeps the rotation handle off a close neighbour and inside the workbench', () => {
+    const next = addObject(blankLevel(), 'gates');
+    const pair = addObject(next.level, 'switches');
+    const close = moveSelection(pair.level, pair.selection, 0, unit(48), false);
+    expect(rotationSide(close, pair.selection, 1)).toEqual({ x: -1, y: 0 });
+    const free = moveSelection(close, pair.selection, unit(95), 0, false);
+    expect(rotationSide(free, pair.selection, 1)).toEqual({ x: 0, y: -1 });
+    const edge = addObject(blankLevel(), 'tools', 'memory');
+    edge.level.tools[0].y = unit(-100);
+    expect(rotationSide(edge.level, edge.selection, 1).y).not.toBe(-1);
+  });
+
   it('moves slanted contours as a unit and rotates holes around the correct center', () => {
     const { level, selection } = addObject(blankLevel(), 'tools', 'memory');
     level.tools[0].polygon.holes = [rect(unit(6), unit(-12), unit(6), unit(16)).outer];

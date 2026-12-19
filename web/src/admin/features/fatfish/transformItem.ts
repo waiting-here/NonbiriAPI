@@ -1,10 +1,58 @@
 import type { Level, Point } from '@shared/fatfish/engine/types';
-import { FIELD_WIDTH, FIELD_HEIGHT } from '@shared/fatfish/engine/types';
+import { DRAG_BUFFER, FIELD_WIDTH, FIELD_HEIGHT } from '@shared/fatfish/engine/types';
 import { cloneLevel, moveSelection, snap, unit, type Selection } from './draft';
-import { type Bounds, selectionBounds } from './editorState';
+import { type Bounds, selectionBounds, objectLabels } from './editorState';
 import { selectedPolygon } from './polygonEdit';
 
 export type Handle = 'resize' | 'rotate';
+
+// Choose once for the committed layout. Following the moving preview would
+// flip the handle under the pointer while resizing or rotating a piece.
+export function rotationSide(level: Level, selection: Selection, scale: number): Point {
+  const box = selectionBounds(level, selection);
+  const space = unit(32 * scale);
+  const padding = unit(16 * scale);
+  const nearby = Object.keys(objectLabels).flatMap((key) => {
+    const kind = key as Selection['kind'];
+    return level[kind]
+      .filter((entry) => entry.id !== selection.id)
+      .map((entry) => selectionBounds(level, { kind, id: entry.id }));
+  });
+  const sides = [
+    { x: 0, y: -1 },
+    { x: -1, y: 0 },
+    { x: 0, y: 1 },
+    { x: 1, y: 0 },
+  ];
+  let best = sides[0],
+    rank = Infinity;
+  for (const side of sides) {
+    const x = box.x + side.x * (box.width / 2 + space),
+      y = box.y + side.y * (box.height / 2 + space);
+    if (
+      x < -DRAG_BUFFER + padding ||
+      y < -DRAG_BUFFER + padding ||
+      x > FIELD_WIDTH + DRAG_BUFFER - padding ||
+      y > FIELD_HEIGHT + DRAG_BUFFER - padding
+    )
+      continue;
+    let conflicts = 0;
+    for (const other of nearby) {
+      if (
+        Math.abs(other.x - x) < other.width / 2 + padding &&
+        Math.abs(other.y - y) < other.height / 2 + padding
+      )
+        conflicts++;
+    }
+    if (conflicts < rank) {
+      best = side;
+      rank = conflicts;
+    }
+    if (!rank) break;
+  }
+  return best;
+}
+
 const angleSteps = 4096;
 const wrap = (value: number) => ((value % angleSteps) + angleSteps) % angleSteps;
 const int = (value: number) => Math.round(value) || 0;

@@ -1,6 +1,8 @@
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 
 const keys = {
+  draw_place: 'admin.fatfish.workspace.draw_place',
+  sample_figures: 'admin.fatfish.workspace.sample_figures',
   duplicate_item: 'admin.fatfish.workspace.duplicate_item',
   object_list: 'admin.fatfish.workspace.object_list',
   object_none: 'admin.fatfish.workspace.object_none',

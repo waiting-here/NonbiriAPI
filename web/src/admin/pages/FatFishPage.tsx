@@ -10,6 +10,7 @@ import { useActivityText } from '@shared/limitedactivities/copy';
 import { LevelManager } from '../features/fatfish/LevelEditor';
 import { PeriodManager } from '../features/fatfish/PeriodEditor';
 import '../features/fatfish/fatfish.css';
+import '../features/fatfish/studio.css';
 export function FatFishPage() {
   const text = useActivityText();
   const copy = usePictureBookText();

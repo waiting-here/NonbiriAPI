@@ -1,5 +1,7 @@
+import { StudioFrame } from './StudioFrame';
+import { EditorIcon } from './EditorIcon';
 import { MoreMenu } from '@shared/components/ui/MoreMenu';
-import { Field, Fields, Fold } from '@shared/components/ui';
+import { Field, Fold } from '@shared/components/ui';
 import { LevelTrial } from './LevelTrial';
 import { DraftRun } from './draftRun';
 import { useActivityText } from '@shared/limitedactivities/copy';
@@ -11,11 +13,12 @@ import {
   describeIssue,
   issueSelection,
   nearestPlacement,
+  selectionCenter,
   objectLabels,
   readiness,
 } from './editorState';
 import { SimplePager } from '@shared/operations/SimplePager';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { toolCopy, useFatFishText } from './copy';
@@ -51,6 +54,7 @@ import {
   type ObjectKind,
   type Selection,
   unit,
+  snap,
 } from './draft';
 import { transformItem } from './transformItem';
 import { addObject, duplicate, removeObject, limits } from './layoutObjects';
@@ -177,7 +181,7 @@ function LevelSettingsSection({
   return (
     <section id="fatfish-level-settings" className="fatfish-inspector">
       {showHeading ? <h3>{text('level_settings')}</h3> : null}
-      <Fields>
+      <div className="ff-rules">
         <NumberField
           label={text('duration_seconds')}
           min={10}
@@ -192,6 +196,8 @@ function LevelSettingsSection({
           value={level.speed_pixels_per_second}
           onChange={(speed_pixels_per_second) => onCommit({ ...level, speed_pixels_per_second })}
         />
+      </div>
+      <div className="ff-targets">
         {level.thresholds.map((value, index) => (
           <NumberField
             key={index}
@@ -206,7 +212,7 @@ function LevelSettingsSection({
             }}
           />
         ))}
-      </Fields>
+      </div>
       <button
         type="button"
         disabled={!level.fish.length}
@@ -271,6 +277,10 @@ function LevelDraftEditor({
     [choice, setSelected] = useState<Selection | null>(null);
   const selected =
     choice && level[choice.kind].some((item) => item.id === choice.id) ? choice : null;
+  const detailPanel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (detailPanel.current) detailPanel.current.scrollTop = 0;
+  }, [selected?.kind, selected?.id]);
   const [canvasPending, setCanvasPending] = useState(false),
     [inspectorPending, setInspectorPending] = useState(false);
   const geometryPending = canvasPending || inspectorPending;
@@ -283,6 +293,15 @@ function LevelDraftEditor({
     titleInput = useRef<HTMLInputElement>(null),
     fileInput = useRef<HTMLInputElement>(null);
   const [showExamples, setShowExamples] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const results = useRef<HTMLDivElement>(null);
+  const board = useRef<HTMLDivElement>(null);
+  const revealResults = () =>
+    requestAnimationFrame(() => {
+      const panel = results.current;
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView?.({ block: 'start' });
+    });
   const [notice, setNotice] = useState('');
   const [error, setError] = useState<unknown>(null),
     [serverValidation, setServerValidation] = useState<VersionRecord | null>(null);
@@ -387,6 +406,7 @@ function LevelDraftEditor({
         validateKey: intent.current.validateKey,
       });
       intent.current = null;
+      revealResults();
     } catch (cause) {
       if (!responseOutcomeUnknown(cause)) intent.current = null;
       setError(cause);
@@ -394,7 +414,8 @@ function LevelDraftEditor({
   };
   const deleteUncertain = deletion.isError && responseOutcomeUnknown(deletion.error);
   const uncertain = save.isError && responseOutcomeUnknown(save.error);
-  const editingLocked = save.isPending || uncertain || deletion.isPending || deleteUncertain;
+  const editingLocked =
+    play.isPending || save.isPending || uncertain || deletion.isPending || deleteUncertain;
   const { mayReplace, dialog: leaveDialog } = useDraftGuard(
     dirty || editingLocked || play.isPending || geometryPending,
   );
@@ -491,13 +512,14 @@ function LevelDraftEditor({
       ...(gate.switch_ids ?? []),
       kind === 'switches' ? pair.selection.id : selected.id,
     ];
+    const center = selectionCenter(visualLevel, selected);
+    const step = center.x < unit(240) ? 96 : -96;
     selectAdded({
       ...pair,
-      level: nearestPlacement(
-        pair.level,
-        pair.selection,
-        canvas.current?.center() ?? { x: unit(240), y: unit(280) },
-      ),
+      level: nearestPlacement(pair.level, pair.selection, {
+        x: snap(center.x + unit(step), grid),
+        y: snap(center.y, grid),
+      }),
     });
   };
   const place = (plan: Plan) => {
@@ -725,16 +747,43 @@ function LevelDraftEditor({
   ];
 
   return (
-    <div className="fatfish-editor">
+    <StudioFrame expanded={expanded} onExpanded={setExpanded}>
       {leaveDialog}
       {confirmDeletion.dialog}
       <section className="fatfish-toolbar">
-        <div className="fatfish-editor-heading">
-          <h2>{initial ? text('edit_level_draft') : text('new_level_draft')}</h2>
+        <div className="fatfish-editor-heading" ref={board}>
+          <div className="ff-draft-heading">
+            <h2>{initial ? text('edit_level_draft') : text('new_level_draft')}</h2>
+            <span data-dirty={dirty || geometryPending}>
+              {dirty || geometryPending
+                ? text('studio_pending')
+                : levelID
+                  ? text('studio_saved')
+                  : text('studio_ready')}
+            </span>
+          </div>
+          <button
+            className="ff-examples-open"
+            type="button"
+            aria-expanded={showExamples}
+            disabled={editingLocked}
+            onClick={() => setShowExamples((value) => !value)}
+          >
+            <EditorIcon name="examples" />
+            {text('studios_examples')}
+          </button>
           <MoreMenu label={text('file_menu')} trigger={text('file_menu')} items={fileItems} />
+          <button
+            className="ff-expand"
+            type="button"
+            aria-label={expanded ? text('studio_leave') : text('studio_enter')}
+            title={expanded ? text('studio_leave') : text('studio_enter')}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <EditorIcon name={expanded ? 'close' : 'open'} />
+            <span>{expanded ? text('studio_leave') : text('studio_enter')}</span>
+          </button>
         </div>
-        <p>{text('editor_flow')}</p>
-        <p className="fatfish-mobile-only">{text('mobile_advice')}</p>
         {level.engine_version !== ENGINE_VERSION && (
           <div>
             <p>{text('legacy_rules_notice')}</p>
@@ -748,37 +797,35 @@ function LevelDraftEditor({
             <p>{text('conversion_keeps_the_layout_speed_and_other_settings')}</p>
           </div>
         )}
-        <div inert={editingLocked}>
-          <Fields columns={1}>
-            <Field label={text('title')}>
-              {(props) => (
-                <input
-                  {...props}
-                  ref={titleInput}
-                  value={title}
-                  maxLength={128}
-                  onChange={(event) => editText('title', event.target.value)}
-                  onBlur={() => {
-                    lastField.current = null;
-                  }}
-                />
-              )}
-            </Field>
-            <Field size="long" label={text('description')}>
-              {(props) => (
-                <textarea
-                  {...props}
-                  rows={3}
-                  value={description}
-                  maxLength={4096}
-                  onChange={(event) => editText('description', event.target.value)}
-                  onBlur={() => {
-                    lastField.current = null;
-                  }}
-                />
-              )}
-            </Field>
-          </Fields>
+        <div className="ff-meta" inert={editingLocked}>
+          <Field label={text('title')}>
+            {(props) => (
+              <input
+                {...props}
+                ref={titleInput}
+                value={title}
+                maxLength={128}
+                onChange={(event) => editText('title', event.target.value)}
+                onBlur={() => {
+                  lastField.current = null;
+                }}
+              />
+            )}
+          </Field>
+          <Field size="long" label={text('description')}>
+            {(props) => (
+              <textarea
+                {...props}
+                rows={1}
+                value={description}
+                maxLength={4096}
+                onChange={(event) => editText('description', event.target.value)}
+                onBlur={() => {
+                  lastField.current = null;
+                }}
+              />
+            )}
+          </Field>
         </div>
         <input
           ref={fileInput}
@@ -794,7 +841,7 @@ function LevelDraftEditor({
         />
         {showExamples && (
           <div inert={editingLocked}>
-            <p className="muted">{text('import_help')}</p>
+            <p className="muted ff-example-help">{text('import_help')}</p>
             <ExamplePicker
               onImport={async (example) => {
                 if (!(await mayReplace(text('discard_unsaved_draft_and_load_example')))) return;
@@ -820,7 +867,11 @@ function LevelDraftEditor({
             <code>{serverValidation.content_hash}</code>
           </Fold>
         )}
-        {notice && <p role="status">{notice}</p>}
+        {notice && (
+          <p className="ff-studio-notice" role="status">
+            {notice}
+          </p>
+        )}
         {error ? <ErrorState error={error} /> : null}
         {uncertain && (
           <p role="status">
@@ -876,7 +927,13 @@ function LevelDraftEditor({
             canRedo={!!history.state.future.length}
           />
         </div>
-        <div className="ff-editor-detail" inert={editingLocked}>
+        <div
+          ref={detailPanel}
+          className="ff-editor-detail"
+          inert={editingLocked}
+          role="region"
+          aria-label={text('inspector_label')}
+        >
           <div className="ff-selection-actions">
             <select
               aria-label={text('object_list')}
@@ -916,6 +973,7 @@ function LevelDraftEditor({
                   disabled={geometryPending || level[selected.kind].length >= limits[selected.kind]}
                   onClick={copySelected}
                 >
+                  <EditorIcon name="duplicate" />
                   {text('duplicate_item')}
                 </button>
                 <button
@@ -1025,6 +1083,7 @@ function LevelDraftEditor({
             aria-describedby="fatfish-readiness"
             onClick={() => void submit()}
           >
+            <EditorIcon name="save" />
             {uncertain ? text('retry_same_save') : text('save_draft')}
           </button>
           <button
@@ -1034,6 +1093,7 @@ function LevelDraftEditor({
             title={trialDisabled ? issueSummary : activityText('fish.localOnly')}
             onClick={startTrial}
           >
+            <EditorIcon name="trial" />
             {activityText('fish.local')}
           </button>
           <button
@@ -1043,6 +1103,7 @@ function LevelDraftEditor({
             aria-describedby="fatfish-readiness"
             onClick={() => void playThisLevel()}
           >
+            <EditorIcon name="verify" />
             {play.isError && responseOutcomeUnknown(play.error)
               ? text('continue_preparing_this_playtest')
               : text('playtest_this_level')}
@@ -1074,6 +1135,19 @@ function LevelDraftEditor({
           </div>
         </div>
       </div>
+      <div className="ff-board-links">
+        <Fold plain title={text('shortcuts')}>
+          <p>{text('editor_shortcuts')}</p>
+          <p>
+            {text('resize_hint')} {text('rotate_hint')}
+          </p>
+        </Fold>
+        <p>{text('trial_available')}</p>
+        <button type="button" onClick={revealResults}>
+          <EditorIcon name="layers" />
+          {text('open_results')}
+        </button>
+      </div>
       {trial ? (
         <LevelTrial
           initial={trial}
@@ -1082,24 +1156,38 @@ function LevelDraftEditor({
           onClose={() => setTrial(null)}
         />
       ) : null}
-      <PlaytestPane ref={playtest} />
-      {levelID ? (
-        <div inert={editingLocked}>
-          <VersionShelf
-            levelID={levelID}
-            onPlay={(version) => {
-              const matched =
-                !ready.issues.length &&
-                !ready.pending &&
-                contentHash(level) === version.content_hash;
-              void playtest.current
-                ?.prepare({ ...version, title, hint: matched ? description : undefined })
-                .catch(setError);
-            }}
-          />
-        </div>
-      ) : null}
-    </div>
+      <div className="ff-results" ref={results} tabIndex={-1}>
+        <PlaytestPane ref={playtest} />
+        {levelID ? (
+          <div inert={editingLocked}>
+            <VersionShelf
+              levelID={levelID}
+              onPlay={(version) => {
+                const matched =
+                  !ready.issues.length &&
+                  !ready.pending &&
+                  contentHash(level) === version.content_hash;
+                void playtest.current
+                  ?.prepare({ ...version, title, hint: matched ? description : undefined })
+                  .then(revealResults)
+                  .catch(setError);
+              }}
+            />
+          </div>
+        ) : null}
+        <button
+          type="button"
+          className="ff-return"
+          onClick={() => {
+            board.current?.scrollIntoView?.({ block: 'start' });
+            titleInput.current?.focus({ preventScroll: true });
+          }}
+        >
+          <EditorIcon name="up" />
+          {text('board_label')}
+        </button>
+      </div>
+    </StudioFrame>
   );
 }
 
@@ -1126,7 +1214,7 @@ export function LevelManager() {
   return (
     <div className="fatfish-manager">
       {switching.dialog}
-      <aside className="fatfish-directory">
+      <aside className="fatfish-directory ff-level-directory">
         <h2>{text('level_directory')}</h2>
         <button type="button" onClick={() => switchTo(null)}>
           {text('new_level')}
@@ -1142,6 +1230,7 @@ export function LevelManager() {
                 <li key={item.id}>
                   <button
                     type="button"
+                    title={item.title}
                     aria-current={selectedID === item.id ? 'page' : undefined}
                     onClick={() => switchTo(item.id)}
                   >

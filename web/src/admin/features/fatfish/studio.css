@@ -1,0 +1,902 @@
+/* Use the available panel width, including when the admin navigation is open. */
+.fatfish-admin .ff-level-directory {
+  gap: 0.375rem 0.65rem;
+  padding: 0.55rem 0.75rem;
+}
+.fatfish-admin .ff-level-directory h2 {
+  font-size: 1rem;
+  width: auto;
+}
+.fatfish-admin .ff-level-directory ul {
+  max-height: 6.7rem;
+  overflow: auto;
+  align-items: start;
+  gap: 0.25rem;
+}
+.fatfish-admin .ff-level-directory li {
+  width: auto;
+  max-width: 100%;
+}
+.fatfish-admin .ff-level-directory li button {
+  min-height: 2.7rem;
+  max-width: min(17rem, 100%);
+  padding: 0.38rem 0.62rem;
+  font-size: var(--nb-font-size-sm);
+}
+.fatfish-admin .fatfish-editor {
+  --ff-bar: 6.5rem;
+  --ff-height: min(66dvh, 53rem);
+  --ff-pad: 0.65rem;
+  container: ff-editor / inline-size;
+  font-size: var(--nb-font-size-sm);
+}
+.fatfish-admin .fatfish-editor.is-immersive {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--nb-z-dialog) - 3);
+  --ff-height: max(21rem, 100dvh - 18rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: max(0.6rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: var(--nb-color-surface);
+  scrollbar-gutter: stable;
+}
+.fatfish-editor
+  :is(.fatfish-toolbar, .ff-board-links, .ff-results, .fatfish-bottom-bar, .fatfish-editor-body) {
+  max-width: 110rem;
+  margin-inline: auto;
+}
+.fatfish-editor :is(.ff-results, .fatfish-editor-heading) {
+  scroll-margin-top: 5rem;
+}
+.fatfish-editor.is-immersive :is(.ff-results, .fatfish-editor-heading) {
+  scroll-margin-top: 0.8rem;
+}
+.fatfish-editor .ff-a11y {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ff-editor-icon {
+  flex: none;
+  vertical-align: middle;
+  pointer-events: none;
+}
+.fatfish-admin
+  .fatfish-editor
+  :is(.ff-editor-detail, .fatfish-toolbar, .fatfish-palette, .ff-map-controls)
+  :is(h2, h3, h4, p) {
+  margin: 0;
+}
+.fatfish-admin
+  .fatfish-editor
+  :is(
+    .fatfish-editor-heading,
+    .ff-palette-heading,
+    .fatfish-bottom-actions,
+    .ff-selection-actions,
+    .fatfish-canvas-toolbar,
+    .ff-board-links,
+    .ff-results,
+    .ff-map-controls
+  )
+  button:has(> .ff-editor-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+.fatfish-admin .fatfish-editor-heading,
+.fatfish-admin .ff-palette-heading,
+.fatfish-admin .ff-draft-heading,
+.fatfish-admin .ff-board-links {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.fatfish-admin .ff-draft-heading {
+  margin-right: auto;
+  gap: 0.4rem 0.8rem;
+}
+.fatfish-admin .ff-draft-heading h2 {
+  font-size: 1.14rem;
+}
+.fatfish-admin .ff-draft-heading span {
+  color: var(--nb-color-success);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.ff-draft-heading span::before {
+  content: '';
+  width: 0.44rem;
+  height: 0.44rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.fatfish-admin .ff-draft-heading [data-dirty='true'] {
+  color: var(--nb-color-warning);
+}
+.fatfish-admin .fatfish-editor-heading button {
+  padding: 0.38rem 0.68rem;
+  min-height: 2.5rem;
+}
+.fatfish-admin .fatfish-editor .ff-expand {
+  color: var(--nb-color-accent);
+  border-color: var(--nb-color-accent);
+}
+.fatfish-admin .fatfish-toolbar {
+  display: grid;
+  gap: 0.45rem;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 0.7rem;
+}
+.fatfish-admin .ff-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: 1rem;
+}
+.fatfish-admin .ff-meta .nb-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.55rem;
+  max-width: none;
+  margin: 0;
+}
+.fatfish-admin .ff-meta :is(input:not([type='checkbox']):not([type='file']), textarea) {
+  width: 100%;
+  height: 2.55rem;
+  min-height: 2.55rem;
+  max-height: 12rem;
+  line-height: 1.4;
+  padding: 0.55rem 0.65rem;
+  resize: vertical;
+}
+.fatfish-admin .ff-meta textarea:not(:focus) {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+  resize: none;
+}
+.fatfish-admin .ff-meta textarea:focus {
+  min-height: 4.7rem;
+}
+.fatfish-admin .ff-studio-notice {
+  color: var(--nb-color-success);
+}
+.fatfish-admin .fatfish-examples {
+  border: 1px solid var(--nb-color-border);
+  background: var(--nb-color-surface-muted);
+  border-radius: var(--nb-radius-md);
+  padding: var(--ff-pad);
+}
+.ff-example-gallery {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.fatfish-admin .ff-example-gallery button {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  align-items: start;
+  min-width: 0;
+  gap: 0.35rem;
+  text-align: left;
+  padding: 0.35rem;
+}
+.fatfish-admin .ff-example-gallery small {
+  color: var(--nb-color-text-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.ff-example-mini {
+  display: grid;
+  width: 100%;
+  max-width: 9rem;
+  place-items: center;
+  aspect-ratio: 736 / 816;
+  margin: auto;
+}
+.ff-example-mini .fatfish-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  border-radius: var(--nb-radius-sm);
+  border: 0;
+  box-shadow: none;
+}
+.fatfish-admin .ff-example-help {
+  margin-block: 0.45rem;
+}
+.fatfish-admin .fatfish-examples .fatfish-actions {
+  margin: 0.5rem 0 0;
+  align-items: end;
+  gap: 0.75rem;
+}
+.fatfish-admin .fatfish-examples .fatfish-actions > p {
+  flex: 1 1 13rem;
+  align-self: center;
+}
+.fatfish-admin .fatfish-examples .nb-form-actions {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Board, toolbox and inspector */
+.fatfish-admin .fatfish-editor-body {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-areas: 'parts board detail';
+  grid-template-columns: clamp(10.5rem, 18%, 15.5rem) minmax(0, 1fr) clamp(13.75rem, 24%, 21rem);
+  align-items: start;
+}
+.fatfish-editor-body > * {
+  min-width: 0;
+}
+.fatfish-editor-body .fatfish-palette {
+  grid-area: parts;
+}
+.fatfish-editor-body .ff-editor-map {
+  grid-area: board;
+  container: ff-map / inline-size;
+}
+.fatfish-editor-body .ff-editor-detail {
+  grid-area: detail;
+}
+.fatfish-admin .fatfish-editor-body :is(.fatfish-palette, .ff-editor-detail) {
+  padding: 0 var(--ff-pad) var(--ff-pad);
+  border: 1px solid var(--nb-color-border);
+  border-radius: var(--nb-radius-md);
+  background: var(--nb-color-surface-muted);
+  height: calc(var(--ff-height) + var(--ff-bar));
+  overflow: auto;
+  overscroll-behavior: auto;
+  scroll-padding-top: 3.9rem;
+}
+.fatfish-admin .ff-palette-heading,
+.fatfish-admin .ff-selection-actions {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  padding-block: 0.55rem;
+  background: var(--nb-color-surface-muted);
+}
+.fatfish-admin .ff-palette-heading {
+  justify-content: space-between;
+}
+.fatfish-admin .ff-palette-heading h3,
+.fatfish-admin .ff-editor-detail h3 {
+  font-size: 1rem;
+  line-height: 1.4;
+}
+.fatfish-admin .fatfish-palette .nb-toggle {
+  display: flex;
+  gap: 0.42rem;
+  padding: 0.1rem 0;
+  min-height: 2.4rem;
+  font-size: var(--nb-font-size-sm);
+}
+.fatfish-admin .ff-tile-tray h4 {
+  font-size: 0.88rem;
+  margin: 0.95rem 0 0.45rem;
+  color: var(--nb-color-text-muted);
+}
+.fatfish-admin :is(.fatfish-palette-buttons, .fatfish-tool-palette) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(4rem, 100%), 1fr));
+  gap: 0.35rem;
+}
+.fatfish-admin .fatfish-palette button.ff-palette-piece {
+  border-color: var(--nb-color-border);
+  min-width: 0;
+  padding: 0.34rem 0.15rem;
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+  -webkit-touch-callout: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+.fatfish-admin .fatfish-palette button.ff-palette-piece:active {
+  cursor: grabbing;
+}
+.ff-palette-piece img,
+.ff-fish-swatch {
+  height: 2.3rem;
+  width: 2.9rem;
+  object-fit: contain;
+  pointer-events: none;
+}
+.ff-fish-swatch {
+  width: 2.3rem;
+  background: url('/assets/fatfish/character/walk.png') no-repeat 2.5% 65% / 447% auto;
+}
+.fatfish-admin .ff-tile-tray button.ff-palette-piece:hover:not(:disabled),
+.fatfish-admin .ff-example-gallery button:hover:not(:disabled) {
+  border-color: var(--nb-color-accent);
+  background: var(--nb-color-surface-emphasis);
+}
+.fatfish-admin
+  .fatfish-editor
+  :is(.ff-example-gallery, .ff-tile-tray, .fatfish-modes, .fatfish-heading-buttons)
+  button[aria-pressed='true'] {
+  color: var(--nb-color-accent);
+  background: var(--nb-color-accent-soft);
+  border-color: var(--nb-color-accent);
+}
+.fatfish-admin .fatfish-palette .fatfish-heading-buttons,
+.fatfish-admin .ff-editor-detail .fatfish-heading-buttons {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 12rem;
+  margin-inline: auto;
+}
+.ff-heading-now {
+  grid-area: 2/2;
+  place-self: center;
+  font-size: 1.4rem;
+  line-height: 1;
+  color: var(--nb-color-accent);
+}
+.fatfish-admin .ff-shoal .nb-field {
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+}
+.fatfish-admin .ff-shoal .nb-field__label {
+  font-size: 0.8rem;
+}
+@container ff-editor (width >= 47rem) {
+  .fatfish-editor-body .fatfish-palette {
+    display: flex;
+    flex-direction: column;
+  }
+  .ff-tile-tray {
+    order: 1;
+  }
+  .fatfish-admin .ff-shoal .fatfish-heading {
+    margin-block: 0 0.7rem;
+  }
+}
+.fatfish-admin .ff-shoal {
+  margin-top: 0.6rem;
+  border-block-start: 1px solid var(--nb-color-border);
+  padding-block-start: 0.55rem;
+}
+.ff-heading-meta > label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: space-between;
+}
+.fatfish-admin .ff-heading-meta > label select {
+  width: 4.5rem;
+}
+
+.fatfish-admin .fatfish-editor-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.fatfish-admin .fatfish-canvas-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.22rem;
+}
+.fatfish-admin .fatfish-canvas-toolbar > div {
+  display: flex;
+  align-items: center;
+  gap: 0.18rem;
+}
+.fatfish-admin .fatfish-canvas-toolbar button,
+.fatfish-admin .ff-tools-toggles .nb-toggle {
+  background: var(--nb-color-surface);
+  color: var(--nb-color-text);
+  border: 1px solid var(--nb-color-border);
+  border-radius: var(--nb-radius-control);
+  min-width: 2.55rem;
+  min-height: 2.6rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  padding: 0.32rem 0.43rem;
+}
+.fatfish-admin .ff-tools-toggles .nb-toggle__indicator {
+  display: none;
+}
+.ff-tools-toggles .nb-toggle__text strong > span[aria-hidden] {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+  color: inherit;
+}
+.ff-tools-toggles .nb-toggle__text span {
+  color: inherit;
+  font-weight: 600;
+}
+.ff-tools-toggles .nb-toggle[data-focus-visible] {
+  outline: none;
+  box-shadow: var(--nb-focus-ring);
+}
+.fatfish-admin .ff-tools-toggles .nb-toggle[data-selected] {
+  background: var(--nb-color-accent-soft);
+  border-color: var(--nb-color-accent);
+  color: var(--nb-color-accent);
+}
+.fatfish-admin .fatfish-zoom button {
+  font-size: 1.18rem;
+  font-variant-numeric: tabular-nums;
+}
+.fatfish-admin .fatfish-zoom button span {
+  font-size: 0.82rem;
+}
+.fatfish-admin .fatfish-canvas-wrap {
+  height: var(--ff-height);
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+.fatfish-admin .fatfish-editor-viewport {
+  container-type: size;
+  height: 100%;
+  display: flex;
+  align-items: flex-start;
+  background: var(--nb-color-surface-muted);
+  box-shadow: inset 0 0 0 1px var(--nb-color-border);
+  scrollbar-width: thin;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--nb-radius-md);
+}
+.fatfish-admin .fatfish-level-stage {
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.fatfish-admin .fatfish-level-stage:has(.fatfish-level-map:focus-visible) {
+  box-shadow: var(--nb-focus-ring);
+}
+.fatfish-admin .ff-map-controls {
+  display: grid;
+  gap: 0.4rem;
+  align-items: center;
+  min-height: 2.65rem;
+}
+.fatfish-admin .ff-map-controls p {
+  text-align: center;
+  line-height: 1.5;
+}
+.fatfish-admin .ff-map-controls :is(.fatfish-geometry-mode .nb-toggle, .fatfish-actions) {
+  margin: 0;
+  padding: 0.2rem 0;
+}
+.fatfish-admin .fatfish-modes {
+  display: flex;
+  gap: 0.28rem;
+}
+.fatfish-admin .fatfish-modes button {
+  flex: 1 1 auto;
+  min-height: 2.55rem;
+  padding: 0.32rem;
+}
+.fatfish-admin .fatfish-placement-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  color: var(--nb-color-accent);
+  font-weight: 600;
+}
+.fatfish-admin .fatfish-placement-notice button {
+  flex-shrink: 0;
+  min-height: 2.55rem;
+  padding: 0.3rem 0.45rem;
+}
+.fatfish-admin .fatfish-editor-workspace > p[role='status'] {
+  color: var(--nb-color-danger);
+  margin: 0;
+  font-weight: 600;
+}
+.fatfish-admin .ff-selection-actions {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.4rem;
+}
+.fatfish-admin .ff-selection-actions select {
+  grid-column: 1/-1;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.fatfish-admin .ff-selection-actions button {
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+  padding: 0.24rem;
+}
+.fatfish-admin .ff-selection-actions button:not(:first-of-type) {
+  font-size: 1.35rem;
+}
+.fatfish-admin .fatfish-inspector {
+  display: grid;
+  min-width: 0;
+  gap: 0.6rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.fatfish-admin .fatfish-inspector :is(fieldset, .nb-fields, .fatfish-heading) {
+  min-width: 0;
+  margin: 0;
+}
+.fatfish-admin .fatfish-inspector fieldset {
+  padding: 0.5rem;
+  border-radius: var(--nb-radius-sm);
+}
+.fatfish-admin .ff-rules,
+.fatfish-admin .ff-dimensions,
+.fatfish-admin .ff-targets {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+.fatfish-admin .ff-targets {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+.fatfish-admin .ff-editor-detail .nb-field {
+  margin: 0;
+  min-width: 0;
+  max-width: none;
+  gap: 0.2rem;
+}
+.fatfish-admin .ff-editor-detail .nb-field__label {
+  font-size: 0.82rem;
+  line-height: 1.42;
+}
+.fatfish-admin .fatfish-editor-body input[type='number'] {
+  min-width: 0;
+  width: 100%;
+  min-height: 2.55rem;
+  padding: 0.35rem 0.36rem;
+  font-variant-numeric: tabular-nums;
+}
+.fatfish-admin .fatfish-heading {
+  padding: 0.38rem;
+  border-radius: var(--nb-radius-sm);
+}
+.fatfish-admin .fatfish-heading-buttons button {
+  padding: 0.2rem;
+  min-width: 0;
+  min-height: 2.42rem;
+}
+.fatfish-admin .fatfish-inspector .fatfish-vertex {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+.fatfish-admin .fatfish-inspector .fatfish-vertex button {
+  font-size: 0.8rem;
+  padding: 0.25rem;
+}
+.fatfish-admin .fatfish-inspector .nb-toggle {
+  padding-block: 0.4rem;
+}
+.fatfish-admin .fatfish-inspector + .fatfish-settings-fold {
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--nb-color-border);
+}
+.fatfish-admin .fatfish-bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding-block: 0.6rem;
+  margin-top: 0.45rem;
+  border-block: 1px solid var(--nb-color-border);
+}
+.fatfish-admin .fatfish-readiness {
+  flex: 1 1 10rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.65rem;
+  min-width: 0;
+}
+.fatfish-admin .fatfish-readiness > strong {
+  color: var(--nb-color-success);
+}
+.fatfish-admin .fatfish-readiness button {
+  border: 0;
+  background: none;
+  padding: 0.22rem 0.25rem;
+  text-align: left;
+  color: var(--nb-color-danger);
+  min-height: 2.25rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.fatfish-admin .fatfish-readiness .nb-fold {
+  color: var(--nb-color-text-muted);
+}
+.fatfish-admin .fatfish-bottom-actions {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.fatfish-admin .fatfish-bottom-actions button {
+  padding: 0.45rem 0.72rem;
+}
+.fatfish-admin .fatfish-mobile-only {
+  display: none;
+}
+.fatfish-admin .ff-board-links {
+  padding-block: 0.35rem;
+  align-items: baseline;
+  gap: 0.4rem 0.9rem;
+}
+.ff-board-links > p {
+  margin: 0.15rem 0;
+  color: var(--nb-color-text-muted);
+  flex: 1 1 14rem;
+}
+.fatfish-admin .ff-board-links > button {
+  padding: 0.3rem;
+  border: 0;
+  color: var(--nb-color-accent);
+}
+.fatfish-admin .ff-results {
+  outline: none;
+}
+.fatfish-admin .ff-results .fatfish-shelf ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.fatfish-admin .ff-results .ff-return {
+  margin-top: 0.65rem;
+}
+@container ff-map (width < 36rem) {
+  .fatfish-admin .ff-tools-start button span {
+    display: none;
+  }
+}
+@container ff-map (width < 29rem) {
+  .ff-tools-toggles .nb-toggle__text strong > span[aria-hidden] > span,
+  .fatfish-admin .fatfish-zoom button .ff-editor-icon {
+    display: none;
+  }
+  .fatfish-admin .fatfish-modes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container ff-map (width < 21rem) {
+  .fatfish-admin .fatfish-canvas-toolbar button,
+  .fatfish-admin .ff-tools-toggles .nb-toggle {
+    min-width: 2.15rem;
+    padding: 0.15rem;
+  }
+}
+@container ff-map (width < 18rem) {
+  .fatfish-admin .fatfish-canvas-toolbar {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
+@container ff-editor (width < 62rem) {
+  .ff-example-gallery {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .fatfish-admin .fatfish-editor-body {
+    --ff-pad: 0.48rem;
+    gap: 0.5rem;
+    grid-template-columns: 9.75rem minmax(0, 1fr) 13.25rem;
+  }
+  .fatfish-admin .ff-palette-heading h3 {
+    display: none;
+  }
+  .fatfish-admin .fatfish-palette-buttons,
+  .fatfish-admin .fatfish-tool-palette {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fatfish-admin .fatfish-bottom-actions button {
+    padding: 0.45rem 0.5rem;
+  }
+  .fatfish-admin .ff-expand span {
+    display: none;
+  }
+}
+@container ff-editor (width < 47rem) {
+  .fatfish-admin .fatfish-editor-body {
+    grid-template-areas: 'parts' 'board' 'detail';
+    grid-template-columns: minmax(0, 1fr);
+    --ff-height: min(108cqw, 54dvh);
+  }
+  .fatfish-admin .fatfish-editor-body :is(.fatfish-palette, .ff-editor-detail) {
+    height: auto;
+    overflow: visible;
+  }
+  .fatfish-admin .ff-editor-detail .ff-selection-actions,
+  .fatfish-admin .fatfish-palette .ff-palette-heading {
+    padding-block: 0.25rem;
+    position: static;
+  }
+  .fatfish-admin .fatfish-palette .ff-palette-heading h3 {
+    display: block;
+  }
+  .fatfish-admin .ff-palette-heading .nb-toggle {
+    min-height: 2.2rem;
+  }
+  .ff-tile-tray {
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    gap: 0.4rem;
+    scrollbar-width: thin;
+    padding: 2px;
+  }
+  .fatfish-admin .ff-tile-tray h4 {
+    display: none;
+  }
+  .fatfish-admin .ff-tile-tray :is(.fatfish-palette-buttons, .fatfish-tool-palette) {
+    display: flex;
+  }
+  .fatfish-admin .ff-tile-tray .fatfish-tool-palette {
+    padding-left: 0.4rem;
+    border-left: 1px solid var(--nb-color-border-strong);
+  }
+  .fatfish-admin .fatfish-palette .ff-palette-piece {
+    flex: none;
+    width: 4.4rem;
+    min-height: 4rem;
+    touch-action: pan-x;
+  }
+  .ff-palette-piece img,
+  .ff-fish-swatch {
+    height: 1.9rem;
+    width: 1.9rem;
+  }
+  .fatfish-admin .ff-shoal .fatfish-heading {
+    margin: 0;
+  }
+  .fatfish-admin .ff-compass {
+    display: grid;
+    grid-template-columns: minmax(7.9rem, 10rem) minmax(0, 1fr);
+    gap: 0.7rem;
+    align-items: center;
+  }
+  .fatfish-admin .ff-editor-detail .ff-compass .fatfish-heading-buttons button {
+    min-height: 2.65rem;
+  }
+  .fatfish-admin .ff-shoal .ff-heading-meta > label {
+    margin-bottom: 0.4rem;
+  }
+  .fatfish-admin .ff-selection-actions {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+  .fatfish-admin .ff-selection-actions select {
+    grid-column: auto;
+  }
+  .fatfish-admin .ff-selection-actions select:only-child {
+    grid-column: 1 / -1;
+  }
+  .fatfish-admin .ff-selection-actions :is(button, select) {
+    min-height: 2.75rem;
+  }
+  .fatfish-admin .ff-editor-detail .fatfish-inspector {
+    padding-top: 0.45rem;
+  }
+  .fatfish-admin .ff-editor-detail .ff-dimensions {
+    grid-template-columns: repeat(auto-fit, minmax(min(6.35rem, 100%), 1fr));
+  }
+
+  .fatfish-admin .fatfish-bottom-bar {
+    justify-content: center;
+    gap: 0.25rem;
+  }
+  .fatfish-admin .fatfish-readiness {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+  .fatfish-admin .fatfish-bottom-actions {
+    justify-content: center;
+    flex: 1 1 100%;
+  }
+  .fatfish-admin .ff-meta {
+    gap: 0.4rem;
+    grid-template-columns: 1fr 1fr;
+  }
+  .fatfish-admin .ff-meta .nb-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
+  }
+  .fatfish-admin .fatfish-editor-heading {
+    gap: 0.33rem;
+  }
+}
+@container ff-editor (width < 38rem) {
+  .fatfish-admin .ff-draft-heading {
+    flex-basis: 100%;
+  }
+  .fatfish-admin .ff-expand {
+    margin-left: auto;
+  }
+  .fatfish-admin .ff-example-gallery {
+    display: flex;
+    overflow: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  .fatfish-admin .ff-example-gallery button {
+    flex: 0 0 7rem;
+  }
+  .fatfish-admin .fatfish-examples .fatfish-actions > * {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+  .fatfish-admin .fatfish-desktop-only {
+    display: none;
+  }
+  .fatfish-admin .fatfish-mobile-only {
+    display: flex;
+  }
+  .fatfish-admin .fatfish-bottom-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  .fatfish-admin .fatfish-bottom-actions .fatfish-mobile-only {
+    display: flex;
+    justify-content: center;
+    align-self: center;
+  }
+  .fatfish-admin .fatfish-editor .fatfish-bottom-actions > button:has(.ff-editor-icon) {
+    flex-direction: column;
+    height: 100%;
+    font-size: 0.78rem;
+    padding: 0.35rem 0.15rem;
+  }
+  .fatfish-admin .fatfish-bottom-actions .nb-btn {
+    padding-inline: 0.4rem;
+  }
+}
+@container ff-editor (width < 24rem) {
+  .fatfish-admin .ff-selection-actions {
+    grid-template-columns: 1fr auto auto;
+  }
+  .fatfish-admin .ff-selection-actions select {
+    grid-column: 1/-1;
+  }
+
+  .fatfish-admin .fatfish-bottom-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fatfish-admin .fatfish-bottom-actions .nb-more,
+  .fatfish-admin .fatfish-bottom-actions .nb-more__trigger {
+    width: 100%;
+  }
+  .fatfish-admin .fatfish-editor-heading button {
+    padding-inline: 0.4rem;
+  }
+}

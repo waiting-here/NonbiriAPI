@@ -1,3 +1,4 @@
+import { EditorIcon } from './EditorIcon';
 import {
   useCallback,
   useEffect,
@@ -271,9 +272,10 @@ export function LevelCanvas({
       center: () => {
         const box = viewport.current?.getBoundingClientRect(),
           map = svg.current?.getBoundingClientRect();
-        return box && map
-          ? workspacePoint(box.left + box.width / 2, box.top + box.height / 2, map)
-          : { x: 240 * 64, y: 280 * 64 };
+        if (!box || !map || zoomRef.current === 1) return { x: 240 * 64, y: 280 * 64 };
+        const center = workspacePoint(box.left + box.width / 2, box.top + box.height / 2, map);
+        const step = grid ? GRID : 64;
+        return { x: Math.round(center.x / step) * step, y: Math.round(center.y / step) * step };
       },
       locate: (selection) => {
         const box = viewport.current,
@@ -289,7 +291,7 @@ export function LevelCanvas({
         svg.current?.focus({ preventScroll: true });
       },
     }),
-    [level, cancelGesture, place],
+    [level, cancelGesture, place, grid],
   );
   useEffect(() => {
     const blur = () => {
@@ -652,64 +654,79 @@ export function LevelCanvas({
   return (
     <div className="fatfish-editor-workspace">
       <div className="fatfish-canvas-toolbar">
-        <div className="fatfish-modes" role="group" aria-label={text('editor_modes')}>
-          {(
-            [
-              ['move', 'move_object'],
-              ['vertices', 'edit_vertices'],
-              ['outer', 'draw_outer_contour'],
-              ['hole', 'draw_hole'],
-            ] as const
-          ).map(([value, key]) => (
-            <button
-              type="button"
-              key={value}
-              className={value === 'move' ? '' : 'fatfish-geometry-mode'}
-              aria-pressed={mode === value}
-              disabled={
-                value !== 'move' && (!polygon || (value === 'hole' && polygon.holes.length >= 8))
-              }
-              title={!polygon && value !== 'move' ? text('select_shape') : undefined}
-              onClick={() => {
-                cancelGesture();
-                onCancelPlacement?.();
-                setMode(value);
-              }}
-            >
-              {text(key)}
-            </button>
-          ))}
+        <div className="ff-tools-start">
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={onUndo}
+            title={text('undo')}
+            aria-label={text('undo')}
+          >
+            <EditorIcon name="undo" />
+            <span>{text('undo')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={!canRedo}
+            onClick={onRedo}
+            title={text('redo')}
+            aria-label={text('redo')}
+          >
+            <EditorIcon name="redo" />
+            <span>{text('redo')}</span>
+          </button>
         </div>
-        <div className="fatfish-actions">
-          <button type="button" disabled={!canUndo} onClick={onUndo}>
-            {text('undo')}
-          </button>
-          <button type="button" disabled={!canRedo} onClick={onRedo}>
-            {text('redo')}
-          </button>
+        <div className="ff-tools-toggles">
           <Toggle
-            label={text('snap_to_8_pixel_grid')}
+            label={
+              <>
+                <span className="ff-a11y">{text('snap_to_8_pixel_grid')}</span>
+                <span aria-hidden="true" title={text('snap_to_8_pixel_grid')}>
+                  <EditorIcon name="grid" />
+                  <span>{text('snap_short')}</span>
+                </span>
+              </>
+            }
             checked={grid}
             onChange={(checked) => onGridChange?.(checked)}
           />
-          <Toggle label={text('show_labels')} checked={labels} onChange={setLabels} />
+          <Toggle
+            label={
+              <>
+                <span className="ff-a11y">{text('show_labels')}</span>
+                <span aria-hidden="true" title={text('show_labels')}>
+                  <EditorIcon name="digits" />
+                  <span>{text('labels_short')}</span>
+                </span>
+              </>
+            }
+            checked={labels}
+            onChange={setLabels}
+          />
         </div>
-        <div className="fatfish-actions fatfish-zoom">
+        <div className="fatfish-zoom">
           <button
             type="button"
             aria-label={text('zoom_out')}
+            title={text('zoom_out')}
             disabled={zoom <= 1}
             onClick={() => scale(zoom / 1.25)}
           >
             −
           </button>
-          <button type="button" onClick={() => scale(1)}>
-            {text('fit_screen')}
+          <button
+            type="button"
+            aria-label={text('fit_screen')}
+            title={text('fit_screen')}
+            onClick={() => scale(1)}
+          >
+            <EditorIcon name="fit" />
+            <span>{Math.round(zoom * 100)}%</span>
           </button>
-          <span>{Math.round(zoom * 100)}%</span>
           <button
             type="button"
             aria-label={text('zoom_in')}
+            title={text('zoom_in')}
             disabled={zoom >= 4}
             onClick={() => scale(zoom * 1.25)}
           >
@@ -717,50 +734,11 @@ export function LevelCanvas({
           </button>
         </div>
       </div>
-      {!polygon && <p className="muted fatfish-geometry-mode">{text('select_shape')}</p>}
-      <p className="fatfish-mobile-only muted">{text('mobile_geometry_help')}</p>
-      {mode === 'vertices' && (
-        <div className="fatfish-geometry-mode">
-          <Toggle label={text('move_selected_hole')} checked={moveHole} onChange={setMoveHole} />
-        </div>
-      )}
-      {(mode === 'outer' || mode === 'hole') && (
-        <div className="fatfish-actions fatfish-geometry-mode">
-          <button type="button" disabled={drawing.length < 3} onClick={finishContour}>
-            {text('finish_contour')}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              cancelGesture();
-              setMode('vertices');
-            }}
-          >
-            {text('cancel_contour')}
-          </button>
-        </div>
-      )}
       <div className="fatfish-canvas-wrap">
-        {pick && (
-          <div className="fatfish-placement-notice" role="status">
-            {pick.kind === 'fish'
-              ? text('place_row_caption', {
-                  count: Math.min(fishCount, limits.fish - level.fish.length),
-                })
-              : text('select_location', {
-                  name: pick.resourceKey
-                    ? text(toolCopy[pick.resourceKey])
-                    : text(objectLabels[pick.kind]),
-                })}{' '}
-            <button type="button" onClick={onCancelPlacement}>
-              {text('stop_placement')}
-            </button>
-          </div>
-        )}
         <div className="fatfish-player__viewport fatfish-editor-viewport" ref={viewport}>
           <div
             className="fatfish-level-stage"
-            style={{ width: `calc(min(100%, 70dvh * 736 / 816) * ${zoom})` }}
+            style={{ width: `calc(min(100cqw, 100cqh * 736 / 816) * ${zoom})` }}
           >
             <span className="fatfish-workbench-label">{text('workbench')}</span>
             <FatFishCanvas
@@ -1005,6 +983,8 @@ export function LevelCanvas({
               shown[selected.kind].some((item) => item.id === selected.id) ? (
                 <TransformHandles
                   box={selectionBounds(shown, selected)}
+                  level={level}
+                  selection={selected}
                   ratio={ratio}
                   canResize={selected.kind !== 'fish'}
                 />
@@ -1066,6 +1046,81 @@ export function LevelCanvas({
           </div>
         </div>
       </div>
+      <div className="ff-map-controls">
+        {pick && (
+          <div className="fatfish-placement-notice" role="status">
+            {pick.kind === 'fish'
+              ? text('place_row_caption', {
+                  count: Math.min(fishCount, limits.fish - level.fish.length),
+                })
+              : text('select_location', {
+                  name: pick.resourceKey
+                    ? text(toolCopy[pick.resourceKey])
+                    : text(objectLabels[pick.kind]),
+                })}{' '}
+            <button type="button" onClick={onCancelPlacement}>
+              {text('stop_placement')}
+            </button>
+          </div>
+        )}
+
+        {polygon && !pick ? (
+          <div className="fatfish-modes" role="group" aria-label={text('editor_modes')}>
+            {(
+              [
+                ['move', 'move_object'],
+                ['vertices', 'edit_vertices'],
+                ['outer', 'draw_outer_contour'],
+                ['hole', 'draw_hole'],
+              ] as const
+            ).map(([value, key]) => (
+              <button
+                type="button"
+                key={value}
+                className={value === 'move' ? '' : 'fatfish-geometry-mode'}
+                aria-pressed={mode === value}
+                disabled={
+                  value !== 'move' && (!polygon || (value === 'hole' && polygon.holes.length >= 8))
+                }
+                title={!polygon && value !== 'move' ? text('select_shape') : undefined}
+                onClick={() => {
+                  cancelGesture();
+                  onCancelPlacement?.();
+                  setMode(value);
+                }}
+              >
+                {text(key)}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {!polygon && !pick ? (
+          <p className="muted">
+            {selected?.kind === 'fish' ? text('rotate_hint') : text('tap_add')}
+          </p>
+        ) : null}
+        {polygon && !pick && mode === 'vertices' && (
+          <div className="fatfish-geometry-mode">
+            <Toggle label={text('move_selected_hole')} checked={moveHole} onChange={setMoveHole} />
+          </div>
+        )}
+        {polygon && !pick && (mode === 'outer' || mode === 'hole') && (
+          <div className="fatfish-actions fatfish-geometry-mode">
+            <button type="button" disabled={drawing.length < 3} onClick={finishContour}>
+              {text('finish_contour')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                cancelGesture();
+                setMode('vertices');
+              }}
+            >
+              {text('cancel_contour')}
+            </button>
+          </div>
+        )}
+      </div>
       {hint && <p role="status">{hint}</p>}
       {geometryError && (
         <div className="fatfish-error" role="alert">
@@ -1078,11 +1133,6 @@ export function LevelCanvas({
           </Fold>
         </div>
       )}
-      <div className="fatfish-shortcuts">
-        <Fold plain title={text('shortcuts')}>
-          <p>{text('editor_shortcuts')}</p>
-        </Fold>
-      </div>
     </div>
   );
 }

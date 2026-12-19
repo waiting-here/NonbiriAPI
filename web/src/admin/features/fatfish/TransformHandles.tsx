@@ -1,15 +1,22 @@
+import { useMemo } from 'react';
+import type { Level } from '@shared/fatfish/engine/types';
+import { rotationSide } from './transformItem';
 import { useFatFishText } from './copy';
-import { px } from './draft';
+import { px, type Selection } from './draft';
 import type { Bounds } from './editorState';
 
 // Handles sit away from the selected face so even a thin piece can still
 // be dragged. The visible marks stay small, with a larger touch target.
 export function TransformHandles({
   box,
+  level,
+  selection,
   canResize,
   ratio,
 }: {
   box: Bounds;
+  level: Level;
+  selection: Selection;
   canResize: boolean;
   ratio: number;
 }) {
@@ -21,13 +28,13 @@ export function TransformHandles({
   const top = y - h / 2,
     left = x - w / 2;
   const r = Math.max(0.55, Math.min(2.8, ratio));
+  const side = useMemo(() => rotationSide(level, selection, r), [level, selection, r]);
   const handle = (right: boolean) => {
     const margin = (right ? 14 : 32) * r;
-    const cx = Math.min(607 - 10 * r, Math.max(-127 + 10 * r, x + (right ? w / 2 + margin : 0)));
-    const cy = Math.min(
-      687 - 10 * r,
-      Math.max(-127 + 10 * r, right ? top + h + margin : top - margin),
-    );
+    const dx = right ? 1 : side.x,
+      dy = right ? 1 : side.y;
+    const cx = Math.min(607 - 12 * r, Math.max(-127 + 12 * r, x + dx * (w / 2 + margin)));
+    const cy = Math.min(687 - 12 * r, Math.max(-127 + 12 * r, y + dy * (h / 2 + margin)));
     const name = right ? 'resize' : 'rotate';
     return (
       <g
@@ -39,8 +46,8 @@ export function TransformHandles({
         <line
           x1={0}
           y1={0}
-          x2={(right ? left + w : x) - cx}
-          y2={(right ? top + h : top) - cy}
+          x2={x + (dx * w) / 2 - cx}
+          y2={y + (dy * h) / 2 - cy}
           stroke="#116675"
           strokeWidth={1.4 * r}
           pointerEvents="none"

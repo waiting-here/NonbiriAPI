@@ -2008,6 +2008,8 @@
     },
     "fatfish": {
       "workspace": {
+        "draw_place": "添加",
+        "sample_figures": "{{count}} 条 · {{seconds}} 秒",
         "duplicate_item": "复制一份",
         "object_list": "选中对象",
         "object_none": "关卡设置",
@@ -2290,7 +2292,7 @@
         "zoom_in": "放大",
         "zoom_out": "缩小",
         "shortcuts": "快捷键",
-        "editor_shortcuts": "方向键移动；吸附时每次 8px，Shift 微调 1px。Delete 删除选中对象或顶点；Esc 取消当前操作；Ctrl/Cmd+Z 撤销，Shift+Ctrl/Cmd+Z 重做。Ctrl+滚轮缩放；按住空格拖动平移。触屏双指缩放、拖动空白处平移。",
+        "editor_shortcuts": "方向键移动，Shift 微调 1 像素。R 旋转，Ctrl 或 ⌘ 加 D 复制。Delete 删除选中对象或顶点，Esc 取消。Ctrl 或 ⌘ 加 Z 撤销，按住 Shift 重做。Ctrl 加滚轮缩放，按住空格拖动平移。触屏可双指缩放，拖动空白处平移。",
         "heading_degrees": "角度（顺时针，0° 向右）",
         "heading": "朝向",
         "east": "向右",

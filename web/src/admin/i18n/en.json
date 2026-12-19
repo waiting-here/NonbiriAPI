@@ -2008,6 +2008,8 @@
     },
     "fatfish": {
       "workspace": {
+        "draw_place": "Add",
+        "sample_figures": "{{count}} fish · {{seconds}}s",
         "duplicate_item": "Duplicate",
         "object_list": "Select object",
         "object_none": "Level settings",
@@ -2290,7 +2292,7 @@
         "zoom_in": "Zoom in",
         "zoom_out": "Zoom out",
         "shortcuts": "Shortcuts",
-        "editor_shortcuts": "Arrow keys move; grid steps are 8px, Shift steps are 1px. Delete removes the selected object or vertex; Esc cancels. Ctrl/Cmd+Z undoes, Shift+Ctrl/Cmd+Z redoes. Ctrl+wheel zooms; Space+drag pans. Pinch to zoom on touch screens; drag empty space to pan.",
+        "editor_shortcuts": "Move with the arrow keys. Hold Shift for 1 px steps. R rotates. Ctrl/Cmd+D duplicates. Delete removes a selection or vertex. Esc cancels. Ctrl/Cmd+Z undoes. Hold Shift to redo. Use Ctrl+scroll or pinch to zoom, Space+drag or drag empty space on a touchscreen to pan.",
         "heading_degrees": "Angle (clockwise, 0° points right)",
         "heading": "Heading",
         "east": "Right",

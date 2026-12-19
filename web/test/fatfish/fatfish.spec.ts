@@ -450,6 +450,108 @@ test('eight examples import, roundtrip and pass actual administrator play with s
   }
 });
 
+test('expanded editor preserves palette drops, linked pieces and a shoal as single edits', async ({
+  browser,
+}) => {
+  const context = await session(browser, 'admin');
+  const page = await context.newPage();
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() !== 'GET' && new URL(req.url()).pathname.startsWith(base))
+      writes.push(new URL(req.url()).pathname);
+  });
+  try {
+    await page.goto(fixture().admin_url + '/limited-activities/fat-fish');
+    await field('Title').fill('Workbench direct edits');
+    await button('Expand editor').click();
+    await expect(page.getByRole('dialog', { name: 'Edit level draft' })).toBeVisible();
+    const canvas = field('Level canvas');
+    const screenPoint = async (x: number, y: number) => {
+      const rect = await canvas.boundingBox();
+      if (!rect) throw new Error('Missing board');
+      return {
+        x: rect.x + ((x + 128) * rect.width) / 736,
+        y: rect.y + ((y + 128) * rect.height) / 816,
+      };
+    };
+    const start = await button('Add Fixed obstacle').boundingBox();
+    if (!start) throw new Error('Missing fixed obstacle');
+    const drop = await screenPoint(136, 144);
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(drop.x, drop.y, { steps: 8 });
+    await expect(canvas.locator('.fatfish-placement-ghost')).toBeVisible();
+    await page.mouse.up();
+    await expect(field('Center X')).toHaveValue('136');
+    await expect(field('Center Y')).toHaveValue('144');
+    const grip = canvas.locator('[data-transform=resize] rect');
+    const handle = await grip.boundingBox();
+    if (!handle) throw new Error('Missing resize handle');
+    const end = await screenPoint(184, 160);
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      handle.x + handle.width / 2 + end.x - drop.x,
+      handle.y + handle.height / 2 + end.y - drop.y,
+      { steps: 6 },
+    );
+    await page.mouse.up();
+    await expect(field('Width')).toHaveValue('96');
+    await expect(field('Height')).toHaveValue('56');
+    await canvas.press('r');
+    await expect(field('Width')).toHaveValue('56');
+    await expect(field('Height')).toHaveValue('96');
+    await canvas.press('Control+d');
+    await expect(field('Select object').locator('option')).toHaveCount(5);
+    await canvas.press('Control+z');
+    await expect(field('Select object').locator('option')).toHaveCount(4);
+    await button('Add Gate').click();
+    await button('Add and link a switch').click();
+    await expect(canvas.locator('.fatfish-control-link')).toHaveCount(1);
+    await button('Add Fish').click();
+    await page.getByRole('combobox', { name: 'Fish per tap', exact: true }).selectOption('4');
+    const shoal = await screenPoint(312, 400);
+    await page.mouse.click(shoal.x, shoal.y);
+    await button('Done placing').click();
+    await expect(field('Select object').locator('option')).toHaveCount(10);
+    await button('Undo').click();
+    await expect(field('Select object').locator('option')).toHaveCount(6);
+    await button('Redo').click();
+    await expect(field('Select object').locator('option')).toHaveCount(10);
+    await button('Zoom in').click();
+    await button('Exit expanded view').click();
+    await expect(field('Title')).toHaveValue('Workbench direct edits');
+    await expect(button('Fit screen')).toHaveText('125%');
+    await button('Expand editor').click();
+    await button('Local preview').click();
+    const trial = page.locator('.ff-window:visible');
+    await trial.getByRole('button', { name: 'Step one frame', exact: true }).click();
+    await trial.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(trial).toHaveCount(0);
+    await expect(button('Exit expanded view')).toBeVisible();
+    expect(writes).toEqual([]);
+    const saved = page.waitForResponse(
+      (res) => res.url().endsWith(base + '/levels') && res.request().method() === 'POST',
+    );
+    await button('Save draft').click();
+    const response = await saved;
+    expect(response.status()).toBe(200);
+    const detail = await adminAPI(context, '/levels/' + (await response.json()).id);
+    const { draft } = await detail.json();
+    expect(draft.solids).toHaveLength(1);
+    expect(draft.gates[0].switch_ids).toEqual([draft.switches[0].id]);
+    expect(draft.fish).toHaveLength(5);
+    expect(draft.bowls[0].capacity).toBe(5);
+    expect(draft.fish.slice(1).map((fish: { y: number }) => fish.y / 64)).toEqual([
+      352, 384, 416, 448,
+    ]);
+  } finally {
+    await context.close();
+  }
+});
+
 test('workbench edits survive save and reload, and library deletion preserves published versions', async ({
   browser,
 }) => {

@@ -88,6 +88,7 @@ export function ObjectPalette({
         key={resourceKey ?? kind}
         className="ff-palette-piece"
         data-part={resourceKey ?? kind}
+        title={name}
         aria-label={resourceKey ? name : text('add') + ' ' + name}
         disabled={level[kind].length >= limits[kind]}
         aria-pressed={pressed}
@@ -115,27 +116,38 @@ export function ObjectPalette({
   };
   return (
     <aside className="fatfish-palette" inert={disabled} aria-label={text('add')}>
-      <Toggle label={text('select_place')} checked={armed} onChange={onArm} />
-      <div className="fatfish-palette-buttons">{objectKinds.map((kind) => tile({ kind }))}</div>
+      <div className="ff-palette-heading">
+        <h3>{text('draw_place')}</h3>
+        <Toggle label={text('select_place')} checked={armed} onChange={onArm} />
+      </div>
+      <div className="ff-tile-tray">
+        <div className="fatfish-palette-buttons">{objectKinds.map((kind) => tile({ kind }))}</div>
+        <h4>{text('add_movable_pieces')}</h4>
+        <div className="fatfish-tool-palette" role="group" aria-label={text('add_movable_pieces')}>
+          {Object.keys(toolNames).map((resourceKey) => tile({ kind: 'tools', resourceKey }))}
+        </div>
+      </div>
       {pick?.kind === 'fish' ? (
         <div className="ff-shoal">
-          <label>
-            {text('row_size')}
-            <select value={count} onChange={(e) => onCount(Number(e.target.value))}>
-              {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
-          <HeadingInput label={text('new_fish_heading')} value={heading} onChange={onHeading} />
+          <HeadingInput
+            extra={
+              <label>
+                {text('row_size')}
+                <select value={count} onChange={(e) => onCount(Number(e.target.value))}>
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            }
+            label={text('new_fish_heading')}
+            value={heading}
+            onChange={onHeading}
+          />
         </div>
       ) : null}
-      <div className="fatfish-tool-palette" role="group" aria-label={text('add_movable_pieces')}>
-        {Object.keys(toolNames).map((resourceKey) => tile({ kind: 'tools', resourceKey }))}
-      </div>
-      <p className="muted ff-palette-tip">{text('tap_add')}</p>
     </aside>
   );
 }
