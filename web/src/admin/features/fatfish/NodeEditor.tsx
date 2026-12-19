@@ -245,7 +245,7 @@ function NodeForm({
               />
             )}
           </Field>
-          <Field size="short" label={text('order')}>
+          <Field size="short" label={text('order')} help={text('order_hint')}>
             {(props) => (
               <input
                 {...props}

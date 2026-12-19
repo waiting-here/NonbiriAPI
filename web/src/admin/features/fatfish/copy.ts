@@ -289,6 +289,7 @@ const keys = {
   map_x: 'admin.fatfish.workspace.map_x',
   map_y: 'admin.fatfish.workspace.map_y',
   order: 'admin.fatfish.workspace.order',
+  order_hint: 'admin.fatfish.workspace.order_hint',
   hide_until_eligible: 'admin.fatfish.workspace.hide_until_eligible',
   general_credit_amounts_up_to_three_decimals:
     'admin.fatfish.workspace.general_credit_amounts_up_to_three_decimals',

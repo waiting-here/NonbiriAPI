@@ -12,6 +12,10 @@ import {
   zoomFrame,
 } from './nodePositions';
 
+it('uses server order rather than the device locale for stages sharing a sort order', () => {
+  const points = ['b', 'a', 'Z', '_', '-'].map((id) => ({ id, order: 10, map_x: 100, map_y: 100 }));
+  expect(orderedLayout(points).map((point) => point.node_id)).toEqual(['-', 'Z', '_', 'a', 'b']);
+});
 it('places new nodes in free grid slots and keeps the full 128-node map in view', () => {
   const nodes: { id: string; order: number; map_x: number; map_y: number }[] = [];
   for (let order = 0; order < 128; order++) {

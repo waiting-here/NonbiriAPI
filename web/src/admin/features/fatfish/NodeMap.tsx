@@ -388,7 +388,7 @@ export function NodeMap({
               strokeDasharray={`${6 / zoom} ${4 / zoom}`}
             />
           ) : null}
-          {nodes.map((node) => {
+          {nodes.map((node, index) => {
             const point = position(node),
               current = node.id === selectedID,
               origin = node.id === sourceNode?.id;
@@ -404,7 +404,7 @@ export function NodeMap({
                 onPointerDown={(event) => void begin(event, 'select', node)}
               >
                 <title>
-                  {node.order + 1}. {node.title}
+                  {index + 1}. {node.title}
                 </title>
                 <circle
                   r={radius}
@@ -422,7 +422,7 @@ export function NodeMap({
                       current || origin ? 'var(--nb-color-accent-contrast)' : 'var(--nb-color-text)'
                     }
                   >
-                    {node.order + 1}
+                    {index + 1}
                   </text>
                 ) : null}
                 {!overview ? (
@@ -460,7 +460,7 @@ export function NodeMap({
           })}
         </svg>
         <ul className="fatfish-node-list">
-          {nodes.map((node) => (
+          {nodes.map((node, index) => (
             <li key={node.id}>
               <button
                 type="button"
@@ -468,7 +468,7 @@ export function NodeMap({
                 onKeyDown={(event) => key(event, node)}
                 onClick={() => void choose(node, true)}
               >
-                {node.order + 1}. {node.title} · ({node.map_x}, {node.map_y})
+                {index + 1}. {node.title} · ({node.map_x}, {node.map_y})
               </button>
               {canLink && sourceNode?.id !== node.id ? (
                 <button

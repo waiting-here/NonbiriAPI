@@ -47,7 +47,10 @@ export function FishGoals({
             <span
               key={i}
               data-earned={p.earned > i}
-              aria-label={text('fish.starTarget', { stars: i + 1, count })}
+              aria-label={text(i === 0 ? 'fish.oneTarget' : 'fish.starTarget', {
+                stars: i + 1,
+                count,
+              })}
             >
               <span aria-hidden="true">★</span> {count}
             </span>

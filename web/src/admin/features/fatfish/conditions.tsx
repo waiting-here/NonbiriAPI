@@ -50,9 +50,9 @@ export function ConditionEditor({
     ('total_stars' in value && value.total_stars > nodes.length * 3);
   const nodeOptions = (
     <>
-      {choices.map((node) => (
+      {choices.map((node, index) => (
         <option key={node.id} value={node.id}>
-          {node.order + 1}. {node.title}
+          {index + 1}. {node.title}
           {node.id === currentID ? text('this_node') : ''}
         </option>
       ))}

@@ -33,12 +33,15 @@ export function nextPosition(nodes: Placed[]): Placed {
   return slot(nodes.length * 4 + 1);
 }
 export function orderedLayout(nodes: NodePoint[]): GraphPosition[] {
-  return [...nodes]
-    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id, 'en'))
-    .map((node, index) => ({
-      node_id: node.id,
-      ...slot(index, Math.max(5, Math.ceil(Math.sqrt(nodes.length * 1.2)))),
-    }));
+  return (
+    [...nodes]
+      // Break ties just like SQLite ORDER BY ord,id for the ASCII identifiers.
+      .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((node, index) => ({
+        node_id: node.id,
+        ...slot(index, Math.max(5, Math.ceil(Math.sqrt(nodes.length * 1.2)))),
+      }))
+  );
 }
 export interface Frame {
   x: number;

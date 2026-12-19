@@ -50,7 +50,8 @@ export function nodeDraft(
   const nodes = period.nodes ?? [];
   const point = node ?? nextPosition(positioned(nodes, layout));
   const occupied = new Set(nodes.map((n) => n.order));
-  let order = 0;
+  let order = Math.max(-1, ...occupied) + 1;
+  if (order > 127) order = 0;
   while (occupied.has(order) && order < 127) order++;
   return {
     title: node?.title ?? '',

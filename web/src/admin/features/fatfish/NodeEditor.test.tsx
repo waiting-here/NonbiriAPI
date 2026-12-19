@@ -168,7 +168,7 @@ async function setup(edit: boolean) {
 }
 it('selects a cleared version on demand and fills only empty fields at a free position', async () => {
   const view = await setup(false);
-  expect(screen.getByLabelText('Order')).toHaveValue(1);
+  expect(screen.getByRole('spinbutton', { name: 'Sort order' })).toHaveValue(1);
   expect(screen.getByLabelText('Map X')).toHaveValue(248);
   await view.user.type(screen.getByLabelText('Title'), 'Manual');
   await view.user.selectOptions(

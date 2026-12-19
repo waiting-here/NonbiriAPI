@@ -979,7 +979,9 @@ test('a local season publishes explicitly and the original user tab resumes, set
       await nodeEditor.getByLabel('Description', { exact: true }).fill(nodeInput.description);
       await nodeEditor.getByLabel('Map X', { exact: true }).fill(String(nodeInput.map_x));
       await nodeEditor.getByLabel('Map Y', { exact: true }).fill(String(nodeInput.map_y));
-      await nodeEditor.getByLabel('Order', { exact: true }).fill(String(index));
+      await nodeEditor
+        .getByRole('spinbutton', { name: 'Sort order', exact: true })
+        .fill(String(index));
       await nodeEditor.getByRole('combobox', { name: /^Level/ }).selectOption(level.id);
       await nodeEditor
         .getByRole('combobox', { name: /^Published version/ })
@@ -1140,6 +1142,50 @@ test('a local season publishes explicitly and the original user tab resumes, set
         expect(response.status(), suffix).toBe(200);
       }
     });
+    await test.step('phone navigation reaches a prerequisite without a charge and keeps the map optional', async () => {
+      const initial = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      const writes: string[] = [];
+      const mutation = (request: import('@playwright/test').Request) => {
+        if (
+          request.method() === 'POST' &&
+          request.url().includes('/api/limited-activities/fat-fish')
+        )
+          writes.push(request.url());
+      };
+      page.on('request', mutation);
+      await page.locator('a[href="/activities/fat-fish"]').click();
+      await page.getByRole('button', { name: /Rice garden season/ }).click();
+      const map = page.locator('.fatfish-map-viewport');
+      await expect(map).toBeHidden();
+      await page.getByRole('button', { name: 'Show map', exact: true }).click();
+      await expect(map).toBeVisible();
+      await page
+        .locator('.fatfish-node-list')
+        .getByRole('button', { name: /The connected pond/ })
+        .click();
+      const details = page.locator('.fatfish-node-detail');
+      await expect(details).toBeFocused();
+      await expect(details).not.toContainText('ffn_');
+      await expect(details.getByRole('button', { name: 'Unlock stage' })).toHaveCount(0);
+      await capture(page, '08-stage-prerequisite');
+      await details.getByRole('button', { name: 'Rice introduction', exact: true }).click();
+      await expect(
+        details.getByRole('heading', { name: 'Rice introduction', exact: true }),
+      ).toBeVisible();
+      await expect(details).toBeFocused();
+      await expect(
+        details.getByRole('button', { name: 'Unlock stage', exact: true }),
+      ).toBeInViewport();
+      await details.getByRole('button', { name: 'Back to stages', exact: true }).click();
+      await expect(page.locator('.ff-route')).toBeFocused();
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+        .toBeLessThanOrEqual(0);
+      expect(writes).toEqual([]);
+      page.off('request', mutation);
+      if (initial) await page.setViewportSize(initial);
+    });
     await test.step('the participant opens the published node', async () => {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -1147,19 +1193,19 @@ test('a local season publishes explicitly and the original user tab resumes, set
         waitUntil: 'domcontentloaded',
         timeout: 30_000,
       });
-      await expect(page.getByRole('button', { name: 'Unlock node', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Unlock stage', exact: true })).toBeVisible();
       expect(errors).toEqual([]);
     });
     await capture(page, '09-user-map-and-unlock');
-    await page.getByRole('button', { name: 'Unlock node', exact: true }).click();
-    const unlock = page.getByRole('alertdialog', { name: 'Unlock node', exact: true });
-    await expect(unlock).toContainText('general credits');
+    await page.getByRole('button', { name: 'Unlock stage', exact: true }).click();
+    const unlock = page.getByRole('alertdialog', { name: 'Unlock stage', exact: true });
+    await expect(unlock).toContainText('1 general credit?');
     const unlocking = page.waitForResponse(
       (response) =>
         response.url().endsWith('/nodes/' + nodes[0].id + '/unlock') &&
         response.request().method() === 'POST',
     );
-    await unlock.getByRole('button', { name: 'Unlock node', exact: true }).click();
+    await unlock.getByRole('button', { name: 'Unlock stage', exact: true }).click();
     expect((await unlocking).status()).toBe(200);
     await page.getByRole('button', { name: 'Prepare challenge (free)', exact: true }).click();
     await expect(
@@ -1204,6 +1250,8 @@ test('a local season publishes explicitly and the original user tab resumes, set
           { exact: true },
         ),
       ).toBeVisible();
+      await copy.getByRole('button', { name: 'Retry recovery here' }).click();
+      await expect(copy.getByRole('button', { name: 'Retry recovery here' })).toBeVisible();
       await expect(copy.locator('[data-tool-id]')).toHaveCount(0);
       await expect(copy.locator('[data-fish-board]')).toHaveCount(0);
       await copy.close();
@@ -1241,7 +1289,7 @@ test('a local season publishes explicitly and the original user tab resumes, set
     await capture(page, '13-results-ranking-and-history');
     await expect(page.locator('.fatfish-board')).toContainText('#1');
     expect(await page.locator('.fatfish-history').innerText()).toContain(
-      'Ticket: 1 credits · Refund: 0 credits · Rewards:',
+      'Ticket: 1 credit · Refund: 0 credits · Rewards:',
     );
     const response = await participant.request.get(
       fixture().user_url +
