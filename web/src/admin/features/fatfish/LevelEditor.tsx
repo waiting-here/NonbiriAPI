@@ -1,5 +1,9 @@
 import { MoreMenu } from '@shared/components/ui/MoreMenu';
 import { Field, Fields, Fold } from '@shared/components/ui';
+import { LevelTrial } from './LevelTrial';
+import { DraftRun } from './draftRun';
+import { useActivityText } from '@shared/limitedactivities/copy';
+import { contentHash } from '@shared/fatfish/engine/canonical';
 import { NumberField } from './NumberField';
 import { HeadingInput } from './HeadingInput';
 import {
@@ -318,6 +322,8 @@ function LevelDraftEditor({
 }) {
   const text = useFatFishText(),
     client = useQueryClient();
+  const activityText = useActivityText();
+  const [trial, setTrial] = useState<DraftRun | null>(null);
   const baseline = initial?.draft ?? blankLevel();
   const history = useHistory<Level>(baseline);
   const level = history.state.present;
@@ -408,7 +414,12 @@ function LevelDraftEditor({
         context.assertCurrent,
       );
       context.assertCurrent();
-      await playtest.current?.prepare(version);
+      await playtest.current?.prepare({
+        ...version,
+        content: version.content ?? request.input.draft,
+        title: request.input.title,
+        hint: request.input.description,
+      });
       context.assertCurrent();
       return version;
     },
@@ -638,6 +649,19 @@ function LevelDraftEditor({
     deletion.isPending;
   const saveDisabled =
     !ready.ready || pendingAction || deleteUncertain || (uncertain && !save.variables);
+  const trialDisabled = !!(
+    ready.issues.length ||
+    ready.pending ||
+    ready.missingFish ||
+    pendingAction
+  );
+  const startTrial = () => {
+    try {
+      setTrial(new DraftRun(level));
+    } catch (cause) {
+      setError(cause);
+    }
+  };
   const playDisabled = !ready.ready || pendingAction || editingLocked;
   const publishDisabled = !ready.ready || !levelID || dirty || pendingAction || editingLocked;
   const issueSummary = [
@@ -952,6 +976,15 @@ function LevelDraftEditor({
           </button>
           <button
             type="button"
+            disabled={trialDisabled}
+            aria-describedby="fatfish-readiness"
+            title={trialDisabled ? issueSummary : activityText('fish.localOnly')}
+            onClick={startTrial}
+          >
+            {activityText('fish.local')}
+          </button>
+          <button
+            type="button"
             disabled={playDisabled}
             title={playDisabled ? issueSummary : undefined}
             aria-describedby="fatfish-readiness"
@@ -988,13 +1021,27 @@ function LevelDraftEditor({
           </div>
         </div>
       </div>
+      {trial ? (
+        <LevelTrial
+          initial={trial}
+          title={title}
+          description={description}
+          onClose={() => setTrial(null)}
+        />
+      ) : null}
       <PlaytestPane ref={playtest} />
       {levelID ? (
         <div inert={editingLocked}>
           <VersionShelf
             levelID={levelID}
             onPlay={(version) => {
-              void playtest.current?.prepare(version).catch(setError);
+              const matched =
+                !ready.issues.length &&
+                !ready.pending &&
+                contentHash(level) === version.content_hash;
+              void playtest.current
+                ?.prepare({ ...version, title, hint: matched ? description : undefined })
+                .catch(setError);
             }}
           />
         </div>
