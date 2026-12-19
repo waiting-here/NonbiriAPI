@@ -125,6 +125,13 @@ it('uses release coordinates, ignores other pointers and cancels a lost drag', a
   fireEvent.pointerMove(stage, { pointerId: 3, clientX: 500, clientY: 500 });
   fireEvent.lostPointerCapture(stage, { pointerId: 3 });
   fireEvent.pointerUp(stage, { pointerId: 3, clientX: 501, clientY: 500 });
+  const release = vi.fn();
+  Object.assign(stage, { hasPointerCapture: () => true, releasePointerCapture: release });
+  await down();
+  fireEvent.pointerMove(stage, { pointerId: 3, clientX: 500, clientY: 500 });
+  fireEvent(window, new Event('resize'));
+  expect(release).toHaveBeenCalledWith(3);
+  fireEvent.pointerUp(stage, { pointerId: 3, clientX: 510, clientY: 500 });
   expect(onMove).toHaveBeenCalledTimes(1);
   fireEvent.keyDown(view.getByRole('button', { name: /First/ }), {
     key: 'ArrowRight',

@@ -202,7 +202,62 @@ describe('continuous level workbench', () => {
     pointer(svg, 'pointercancel', 200, 300);
     pointer(svg, 'pointerup', 200, 300);
     expect(commit).not.toHaveBeenCalled();
+    const release = vi.fn();
+    Object.assign(svg, { hasPointerCapture: () => true, releasePointerCapture: release });
+    pointer(svg, 'pointerdown', 100, 624, 4);
+    pointer(svg, 'pointermove', 201, 301, 4);
+    fireEvent(window, new Event('resize'));
+    expect(release).toHaveBeenCalledWith(4);
+    pointer(svg, 'pointerup', 200, 300, 4);
+    expect(commit).not.toHaveBeenCalled();
   });
+});
+
+it('keeps the pending contour when switching to another window', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const level = blankLevel();
+  const commit = vi.fn();
+  await renderWithProviders(
+    <LevelCanvas
+      level={level}
+      selected={{ kind: 'bowls', id: level.bowls[0].id }}
+      grid={false}
+      onSelect={vi.fn()}
+      onCommit={commit}
+    />,
+    { station: 'admin', role: 'admin' },
+  );
+  const board = screen.getByLabelText('Level canvas');
+  vi.spyOn(board, 'getBoundingClientRect').mockReturnValue({
+    left: -128,
+    top: -128,
+    width: 736,
+    height: 816,
+  } as DOMRect);
+  fireEvent.click(screen.getByRole('button', { name: 'Draw outer contour' }));
+  const tap = (x: number, y: number) => {
+    pointer(board, 'pointerdown', x, y);
+    pointer(board, 'pointerup', x, y);
+  };
+  tap(310, 180);
+  tap(370, 180);
+  fireEvent(window, new Event('blur'));
+  pointer(board, 'pointerdown', 322, 205, 2);
+  pointer(board, 'pointerdown', 329, 220, 3, false);
+  pointer(board, 'pointerup', 322, 205, 2);
+  pointer(board, 'pointerup', 329, 220, 3, false);
+  pointer(board, 'pointerdown', 338, 213, 4);
+  pointer(board, 'pointercancel', 338, 213, 4);
+  pointer(board, 'pointerdown', 347, 221, 5);
+  fireEvent(window, new Event('resize'));
+  pointer(board, 'pointerup', 347, 221, 5);
+  const finish = screen.getByRole('button', { name: 'Finish contour' });
+  expect(finish).toBeDisabled();
+  tap(370, 240);
+  expect(finish).toBeEnabled();
+  fireEvent.click(finish);
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(commit.mock.calls[0][0].bowls[0].polygon.outer).toHaveLength(3);
 });
 
 it('does not delete the object when vertex mode has no selected vertex', async () => {

@@ -1,4 +1,5 @@
-import { useRef, type PointerEvent, type RefObject } from 'react';
+import { releaseCapture, usePointerInterruption } from '@shared/fatfish/usePointerInterruption';
+import { useCallback, useRef, type PointerEvent, type RefObject } from 'react';
 import { Toggle } from '@shared/components/ui';
 import { toolIcon, toolNames } from '@shared/fatfish/art';
 import type { Level } from '@shared/fatfish/engine/types';
@@ -47,16 +48,33 @@ export function ObjectPalette({
   const text = useFatFishText();
   const contact = useRef<{
     id: number;
+    source: HTMLButtonElement;
     startX: number;
     startY: number;
     drag: boolean;
     stamp: Stamp;
   } | null>(null);
   const skipClick = useRef(false);
+  const interrupt = useCallback(() => {
+    const pressed = contact.current;
+    if (!pressed) return;
+    contact.current = null;
+    skipClick.current = true;
+    releaseCapture(pressed.source, pressed.id);
+    if (pressed.drag) canvas.current?.drop(null, pressed.startX, pressed.startY, true);
+  }, [canvas]);
+  usePointerInterruption(interrupt);
   const start = (e: PointerEvent<HTMLButtonElement>, stamp: Stamp) => {
-    if (!e.isPrimary || e.button !== 0) return;
+    if (!e.isPrimary || e.button !== 0 || contact.current) return;
     skipClick.current = false;
-    contact.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY, drag: false, stamp };
+    contact.current = {
+      id: e.pointerId,
+      source: e.currentTarget,
+      startX: e.clientX,
+      startY: e.clientY,
+      drag: false,
+      stamp,
+    };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
   const move = (e: PointerEvent<HTMLButtonElement>) => {

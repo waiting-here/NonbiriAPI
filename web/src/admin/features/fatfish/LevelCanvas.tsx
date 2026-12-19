@@ -1,3 +1,4 @@
+import { releaseCapture, usePointerInterruption } from '@shared/fatfish/usePointerInterruption';
 import { EditorIcon } from './EditorIcon';
 import {
   useCallback,
@@ -293,13 +294,22 @@ export function LevelCanvas({
     }),
     [level, cancelGesture, place, grid],
   );
+  const cancelMovement = useCallback(() => {
+    if (drag.current) cancelGesture();
+    pan.current = null;
+    tap.current = null;
+  }, [cancelGesture]);
+  const interrupt = useCallback(() => {
+    // Discard an in-flight manipulation, but preserve a contour being drawn
+    // across multiple taps, including when consulting another window.
+    cancelMovement();
+    space.current = false;
+    pinch.current = null;
+    for (const id of pointers.current.keys()) releaseCapture(svg.current, id);
+    pointers.current.clear();
+  }, [cancelMovement]);
+  usePointerInterruption(interrupt);
   useEffect(() => {
-    const blur = () => {
-      cancelGesture();
-      space.current = false;
-      pointers.current.clear();
-      pinch.current = null;
-    };
     const keyUp = (event: globalThis.KeyboardEvent) => {
       if (event.code === 'Space') space.current = false;
     };
@@ -313,15 +323,13 @@ export function LevelCanvas({
     };
     const box = viewport.current;
     box?.addEventListener('wheel', wheel, { passive: false });
-    window.addEventListener('blur', blur);
     window.addEventListener('keyup', keyUp);
     return () => {
       box?.removeEventListener('wheel', wheel);
-      window.removeEventListener('blur', blur);
       window.removeEventListener('keyup', keyUp);
       if (frame.current !== null) cancelAnimationFrame(frame.current);
     };
-  }, [cancelGesture, scale]);
+  }, [scale]);
   // A shortcut or save can follow pointerup before the next paint.
   // Publish just the transition, never every frame of a resize.
   const hasPendingEdit = !!preview || drawing.length > 0;
@@ -357,7 +365,7 @@ export function LevelCanvas({
     if (pointers.current.size < 2) return;
     event.stopPropagation();
     if (pointers.current.size === 2) {
-      if (drag.current || tap.current !== null || pan.current) cancelGesture();
+      cancelMovement();
       const [a, b] = [...pointers.current.values()];
       pinch.current = {
         distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
@@ -365,6 +373,17 @@ export function LevelCanvas({
         origin: atClient({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }),
       };
     }
+  };
+  const drawingContour =
+    (mode === 'outer' || mode === 'hole') && selected && selected.kind !== 'fish';
+  const addVertex = (p: Point) => {
+    if (!drawingContour || drawing.length >= (mode === 'outer' ? 128 : 64)) return;
+    const tool =
+      selected.kind === 'tools' ? shown.tools.find((item) => item.id === selected.id) : null;
+    setDrawing([
+      ...drawing,
+      { x: snap(p.x - (tool?.x ?? 0), grid), y: snap(p.y - (tool?.y ?? 0), grid) },
+    ]);
   };
   const down = (event: PointerEvent<SVGSVGElement>) => {
     if (!event.isPrimary || drag.current || pan.current) return;
@@ -375,7 +394,8 @@ export function LevelCanvas({
     }
     const start = point(event);
     setCursor(start);
-    if (pick) {
+    // Wait for a release so the first finger of a pinch does not add a vertex.
+    if (pick || drawingContour) {
       tap.current = event.pointerId;
       return;
     }
@@ -384,21 +404,6 @@ export function LevelCanvas({
       ?.getAttribute('data-transform');
     if (selected && (handle === 'resize' || handle === 'rotate')) {
       drag.current = { pointer: event.pointerId, selection: selected, start, level: shown, handle };
-      return;
-    }
-    const editingMode = mode;
-    if (
-      (editingMode === 'outer' || editingMode === 'hole') &&
-      selected &&
-      selected.kind !== 'fish'
-    ) {
-      const tool =
-        selected.kind === 'tools' ? shown.tools.find((item) => item.id === selected.id) : null;
-      if (drawing.length >= (editingMode === 'outer' ? 128 : 64)) return;
-      setDrawing([
-        ...drawing,
-        { x: snap(start.x - (tool?.x ?? 0), grid), y: snap(start.y - (tool?.y ?? 0), grid) },
-      ]);
       return;
     }
     const selectedTool =
@@ -507,14 +512,16 @@ export function LevelCanvas({
       const rect = svg.current?.getBoundingClientRect();
       if (
         !cancelled &&
-        pick &&
         rect &&
         event.clientX >= rect.left &&
         event.clientY >= rect.top &&
         event.clientX <= rect.left + rect.width &&
         event.clientY <= rect.top + rect.height
-      )
-        place({ stamp: pick, point: point(event) });
+      ) {
+        const position = point(event);
+        if (pick) place({ stamp: pick, point: position });
+        else addVertex(position);
+      }
       if (event.pointerType === 'touch') setCursor(null);
       return;
     }

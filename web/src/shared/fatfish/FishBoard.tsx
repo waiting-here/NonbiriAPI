@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { releaseCapture, usePointerInterruption } from './usePointerInterruption';
 import { useActivityText } from '@shared/limitedactivities/copy';
 import { Icon } from '@shared/components/Icon';
 import { containsPolygon, pointInRing, translatePolygon } from './engine/geometry';
@@ -137,32 +138,20 @@ export function FishBoard({
     discardPending();
     const held = gesture.current;
     gesture.current = null;
-    // A resize can put the pointer outside the window and lose pointerup.
-    // Release it now so the board cannot intercept the next tool click.
-    const board = canvas.current;
-    if (held && board?.hasPointerCapture?.(held.pointerID)) {
-      board.releasePointerCapture(held.pointerID);
-    }
+    if (held) releaseCapture(canvas.current, held.pointerID);
     last.current = null;
     setPreview(null);
     setPlacing(false);
     onDragging(false);
   }, [discardPending, onDragging]);
-  useEffect(() => {
-    const hide = () => {
-      if (document.visibilityState === 'hidden') cancelGesture();
-    };
-    window.addEventListener('blur', cancelGesture);
-    window.addEventListener('pagehide', cancelGesture);
-    document.addEventListener('visibilitychange', hide);
-    return () => {
-      window.removeEventListener('blur', cancelGesture);
-      window.removeEventListener('pagehide', cancelGesture);
-      document.removeEventListener('visibilitychange', hide);
+  usePointerInterruption(cancelGesture);
+  useEffect(
+    () => () => {
       discardPending();
       gesture.current = null;
-    };
-  }, [cancelGesture, discardPending]);
+    },
+    [discardPending],
+  );
   useLayoutEffect(() => {
     if (canPlay) return cancelGesture;
   }, [canPlay, cancelGesture]);

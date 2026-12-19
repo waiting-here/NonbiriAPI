@@ -1,11 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent,
-  type KeyboardEvent,
-} from 'react';
+import { useCallback, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import { releaseCapture, usePointerInterruption } from '@shared/fatfish/usePointerInterruption';
 import { useFatFishText } from './copy';
 import type { Condition, NodeRecord } from './api';
 import { conditionBadges, conditionEdges, type ConditionPath } from './conditionEdges';
@@ -80,14 +74,13 @@ export function NodeMap({
   const selected = nodes.find((node) => node.id === selectedID);
   const sourceNode = canLink ? nodes.find((node) => node.id === linkSource) : undefined;
   const cancel = useCallback(() => {
+    const drag = held.current;
     held.current = null;
+    if (drag) releaseCapture(stage.current, drag.pointer);
     setPreview(null);
     setConnectionPoint(null);
   }, []);
-  useEffect(() => {
-    window.addEventListener('blur', cancel);
-    return () => window.removeEventListener('blur', cancel);
-  }, [cancel]);
+  usePointerInterruption(cancel);
   const locate = (node: NodeRecord) => {
     setFrame((current) => centerFrame({ ...current, zoom: Math.max(1, current.zoom) }, node));
     stage.current?.scrollIntoView?.({ block: 'nearest' });
