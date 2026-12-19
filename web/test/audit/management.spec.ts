@@ -756,9 +756,11 @@ test('level 6 forcibly rejects an automatic donation through one consequence con
             .locator('dt')
             .filter({ hasText: new RegExp(`^${copy.review}$`) })
             .locator('xpath=following-sibling::dd[1]');
-          await expect(resultValue).toContainText(
-            `${copy.decision.force_reject} · Synthetic review finding ·`,
-          );
+          await expect(resultValue).toContainText(`${copy.decision.force_reject} · `);
+          await expect(resultValue).toContainText(/ · \D*\d/);
+          await expect(
+            resultValue.getByText('Synthetic review finding', { exact: true }),
+          ).toBeVisible();
 
           if (
             process.env.NONBIRI_VISUAL_DIR &&
