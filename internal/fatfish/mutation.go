@@ -35,7 +35,10 @@ func (s *Service) beginMutationTx(ctx context.Context, tx *sql.Tx, actorKind str
 	if err != nil {
 		return mutationDecision{}, ErrInvalid
 	}
-	secret, err := s.keys.DeriveGenerationTwoSubkey([]byte("NonbiriAPI/fatfish-idempotency/v1"))
+	// The schema 65 reset removed the objects referenced by old responses.
+	// Keep the original key reservations until expiry, but an old browser
+	// retry must get a conflict instead of replaying a deleted object.
+	secret, err := s.keys.DeriveGenerationTwoSubkey([]byte("NonbiriAPI/fatfish-idempotency/v2"))
 	if err != nil || len(secret) != 32 {
 		clear(secret)
 		return mutationDecision{}, ErrInvariant

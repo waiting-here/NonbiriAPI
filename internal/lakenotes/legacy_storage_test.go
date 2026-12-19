@@ -10,7 +10,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration"
 )
 
 const (

@@ -38,7 +38,7 @@ func fixture(t *testing.T) *Service {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	sqlFile, err := os.ReadFile("../../../scripts/migrations/v1.6.0/ddl/companion_matches.sql")
+	sqlFile, err := os.ReadFile("../../../scripts/migrations/v1.6.1/ddl/companion_matches.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

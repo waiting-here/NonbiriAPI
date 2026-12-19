@@ -10,7 +10,7 @@ if grep -Eq '/(scripts/migrations|internal/dbtest)(/|$)' <<< "$service_deps"; th
     exit 1
 fi
 declare -a sources
-for schema in 54 55 56 59 62 63; do
+for schema in 54 55 56 59 62 63 64; do
     sources[schema]=$(bash "$root/scripts/ensure-upgrade-source.sh" --schema "$schema")
 done
 # Environment paths are consumed by native Go test processes on Windows too.
@@ -54,20 +54,20 @@ export NONBIRI_ECONOMY_AUDIT_FIXTURE="$NONBIRI_RELEASED_FIXTURE"
     "$temporary/released-wallet.test" -test.run '^TestWriteReleasedUpgradeFixture$' -test.v -test.timeout 2m
 )
 mkdir "$temporary/bin"
-cp "$root/scripts/migrations/v1.6.0/migrate.sh" "$temporary/bin/migrate.sh"
-"$go_command" build -o "$temporary/bin/nonbiri-migrate-v1.6.0.exe" ./scripts/migrations/v1.6.0
+cp "$root/scripts/migrations/v1.6.1/migrate.sh" "$temporary/bin/migrate.sh"
+"$go_command" build -o "$temporary/bin/nonbiri-migrate-v1.6.1.exe" ./scripts/migrations/v1.6.1
 export NONBIRI_UPGRADE_SERVICE=$(native_path "$temporary/bin/nonbiriapi.exe")
 "$go_command" build -o "$NONBIRI_UPGRADE_SERVICE" .
 "$NONBIRI_UPGRADE_SERVICE" maintenance schema-info --json > "$temporary/service.json"
-"$temporary/bin/nonbiri-migrate-v1.6.0.exe" --schema-info --json > "$temporary/converter.json"
+"$temporary/bin/nonbiri-migrate-v1.6.1.exe" --schema-info --json > "$temporary/converter.json"
 NONBIRI_UPGRADE_TARGET_SCHEMA=$("$python_command" - "$temporary/service.json" "$temporary/converter.json" <<'PYTHON'
 import json, pathlib, sys
 service, converter = [json.loads(pathlib.Path(path).read_text()) for path in sys.argv[1:]]
 assert service["startup_policy"] == "exact" and service["offline_conversions"] == []
-assert service["database_release"] == converter["database_release"] == "v1.6.0"
-assert service["schema_version"] == service["minimum_schema_version"] == converter["schema_version"] == 64
+assert service["database_release"] == converter["database_release"] == "v1.6.1"
+assert service["schema_version"] == service["minimum_schema_version"] == converter["schema_version"] == 65
 assert service["manifest_hash"] == converter["manifest_hash"]
-assert [entry["source_schema_version"] for entry in converter["offline_conversions"]] == [54, 55, 56, 59, 62, 63]
+assert [entry["source_schema_version"] for entry in converter["offline_conversions"]] == [54, 55, 56, 59, 62, 63, 64]
 print(service["schema_version"])
 PYTHON
 )
@@ -75,9 +75,9 @@ export NONBIRI_UPGRADE_TARGET_SCHEMA
 export NONBIRI_UPGRADE_CLI=$(native_path "$temporary/bin/migrate.sh")
 export NONBIRI_UPGRADE_SHELL=$(native_path "$(command -v bash)")
 # Compile the current code once. Each source still gets its own binary and database.
-"$go_command" test -c -o "$temporary/bin/conversion.test" ./scripts/migrations/v1.6.0/migration
+"$go_command" test -c -o "$temporary/bin/conversion.test" ./scripts/migrations/v1.6.1/migration
 "$go_command" test -c -o "$temporary/bin/attendance.test" ./internal/attendance
-( cd scripts/migrations/v1.6.0/migration && "$temporary/bin/conversion.test" -test.v -test.timeout 10m -test.run '^TestConvertReleasedDatabase$' )
+( cd scripts/migrations/v1.6.1/migration && "$temporary/bin/conversion.test" -test.v -test.timeout 10m -test.run '^TestConvertReleasedDatabase$' )
 NONBIRI_STABLE_UPGRADED_FIXTURE="$NONBIRI_RELEASED_FIXTURE" "$temporary/released-wallet.test" -test.run '^TestReleasedRejectsStableSchema$' -test.v -test.timeout 2m
 "$go_command" test -count=1 -v -timeout=2m -run '^TestEconomyAuditCatchUpFromReleasedBinary$' ./internal/economyaudit
 check_attendance_source() (
@@ -94,11 +94,11 @@ check_attendance_source() (
         "$go_command" test -c -o "$source_dir/attendance.test" ./internal/attendance
         "$source_dir/attendance.test" -test.run '^TestWriteReleasedAttendanceFixture$' -test.v -test.timeout 2m
     )
-    ( cd scripts/migrations/v1.6.0/migration && "$temporary/bin/conversion.test" -test.v -test.timeout 5m -test.run '^TestConvertReleasedAttendanceDatabase$' )
+    ( cd scripts/migrations/v1.6.1/migration && "$temporary/bin/conversion.test" -test.v -test.timeout 5m -test.run '^TestConvertReleasedAttendanceDatabase$' )
     ( cd internal/attendance && "$temporary/bin/attendance.test" -test.v -test.timeout 2m -test.run '^TestReplayReleasedAttendance$' )
     "$source_dir/attendance.test" -test.run '^TestReleasedAttendanceRejectsUpgradedSchema$' -test.v -test.timeout 2m
 )
-for schema in 55 56 59 62 63; do
+for schema in 55 56 59 62 63 64; do
     check_attendance_source "${sources[schema]}" "$schema"
 done
 printf 'Upgrade sources: %s\n' "${sources[*]}"

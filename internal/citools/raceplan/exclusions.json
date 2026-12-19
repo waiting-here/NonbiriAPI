@@ -354,7 +354,7 @@
     ]
   },
   {
-    "package": "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration",
+    "package": "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration",
     "reason": "The released-source gate supplies this test with its populated database. All local conversion, cancellation and recovery tests run under race.",
     "tests": [
       "TestConvertReleasedDatabase"

@@ -217,9 +217,9 @@ nginx/*.local.conf
 !internal/db/testdata/*.sql
 !internal/dbtest/testdata/generation_two_base.sql
 !internal/dbtest/ddl/*.sql
-!scripts/migrations/v1.6.0/ddl/*.sql
-!scripts/migrations/v1.6.0/migration/release.sql
-!scripts/migrations/v1.6.0/migration/schema64.sql
+!scripts/migrations/v1.6.1/ddl/*.sql
+!scripts/migrations/v1.6.1/migration/release.sql
+!scripts/migrations/v1.6.1/migration/schema64.sql
 
 # ===== Local deployment configs =====
 

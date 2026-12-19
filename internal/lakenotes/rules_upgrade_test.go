@@ -12,7 +12,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.0/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration"
 )
 
 func TestRulesUpgradeReplaysOriginalPlayerReceiptsAfterRestart(t *testing.T) {

@@ -24,7 +24,8 @@ func restoreThrough(t *testing.T, source *sql.DB, want int, visit func(int)) {
 		version int
 		restore func(*testing.T, *sql.DB)
 	}{
-		{63, RestoreSchema63Fixture},
+		{64, RestoreSchema64Fixture},
+		{63, restoreSchema63},
 		{62, restoreSchema62},
 		{59, restoreSchema59},
 		{56, restoreSchema56},
@@ -386,8 +387,22 @@ CREATE INDEX idx_risk_minutes_retention ON risk_audit_minutes(minute,user_id);
 	}
 }
 
+// RestoreSchema64Fixture reconstructs the v1.6.0 layout on a synthetic database.
+func RestoreSchema64Fixture(t *testing.T, source *sql.DB) {
+	t.Helper()
+	restoreReleasedChecks(t, source, []fixtureEdit{{
+		`UPDATE sqlite_schema SET sql=replace(sql,'engine_version IN (1,2,3,4)','engine_version IN (1,2,3)')
+		WHERE type='table' AND name='fatfish_level_versions' AND instr(sql,'engine_version IN (1,2,3,4)')>0`, 1,
+	}}, "UPDATE schema_state SET version=64,release='v1.6.0' WHERE id=1")
+}
+
 // RestoreSchema63Fixture reconstructs the v1.5.1 layout on a synthetic database.
 func RestoreSchema63Fixture(t *testing.T, source *sql.DB) {
+	t.Helper()
+	restoreThrough(t, source, 63, nil)
+}
+
+func restoreSchema63(t *testing.T, source *sql.DB) {
 	t.Helper()
 	restoreReleasedRiskMinutes(t, source)
 	if _, err := source.ExecContext(t.Context(), `

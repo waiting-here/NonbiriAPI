@@ -1,6 +1,6 @@
 # NonbiriAPI HTTP API Contract
 
-This document describes the **v1.6.0 source tree**. Confirm which build the
+This document describes the **v1.6.1 source tree**. Confirm which build the
 site runs before using new routes or settings. For a first connection,
 [configure a client](../README.md#connect-a-client). For a version change,
 start with the [changelog](../CHANGELOG.md).
@@ -202,10 +202,10 @@ Recognizable JSON errors and plain-text errors retain a useful message after rem
 
 ### 1.4 Database and export versions
 
-The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 64. The release marker is `v1.6.0`.
-Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.6.0 offline tool converts the released database layouts from v1.3.10 through v1.5.1. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
+The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 65. The release marker is `v1.6.1`.
+Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.6.1 offline tool converts the released database layouts from v1.3.10 through v1.6.0. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
 
-`maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.6.0"`, `schema_version=64`, `minimum_schema_version=64`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.6.0/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
+`maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.6.1"`, `schema_version=65`, `minimum_schema_version=65`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.6.1/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
 
 Current account export `schema_version=43` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v43.json`. The download preserves the original JSON. The client checks the attachment name against the numeric version in the document, the owner's account, the timestamp and the size limit. Optional sections can change independently. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
 
@@ -1794,6 +1794,8 @@ Fishing's administrator configuration also controls the probability that a legen
 
 ### 5.10 Fat Fish limited activity
 
+**Schema 65 resets this activity.** [Export levels before the upgrade](database-upgrades.md#fat-fish-data-loss-in-schema-65). A pre-upgrade idempotency key stays reserved until its original expiry. Replaying it can return a conflict after the reset.
+
 Fat Fish is a session-authenticated limited activity under `/api/limited-activities/fat-fish`; it is not a `/v1/*` API or an ordinary game-center route. Only the environment administrator can edit content under `/admin/api/limited-activities/fat-fish`. Ordinary users and level-5/6 stewards have no editor authority. Mutations use same-origin/CSRF protection, strict JSON, a 22–128-character `Idempotency-Key`, and no query parameters; GETs have no body. A repeated key and identical request return its receipt, while a changed request conflicts. Responses and errors use `no-store` and the shared error envelope.
 
 The player and level editor share one continuous field-and-workbench space. The editor can place tools within the opening scene or on the surrounding bench. The opening layout stays fixed during preview; after a challenge starts, the player can drag pieces between them. The board preserves its proportions and stays centered, fits narrow screens, and offers optional enlargement and panning.
@@ -1811,7 +1813,9 @@ In the player, press N to cycle tool selection, use arrow keys to move a selecte
 | `POST /challenges/{id}/abandon` | `{ "tab_capability":"" }` is sufficient for the authenticated owner; a tab may include its own capability. Returns the terminal challenge and does not refund a started ticket. |
 | `GET /history?page=1&limit=20`; `GET /periods/{p}/leaderboard?page=1&page_size=20&node_id=ffn_…` | Own 30-day terminal history uses `limit` of 20, 50 or 100 and `{items,page,page_size,has_more}`. Whole-period or optional node leaderboard uses `page_size` of 20, 50 or 100 and `{period_id,node_id?,final,page,page_size,total,rows}`. |
 
-Each immutable level version records `engine_version` and `scoring_version`. New levels and the eight bundled examples use `engine_version=3` and `scoring_version=1`; versions 1 and 2 remain supported. Version 3 uses nominal side turning of 3.6 rad/s and front/both-side turning of 4.32 rad/s, with the existing ±5% variation, 60 Hz/two substeps and 72 px/s translation. Existing immutable versions, active challenges, retained history, and period node bindings keep the version they reference. Updating the application does not convert a draft or switch a node. To move an older draft, an administrator explicitly converts it to version 3 in the existing editor, saves and publishes the immutable version, playtests that version, then manually selects it for a node. Conversion does not publish or switch a node by itself.
+Each immutable level version records `engine_version` and `scoring_version`. New levels use `engine_version=4` and `scoring_version=1`. An imported file can still use rules 1 through 3. Converting a draft preserves its layout and requires a new version and a successful administrator playtest before use in a new period.
+
+Version 4 advances at 60 ticks per second with two substeps per tick. Fish look ahead by one sixteenth of a second, capped at seven pixels, using their full footprint. They choose a turn on the first obstruction, keep moving while the next step is legal and follow the turn until clear. A straight path through a narrow channel takes priority over extra clearance on the sides. A fully covered fish holds its heading. A partial overlap may decrease under the existing collision rules. The nominal rates for a blocked path and the end of a turn are 4.32 and 3.6 rad/s with seeded ±5% variation.
 
 Collection `page` is 1–1,000,000; period, level and version collections have a fixed page size of 20. A period has at most 128 nodes; a node binds an immutable content version and current revision. `amounts` contains canonical nonnegative General-credit strings `unlock_cost,ticket_price,first_clear_reward,star_rewards[3]`; game credits, paper and brushes cannot pay these charges. A period's `state` (`draft|open|closed`), `visible`, `paused` and `past_public` are separate controls. A closed period with `past_public=false` does not expose its public detail or board, while a caller can still read their authorized retained history. Rankings expose only current public identity or an anonymous projection, never another player's private result.
 
@@ -1840,7 +1844,7 @@ The administrator workspace can save the clicked draft snapshot, create its immu
 
 `GET /admin/api/limited-activities/fat-fish/playtests/current` returns the current own nonterminal playtest or null. `POST .../playtests/{id}/abandon` accepts `{"expected_revision":"1"}` and the usual idempotency key, terminating only that administrator's playtest without charge, reward or passed proof. `GET|PUT .../periods/{id}/layout` uses a separate layout revision; PUT is bounded to 32 KiB. Node condition edits preserve all/any, passed, star/count thresholds and reachable cycles; visual layout never changes access conditions.
 
-Existing content is preserved by startup and the rc.7 conversion. Historical cleanup entry points are no longer part of the running application; retained cleanup receipts remain valid.
+Startup and retries of the completed schema 65 conversion preserve levels and periods created after the reset.
 
 ## 6. Debug and steward surfaces
 

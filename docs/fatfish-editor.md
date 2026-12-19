@@ -1,5 +1,9 @@
 # Fat Fish level editor
 
+**Before upgrading to v1.6.1, export the designs you want to keep.**
+The [schema 65 reset](database-upgrades.md#fat-fish-data-loss-in-schema-65)
+removes the old library, published periods and play history.
+
 ## Publish a playable level
 
 1. Open **Limited-time activities → Fat Fish → Levels and versions** in the administrator station. Start a draft or open an existing level.

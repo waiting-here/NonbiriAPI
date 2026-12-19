@@ -37,8 +37,8 @@ def make_custody(root, old, server, bad_ledger=False):
     server_run(src, old, src / "master.key", 60)
     source_desc = json.loads(subprocess.check_output([old, "maintenance", "schema-info", "--json"]))
     target_desc = json.loads(subprocess.check_output([server, "maintenance", "schema-info", "--json"]))
-    source_commit = "ec7af69af9f9c4ab428fbb65b4adccd403c21bb6"
-    assert source_desc["schema_version"] == 63 and target_desc["schema_version"] == 64
+    source_commit = "d9296f0d178d28807fb388356b714fc8f94007eb"
+    assert source_desc["schema_version"] == 64 and target_desc["schema_version"] == 65
     files = {"config/master.key": src / "master.key", "previous-release/nonbiriapi": old}
     small_items = {"config/admin.env": b"NONBIRI_ADMIN_USERNAME=rehearsal\n",
                    "config/nonbiriapi.service": b"[Service]\n",

@@ -33,7 +33,7 @@ func versionedFishFixture(t *testing.T, version int) *fishFixture {
 }
 
 func TestBoundEngineVersionsSurviveRecoveryAndSettleOnce(t *testing.T) {
-	for _, version := range []int{1, 2, 3} {
+	for _, version := range []int{1, 2, 3, 4} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			f := versionedFishFixture(t, version)
 			period, node := f.publishOne(t)
