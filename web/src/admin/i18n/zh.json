@@ -2008,6 +2008,14 @@
     },
     "fatfish": {
       "workspace": {
+        "proof_target": "试玩「{{name}}」",
+        "proof_reload": "通关后请重新检查本期，确认所有节点都已就绪。",
+        "review_blocked": "检查「{{name}}」的条件",
+        "unknown_node": "未载入的节点",
+        "screen_period_empty": "先添加一个节点。每个节点对应一个关卡版本。",
+        "node_new_link": "修改已放入「{{name}}」的解锁条件，保存节点后生效。",
+        "node_already_linked": "目标已经要求通过这一关。",
+        "node_saved": "已保存「{{name}}」",
         "draw_place": "添加",
         "sample_figures": "{{count}} 条 · {{seconds}} 秒",
         "duplicate_item": "复制一份",

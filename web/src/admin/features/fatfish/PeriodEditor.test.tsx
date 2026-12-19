@@ -45,6 +45,7 @@ const period = {
       order: 0,
       revision: '1',
       version_id: 'ffv_one',
+      content_hash: 'ab'.repeat(32),
       hidden: false,
     },
   ],
@@ -68,7 +69,7 @@ describe('Fat Fish period editor', () => {
       publishable: false,
       reachable: ['ffn_one'],
       unreachable: [],
-      missing_playtests: ['ffn_one'],
+      missing_playtests: ['ffv_one'],
     });
     api.changePeriodState.mockReset();
     api.getGraphLayout.mockResolvedValue({
@@ -87,6 +88,29 @@ describe('Fat Fish period editor', () => {
       }),
     );
   });
+  it('starts a clean independent draft when adding after a gated node', async () => {
+    const gated = { ...period.nodes[0], condition: { total_stars: 2 } };
+    api.getPeriod.mockResolvedValue({ ...period, nodes: [gated] });
+    api.getNode.mockResolvedValue(gated);
+    api.listLevels.mockResolvedValue({ items: [], has_more: false });
+    api.getVersion.mockResolvedValue({
+      id: 'ffv_one',
+      level_id: 'ffl_first',
+      content_hash: 'ab'.repeat(32),
+    });
+    api.listVersions.mockResolvedValue({ items: [], has_more: false });
+    const view = await renderWithProviders(<PeriodManager />, { station: 'admin', role: 'admin' });
+    view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    await view.user.click(await screen.findByRole('button', { name: /Autumn · draft/ }));
+    await view.user.click(await screen.findByRole('button', { name: /1\. First node/ }));
+    await screen.findByRole('heading', { name: 'Edit node' });
+    const expression = () => view.container.querySelector('.fatfish-condition select');
+    await waitFor(() => expect(expression()).toHaveValue('total_stars'));
+    await view.user.click(screen.getByRole('button', { name: 'Add node' }));
+    await screen.findByRole('heading', { name: 'New node' });
+    expect(expression()).toHaveValue('none');
+  });
+
   it('previews missing playtest proof and refuses publish until the graph is valid', async () => {
     api.changePeriodState.mockResolvedValue({ ...period, state: 'open', revision: '2' });
     const view = await renderWithProviders(<PeriodManager />, { station: 'admin', role: 'admin' });
@@ -94,6 +118,8 @@ describe('Fat Fish period editor', () => {
     await view.user.click(await screen.findByRole('button', { name: /Autumn · draft/ }));
     await view.user.click(await screen.findByRole('button', { name: 'Preview publishing checks' }));
     expect(await screen.findByText(/Missing one-star playtest.*First node/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Playtest “First node”/ })).toBeInTheDocument();
+    expect(screen.queryByText(/ffv_one/)).toBeNull();
     await view.user.click(screen.getByRole('button', { name: 'Publish period' }));
     expect(api.changePeriodState).not.toHaveBeenCalled();
     await view.user.click(

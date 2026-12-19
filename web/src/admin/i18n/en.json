@@ -2008,6 +2008,14 @@
     },
     "fatfish": {
       "workspace": {
+        "proof_target": "Playtest “{{name}}”",
+        "proof_reload": "Run the checks again after clearing the level to confirm the period is ready.",
+        "review_blocked": "Review requirements for “{{name}}”",
+        "unknown_node": "Node unavailable",
+        "screen_period_empty": "Add a node to start. Each node uses one published level version.",
+        "node_new_link": "Updated the prerequisites for “{{name}}”. Save the node to apply.",
+        "node_already_linked": "That clear is already required.",
+        "node_saved": "Saved “{{name}}”",
         "draw_place": "Add",
         "sample_figures": "{{count}} fish · {{seconds}}s",
         "duplicate_item": "Duplicate",

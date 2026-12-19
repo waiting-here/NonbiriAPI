@@ -1,6 +1,14 @@
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 
 const keys = {
+  proof_target: 'admin.fatfish.workspace.proof_target',
+  proof_reload: 'admin.fatfish.workspace.proof_reload',
+  review_blocked: 'admin.fatfish.workspace.review_blocked',
+  unknown_node: 'admin.fatfish.workspace.unknown_node',
+  screen_period_empty: 'admin.fatfish.workspace.screen_period_empty',
+  node_new_link: 'admin.fatfish.workspace.node_new_link',
+  node_already_linked: 'admin.fatfish.workspace.node_already_linked',
+  node_saved: 'admin.fatfish.workspace.node_saved',
   draw_place: 'admin.fatfish.workspace.draw_place',
   sample_figures: 'admin.fatfish.workspace.sample_figures',
   duplicate_item: 'admin.fatfish.workspace.duplicate_item',

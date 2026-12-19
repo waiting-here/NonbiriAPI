@@ -36,8 +36,8 @@ const finished = (state: FatFishChallenge['state']) =>
 
 export const PlaytestPane = forwardRef<
   PlaytestWorkspace,
-  { versionID?: string; contentHash?: string }
->(function PlaytestPane({ versionID, contentHash }, ref) {
+  { versionID?: string; contentHash?: string; choices?: Target[] }
+>(function PlaytestPane({ versionID, contentHash, choices }, ref) {
   const text = useFatFishText(),
     client = useQueryClient();
   const supportError = localPlaySupportError();
@@ -131,6 +131,7 @@ export const PlaytestPane = forwardRef<
   const verified = (view: FatFishChallenge) => {
     if (!finished(view.state)) return;
     setCurrent(null);
+    void client.invalidateQueries({ queryKey: ['fatfish', 'version', view.version_id] });
     void client.invalidateQueries({ queryKey: ['fatfish', 'playtests', view.version_id] });
     void client.invalidateQueries({ queryKey: ['fatfish', 'versions'] });
   };
@@ -177,19 +178,21 @@ export const PlaytestPane = forwardRef<
         reset();
       }
     });
-    void currentPlaytest()
-      .then(async (metadata) => {
-        if (!active || !live.current || running.current || session.current) return;
-        setCurrent(metadata);
-        if (metadata && !supportError)
-          await recover(metadata, () => {
-            if (!active || !stationSessionMatches(client, 'admin', identity))
-              throw new Error('The administrator session has changed.');
-          });
-      })
-      .catch((cause: unknown) => {
-        if (active && live.current) setError(cause);
-      });
+    // A publishing check must not resume a playtest until requested.
+    if (!choices)
+      void currentPlaytest()
+        .then(async (metadata) => {
+          if (!active || !live.current || running.current || session.current) return;
+          setCurrent(metadata);
+          if (metadata && !supportError)
+            await recover(metadata, () => {
+              if (!active || !stationSessionMatches(client, 'admin', identity))
+                throw new Error('The administrator session has changed.');
+            });
+        })
+        .catch((cause: unknown) => {
+          if (active && live.current) setError(cause);
+        });
     return () => {
       active = false;
       unsubscribe();
@@ -347,6 +350,16 @@ export const PlaytestPane = forwardRef<
         </p>
       ) : null}
       <div className="fatfish-actions">
+        {choices?.map((choice) => (
+          <button
+            key={choice.id}
+            type="button"
+            disabled={working || !!supportError}
+            onClick={() => void preparation.mutateAsync(choice).catch(() => undefined)}
+          >
+            {text('proof_target', { name: choice.title ?? text('unknown_node') })}
+          </button>
+        ))}
         {versionID && contentHash ? (
           <button
             type="button"

@@ -95,7 +95,7 @@ test('admin level and period editors remain usable at desktop and mobile widths'
       publishable: false,
       reachable: ['ffn_first'],
       unreachable: [],
-      missing_playtests: ['ffn_first'],
+      missing_playtests: ['ffv_first'],
     },
   });
   await mockJson(page, {
