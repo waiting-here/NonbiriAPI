@@ -554,6 +554,41 @@ test.describe('recurring limits in the complete charity pages', () => {
     expect(flow.state.writes).toHaveLength(1);
   });
 
+  test('one key keeps the exact reset field and its help inside the rule', async ({
+    context,
+    page,
+  }) => {
+    const flow = await prepare(context, page, 'admin', 'en', 'light', 320);
+    await flow.open();
+    await flow.expand();
+    const editor = page.locator('.recurring-limits');
+    await editor.getByLabel('Period', { exact: true }).selectOption('month');
+    await editor.getByLabel('Starts at', { exact: true }).selectOption('exact_time');
+    const reset = editor.getByLabel('Reset date and time', { exact: true });
+    await reset.fill('2036-10-29T23:59:58');
+    for (const width of [320, 360, 390, 768]) {
+      await page.setViewportSize({ width, height: 900 });
+      await reset.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+      // A native picker can hide the seconds or AM/PM even without overflowing its grid cell.
+      const room = await reset.evaluate((node) => {
+        const style = getComputedStyle(node);
+        const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+        return (node.clientWidth - padding) / parseFloat(style.fontSize);
+      });
+      expect(room, `Date, seconds, AM/PM and calendar at ${width}px`).toBeGreaterThanOrEqual(13);
+      const help = editor.getByText('Enter the reset time in UTC.', { exact: false });
+      await expect(help).toBeVisible();
+      expect(await help.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      if (process.env.NONBIRI_VISUAL_DIR) {
+        await page.screenshot({
+          path: resolve(process.env.NONBIRI_VISUAL_DIR, `quota-one-key-${width}.png`),
+          animations: 'disabled',
+        });
+      }
+      await expect(reset).toHaveValue('2036-10-29T23:59:58');
+    }
+  });
+
   test('admin adds a one-hour rule while preserving the 5h default and legal mode switches', async ({
     context,
     page,

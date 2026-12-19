@@ -1461,7 +1461,17 @@ test('charity settings keep grouped controls, readable model sources, and action
         expect(placement.sourceWidth).toBeGreaterThanOrEqual(placement.labelWidth - 1);
       });
       await page.goto(origin + route + 'charity_section=donations&donation_id=' + donationID);
-      const disclosure = page.locator('.recurring-limits-disclosure').first();
+      const key = page.locator('.donation-key-editor').filter({
+        has: page.getByRole('heading', {
+          level: 4,
+          name: new RegExp(`^#${donation.keys[0].id}\\s*·`),
+        }),
+      });
+      await expect(key).toHaveCount(1);
+      const details = key.locator('.donation-key-details');
+      await expect(details).toHaveJSProperty('open', false);
+      await details.getByText(copy.operations.charity.keyDetails, { exact: true }).click();
+      const disclosure = details.locator('.recurring-limits-disclosure');
       await disclosure.locator(':scope > summary').click();
       const limits = disclosure.locator('.recurring-limits');
       await limits
@@ -1487,7 +1497,31 @@ test('charity settings keep grouped controls, readable model sources, and action
       await limits
         .getByLabel(language === 'zh' ? '时区' : 'Time zone', { exact: true })
         .fill('America/Indianapolis');
-      await limits.getByLabel(language === 'zh' ? '上限' : 'Limit', { exact: true }).fill('240000');
+      // Leaving the combo box restores the rest of the form to the accessibility tree.
+      await page.keyboard.press('Tab');
+      const amount = limits.getByLabel(language === 'zh' ? '上限' : 'Limit', { exact: true });
+      await expect(amount).toBeFocused();
+      await amount.fill('240000');
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const overflow = await limits.locator('.recurring-limits__rule-body').evaluate((body) =>
+          Array.from(body.querySelectorAll('.nb-fields, .nb-field, .nb-field__help'))
+            .filter((node) => node.scrollWidth > node.clientWidth + 1)
+            .map((node) => node.className),
+        );
+        expect(overflow, `Nested rule fields at ${width}px`).toEqual([]);
+        if (process.env.NONBIRI_VISUAL_DIR) {
+          await anchor.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+          await page.screenshot({
+            path: resolve(
+              process.env.NONBIRI_VISUAL_DIR,
+              `settings-${role}-reset-time-${width}.png`,
+            ),
+            animations: 'disabled',
+          });
+        }
+        await expect(anchor).toHaveValue('2026-10-30T23:59:59');
+      }
       const save = limits.getByRole('button', {
         name: language === 'zh' ? '保存循环限量' : 'Save recurring limits',
         exact: true,
@@ -1502,9 +1536,7 @@ test('charity settings keep grouped controls, readable model sources, and action
         language === 'zh' ? '首次刷新必须在未来' : 'The first reset must be in the future',
       );
       await expect(anchor).toHaveValue('2026-10-30T23:59:59');
-      await expect(
-        limits.getByLabel(language === 'zh' ? '上限' : 'Limit', { exact: true }),
-      ).toHaveValue('240000');
+      await expect(amount).toHaveValue('240000');
       await capture('reset-error', async () => {
         await limits.getByRole('alert').scrollIntoViewIfNeeded();
       });
