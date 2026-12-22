@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connectionstore"
 	"github.com/waiting-here/NonbiriAPI/internal/connector"
@@ -59,6 +60,7 @@ ORDER BY m.id,b.ord,b.id,t.ord,t.id LIMIT ?`, userID, userID, id, maxBindingBatc
 		t.Position++
 		if modelID > 0 {
 			v.related = endpoint
+			t.EndpointID = strconv.FormatInt(endpoint, 10)
 			t.Model = ""
 		} else {
 			v.related = model

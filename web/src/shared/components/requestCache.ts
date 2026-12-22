@@ -20,6 +20,8 @@ interface CacheTarget {
   upstream_model: string;
   connector: string;
   model?: string;
+  endpoint_id?: string;
+  endpoint_default?: '5m' | '1h' | 'custom' | 'protected';
   mapping: Mapping;
   related: CachePartitions;
 }
@@ -45,6 +47,10 @@ function validTarget(value: unknown): value is CacheTarget {
     !!t.upstream_model &&
     typeof t.connector === 'string' &&
     (t.model === undefined || typeof t.model === 'string') &&
+    (t.endpoint_id === undefined ||
+      (typeof t.endpoint_id === 'string' && /^[1-9]\d{0,18}$/.test(t.endpoint_id))) &&
+    (t.endpoint_default === undefined ||
+      (!!t.endpoint_id && ['5m', '1h', 'custom', 'protected'].includes(t.endpoint_default))) &&
     ['supported', 'unsupported', 'unknown', 'inactive'].includes(t.mapping) &&
     !!p &&
     [p.defaults_mode, p.forced_mode, p.native_mode].every(isMode) &&

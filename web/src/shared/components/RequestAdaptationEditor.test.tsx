@@ -66,6 +66,45 @@ async function mountCache(scope: 'binding' | 'charity-model' = 'charity-model') 
 }
 
 describe('Chat cache impact', () => {
+  it('shows separate public and protected endpoint defaults, without assuming a single inherited value', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        response({
+          ...projection(),
+          body_defaults: { mode: 'inherit', values: {} },
+          cache_impact: {
+            targets: [
+              {
+                ...cacheTarget('unsupported', 1, 'replace', true),
+                endpoint_id: '83',
+                endpoint_default: '1h',
+              },
+              {
+                ...cacheTarget('supported', 2, 'replace', true),
+                endpoint_id: '84',
+                endpoint_default: 'protected',
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    await renderWithProviders(
+      <RequestAdaptationEditor
+        scope="personal-model"
+        url="/api/models/9/request-adaptation"
+        editable
+      />,
+      { station: 'user', role: 'user' },
+    );
+    expect(await screen.findByText('Endpoint cache default · 1 hour')).toBeVisible();
+    expect(screen.getByText('Endpoint cache default · Protected value')).toBeVisible();
+    const source = screen.getByRole('link', { name: 'Review endpoint #83 in a new tab' });
+    expect(source).toHaveAttribute('href', '/endpoints/83#request-adaptation');
+    expect(source).toHaveAttribute('target', '_blank');
+    expect(screen.queryByLabelText('Automatic cache default')).not.toBeInTheDocument();
+  });
   it.each([
     [{ type: 'ephemeral' }, '5m'],
     [{ ttl: '5m', type: 'ephemeral' }, '5m'],

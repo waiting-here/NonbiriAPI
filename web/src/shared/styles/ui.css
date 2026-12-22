@@ -2134,6 +2134,11 @@ button.nb-row:hover {
 .nb-wrap-anywhere {
   overflow-wrap: anywhere;
 }
+.nb-cache-target .nb-badge {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .nb-blacklist-note {
   white-space: pre-wrap;
 }

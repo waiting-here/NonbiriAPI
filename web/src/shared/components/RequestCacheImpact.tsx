@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { Fold, Note, StatusBadge } from './ui';
 import type { CacheAssessment } from './requestCache';
 
@@ -7,6 +8,12 @@ const originKeys = {
   'personal-model': 'requestAdaptation.cache.personal',
   'charity-model': 'requestAdaptation.cache.charity',
   binding: 'requestAdaptation.cache.binding',
+} as const;
+const defaultKeys = {
+  '5m': 'requestAdaptation.cache.fiveMinutes',
+  '1h': 'requestAdaptation.cache.oneHour',
+  custom: 'requestAdaptation.cache.otherMarker',
+  protected: 'requestAdaptation.cache.hiddenMarker',
 } as const;
 const statusKeys = {
   inactive: 'requestAdaptation.cache.inactive',
@@ -63,8 +70,8 @@ export function RequestCacheImpact({ assessment: a }: { assessment: CacheAssessm
           <div className="nb-stack nb-stack--sm">
             <p className="nb-sub">{t('requestAdaptation.cache.localOnly')}</p>
             {a.rows.map(({ target, source, status, enabled: active, applies }, index) => (
-              <div key={index} className="nb-stack nb-stack--xs nb-wrap-anywhere">
-                <div className="nb-row">
+              <div key={index} className="nb-cache-target nb-stack nb-stack--xs nb-wrap-anywhere">
+                <div className="nb-inline">
                   <strong>
                     {target.model ? target.model + ' · ' : ''}
                     {t('requestAdaptation.cache.target', {
@@ -105,6 +112,24 @@ export function RequestCacheImpact({ assessment: a }: { assessment: CacheAssessm
                       })
                     : null}
                 </span>
+                {target.endpoint_id ? (
+                  <div className="nb-inline">
+                    {target.endpoint_default ? (
+                      <span className="nb-sub">
+                        {t('requestAdaptation.cache.endpointMarker', {
+                          kind: t(defaultKeys[target.endpoint_default]),
+                        })}
+                      </span>
+                    ) : null}
+                    <Link
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      to={'/endpoints/' + target.endpoint_id + '#request-adaptation'}
+                    >
+                      {t('requestAdaptation.cache.openEndpoint', { id: target.endpoint_id })}
+                    </Link>
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>

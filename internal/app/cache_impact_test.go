@@ -31,6 +31,7 @@ func TestCacheImpactMatchesOwnerSettingsAcrossTargetChanges(t *testing.T) {
 					t.Fatalf("unexpected receipt %d", rec.Code)
 				}
 			}
+			wantDefault := ""
 			check := func(url, modelName, mapping string) requestadaptation.CachePartitions {
 				t.Helper()
 				rec := testApplicationRequest(t, f.app.handler, "GET", auditUserHost, url, "", f.userCookies, nil)
@@ -47,6 +48,12 @@ func TestCacheImpactMatchesOwnerSettingsAcrossTargetChanges(t *testing.T) {
 				if url == child && strings.Contains(rec.Body.String(), "PRIVATE") {
 					t.Fatal("leaked inherited value")
 				}
+				if url == child && (c.EndpointID != fmt.Sprint(endpoint) || c.EndpointDefault != wantDefault) {
+					t.Fatalf("endpoint reference or cache default: %+v", c)
+				}
+				if url == parent && (c.EndpointID != "" || c.EndpointDefault != "") {
+					t.Fatal("an endpoint hint is only for a personal model")
+				}
 				return c.Related
 			}
 			const first = "google/gemini-example"
@@ -55,6 +62,7 @@ func TestCacheImpactMatchesOwnerSettingsAcrossTargetChanges(t *testing.T) {
 				t.Fatal("new model should inherit")
 			}
 			save(parent, `{"expected_revision":"0","body_defaults":{"mode":"replace","values":{"/cache_control":{"action":"replace","value":{"ttl":"5m","type":"ephemeral"}},"/other":{"action":"replace","value":{"field":"PRIVATE"},"sensitive_paths":["/field"]}}}}`, "endpointcacheimpact000001")
+			wantDefault = "5m"
 			if p := check(child, first, "unsupported"); !p.HasDefault || p.OtherDefaults != 1 {
 				t.Fatalf("wrong defaults %+v", p)
 			}
@@ -65,6 +73,12 @@ func TestCacheImpactMatchesOwnerSettingsAcrossTargetChanges(t *testing.T) {
 			const second = "anthropic/claude-opus-5.5"
 			setGatewayFixtureUpstreamModel(t, f, second)
 			check(parent, second, "supported")
+			check(child, second, "supported")
+			save(parent, `{"expected_revision":"1","body_defaults":{"mode":"replace","values":{"/cache_control":{"action":"replace","value":{"ttl":"1h","type":"ephemeral"},"sensitive_paths":["/ttl"]},"/other":{"action":"keep"}}}}`, "endpointcacheimpact000002")
+			wantDefault = "protected"
+			check(child, second, "supported")
+			save(parent, `{"expected_revision":"2","body_defaults":{"mode":"replace","values":{"/cache_control":{"action":"replace","value":{"ttl":"1h","type":"ephemeral"},"sensitive_paths":[]},"/other":{"action":"keep"}}}}`, "endpointcacheimpact000003")
+			wantDefault = "1h"
 			check(child, second, "supported")
 		})
 	}

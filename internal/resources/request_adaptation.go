@@ -160,8 +160,12 @@ func (r *Repository) GetModelAdaptation(ctx context.Context, userID, modelID int
 	defer snapshot.Clear()
 	projection := snapshot.ConfigurationProjection()
 	projection.CacheImpact = personalCacheImpactTx(ctx, tx, userID, 0, modelID)
+	readDefaults := r.adaptations.EndpointCacheReaderTx(ctx, tx, userID, projection.CacheImpact)
 	if err := tx.Commit(); err != nil {
 		return requestadaptation.ConfigurationProjection{}, ErrUnavailable
+	}
+	if readDefaults != nil {
+		readDefaults()
 	}
 	return projection, nil
 }
