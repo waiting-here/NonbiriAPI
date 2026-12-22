@@ -549,6 +549,7 @@ async function begin(ticket: Ticket, prior?: Voyage, replace = false) {
         return;
       }
     }
+    if (!viewport.active || lifetime.signal.aborted) return;
     const preview = replace ? undefined : prior;
     session =
       preview ??
@@ -558,6 +559,7 @@ async function begin(ticket: Ticket, prior?: Voyage, replace = false) {
         ticket.price,
         replace ? prior : undefined,
       ));
+    if (lifetime.signal.aborted) return;
     if (!preview) platform.refresh(session);
     if (session.status !== 'playing' && session.status !== 'sealed') {
       const result = session;
@@ -568,6 +570,7 @@ async function begin(ticket: Ticket, prior?: Voyage, replace = false) {
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
+    if (lifetime.signal.aborted) return;
     updateSurface();
     prefs.mode = course(session.mode);
     segment = session.segment ?? 0;
@@ -622,13 +625,14 @@ async function begin(ticket: Ticket, prior?: Voyage, replace = false) {
   }
   checkpoint = undefined;
   audio.reset();
-  audio.cue('choose');
+  if (viewport.active && !document.hidden) audio.cue('choose');
   spaceHeld = false;
   remainder = 0;
   renderAlpha = 1;
   rememberPose(run);
   terminalRecorded = false;
-  // Leaving native fullscreen after purchase must not start a battle in a small iframe.
+  // Only an explicit resume may reactivate an interrupted, paid launch.
+  // Keep any pending loadout or upgrade choice behind the resume prompt.
   suspended = !viewport.active;
   screen = 'sailing';
   panel = 'none';
@@ -648,14 +652,13 @@ async function begin(ticket: Ticket, prior?: Voyage, replace = false) {
   updateHud(true);
 
   if (run.phase === 'loadout' || run.phase === 'intermission' || run.phase === 'pick')
-    displayPanel(run.phase);
+    displayPanel(run.phase, !suspended);
   else if (run.phase !== 'play') {
     finish();
     return;
   } else syncClock();
   orient();
   if (!suspended && panel === 'none') $('pause').focus({ preventScroll: true });
-  else if (suspended && !viewport.portrait) $('resume-view').focus({ preventScroll: true });
 }
 function crystalGuide() {
   const grades = ['一', '二', '三', '四', '五', '六'];
@@ -1853,11 +1856,16 @@ function suspendView() {
   viewport.leave();
   showViewState();
   syncClock();
-  if (!$('resume-view').hidden) $('resume-view').focus({ preventScroll: true });
+  if (document.hasFocus() && !$('resume-view').hidden)
+    $('resume-view').focus({ preventScroll: true });
 }
 function orient() {
   fullBtn.hidden = !viewport.canFullscreen || viewport.mobile;
-  if (viewport.active && screen === 'sailing' && (viewport.portrait || document.hidden))
+  if (
+    viewport.active &&
+    (starting || screen === 'sailing') &&
+    (viewport.portrait || document.hidden)
+  )
     suspendView();
   showViewState();
   updateSurface();
@@ -2242,7 +2250,9 @@ document.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   spaceHeld = false;
   clearInput();
-  if (viewport.mobile && screen === 'sailing') suspendView();
+  // Releasing the view cancels a launch before purchase. Once sent, the
+  // original request still completes, with its voyage waiting for resume.
+  if (starting || (viewport.mobile && screen === 'sailing')) suspendView();
   else if (canPlay()) displayPanel('pause', false);
 });
 document.addEventListener('visibilitychange', orient);

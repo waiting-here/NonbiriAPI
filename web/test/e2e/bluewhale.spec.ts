@@ -854,6 +854,63 @@ test('a fresh browser finds a returned dive with its confirmed result and no tic
   await screenshot(page, 'rule-closures-returned');
 });
 
+for (const when of ['loading', 'purchased'] as const) {
+  test('keeps focus outside the harbor after leaving while ' + when, async ({ page }) => {
+    const { frame, start, starts, abandon } = await setup(page, 'light');
+    const path =
+      when === 'loading'
+        ? '**/assets/bluewhale/rules.wasm?rules=3'
+        : '**/api/games/bluewhale/sessions?rules=3';
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      path,
+      async (route) => {
+        await pending;
+        await route.fallback();
+      },
+      { times: 1 },
+    );
+    const sent = page.waitForRequest(path);
+    try {
+      await start.click();
+      await sent;
+      // Change focus through the actual browsing context, not a fabricated blur.
+      await page.evaluate(() => {
+        const input = document.createElement('input');
+        input.id = 'outside-harbor';
+        document.body.append(input);
+        input.focus({ preventScroll: true });
+      });
+      await expect(page.locator('iframe.harbor-frame')).not.toHaveAttribute(
+        'data-harbor-immersive',
+        '',
+      );
+    } finally {
+      release();
+    }
+    const outside = page.locator('#outside-harbor');
+    if (when === 'loading') {
+      await expect(start).toBeEnabled();
+      await expect(outside).toBeFocused();
+      expect(starts).toHaveLength(0);
+      return;
+    }
+    const timer = frame.locator('#timer');
+    const resume = frame.locator('#resume-view');
+    await expect(resume).toBeVisible();
+    await outside.press('Space');
+    await expect(outside).toBeFocused();
+    await expect(timer).toHaveText('00:00');
+    await resume.click();
+    await expect(timer).not.toHaveText('00:00');
+    expect(starts).toHaveLength(1);
+    expect(abandon).toHaveLength(0);
+  });
+}
+
 test.describe('touch controls', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test('resumes a tablet voyage in the page if fullscreen repeatedly takes focus', async ({
