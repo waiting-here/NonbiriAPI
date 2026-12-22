@@ -16,14 +16,24 @@ for (const scenario of [
     const consoleGuard = collectConsoleViolations(page);
     await page.setViewportSize({ width: scenario.width, height: scenario.height });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    // It is already Thursday in Beijing while still Wednesday in Los Angeles.
-    await page.clock.setFixedTime(new Date('2026-12-30T16:00:00Z'));
+    // The device is one minute slow. Beijing has crossed into Thursday on the server.
+    await page.clock.setFixedTime(new Date('2026-12-30T15:59:00Z'));
     await page.addInitScript(({ locale, theme }) => {
       localStorage.setItem('nb.lang', locale);
       localStorage.setItem('nb.theme', theme);
     }, scenario);
     await mockPublicConfig(page, 'admin');
     await mockRoleSession(page, 'admin', 'admin');
+    await mockJson(page, {
+      origin: ADMIN_ORIGIN,
+      method: 'GET',
+      path: '/admin/api/time-context?clock=1',
+      body: {
+        mode: 'site',
+        offset_minutes: 480,
+        server_now_ms: Date.parse('2026-12-30T16:00:00Z'),
+      },
+    });
     await mockJson(page, {
       origin: ADMIN_ORIGIN,
       method: 'GET',
