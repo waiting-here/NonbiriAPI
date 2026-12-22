@@ -359,6 +359,12 @@ Failed discovery displays a dedicated explanation and, while its diagnostic reco
 
 The Gacha Simulator entry is hidden by default and can be shown in its administrator settings. The display switch does not disable the activity URL. Eligible signed-in users can use the activity when the site is operational and its timezone is configured. Its dedicated administrator page uses `GET/POST /admin/api/gacha` for rules, prices, quotas, pools and saved presets. The generic activity master switch does not close this permanent collection activity. Only published limited pools use schedules; installation does not publish a limited pool automatically. See [the activity guide](gacha.md).
 
+## Optional parameters and automatic cache defaults
+
+To tolerate client sampling parameters that some targets cannot handle, open **Advanced behavior** for a personal model or **Advanced request settings** for a shared one. [Automatic omission](request-admission.md#optional-sampling-parameters) is a per-model setting. It is off initially. Check the effect on usage and reproducibility with the people using the model. Use a manual exclusion only when you want to remove the parameter on every route.
+
+For an automatic cache marker, open **Request adaptation** and review the listed Chat targets. A standard ephemeral marker with no TTL uses five minutes. A one-hour marker must come before any five-minute breakpoints. Switching the defaults group from inheritance to a local empty replacement also shadows other inherited defaults. [Review the whole group](api-contract.md#cache-compatibility-preview) before saving. Existing local overrides are never removed by an upgrade.
+
 ## Managed session headers
 
 Personal and charity model settings use the same managed-header fields and save them with the model. Request adaptation saves separately, with request-header and request-body groups. Owners edit their personal models; administrator authority or the applicable `charity.create`/`charity.model_settings` grant edits charity settings. Stewards need `charity.request_adaptation` to edit charity request adaptation.

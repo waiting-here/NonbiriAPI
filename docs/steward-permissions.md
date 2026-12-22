@@ -261,10 +261,11 @@ Check all the grants a task uses before assigning it.
   `charity.pricing`. The `affinity_ttl_seconds` field requires `charity.affinity`.
   Other editable settings require `charity.model_settings`. Creation uses
   `charity.create` and also requires `charity.affinity` when that field is supplied.
+- A steward can set `auto_ignore_unsupported_parameters` on creation with `charity.create` and change it on an existing model with `charity.model_settings`. Pricing or binding permission alone does not authorize that PATCH. The preference affects all callers of the shared model. It starts off and persists across omitted PATCH fields.
 - Request-adaptation GET accepts `charity.model_settings` or
   `charity.request_adaptation`; PUT requires the latter. Model-level writes check
   all affected binding sources, and binding writes check that connection's source.
-  Current permissions and scopes are checked before receipt replay.
+  Current permissions and scopes are checked before receipt replay. The optional cache preview reads only visible targets. A steward without `charity.read` receives no target details. A limited projection reveals no hidden target counts.
 
 ## Donation scope and endpoint access
 

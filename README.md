@@ -42,6 +42,17 @@ to your account. If a model appears but the call fails, open **Records → Calls
 and use the request ID to [trace the failure](docs/api-contract.md#request-failure-observations).
 Sending a generation request can incur charges.
 
+To try a particular operation, choose it in **Charity** and open the model's
+setup check. A model can have a working embeddings route while its chat route
+is unavailable. Check the operation, current access and any minimum chat
+length before using the example. Switching to a different API also changes
+the example body and the command shown in request debugging. Opening the
+debug page does not start a session.
+
+Some models allow the site to [ignore unsupported sampling parameters](docs/request-admission.md#optional-sampling-parameters).
+Check that setting if you rely on a fixed seed or a particular sampling
+value. The request log shows which parameters were actually omitted.
+
 ### Connect a provider
 
 In **My services → Services**, enter the provider's API address and key.

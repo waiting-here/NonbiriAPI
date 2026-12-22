@@ -19,7 +19,9 @@ personal exports. The read-only deployment mode is not persisted per account.
 Worker and legacy gateway tokens remain private deployment configuration and
 never enter account exports. Routing preferences do not extend log retention.
 
-Account export format 44 adds the owner's model preference for automatic omission of unsupported sampling fields. Removing a model removes this setting. Retained logs and attempt records carry only the corresponding fixed field names, encoded as flags, and follow the same access, export, hold, deletion and expiry rules as the parent record. Historical entries remain unknown. The current export also includes safe `gacha` balances, owned cards, guarantees, claims, activity journals, draw details within 180 days and the saved appearance artwork key. Whale Haven includes both personal currencies, the adopted home and sourced movements. Deletion settles outstanding guest wages before removing the account records. Its filename is `nonbiriapi-account-export-v44.json`. SQLite `user_version` remains 2 and the current storage schema is 66. The v4 connector value follows existing endpoint, credential, discovery, binding, donation and history ownership/deletion rules; it adds no personal fields or retention period. Blue Whale exports retained sessions, seed, funding split, challenge (A0 through A20), elapsed time, seal and resume timestamps, standard and dive receipts, ranked results, first achievements, badges and their claim status. The server discards controls after verification and excludes internal snapshots from downloads. Terminal sessions expire after 30 days. The four save slots survive until resumed, abandoned or deleted. Rolling rank candidates expire after use and all-time bests follow the account. Account closure cancels active and sealed voyages and removes sessions and rankings. First-clear qualifications, permanent badges and their one-time donation credit claims follow game onboarding identity continuity. The financial record loses its account reference on deletion. All rows below describe current retained fields. This does not assert that a particular instance has been upgraded.
+Account export format 44 adds the owner's model preference for automatic omission of unsupported sampling fields. Removing a model removes this setting. Retained logs and attempt records carry only the model policy and corresponding fixed field names, encoded as flags, and follow the same access, export, hold, deletion and expiry rules as the parent record. Historical entries remain unknown.
+
+The current export also includes safe `gacha` balances, owned cards, guarantees, claims, activity journals, draw details within 180 days and the saved appearance artwork key. Whale Haven includes both personal currencies, the adopted home and sourced movements. Deletion settles outstanding guest wages before removing the account records. Its filename is `nonbiriapi-account-export-v44.json`. SQLite `user_version` remains 2 and the current storage schema is 66. The v4 connector value follows existing endpoint, credential, discovery, binding, donation and history ownership/deletion rules; it adds no personal fields or retention period. Blue Whale exports retained sessions, seed, funding split, challenge (A0 through A20), elapsed time, seal and resume timestamps, standard and dive receipts, ranked results, first achievements, badges and their claim status. The server discards controls after verification and excludes internal snapshots from downloads. Terminal sessions expire after 30 days. The four save slots survive until resumed, abandoned or deleted. Rolling rank candidates expire after use and all-time bests follow the account. Account closure cancels active and sealed voyages and removes sessions and rankings. First-clear qualifications, permanent badges and their one-time donation credit claims follow game onboarding identity continuity. The financial record loses its account reference on deletion. All rows below describe current retained fields. This does not assert that a particular instance has been upgraded.
 
 Optional rerank paths belong to endpoints and submitted donation-use revisions;
 nullable management overrides belong to the donated use. The account export
@@ -225,7 +227,7 @@ export and deletion lifecycle. Multipart files and binary/media responses are
 bounded request-time data, not persistent file or conversation resources.
 The public model API adds no WebSocket/Realtime store, background job or batch resource.
 
-Safe `rejection_detail:{field,reason,suggestion?}` contains server-authored
+Safe `rejection_detail:{field,reason,suggestion?,parameter_source?}` contains server-authored
 validation or resource-availability facts and fixed corrective guidance, never
 submitted values, prompts or secrets. It is available in the caller's own request logs and authorized
 management list/detail/JSON/CSV views. It follows the request root's existing
@@ -234,6 +236,17 @@ table or exposing raw upstream diagnostics. Known protocol fields use fixed safe
 names; custom names use a bounded one-based `request.fields[N]` position after
 request overrides. No custom name or value is retained. Missing historical causes remain
 absent; they are not inferred or backfilled from the route or error code.
+
+The optional JSON source identifies only `client`, `personal_setting` or
+`charity_setting`. A model-change hint can appear for certain refusals before
+dispatch. CSV includes the safe reason and suggestion. Request and attempt
+facts about automatic omission are a bounded set of six sampling names.
+The logical request reports the distinct names across confirmed attempts.
+Preview names exist only in the in-memory dry trace. The configuration-time
+cache preview is derived on an authorized read and keeps no history.
+[Diagnostic fields and representations](api-contract.md#optional-parameter-diagnostics)
+use the parent record's permissions. The request-log export and account
+export remain separate.
 
 `request_attempts`, `request_logs` and `charity_reservations` add bounded
 `usage_details` JSON (at most 4,096 bytes). It contains standard modality and
