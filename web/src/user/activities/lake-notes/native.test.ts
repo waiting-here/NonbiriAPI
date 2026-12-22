@@ -69,7 +69,9 @@ test.each(['zh', 'en'] as const)(
     button = root.querySelector('.catalog-reward button') as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     expect(root.querySelector('.catalog-reward')?.textContent).toContain(
-      language === 'en' ? '50 donation credit + 100,000 game credits' : '50 捐赠回馈＋100,000 游戏悠哉积分',
+      language === 'en'
+        ? '50 donation credit + 100,000 game credits'
+        : '50 捐赠回馈＋100,000 游戏悠哉积分',
     );
     button.click();
     await vi.waitFor(() => expect(bridge.claimCollection).toHaveBeenCalledWith('lake'));
@@ -159,6 +161,98 @@ test('an English to Chinese remount restores static original copy and replaces l
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
+function castFixture(profile: ReturnType<typeof initialProfile>, encounter: 'debris' | 'fish') {
+  const prediction = start(profile, () => 0, 1);
+  const waiting = structuredClone(prediction.cast);
+  for (let tick = 0; tick < 240; tick++) step(prediction.profile, prediction.cast, false);
+  const cast: CastResult['cast'] = {
+    id: 'lnc_AAAAAAAAAAAAAAAAAAAAAA',
+    rules_id: RULES_ID,
+    generation: '1',
+    revision: '1',
+    ack_tick: encounter === 'debris' ? waiting.tick : prediction.cast.tick,
+    phase: encounter === 'debris' ? 'waiting' : 'playing',
+    paused: false,
+    readonly: false,
+    state: encounter === 'debris' ? waiting : structuredClone(prediction.cast),
+    profile_revision: '1',
+  };
+  const result: CastResult = {
+    cast,
+    profile: {
+      readonly: false,
+      revision: '1',
+      rules_id: RULES_ID,
+      profile,
+      cast,
+      wallet: { general_milli: '0', game_milli: '0' },
+      settings: {
+        revision: '1',
+        enabled: true,
+        exchanges: {
+          coins_to_general: { enabled: false, source_amount: '', target_amount: '' },
+          general_to_coins: { enabled: false, source_amount: '', target_amount: '' },
+          coins_to_game: { enabled: false, source_amount: '', target_amount: '' },
+          game_to_coins: { enabled: false, source_amount: '', target_amount: '' },
+        },
+      },
+    },
+  };
+  return { prediction, result };
+}
+
+test('only the track and reel own Space, and moving focus releases the keyboard independently', () => {
+  const { root, profile, bridge, game } = fixture();
+  const { prediction, result } = castFixture(profile, 'fish');
+  bridge.snapshot = () => ({ result, status: 'running', error: null });
+  bridge.projection = () => prediction;
+  let time = performance.now();
+  const draw = () => {
+    time += 40;
+    vi.mocked(requestAnimationFrame).mock.lastCall![0](time);
+  };
+  draw();
+  const track = root.querySelector<HTMLElement>('#track')!;
+  const reel = root.querySelector<HTMLElement>('#holdButton')!;
+  const pause = document.createElement('button');
+  document.body.append(pause);
+  const key = (type: string, repeat = false) =>
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent(type, { code: 'Space', key: ' ', repeat, bubbles: true, cancelable: true }),
+    );
+  pause.focus();
+  expect(key('keydown')).toBe(true);
+  draw();
+  expect(bridge.held).toHaveBeenLastCalledWith(false);
+  expect(key('keyup')).toBe(true);
+  for (const target of [track, reel]) {
+    target.focus();
+    expect(key('keydown')).toBe(false);
+    draw();
+    expect(bridge.held).toHaveBeenLastCalledWith(true);
+    pause.focus();
+    draw();
+    expect(bridge.held).toHaveBeenLastCalledWith(false);
+    expect(key('keyup')).toBe(true);
+    target.focus();
+    key('keydown', true);
+    draw();
+    expect(bridge.held).toHaveBeenLastCalledWith(false);
+    key('keyup');
+  }
+  reel.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 3, bubbles: true }));
+  track.focus();
+  key('keydown');
+  pause.focus();
+  key('keyup');
+  draw();
+  expect(bridge.held).toHaveBeenLastCalledWith(true);
+  window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 3 }));
+  draw();
+  expect(bridge.held).toHaveBeenLastCalledWith(false);
+  game.dispose();
+});
+
 test.each(['fish', 'debris'] as const)(
   'a lost %s terminal save exposes retry instead of an endless saving overlay',
   (encounter) => {
@@ -170,42 +264,7 @@ test.each(['fish', 'debris'] as const)(
         bestQuality: 0,
         perfectCount: '0',
       };
-    const prediction = start(profile, () => 0, 1);
-    const waiting = structuredClone(prediction.cast);
-    for (let tick = 0; tick < 240; tick++) step(prediction.profile, prediction.cast, false);
-    const cast: CastResult['cast'] = {
-      id: 'lnc_AAAAAAAAAAAAAAAAAAAAAA',
-      rules_id: RULES_ID,
-      generation: '1',
-      revision: '1',
-      ack_tick: encounter === 'debris' ? waiting.tick : prediction.cast.tick,
-      phase: encounter === 'debris' ? 'waiting' : 'playing',
-      paused: false,
-      readonly: false,
-      state: encounter === 'debris' ? waiting : structuredClone(prediction.cast),
-      profile_revision: '1',
-    };
-    const result: CastResult = {
-      cast,
-      profile: {
-        readonly: false,
-        revision: '1',
-        rules_id: RULES_ID,
-        profile,
-        cast,
-        wallet: { general_milli: '0', game_milli: '0' },
-        settings: {
-          revision: '1',
-          enabled: true,
-          exchanges: {
-            coins_to_general: { enabled: false, source_amount: '', target_amount: '' },
-            general_to_coins: { enabled: false, source_amount: '', target_amount: '' },
-            coins_to_game: { enabled: false, source_amount: '', target_amount: '' },
-            game_to_coins: { enabled: false, source_amount: '', target_amount: '' },
-          },
-        },
-      },
-    };
+    const { prediction, result } = castFixture(profile, encounter);
     if (encounter === 'fish') prediction.cast.phase = 'failed';
     else {
       expect(prediction.cast.result?.debris).toBeTruthy();
@@ -242,7 +301,7 @@ test.each(['fish', 'debris'] as const)(
       // debris result and allow another cast without refreshing the page.
       const confirmed: CastResult = {
         cast: {
-          ...cast,
+          ...result.cast,
           phase: 'success',
           ack_tick: prediction.cast.tick,
           state: structuredClone(prediction.cast),

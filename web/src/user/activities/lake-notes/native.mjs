@@ -1818,15 +1818,32 @@ export function mountLake(root, bridge) {
       on(document, 'selectionchange', () => {
         if (this.game.state === 'playing' && this.held) clearSelection();
       });
+      const isSpace = (event) => event.code === 'Space' || event.key === ' ';
+      const reelTarget = (target) => target === ui.track || target === ui.holdButton;
       on(document, 'keydown', (event) => {
-        if (event.code !== 'Space' || this.game.state !== 'playing' || this.game.paused) return;
+        if (
+          !isSpace(event) ||
+          !reelTarget(event.target) ||
+          event.defaultPrevented ||
+          event.isComposing ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.metaKey ||
+          this.game.state !== 'playing' ||
+          this.game.paused
+        )
+          return;
         event.preventDefault();
         if (!event.repeat) this.spaceHeld = true;
       });
       on(document, 'keyup', (event) => {
-        if (event.code !== 'Space') return;
-        if (this.game.state === 'playing') event.preventDefault();
+        if (!isSpace(event)) return;
+        if (this.spaceHeld && reelTarget(event.target)) event.preventDefault();
         this.spaceHeld = false;
+      });
+      on(document, 'focusout', (event) => {
+        // Leaving the reel releases only the keyboard, never another pointer.
+        if (reelTarget(event.target)) this.spaceHeld = false;
       });
       for (const target of [ui.track, ui.holdButton, ui.scenery]) {
         target.addEventListener('selectstart', (event) => event.preventDefault());
@@ -1853,6 +1870,7 @@ export function mountLake(root, bridge) {
       const release = (event) => this.pointers.delete(event.pointerId);
       on(window, 'pointerup', release);
       on(window, 'pointercancel', release);
+      on(root, 'lostpointercapture', release);
       ui.holdButton.addEventListener('contextmenu', (event) => event.preventDefault());
       ui.track.addEventListener('contextmenu', (event) => event.preventDefault());
     }
