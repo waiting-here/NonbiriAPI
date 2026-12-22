@@ -26,6 +26,8 @@ const keys = {
   previewFirst: 'user.lakeNotes.previewFirst',
   saving: 'user.lakeNotes.saving',
   autoSave: 'user.lakeNotes.autoSave',
+  partialSave: 'user.lakeNotes.partialSave',
+  partialClosed: 'user.lakeNotes.partialClosed',
   checking: 'user.lakeNotes.checking',
   readFailed: 'user.lakeNotes.readFailed',
   saveFailed: 'user.lakeNotes.saveFailed',

@@ -598,6 +598,11 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 			result.Value.Cast.State.Held = false
 			result.Value.Cast.RecoveryAction = current.Cast.RecoveryAction
 			result.Value.Profile.Readonly = current.Profile.Readonly
+			// The UI also observes the profile after replay. Both copies must
+			// expose the same pause while retaining the receipt's own progress.
+			if active := result.Value.Profile.Cast; active != nil && active.ID == id {
+				*active = result.Value.Cast
+			}
 		}
 	}
 	return result, e

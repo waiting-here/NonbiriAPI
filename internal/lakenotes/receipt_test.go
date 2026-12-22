@@ -2,6 +2,7 @@ package lakenotes
 
 import (
 	"bytes"
+	"reflect"
 	"testing"
 	"time"
 
@@ -47,5 +48,8 @@ func TestCheckpointRetryReadsFrozenReceipt(t *testing.T) {
 	again, err := f.service.Checkpoint(ctx, f.user, id, testKey(5091), in)
 	if err != nil || !again.Replayed || again.Value.Cast.Revision != first.Value.Cast.Revision || !again.Value.Cast.Paused || !again.Value.Cast.Readonly || again.Value.Cast.AckTick != first.Value.Cast.AckTick || again.Value.Profile.Revision != first.Value.Profile.Revision {
 		t.Fatal("replay used current state", err)
+	}
+	if !reflect.DeepEqual(again.Value.Profile.Cast, &again.Value.Cast) {
+		t.Fatal("profile refresh would undo the read-only pause in a recovered checkpoint")
 	}
 }

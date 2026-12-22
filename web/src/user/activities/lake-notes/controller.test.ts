@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
+import { castProgress } from './progress';
 import { LakeController, type CastTransport } from './controller';
 import { initialProfile, RULES_ID, start, step } from './rules';
 import type { CastResult, CastView, CheckpointInput } from './api';
@@ -385,7 +386,13 @@ describe('Lake cast control', () => {
       expect(controller.queuedTicks()).toBe(26);
       finish(recovery);
       await pending;
-      expect(controller.snapshot()).toEqual({ result: recovery, status: 'paused', error: null });
+      expect(controller.snapshot()).toEqual({ result: recovery, status: 'partial', error: null });
+      controller.observe(recovery.profile);
+      expect(castProgress(controller.snapshot().status, recovery.profile.readonly)).toEqual(
+        action === 'closed'
+          ? { hint: 'partialClosed', action: 'checkSaved' }
+          : { hint: 'partialSave', action: 'resume' },
+      );
       expect(saved).toHaveBeenCalledExactlyOnceWith(recovery);
       expect(controller.queuedTicks()).toBe(0);
       expect(controller.projection()?.cast).toEqual(recovery.cast.state);
@@ -477,6 +484,44 @@ describe('Lake cast control', () => {
     expect(controller.queuedTicks()).toBe(0);
     await controller.pause();
     expect(server.pause).not.toHaveBeenCalled();
+  });
+  it.each([0, 12, 120])(
+    'reports only confirmed input on an automatic stop at tick %i',
+    async (accepted) => {
+      const result = fixture(),
+        server = transport(result),
+        controller = new LakeController(server);
+      const paused = fixture(accepted);
+      paused.cast.paused = paused.cast.state.paused = paused.cast.readonly = true;
+      vi.mocked(server.checkpoint).mockResolvedValueOnce(paused);
+      controller.adopt(result, true);
+      for (let i = 0; i < 120; i++) controller.tick();
+      await controller.flush();
+      expect(controller.snapshot().status).toBe(accepted === 120 ? 'paused' : 'partial');
+      expect(controller.queuedTicks()).toBe(0);
+      expect(controller.projection()?.cast.tick).toBe(accepted);
+      expect(server.pause).not.toHaveBeenCalled();
+      const fresh = structuredClone(paused);
+      fresh.cast.generation = '2';
+      controller.adopt(fresh);
+      expect(controller.snapshot().status).toBe('paused');
+    },
+  );
+
+  it('does not claim a late queued segment was saved when a manual pause overlaps an automatic checkpoint', async () => {
+    const initial = fixture(),
+      server = transport(initial),
+      controller = new LakeController(server);
+    const saved = fixture(120);
+    saved.cast.paused = saved.cast.readonly = saved.cast.state.paused = true;
+    vi.mocked(server.checkpoint).mockResolvedValueOnce(saved);
+    controller.adopt(initial, true);
+    for (let i = 0; i < 140; i++) controller.tick();
+    await controller.pause();
+    expect(controller.snapshot().status).toBe('partial');
+    expect(server.checkpoint).toHaveBeenCalledTimes(1);
+    expect(server.pause).not.toHaveBeenCalled();
+    expect(controller.projection()?.cast.tick).toBe(120);
   });
   it('saves queued ticks before clearing held input and pausing', async () => {
     const result = fixture(),

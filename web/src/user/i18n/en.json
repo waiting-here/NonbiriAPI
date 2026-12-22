@@ -3063,6 +3063,8 @@
       "saved": "Progress saved.",
       "saving": "Saving…",
       "autoSave": "Progress saves periodically while you fish.",
+      "partialSave": "Paused. The last few actions were not saved. Resume from the last saved point.",
+      "partialClosed": "Paused. The last few actions were not saved. Resume from the last saved point when the game reopens.",
       "checking": "Checking…",
       "readFailed": "Couldn’t load your latest progress. Please try again.",
       "saveFailed": "Couldn’t save. Check your latest progress before resuming.",

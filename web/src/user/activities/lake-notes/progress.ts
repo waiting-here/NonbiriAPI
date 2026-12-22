@@ -18,6 +18,10 @@ export function castProgress(status: ControllerStatus, closed: boolean) {
       return { hint: status, action: 'checkSaved' } as const;
     case 'terminal':
       return { hint: 'saved', action: null } as const;
+    case 'partial':
+      return closed
+        ? ({ hint: 'partialClosed', action: 'checkSaved' } as const)
+        : ({ hint: 'partialSave', action: 'resume' } as const);
     case 'readonly':
     case 'paused':
       if (closed) return { hint: 'closedCast', action: 'checkSaved' } as const;
