@@ -2213,7 +2213,7 @@ Thursday `literature` accepts empty text or up to 1,024 Unicode characters and 4
 | Method and path | Request / response |
 | --- | --- |
 | `GET /admin/api/announcements` | Optional `state`, `severity` and `title` filters with `cursor,limit` or numbered `page,page_size`. The title filter accepts up to 160 Unicode code points and matches a literal substring of the Chinese or English draft title before pagination. Use the same filters when continuing a cursor. |
-| `POST /admin/api/announcements` | Complete bilingual draft fields, severity, pin/dismiss policy and nullable expiry; 201 receipt. |
+| `POST /admin/api/announcements` | Send both title/body pairs, severity and pin/dismiss policy. Both pairs can be empty in a private draft. Expiry is optional and nullable. Returns a 201 receipt. |
 | `GET /admin/api/announcements/{id}` | Administrator draft/published detail. |
 | `PATCH /admin/api/announcements/{id}` | `expected_revision` plus a non-empty partial draft patch. |
 | `POST /admin/api/announcements/{id}/preview` | `expected_revision` plus an optional bilingual title/body patch; safe rendered preview. |

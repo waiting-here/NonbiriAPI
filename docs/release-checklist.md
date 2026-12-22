@@ -20,6 +20,25 @@ has passed.
 
 ## Stable candidate
 
+- Test model selection with one declared operation unavailable, one usable
+  only by another account and one available through conversion. Carry the
+  selected operation into setup and debugging. Compare full routes and
+  fallback routes with automatic omission off and on. Include manual
+  exclusions, protected settings, valid zeroes and invalid inputs. Check
+  actual upstream calls, stream termination, single settlement, log fields,
+  appended CSV columns and format 44 account export independently.
+- Exercise owner and steward model edits in two tabs, including unrelated
+  drafts, conflicting settings and inherited cache rules. Use a narrow
+  viewport with enlarged text for per-model quotas. Verify the last column
+  and action controls after horizontal scrolling.
+- Inspect a log with pending filters, restore the draft and export the applied
+  results in WebKit. Compare the same IDs with direct queries. Check audit
+  links with malformed dates and run Thursday scheduling across a site-day
+  boundary with a skewed device clock.
+- Interrupt a Lake Notes cast or Blue Whale launch before the reply. Verify
+  pause, read-only recovery, keyboard focus and resume. Compare known HTTP
+  outcomes and writer holds with the [minute aggregates](deployment.md#reading-the-minute-aggregates).
+
 - Play a free companion match from each game and replay a completed game from the player's seat. Verify blind setup, simultaneous choices, returning to an active game, the 20-second execution deadline after queueing and pinned program versions. Check personal and global history permissions and account export/deletion.
 - Check restart cancellation, original-source refunds and reservation release for each affected game, including repeated starts. A normal restart keeps sealed Blue Whale voyages. Separately verify the [settlement from sources earlier than schema 64](database-upgrades.md#sources-earlier-than-schema-64) for both playing and sealed voyages. Confirm that converting schema 64 preserves both states. Preserve committed results and Whale Haven visits, wages and offline production. Test the optional Linux upload component under its documented limits when included in the candidate.
 
