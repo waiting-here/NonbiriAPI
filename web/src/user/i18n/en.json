@@ -2036,6 +2036,10 @@
       },
       "languageFallback": "Showing the {{language}} version",
       "restoreHomeSummary": "Restore home summary",
+      "hiddenHere": "The browser could not save this preference. Hidden only on this page. It may appear again when you leave.",
+      "restoreFailed": "Could not confirm the restore. Allow local storage and retry.",
+      "restored": "Home summary restored.",
+      "readFailed": "This browser could not read your saved preferences. You can still read all notices.",
       "readMore": "Read more",
       "backToList": "Back to announcements",
       "fallbackNotice": "This announcement isn't available in your language. You're viewing the {{language}} version."

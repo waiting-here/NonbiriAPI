@@ -2036,6 +2036,10 @@
       },
       "languageFallback": "已显示{{language}}版",
       "restoreHomeSummary": "恢复首页摘要",
+      "hiddenHere": "浏览器未能保存偏好。仅在当前页面隐藏，离开后可能再次显示。",
+      "restoreFailed": "浏览器未能确认恢复。请允许本地存储后重试。",
+      "restored": "已恢复首页摘要。",
+      "readFailed": "无法读取此浏览器保存的隐藏偏好。公告仍可阅读。",
       "readMore": "阅读全文",
       "backToList": "返回公告列表",
       "fallbackNotice": "这条公告没有当前语言的版本，已显示{{language}}版。"

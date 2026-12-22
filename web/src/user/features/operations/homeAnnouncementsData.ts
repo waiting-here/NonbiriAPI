@@ -1,20 +1,12 @@
 import { CancelledError } from '@tanstack/react-query';
 import { invalidResponse } from '@shared/operations/wire';
+import { readDismissal } from './useAnnouncementPreferences';
 import { announcementDismissalKey } from './data';
 import type {
   HomeAnnouncementLoader,
   HomeAnnouncementPage,
   HomeAnnouncementSummary,
 } from '../core/types';
-
-function readAnnouncementDismissal(key: string): boolean {
-  if (typeof localStorage === 'undefined') return false;
-  try {
-    return localStorage.getItem(key) === '1';
-  } catch {
-    return false;
-  }
-}
 
 function isVisible(
   item: HomeAnnouncementSummary,
@@ -23,7 +15,7 @@ function isVisible(
 ) {
   if (!item.dismissible) return true;
   const key = announcementDismissalKey(accountId, item);
-  return !dismissedKeys.has(key) && !readAnnouncementDismissal(key);
+  return !dismissedKeys.has(key) && !readDismissal(key);
 }
 
 export function visibleHomeAnnouncements(

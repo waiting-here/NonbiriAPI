@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnnouncementsPage } from './AnnouncementsPage';
-import { operationsKeys } from '../features/operations/data';
+import { announcementDismissalKey, operationsKeys } from '../features/operations/data';
 import { normalizeUserEnvelope } from '../features/core/normalizers';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../test/unit/support';
 
@@ -120,6 +120,47 @@ describe('user announcements page', () => {
     expect(await screen.findByRole('heading', { name: 'Sign-in required' })).toBeVisible();
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores only the local preference, reports a failed removal and leaves the list intact', async () => {
+    const hidden = summary('A');
+    const pinned = { ...summary('B'), dismissible: false };
+    const key = announcementDismissalKey('7', hidden);
+    const other = announcementDismissalKey('7', pinned);
+    const requests = installJsonFetchFixtures([
+      { method: 'GET', path: '/api/session', body: session() },
+      {
+        method: 'GET',
+        path: '/api/announcements?page=1&page_size=20',
+        body: page([hidden, pinned]),
+      },
+    ]);
+    localStorage.setItem(key, '1');
+    localStorage.setItem(other, '1');
+    const remove = vi.spyOn(Storage.prototype, 'removeItem');
+    try {
+      const { user } = await renderWithProviders(<AnnouncementsPage />, {
+        station: 'user',
+        role: 'user',
+        locale: 'en',
+      });
+      const restore = await screen.findByRole('button', { name: 'Restore home summary' });
+      remove.mockImplementationOnce(() => {
+        throw new Error('No storage');
+      });
+      await user.click(restore);
+      expect(await screen.findByText(/Could not confirm the restore/)).toBeVisible();
+      expect(localStorage.getItem(key)).toBe('1');
+      await user.click(restore);
+      expect(await screen.findByText('Home summary restored.')).toBeVisible();
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(screen.getByText(hidden.title)).toBeVisible();
+      expect(requests).toHaveBeenCalledTimes(2);
+    } finally {
+      remove.mockRestore();
+      localStorage.removeItem(key);
+      localStorage.removeItem(other);
+    }
   });
 
   it('navigates server pages, keeps the selected size, and returns to page one', async () => {

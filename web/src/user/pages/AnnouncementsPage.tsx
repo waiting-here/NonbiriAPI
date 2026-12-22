@@ -1,3 +1,7 @@
+import {
+  readDismissal,
+  useAnnouncementPreferences,
+} from '../features/operations/useAnnouncementPreferences';
 import { useAnnouncementReturn } from '@shared/operations/useAnnouncementReturn';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { StatusBadge } from '@shared/components/ui';
@@ -31,30 +35,12 @@ const LANGUAGE_LABEL_KEYS = {
   en: 'user.announcements.language.en',
 } as const;
 
-function isAnnouncementDismissed(key: string): boolean {
-  if (typeof localStorage === 'undefined') return false;
-  try {
-    return localStorage.getItem(key) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function restoreAnnouncement(key: string): void {
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.removeItem(key);
-    } catch {
-      // A disabled store must not prevent the list from being read.
-    }
-  }
-}
-
 export function AnnouncementsPage() {
   const { t } = useTranslation();
   const location = useLocation();
   const session = useUserAuthority();
   const accountID = session.data?.id;
+  const preferences = useAnnouncementPreferences(accountID);
   const pager = useUrlPagePager({
     station: 'user',
     listType: 'announcements',
@@ -102,9 +88,15 @@ export function AnnouncementsPage() {
               />
             ) : (
               <div className="announcement-list" aria-busy={busy}>
+                {pageData.data.some(
+                  (item) =>
+                    item.dismissible &&
+                    readDismissal(announcementDismissalKey(accountID, item)) === null,
+                ) && <p role="status">{t('user.announcements.readFailed')}</p>}
                 {pageData.data.map((item) => {
                   const key = announcementDismissalKey(accountID, item);
-                  const dismissed = isAnnouncementDismissed(key);
+                  const dismissed =
+                    item.dismissible && (readDismissal(key) === true || preferences.failed === key);
                   return (
                     <Card key={item.id} className="nb-stack">
                       <div className="card-title-row">
@@ -141,15 +133,18 @@ export function AnnouncementsPage() {
                           <button
                             type="button"
                             className="nb-btn nb-btn--ghost"
-                            onClick={() => {
-                              restoreAnnouncement(key);
-                              void announcements.refetch();
-                            }}
+                            onClick={() => preferences.restore(key)}
                           >
                             {t('user.announcements.restoreHomeSummary')}
                           </button>
                         ) : null}
                       </div>
+                      {preferences.failed === key && (
+                        <p role="alert">{t('user.announcements.restoreFailed')}</p>
+                      )}
+                      {!dismissed && preferences.restored === key && (
+                        <p role="status">{t('user.announcements.restored')}</p>
+                      )}
                     </Card>
                   );
                 })}

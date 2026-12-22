@@ -8,7 +8,7 @@ import {
   type InfiniteData,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   captureStationSession,
   clearStationSession,
@@ -26,6 +26,8 @@ import {
 } from './data';
 import { loadHomeAnnouncementWindow, visibleHomeAnnouncements } from './homeAnnouncementsData';
 import { CoreErrorPanel, CoreLoading, CoreTime, CoreUnavailable } from '../core/components';
+import { useAnnouncementPreferences } from './useAnnouncementPreferences';
+import { useTranslation } from 'react-i18next';
 import { useCoreCopy } from '../core/copy';
 import { coreSessionMatchesAccount } from '../core/queries';
 import { createHomeBodyLoader } from './homeAnnouncementBodies';
@@ -47,7 +49,6 @@ const LANGUAGE_KEYS = {
   zh: 'home.announcement.language.zh',
   en: 'home.announcement.language.en',
 } as const;
-const noDismissals: ReadonlySet<string> = new Set();
 
 async function readForAccount<T>(
   queryClient: ReturnType<typeof useQueryClient>,
@@ -85,15 +86,6 @@ function sameSummary(a: HomeAnnouncementSummary, b: HomeAnnouncementSummary): bo
     a.revision === b.revision &&
     a.effective_language === b.effective_language
   );
-}
-
-function writeDismissal(key: string): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(key, '1');
-  } catch {
-    // The account-scoped in-memory set keeps this visit's dismissal.
-  }
 }
 
 function AnnouncementCard({
@@ -215,14 +207,22 @@ export function HomeAnnouncements({
     () => '',
   );
   const active = sessionReady && identity !== '';
-  const [memoryScope, setMemoryScope] = useState<{ scope: string; keys: Set<string> }>({
-    scope: '',
-    keys: new Set(),
-  });
-  const memoryDismissals = memoryScope.scope === accountId ? memoryScope.keys : noDismissals;
+
   const loader = capability.state === 'available' ? capability.load : null;
   const queryRoot = ['user', 'core', 'account', accountId, 'home', identity, language];
   const announcementKey = [...queryRoot, 'announcements'];
+  const { t: copy } = useTranslation();
+  const preferences = useAnnouncementPreferences(accountId, () => {
+    if (active && loader)
+      void queryClient.invalidateQueries({ queryKey: announcementKey, exact: true });
+  });
+  const memoryDismissals = preferences.temporary;
+  const preferenceNotice =
+    memoryDismissals.size > 0 ? (
+      <p role="status" className="inline-notice">
+        {copy('user.announcements.hiddenHere')}
+      </p>
+    ) : null;
   const announcementQuery = useInfiniteQuery({
     queryKey: announcementKey,
     initialPageParam: null as string | null,
@@ -310,19 +310,18 @@ export function HomeAnnouncements({
     summaries.length === 0
   )
     return (
-      <Link className="nb-btn nb-btn--ghost home-announcements__archive" to="/announcements">
-        {t('home.announcement.viewAll')}
-      </Link>
+      <>
+        {preferenceNotice}
+        <Link className="nb-btn nb-btn--ghost home-announcements__archive" to="/announcements">
+          {t('home.announcement.viewAll')}
+        </Link>
+      </>
     );
 
   const dismiss = (summary: HomeAnnouncementSummary) => {
     if (sessionIdentity() !== identity) return;
     const key = announcementDismissalKey(accountId, summary);
-    writeDismissal(key);
-    setMemoryScope((current) => ({
-      scope: accountId,
-      keys: new Set(current.scope === accountId ? current.keys : []).add(key),
-    }));
+    preferences.hide(key);
     if ((announcementQuery.data?.pages.length ?? 0) > 1) {
       // Keep the surviving notices and the last cursor as one window. A later
       // refetch starts at the head so newly published revisions can surface.
@@ -368,6 +367,7 @@ export function HomeAnnouncements({
         <h2 id="home-announcements-title">{t('home.announcementsTitle')}</h2>
         <Link to="/announcements">{t('home.announcement.viewAll')}</Link>
       </div>
+      {preferenceNotice}
       {capability.state === 'unavailable' ? (
         <CoreUnavailable compact />
       ) : announcementQuery.isPending ? (
