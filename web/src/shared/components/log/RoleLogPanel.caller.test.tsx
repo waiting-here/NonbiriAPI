@@ -137,6 +137,22 @@ it.each(['admin', 'steward'] as const)(
   },
 );
 
+it('lists confirmed omissions and distinguishes the model setting from the client', async () => {
+  const row = {
+    ...stewardRow(null),
+    auto_ignore_unsupported_parameters: true,
+    ignored_parameters: { count: 2, names: ['frequency_penalty', 'seed'] },
+  };
+  installFixtures('steward', row);
+  const view = await renderWithProviders(<RoleLogPanel accountId="viewer" role="steward" />, {
+    station: 'user',
+    role: 'level6',
+  });
+  expect(await screen.findByText('2 omitted')).toBeVisible();
+  await view.user.click(screen.getByRole('button', { name: 'Details' }));
+  expect(await screen.findByText('2 omitted · frequency_penalty, seed')).toBeVisible();
+});
+
 describe('steward caller identity', () => {
   it('shows the complete identity in the detail and copies the full ID', async () => {
     const discordID = '1'.repeat(18);

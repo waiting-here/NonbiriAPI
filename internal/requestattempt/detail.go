@@ -12,14 +12,16 @@ import (
 
 // RejectionDetail contains server-authored checks, never caller values.
 type RejectionDetail struct {
-	Field      string `json:"field"`
-	Reason     string `json:"reason"`
-	Suggestion string `json:"suggestion,omitempty"`
+	ParameterSource string `json:"parameter_source,omitempty"`
+	Field           string `json:"field"`
+	Reason          string `json:"reason"`
+	Suggestion      string `json:"suggestion,omitempty"`
 }
 
 var rejectionFieldsAllowed = map[string]bool{
 	"headers":                 true,
 	"reasoning":               true,
+	"reasoning.effort":        true,
 	"include":                 true,
 	"truncation":              true,
 	"metadata":                true,
@@ -426,7 +428,7 @@ func Detail(ctx context.Context, detail *RejectionDetail) {
 	if detail == nil {
 		return
 	}
-	safe := NewDetail(detail.Field, detail.Reason)
+	safe := NormalizeDetail(detail)
 	if safe == nil {
 		return
 	}
@@ -440,7 +442,7 @@ func EncodeDetail(detail *RejectionDetail) string {
 	if detail == nil {
 		return ""
 	}
-	safe := NewDetail(detail.Field, detail.Reason)
+	safe := NormalizeDetail(detail)
 	if safe == nil {
 		return ""
 	}
@@ -458,7 +460,7 @@ func DecodeDetail(data string) *RejectionDetail {
 		}
 		return nil
 	}
-	return NewDetail(detail.Field, detail.Reason)
+	return NormalizeDetail(&detail)
 }
 
 func validContentLengthReason(reason string) bool {

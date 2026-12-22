@@ -87,7 +87,7 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 		if effortRaw := reasoning["effort"]; hasJSONValue(effortRaw) {
 			effort, ok := decisionString(effortRaw, 1, 7)
 			if !ok || !ValidReasoningEffort(effort) {
-				return bad("reasoning")
+				return nil, invalidField("reasoning.effort", "unsupported effort value")
 			}
 			out["reasoning_effort"] = effort
 		}

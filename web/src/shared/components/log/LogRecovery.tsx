@@ -59,6 +59,15 @@ function nextSteps(row: UserLogRow) {
       : '';
   const type = row.route_kind.slice(row.kind === 'charity' ? 'charity_'.length : 'openai_'.length);
   const operation = '&model_type=' + encodeURIComponent(type);
+  if (row.rejection_detail?.parameter_source === 'personal_setting' && row.kind !== 'charity') {
+    return [
+      [model ? '/models?q=' + model : '/models', 'logs.recovery.checkPersonalModel'],
+      services,
+    ];
+  }
+  if (row.rejection_detail?.parameter_source === 'charity_setting' && row.kind === 'charity') {
+    return [[available + operation, 'logs.recovery.browseAvailableCharity']];
+  }
   if (code === 'invalid_request' || code === 'content_too_short' || code === 'payload_too_large') {
     return [
       [model ? '/debug?model=' + model + operation : '/debug', 'logs.recovery.openDebug'],

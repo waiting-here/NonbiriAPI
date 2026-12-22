@@ -152,7 +152,8 @@ func TestOptionalSamplingDoesNotRemoveAppliedConfiguration(t *testing.T) {
 			registry := connector.NewDefaultRegistry()
 			original := p.source(r).samplingFields()
 			rejected := c.checkRequest(registry, p.source(r))
-			chosen, ok := (samplingAlternative{c, rejected}).check(registry, r, r.samplingFields())
+			chosen, cause := (samplingAlternative{c, rejected}).check(registry, r, r.samplingFields())
+			ok := cause == nil
 			if ok != (mode == "unused-default" || mode == "manual") {
 				t.Fatalf("incorrect origin decision: %v (%v)", ok, rejected)
 			}
@@ -223,7 +224,8 @@ func TestOptionalSamplingResponsesConversionRechecksEachStage(t *testing.T) {
 		}
 		r := inferenceRequest(req)
 		rejected := c.checkRequest(registry, r)
-		chosen, ok := (samplingAlternative{c, rejected}).check(registry, r, r.samplingFields())
+		chosen, cause := (samplingAlternative{c, rejected}).check(registry, r, r.samplingFields())
+		ok := cause == nil
 		want := contract.SamplingPresencePenalty
 		if strings.Contains(extra, "temperature") {
 			want |= contract.SamplingTemperature
@@ -234,7 +236,7 @@ func TestOptionalSamplingResponsesConversionRechecksEachStage(t *testing.T) {
 		unverified := c
 		unverified.UpstreamModelID = "anthropic/claude-opus-5.5"
 		reason := unverified.checkRequest(registry, r)
-		if _, used := (samplingAlternative{unverified, reason}).check(registry, r, r.samplingFields()); used {
+		if _, failure := (samplingAlternative{unverified, reason}).check(registry, r, r.samplingFields()); failure == nil {
 			t.Error("weakened storage control")
 		}
 		r.Clear()

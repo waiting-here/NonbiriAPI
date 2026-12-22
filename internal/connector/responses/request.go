@@ -118,7 +118,7 @@ func Compile(r *openai.ChatRequest, model string, policy contract.AttemptPolicy)
 	if !chatwire.Null(root["reasoning_effort"]) {
 		value, ok := chatwire.String(root["reasoning_effort"])
 		if !ok || !openai.ValidReasoningEffort(value) {
-			return nil, chatwire.Rejection("reasoning_effort")
+			return nil, chatwire.RejectionReason("reasoning_effort", "unsupported effort value")
 		}
 		out["reasoning"] = map[string]string{"effort": value}
 	}

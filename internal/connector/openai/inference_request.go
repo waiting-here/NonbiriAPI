@@ -60,6 +60,10 @@ func (r *InferenceRequest) MaxOutputTokens() int64 {
 	}
 	return 0
 }
+func (r *InferenceRequest) HasTopLevelField(name string) bool {
+	return r != nil && hasField(r.fields, name)
+}
+
 func (r *InferenceRequest) RawField(name string) ([]byte, bool) {
 	if r != nil {
 		for _, field := range r.fields {

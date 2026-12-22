@@ -682,6 +682,11 @@ func failureForError(err error, charity bool) wireFailure {
 		failure := platformFailure(httperr.CodeInvalidRequest, rejected.Field+": "+rejected.Reason)
 		failure.diagnostic = rejected.Error()
 		failure.detail = requestattempt.NewDetail(rejected.Field, rejected.Reason)
+		var parameter *parameterRejection
+		if failure.detail != nil && errors.As(err, &parameter) {
+			failure.detail.ParameterSource = parameter.source
+			failure.detail = requestattempt.NormalizeDetail(failure.detail)
+		}
 		return failure
 	}
 	var validation *openai.ValidationError
@@ -792,6 +797,10 @@ func failureForAttempt(result connectorcontract.AttemptResult, charity bool) wir
 		diagnostic = ""
 	}
 	failure := upstreamWireFailure(status, message, diagnostic, true)
+	if result.UpstreamStatus == http.StatusBadRequest && result.ErrorDetail.Message() == "" {
+		failure.message = "The provider rejected the request. Check the model and options in your client or share the request ID with an operator."
+		failure.chineseMessage = "上游服务商拒绝了请求。请检查客户端选用的模型和参数，或将请求编号交给站务核对。"
+	}
 	failure.upstreamCode = result.ErrorDetail.Code()
 	return failure
 }

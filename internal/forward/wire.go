@@ -53,7 +53,7 @@ func (failure wireFailure) publicError(language string) httperr.Error {
 	if failure.detail != nil {
 		// Revalidate at the response boundary: only fixed server-authored
 		// checks and suggestions can become caller-visible explanations.
-		if detail := requestattempt.NewDetail(failure.detail.Field, failure.detail.Reason); detail != nil {
+		if detail := requestattempt.NormalizeDetail(failure.detail); detail != nil {
 			localize := func(text string) string { return httperr.Localize(httperr.New(failure.code, text), language).Message }
 			message = detail.Field + ": " + localize(detail.Reason) + ". " + localize(detail.Suggestion)
 		}

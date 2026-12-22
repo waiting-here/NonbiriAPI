@@ -148,7 +148,7 @@ func (service *Service) snapshot(
 		}
 		candidate.Policy.ContinuationID = binding
 		candidate.Policy.FlattenToolCalls = request.chat != nil && admission.flatten
-		rejected := candidate.checkRequest(service.registry, candidateRequest)
+		rejected := candidate.withParameterOrigin(request, candidate.checkRequest(service.registry, candidateRequest))
 		if rejected == nil {
 			capable = append(capable, candidate)
 		} else {
@@ -171,9 +171,18 @@ func (service *Service) snapshot(
 		}
 		for _, alternative := range alternatives {
 			if caller.Valid|caller.GatewayValid != 0 {
-				if selected, ok := alternative.check(service.registry, request, caller); ok {
+				selected, cause := alternative.check(service.registry, request, caller)
+				if cause == nil {
 					capable = append(capable, selected)
 					continue
+				}
+				// Report the remaining blocker, not an earlier option that could be omitted.
+				if cause != alternative.rejection {
+					cause = alternative.candidate.withParameterOrigin(request, cause)
+					if rejection == alternative.rejection {
+						rejection = cause
+					}
+					alternative.rejection = cause
 				}
 			}
 			observeCandidate(ctx, alternative.candidate, "protocol_rejected", alternative.rejection)

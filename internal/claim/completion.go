@@ -154,7 +154,7 @@ func (s *Service) CompleteRequest(ctx context.Context, input CompleteRequestInpu
 		return Request{}, ErrInvalidInput
 	}
 	if input.RejectionDetail != nil {
-		input.RejectionDetail = requestattempt.NewDetail(input.RejectionDetail.Field, input.RejectionDetail.Reason)
+		input.RejectionDetail = requestattempt.NormalizeDetail(input.RejectionDetail)
 	}
 	at, err := s.nowUnix()
 	if err != nil {

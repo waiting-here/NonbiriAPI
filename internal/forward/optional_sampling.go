@@ -63,7 +63,7 @@ func unsupportedSampling(err error) contract.SamplingMask {
 // Only a local compiler can prove that it has no representation for a field.
 // A conversion may encounter two such boundaries (e.g. Responses to Chat,
 // then a model-specific compiler). Every pass must shrink the six-field set.
-func (a samplingAlternative) check(registry *connector.Registry, original *validatedRequest, caller openai.SamplingFields) (RouteCandidate, bool) {
+func (a samplingAlternative) check(registry *connector.Registry, original *validatedRequest, caller openai.SamplingFields) (RouteCandidate, error) {
 	c := a.candidate
 	source := c.prepared.source(original)
 	effective := caller
@@ -94,8 +94,8 @@ func (a samplingAlternative) check(registry *connector.Registry, original *valid
 		reason = c.checkRequest(registry, check)
 		check.Clear()
 		if reason == nil {
-			return c, true
+			return c, nil
 		}
 	}
-	return RouteCandidate{}, false
+	return RouteCandidate{}, reason
 }
