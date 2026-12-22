@@ -53,10 +53,11 @@ vi.mock('../../features/economy/queries', () => ({
 }));
 vi.mock('./copy', () => ({ useLakeCopy: () => ({ language: 'zh', t: (key: string) => key }) }));
 const startCall = vi.fn<(input: unknown, key: string) => Promise<CastResult>>(async () => server);
-const controlCall = vi.fn<(id: string, action: string) => Promise<CastResult>>(async () => ({
-  ...server,
-  cast: { ...server.cast, paused: true, readonly: true },
-}));
+const controlCall = vi.fn<(id: string, action: string) => Promise<CastResult>>(async () => {
+  const paused = structuredClone(server);
+  paused.cast.paused = paused.cast.readonly = paused.cast.state.paused = true;
+  return paused;
+});
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   getProfile: () => profileCall(),
@@ -72,10 +73,15 @@ vi.mock('./NativeLake', () => ({
       tick: () => void;
       start: () => void;
       resume: () => void;
+      pause: () => void;
       snapshot: () => { status: string; result: CastResult | null };
     };
   }) => (
     <>
+      <div className="lake-original">
+        <button className="track">reel fixture</button>
+      </div>
+      <button onClick={bridge.pause}>pause fixture</button>
       <button onClick={bridge.start}>cast fixture</button>
       <button onClick={bridge.resume}>resume fixture</button>
       <button
@@ -155,6 +161,66 @@ function renderGame() {
 
 const stale = () =>
   new ApiError('conflict', 'The saved state changed. Reload it to continue.', 409);
+
+test.each(['start', 'resume'])(
+  'leaving during %s pauses before the first tick and never steals focus',
+  async (kind) => {
+    server = fixture();
+    let accept!: (value: CastResult) => void;
+    const outstanding = new Promise<CastResult>((resolve) => {
+      accept = resolve;
+    });
+    if (kind === 'resume') {
+      profileCall.mockResolvedValueOnce(server.profile);
+      controlCall.mockReturnValueOnce(outstanding);
+    } else {
+      startCall.mockReturnValueOnce(outstanding);
+    }
+    renderGame();
+    if (kind === 'resume') await screen.findByText('takeOverHint');
+    fireEvent.click(await screen.findByText(kind === 'resume' ? 'resume fixture' : 'cast fixture'));
+    await screen.findByText(kind === 'resume' ? 'awaitingResume' : 'awaitingCast');
+    const outside = screen.getByText('pause fixture');
+    outside.focus();
+    fireEvent.click(outside);
+    fireEvent.click(outside);
+    expect(controlCall).toHaveBeenCalledTimes(kind === 'resume' ? 1 : 0);
+    await act(async () => accept(server));
+    await screen.findByText('pausedSaved');
+    expect(outside).toHaveFocus();
+    fireEvent.click(screen.getByText('advance fixture'));
+    expect(checkpointCall).not.toHaveBeenCalled();
+    expect(controlCall.mock.calls.map(([, action]) => action)).toEqual(
+      kind === 'resume' ? ['resume', 'pause'] : ['pause'],
+    );
+    controlCall.mockResolvedValueOnce(server);
+    fireEvent.click(screen.getByText('resume fixture'));
+    await waitFor(() =>
+      expect(screen.getByTestId('controller-status')).toHaveTextContent('running'),
+    );
+    expect(screen.getByText('reel fixture')).toHaveFocus();
+  },
+);
+
+test.each([true, false])(
+  'a start retry after leaving keeps the original pause intent (observer %s)',
+  async (observer) => {
+    server = fixture();
+    server.cast.readonly = observer;
+    startCall.mockRejectedValueOnce(new ApiError('network_error', 'Offline', 0));
+    renderGame();
+    fireEvent.click(await screen.findByText('cast fixture'));
+    const retry = await screen.findByRole('button', { name: 'retry' });
+    fireEvent.click(screen.getByText('pause fixture'));
+    fireEvent.click(retry);
+    await screen.findByText(observer ? 'takeOverHint' : 'pausedSaved');
+    expect(startCall.mock.calls[1]).toEqual(startCall.mock.calls[0]);
+    expect(controlCall).toHaveBeenCalledTimes(observer ? 0 : 1);
+    expect(screen.getByText('reel fixture')).not.toHaveFocus();
+    fireEvent.click(screen.getByText('advance fixture'));
+    expect(checkpointCall).not.toHaveBeenCalled();
+  },
+);
 
 test('a repeated start observes the live cast until the player explicitly resumes', async () => {
   server = fixture();

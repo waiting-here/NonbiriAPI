@@ -1,6 +1,6 @@
 import { CreditText } from '@shared/components/CreditText';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shouldRetry } from '@shared/query/client';
 import { Link } from 'react-router';
@@ -422,6 +422,13 @@ function LakeContent({ account }: { account: string }) {
     },
     ['user', 'lake-notes'],
   );
+  // Only a new explicit cast or resume can undo a pause. Regaining focus
+  // or checking the outcome of an earlier operation cannot grant control.
+  const playRequested = useRef(false);
+  const pause = () => {
+    playRequested.current = false;
+    void controller.pause().catch(() => undefined);
+  };
   type StartControl =
     | { kind: 'start'; expected_profile_revision: string }
     | { kind: 'resume'; id: string; input: ControlInput };
@@ -435,7 +442,12 @@ function LakeContent({ account }: { account: string }) {
       context.commit(() => {
         update(result.profile);
         controller.adopt(result, true);
-        document.querySelector<HTMLElement>('.lake-original .track')?.focus();
+        if (controller.snapshot().status !== 'running') return;
+        if (!playRequested.current || document.hidden) pause();
+        else
+          document
+            .querySelector<HTMLElement>('.lake-original .track')
+            ?.focus({ preventScroll: true });
       });
       return result;
     },
@@ -493,18 +505,22 @@ function LakeContent({ account }: { account: string }) {
     return action.mutateAsync({ ...input, expected_profile_revision: view.revision });
   };
   const progress = state.result ? castProgress(state.status, view.readonly) : null;
-  const hint =
-    !locked && !refreshFailed && !view.readonly && !unfinished && control.outcome === 'conflict'
-      ? control.variables?.kind === 'resume'
-        ? 'castEnded'
-        : 'startChanged'
-      : progress?.hint;
+  const hint = control.isPending
+    ? control.variables?.kind === 'resume'
+      ? 'awaitingResume'
+      : 'awaitingCast'
+    : control.outcome === 'unknown'
+      ? undefined
+      : !locked && !refreshFailed && !view.readonly && !unfinished && control.outcome === 'conflict'
+        ? control.variables?.kind === 'resume'
+          ? 'castEnded'
+          : 'startChanged'
+        : progress?.hint;
   const saveAction =
     progress?.action === 'takeOver' || progress?.action === 'resume'
       ? 'checkSaved'
       : progress?.action;
   const checkSaved = () => void controller.readCurrent().catch(() => undefined);
-  const pause = () => void controller.pause().catch(() => undefined);
   const resume = () => {
     if (locked) return;
     const current = controller.snapshot();
@@ -523,6 +539,7 @@ function LakeContent({ account }: { account: string }) {
     ) {
       action.reset();
       collection.reset();
+      playRequested.current = !document.hidden;
       control.mutate({ kind: 'resume', id: cast.id, input: controlInput(cast) });
     }
   };
@@ -578,6 +595,7 @@ function LakeContent({ account }: { account: string }) {
             if (blocked) return;
             action.reset();
             collection.reset();
+            playRequested.current = !document.hidden;
             control.mutate({ kind: 'start', expected_profile_revision: view.revision });
           },
           resume,

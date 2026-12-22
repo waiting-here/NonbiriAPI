@@ -26,7 +26,7 @@ export function castProgress(status: ControllerStatus, closed: boolean) {
     case 'paused':
       if (closed) return { hint: 'closedCast', action: 'checkSaved' } as const;
       return status === 'paused'
-        ? ({ hint: 'saved', action: 'resume' } as const)
+        ? ({ hint: 'pausedSaved', action: 'resume' } as const)
         : ({ hint: 'takeOverHint', action: 'takeOver' } as const);
   }
 }

@@ -2125,15 +2125,14 @@ export function mountLake(root, bridge) {
         if (event.key === 'Escape' && !ui.locationModal.hidden) this.closeLocations();
         if (event.key === 'Escape' && !ui.contractsModal.hidden) this.closeContracts();
       });
-      on(window, 'blur', () => {
+      const leave = () => {
         this.catchSound.stop();
         this.pause();
-      });
+      };
+      on(window, 'blur', leave);
+      on(window, 'pagehide', leave);
       on(document, 'visibilitychange', () => {
-        if (document.hidden) {
-          this.catchSound.stop();
-          this.pause();
-        }
+        if (document.hidden) leave();
       });
       this.buildRainEffect();
       this.setSceneLocation();
