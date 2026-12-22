@@ -26,27 +26,28 @@ import (
 const userModelPreflightRoute = "/api/model-preflight"
 
 type modelPreflightResponse struct {
-	Model                  string        `json:"model"`
-	Scope                  string        `json:"scope"`
-	Found                  bool          `json:"found"`
-	HasCallerKey           bool          `json:"has_caller_key"`
-	CallerKeyDisplay       string        `json:"caller_key_display,omitempty"`
-	FeatureEnabled         bool          `json:"feature_enabled"`
-	CharitySuspended       bool          `json:"charity_suspended"`
-	ModelEnabled           bool          `json:"model_enabled"`
-	UserLevel              int           `json:"user_level"`
-	AllowedLevels          []int         `json:"allowed_levels"`
-	LevelAllowed           bool          `json:"level_allowed"`
-	PricingMode            string        `json:"pricing_mode,omitempty"`
-	RequiredMilli          int64         `json:"required_milli"`
-	BalanceSufficient      bool          `json:"balance_sufficient"`
-	CurrentlyAvailable     bool          `json:"currently_available"`
-	Availability           string        `json:"availability"`
-	ModelTypes             modeltype.Set `json:"model_types"`
-	UsableTypes            modeltype.Set `json:"usable_types"`
-	ChatMinimumChars       *int          `json:"chat_minimum_chars,omitempty"`
-	RequestedTypeSupported bool          `json:"requested_type_supported"`
-	PersonalModelID        string        `json:"personal_model_id,omitempty"`
+	Model                           string        `json:"model"`
+	Scope                           string        `json:"scope"`
+	Found                           bool          `json:"found"`
+	HasCallerKey                    bool          `json:"has_caller_key"`
+	CallerKeyDisplay                string        `json:"caller_key_display,omitempty"`
+	FeatureEnabled                  bool          `json:"feature_enabled"`
+	CharitySuspended                bool          `json:"charity_suspended"`
+	ModelEnabled                    bool          `json:"model_enabled"`
+	UserLevel                       int           `json:"user_level"`
+	AllowedLevels                   []int         `json:"allowed_levels"`
+	LevelAllowed                    bool          `json:"level_allowed"`
+	PricingMode                     string        `json:"pricing_mode,omitempty"`
+	RequiredMilli                   int64         `json:"required_milli"`
+	BalanceSufficient               bool          `json:"balance_sufficient"`
+	CurrentlyAvailable              bool          `json:"currently_available"`
+	Availability                    string        `json:"availability"`
+	AutoIgnoreUnsupportedParameters bool          `json:"auto_ignore_unsupported_parameters"`
+	ModelTypes                      modeltype.Set `json:"model_types"`
+	UsableTypes                     modeltype.Set `json:"usable_types"`
+	ChatMinimumChars                *int          `json:"chat_minimum_chars,omitempty"`
+	RequestedTypeSupported          bool          `json:"requested_type_supported"`
+	PersonalModelID                 string        `json:"personal_model_id,omitempty"`
 }
 
 func (a *application) registerModelPreflightRoute(store *db.Store, roleAuthorizer *roleFinalTxAuthorizer) error {
@@ -130,6 +131,7 @@ func (a *application) serveModelPreflight(store *db.Store, roleAuthorizer *roleF
 		out.BalanceSufficient = facts.BalanceSufficient
 		out.CurrentlyAvailable = facts.CurrentlyAvailable
 		out.Availability = facts.Availability
+		out.AutoIgnoreUnsupportedParameters = facts.AutoIgnoreUnsupportedParameters
 		out.ModelTypes = facts.ModelTypes.Clone()
 		out.UsableTypes = facts.UsableTypes.Clone()
 		out.ChatMinimumChars = facts.ChatMinimumChars
@@ -153,6 +155,7 @@ func (a *application) serveModelPreflight(store *db.Store, roleAuthorizer *roleF
 		if err == nil {
 			out.Found = true
 			out.PersonalModelID = strconv.FormatInt(facts.ModelID(), 10)
+			out.AutoIgnoreUnsupportedParameters = facts.AutoIgnoreUnsupportedParameters()
 			out.ModelTypes = facts.ModelTypes()
 			out.UsableTypes = usable
 			out.CurrentlyAvailable = len(usable) > 0

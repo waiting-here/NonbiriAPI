@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	SchemaVersion         = 43
+	SchemaVersion         = 44
 	CollectionLimit       = 10_000
 	MaxExportBytes        = 16 << 20
 	WorkerBatchLimit      = 100

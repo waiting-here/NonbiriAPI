@@ -29,6 +29,7 @@ func TestModelPreflightChecksTheOperationWithoutChangingTheDeclaration(t *testin
 	vector, _ := contract.ParseNativeServices([]contract.NativeService{contract.NativeServiceEmbeddings})
 	f.exec(t, "UPDATE charity_binding_targets SET native_service_mask=?", chat.Mask()|vector.Mask())
 	var expectedMinimum *int
+	autoIgnore := false
 	check := func(model string, want modeltype.Set) {
 		t.Helper()
 		for _, op := range append(types.Clone(), "") {
@@ -44,6 +45,9 @@ func TestModelPreflightChecksTheOperationWithoutChangingTheDeclaration(t *testin
 			if (expectedMinimum == nil) != (out.ChatMinimumChars == nil) || expectedMinimum != nil && *expectedMinimum != *out.ChatMinimumChars {
 				t.Fatalf("unexpected minimum for %s: got %v, want %v", model, out.ChatMinimumChars, expectedMinimum)
 			}
+			if out.AutoIgnoreUnsupportedParameters != autoIgnore {
+				t.Fatalf("preflight %q returned optional sampling flag %v", model, out.AutoIgnoreUnsupportedParameters)
+			}
 			available := op == "" && len(want) > 0 || slices.Contains(want, op)
 			if !out.RequestedTypeSupported || !slices.Equal(out.ModelTypes, types) || !slices.Equal(out.UsableTypes, want) || out.CurrentlyAvailable != available || (out.Availability == "available") != available {
 				t.Fatalf("preflight %q %q: types=%v usable=%v available=%v reason=%s", model, op, out.ModelTypes, out.UsableTypes, out.CurrentlyAvailable, out.Availability)
@@ -54,9 +58,12 @@ func TestModelPreflightChecksTheOperationWithoutChangingTheDeclaration(t *testin
 	const own = "provider/self"
 	f.exec(t, "UPDATE model_binding_targets SET native_service_mask=?", chat.Mask())
 	check(own, modeltype.Default())
+	f.exec(t, "UPDATE models SET auto_ignore_unsupported_parameters=1")
+	autoIgnore = true
 	f.exec(t, "UPDATE model_binding_targets SET native_service_mask=?", vector.Mask())
 	check(own, modeltype.Set{contract.OperationEmbeddings})
 	const public = "[公益]provider/per_request"
+	f.exec(t, "UPDATE charity_models SET auto_ignore_unsupported_parameters=1")
 	for _, n := range []int{20, 21, 0, 1 << 20} {
 		f.exec(t, "UPDATE site_config SET value=? WHERE key='charity_min_chars'", fmt.Sprint(n))
 		expectedMinimum = &n
@@ -64,6 +71,8 @@ func TestModelPreflightChecksTheOperationWithoutChangingTheDeclaration(t *testin
 	}
 	f.exec(t, "DELETE FROM site_config WHERE key='charity_min_chars'")
 	expectedMinimum = nil
+	autoIgnore = false
+	f.exec(t, "UPDATE charity_models SET auto_ignore_unsupported_parameters=0")
 	f.exec(t, "UPDATE donation_uses SET enabled=0,revision=revision+1 WHERE native_service_bit=?", chat.Mask())
 	check(public, modeltype.Set{contract.OperationEmbeddings})
 	f.exec(t, "UPDATE donation_uses SET enabled=0,revision=revision+1 WHERE native_service_bit=?", vector.Mask())

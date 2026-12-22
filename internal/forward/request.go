@@ -15,22 +15,23 @@ import (
 // validatedRequest owns exactly one protocol snapshot. Metadata and capability
 // checks cannot cause a chat policy to read or transform embedding input.
 type validatedRequest struct {
-	operation          contract.Operation
-	chat               *openai.ChatRequest
-	embedding          *openai.EmbeddingRequest
-	image              *openai.ImageRequest
-	decision           *openai.DecisionRequest
-	inference          *openai.InferenceRequest
-	Model              string
-	Stream             bool
-	roleSnapshot       *rolepolicy.Policy
-	transportRule      transportpolicy.Rule
-	policyRevision     int64
-	policyModelID      int64
-	policyDecisionNow  int64
-	personalPolicy     *PersonalPreflight
-	personalAdaptation *requestadaptation.Snapshot
-	excluded           []string
+	operation                       contract.Operation
+	chat                            *openai.ChatRequest
+	embedding                       *openai.EmbeddingRequest
+	image                           *openai.ImageRequest
+	decision                        *openai.DecisionRequest
+	inference                       *openai.InferenceRequest
+	Model                           string
+	Stream                          bool
+	roleSnapshot                    *rolepolicy.Policy
+	transportRule                   transportpolicy.Rule
+	autoIgnoreUnsupportedParameters bool
+	policyRevision                  int64
+	policyModelID                   int64
+	policyDecisionNow               int64
+	personalPolicy                  *PersonalPreflight
+	personalAdaptation              *requestadaptation.Snapshot
+	excluded                        []string
 }
 
 func (*validatedRequest) String() string       { return "[redacted forward request]" }
@@ -172,6 +173,7 @@ func (r *validatedRequest) copyMetadata(result *validatedRequest) {
 		snapshot := r.personalAdaptation.Clone()
 		result.personalAdaptation = &snapshot
 	}
+	result.autoIgnoreUnsupportedParameters = r.autoIgnoreUnsupportedParameters
 	result.policyRevision = r.policyRevision
 	result.transportRule = r.transportRule
 	result.excluded = append([]string(nil), r.excluded...)

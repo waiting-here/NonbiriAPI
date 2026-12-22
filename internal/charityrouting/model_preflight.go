@@ -18,21 +18,22 @@ import (
 )
 
 type CharityModelPreflight struct {
-	Found              bool
-	FeatureEnabled     bool
-	CharitySuspended   bool
-	ModelEnabled       bool
-	UserLevel          int
-	AllowedLevels      []int
-	LevelAllowed       bool
-	PricingMode        string
-	RequiredMilli      int64
-	BalanceSufficient  bool
-	CurrentlyAvailable bool
-	Availability       string
-	ModelTypes         modeltype.Set
-	UsableTypes        modeltype.Set
-	ChatMinimumChars   *int
+	AutoIgnoreUnsupportedParameters bool
+	Found                           bool
+	FeatureEnabled                  bool
+	CharitySuspended                bool
+	ModelEnabled                    bool
+	UserLevel                       int
+	AllowedLevels                   []int
+	LevelAllowed                    bool
+	PricingMode                     string
+	RequiredMilli                   int64
+	BalanceSufficient               bool
+	CurrentlyAvailable              bool
+	Availability                    string
+	ModelTypes                      modeltype.Set
+	UsableTypes                     modeltype.Set
+	ChatMinimumChars                *int
 }
 
 // ModelPreflightTx evaluates zero-cost read-only admission and resource facts
@@ -83,13 +84,13 @@ WHERE u.id=?`, userID).Scan(&gate, &suspendedUntil, &minimum); err != nil {
 	var types modeltype.Set
 	err = tx.QueryRowContext(ctx, `SELECT cm.id,cm.enabled,cm.pricing_mode,cm.request_user_price,
 cm.discount_percent,cm.discount_enabled,cm.discount_start_at,cm.discount_end_at,
-cm.role_policy,cm.transport_rule,cm.model_types,cm.recurring_discount,a.allowed_level_mask
+cm.role_policy,cm.transport_rule,cm.model_types,cm.recurring_discount,a.allowed_level_mask,cm.auto_ignore_unsupported_parameters
 FROM charity_models cm
 JOIN charity_model_access a ON a.model_id=cm.id
 WHERE cm.full_name=?`, fullName).Scan(
 		&modelID, &enabled, &pricingMode, &requestPrice,
 		&discount, &discountEnabled, &discountStart, &discountEnd,
-		&encodedPolicy, &transport, &types, &recurring, &mask,
+		&encodedPolicy, &transport, &types, &recurring, &mask, &out.AutoIgnoreUnsupportedParameters,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil

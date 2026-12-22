@@ -82,7 +82,7 @@ before running it.
 v1.6.2 creates or opens **schema 66** with its matching release marker.
 The offline tool accepts released layouts from v1.3.10 through v1.6.1.
 Earlier supported releases first use the v1.3.12 tool. Account exports use
-format 43. Keep the database, SQLite sidecars, matching master key,
+format 44. Keep the database, SQLite sidecars, matching master key,
 configuration and build together. Upgrades are one-way. Check your deployment
 tool's [recovery boundary](docs/database-upgrades.md#recovery-after-an-interruption)
 before switching. Once the deployment is committed or reopening has begun,

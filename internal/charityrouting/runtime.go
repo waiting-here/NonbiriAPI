@@ -759,7 +759,7 @@ func (s *Service) Capability(ctx context.Context, userID, decisionNow int64) (re
 	rows, err := tx.QueryContext(ctx, `SELECT id,provider,model,full_name,pricing_mode,
 request_user_price,uncached_user_price,cache_write_user_price,cache_read_user_price,output_user_price,
 discount_enabled,discount_percent,discount_start_at,discount_end_at,
-(SELECT allowed_level_mask FROM charity_model_access WHERE model_id=charity_models.id),model_types,context_pricing,recurring_discount FROM charity_models
+(SELECT allowed_level_mask FROM charity_model_access WHERE model_id=charity_models.id),model_types,context_pricing,recurring_discount,auto_ignore_unsupported_parameters FROM charity_models
 WHERE enabled=1 ORDER BY id`)
 	if err != nil {
 		return Capability{}, fmt.Errorf("charity routing: read capability models: %w", err)
@@ -778,7 +778,7 @@ WHERE enabled=1 ORDER BY id`)
 		var discountStart, discountEnd sql.NullInt64
 		if err := rows.Scan(&id, &model.Provider, &model.Model, &model.FullName, &mode,
 			&requestPrice, &tokenPrices[0], &tokenPrices[1], &tokenPrices[2], &tokenPrices[3],
-			&discountEnabled, &model.Discount.Percent, &discountStart, &discountEnd, &mask, &model.ModelTypes, &contextPricing, &recurring); err != nil {
+			&discountEnabled, &model.Discount.Percent, &discountStart, &discountEnd, &mask, &model.ModelTypes, &contextPricing, &recurring, &model.AutoIgnoreUnsupportedParameters); err != nil {
 			_ = rows.Close()
 			return Capability{}, fmt.Errorf("charity routing: scan capability model: %w", err)
 		}

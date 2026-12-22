@@ -296,10 +296,10 @@ Existing game saves and recorded decisions keep their original rules and facts.
 
 ## Current account export
 
-Account export uses format 43. It includes retained Blue Whale sessions, five-mode rank records, first achievements, permanent badges and claim status. It includes the owner's model
+Account export uses format 44. It adds the owner's automatic sampling preference for each personal model. It includes retained Blue Whale sessions, five-mode rank records, first achievements, permanent badges and claim status. It includes the owner's model
 consumption limits and usage plus Whale Haven balances, home when adopted and
 currency movements. It includes up to 400 site days of the owner's participation
-dates and categories, as well as retained companion games, player actions and preferences. Whale Haven records automatic visits, foraging trips and keeper-fed meal progress. The download is `nonbiriapi-account-export-v43.json`.
+dates and categories, as well as retained companion games, player actions and preferences. Whale Haven records automatic visits, foraging trips and keeper-fed meal progress. The download is `nonbiriapi-account-export-v44.json`.
 [Account export contract](api-contract.md#9-export-privacy-and-account-deletion)
 [Earlier schema changes](https://github.com/waiting-here/NonbiriAPI/blob/v1.3.12/docs/database-upgrades.md#schema-changes)
 

@@ -102,6 +102,7 @@ func (s *Service) decodeEnvelope(ctx context.Context, user int64, body []byte, e
 		request.policyModelID, request.policyDecisionNow = policy.ModelID, now
 		role := policy.RolePolicy.Clone()
 		request.roleSnapshot = &role
+		request.autoIgnoreUnsupportedParameters = policy.AutoIgnoreUnsupportedParameters
 		request.policyRevision = policy.Revision
 		request.transportRule = policy.TransportRule
 	}
@@ -183,6 +184,7 @@ func (s *Service) bindDirectPolicy(ctx context.Context, user int64, request *val
 	copy.policyModelID, copy.policyDecisionNow = policy.ModelID, now
 	role := policy.RolePolicy.Clone()
 	copy.roleSnapshot = &role
+	copy.autoIgnoreUnsupportedParameters = policy.AutoIgnoreUnsupportedParameters
 	copy.policyRevision = policy.Revision
 	copy.transportRule = policy.TransportRule
 	if err = copy.excludeFields(policy.ExcludedRequestFields); err != nil {
