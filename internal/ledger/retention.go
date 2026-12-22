@@ -22,6 +22,12 @@ type retentionOperation struct {
 	compacted            bool
 }
 
+// Both checks belong to the batch's writer snapshot. The challenge state
+// check matches the database constraint on a missing terminal timestamp.
+type retentionProtections struct {
+	holds, openChallenges bool
+}
+
 // RetainDetails advances a contiguous opening balance and revisits older
 // operations when a domain reference or a legal protection changes.
 // Projection and deletion share SQLite's write transaction with settlement.
@@ -59,14 +65,13 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 	// snapshot can rule out all active holds for this batch. Expiry alone
 	// does not release a hold.
 	var before int64
-	var activeHolds bool
+	var protections retentionProtections
 	err = tx.QueryRowContext(ctx, `SELECT through_seq,details_before,
- EXISTS(SELECT 1 FROM legal_holds WHERE state='active')
- FROM credit_compaction WHERE id=1`).Scan(&through, &before, &activeHolds)
+ (SELECT last_ledger_seq FROM economy_audit_checkpoint WHERE id=1),
+ EXISTS(SELECT 1 FROM legal_holds WHERE state='active'),
+ EXISTS(SELECT 1 FROM fatfish_challenges WHERE state IN ('prepared','active','verifying'))
+ FROM credit_compaction WHERE id=1`).Scan(&through, &before, &projected, &protections.holds, &protections.openChallenges)
 	if err != nil {
-		return RetentionResult{}, err
-	}
-	if err = tx.QueryRowContext(ctx, `SELECT last_ledger_seq FROM economy_audit_checkpoint WHERE id=1`).Scan(&projected); err != nil {
 		return RetentionResult{}, err
 	}
 	if through > projected {
@@ -95,7 +100,7 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 				return RetentionResult{}, err
 			}
 			op := retentionOperation{id: result.OperationID, seq: result.LedgerSeq, source: result.SourceType, sourceID: result.SourceID}
-			if err = compactOperation(ctx, tx, op, activeHolds); err != nil {
+			if err = compactOperation(ctx, tx, op, protections); err != nil {
 				return RetentionResult{}, err
 			}
 		}
@@ -120,7 +125,7 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 		if _, err := tx.ExecContext(ctx, "DELETE FROM credit_retention_work WHERE ledger_seq=?", op.seq); err != nil {
 			return RetentionResult{}, err
 		}
-		if err := compactOperation(ctx, tx, op, activeHolds); err != nil {
+		if err := compactOperation(ctx, tx, op, protections); err != nil {
 			return RetentionResult{}, err
 		}
 	}
@@ -209,8 +214,8 @@ func addOpeningBalances(ctx context.Context, tx *sql.Tx, balances map[int64]Amou
 	return nil
 }
 
-func compactOperation(ctx context.Context, tx *sql.Tx, operation retentionOperation, activeHolds bool) error {
-	protected, sourceExists, err := retentionSource(ctx, tx, operation, activeHolds)
+func compactOperation(ctx context.Context, tx *sql.Tx, operation retentionOperation, protections retentionProtections) error {
+	protected, sourceExists, err := retentionSource(ctx, tx, operation, protections)
 	if err != nil || protected {
 		return err
 	}
@@ -244,7 +249,7 @@ var typedRetentionSources = func() map[sourceType]creditretention.Source {
 	return m
 }()
 
-func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperation, activeHolds bool) (protected, exists bool, err error) {
+func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperation, protections retentionProtections) (protected, exists bool, err error) {
 	if sourceType(operation.source) != sourceOperation {
 		rule, ok := typedRetentionSources[sourceType(operation.source)]
 		if !ok {
@@ -264,11 +269,17 @@ func retentionSource(ctx context.Context, tx *sql.Tx, operation retentionOperati
 			return
 		}
 	}
-	if activeHolds {
+	if protections.holds {
 		protected, err = watchRetentionHold(ctx, tx, operation)
 		if protected || err != nil {
 			return
 		}
+	}
+	// A compacted header is still checked against every receipt (including
+	// challenge tickets) before deletion. Uncompacted tickets need to keep
+	// their entries while the challenge can still be refunded.
+	if operation.compacted || !protections.openChallenges {
+		return
 	}
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM fatfish_challenges WHERE ticket_operation_id=? AND terminal_at_ms IS NULL)`, operation.id).Scan(&protected)
 	return

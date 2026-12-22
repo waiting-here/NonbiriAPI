@@ -272,3 +272,46 @@ BEGIN SELECT RAISE(ABORT,'request retention rollback'); END`, secondID)
 	requireRequestLogAggregateCounts(t, fixture, firstID, 1, 1)
 	requireRequestLogAggregateCounts(t, fixture, secondID, 1, 1)
 }
+
+func TestIdleLogRetentionDoesNotWaitForWriter(t *testing.T) {
+	f := newLifecycleLogDatabase(t)
+	writer, err := f.store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	waits := f.store.DB().Stats().WaitCount
+	result, err := f.repo.RetainLifecycleRequestLogs(t.Context(), 1_820_000_000, 100, time.Now().Add(3*time.Second))
+	if err != nil || result != (LifecycleRetentionResult{}) || f.store.DB().Stats().WaitCount != waits {
+		t.Fatalf("idle retention queued behind an active writer: %+v, %v", result, err)
+	}
+}
+
+func TestLogRetentionRollsBackSkippedRootsAndCanResume(t *testing.T) {
+	f := newLifecycleLogDatabase(t)
+	db := f.store.DB()
+	user := seedLifecycleLogUser(t, db, "skipped-root", false)
+	const now int64 = 1_820_000_000
+	first := insertTerminalLifecycleLog(t, f, user, now-requestLogRetentionSeconds-2, true)
+	second := insertTerminalLifecycleLog(t, f, user, now-requestLogRetentionSeconds-1, true)
+	trigger := fmt.Sprintf(`CREATE TRIGGER skip_request BEFORE DELETE ON request_logs WHEN OLD.id=%d BEGIN SELECT RAISE(IGNORE); END`, second)
+	if _, err := db.Exec(trigger); err != nil {
+		t.Fatal(err)
+	}
+	run := func() (LifecycleRetentionResult, error) {
+		return f.repo.RetainLifecycleRequestLogs(t.Context(), now, 2, time.Now().Add(5*time.Second))
+	}
+	if result, err := run(); !errors.Is(err, ErrInvariant) || result != (LifecycleRetentionResult{}) {
+		t.Fatalf("skipped row: %+v, %v", result, err)
+	}
+	requireRequestLogAggregateCounts(t, f, first, 1, 1)
+	requireRequestLogAggregateCounts(t, f, second, 1, 1)
+	if _, err := db.Exec("DROP TRIGGER skip_request"); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := run(); err != nil || result != (LifecycleRetentionResult{RequestLogsDeleted: 2, Processed: 2}) {
+		t.Fatalf("resumed retention: %+v, %v", result, err)
+	}
+	requireRequestLogAggregateCounts(t, f, first, 0, 0)
+	requireRequestLogAggregateCounts(t, f, second, 0, 0)
+}

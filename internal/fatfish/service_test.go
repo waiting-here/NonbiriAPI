@@ -87,6 +87,7 @@ type rejectingGate struct{ err error }
 func (r rejectingGate) AuthorizeUserActivity(context.Context, *sql.Tx, int64) error { return r.err }
 
 type fishFixture struct {
+	store        *db.Store
 	db           *sql.DB
 	s            *Service
 	config       Config
@@ -121,7 +122,7 @@ func newFishFixture(t *testing.T) *fishFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	f := &fishFixture{db: store.DB()}
+	f := &fishFixture{db: store.DB(), store: store}
 	f.clock.Store(fixtureNow * 1000)
 	identity, err := continuity.New(f.db, vault, store.ReadDB())
 	if err != nil {
@@ -449,6 +450,59 @@ func TestSourceAwareDeleteRefundVsSelfAndGuard(t *testing.T) {
 	if err != nil || v.State != "cancelled_refunded" {
 		t.Fatal("admin cancel state", v, err)
 	}
+}
+
+func TestRetentionKeepsActiveTicketUntilTerminalRecheck(t *testing.T) {
+	f := newFishFixture(t)
+	period, node := f.publishOne(t)
+	ctx := t.Context()
+	p, err := f.s.AdminPeriod(ctx, f.admin, period)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.s.Unlock(ctx, f.user, period, node, UnlockInput{ExpectedRevision: p.Nodes[0].Revision}, fishKey(70)); err != nil {
+		t.Fatal(err)
+	}
+	cap, hash := fishCap(71)
+	prepared, err := f.s.Prepare(ctx, f.user, PrepareInput{PeriodID: period, NodeID: node, ExpectedRevision: p.Nodes[0].Revision, TabCapabilityHash: hash}, fishKey(71))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.s.Start(ctx, f.user, prepared.ID, StartInput{TabCapability: cap}, fishKey(72)); err != nil {
+		t.Fatal(err)
+	}
+	balance := f.balance(t)
+	// Simulate an old ticket whose challenge still awaits its terminal write.
+	if _, err = f.db.Exec(`UPDATE economy_audit_checkpoint SET last_ledger_seq=(SELECT max(ledger_seq) FROM credit_operations),
+ first_ledger_seq=1,first_occurred_at=(SELECT min(created_at) FROM credit_operations),offset_minutes=0 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	check := func(compacted bool) {
+		t.Helper()
+		for turns := 0; ; turns++ {
+			if turns > 10 {
+				t.Fatal("retention did not drain")
+			}
+			result, err := ledger.RetainDetails(ctx, f.store, f.clock.Load()/1000+ledger.DetailRetentionSeconds+1, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !result.More {
+				break
+			}
+		}
+		var got, details bool
+		err := f.db.QueryRow(`SELECT o.compacted,EXISTS(SELECT 1 FROM credit_entries WHERE operation_id=o.id)
+ FROM fatfish_challenges c JOIN credit_operations o ON o.id=c.ticket_operation_id WHERE c.id=?`, prepared.ID).Scan(&got, &details)
+		if err != nil || got != compacted || details == compacted || f.balance(t) != balance {
+			t.Fatalf("ticket after retention: compacted=%t entries=%t want compacted=%t err=%v", got, details, compacted, err)
+		}
+	}
+	check(false)
+	if _, err = f.s.Abandon(ctx, f.user, prepared.ID, AbandonInput{TabCapability: cap}, fishKey(73)); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
 }
 
 func TestSelfDeleteAbandonsWithoutTicketRefund(t *testing.T) {
