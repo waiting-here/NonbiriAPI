@@ -37,6 +37,9 @@ func sameGrant(a routing.TargetAuthorization, grant connectionstore.GrantAuthori
 func resolveInferenceTargetTx(ctx context.Context, tx *sql.Tx, input ClaimInput, operation connectorcontract.Operation) (authorizedTarget, error) {
 	var target authorizedTarget
 	var err error
+	if input.Candidate.IgnoredSampling != 0 && operation != connectorcontract.OperationChatCompletions && operation != connectorcontract.OperationResponses {
+		return target, ErrInvalidInput
+	}
 	a := input.Candidate.Authorization
 	unboundDebug := input.Purpose == PurposeDebugLive && a.BindingID == 0 && a.TargetID == 0 && a.TargetRevision == 0
 	if a.NativeService == "" || (!unboundDebug && (a.BindingID <= 0 || a.TargetID <= 0 || a.TargetRevision <= 0)) ||
@@ -138,11 +141,11 @@ func persistInferenceTargetTx(ctx context.Context, tx *sql.Tx, claimID string, i
 (claim_id,authorization_kind,owner_user_id,endpoint_key_id_snapshot,endpoint_id_snapshot,
 credential_id_snapshot,credential_version_id,credential_version,grant_revision_id_snapshot,grant_revision,
 target_id_snapshot,target_revision,native_service_bit,configured_type,wire_type,canonical_base_url,
-upstream_model_id,rerank_format,use_id_snapshot,use_revision_id_snapshot,rerank_path)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, claimID, kind, grant.OwnerUserID, grant.EndpointKeyID, grant.EndpointID,
+upstream_model_id,rerank_format,use_id_snapshot,use_revision_id_snapshot,rerank_path,ignored_sampling)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, claimID, kind, grant.OwnerUserID, grant.EndpointKeyID, grant.EndpointID,
 		grant.CredentialID, grant.CredentialVersionID, grant.CredentialVersion, grant.GrantRevisionID, grant.GrantRevision,
 		targetID, targetRevision, service.Mask(), grant.ConfiguredType, input.Candidate.ConnectorType,
-		grant.CanonicalBaseURL, input.Candidate.UpstreamModelID, grant.RerankFormat, useID, useRevisionID, a.RerankPath)
+		grant.CanonicalBaseURL, input.Candidate.UpstreamModelID, grant.RerankFormat, useID, useRevisionID, a.RerankPath, input.Candidate.IgnoredSampling)
 	return err
 }
 
@@ -211,11 +214,11 @@ WHERE c.id=? AND c.state='claimed'`, claimID).Scan(&input.RequestID, &input.Purp
 	return target, nil
 }
 
-func persistAttemptServiceFactsTx(ctx context.Context, tx *sql.Tx, claimID string) error {
+func persistAttemptServiceFactsTx(ctx context.Context, tx *sql.Tx, claimID string, ignored sql.NullInt64) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO request_attempt_service_facts
-(claim_id,credential_id_snapshot,credential_version,grant_revision,target_revision,native_service_bit,configured_type,wire_type,rerank_format,use_id_snapshot,use_revision)
+(claim_id,credential_id_snapshot,credential_version,grant_revision,target_revision,native_service_bit,configured_type,wire_type,rerank_format,use_id_snapshot,use_revision,ignored_sampling)
 SELECT t.claim_id,t.credential_id_snapshot,t.credential_version,t.grant_revision,t.target_revision,t.native_service_bit,t.configured_type,t.wire_type,t.rerank_format,t.use_id_snapshot,
-(SELECT u.use_revision FROM donation_use_revisions u WHERE u.id=t.use_revision_id_snapshot)
-FROM dispatch_claim_targets t WHERE t.claim_id=?`, claimID)
+(SELECT u.use_revision FROM donation_use_revisions u WHERE u.id=t.use_revision_id_snapshot),?
+FROM dispatch_claim_targets t WHERE t.claim_id=?`, ignored, claimID)
 	return err
 }

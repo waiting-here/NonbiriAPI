@@ -103,6 +103,7 @@ func (service *Service) preflight(ctx context.Context, userID int64, request *va
 	if request.policyModelID != 0 && request.policyModelID != value.ModelID {
 		return logicalAdmission{}, request, nil, routing.ErrNotFound
 	}
+	observeSamplingPolicy(ctx, request.operation, value.AutoIgnoreUnsupportedParameters)
 	if service.clientGuard != nil {
 		now, err := service.nowUnix()
 		if err != nil {

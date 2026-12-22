@@ -11,7 +11,7 @@ func TestManagementAttemptHealthRemainsWithRequest(t *testing.T) {
 	first, second := logOpaqueID("clm_", 21), logOpaqueID("clm_", 22)
 	const large = "18446744073709551620"
 	f.mustExec(`UPDATE request_attempts SET streak_effect='reset',streak_before=?,streak_after='0' WHERE claim_id=?`, large, first)
-	f.mustExec(`INSERT INTO request_attempt_service_facts VALUES(?,1)`, first)
+	f.mustExec(`INSERT INTO request_attempt_service_facts(claim_id,native_service_bit) VALUES(?,1)`, first)
 	f.mustExec(`INSERT INTO request_attempt_backoffs(claim_id,request_log_id,reason,scope,retry_at) VALUES(?,2,'retry_header','service',320)`, first)
 	f.mustExec(`INSERT INTO request_attempt_backoffs(claim_id,request_log_id,reason,scope,retry_at,observed_only) VALUES(?,2,'recorded_wait','unknown',280,1)`, second)
 	f.mustExec(`DELETE FROM dispatch_claims`)

@@ -267,6 +267,7 @@ func (repository *Repository) GetSteward(
 }
 
 type attemptRecord struct {
+	ignoredSampling    sql.NullInt64
 	errorDiagnostics   string
 	sequence           int64
 	resultKind         string
@@ -291,7 +292,7 @@ type attemptRecord struct {
 const attemptColumns = `a.attempt_seq,a.result_kind,a.endpoint_key_id_snapshot,a.canonical_base_url,
 a.connector_type,a.upstream_model_id,a.upstream_status,a.upstream_code,a.diag,
 a.input_tokens,a.cache_write_input_tokens,a.cache_read_input_tokens,a.output_tokens,
-a.usage_unknown,a.usage_total_mismatch,a.started_at,a.completed_at,a.usage_details,
+a.usage_unknown,a.usage_total_mismatch,a.started_at,a.completed_at,a.usage_details,sf.ignored_sampling,
 COALESCE((SELECT d.details FROM request_attempt_diagnostics d WHERE d.claim_id=a.claim_id),'')`
 
 // Claim identity is the only link to the donation used by this attempt. Deleted
@@ -308,7 +309,7 @@ func scanAttempt(scanner rowScanner, extra ...any) (attemptRecord, error) {
 		&record.sequence, &record.resultKind, &record.endpointKeyID, &record.baseURL,
 		&record.connectorType, &record.upstreamModel, &record.statusCode, &record.upstreamCode, &record.diag,
 		&record.uncached, &record.cacheWrite, &record.cacheRead, &record.output,
-		&record.usageUnknown, &record.usageTotalMismatch, &record.startedAt, &record.completedAt, &record.usageDetails,
+		&record.usageUnknown, &record.usageTotalMismatch, &record.startedAt, &record.completedAt, &record.usageDetails, &record.ignoredSampling,
 		&record.errorDiagnostics,
 	}
 	targets = append(targets, extra...)
@@ -361,6 +362,7 @@ func (repository *Repository) listUserAttempts(ctx context.Context, reader logRe
 CASE WHEN e.id IS NULL THEN '' ELSE e.note END,
 CASE WHEN k.id IS NULL THEN '' ELSE k.note END
 FROM request_attempts a
+LEFT JOIN request_attempt_service_facts sf ON sf.claim_id=a.claim_id
 LEFT JOIN endpoints e ON e.id=a.endpoint_id_snapshot AND e.user_id=?
 LEFT JOIN endpoint_keys k ON k.id=a.endpoint_key_id_snapshot AND k.endpoint_id=e.id
 WHERE a.request_log_id=? AND a.attempt_seq>?`
@@ -402,8 +404,9 @@ WHERE a.request_log_id=? AND a.attempt_seq>?`
 			facts.ProviderReason = ""
 		}
 		page.Data = append(page.Data, UserSelfLogAttempt{
-			ErrorDiagnostics: facts,
-			AttemptSeq:       strconv.FormatInt(record.sequence, 10), ResultKind: ResultKind(record.resultKind),
+			IgnoredParameters: ignoredParameters(record.ignoredSampling),
+			ErrorDiagnostics:  facts,
+			AttemptSeq:        strconv.FormatInt(record.sequence, 10), ResultKind: ResultKind(record.resultKind),
 			EndpointKeyID: attemptKeyID(record.endpointKeyID), EndpointBaseURL: record.baseURL,
 			EndpointNote: endpointNote, KeyNote: keyNote, ConnectorType: record.connectorType,
 			UpstreamModelID: record.upstreamModel, StatusCode: intPointer(record.statusCode),
@@ -469,7 +472,8 @@ func (repository *Repository) listAdminAttempts(
 		facts, disablement := attemptDiagnostics(record.errorDiagnostics)
 		health, service := management.health(disablement)
 		page.Data = append(page.Data, AdminLogAttempt{
-			HealthImpact: health, NativeService: service,
+			IgnoredParameters: ignoredParameters(record.ignoredSampling),
+			HealthImpact:      health, NativeService: service,
 			ErrorDiagnostics: facts, FailureDisablement: disablement,
 			DonationID: nullableDecimal(management.donationID), DonationKeyID: nullableDecimal(management.donationKeyID),
 			AttemptSeq: strconv.FormatInt(record.sequence, 10), ResultKind: ResultKind(record.resultKind),
@@ -552,7 +556,8 @@ func (repository *Repository) listStewardAttempts(
 		facts, disablement := attemptDiagnostics(record.errorDiagnostics)
 		health, service := management.health(disablement)
 		page.Data = append(page.Data, StewardLogAttempt{
-			HealthImpact: health, NativeService: service,
+			IgnoredParameters: ignoredParameters(record.ignoredSampling),
+			HealthImpact:      health, NativeService: service,
 			ErrorDiagnostics: facts, FailureDisablement: disablement,
 			DonationID: nullableDecimal(management.donationID), DonationKeyID: nullableDecimal(management.donationKeyID),
 			AttemptSeq: strconv.FormatInt(record.sequence, 10), ResultKind: ResultKind(record.resultKind),

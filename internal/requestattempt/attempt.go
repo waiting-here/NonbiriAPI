@@ -22,6 +22,7 @@ type Fact struct {
 	Code                                   string
 	Detail                                 *RejectionDetail
 	RequestedStreaming                     *bool
+	InitialIgnoredSampling                 *int
 }
 
 type Recorder func(context.Context, int64, Fact) error
@@ -33,6 +34,7 @@ type attempt struct {
 	fact      Fact
 	kind      atomic.Uint32
 	streaming atomic.Uint32
+	sampling  atomic.Uint32
 	handled   bool
 }
 
@@ -149,6 +151,7 @@ func Snapshot(ctx context.Context, id, model, stage, reason string, status int, 
 		f.Method, f.Path = a.fact.Method, a.fact.Path
 		f.Detail = a.fact.Detail
 		f.RequestedStreaming = RequestedStreaming(ctx)
+		f.InitialIgnoredSampling = InitialIgnoredSampling(ctx)
 		if model == "" {
 			f.Model = a.fact.Model
 		}
@@ -189,6 +192,7 @@ func (w *writer) BeforeHTTPError(status int, code string) error {
 	}
 	f := a.fact
 	f.RequestedStreaming = RequestedStreaming(w.ctx)
+	f.InitialIgnoredSampling = InitialIgnoredSampling(w.ctx)
 	f.Status, f.Code = status, code
 	if f.Reason == "" {
 		f.Reason = Reason(code)

@@ -47,6 +47,12 @@ func (s *Service) decodeIngress(ctx context.Context, user int64, body []byte, op
 	return s.decodeEnvelope(ctx, user, body, envelope, operation)
 }
 
+func observeSamplingPolicy(ctx context.Context, operation contract.Operation, enabled bool) {
+	if operation == contract.OperationChatCompletions || operation == contract.OperationResponses {
+		requestattempt.SamplingPolicy(ctx, enabled)
+	}
+}
+
 func (s *Service) decodeEnvelope(ctx context.Context, user int64, body []byte, envelope *openai.RequestEnvelope, operation contract.Operation, multipart ...*openai.InferenceMultipart) (*validatedRequest, []byte, bool, error) {
 	limit, err := requestbody.Limit(ctx)
 	if err != nil {
@@ -54,7 +60,7 @@ func (s *Service) decodeEnvelope(ctx context.Context, user int64, body []byte, e
 	}
 	if contract.IsHTTPInference(operation) {
 		if err := openai.ValidateStatelessInference(body, operation); err != nil {
-			return s.rejectStatefulInference(ctx, user, envelope.Model, err)
+			return s.rejectStatefulInference(ctx, user, envelope.Model, operation, err)
 		}
 	}
 	charity := modelname.IsCharity(envelope.Model)
@@ -70,6 +76,7 @@ func (s *Service) decodeEnvelope(ctx context.Context, user int64, body []byte, e
 			return nil, nil, false, err
 		}
 		defer adaptation.Clear()
+		observeSamplingPolicy(ctx, operation, personal.AutoIgnoreUnsupportedParameters)
 		exclusions = adaptation.Document.ExcludedRequestFields
 	}
 	if charity {
@@ -77,6 +84,7 @@ func (s *Service) decodeEnvelope(ctx context.Context, user int64, body []byte, e
 		if err != nil {
 			return nil, nil, true, err
 		}
+		observeSamplingPolicy(ctx, operation, policy.AutoIgnoreUnsupportedParameters)
 		exclusions = policy.ExcludedRequestFields
 	}
 	if len(exclusions) > 0 {
@@ -127,12 +135,15 @@ func (s *Service) decodeEnvelope(ctx context.Context, user int64, body []byte, e
 
 // A resource-policy refusal still follows access checks and the original
 // client audit. Successful requests perform that audit in ordinary preflight.
-func (s *Service) rejectStatefulInference(ctx context.Context, user int64, model string, rejection error) (*validatedRequest, []byte, bool, error) {
+func (s *Service) rejectStatefulInference(ctx context.Context, user int64, model string, operation contract.Operation, rejection error) (*validatedRequest, []byte, bool, error) {
 	charity := modelname.IsCharity(model)
 	var now int64
 	var err error
+	var autoIgnore bool
 	if charity {
-		_, now, err = s.ingressPolicy(ctx, user, model)
+		var policy CharityRequestPolicy
+		policy, now, err = s.ingressPolicy(ctx, user, model)
+		autoIgnore = policy.AutoIgnoreUnsupportedParameters
 	} else {
 		s.lifecycle.RLock()
 		if s.closed {
@@ -140,6 +151,7 @@ func (s *Service) rejectStatefulInference(ctx context.Context, user int64, model
 		} else {
 			var policy PersonalPreflight
 			policy, err = s.personal.Preflight(ctx, user, model)
+			autoIgnore = policy.AutoIgnoreUnsupportedParameters
 			if err == nil && (policy.ModelID <= 0 || policy.OwnerUserID != user || policy.FullName != model) {
 				err = routing.ErrNotFound
 			}
@@ -150,6 +162,7 @@ func (s *Service) rejectStatefulInference(ctx context.Context, user int64, model
 		s.lifecycle.RUnlock()
 	}
 	if err == nil {
+		observeSamplingPolicy(ctx, operation, autoIgnore)
 		kind := "self"
 		if charity {
 			kind = "charity"
@@ -184,6 +197,7 @@ func (s *Service) bindDirectPolicy(ctx context.Context, user int64, request *val
 	copy.policyModelID, copy.policyDecisionNow = policy.ModelID, now
 	role := policy.RolePolicy.Clone()
 	copy.roleSnapshot = &role
+	observeSamplingPolicy(ctx, request.operation, policy.AutoIgnoreUnsupportedParameters)
 	copy.autoIgnoreUnsupportedParameters = policy.AutoIgnoreUnsupportedParameters
 	copy.policyRevision = policy.Revision
 	copy.transportRule = policy.TransportRule
@@ -253,6 +267,7 @@ func (s *Service) bindDirectPersonalPolicy(ctx context.Context, user int64, requ
 	copy := request.cloneWithPolicy()
 	copy.personalAdaptation = snapshot
 	copy.policyModelID = policy.ModelID
+	observeSamplingPolicy(ctx, request.operation, policy.AutoIgnoreUnsupportedParameters)
 	copy.personalPolicy = &policy
 	fields := snapshot.Document.ExcludedRequestFields
 	if err := copy.excludeFields(fields); err != nil {

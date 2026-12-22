@@ -153,6 +153,7 @@ func MarshalAdminCSV(rows []AdminLogRow) ([]byte, error) {
 		"phase", "rejection_stage", "rejection_reason", "request_method", "request_path", "charity_model",
 		"origin_user_id", "origin_discord_id", "origin_deleted", "origin_unknown", "history_record_id", "rejection_field", "rejection_detail", "requested_streaming", "automatic_actions",
 		"charity_model_id", "search_units", "modalities", "pricing", "rejection_suggestion",
+		"auto_ignore_unsupported_parameters", "ignored_parameter_count", "ignored_parameter_names",
 	}
 	if err := writer.Write(header); err != nil {
 		return nil, ErrUnavailable
@@ -180,6 +181,7 @@ func MarshalAdminCSV(rows []AdminLogRow) ([]byte, error) {
 		}
 		record = append(record, usageCSV(row.Usage)...)
 		record = append(record, rejectionCSV(row.RejectionDetail)[2])
+		record = append(record, samplingCSV(row.RejectionFields)...)
 		if err := writer.Write(record); err != nil {
 			return nil, ErrUnavailable
 		}
@@ -234,6 +236,15 @@ func csvInt64(value *int64) string {
 		return ""
 	}
 	return strconv.FormatInt(*value, 10)
+}
+
+func samplingCSV(row RejectionFields) []string {
+	fields := []string{csvBool(row.AutoIgnoreUnsupportedParameters), "", ""}
+	if ignored := row.IgnoredParameters; ignored != nil {
+		fields[1] = strconv.Itoa(ignored.Count)
+		fields[2] = csvActions(ignored.Names)
+	}
+	return fields
 }
 
 func csvBool(v *bool) string {
