@@ -112,6 +112,7 @@ type RouteCandidate struct {
 	UpstreamModelID   string
 	Policy            connectorcontract.AttemptPolicy
 	Order             int
+	ignoredSampling   connectorcontract.SamplingMask
 	prepared          *preparedAttempt
 	preparationError  error
 }

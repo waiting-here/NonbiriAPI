@@ -100,6 +100,13 @@ func ApplyBody(source []byte, d Document, maxBytes int64) ([]byte, error) {
 // ApplyBodyWithSecrets records provenance while applying overrides. Defaults
 // that were not used and string leaves overwritten later are not protected.
 func ApplyBodyWithSecrets(source []byte, d Document, maxBytes int64) ([]byte, [][]byte, error) {
+	return ApplyBodyTracked(source, d, maxBytes, nil)
+}
+
+// ApplyBodyTracked reports top-level fields actually written by configuration.
+// An unused default leaves the caller's value and its provenance intact.
+// The optional map is request-local and must never be logged or serialized.
+func ApplyBodyTracked(source []byte, d Document, maxBytes int64, configured map[string]bool) ([]byte, [][]byte, error) {
 	if len(d.BodyDefaults.Values) == 0 && len(d.BodyForced.Values) == 0 {
 		return append([]byte(nil), source...), nil, nil
 	}
@@ -140,6 +147,9 @@ func ApplyBodyWithSecrets(source []byte, d Document, maxBytes int64) ([]byte, []
 			}
 			if err := putPointer(root, parts, value, section.onlyMissing); err != nil {
 				return nil, nil, err
+			}
+			if configured != nil {
+				configured[parts[0]] = true
 			}
 			for previous := range protected {
 				if overlapsPath(previous, path) {

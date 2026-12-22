@@ -54,6 +54,8 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 			if !isJSONNull(value) && !emptyJSONContainer(value, '{', '}') {
 				return bad(key)
 			}
+		case "presence_penalty", "frequency_penalty", "top_k", "seed":
+			return nil, &contract.RequestRejection{Stage: "protocol preflight", Field: key, Reason: "Responses fields cannot be represented by the selected Chat protocol", UnsupportedSampling: contract.SamplingPenalties | contract.SamplingTopK | contract.SamplingSeed}
 		case "previous_response_id", "conversation", "prompt", "truncation":
 			if !isJSONNull(value) {
 				return bad(key)
@@ -103,9 +105,9 @@ func (r *InferenceRequest) compileChatResponseMode(model string, policy contract
 		}
 		out["max_completion_tokens"] = n
 	}
-	for key, max := range map[string]float64{"temperature": 2, "top_p": 1} {
+	for _, key := range []string{"temperature", "top_p"} {
 		if raw := object[key]; hasJSONValue(raw) {
-			if !systemOneNumber(raw, max) {
+			if !contract.SamplingField(key).ValidValue(raw) {
 				return bad(key)
 			}
 			out[key] = raw

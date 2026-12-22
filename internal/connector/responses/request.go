@@ -109,15 +109,10 @@ func Compile(r *openai.ChatRequest, model string, policy contract.AttemptPolicy)
 	}
 	for _, name := range []string{"temperature", "top_p"} {
 		if !chatwire.Null(root[name]) {
-			value, ok := chatwire.Number(root[name])
-			max := 2.0
-			if name == "top_p" {
-				max = 1
-			}
-			if !ok || value < 0 || value > max {
+			if !contract.SamplingField(name).ValidValue(root[name]) {
 				return nil, chatwire.RejectionReason(name, "expected a number within the supported sampling range")
 			}
-			out[name] = value
+			out[name] = root[name]
 		}
 	}
 	if !chatwire.Null(root["reasoning_effort"]) {

@@ -39,7 +39,7 @@ func (service *Service) snapshot(
 		if err != nil {
 			return executionPlan{}, err
 		}
-		connectorTypes := service.supportedCharityConnectorTypes(physical, admission.flatten)
+		connectorTypes := service.supportedCharityConnectorTypes(physical, admission.autoIgnoreUnsupportedParameters)
 		if physical != request {
 			physical.Clear()
 		}
@@ -112,6 +112,7 @@ func (service *Service) snapshot(
 	}
 	continuations := map[*validatedRequest]continuationResult{request: {id: continuation}}
 	var rejection error
+	var alternatives []samplingAlternative
 	for _, candidate := range plan.candidates {
 		if !service.validCandidate(candidate, admission.charity) {
 			plan.clearPrepared()
@@ -146,24 +147,36 @@ func (service *Service) snapshot(
 			continue
 		}
 		candidate.Policy.ContinuationID = binding
-		policy := candidate.Policy
-		policy.FlattenToolCalls = request.chat != nil && admission.flatten
-		if request.chat == nil {
-			policy.ForceStoreFalse = false
-		}
-		if candidate.prepared != nil {
-			policy.NativeExtensions = candidate.prepared.native
-		}
-		target := connectorcontract.NewTarget(candidate.ConnectorType, candidate.CanonicalBaseURL, candidate.UpstreamModelID).WithRerankPath(candidate.Authorization.RerankPath)
-		rejected := candidateRequest.checkTarget(service.registry, target, policy)
+		candidate.Policy.FlattenToolCalls = request.chat != nil && admission.flatten
+		rejected := candidate.checkRequest(service.registry, candidateRequest)
 		if rejected == nil {
-			candidate.Policy.FlattenToolCalls = request.chat != nil && admission.flatten
 			capable = append(capable, candidate)
 		} else {
-			observeCandidate(ctx, candidate, "protocol_rejected", rejected)
+			if admission.autoIgnoreUnsupportedParameters && unsupportedSampling(rejected) != 0 {
+				alternatives = append(alternatives, samplingAlternative{candidate: candidate, rejection: rejected})
+			} else {
+				observeCandidate(ctx, candidate, "protocol_rejected", rejected)
+			}
 			if rejection == nil {
 				rejection = rejected
 			}
+		}
+	}
+	// A later full-fidelity route outranks every lossy alternative, even
+	// when the two targets share a binding or have different wire services.
+	if len(alternatives) > 0 {
+		var caller openai.SamplingFields
+		if len(capable) == 0 {
+			caller = request.samplingFields()
+		}
+		for _, alternative := range alternatives {
+			if caller.Valid|caller.GatewayValid != 0 {
+				if selected, ok := alternative.check(service.registry, request, caller); ok {
+					capable = append(capable, selected)
+					continue
+				}
+			}
+			observeCandidate(ctx, alternative.candidate, "protocol_rejected", alternative.rejection)
 		}
 	}
 	capable = firstCapableBindings(capable)
@@ -228,7 +241,7 @@ func observeCandidate(ctx context.Context, candidate RouteCandidate, reason stri
 	requestattempt.ObserveRoute(ctx, candidate.BindingID, candidate.Authorization.NativeService, reason, match, field)
 }
 
-func (service *Service) supportedCharityConnectorTypes(request *validatedRequest, flatten bool) []connectorcontract.Type {
+func (service *Service) supportedCharityConnectorTypes(request *validatedRequest, autoIgnore bool) []connectorcontract.Type {
 	if service == nil || service.registry == nil || request == nil {
 		return nil
 	}
@@ -237,7 +250,7 @@ func (service *Service) supportedCharityConnectorTypes(request *validatedRequest
 		if instance == nil || request.chat != nil && !request.chat.SupportsRolePassthrough(string(connectorType)) {
 			continue
 		}
-		if service.adaptations != nil {
+		if service.adaptations != nil || autoIgnore {
 			descriptor, ok := service.registry.Descriptor(connectorType)
 			if ok && (request.chat == nil || descriptor.Capabilities.Has(connectorcontract.CapabilityText)) && (request.embedding == nil || descriptor.Capabilities.Has(connectorcontract.CapabilityEmbeddings)) && (request.image == nil || descriptor.Capabilities.Has(connectorcontract.CapabilityImagesGenerations)) && (request.decision == nil || descriptor.Capabilities.Has(connectorcontract.CapabilityDecisions)) && (request.inference == nil || descriptor.Capabilities.Has(connectorcontract.OperationCapability(request.operation))) {
 				connectorTypes = append(connectorTypes, connectorType)
