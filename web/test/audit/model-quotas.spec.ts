@@ -115,7 +115,7 @@ async function open(page: Page, role: 'admin' | 'owner' | 'steward') {
       try {
         await expectSingleLineActions(action, data.upstream_models.length);
       } finally {
-        await style.evaluate((element) => element.remove());
+        await style.evaluate((element) => element.parentNode?.removeChild(element));
       }
     }
   } finally {
