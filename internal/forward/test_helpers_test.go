@@ -155,6 +155,7 @@ func (router *fakeCharityRouter) ListAvailableModels(_ context.Context, userID i
 }
 
 type fakeDebugCapture struct {
+	possible connectorcontract.SamplingMask
 	decision debug.CaptureDecision
 	err      error
 	calls    int
@@ -164,6 +165,7 @@ type fakeDebugCapture struct {
 func (capture *fakeDebugCapture) DecideAfterAdmission(_ context.Context, input debug.CaptureInput) (debug.CaptureDecision, error) {
 	capture.calls++
 	capture.body = append([]byte(nil), input.Body...)
+	capture.possible = input.PossibleSampling
 	return capture.decision, capture.err
 }
 

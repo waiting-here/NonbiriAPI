@@ -13,8 +13,41 @@ import (
 	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
+	"github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 )
+
+func TestDryPreviewOnlyContainsKnownNamesAndIsolatedCopies(t *testing.T) {
+	hub, _ := newDebugTestHub(t, newDebugTestClock(1_000), &debugTestVerifier{state: IdentityActive})
+	mustStartDebug(t, hub, 7, "binding-7")
+	decision, err := hub.DecideAfterAdmission(context.Background(), CaptureInput{
+		UserID: 7, RouteKind: RouteOpenAIChat, Model: "provider/model", MediaType: "application/json", Body: []byte(`{"seed":0,"top_p":0.5}`),
+		PossibleSampling: contract.SamplingTopP | contract.SamplingSeed, IdentityCertain: true,
+	})
+	if err != nil || !decision.DryIntercepted() {
+		t.Fatalf("dry capture: %+v %v", decision, err)
+	}
+	sub, err := hub.Subscribe(context.Background(), 7, "binding-7", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	snapshot := decodeDebugData[SnapshotData](t, mustNextDebug(t, sub))
+	if len(snapshot.Traces) != 1 {
+		t.Fatalf("traces=%d", len(snapshot.Traces))
+	}
+	trace := snapshot.Traces[0]
+	if got := strings.Join(trace.Request.PossibleIgnoredParameters, ","); got != "top_p,seed" || trace.UpstreamResult != nil || !trace.Request.valid() {
+		t.Fatalf("preview %q", got)
+	}
+	copy := cloneTrace(trace)
+	for _, name := range []string{"top_p", "unknown"} {
+		copy.Request.PossibleIgnoredParameters[1] = name
+		if copy.Request.valid() || trace.Request.PossibleIgnoredParameters[1] != "seed" {
+			t.Fatal("invalid or shared preview")
+		}
+	}
+}
 
 func TestDryCaptureIsTerminalZeroExecutionAndGolden(t *testing.T) {
 	clock := newDebugTestClock(1_000)

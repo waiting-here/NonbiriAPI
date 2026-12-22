@@ -292,10 +292,17 @@ func (service *Service) execute(ctx context.Context, writer http.ResponseWriter,
 	if short != nil {
 		warning = &debug.ShortContentWarning{Actual: short.Actual, Minimum: short.Minimum}
 	}
+	// Only the validated, post-exclusion caller request participates. No target
+	// is resolved by a dry capture, so this is an upper bound, not a send log.
+	var possible connectorcontract.SamplingMask
+	if admission.autoIgnoreUnsupportedParameters || (short != nil && request.autoIgnoreUnsupportedParameters) {
+		fields := request.samplingFields()
+		possible = fields.Valid | fields.GatewayValid
+	}
 	decision, err := service.debug.DecideAfterAdmission(bounded, debug.CaptureInput{
 		UserID: userID, RouteKind: routeKind, Model: request.Model, Stream: request.Stream,
 		MediaType: mediaType, Body: body, Charity: admission.charity,
-		IdentityCertain: true, Language: language, ShortContent: warning,
+		IdentityCertain: true, Language: language, ShortContent: warning, PossibleSampling: possible,
 	})
 	if err != nil {
 		service.writePreAcceptanceFailure(parent, writer, nil, nil, err, admission.charity, language)

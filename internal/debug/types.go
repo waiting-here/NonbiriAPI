@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/requestkind"
@@ -165,13 +166,23 @@ func (body DebugBody) valid() bool {
 }
 
 type DebugRequest struct {
-	RouteKind RouteKind `json:"route_kind"`
-	Model     string    `json:"model"`
-	Stream    bool      `json:"stream"`
-	Body      DebugBody `json:"body"`
+	RouteKind                 RouteKind `json:"route_kind"`
+	Model                     string    `json:"model"`
+	Stream                    bool      `json:"stream"`
+	Body                      DebugBody `json:"body"`
+	PossibleIgnoredParameters []string  `json:"possible_ignored_parameters,omitempty"`
 }
 
 func (request DebugRequest) valid() bool {
+	var seen contract.SamplingMask
+	for _, name := range request.PossibleIgnoredParameters {
+		bit := contract.SamplingField(name)
+		if bit == 0 || seen&bit != 0 {
+			return false
+		}
+		seen |= bit
+	}
+
 	return request.RouteKind.IsModelCall() && (!request.Stream || request.RouteKind.Operation() != requestkind.OpenAIEmbeddings.Operation() && request.RouteKind.Operation() != requestkind.OpenAIDecisions.Operation()) && utf8.ValidString(request.Model) &&
 		utf8.RuneCountInString(request.Model) <= 512 && request.Body.valid()
 }
@@ -595,6 +606,7 @@ func cloneBool(value *bool) *bool {
 
 func cloneTrace(trace DebugTrace) DebugTrace {
 	copyTrace := trace
+	copyTrace.Request.PossibleIgnoredParameters = append([]string(nil), trace.Request.PossibleIgnoredParameters...)
 	copyTrace.Request.Body.Text = cloneString(trace.Request.Body.Text)
 	copyTrace.Request.Body.Base64 = cloneString(trace.Request.Body.Base64)
 	if trace.UpstreamResult != nil {

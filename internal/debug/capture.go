@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
+	"github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/diagnostic"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/language"
@@ -26,16 +27,17 @@ const maxSnapshotTraceBytes = MaxEventBytes - 8*1024
 // no candidate, credential, claim, egress, accounting, log, or health
 // dependency, making a Dry return structurally able to precede all of them.
 type CaptureInput struct {
-	UserID          int64
-	RouteKind       RouteKind
-	Model           string
-	Stream          bool
-	MediaType       string
-	Body            []byte
-	Charity         bool
-	IdentityCertain bool
-	Language        string
-	ShortContent    *ShortContentWarning
+	UserID           int64
+	RouteKind        RouteKind
+	Model            string
+	Stream           bool
+	MediaType        string
+	Body             []byte
+	Charity          bool
+	IdentityCertain  bool
+	Language         string
+	ShortContent     *ShortContentWarning
+	PossibleSampling contract.SamplingMask
 }
 
 type ShortContentWarning struct {
@@ -187,6 +189,9 @@ func (hub *Hub) DecideAfterAdmission(ctx context.Context, input CaptureInput) (C
 	if replacedWhileVerifying || identity != IdentityActive || !input.IdentityCertain {
 		mode = ModeDry
 	}
+	if mode != ModeDry {
+		input.PossibleSampling = 0
+	}
 	record, err := hub.beginTraceLocked(ctx, current, input)
 	if err != nil {
 		// Capacity failure remains a Dry execution decision. No execution
@@ -236,7 +241,7 @@ func (hub *Hub) beginTraceLocked(ctx context.Context, current *session, input Ca
 	body := captureOwnerBody(input.MediaType, input.Body)
 	trace := DebugTrace{
 		TraceID: id, Revision: "1", State: TraceCapturing,
-		Request:   DebugRequest{RouteKind: input.RouteKind, Model: input.Model, Stream: input.Stream, Body: body},
+		Request:   DebugRequest{RouteKind: input.RouteKind, Model: input.Model, Stream: input.Stream, Body: body, PossibleIgnoredParameters: input.PossibleSampling.Names()},
 		CreatedAt: now.Unix(), UpdatedAt: now.Unix(), Truncated: body.Truncated,
 	}
 	traceCtx, cancel := context.WithCancelCause(ctx)
