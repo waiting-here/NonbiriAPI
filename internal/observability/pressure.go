@@ -186,7 +186,7 @@ func (p *PressureMonitor) Run(ctx context.Context) {
 	defer flushTicker.Stop()
 	failed := false
 	flush := func() {
-		flushContext, cancel := context.WithTimeout(context.Background(), pressureFlushBudget)
+		flushContext, cancel := context.WithTimeout(WorkerContext(context.Background(), "pressure"), pressureFlushBudget)
 		defer cancel()
 		if err := p.flush(flushContext); err != nil {
 			if !failed {

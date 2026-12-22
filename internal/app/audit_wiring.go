@@ -146,13 +146,13 @@ func (a *auditRuntime) Start(parent context.Context) {
 	ctx, cancel := context.WithCancel(parent)
 	a.cancel = cancel
 	a.workers.Add(4)
-	go func() { defer a.workers.Done(); a.fund.Run(ctx) }()
-	go func() { defer a.workers.Done(); a.collector.Run(ctx) }()
-	go func() { defer a.workers.Done(); a.economy.Run(ctx) }()
-	go func() { defer a.workers.Done(); a.risk.RunScans(ctx) }()
+	go func() { defer a.workers.Done(); a.fund.Run(observability.WorkerContext(ctx, "credit_fund")) }()
+	go func() { defer a.workers.Done(); a.collector.Run(observability.WorkerContext(ctx, "risk_collection")) }()
+	go func() { defer a.workers.Done(); a.economy.Run(observability.WorkerContext(ctx, "economy_audit")) }()
+	go func() { defer a.workers.Done(); a.risk.RunScans(observability.WorkerContext(ctx, "risk_scans")) }()
 	if a.pressure != nil {
 		a.workers.Add(1)
-		go func() { defer a.workers.Done(); a.pressure.Run(ctx) }()
+		go func() { defer a.workers.Done(); a.pressure.Run(observability.WorkerContext(ctx, "pressure")) }()
 	}
 }
 

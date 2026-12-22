@@ -13,6 +13,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/game"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 )
 
@@ -242,7 +243,7 @@ func (service *Service) StartWorker(ctx context.Context) error {
 		}
 	}
 	for _, descriptor := range service.registry.Descriptors() {
-		if err := service.modules[descriptor.ID].StartWorker(ctx); err != nil {
+		if err := service.modules[descriptor.ID].StartWorker(observability.WorkerContext(ctx, "game."+descriptor.ID)); err != nil {
 			_ = service.closeLocked()
 			return err
 		}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/agentrequest"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 type runningJob struct {
@@ -43,7 +44,7 @@ func New(config Config) (*Service, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(observability.WorkerContext(context.Background(), "assistant"))
 	return &Service{config: config, db: config.DB, read: config.ReadDB, now: config.Now, ctx: ctx, cancel: cancel, running: make(map[int64]runningJob), wakeup: make(chan struct{}, 1)}, nil
 }
 
@@ -160,7 +161,7 @@ func (s *Service) InvalidateActor(actorID int64) {
 		}
 	}
 	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(observability.WorkerContext(context.Background(), "assistant"), 5*time.Second)
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -270,7 +271,7 @@ func (s *Service) fail(id int64, err error) {
 		state = "interrupted"
 		reason = "请求已中断，可继续对话。"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(observability.WorkerContext(context.Background(), "assistant"), 5*time.Second)
 	defer cancel()
 	_, _ = s.db.ExecContext(ctx, `UPDATE ai_agent_jobs SET state=?,error=?,updated_at=? WHERE id=? AND state IN ('pending','running')`, state, reason, s.now().UnixMilli(), id)
 }
@@ -356,12 +357,12 @@ func (s *Service) call(ctx context.Context, job Job, kind string, messages, tool
 		return agentrequest.Result{}, err
 	}
 	if _, err = s.db.ExecContext(ctx, `UPDATE ai_agent_jobs SET request_id=?,updated_at=? WHERE id=? AND state='running'`, request.ID, s.now().UnixMilli(), job.ID); err != nil {
-		_ = s.config.Driver.Cancel(context.Background(), request.ID)
+		_ = s.config.Driver.Cancel(observability.WorkerContext(context.Background(), "assistant"), request.ID)
 		return agentrequest.Result{}, err
 	}
 	result, err := s.config.Driver.Wait(ctx, request.ID)
 	if ctx.Err() != nil {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		cleanup, cancel := context.WithTimeout(observability.WorkerContext(context.Background(), "assistant"), 5*time.Second)
 		defer cancel()
 		_ = s.config.Driver.Cancel(cleanup, request.ID)
 		if terminal, waitErr := s.config.Driver.Wait(cleanup, request.ID); !errors.Is(waitErr, context.DeadlineExceeded) {
@@ -436,7 +437,7 @@ func (s *Service) recoverResults(ctx context.Context) {
 }
 
 func (s *Service) storeModelResult(job Job, kind string, result agentrequest.Result, cause error) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(observability.WorkerContext(context.Background(), "assistant"), 10*time.Second)
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

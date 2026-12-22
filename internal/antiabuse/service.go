@@ -13,6 +13,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/continuity"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/ratelimit"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 	"github.com/waiting-here/NonbiriAPI/internal/useractivity"
@@ -79,7 +80,7 @@ func NewService(config ServiceConfig) (*Service, error) {
 	if err := s.restore(); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(observability.WorkerContext(context.Background(), "abuse_windows"))
 	done := make(chan struct{})
 	s.cancel, s.done = cancel, done
 	go func() { defer close(done); s.runCleanup(ctx) }()

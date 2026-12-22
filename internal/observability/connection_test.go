@@ -60,6 +60,61 @@ func TestRetentionWriterContextAcceptsOnlyFixedDomains(t *testing.T) {
 	}
 }
 
+func TestWriterRootsSeparateForegroundAndWorkersWithoutDoublingRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := NewPerformance()
+		handler := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hold := p.StartConnectionSpan(r.Context(), "hold")
+			tx := p.StartConnectionSpan(r.Context(), "transaction")
+			time.Sleep(2 * time.Millisecond)
+			end := p.StartConnectionSpan(r.Context(), "commit")
+			time.Sleep(time.Millisecond)
+			end(nil)
+			tx(nil)
+			hold(nil)
+		}))
+		counts := map[string]int64{"/api/gacha/actions": 1, "/api/rewards/redeem": 250, "/api/games/bluewhale/sessions": 1, "/api/gacha/actions/secret": 1}
+		for path, n := range counts {
+			for range n {
+				handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", path+"?token=secret", nil))
+			}
+		}
+		for _, job := range []string{"access_log", "game.rps", "inactivity", "startup", "secret"} {
+			ctx := WorkerContext(t.Context(), job)
+			rollback := p.StartConnectionSpan(ctx, "rollback")
+			rollback(context.Canceled)
+			rollback(nil)
+		}
+		rows, httpStats := p.drain()
+		if httpStats.Completed != 253 || httpStats.Active != 0 {
+			t.Fatal(httpStats)
+		}
+		seen := map[string]PerformanceRow{}
+		for _, row := range rows {
+			if strings.Contains(row.Route, "secret") || row.Active != 0 {
+				t.Fatal(row)
+			}
+			seen[row.Route] = row
+		}
+		for route, n := range map[string]int64{"/api/gacha/actions": 1, "/api/rewards/redeem": 250, "game.bluewhale": 1, "/api/other": 1} {
+			if seen[route].Completed != n {
+				t.Fatal(route, seen[route])
+			}
+			for phase, elapsed := range map[string]int64{"hold": 3, "transaction": 3, "commit": 1} {
+				row := seen["occupancy."+phase+".http.POST."+route]
+				if row.Completed != n || row.ActiveMS != n*elapsed || row.MaxMS != elapsed {
+					t.Fatalf("%s %s: %+v", route, phase, row)
+				}
+			}
+		}
+		for _, root := range []string{"worker.access_log", "worker.game.rps", "worker.inactivity", "worker.startup", "unclassified"} {
+			if row := seen["occupancy.rollback."+root]; row.Completed != 1 || row.Canceled != 1 || row.Failures != 0 {
+				t.Fatal(root, row)
+			}
+		}
+	})
+}
+
 func TestConnectionOccupancyUsesOnlyFixedHTTPAndOperationRoots(t *testing.T) {
 	p := NewPerformance()
 	p.StartConnectionSpan(t.Context(), "private SQL")(nil)

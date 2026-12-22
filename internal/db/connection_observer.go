@@ -70,7 +70,7 @@ func (c *observedConnection) acquire(ctx context.Context) {
 }
 func (c *observedConnection) phase(ctx context.Context, kind string) func(error) {
 	c.acquire(ctx)
-	if c.inTransaction {
+	if c.inTransaction && kind != "commit" && kind != "rollback" {
 		return nil
 	}
 	if value := c.slot.current.Load(); value != nil {
@@ -136,7 +136,7 @@ func (c *observedConnection) BeginTx(ctx context.Context, options driver.TxOptio
 	}
 	c.transaction = finish
 	c.inTransaction = true
-	observed := &observedTransaction{Tx: tx, conn: c}
+	observed := &observedTransaction{Tx: tx, conn: c, ctx: ctx}
 	if capture := c.slot.capture.Load(); capture != nil {
 		observed.captureEnabled = true
 		if id := capture.eventID(ctx); id != "" {
@@ -151,6 +151,7 @@ func (c *observedConnection) BeginTx(ctx context.Context, options driver.TxOptio
 
 type observedTransaction struct {
 	driver.Tx
+	ctx            context.Context
 	conn           *observedConnection
 	captureEnabled bool
 }
@@ -162,7 +163,12 @@ func (t *observedTransaction) end(err error) error {
 	t.conn.inTransaction = false
 	return err
 }
-func (t *observedTransaction) Commit() error {
+
+// Ending a transaction is part of both the transaction and the hold.
+// Include capture finalization in the commit cost and retain the begin root.
+func (t *observedTransaction) Commit() (resultErr error) {
+	finish := t.conn.phase(t.ctx, "commit")
+	defer func() { finishConnectionSpan(finish, resultErr) }()
 	if t.captureEnabled {
 		if err := t.finishManagementCapture(); err != nil {
 			return t.end(errors.Join(err, t.Tx.Rollback()))
@@ -170,7 +176,12 @@ func (t *observedTransaction) Commit() error {
 	}
 	return t.end(t.Tx.Commit())
 }
-func (t *observedTransaction) Rollback() error { return t.end(t.Tx.Rollback()) }
+func (t *observedTransaction) Rollback() error {
+	finish := t.conn.phase(t.ctx, "rollback")
+	err := t.Tx.Rollback()
+	finishConnectionSpan(finish, err)
+	return t.end(err)
+}
 
 func (t *observedTransaction) finishManagementCapture() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

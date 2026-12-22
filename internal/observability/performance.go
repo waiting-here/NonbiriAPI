@@ -120,14 +120,15 @@ type PoolPerformanceWindow struct {
 }
 
 type PerformanceWindow struct {
-	HTTP     HTTPPerformance       `json:"http"`
-	Pools    PoolPerformanceWindow `json:"db_pools"`
-	WindowMS int64                 `json:"window_ms"`
-	Rows     []PerformanceRow      `json:"routes"`
-	DBInUse  int                   `json:"db_in_use"`
-	DBOpen   int                   `json:"db_open"`
-	DBWaits  int64                 `json:"db_waits"`
-	DBWaitMS int64                 `json:"db_wait_ms"`
+	WriterVersion int                   `json:"writer_version"`
+	HTTP          HTTPPerformance       `json:"http"`
+	Pools         PoolPerformanceWindow `json:"db_pools"`
+	WindowMS      int64                 `json:"window_ms"`
+	Rows          []PerformanceRow      `json:"routes"`
+	DBInUse       int                   `json:"db_in_use"`
+	DBOpen        int                   `json:"db_open"`
+	DBWaits       int64                 `json:"db_waits"`
+	DBWaitMS      int64                 `json:"db_wait_ms"`
 }
 
 type performanceContextKey struct{}
@@ -312,7 +313,8 @@ func (p *Performance) Run(ctx context.Context, stats func() (sql.DBStats, sql.DB
 			}
 			pools := PoolPerformanceWindow{Writer: delta(writer, previousWriter), Reader: delta(reader, previousReader)}
 			emit(PerformanceWindow{
-				WindowMS: now.Sub(since).Milliseconds(), Rows: rows, HTTP: http, Pools: pools,
+				WriterVersion: 2,
+				WindowMS:      now.Sub(since).Milliseconds(), Rows: rows, HTTP: http, Pools: pools,
 				DBInUse: writer.InUse + reader.InUse, DBOpen: writer.OpenConnections + reader.OpenConnections,
 				DBWaits:  pools.Writer.Waits + pools.Reader.Waits,
 				DBWaitMS: ((writer.WaitDuration - previousWriter.WaitDuration) + (reader.WaitDuration - previousReader.WaitDuration)).Milliseconds(),
@@ -378,6 +380,11 @@ func performanceRoute(path string) string {
 	switch path {
 	case "/healthz", "/readyz":
 		return "health"
+	case "/api/gacha/actions", "/api/gacha/entry", "/api/gacha/state", "/api/rewards/redeem",
+		"/api/activities/loans", "/api/activities/thursday/contributions", "/api/activities/welfare/claims",
+		"/api/limited-activities/picture-book/exchange", "/api/donations", "/api/caller-key/regenerate",
+		"/api/auth/discord/callback", "/api/auth/logout", "/api/auth/mfa/verify":
+		return path
 	case "/api/session", "/api/me", "/api/usage", "/api/config", "/api/homepage",
 		"/api/home/game-summary", "/api/games", "/api/checkin", "/api/checkin/game",
 		"/api/charity/models", "/api/models", "/api/model-preflight", "/api/caller-key", "/api/announcements", "/api/events":
@@ -395,7 +402,7 @@ func performanceRoute(path string) string {
 			default:
 				return "game.whale-haven"
 			}
-		case "blackjack", "bidding", "likes", "linklink", "rps", "fishing", "lake-notes", "gacha", "steady-catch", "gwent":
+		case "blackjack", "bidding", "likes", "linklink", "rps", "bluewhale", "fishing", "lake-notes", "gacha", "steady-catch", "gwent":
 			if path == "/api/games/"+game+"/leaderboard" {
 				return "game." + game + ".leaderboard"
 			}

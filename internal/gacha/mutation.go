@@ -12,6 +12,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 func (a Action) validate() error {
@@ -50,7 +51,7 @@ func (a Action) validate() error {
 	}
 	return nil
 }
-func (s *Service) Act(ctx context.Context, user int64, key string, input Action) (Outcome, error) {
+func (s *Service) Act(ctx context.Context, user int64, key string, input Action) (_ Outcome, resultErr error) {
 	var out Outcome
 	if err := input.validate(); err != nil {
 		return out, err
@@ -67,11 +68,11 @@ func (s *Service) Act(ctx context.Context, user int64, key string, input Action)
 	if err != nil {
 		return out, err
 	}
-	tx, err := s.config.Database.BeginTx(ctx, nil)
+	tx, finish, err := observability.BeginMeasuredTx(ctx, s.config.Database, nil, "gacha_action")
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
+	defer func() { finish(resultErr) }()
 	if err = s.authorize(ctx, tx, user, at); err != nil {
 		return out, err
 	}
