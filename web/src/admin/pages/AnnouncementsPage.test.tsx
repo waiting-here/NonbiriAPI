@@ -43,7 +43,7 @@ function page(
   return { data, next_cursor: null, pagination };
 }
 
-async function creator() {
+async function creator(context?: Promise<Response>) {
   const submitted: { body: string; key: string | null }[] = [];
   let complete!: (response: Response) => void;
   const response = new Promise<Response>((resolve) => {
@@ -63,7 +63,8 @@ async function creator() {
         window.location.origin,
       );
       if (pathname === '/admin/api/session') return ok({ admin: { username: 'root' } });
-      if (pathname === '/admin/api/time-context') return ok({ mode: 'site', offset_minutes: 330 });
+      if (pathname === '/admin/api/time-context')
+        return context ?? ok({ mode: 'site', offset_minutes: 330 });
       if (pathname === '/admin/api/time-zones')
         return ok({ version: 'go1.26.6-zoneinfo', zones: ['UTC'] });
       if (pathname === '/admin/api/announcements') {
@@ -100,6 +101,30 @@ async function creator() {
     body: screen.getByLabelText('English body'),
   };
 }
+
+it('can submit without expiry while the site time zone is still loading', async () => {
+  let finish!: (result: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const { user, submit, submitted, fail } = await creator(pending);
+  await screen.findByText("Loading the site's fixed time zone…");
+  expect(screen.getByLabelText('Expiry (optional)')).toBeDisabled();
+  expect(submit).toBeEnabled();
+  await user.click(submit);
+  await waitFor(() => expect(submitted).toHaveLength(1));
+  expect(JSON.parse(submitted[0].body).expires_at).toBeNull();
+  finish(
+    new Response(JSON.stringify({ mode: 'site', offset_minutes: 330 }), {
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+  await waitFor(() => expect(screen.queryByText(/Loading the site's/)).toBeNull());
+  expect(screen.getByLabelText('Expiry (optional)')).toBeDisabled();
+  expect(submit).toBeDisabled();
+  fail();
+  await screen.findByRole('button', { name: 'Retry same request' });
+});
 
 it('can create a blank private draft and locks all edits through an uncertain save', async () => {
   const { user, submitted, fail, submit, title, body } = await creator();

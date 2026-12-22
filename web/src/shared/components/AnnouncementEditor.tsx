@@ -21,7 +21,7 @@ import {
   StatusBadge,
 } from '@shared/components/States';
 import { isForbidden, isNotFoundError, isUnauthorized } from '@shared/query/http';
-import { createTimeDraft, timeDraftValue } from '@shared/time';
+import { createTimeDraft, timeDraftValueOrOriginal } from '@shared/time';
 import {
   checkAnnouncementContent,
   draftChanged,
@@ -52,6 +52,12 @@ type LifecycleInput = {
   revision: string;
   reason: string;
 };
+
+function announcementExpiry(draft: DraftState['expires_at']) {
+  const value = timeDraftValueOrOriginal(draft);
+  const hidden = value != null && draft.mode === 'site' && draft.siteOffsetMinutes === null;
+  return { value, hidden };
+}
 
 export function AnnouncementEditor({
   role,
@@ -291,7 +297,7 @@ export function AnnouncementEditor({
       </div>
     );
   const item = authority.data;
-  const expiry = timeDraftValue(draft.expires_at);
+  const { value: expiry, hidden: hiddenExpiry } = announcementExpiry(draft.expires_at);
   const draftDirty = draftChanged(base.draft, draft);
   const { valid, zhBodyBytes, enBodyBytes } = checkAnnouncementContent(draft);
   const draftValid = valid && expiry !== undefined;
@@ -331,8 +337,9 @@ export function AnnouncementEditor({
   };
   const displayField = (key: DraftField, values: DraftState) => {
     if (key === 'expires_at') {
-      const time = timeDraftValue(values.expires_at);
-      return time
+      const { value: time, hidden } = announcementExpiry(values.expires_at);
+      if (hidden) return t('common.time.storedTimeHidden');
+      return time != null
         ? formatDateTime(time)
         : values.expires_at.text || t('management.announcements.detail.emptyValue');
     }
@@ -635,7 +642,12 @@ export function AnnouncementEditor({
             variant="primary"
             type="button"
             disabled={
-              authorityBlocked || !complete || draftDirty || conflicts.length > 0 || writeLocked
+              authorityBlocked ||
+              !complete ||
+              hiddenExpiry ||
+              draftDirty ||
+              conflicts.length > 0 ||
+              writeLocked
             }
             onClick={() => requestLifecycle('publish')}
           >

@@ -24,7 +24,9 @@ Each version entry describes its source and compatibility boundary; a release ta
 
 - Keep unsent search changes while inspecting a request. See which filters apply to the displayed results and exports. Follow a detail link without silently dropping conditions. Downloads also work when the menu closes in WebKit.
 - Use the site clock for audit periods and the Beijing Thursday schedule. Correct invalid audit links before querying. Preserve a document's editing position across languages and review hidden settings before discarding changes.
-- Save a blank private announcement and preserve titles in both languages. The announcement form pauses editing until creation finishes. If the result is uncertain, retry the same draft or explicitly start another. Read-only stewards see the actions available to them. Home announcement preferences remain usable if the archive fails to load. Mobile visitors can read the site name and find help before signing in.
+- Save a blank private announcement and preserve titles in both languages. You can save text while the site time zone is unavailable. An unchanged expiry keeps its original timestamp. Publish stays disabled while the expiry is hidden.
+- The announcement form pauses editing until creation finishes. If the result is uncertain, retry the same draft or explicitly start another.
+- Read-only stewards see the actions available to them. Home announcement preferences remain usable if the archive fails to load. Mobile visitors can read the site name and find help before signing in.
 
 ### Games
 

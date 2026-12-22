@@ -16,6 +16,7 @@ import {
   managedAnnouncementKeys,
   type AdminAnnouncement,
 } from '@shared/operations/managedAnnouncements';
+import { timeContextQueryKey } from '@shared/time';
 import { AnnouncementEditor } from './AnnouncementEditor';
 
 vi.mock('@shared/operations/managedAnnouncements', async (original) => ({
@@ -121,6 +122,49 @@ beforeEach(() => {
 });
 
 describe('announcement reconciliation authority', () => {
+  it('saves text without dropping a stored expiry when no site time zone is configured', async () => {
+    const expires_at = 1_990_000_037;
+    vi.mocked(getAdminAnnouncement).mockResolvedValue({ ...item, expires_at });
+    vi.mocked(fetch).mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ mode: 'site', offset_minutes: null }), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    const view = await setup();
+    await screen.findByText(/The saved time is hidden/);
+    expect(screen.getByLabelText('Expiry')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('English title'), { target: { value: 'New text' } });
+    await view.user.click(screen.getByRole('button', { name: 'Save private draft' }));
+    await waitFor(() => expect(editAnnouncement).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(editAnnouncement).mock.calls[0][1]).toMatchObject({
+      title_en: 'New text',
+      expires_at,
+    });
+  });
+
+  it('does not replace a changed expiry with the original when site time becomes unavailable', async () => {
+    const view = await setup();
+    const expiry = screen.getByLabelText('Expiry');
+    await waitFor(() => expect(expiry).toBeEnabled());
+    fireEvent.change(expiry, { target: { value: '2030-02-01T13:45' } });
+    const save = screen.getByRole('button', { name: 'Save private draft' });
+    await waitFor(() => expect(save).toBeEnabled());
+    act(() => {
+      view.queryClient.setQueryData(timeContextQueryKey('admin'), {
+        mode: 'site',
+        offset_minutes: null,
+      });
+    });
+    await screen.findByText(/The site's fixed time zone is not configured/);
+    expect(expiry).toBeDisabled();
+    expect(expiry).toHaveValue('2030-02-01T13:45');
+    expect(save).toBeDisabled();
+    await view.user.click(save);
+    expect(editAnnouncement).not.toHaveBeenCalled();
+  });
+
   it('merges a concurrent body edit and requires a choice for competing titles', async () => {
     const view = await setup();
     fireEvent.change(screen.getByLabelText('English title'), { target: { value: 'My title' } });

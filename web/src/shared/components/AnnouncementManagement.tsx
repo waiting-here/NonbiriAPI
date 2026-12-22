@@ -27,7 +27,7 @@ import {
 } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
-import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
+import { createTimeDraft, timeDraftValueOrOriginal, type TimeDraft } from '@shared/time';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import {
@@ -169,7 +169,7 @@ export function AnnouncementManagement({
     },
     root,
   );
-  const expiry = timeDraftValue(draft.expires);
+  const expiry = timeDraftValueOrOriginal(draft.expires);
   const searchValid = validTitleLength(titleSearch);
   const uncertain = create.outcome === 'unknown';
   const locked = create.isPending || create.isSuccess || (uncertain && !separate);
