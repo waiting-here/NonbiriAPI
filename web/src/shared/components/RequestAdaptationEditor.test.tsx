@@ -23,6 +23,216 @@ function response(value: unknown): Response {
 
 afterEach(() => vi.unstubAllGlobals());
 
+function cacheTarget(
+  mapping: string,
+  position = 1,
+  defaults_mode = 'inherit',
+  has_default = false,
+) {
+  return {
+    binding: 1,
+    position,
+    connector: mapping === 'unknown' ? 'openai-compatible' : 'ai-sdk-gateway-v4',
+    upstream_model: mapping === 'supported' ? 'anthropic/claude-test' : 'test/' + position,
+    mapping,
+    related: {
+      defaults_mode,
+      forced_mode: 'inherit',
+      native_mode: 'inherit',
+      has_default,
+      has_forced: false,
+      has_native: false,
+      excluded: false,
+      other_defaults: 1,
+    },
+  };
+}
+
+const cacheControl = () => screen.getByLabelText('Automatic cache default');
+const saveAdaptation = () => screen.getByRole('button', { name: 'Save request adaptation' });
+
+async function mountCache(scope: 'binding' | 'charity-model' = 'charity-model') {
+  const result = await renderWithProviders(
+    <RequestAdaptationEditor
+      url="/admin/api/charity-models/8/request-adaptation"
+      scope={scope}
+      gatewayCacheDefaults
+      editable
+    />,
+    { station: 'admin', role: 'admin' },
+  );
+  await screen.findByLabelText('Automatic cache default');
+  return result.user;
+}
+
+describe('Chat cache impact', () => {
+  it.each([
+    [{ type: 'ephemeral' }, '5m'],
+    [{ ttl: '5m', type: 'ephemeral' }, '5m'],
+    [{ ttl: '1h', type: 'ephemeral' }, '1h'],
+    [{ ttl: '1h', type: 'ephemeral', extra: 1 }, 'custom'],
+    [{ ttl: '1h', type: 'other' }, 'custom'],
+  ] as const)('reads a public marker %j without resending its value', async (value, selected) => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, options?: RequestInit) => {
+        if (options?.method === 'PUT')
+          bodies.push(JSON.parse(String(options.body)) as Record<string, unknown>);
+        return response({
+          ...projection(),
+          body_defaults: {
+            mode: 'replace',
+            values: { '/cache_control': { has_value: true, value } },
+          },
+          cache_impact: { targets: [cacheTarget('unsupported')] },
+        });
+      }),
+    );
+    const user = await mountCache();
+    expect(cacheControl()).toHaveValue(selected);
+    expect(screen.getByText(/will skip every Chat target/)).toBeVisible();
+    if (selected !== 'custom') {
+      await user.click(screen.getByRole('button', { name: 'Edit as JSON' }));
+      expect(cacheControl()).toHaveValue('custom');
+      expect(
+        screen.getByDisplayValue(JSON.stringify(value, null, 2).replace(/\s+/g, ' ')),
+      ).toBeVisible();
+    }
+    await user.click(saveAdaptation());
+    await screen.findByText('Request adaptation saved.');
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].body_defaults).toEqual({
+      mode: 'replace',
+      values: { '/cache_control': { action: 'keep' } },
+    });
+    expect(bodies[0]).not.toHaveProperty('cache_impact');
+    expect(cacheControl()).toHaveValue(selected);
+  });
+
+  it('rechecks before enabling, keeps a draft across a target swap, and confirms only after review', async () => {
+    let requests = 0,
+      saved = false;
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, options?: RequestInit) => {
+        requests++;
+        if (options?.method === 'PUT') {
+          saved = true;
+          bodies.push(JSON.parse(String(options.body)) as Record<string, unknown>);
+        }
+        return response({
+          ...projection(saved ? '2' : '1'),
+          body_defaults: {
+            mode: 'replace',
+            values: saved
+              ? { '/cache_control': { has_value: true, value: { type: 'ephemeral', ttl: '1h' } } }
+              : {},
+          },
+          cache_impact: { targets: [cacheTarget(requests === 1 ? 'supported' : 'unsupported')] },
+        });
+      }),
+    );
+    const user = await mountCache();
+    await user.selectOptions(cacheControl(), '1h');
+    expect(screen.getByText('Conversion supported')).toBeVisible();
+    await user.click(saveAdaptation());
+    await screen.findByText(/Targets or inherited settings changed/);
+    expect(cacheControl()).toHaveValue('1h');
+    expect(screen.getByText('Skipped when added')).toBeVisible();
+    expect(bodies).toHaveLength(0);
+    await user.click(saveAdaptation());
+    await user.click(await screen.findByRole('button', { name: 'Review settings' }));
+    expect(bodies).toHaveLength(0);
+    await user.click(saveAdaptation());
+    await user.click(await screen.findByRole('button', { name: 'Save anyway' }));
+    await screen.findByText('Request adaptation saved.');
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].body_defaults).toEqual({
+      mode: 'replace',
+      values: { '/cache_control': { action: 'replace', value: { type: 'ephemeral', ttl: '1h' } } },
+    });
+    expect(cacheControl()).toHaveValue('1h');
+  });
+
+  it('keeps incompatible, unknown, independent and supported candidates distinct on a restricted view', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        response({
+          ...projection(),
+          cache_impact: {
+            limited: true,
+            targets: [
+              cacheTarget('unsupported'),
+              cacheTarget('supported', 2),
+              cacheTarget('unknown', 3),
+              cacheTarget('unsupported', 4, 'replace'),
+            ],
+          },
+        }),
+      ),
+    );
+    const user = await mountCache();
+    await user.selectOptions(cacheControl(), '5m');
+    for (const text of [
+      'Skipped when added',
+      'Conversion supported',
+      'Provider support unknown',
+      'Uses independent defaults',
+    ]) {
+      expect(screen.getByText(text)).toBeVisible();
+    }
+    expect(screen.getByText(/Only targets you can view/)).toBeVisible();
+    expect(screen.getByText(/Chat targets skipped when adding the cache mark \(1\)/)).toBeVisible();
+    await user.click(saveAdaptation());
+    await screen.findByText('Save settings that skip some targets?');
+    await user.click(screen.getByRole('button', { name: 'Review settings' }));
+    expect(cacheControl()).toHaveValue('5m');
+  });
+
+  it('clears the last override separately from inheriting other defaults and a parent cache', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, options?: RequestInit) => {
+        if (options?.method === 'PUT')
+          bodies.push(JSON.parse(String(options.body)) as Record<string, unknown>);
+        return response({
+          ...projection(),
+          body_defaults: {
+            mode: 'replace',
+            values: bodies.length
+              ? {}
+              : { '/cache_control': { has_value: true, value: { type: 'ephemeral', ttl: '5m' } } },
+          },
+          cache_impact: { targets: [cacheTarget('unsupported', 1, 'replace', true)] },
+        });
+      }),
+    );
+    const user = await mountCache('binding');
+    await user.selectOptions(cacheControl(), 'off');
+    expect(screen.getByText(/Pending removal/)).toBeVisible();
+    expect(screen.getByText(/also overrides the other parent defaults/)).toBeVisible();
+    expect(screen.queryByText('Skipped when added')).not.toBeInTheDocument();
+    await user.click(saveAdaptation());
+    await screen.findByText('Request adaptation saved.');
+    expect(bodies[0].body_defaults).toEqual({
+      mode: 'replace',
+      values: { '/cache_control': { action: 'clear' } },
+    });
+    expect(screen.queryByText(/Pending removal/)).not.toBeInTheDocument();
+    const group = screen.getByRole('group', { name: 'Body defaults (only when absent)' });
+    await user.selectOptions(within(group).getByLabelText('Configuration source'), 'inherit');
+    expect(screen.getByText(/From shared model/)).toBeVisible();
+    expect(screen.getByText('Skipped when added')).toBeVisible();
+    await user.click(saveAdaptation());
+    await screen.findByRole('button', { name: 'Save anyway' });
+    expect(bodies).toHaveLength(1);
+  });
+});
+
 describe('RequestAdaptationEditor', () => {
   it.each(['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)(
     'keeps a manually entered cache path visible for %s until its value is complete or an explicit TTL is chosen',

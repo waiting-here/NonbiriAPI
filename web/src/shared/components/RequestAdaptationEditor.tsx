@@ -1,9 +1,18 @@
+import {
+  assessCache,
+  cacheChanges,
+  cacheTTL,
+  readCacheImpact,
+  type CacheImpact,
+  type CacheScope,
+} from './requestCache';
+import { RequestCacheImpact } from './RequestCacheImpact';
 import { isAISDKGateway } from '@shared/operations/connectorPolicy';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from '@shared/components/ui/Button';
 import { Field, Fields, FormActions, Fold, Note, OutcomeNote } from '@shared/components/ui';
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch, isApiError } from '@shared/query/http';
 import { useRequestAdaptationCopy, type RequestAdaptationCopyKey } from './requestAdaptationCopy';
@@ -38,6 +47,7 @@ interface Projection {
   native_extension_paths: ListProjection;
 }
 interface View extends Projection {
+  cache_impact?: CacheImpact;
   effective?: Projection;
 }
 interface Row {
@@ -67,6 +77,8 @@ interface Draft {
   body_forced: MapDraft;
   native_extension_paths: ListDraft;
 }
+
+export type RequestAdaptationDraft = Draft;
 
 const labels: Record<SectionKind, RequestAdaptationCopyKey> = {
   forward_headers: 'forwardHeaders',
@@ -148,6 +160,7 @@ function parseView(value: unknown): View {
   const projection = parseProjection(value);
   return {
     ...projection,
+    cache_impact: readCacheImpact(root.cache_impact),
     ...(root.effective === undefined ? {} : { effective: parseProjection(root.effective, true) }),
   };
 }
@@ -503,35 +516,43 @@ function MapEditor({
       </>
     );
   const structuredCache = (row: Row) =>
-    row.structuredCache ||
-    (row.existing && row.action !== 'replace' && row.savedValue === undefined);
+    row.structuredCache ??
+    (row.existing &&
+      row.action !== 'replace' &&
+      (row.savedValue === undefined || cacheTTL(row.savedValue) !== undefined));
   const cacheRows = gatewayCacheDefaults
     ? section.rows.filter((row) => row.name.trim() === '/cache_control')
     : [];
   const cacheRow = cacheRows.find((row) => !structuredCache(row)) ?? cacheRows[0];
   const structuredCacheRow = !cacheRow || structuredCache(cacheRow);
-  const savedCache = cacheRows.some((row) => row.existing);
-  const cacheValue = !cacheRow
-    ? 'off'
-    : !structuredCacheRow
-      ? 'custom'
-      : cacheRow.action === 'clear'
-        ? 'off'
-        : cacheRow.action === 'keep'
-          ? 'keep'
-          : cacheRow.value === JSON.stringify({ type: 'ephemeral', ttl: '1h' })
-            ? '1h'
-            : '5m';
+  const savedCache = cacheRows.find((row) => row.existing);
+  const cacheValue =
+    !cacheRow || (cacheRow.action === 'clear' && structuredCacheRow)
+      ? 'off'
+      : !structuredCacheRow
+        ? 'custom'
+        : (cacheTTL(cacheRow.value) ?? 'keep');
   const changeCache = (ttl: string) => {
     const rows = section.rows.filter((row) => row.name.trim() !== '/cache_control');
-    if (ttl !== 'off' || savedCache)
+    if (ttl === 'keep' && savedCache) {
       rows.push({
         name: '/cache_control',
-        existing: savedCache,
+        existing: true,
+        action: 'keep',
+        value: savedCache.savedValue ?? '',
+        savedValue: savedCache.savedValue,
+        sensitivePaths: savedCache.sensitivePaths,
+      });
+    } else if (ttl !== 'off' || savedCache) {
+      rows.push({
+        ...savedCache,
+        name: '/cache_control',
+        existing: Boolean(savedCache),
         structuredCache: true,
-        action: ttl === 'off' ? 'clear' : ttl === 'keep' ? 'keep' : 'replace',
+        action: ttl === 'off' ? 'clear' : 'replace',
         value: ttl === '5m' || ttl === '1h' ? JSON.stringify({ type: 'ephemeral', ttl }) : '',
       });
+    }
     change({ ...section, rows });
   };
   const changeRow = (index: number, next: Row) =>
@@ -558,13 +579,32 @@ function MapEditor({
               {savedCache ? (
                 <option value="keep">{t('requestAdaptation.cache.keep')}</option>
               ) : null}
-              <option value="off">{t('requestAdaptation.cache.off')}</option>
+              <option value="off">
+                {t(savedCache ? 'requestAdaptation.cache.remove' : 'requestAdaptation.cache.off')}
+              </option>
               <option value="5m">{t('requestAdaptation.cache.fiveMinutes')}</option>
               <option value="1h">{t('requestAdaptation.cache.oneHour')}</option>
             </select>
           )}
         </Field>
       ) : null}
+      {cacheRow &&
+        structuredCacheRow &&
+        cacheRow.action !== 'clear' &&
+        cacheTTL(cacheRow.value) &&
+        editable && (
+          <div className="nb-actions">
+            <Button
+              size="sm"
+              type="button"
+              onClick={() =>
+                changeRow(section.rows.indexOf(cacheRow), { ...cacheRow, structuredCache: false })
+              }
+            >
+              {t('requestAdaptation.cache.asCustom')}
+            </Button>
+          </div>
+        )}
       <p>{copy(kind === 'fixed_headers' ? 'fixedHelp' : 'bodyHelp')}</p>
       {section.rows.length === 0 ? <p>{copy('empty')}</p> : null}
       {section.rows.map((row, index) =>
@@ -792,7 +832,7 @@ export function RequestAdaptationEditor({
   onConfiguredCount,
 }: {
   url: string;
-  scope: 'endpoint' | 'personal-model' | 'charity-model' | 'binding';
+  scope: CacheScope;
   connectorType?: string;
   editable: boolean;
   gatewayCacheDefaults?: boolean;
@@ -802,6 +842,9 @@ export function RequestAdaptationEditor({
   const modelScope = scope === 'personal-model' || scope === 'charity-model';
   const copy = useRequestAdaptationCopy(scope === 'endpoint' || scope === 'personal-model');
   const [confirmRefresh, setConfirmRefresh] = useState(false);
+  const [confirmCache, setConfirmCache] = useState<Draft | null>(null);
+  const [cacheNotice, setCacheNotice] = useState('');
+  const formRef = useRef<HTMLFormElement>(null);
   const [reload, setReload] = useState(0);
   const [view, setView] = useState<View | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -832,6 +875,24 @@ export function RequestAdaptationEditor({
   );
   const saveBlocked = blocked || contextChanged;
   const canEdit = editable && !saving && !saveBlocked;
+  const cacheAssessment = draft && view ? assessCache(scope, draft, view.cache_impact) : undefined;
+  const showCache = Boolean(
+    isAISDKGateway(connectorType) ||
+    gatewayCacheDefaults ||
+    view?.cache_impact?.targets.some(
+      (target) => isAISDKGateway(target.connector) || target.related.has_default,
+    ) ||
+    draft?.body_defaults.rows.some((row) => row.name.trim() === '/cache_control') ||
+    view?.body_defaults.values['/cache_control'] ||
+    view?.effective?.body_defaults.values['/cache_control'],
+  );
+  const showImpact = showCache || !!view?.cache_impact;
+  const changingCache = Boolean(
+    draft &&
+    view &&
+    cacheAssessment?.enables &&
+    cacheChanges(draft) !== cacheChanges(newDraft(view)),
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -843,6 +904,8 @@ export function RequestAdaptationEditor({
         loadedContextRef.current = url;
         setSavingUrl(null);
         setLoadedContext(url);
+        setCacheNotice('');
+        setConfirmCache(null);
         setView(next);
         setDraft(newDraft(next));
         setNotice('');
@@ -880,6 +943,7 @@ export function RequestAdaptationEditor({
     setDraft((current) => (current ? { ...current, [kind]: next } : current));
   };
   const updateMap = (kind: MapKind, next: MapDraft) => {
+    setCacheNotice('');
     setNotice('');
     setDraft((current) => (current ? { ...current, [kind]: next } : current));
   };
@@ -943,8 +1007,7 @@ export function RequestAdaptationEditor({
     }
     setReload((value) => value + 1);
   };
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
+  const save = async (confirmed = false) => {
     if (!editable || !view || !draft || saving || saveBlocked) return;
     let payload: Record<string, unknown>;
     try {
@@ -955,15 +1018,41 @@ export function RequestAdaptationEditor({
           .map((x) => x.trim())
           .filter(Boolean);
     } catch (error) {
-      event.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       setNotice(error instanceof Error ? error.message : copy('saveError'));
       return;
     }
     const savedContext = activeContext.current;
     setSavingUrl(url);
     setNotice('');
+    setCacheNotice('');
     let successfulResponseReceived = false;
     try {
+      if (changingCache && view.cache_impact) {
+        let current: View;
+        try {
+          current = parseView(await apiFetch<unknown>(url));
+        } catch {
+          if (activeContext.current === savedContext)
+            setCacheNotice(t('requestAdaptation.cache.checkFailed'));
+          return;
+        }
+        if (activeContext.current !== savedContext) return;
+        if (current.revision !== view.revision) {
+          setNotice(copy('conflict'));
+          setBlocked(true);
+          return;
+        }
+        if (JSON.stringify(current.cache_impact) !== JSON.stringify(view.cache_impact)) {
+          setView(current);
+          setCacheNotice(t('requestAdaptation.cache.targetsChanged'));
+          return;
+        }
+        if (!confirmed && cacheAssessment?.skipped) {
+          setConfirmCache(draft);
+          return;
+        }
+      }
       const response = await apiFetch<unknown>(url, {
         method: 'PUT',
         headers: { 'Idempotency-Key': newOperationKey() },
@@ -1062,7 +1151,7 @@ export function RequestAdaptationEditor({
               {scope === 'personal-model'
                 ? t('requestAdaptation.personal.inheritedEndpoint')
                 : copy('inherited')}
-              {view.effective?.[kind].values.length ? (
+              {section.mode === view[kind].mode && view.effective?.[kind].values.length ? (
                 <code>{view.effective[kind].values.join(', ')}</code>
               ) : null}
             </p>
@@ -1120,15 +1209,16 @@ export function RequestAdaptationEditor({
                 : undefined
             }
             section={section as MapDraft}
-            effective={view.effective?.[kind]}
+            effective={section.mode === view[kind].mode ? view.effective?.[kind] : undefined}
             editable={canEdit}
-            gatewayCacheDefaults={
-              kind === 'body_defaults' && (isAISDKGateway(connectorType) || gatewayCacheDefaults)
-            }
+            gatewayCacheDefaults={kind === 'body_defaults' && showCache}
             change={(next) => updateMap(kind, next)}
           />
         )}
-        {view.effective ? (
+        {kind === 'body_defaults' && showImpact && cacheAssessment && (
+          <RequestCacheImpact assessment={cacheAssessment} />
+        )}
+        {view.effective && section.mode === view[kind].mode ? (
           <p>
             {copy('effective')}:{' '}
             {view.effective[kind].source === 'binding'
@@ -1181,6 +1271,27 @@ export function RequestAdaptationEditor({
         }}
       />
       <ConfirmDialog
+        open={!!confirmCache && draft === confirmCache && !saveBlocked}
+        title={t(
+          cacheAssessment?.allSkipped
+            ? 'requestAdaptation.cache.confirmAll'
+            : 'requestAdaptation.cache.confirmSome',
+        )}
+        description={
+          <>
+            <p>{t('requestAdaptation.cache.confirmBody', { count: cacheAssessment?.skipped })}</p>
+            <p>{t('requestAdaptation.cache.remedy')}</p>
+          </>
+        }
+        confirmLabel={t('requestAdaptation.cache.confirm')}
+        cancelLabel={t('requestAdaptation.cache.review')}
+        onCancel={() => setConfirmCache(null)}
+        onConfirm={() => {
+          setConfirmCache(null);
+          void save(true);
+        }}
+      />
+      <ConfirmDialog
         open={confirmRefresh}
         title={t('common.leave.title')}
         description={t('common.leave.body')}
@@ -1230,7 +1341,14 @@ export function RequestAdaptationEditor({
       )}
       {!editable && view ? <p>{copy('readOnly')}</p> : null}
       {view && draft && !loading && !contextChanged ? (
-        <form className="core-form" onSubmit={(event) => void save(event)}>
+        <form
+          ref={formRef}
+          className="core-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
           {canEdit ? (
             <div className="nb-stack nb-stack--xs">
               <div className="nb-row">
@@ -1317,6 +1435,7 @@ export function RequestAdaptationEditor({
             ).map(renderSection)
           )}
           {canEdit && <RuleTransfer key={url} draft={draft} setDraft={setDraft} copy={copy} />}
+          {cacheNotice && <Note tone="warn">{cacheNotice}</Note>}
           {editable ? (
             <FormActions>
               {dirty && (
@@ -1325,6 +1444,7 @@ export function RequestAdaptationEditor({
                   disabled={saving}
                   onClick={() => {
                     setDraft(newDraft(view));
+                    setCacheNotice('');
                     setNotice('');
                   }}
                 >
