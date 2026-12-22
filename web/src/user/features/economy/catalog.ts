@@ -303,13 +303,21 @@ export function normalizeCatalogModel(
     'usable_types',
     'availability',
   ];
-  const root = record(value, [...required, 'recent_success'], 'charity catalog model', required);
+  const root = record(
+    value,
+    [...required, 'recent_success', 'auto_ignore_unsupported_parameters'],
+    'charity catalog model',
+    required,
+  );
   const capability = normalizeCharityCapabilityModel({
     id: root.id,
     provider: root.provider,
     model: root.model,
     full_name: root.full_name,
     model_types: root.model_types,
+    ...(root.auto_ignore_unsupported_parameters !== undefined
+      ? { auto_ignore_unsupported_parameters: root.auto_ignore_unsupported_parameters }
+      : {}),
     pricing: root.pricing,
     discount: root.discount,
     recurring_discount: root.recurring_discount,

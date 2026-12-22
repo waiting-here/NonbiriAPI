@@ -1445,7 +1445,7 @@ export function normalizeModel(value: unknown): Model {
       'created_at',
       'updated_at',
     ],
-    ['browse', 'role_policy', 'session_headers'],
+    ['browse', 'role_policy', 'session_headers', 'auto_ignore_unsupported_parameters'],
     'logical model',
   );
   const provider = logicalName(record.provider, 'logical model provider');
@@ -1478,6 +1478,14 @@ export function normalizeModel(value: unknown): Model {
     model_types: normalizeModelTypes(record.model_types),
     silent_retry: exactBoolean(record.silent_retry, 'silent retry setting'),
     flatten_tool_calls: exactBoolean(record.flatten_tool_calls, 'tool call setting'),
+    ...(record.auto_ignore_unsupported_parameters === undefined
+      ? {}
+      : {
+          auto_ignore_unsupported_parameters: exactBoolean(
+            record.auto_ignore_unsupported_parameters,
+            'optional sampling policy',
+          ),
+        }),
     revision: decimal(record.revision, 'logical model revision', true),
     binding_revision: decimal(record.binding_revision, 'binding revision'),
     binding_count: bindingCount,

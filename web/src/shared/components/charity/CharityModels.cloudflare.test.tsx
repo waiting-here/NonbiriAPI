@@ -41,6 +41,7 @@ function fixture(
   conflict = false,
   options: {
     headers?: boolean;
+    chat?: boolean;
     unknown?: boolean;
     changed?: Partial<typeof original>;
     unavailable?: boolean;
@@ -49,6 +50,7 @@ function fixture(
 ) {
   let current = {
     ...original,
+    model_types: options.chat ? ['chat_completions'] : original.model_types,
     session_headers: options.headers
       ? [{ name: 'x-session-id', idle_seconds: 300, format: 'hex_32' }]
       : [],
@@ -114,12 +116,14 @@ async function editor(
   create = false,
   trainee = false,
   affinity?: boolean,
+  canEditSettings = true,
 ) {
   const view = await renderWithProviders(
     <ModelsPanel
       role={role}
       accountId="1"
       canEditAffinity={affinity}
+      canEditSettings={canEditSettings}
       renderKeyManager={() => null}
       renderScopedKeys={() => null}
     />,
@@ -147,6 +151,44 @@ async function editor(
   return view;
 }
 afterEach(() => vi.unstubAllGlobals());
+describe('managed model optional sampling', () => {
+  it.each(['admin', 'steward'] as const)(
+    '%s saves only a changed switch and revision',
+    async (role) => {
+      const f = fixture(role, false, { chat: true });
+      const view = await editor(role);
+      const toggle = await screen.findByRole('switch', {
+        name: 'Automatically ignore unsupported optional parameters',
+      });
+      expect(toggle).not.toBeChecked();
+      await view.user.click(toggle);
+      await view.user.click(screen.getByRole('button', { name: 'Save model #31' }));
+      await waitFor(() =>
+        expect(f.sent).toEqual([
+          { expected_revision: '1', auto_ignore_unsupported_parameters: true },
+        ]),
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByRole('switch', {
+            name: 'Automatically ignore unsupported optional parameters',
+          }),
+        ).toBeChecked(),
+      );
+    },
+  );
+  it('leaves the model switch read-only with pricing access alone', async () => {
+    const f = fixture('steward', false, { chat: true });
+    const view = await editor('steward', false, true, false, false);
+    const toggle = await screen.findByRole('switch', {
+      name: 'Automatically ignore unsupported optional parameters',
+    });
+    expect(toggle).toBeDisabled();
+    await view.user.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(f.sent).toHaveLength(0);
+  });
+});
 describe('managed model revision choices', () => {
   it.each([true, false])(
     'keeps an unchanged revision usable after a model name conflict (create=%s)',

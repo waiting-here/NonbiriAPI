@@ -1,3 +1,4 @@
+import { SamplingPolicyNotice } from '@shared/components/SamplingPolicy';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { CopyValue } from '@shared/components/CopyValue';
@@ -17,6 +18,7 @@ interface ExampleProps {
   data?: ModelPreflightData;
   mode?: ExampleMode;
   showPath?: boolean;
+  showSampling?: boolean;
 }
 
 export function RequestExample({
@@ -27,6 +29,7 @@ export function RequestExample({
   data,
   mode = 'setup',
   showPath = true,
+  showSampling = true,
 }: ExampleProps) {
   const { t } = useTranslation();
   const input = t('user.core.keys.sampleInput');
@@ -39,6 +42,9 @@ export function RequestExample({
   const usable = data?.usableTypes;
   return (
     <div className="api-model-example">
+      {showSampling && data?.found && declared && (type === 'chat_completions' || $1) && (
+        <SamplingPolicyNotice enabled={data.autoIgnore} />
+      )}
       {types.length > 0 && (types.length > 1 || !declared) ? (
         <select
           value={type ?? ''}

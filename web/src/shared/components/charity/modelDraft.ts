@@ -42,6 +42,7 @@ export interface ModelDraft extends PriceDraft {
   allowedLevels: number[];
   publicDescription: string;
   flatten: boolean;
+  autoIgnore: boolean;
 }
 export function modelDraft(model?: CharityModel): ModelDraft {
   return {
@@ -61,6 +62,7 @@ export function modelDraft(model?: CharityModel): ModelDraft {
     allowedLevels: model ? [...model.allowed_levels] : [...MODEL_LEVELS],
     publicDescription: model?.public_description ?? '',
     flatten: model?.flatten_tool_calls ?? false,
+    autoIgnore: model?.auto_ignore_unsupported_parameters ?? false,
   };
 }
 export const affinitySeconds = (raw: string) => wholeNumberInput(raw, 1, 86_400);
@@ -114,6 +116,7 @@ function modelBody(draft: ModelDraft, includeAffinityTTL: boolean, includeHeader
     recurring_discount: config.recurring_discount,
     discount: config.discount,
     flatten_tool_calls: draft.flatten,
+    auto_ignore_unsupported_parameters: draft.autoIgnore,
   };
   return {
     ...body,

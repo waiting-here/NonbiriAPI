@@ -1,3 +1,4 @@
+import { SamplingPolicyField } from '@shared/components/SamplingPolicy';
 import { isRouteStrategy } from '../types';
 import { useTranslation } from 'react-i18next';
 import { SessionHeaderFields } from '@shared/components/charity/SessionHeaderFields';
@@ -108,6 +109,9 @@ export function ModelEditor({
   const [silentRetry, setSilentRetry] = useState(initial?.silent_retry ?? false);
   const [transportRule, setTransportRule] = useState(initial?.transport_rule ?? 'passthrough');
   const [flattenTools, setFlattenTools] = useState(initial?.flatten_tool_calls ?? false);
+  const [autoIgnore, setAutoIgnore] = useState(
+    initial?.auto_ignore_unsupported_parameters ?? false,
+  );
   const [roleDraft, setRoleDraft] = useState(() => draftFromRolePolicy(initial?.role_policy));
   const roleResult = buildRolePolicy(roleDraft);
   const textModel = useModelText();
@@ -246,6 +250,9 @@ export function ModelEditor({
           ? { transport_rule: transportRule }
           : {}),
         flatten_tool_calls: flattenTools,
+        ...(autoIgnore !== (initial?.auto_ignore_unsupported_parameters ?? false)
+          ? { auto_ignore_unsupported_parameters: autoIgnore }
+          : {}),
         role_policy: roleResult.policy,
         ...(initial ? { expected_revision: initial.revision } : {}),
       };
@@ -272,6 +279,7 @@ export function ModelEditor({
         silentRetry !== initial.silent_retry,
         transportRule !== initial.transport_rule,
         flattenTools !== initial.flatten_tool_calls,
+        autoIgnore !== (initial.auto_ignore_unsupported_parameters ?? false),
         !roleResult.policy || !sameRolePolicy(initial.role_policy, roleResult.policy),
       ].filter(Boolean).length
     : 0;
@@ -281,6 +289,7 @@ export function ModelEditor({
     sessionHeaders.length === 0 &&
     !silentRetry &&
     !flattenTools &&
+    !autoIgnore &&
     transportRule === 'passthrough' &&
     roleResult.policy &&
     sameRolePolicy(undefined, roleResult.policy);
@@ -296,6 +305,7 @@ export function ModelEditor({
     setSilentRetry(initial.silent_retry);
     setTransportRule(initial.transport_rule);
     setFlattenTools(initial.flatten_tool_calls);
+    setAutoIgnore(initial.auto_ignore_unsupported_parameters ?? false);
     setRoleDraft(draftFromRolePolicy(initial.role_policy));
   };
   const basicFields = (
@@ -384,7 +394,7 @@ export function ModelEditor({
         title={textModel('advanced')}
         summary={textModel('advancedHelp')}
         defaultOpen={Boolean(
-          initial?.session_headers?.length || sessionHeaders.length || headersInvalid,
+          autoIgnore || initial?.session_headers?.length || sessionHeaders.length || headersInvalid,
         )}
         meta={textModel(isDefault ? 'default' : 'customized')}
       >
@@ -425,6 +435,11 @@ export function ModelEditor({
               checked={flattenTools}
               disabled={hasAttempt}
               onChange={setFlattenTools}
+            />
+            <SamplingPolicyField
+              checked={autoIgnore}
+              disabled={hasAttempt}
+              onChange={setAutoIgnore}
             />
             <RolePolicyEditor value={roleDraft} onChange={setRoleDraft} disabled={hasAttempt} />
           </>

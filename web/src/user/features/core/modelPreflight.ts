@@ -47,6 +47,7 @@ export interface ModelPreflightData {
   modelTypes: ModelType[];
   usableTypes: ModelType[];
   chatMinimum?: number;
+  autoIgnore?: boolean;
   requestedTypeSupported: boolean;
   personalModelId: string | null;
 }
@@ -77,6 +78,7 @@ const PREFLIGHT_ALLOWED_KEYS = [
   'pricing_mode',
   'personal_model_id',
   'chat_minimum_chars',
+  'auto_ignore_unsupported_parameters',
 ] as const;
 
 function normalizeModelPreflight(raw: unknown): ModelPreflightData {
@@ -110,6 +112,11 @@ function normalizeModelPreflight(raw: unknown): ModelPreflightData {
     availability: oneOf(row.availability, PREFLIGHT_AVAILABILITIES, 'availability'),
     modelTypes,
     usableTypes: normalizeSuppliedTypes(row.usable_types, modelTypes),
+    ...(row.auto_ignore_unsupported_parameters === undefined
+      ? {}
+      : {
+          autoIgnore: boolean(row.auto_ignore_unsupported_parameters, 'optional sampling policy'),
+        }),
     chatMinimum:
       row.chat_minimum_chars == null
         ? undefined

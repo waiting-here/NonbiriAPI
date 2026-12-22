@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Amount } from '@shared/components/Amount';
 import { CopyValue } from '@shared/components/CopyValue';
+import { SamplingPolicyNotice } from '@shared/components/SamplingPolicy';
 import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { Note, Sheet, StatusBadge } from '@shared/components/ui';
 import { MODEL_TYPE_LABEL_KEYS, type ModelType } from '@shared/modelTypes';
@@ -280,6 +281,11 @@ function Preflight({
                 </li>
               </ul>
             ) : null}
+            {data?.found &&
+              !mismatch &&
+              (currentType === 'chat_completions' || currentType === 'responses') && (
+                <SamplingPolicyNotice enabled={data.autoIgnore} />
+              )}
             <Note tone="info">{t('user.core.preflight.readOnlyNote')}</Note>
           </section>
 
@@ -294,6 +300,7 @@ function Preflight({
               resumeCurl={resumeCurl}
               example={
                 <RequestExample
+                  showSampling={false}
                   name={modelName}
                   types={effectiveTypes}
                   type={currentType}

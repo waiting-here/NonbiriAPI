@@ -115,6 +115,35 @@ async function addRule(
 afterEach(() => vi.unstubAllGlobals());
 
 describe('personal model role editor', () => {
+  it('enables automatic omission only on an explicit edit and clears the dirty state on discard', async () => {
+    const f = fixture();
+    const view = await renderEditor();
+    const toggle = screen.getByRole('switch', {
+      name: 'Automatically ignore unsupported optional parameters',
+    });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(
+      /presence_penalty.*frequency_penalty.*temperature.*top_p.*top_k.*seed.*reproducibility/,
+    );
+    await view.user.click(toggle);
+    expect(toggle).toBeChecked();
+    await view.user.click(screen.getByRole('button', { name: /^Discard/ }));
+    expect(toggle).not.toBeChecked();
+    expect(f.writes).toHaveLength(0);
+    await view.user.click(toggle);
+    await view.user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(f.writes).toHaveLength(1));
+    expect(f.writes[0]).toMatchObject({
+      expected_revision: original.revision,
+      auto_ignore_unsupported_parameters: true,
+    });
+    await waitFor(() =>
+      expect(view.queryClient.getQueryData(coreKeys.model(user.id, original.id))).toMatchObject({
+        revision: '2',
+        auto_ignore_unsupported_parameters: true,
+      }),
+    );
+  });
   it('creates a model with native handling and no extra role rules', async () => {
     const f = fixture();
     const view = await renderEditor(true);
@@ -129,6 +158,7 @@ describe('personal model role editor', () => {
     await waitFor(() => expect(f.writes).toHaveLength(1));
     expect(f.writes[0].model_types).toEqual(['chat_completions']);
     expect(f.writes[0].route_strategy).toBe('cache_balanced');
+    expect(f.writes[0]).not.toHaveProperty('auto_ignore_unsupported_parameters');
     expect(f.writes[0].role_policy).toEqual({ default_action: 'native', rules: {} });
     await waitFor(() =>
       expect(screen.getByRole('searchbox', { name: 'Search service names' })).toHaveFocus(),

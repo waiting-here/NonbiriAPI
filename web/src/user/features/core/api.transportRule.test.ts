@@ -19,6 +19,44 @@ function response(model: unknown, status: number) {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe('model transport API', () => {
+  it('writes an explicit true or false independently of other policies and rejects invalid payloads', async () => {
+    const mock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ ...raw, auto_ignore_unsupported_parameters: true }, 201))
+      .mockResolvedValueOnce(
+        response({ ...raw, revision: '2', auto_ignore_unsupported_parameters: false }, 200),
+      );
+    vi.stubGlobal('fetch', mock);
+    const created = await createModel(
+      { provider: raw.provider, model: raw.model, auto_ignore_unsupported_parameters: true },
+      operation,
+    );
+    expect(created.auto_ignore_unsupported_parameters).toBe(true);
+    const patched = await patchModel(
+      raw.id,
+      { expected_revision: '1', auto_ignore_unsupported_parameters: false },
+      operation,
+    );
+    expect(patched.auto_ignore_unsupported_parameters).toBe(false);
+    expect(JSON.parse(String(mock.mock.calls[0][1]!.body))).toMatchObject({
+      auto_ignore_unsupported_parameters: true,
+    });
+    expect(JSON.parse(String(mock.mock.calls[1][1]!.body))).toEqual({
+      expected_revision: '1',
+      auto_ignore_unsupported_parameters: false,
+    });
+    for (const value of [null, 'false', 0, {}]) {
+      expect(() => normalizeModel({ ...raw, auto_ignore_unsupported_parameters: value })).toThrow();
+      await expect(
+        patchModel(
+          raw.id,
+          { expected_revision: '1', auto_ignore_unsupported_parameters: value as boolean },
+          operation,
+        ),
+      ).rejects.toThrow();
+    }
+    expect(mock).toHaveBeenCalledTimes(2);
+  });
   it.each(transportRules)('round-trips %s on create and rule-only patch', async (rule) => {
     const mock = vi
       .fn<typeof fetch>()
@@ -52,6 +90,9 @@ describe('model transport API', () => {
         .transport_rule,
     ).toBe('force_stream');
     expect(JSON.parse(String(mock.mock.calls[0][1]!.body))).not.toHaveProperty('transport_rule');
+    expect(JSON.parse(String(mock.mock.calls[0][1]!.body))).not.toHaveProperty(
+      'auto_ignore_unsupported_parameters',
+    );
     expect(normalizeModel({ ...raw, transport_rule: 'future_stream' }).transport_rule).toBe(
       'future_stream',
     );

@@ -680,6 +680,7 @@ export interface CharityModel {
   effective_discount: EffectiveDiscount;
   server_now: number;
   flatten_tool_calls: boolean;
+  auto_ignore_unsupported_parameters?: boolean;
   revision: string;
   binding_revision: string;
   binding_count: string;
@@ -975,6 +976,7 @@ function normalizeModel(value: unknown, label: string): CharityModel {
       'token_reserve_credits',
       'is_mainstream',
       'excluded_request_fields',
+      'auto_ignore_unsupported_parameters',
       'role_policy',
       'session_headers',
     ],
@@ -1037,6 +1039,14 @@ function normalizeModel(value: unknown, label: string): CharityModel {
     server_now: unixSecond(root.server_now, `${label} server time`),
     transport_rule: readTransportRule(root.transport_rule),
     flatten_tool_calls: boolean(root.flatten_tool_calls, `${label} flatten tool calls`),
+    ...(root.auto_ignore_unsupported_parameters === undefined
+      ? {}
+      : {
+          auto_ignore_unsupported_parameters: boolean(
+            root.auto_ignore_unsupported_parameters,
+            'optional sampling policy',
+          ),
+        }),
     role_policy: normalizeRolePolicy(root.role_policy, `${label} role policy`),
     revision: decimal(root.revision, `${label} revision`, { positive: true }),
     binding_revision: decimal(root.binding_revision, `${label} binding revision`),

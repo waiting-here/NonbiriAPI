@@ -1,3 +1,4 @@
+import { SamplingPolicySummary } from '@shared/components/SamplingPolicy';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -50,9 +51,14 @@ export default function ModelBrowser({
     ? charity.data?.models.map((model) => ({
         name: model.fullName,
         types: model.modelTypes,
+        autoIgnore: model.autoIgnore,
         type: model.usableTypes[0],
       }))
-    : own.data?.data.map((model) => ({ name: model.full_name, types: model.model_types }));
+    : own.data?.data.map((model) => ({
+        name: model.full_name,
+        types: model.model_types,
+        autoIgnore: model.auto_ignore_unsupported_parameters,
+      }));
   const [invalid, setInvalid] = useState(false);
   const resultsId = useId();
   const pagination = query.data?.pagination;
@@ -163,6 +169,7 @@ export default function ModelBrowser({
                   <code>{model.name}</code>
                   <span id={resultsId + index}>
                     <ModelTypesSummary value={model.types} />
+                    <SamplingPolicySummary enabled={model.autoIgnore} types={model.types} />
                   </span>
                 </span>
                 <span className="api-model-option__action">

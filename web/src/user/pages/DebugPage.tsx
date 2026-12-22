@@ -150,6 +150,14 @@ function RequestDetails({ trace }: { trace: DebugTrace }) {
     <section aria-labelledby={titleId}>
       <h3 id={titleId}>{t('user.debug.request.title')}</h3>
       <p>{t('user.debug.request.ownerOnly')}</p>
+      {trace.request.possible_ignored_parameters?.length ? (
+        <Note title={t('samplingPolicy.preview')} tone="info">
+          <code className="nb-wrap-anywhere">
+            {trace.request.possible_ignored_parameters.join(', ')}
+          </code>
+          <p>{t('samplingPolicy.previewHelp')}</p>
+        </Note>
+      ) : null}
       {Array.isArray(root?.messages) ? (
         <MessagesView messages={root.messages} />
       ) : root && Object.hasOwn(root, 'messages') ? (

@@ -73,6 +73,7 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
           model_types: ['chat_completions', 'responses'],
           usable_types: ['chat_completions', 'responses'],
           chat_minimum_chars: 20,
+          auto_ignore_unsupported_parameters: true,
           requested_type_supported: true,
         });
       }),
@@ -94,6 +95,7 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
     expect(
       await dialog.findByText('Create a site API key, then enter it in your client.'),
     ).toBeVisible();
+    expect(await dialog.findByText('Unsupported sampling parameters may be ignored')).toBeVisible();
     expect(dialog.getByRole('link', { name: 'Create key' })).toHaveAttribute('href', '/keys');
     expect(dialog.getByText(/Allowed at L2/)).toBeVisible();
     expect(

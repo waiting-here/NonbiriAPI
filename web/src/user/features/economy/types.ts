@@ -53,6 +53,7 @@ export interface CharityCapabilityDiscount {
 }
 
 export interface CharityCapabilityModel {
+  autoIgnore?: boolean;
   modelTypes: import('@shared/modelTypes').ModelType[];
   recentSuccess?: import('@shared/operations/charitySuccess').CharitySuccess | null;
   id: string;

@@ -1,6 +1,8 @@
 import { ApiError } from '@shared/query/http';
+import { OPTIONAL_SAMPLING_PARAMETERS, type OptionalSamplingParameter } from '@shared/requestParameters';
 import { MODEL_CALL_ROUTES, isCharityRoute, isEmbeddingRoute, isDecisionRoute, type ModelCallRoute } from '@shared/operations/requestKind';
 import {
+  array,
   boolean,
   decimal,
   integer,
@@ -75,6 +77,7 @@ export interface DebugRequest {
   model: string;
   stream: boolean;
   body: DebugBody;
+  possible_ignored_parameters?: OptionalSamplingParameter[];
 }
 
 export interface DebugUpstreamResult {
@@ -240,12 +243,18 @@ export function normalizeDebugTrace(value: unknown): DebugTrace {
     'trace_id', 'revision', 'state', 'request', 'upstream_result', 'caller_result',
     'created_at', 'updated_at', 'truncated',
   ], 'Debug trace');
-  const requestRoot = record(root.request, ['route_kind', 'model', 'stream', 'body'], 'Debug request');
+  const required = ['route_kind', 'model', 'stream', 'body'];
+  const requestRoot = record(root.request, [...required, 'possible_ignored_parameters'], 'Debug request', required);
+  const possible = requestRoot.possible_ignored_parameters === undefined ? undefined :
+    array(requestRoot.possible_ignored_parameters, 'Debug sampling preview', OPTIONAL_SAMPLING_PARAMETERS.length)
+      .map((name) => oneOf(name, OPTIONAL_SAMPLING_PARAMETERS, 'Debug sampling field'));
+  if (possible && (!possible.length || possible.length !== new Set(possible).size)) invalidResponse('Debug sampling preview');
   const request: DebugRequest = {
     route_kind: oneOf(requestRoot.route_kind, MODEL_CALL_ROUTES, 'Debug route kind'),
     model: string(requestRoot.model, 'Debug model'),
     stream: boolean(requestRoot.stream, 'Debug stream flag'),
     body: normalizeDebugBody(requestRoot.body),
+    ...(possible ? { possible_ignored_parameters: possible } : {}),
   };
   if ((isEmbeddingRoute(request.route_kind) || isDecisionRoute(request.route_kind)) && request.stream) {
     invalidResponse('Embedding stream flag');

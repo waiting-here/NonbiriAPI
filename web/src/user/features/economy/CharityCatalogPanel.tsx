@@ -1,3 +1,4 @@
+import { SamplingPolicySummary } from '@shared/components/SamplingPolicy';
 import { TextSummary } from '@shared/components/TextSummary';
 import { usePriceRefresh } from '@shared/operations/usePriceRefresh';
 import { isTemporaryReadError } from '@shared/query/http';
@@ -547,6 +548,10 @@ export function CharityCatalogPanel({
                           <Icon name={expanded.has(model.id) ? 'chevron-down' : 'chevron-right'} />
                         </button>
                         <ModelTypesSummary value={model.modelTypes} />
+                        <SamplingPolicySummary
+                          enabled={model.autoIgnore}
+                          types={model.modelTypes}
+                        />
                         {model.publicDescription ? (
                           <div className="charity-catalog-description">
                             <TextSummary

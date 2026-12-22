@@ -96,6 +96,8 @@ export function ModelRevisionReview({
               label: t('common.cloudflareProxy.label'),
               value: (item) => yesNo(item.cloudflareProxy),
             };
+          case 'autoIgnore':
+            return { label: t('samplingPolicy.label'), value: (item) => yesNo(item.autoIgnore) };
           case 'flatten':
             return {
               label: t(charityCopyKey(role, 'flattenExperimental')),

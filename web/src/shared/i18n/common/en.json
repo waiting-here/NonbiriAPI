@@ -5056,6 +5056,15 @@
       }
     }
   },
+  "samplingPolicy": {
+    "label": "Automatically ignore unsupported optional parameters",
+    "help": "For Chat Completions and Responses. First try to keep every parameter. If no target can do so, omit only valid top-level values the caller supplied that a target explicitly cannot handle ({{names}}). Manual exclusions always apply. Results, reproducibility and usage may change.",
+    "summary": "Unsupported sampling parameters may be ignored",
+    "caller": "All parameters are kept if possible. If no target can keep them all, explicitly unsupported fields among {{names}} may be omitted. Results, reproducibility and usage can change. Check request logs for actual omissions.",
+    "off": "Automatic omission of unsupported optional parameters is off.",
+    "preview": "Parameters that may be omitted",
+    "previewHelp": "No target was selected in this preview. A real request tries to keep every parameter first and may omit only explicitly unsupported ones. Check request logs for actual omissions."
+  },
   "requestAdaptation": {
     "cache": {
       "label": "Automatic cache default",

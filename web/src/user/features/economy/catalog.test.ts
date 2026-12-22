@@ -78,6 +78,16 @@ function catalogPage(
 }
 
 describe('charity catalog normalizer', () => {
+  it('exposes the enabled setting and validates it independently of availability', () => {
+    const read = (value: unknown) =>
+      normalizeCharityCatalog(
+        catalogPage([catalogModel({ auto_ignore_unsupported_parameters: value })]),
+      ).models[0].autoIgnore;
+    expect(read(true)).toBe(true);
+    expect(read(false)).toBe(false);
+    expect(() => read(null)).toThrow();
+    expect(() => read(1)).toThrow();
+  });
   it('accepts the complete public projection and keeps plain text and exact prices', () => {
     const result = normalizeCharityCatalog(catalogPage());
     expect(result).toMatchObject({
