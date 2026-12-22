@@ -31,6 +31,23 @@ export async function fetchTimeContext(
   signal?: AbortSignal,
 ): Promise<TimeContext> {
   const value = await apiFetch<unknown>(`${prefix(station)}/time-context`, { signal });
+  return parseTimeContext(value);
+}
+
+export async function fetchAdminClock(signal?: AbortSignal) {
+  const value = await apiFetch<unknown>('/admin/api/time-context?clock=1', { signal });
+  if (
+    !object(value) ||
+    typeof value.server_now_ms !== 'number' ||
+    !Number.isSafeInteger(value.server_now_ms) ||
+    value.server_now_ms < 0 ||
+    value.server_now_ms > MAX_INSTANT * 1000 + 999
+  )
+    throw invalidResponse();
+  return { ...parseTimeContext(value), nowMs: value.server_now_ms };
+}
+
+function parseTimeContext(value: unknown): TimeContext {
   if (!object(value) || value.mode !== 'site') throw invalidResponse();
   const offset = value.offset_minutes;
   if (
