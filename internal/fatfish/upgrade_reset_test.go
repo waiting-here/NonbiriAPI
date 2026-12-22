@@ -15,7 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/fatfish/engine"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/migration"
 )
 
 // Reproduce the request receipt namespace written by released servers.
@@ -264,6 +264,44 @@ func TestOfflineUpgradeResetsFatFishWithoutErasingPayments(t *testing.T) {
 	}
 }
 
+func TestSchema65PreservesFatFishAndOpenTicket(t *testing.T) {
+	ctx := t.Context()
+	f := versionedFishFixture(t, 4)
+	period, node := f.publishOne(t)
+	p, err := f.s.AdminPeriod(ctx, f.admin, period)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.s.Unlock(ctx, f.user, period, node, UnlockInput{ExpectedRevision: p.Nodes[0].Revision}, fishKey(6000)); err != nil {
+		t.Fatal(err)
+	}
+	id := pendingChallenge(t, f, period, node, p.Nodes[0].Revision, "active")
+	paid := f.balance(t)
+	dbtest.RestoreSchema65Fixture(t, f.db)
+	path := dbtest.SnapshotForOfflineUpgrade(t, f.db)
+	for _, apply := range []bool{false, true} {
+		got, err := migration.Run(ctx, path, f.config.Keys.(*secret.Vault), migration.Options{Apply: apply})
+		if err != nil || got.SourceSchemaVersion != 65 || got.FatFishReset != nil {
+			t.Fatal(got, err)
+		}
+		conn, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var levels, tickets, refunds int
+		var state string
+		if err = conn.QueryRow(`SELECT (SELECT count(*) FROM fatfish_level_versions WHERE engine_version=4),
+ (SELECT count(*) FROM fatfish_financial_receipts WHERE receipt_key=?),
+ (SELECT count(*) FROM fatfish_financial_receipts WHERE kind='refund'),
+ (SELECT state FROM fatfish_challenges WHERE id=?)`, "ticket:"+id, id).Scan(&levels, &tickets, &refunds, &state); err != nil || levels != 1 || tickets != 1 || refunds != 0 || state != "active" || (&fishFixture{db: conn, user: f.user}).balance(t) != paid {
+			t.Fatal("changed level or live challenge", apply, levels, tickets, refunds, state, err)
+		}
+		if err = conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestSchema64FatFishFreeAndUnmatchedTickets(t *testing.T) {
 	for _, price := range []string{"0", "2"} {
 		t.Run(price, func(t *testing.T) {
@@ -307,7 +345,7 @@ func TestSchema64FatFishFreeAndUnmatchedTickets(t *testing.T) {
  (SELECT count(*) FROM credit_operations WHERE kind='fatfish_refund') FROM schema_state`).Scan(&version, &levels, &refunds); err != nil {
 				t.Fatal(err)
 			}
-			if price == "0" && (version != 65 || levels != 0) || price != "0" && (version != 64 || levels != 1) || refunds != 0 || (&fishFixture{db: conn, user: f.user}).balance(t) != before {
+			if price == "0" && (version != 66 || levels != 0) || price != "0" && (version != 64 || levels != 1) || refunds != 0 || (&fishFixture{db: conn, user: f.user}).balance(t) != before {
 				t.Fatal("unexpected final database", version, levels, refunds)
 			}
 		})

@@ -34,6 +34,7 @@
               <a class="nb-btn nb-btn--primary" href="{{.ActionURL}}"><span lang="zh">{{.Action.Zh}}</span><span lang="en">{{.Action.En}}</span></a>
               {{if ne .ActionURL .HomeURL}}<a class="nb-btn nb-btn--secondary" href="{{.HomeURL}}"><span lang="zh">{{.Home.Zh}}</span><span lang="en">{{.Home.En}}</span></a>{{end}}
             </nav>
+            {{if .Help}}<p class="browser-help"><a id="browser-help" href="/api/config?view=terms-text"><span lang="zh">在服务条款中查找联系或申诉方式</span><span lang="en">Look for contact or appeal options in the site terms</span></a></p>{{end}}
           </div>
         </section>
       </main>

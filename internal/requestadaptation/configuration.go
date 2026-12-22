@@ -33,6 +33,7 @@ func (ConfigurationMapProjection) LogValue() slog.Value {
 // ConfigurationProjection is only for authorized configuration GET responses.
 // Persistence, mutation receipts, and exports use the value-free Projection.
 type ConfigurationProjection struct {
+	CacheImpact           *CacheImpact               `json:"cache_impact,omitempty"`
 	ExcludedRequestFields []string                   `json:"excluded_request_fields,omitempty"`
 	Revision              string                     `json:"revision"`
 	ForwardHeaders        ListProjection             `json:"forward_headers"`

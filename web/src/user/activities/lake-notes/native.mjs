@@ -1669,6 +1669,10 @@ export function mountLake(root, bridge) {
     soundVolumeValue: $('soundVolumeValue'),
     reduceFeedback: $('reduceFeedback'),
     overlayButton: $('overlayButton'),
+    overlayNotice: $('overlayNotice'),
+    overlayRecovery: $('overlayRecovery'),
+    overlayCheck: $('overlayCheck'),
+    overlayExit: $('overlayExit'),
     overlaySecondary: $('overlaySecondary'),
     overlayBasket: $('overlayBasket'),
     levelLabel: $('levelLabel'),
@@ -1818,15 +1822,32 @@ export function mountLake(root, bridge) {
       on(document, 'selectionchange', () => {
         if (this.game.state === 'playing' && this.held) clearSelection();
       });
+      const isSpace = (event) => event.code === 'Space' || event.key === ' ';
+      const reelTarget = (target) => target === ui.track || target === ui.holdButton;
       on(document, 'keydown', (event) => {
-        if (event.code !== 'Space' || this.game.state !== 'playing' || this.game.paused) return;
+        if (
+          !isSpace(event) ||
+          !reelTarget(event.target) ||
+          event.defaultPrevented ||
+          event.isComposing ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.metaKey ||
+          this.game.state !== 'playing' ||
+          this.game.paused
+        )
+          return;
         event.preventDefault();
         if (!event.repeat) this.spaceHeld = true;
       });
       on(document, 'keyup', (event) => {
-        if (event.code !== 'Space') return;
-        if (this.game.state === 'playing') event.preventDefault();
+        if (!isSpace(event)) return;
+        if (this.spaceHeld && reelTarget(event.target)) event.preventDefault();
         this.spaceHeld = false;
+      });
+      on(document, 'focusout', (event) => {
+        // Leaving the reel releases only the keyboard, never another pointer.
+        if (reelTarget(event.target)) this.spaceHeld = false;
       });
       for (const target of [ui.track, ui.holdButton, ui.scenery]) {
         target.addEventListener('selectstart', (event) => event.preventDefault());
@@ -1853,6 +1874,7 @@ export function mountLake(root, bridge) {
       const release = (event) => this.pointers.delete(event.pointerId);
       on(window, 'pointerup', release);
       on(window, 'pointercancel', release);
+      on(root, 'lostpointercapture', release);
       ui.holdButton.addEventListener('contextmenu', (event) => event.preventDefault());
       ui.track.addEventListener('contextmenu', (event) => event.preventDefault());
     }
@@ -2048,6 +2070,18 @@ export function mountLake(root, bridge) {
         },
         () => (this.feedback && !this.feedback.completed ? 'skip' : 'cast'),
       );
+      ui.overlayCheck.textContent = bridge.text('checkSaved');
+      ui.overlayExit.textContent = bridge.text('back');
+      bindOverlayAction(
+        ui.overlayRecovery,
+        (label) => {
+          const recovery = bridge.notice?.recovery;
+          if (recovery && label === recovery.label) recovery.run();
+        },
+        () => bridge.notice?.recovery?.label,
+      );
+      bindOverlayAction(ui.overlayCheck, () => bridge.checkSaved());
+      bindOverlayAction(ui.overlayExit, () => bridge.exit());
       bindOverlayAction(ui.overlaySecondary, () => this.returnToIdle());
       bindOverlayAction(ui.overlayBasket, () => {
         if (this.state !== 'success' || this.paused) return;
@@ -2099,6 +2133,20 @@ export function mountLake(root, bridge) {
       ui.reduceFeedback.addEventListener('change', () => this.updateFeedbackPreferences());
       this.bindJournalTabs();
       on(document, 'keydown', (event) => {
+        if (
+          event.key === 'Tab' &&
+          !ui.overlay.hidden &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey
+        ) {
+          const buttons = [...ui.overlay.querySelectorAll('button:not([disabled]):not([hidden])')];
+          const current = buttons.indexOf(document.activeElement);
+          if (current < 0 || (event.shiftKey ? current === 0 : current === buttons.length - 1)) {
+            event.preventDefault();
+            (event.shiftKey ? buttons.at(-1) : buttons[0])?.focus();
+          }
+        }
         if (event.key === 'Escape' && !ui.settingsModal.hidden) this.closeSettings();
         if (event.key === 'Escape' && !ui.skillModal.hidden) this.closeSkills();
         if (event.key === 'Escape' && !ui.shopModal.hidden) this.closeShop();
@@ -2107,15 +2155,14 @@ export function mountLake(root, bridge) {
         if (event.key === 'Escape' && !ui.locationModal.hidden) this.closeLocations();
         if (event.key === 'Escape' && !ui.contractsModal.hidden) this.closeContracts();
       });
-      on(window, 'blur', () => {
+      const leave = () => {
         this.catchSound.stop();
         this.pause();
-      });
+      };
+      on(window, 'blur', leave);
+      on(window, 'pagehide', leave);
       on(document, 'visibilitychange', () => {
-        if (document.hidden) {
-          this.catchSound.stop();
-          this.pause();
-        }
+        if (document.hidden) leave();
       });
       this.buildRainEffect();
       this.setSceneLocation();
@@ -3095,7 +3142,10 @@ export function mountLake(root, bridge) {
       return 1000 + this.level * 50;
     }
     returnToIdle() {
-      if (['success', 'failed'].includes(this.state)) this.resetCast();
+      if (['success', 'failed', 'cancelled'].includes(this.state)) {
+        this.resetCast();
+        ui.startButton.focus();
+      }
     }
     resetCast() {
       this.clearCatchFeedback();
@@ -3581,7 +3631,47 @@ export function mountLake(root, bridge) {
   let confirmedProfile = structuredClone(game.profile),
     profileRevision = '',
     collectionBlocked = bridge.blocked();
+  function focusOverlay() {
+    if (ui.overlay.hidden || document.hidden || !document.hasFocus()) return;
+    const active = document.activeElement;
+    if (ui.overlay.contains(active)) return;
+    if (
+      active === document.body ||
+      root.contains(active) ||
+      active?.closest('.lake-platform-controls')
+    ) {
+      // A held key must not activate a newly exposed action or the covered save button.
+      ui.overlayTitle.tabIndex = -1;
+      ui.overlayTitle.focus({ preventScroll: true });
+    }
+  }
+  on(window, 'focus', focusOverlay);
   function syncCast() {
+    const wasHidden = ui.overlay.hidden;
+    syncProgress();
+    if (ui.overlay.hidden) return;
+    const notice = bridge.notice;
+    const recovery = notice?.recovery;
+    const status = bridge.snapshot().status;
+    const paused = game.paused && status !== 'saving' && status !== 'running';
+    if (notice && paused) ui.overlayText.textContent = notice.message;
+    ui.overlayNotice.toggleAttribute('hidden', !notice || paused);
+    if (notice && !paused) ui.overlayNotice.textContent = notice.message;
+    ui.overlayButton.toggleAttribute('hidden', Boolean(recovery));
+    ui.overlayRecovery.toggleAttribute('hidden', !recovery);
+    if (recovery) ui.overlayRecovery.textContent = recovery.label;
+    const check =
+      paused &&
+      !recovery &&
+      !bridge.readonly() &&
+      ['paused', 'partial', 'readonly'].includes(status);
+    ui.overlayCheck.toggleAttribute('hidden', !check);
+    ui.overlayCheck.toggleAttribute('disabled', bridge.busy());
+    ui.overlayExit.toggleAttribute('hidden', !paused);
+    if (!paused && bridge.blocked()) ui.overlayButton.toggleAttribute('disabled', true);
+    if (wasHidden) focusOverlay();
+  }
+  function syncProgress() {
     if (collectionBlocked !== bridge.blocked()) {
       collectionBlocked = bridge.blocked();
       if (!ui.catalogModal.hidden) game.renderCatalog();
@@ -3621,7 +3711,7 @@ export function mountLake(root, bridge) {
       ui.overlay.toggleAttribute('hidden', false);
       ui.catchArt.toggleAttribute('hidden', true);
       ui.overlayBasket.toggleAttribute('hidden', true);
-      ui.overlaySecondary.toggleAttribute('hidden', true);
+      ui.overlaySecondary.toggleAttribute('hidden', false);
       ui.overlayIcon.textContent = '';
       ui.overlayTitle.textContent = bridge.text('cancelled');
       ui.overlayText.textContent = '';

@@ -32,6 +32,7 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
           currently_available: false,
           availability,
           model_types: found ? ['chat_completions'] : [],
+          usable_types: [],
           requested_type_supported: false,
         }),
       ),
@@ -70,6 +71,9 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
           currently_available: true,
           availability: 'available',
           model_types: ['chat_completions', 'responses'],
+          usable_types: ['chat_completions', 'responses'],
+          chat_minimum_chars: 20,
+          auto_ignore_unsupported_parameters: true,
           requested_type_supported: true,
         });
       }),
@@ -91,6 +95,7 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
     expect(
       await dialog.findByText('Create a site API key, then enter it in your client.'),
     ).toBeVisible();
+    expect(await dialog.findByText('Unsupported sampling parameters may be ignored')).toBeVisible();
     expect(dialog.getByRole('link', { name: 'Create key' })).toHaveAttribute('href', '/keys');
     expect(dialog.getByText(/Allowed at L2/)).toBeVisible();
     expect(
@@ -111,7 +116,7 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
     expect(dialog.getByRole('button', { name: 'Copy cURL' })).toBeVisible();
     expect(dialog.getByRole('link', { name: 'Open request debugging' })).toHaveAttribute(
       'href',
-      `/debug?model=${encodeURIComponent('[公益]openai/gpt-5.4')}`,
+      `/debug?model=${encodeURIComponent('[公益]openai/gpt-5.4')}&model_type=chat_completions`,
     );
   });
 });

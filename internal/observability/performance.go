@@ -26,6 +26,8 @@ type performanceSeries struct {
 	slowCount                                        int64
 	slowMax                                          time.Duration
 	slowShape                                        *LogReadShape
+	lake                                             *LakeCheckpointPerformance
+	chat                                             *ChatPerformance
 	total, first                                     latencyHistogram
 	activeSince                                      time.Time
 	activeTime                                       time.Duration
@@ -80,23 +82,26 @@ func (h latencyHistogram) percentile(count, percent int64) int64 {
 }
 
 type PerformanceRow struct {
-	Route        string        `json:"route"`
-	Method       string        `json:"method,omitempty"`
-	Completed    int64         `json:"completed"`
-	ServerErrors int64         `json:"server_errors,omitempty"`
-	Failures     int64         `json:"failures,omitempty"`
-	Canceled     int64         `json:"canceled,omitempty"`
-	Deadlines    int64         `json:"deadlines,omitempty"`
-	SlowCount    int64         `json:"slow_count,omitempty"`
-	SlowestShape *LogReadShape `json:"slowest_shape,omitempty"`
-	Active       int64         `json:"active"`
-	Peak         int64         `json:"peak"`
-	ActiveMS     int64         `json:"active_ms"`
-	P50MS        int64         `json:"p50_ms"`
-	P95MS        int64         `json:"p95_ms"`
-	P99MS        int64         `json:"p99_ms"`
-	MaxMS        int64         `json:"max_ms"`
-	FirstP95MS   int64         `json:"first_response_p95_ms,omitempty"`
+	Route           string                     `json:"route"`
+	Method          string                     `json:"method,omitempty"`
+	Completed       int64                      `json:"completed"`
+	ServerErrors    int64                      `json:"server_errors,omitempty"`
+	Failures        int64                      `json:"failures,omitempty"`
+	Canceled        int64                      `json:"canceled,omitempty"`
+	Deadlines       int64                      `json:"deadlines,omitempty"`
+	SlowCount       int64                      `json:"slow_count,omitempty"`
+	SlowMaxMS       int64                      `json:"slow_max_ms,omitempty"`
+	Chat            *ChatPerformance           `json:"chat,omitempty"`
+	LakeCheckpoints *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
+	SlowestShape    *LogReadShape              `json:"slowest_shape,omitempty"`
+	Active          int64                      `json:"active"`
+	Peak            int64                      `json:"peak"`
+	ActiveMS        int64                      `json:"active_ms"`
+	P50MS           int64                      `json:"p50_ms"`
+	P95MS           int64                      `json:"p95_ms"`
+	P99MS           int64                      `json:"p99_ms"`
+	MaxMS           int64                      `json:"max_ms"`
+	FirstP95MS      int64                      `json:"first_response_p95_ms,omitempty"`
 }
 
 type HTTPPerformance struct {
@@ -118,14 +123,15 @@ type PoolPerformanceWindow struct {
 }
 
 type PerformanceWindow struct {
-	HTTP     HTTPPerformance       `json:"http"`
-	Pools    PoolPerformanceWindow `json:"db_pools"`
-	WindowMS int64                 `json:"window_ms"`
-	Rows     []PerformanceRow      `json:"routes"`
-	DBInUse  int                   `json:"db_in_use"`
-	DBOpen   int                   `json:"db_open"`
-	DBWaits  int64                 `json:"db_waits"`
-	DBWaitMS int64                 `json:"db_wait_ms"`
+	WriterVersion int                   `json:"writer_version"`
+	HTTP          HTTPPerformance       `json:"http"`
+	Pools         PoolPerformanceWindow `json:"db_pools"`
+	WindowMS      int64                 `json:"window_ms"`
+	Rows          []PerformanceRow      `json:"routes"`
+	DBInUse       int                   `json:"db_in_use"`
+	DBOpen        int                   `json:"db_open"`
+	DBWaits       int64                 `json:"db_waits"`
+	DBWaitMS      int64                 `json:"db_wait_ms"`
 }
 
 type performanceContextKey struct{}
@@ -135,6 +141,10 @@ func NewPerformance() *Performance {
 }
 
 type performanceResult struct {
+	chat                       *chatSample
+	origin                     *chatOrigin
+	status                     int
+	checkpoint                 *checkpointSample
 	failed, canceled, deadline bool
 	shape                      *LogReadShape
 }
@@ -170,6 +180,12 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 			p.http.Active--
 			p.http.Completed++
 		}
+		if result.chat != nil {
+			s.addChat(result)
+		}
+		if result.checkpoint != nil {
+			s.addCheckpoint(result.status, result.checkpoint)
+		}
 		if result.failed {
 			s.failed++
 		}
@@ -198,7 +214,8 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		key := performanceKey{performanceRoute(r.URL.Path), performanceMethod(r.Method)}
-		finish := p.begin(key)
+		finish := p.beginSample(key)
+		var checkpoint *checkpointSample
 		writer := &performanceWriter{ResponseWriter: w, started: started}
 		returned := false
 		defer func() {
@@ -207,10 +224,26 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 			if !writer.responded {
 				first = elapsed
 			}
-			finish(elapsed, first, !returned || writer.status >= 500, r.Context().Err() != nil)
+			finish(elapsed, first, performanceResult{
+				failed:   !returned || writer.status >= 500,
+				canceled: r.Context().Err() != nil,
+				status:   writer.status, checkpoint: checkpoint,
+				chat: writer.chat, origin: writer.origin,
+			})
 		}()
 		root := "http." + key.method + "." + key.route
 		ctx := context.WithValue(p.Context(r.Context()), connectionRootKey{}, root)
+		if key.method == http.MethodPost && key.route == "/v1/chat/completions" {
+			writer.chat, _ = ctx.Value(chatKey{}).(*chatSample)
+			if writer.chat == nil {
+				writer.chat = &chatSample{}
+				ctx = context.WithValue(ctx, chatKey{}, writer.chat)
+			}
+		}
+		if key.method == http.MethodPost && isCheckpoint(r.URL.Path) {
+			checkpoint = &checkpointSample{}
+			ctx = context.WithValue(ctx, checkpointKey{}, checkpoint)
+		}
 		next.ServeHTTP(writer, r.WithContext(ctx))
 		returned = true
 	})
@@ -251,11 +284,13 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 		s.accrue(now)
 		row := PerformanceRow{
 			Route: key.route, Method: key.method, Completed: s.count,
-			ServerErrors: s.failed, Canceled: s.canceled, Deadlines: s.deadlines, SlowCount: s.slowCount, SlowestShape: s.slowShape, Active: s.active, Peak: s.peak,
+			ServerErrors: s.failed, Canceled: s.canceled, Deadlines: s.deadlines,
+			SlowCount: s.slowCount, SlowMaxMS: s.slowMax.Milliseconds(), SlowestShape: s.slowShape,
+			Active: s.active, Peak: s.peak,
 			ActiveMS: s.activeTime.Milliseconds(),
 			P50MS:    s.total.percentile(s.count, 50), P95MS: s.total.percentile(s.count, 95),
 			P99MS: s.total.percentile(s.count, 99), MaxMS: s.total.max.Milliseconds(),
-			FirstP95MS: s.first.percentile(s.count, 95),
+			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake, Chat: s.chat,
 		}
 		if key.method == "" {
 			row.Failures, row.ServerErrors = s.failed, 0
@@ -296,7 +331,8 @@ func (p *Performance) Run(ctx context.Context, stats func() (sql.DBStats, sql.DB
 			}
 			pools := PoolPerformanceWindow{Writer: delta(writer, previousWriter), Reader: delta(reader, previousReader)}
 			emit(PerformanceWindow{
-				WindowMS: now.Sub(since).Milliseconds(), Rows: rows, HTTP: http, Pools: pools,
+				WriterVersion: 2,
+				WindowMS:      now.Sub(since).Milliseconds(), Rows: rows, HTTP: http, Pools: pools,
 				DBInUse: writer.InUse + reader.InUse, DBOpen: writer.OpenConnections + reader.OpenConnections,
 				DBWaits:  pools.Writer.Waits + pools.Reader.Waits,
 				DBWaitMS: ((writer.WaitDuration - previousWriter.WaitDuration) + (reader.WaitDuration - previousReader.WaitDuration)).Milliseconds(),
@@ -308,6 +344,8 @@ func (p *Performance) Run(ctx context.Context, stats func() (sql.DBStats, sql.DB
 
 type performanceWriter struct {
 	http.ResponseWriter
+	chat      *chatSample
+	origin    *chatOrigin
 	started   time.Time
 	first     time.Duration
 	status    int
@@ -318,6 +356,9 @@ func (w *performanceWriter) Unwrap() http.ResponseWriter { return w.ResponseWrit
 func (w *performanceWriter) WriteHeader(status int) {
 	if status >= 200 && !w.responded {
 		w.responded, w.status, w.first = true, status, time.Since(w.started)
+		if w.chat != nil {
+			w.origin = w.chat.pending.Load()
+		}
 	}
 	w.ResponseWriter.WriteHeader(status)
 }
@@ -362,6 +403,11 @@ func performanceRoute(path string) string {
 	switch path {
 	case "/healthz", "/readyz":
 		return "health"
+	case "/api/gacha/actions", "/api/gacha/entry", "/api/gacha/state", "/api/rewards/redeem",
+		"/api/activities/loans", "/api/activities/thursday/contributions", "/api/activities/welfare/claims",
+		"/api/limited-activities/picture-book/exchange", "/api/donations", "/api/caller-key/regenerate",
+		"/api/auth/discord/callback", "/api/auth/logout", "/api/auth/mfa/verify":
+		return path
 	case "/api/session", "/api/me", "/api/usage", "/api/config", "/api/homepage",
 		"/api/home/game-summary", "/api/games", "/api/checkin", "/api/checkin/game",
 		"/api/charity/models", "/api/models", "/api/model-preflight", "/api/caller-key", "/api/announcements", "/api/events":
@@ -379,7 +425,7 @@ func performanceRoute(path string) string {
 			default:
 				return "game.whale-haven"
 			}
-		case "blackjack", "bidding", "likes", "linklink", "rps", "fishing", "lake-notes", "gacha", "steady-catch", "gwent":
+		case "blackjack", "bidding", "likes", "linklink", "rps", "bluewhale", "fishing", "lake-notes", "gacha", "steady-catch", "gwent":
 			if path == "/api/games/"+game+"/leaderboard" {
 				return "game." + game + ".leaderboard"
 			}

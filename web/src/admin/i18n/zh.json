@@ -1394,6 +1394,12 @@
       "pendingChanges": "待保存 {{count}} 项修改",
       "saveAll": "保存所有修改",
       "discardAll": "放弃修改",
+      "discardOne": "放弃这项修改",
+      "discardOneTitle": "放弃这项未保存的修改？",
+      "discardScope": "放弃全部 {{count}} 项",
+      "discardTitle": "放弃这 {{count}} 项未保存的修改？",
+      "discardHelp": "只清除本页下列修改，包括搜索时隐藏的项目。已保存的设置和其他标签页不受影响。",
+      "keepEdits": "保留修改",
       "saved": "设置已保存。",
       "changedElsewhere": "其他页面已保存这些设置。请逐项核对，选好后再保存。",
       "dependencies": {

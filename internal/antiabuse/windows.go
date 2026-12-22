@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/charityrouting"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 type windowEvent struct {
@@ -68,7 +69,7 @@ func resetDone(k windowKey, w *violationWindow, now int64, c Config) {
 // restore uses durable facts without replaying any penalty. It removes only
 // events outside the current windows and refuses an over-capacity live store.
 func (s *Service) restore() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(observability.WorkerContext(context.Background(), "abuse_windows"), 30*time.Second)
 	defer cancel()
 	tx, err := s.config.Database.BeginTx(ctx, nil)
 	if err != nil {

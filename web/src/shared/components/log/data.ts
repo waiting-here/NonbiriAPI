@@ -1,3 +1,7 @@
+import {
+  OPTIONAL_SAMPLING_PARAMETERS,
+  type OptionalSamplingParameter,
+} from '@shared/requestParameters';
 import { validManagementSearch, exceedsSearchLimit } from '@shared/utils/textLimits';
 import {
   validDiscordID as validLogDiscordID,
@@ -102,8 +106,32 @@ export const AUTOMATIC_ACTIONS = [
 ] as const;
 export type AutomaticAction = (typeof AUTOMATIC_ACTIONS)[number];
 
+export interface IgnoredParameters {
+  count: number;
+  names: OptionalSamplingParameter[];
+}
+
+function ignoredParameters(value: unknown): IgnoredParameters | null {
+  if (value == null) return null;
+  const info = record(value, ['count', 'names'], 'ignored parameter summary');
+  if (
+    !Array.isArray(info.names) ||
+    info.names.length > OPTIONAL_SAMPLING_PARAMETERS.length ||
+    info.names.length !== info.count
+  )
+    return invalidResponse('ignored parameter count');
+  const names = info.names.map((item) =>
+    oneOf(item, OPTIONAL_SAMPLING_PARAMETERS, 'ignored parameter'),
+  );
+  if (new Set(names).size !== names.length) return invalidResponse('duplicate ignored parameter');
+  return { count: names.length, names };
+}
+
 interface LogRowCommon {
+  auto_ignore_unsupported_parameters?: boolean | null;
+  ignored_parameters?: IgnoredParameters | null;
   rejection_detail?: RejectionDetail | null;
+  suggest_model_change?: boolean;
   requested_streaming?: boolean | null;
   automatic_actions?: AutomaticAction[] | null;
   phase: 'handler' | 'pre_handler';
@@ -157,6 +185,7 @@ export interface UserCharityLogRow extends LogRowCommon {
 export type UserLogRow = UserSelfLogRow | UserCharityLogRow;
 
 export interface RejectionDetail {
+  parameter_source?: 'client' | 'personal_setting' | 'charity_setting';
   suggestion?: string | null;
   field: string;
   reason: string;
@@ -185,6 +214,7 @@ export interface StewardLogRow extends LogRowCommon, LogOrigin {
 export type RoleLogRow = UserLogRow | AdminLogRow | StewardLogRow;
 
 interface LogAttemptCommon {
+  ignored_parameters?: IgnoredParameters | null;
   error_diagnostics?: FailureDiagnostics | null;
   attempt_seq: string;
   result_kind: 'response' | 'synthetic';
@@ -302,7 +332,10 @@ const COMMON_ROW_FIELDS = [
   ...REQUIRED_ROW_FIELDS,
   'requested_streaming',
   'automatic_actions',
+  'auto_ignore_unsupported_parameters',
+  'ignored_parameters',
   'rejection_detail',
+  'suggest_model_change',
 ] as const;
 const ATTEMPT_FIELDS = [
   'attempt_seq',
@@ -321,6 +354,7 @@ const ATTEMPT_FIELDS = [
 const REQUIRED_MANAGEMENT_ATTEMPT_FIELDS = [...ATTEMPT_FIELDS, 'usage_total_mismatch'] as const;
 const MANAGEMENT_ATTEMPT_FIELDS = [
   ...REQUIRED_MANAGEMENT_ATTEMPT_FIELDS,
+  'ignored_parameters',
   'donation_id',
   'donation_key_id',
   'error_diagnostics',
@@ -565,11 +599,17 @@ function commonRow(root: WireRecord, redactedDisplay = false): LogRowCommon {
   return {
     ...rejection(root),
     rejection_detail: rejectionDetail(root),
+    ...(root.suggest_model_change === true ? { suggest_model_change: true } : {}),
     requested_streaming:
       root.requested_streaming == null
         ? null
         : boolean(root.requested_streaming, 'requested streaming'),
     automatic_actions: normalizeAutomaticActions(root.automatic_actions),
+    auto_ignore_unsupported_parameters:
+      root.auto_ignore_unsupported_parameters == null
+        ? null
+        : boolean(root.auto_ignore_unsupported_parameters, 'automatic sampling policy'),
+    ignored_parameters: ignoredParameters(root.ignored_parameters),
     id: opaqueID(root.id, 'req_', 'request log id'),
     route_kind: oneOf(root.route_kind, ROUTE_KINDS, 'log route kind'),
     caller_result_class: resultClass,
@@ -649,11 +689,20 @@ function rejectionDetail(root: WireRecord): RejectionDetail | null {
   if (root.rejection_detail === undefined || root.rejection_detail === null) return null;
   const detail = record(
     root.rejection_detail,
-    ['field', 'reason', 'suggestion'],
+    ['field', 'reason', 'suggestion', 'parameter_source'],
     'rejection detail',
     ['field', 'reason'],
   );
   return {
+    ...(detail.parameter_source == null
+      ? {}
+      : {
+          parameter_source: oneOf(
+            detail.parameter_source,
+            ['client', 'personal_setting', 'charity_setting'] as const,
+            'parameter source',
+          ),
+        }),
     field: string(detail.field, 'rejection field', { min: 1 }),
     reason: string(detail.reason, 'rejection description', { min: 1 }),
     suggestion: nullableString(detail.suggestion ?? null, 'rejection suggestion', { min: 1 }),
@@ -750,6 +799,7 @@ function commonAttempt(root: WireRecord, redactedDisplay = false): LogAttemptCom
     error_diagnostics: normalizeFailure(root.error_diagnostics, {
       includeProviderReason: !redactedDisplay,
     }),
+    ignored_parameters: ignoredParameters(root.ignored_parameters),
     attempt_seq: decimal(root.attempt_seq, 'attempt sequence', { positive: true }),
     result_kind: resultKind,
     endpoint_key_id: nullableDecimalID(root.endpoint_key_id, 'endpoint key id'),
@@ -786,7 +836,7 @@ function commonAttempt(root: WireRecord, redactedDisplay = false): LogAttemptCom
 export function normalizeUserLogAttempt(value: unknown): UserLogAttempt {
   const root = record(
     value,
-    [...ATTEMPT_FIELDS, 'endpoint_note', 'key_note', 'error_diagnostics'],
+    [...ATTEMPT_FIELDS, 'endpoint_note', 'key_note', 'error_diagnostics', 'ignored_parameters'],
     'user log attempt',
     [...ATTEMPT_FIELDS, 'endpoint_note', 'key_note'],
   );

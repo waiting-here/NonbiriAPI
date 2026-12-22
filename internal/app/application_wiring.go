@@ -213,6 +213,7 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 	var assistantCodex *codexauth.Manager
 	performance := observability.NewPerformance()
 	store.SetConnectionObserver(performance)
+	startupContext = observability.WorkerContext(performance.Context(startupContext), "startup")
 	store.SetManagementCapture(managementlog.CaptureEventID)
 	defer func() {
 		if built != nil {
@@ -339,7 +340,7 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 		return nil, fmt.Errorf("create outbound return marker: %w", err)
 	}
 	outbound.SetReturnMarker(marker)
-	returnAlerts = returnmarker.NewRecorder(workerContext, marker, adminAlertRepository.RecordReturnDetected)
+	returnAlerts = returnmarker.NewRecorder(observability.WorkerContext(workerContext, "return_alerts"), marker, adminAlertRepository.RecordReturnDetected)
 	donationReview, err := initializeDonationReview(startupContext, store.ReadDB(), vault)
 	if err != nil {
 		return nil, fmt.Errorf("initialize donation review identities: %w", err)
@@ -777,17 +778,20 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 		return nil, fmt.Errorf("start assistant model runtime: %w", err)
 	}
 	assistant.Start()
-	if err := gameRuntimes.StartWorker(workerContext); err != nil {
+	if err := gameRuntimes.StartWorker(observability.WorkerContext(workerContext, "game")); err != nil {
 		return nil, fmt.Errorf("start game workers: %w", err)
 	}
-	lifecycleCancel, lifecycleDone, err := startLifecycleWorker(workerContext, lifecycleCoordinator)
+	lifecycleCancel, lifecycleDone, err := startLifecycleWorker(observability.WorkerContext(workerContext, "lifecycle"), lifecycleCoordinator)
 	if err != nil {
 		return nil, fmt.Errorf("start account lifecycle worker: %w", err)
 	}
 	failures := make(chan error, 1)
 	rankingContext, rankingCancel := context.WithCancel(workerContext)
 	rankingDone := make(chan struct{})
-	go func() { defer close(rankingDone); rankingService.Run(rankingContext) }()
+	go func() {
+		defer close(rankingDone)
+		rankingService.Run(observability.WorkerContext(rankingContext, "rankings"))
+	}()
 	audits.Start(workerContext)
 	activityEngines.Start(workerContext, failures, func() { readiness.failed.Store(true) })
 	performanceDone := make(chan struct{})
@@ -798,12 +802,15 @@ func buildApplicationWithRuntimeOptions(startupContext context.Context, cfg *con
 		})
 	}()
 	app.performanceDone = performanceDone
-	_, app.managementDone = startManagementCleanup(workerContext, managementHistory)
+	_, app.managementDone = startManagementCleanup(observability.WorkerContext(workerContext, "management_cleanup"), managementHistory)
 	app.readiness, app.handler, app.failures = readiness, performance.Wrap(handler), failures
 	app.lifecycleCancel, app.lifecycleDone = lifecycleCancel, lifecycleDone
 	app.rankingCancel, app.rankingDone = rankingCancel, rankingDone
 	app.discordDone = make(chan struct{})
-	go func() { defer close(app.discordDone); access.Run(workerContext) }()
+	go func() {
+		defer close(app.discordDone)
+		access.Run(observability.WorkerContext(workerContext, "discord_access"))
+	}()
 	return app, nil
 }
 

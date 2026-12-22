@@ -216,7 +216,7 @@ func (f *embeddingHTTPFixture) exec(t *testing.T, statement string, args ...any)
 	return id
 }
 
-func (f *embeddingHTTPFixture) ownLogJSON(t *testing.T, id string) []byte {
+func (f *embeddingHTTPFixture) ensureUserSession(t *testing.T) {
 	t.Helper()
 	if len(f.userCookies) == 0 {
 		const token = "model_http_log_session_01234567890123456789"
@@ -225,6 +225,11 @@ func (f *embeddingHTTPFixture) ownLogJSON(t *testing.T, id string) []byte {
 		f.exec(t, `INSERT INTO sessions(token_hash,user_id,last_seen_at,expires_at,absolute_expires_at,created_at,cred_gen) VALUES(?,?,?,?,?,?,?)`, fmt.Sprintf("%x", digest), f.userID, now, now+3600, now+3600, now, "model-log-session")
 		f.userCookies = []*http.Cookie{{Name: auth.UserSessionCookieName, Value: token}}
 	}
+}
+
+func (f *embeddingHTTPFixture) ownLogJSON(t *testing.T, id string) []byte {
+	t.Helper()
+	f.ensureUserSession(t)
 	response := testApplicationRequest(t, f.app.handler, "GET", auditUserHost, "/api/logs/"+id, "", f.userCookies, nil)
 	if response.Code != http.StatusOK || !json.Valid(response.Body.Bytes()) {
 		t.Fatalf("own log read: %d %s", response.Code, response.Body)

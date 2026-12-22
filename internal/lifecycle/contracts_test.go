@@ -8,7 +8,7 @@ import (
 )
 
 func TestFrozenBoundsAndHeldObjectKinds(t *testing.T) {
-	if SchemaVersion != 43 || CollectionLimit != 10_000 || MaxExportBytes != 16<<20 || WorkerBatchLimit != 100 {
+	if SchemaVersion != 44 || CollectionLimit != 10_000 || MaxExportBytes != 16<<20 || WorkerBatchLimit != 100 {
 		t.Fatalf("frozen bounds changed: schema=%d collection=%d bytes=%d batch=%d",
 			SchemaVersion, CollectionLimit, MaxExportBytes, WorkerBatchLimit)
 	}
@@ -87,7 +87,7 @@ func TestExportEndpointAndDonationSchemasAreClosed(t *testing.T) {
 	}, "kind", "channel_id", "name")
 
 	assertClosedJSONKeys(t, SessionHeaderExport{}, "name", "idle_seconds", "format")
-	assertClosedJSONKeys(t, ModelExport{}, "session_headers", "cloudflare_proxy_enabled", "model_types", "transport_rule", "role_policy", "id", "provider", "model", "full_name", "route_strategy", "silent_retry", "flatten_tool_calls", "created_at", "updated_at", "bindings")
+	assertClosedJSONKeys(t, ModelExport{}, "session_headers", "auto_ignore_unsupported_parameters", "cloudflare_proxy_enabled", "model_types", "transport_rule", "role_policy", "id", "provider", "model", "full_name", "route_strategy", "silent_retry", "flatten_tool_calls", "created_at", "updated_at", "bindings")
 	assertClosedJSONKeys(t, DonationExport{}, "owner_hidden_at",
 		"id", "status", "description", "review_result", "keys", "created_at", "updated_at")
 	assertClosedJSONKeys(t, DonationKeyExport{},

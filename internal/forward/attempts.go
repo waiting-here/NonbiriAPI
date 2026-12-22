@@ -14,6 +14,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/donationquota"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 	"github.com/waiting-here/NonbiriAPI/internal/returnmarker"
 	"github.com/waiting-here/NonbiriAPI/internal/smartbackoff"
@@ -89,8 +90,8 @@ func (service *Service) runAttempts(
 		claimInput := claim.ClaimInput{
 			RequestID: accepted.ID, ActorUserID: userID, AttemptSeq: index + 1, Purpose: plan.purpose,
 			Candidate: claim.Candidate{
-				Authorization: candidate.Authorization,
-				EndpointID:    candidate.EndpointID, EndpointKeyID: candidate.EndpointKeyID,
+				Authorization: candidate.Authorization, IgnoredSampling: candidate.ignoredSampling,
+				EndpointID: candidate.EndpointID, EndpointKeyID: candidate.EndpointKeyID,
 				ConnectorType: candidate.ConnectorType, CanonicalBaseURL: candidate.CanonicalBaseURL,
 				UpstreamModelID: candidate.UpstreamModelID, Policy: candidate.Policy,
 			},
@@ -110,7 +111,7 @@ func (service *Service) runAttempts(
 					floor = outputFloor(choice)
 				}
 				claimInput.BalancedCandidates = append(claimInput.BalancedCandidates, claim.BalancedCandidate{
-					Candidate: claim.Candidate{Authorization: choice.Authorization, EndpointID: choice.EndpointID, EndpointKeyID: choice.EndpointKeyID,
+					Candidate: claim.Candidate{Authorization: choice.Authorization, IgnoredSampling: choice.ignoredSampling, EndpointID: choice.EndpointID, EndpointKeyID: choice.EndpointKeyID,
 						ConnectorType: choice.ConnectorType, CanonicalBaseURL: choice.CanonicalBaseURL,
 						UpstreamModelID: choice.UpstreamModelID, Policy: choice.Policy},
 					DonationKeyID:    choice.DonationKeyID,
@@ -264,7 +265,7 @@ func (service *Service) runAttempts(
 			stream.armHeartbeat()
 		}
 		prepared := candidate.prepared
-		attemptRequest := prepared.source(request).borrowForAttempt()
+		attemptRequest := candidate.borrowRequest(request)
 		if attemptRequest == nil {
 			dispatch.Clear()
 			run.completeUndeliveredSynthetic(parent, service, handle, "request snapshot unavailable")
@@ -362,6 +363,7 @@ func (service *Service) runAttempts(
 		if service.errorScope != nil {
 			attemptContext = service.errorScope(attemptContext, accepted.ID, index+1)
 		}
+		observability.MarkChatAttempt(parent)
 		result := protocolConnector.Attempt(attemptContext, connector.AttemptInput{
 			Operation: attemptRequest.operation,
 			Target:    dispatch.Target(), Credential: credential, Ingress: attemptRequest.chat, Embedding: attemptRequest.embedding, Image: attemptRequest.image, Decision: attemptRequest.decision, Inference: attemptRequest.inference,
@@ -390,6 +392,9 @@ func (service *Service) runAttempts(
 		run.result, run.hasResult = result, true
 		settleContext, cancel := context.WithTimeout(context.WithoutCancel(attemptContext), service.settlement)
 		outcome := attemptOutcome(result)
+		if candidate.ignoredSampling != 0 {
+			outcome.RequestWritten = diagnostic.RequestWritten(attemptContext)
+		}
 		diagnostic.ProtocolComplete(attemptContext, outcome.ProtocolSuccess)
 		failureFacts := diagnostic.Finish(attemptContext, result.Success, result.Committed, result.Usage.Present, result.UpstreamStatus, result.Diagnostic, string(result.FailureOrigin))
 		if failureFacts != nil {

@@ -105,8 +105,11 @@
 }
 .settings-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: var(--nb-space-5);
+}
+.settings-content > :not([hidden], [inert]) ~ :not([hidden], [inert]) {
+  margin-block-start: var(--nb-space-5);
 }
 .settings-content .nb-panel__body {
   padding: var(--nb-space-4);
@@ -200,10 +203,34 @@
 .settings-composite .nb-field__help {
   display: none;
 }
+.settings-discard-list {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.settings-discard-list li + li {
+  margin-block-start: var(--nb-space-2);
+}
+.settings-editor-panel[inert],
+.settings-multiline-editor[inert] {
+  visibility: hidden;
+  overflow: clip;
+  block-size: 0;
+  min-block-size: 0;
+  pointer-events: none;
+}
+.settings-multiline-editor[inert] {
+  order: 1;
+}
+.settings-content .nb-fields__grid:has(> .settings-multiline-editor[inert]) {
+  margin-block-end: calc(-1 * var(--nb-space-4));
+}
+.settings-multiline-editor > :not([inert]) ~ :not([inert]) {
+  margin-block-start: var(--nb-space-3);
+}
 .settings-multiline-editor {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--nb-space-3);
   min-width: 0;
 }
 .settings-multiline-toolbar {

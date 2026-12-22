@@ -652,10 +652,10 @@ SET state='dispatched',dispatched_at=? WHERE id=? AND state='claimed'`, at, hand
 // createRequestLogTx is used when acceptance has just created the request.
 func (s *Service) createRequestLogTx(ctx context.Context, tx *sql.Tx, requestID string) error {
 	result, err := tx.ExecContext(ctx, `INSERT INTO request_logs(
-logical_request_id,user_id,model,route_kind,started_at,requested_streaming,automatic_actions)
-SELECT r.id,r.user_id,r.model_snapshot,r.route_kind,r.created_at,?,0
+logical_request_id,user_id,model,route_kind,started_at,requested_streaming,automatic_actions,ignored_sampling)
+SELECT r.id,r.user_id,r.model_snapshot,r.route_kind,r.created_at,?,0,?
 FROM logical_requests r JOIN users u ON u.id=r.user_id WHERE r.id=?
-ON CONFLICT(logical_request_id) DO NOTHING`, requestattempt.RequestedStreaming(ctx), requestID)
+ON CONFLICT(logical_request_id) DO NOTHING`, requestattempt.RequestedStreaming(ctx), requestattempt.InitialIgnoredSampling(ctx), requestID)
 	if err != nil {
 		return fmt.Errorf("claim: ensure request log: %w", err)
 	}
@@ -798,11 +798,11 @@ func validClaimInput(input ClaimInput) bool {
 }
 
 func validCandidate(candidate Candidate) bool {
-	return validCandidateIdentity(candidate) && validModelID(candidate.UpstreamModelID)
+	return candidate.IgnoredSampling&^connectorcontract.SamplingAll == 0 && validCandidateIdentity(candidate) && validModelID(candidate.UpstreamModelID)
 }
 
 func validDiscoveryCandidate(candidate Candidate) bool {
-	return candidate.EndpointID >= 0 && candidate.EndpointKeyID >= 0 &&
+	return candidate.IgnoredSampling == 0 && candidate.EndpointID >= 0 && candidate.EndpointKeyID >= 0 &&
 		(candidate.EndpointID == 0) == (candidate.EndpointKeyID == 0) && candidate.ConnectorType.Valid() &&
 		len(candidate.CanonicalBaseURL) > 0 && len(candidate.CanonicalBaseURL) <= MaxBaseURLBytes && candidate.UpstreamModelID == ""
 }

@@ -8,6 +8,32 @@ import {
   userSession,
 } from './support';
 
+test('sign-in help stays on the published terms during a pending account verification', async ({
+  page,
+}) => {
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user', {
+    legal_terms_override_en: '## Appeals\nSee below.\n\n## Contact\nAsk the operator.',
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('nb.lang', 'en');
+    sessionStorage.setItem('nb.pending.elevation', 'export');
+    sessionStorage.setItem('nb.pending.elevation.account', '1');
+    document.cookie = 'nb_elevated=synthetic_unused; Path=/; SameSite=Lax';
+  });
+  const unsafe: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/auth/') || path === '/api/account/export') unsafe.push(path);
+  });
+  await page.goto(`${USER_ORIGIN}/terms#contact`);
+  await expect(page.getByRole('heading', { name: 'Contact' })).toBeFocused();
+  await expect(page.getByText('Ask the operator.')).toBeInViewport();
+  await expect(page).toHaveURL(`${USER_ORIGIN}/terms#contact`);
+  expect(await page.evaluate(() => sessionStorage.getItem('nb.pending.elevation'))).toBe('export');
+  expect(unsafe).toEqual([]);
+});
+
 const states = [
   { locale: 'en', theme: 'light', width: 1440 },
   { locale: 'zh', theme: 'dark', width: 390 },

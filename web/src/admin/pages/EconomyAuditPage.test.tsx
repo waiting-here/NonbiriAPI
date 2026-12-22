@@ -77,6 +77,121 @@ function AuditHistoryControls() {
   );
 }
 
+function clockFixture(start: number) {
+  const fixture = {
+    now: start,
+    available: true,
+    reads: 0,
+    summaries: [] as URLSearchParams[],
+    series: [] as URLSearchParams[],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const { pathname, searchParams } = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.origin,
+      );
+      if (pathname === '/admin/api/session')
+        return response({ admin: { username: 'audit-admin' } });
+      if (pathname === '/admin/api/time-context') {
+        const base = { mode: 'site', offset_minutes: 330 };
+        if (!searchParams.has('clock')) return response(base);
+        fixture.reads++;
+        return response(fixture.available ? { ...base, server_now_ms: fixture.now } : base);
+      }
+      if (pathname.endsWith('/summary')) {
+        fixture.summaries.push(searchParams);
+        return response(summary);
+      }
+      if (pathname.endsWith('/series')) {
+        fixture.series.push(searchParams);
+        return response({ metadata, bucket: searchParams.get('bucket'), data: [] });
+      }
+      throw new Error('Unexpected request');
+    }),
+  );
+  return fixture;
+}
+
+it('uses the site year boundary for presets and keeps the original interval in browser history', async () => {
+  const midnight = Date.parse('2027-01-01T00:00:00+05:30');
+  const site = clockFixture(midnight - 2000);
+  const view = await renderWithProviders(
+    <>
+      <AuditHistoryControls />
+      <EconomyAuditPage />
+    </>,
+    {
+      station: 'admin',
+      role: 'admin',
+      locale: 'en',
+      route: '/economy-audit?asset=game&bucket=day',
+    },
+  );
+  await screen.findByText('No trend data for this interval.');
+  const first = site.summaries[0];
+  expect(first.get('to')).toBe(String(midnight / 1000 - 1));
+  expect(first.get('asset')).toBe('game');
+  await view.user.click(screen.getByRole('button', { name: 'Last 7 days' }));
+  await waitFor(() => expect(site.series.at(-1)?.get('to')).toBe(String(midnight / 1000 - 86400)));
+  site.now = midnight + 1000;
+  await view.user.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(site.series.at(-1)?.get('to')).toBe(String(midnight / 1000)));
+  expect(site.summaries.at(-1)?.get('from')).toBe(String(midnight / 1000 - 7 * 86400));
+  site.now += 86400000;
+  await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
+  await waitFor(() => expect(site.summaries.at(-1)?.toString()).toBe(first.toString()));
+  await view.user.click(screen.getByRole('button', { name: 'Browser forward' }));
+  await waitFor(() => expect(site.summaries.at(-1)?.get('to')).toBe(String(midnight / 1000)));
+  expect(site.reads).toBe(3);
+});
+
+it('requires a fresh clock for relative dates, retries it, and preserves the last successful report on failure', async () => {
+  const site = clockFixture(1_800_000_000_000);
+  site.available = false;
+  const view = await renderWithProviders(<EconomyAuditPage />, {
+    station: 'admin',
+    role: 'admin',
+    locale: 'en',
+  });
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  expect(site.summaries).toHaveLength(0);
+  site.available = true;
+  await view.user.click(retry);
+  await screen.findByText('No trend data for this interval.');
+  site.available = false;
+  await view.user.click(screen.getByRole('button', { name: 'Last 30 days' }));
+  expect(await screen.findByText(/Unable to read site time/)).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Current stock' })).toBeVisible();
+  expect(site.summaries).toHaveLength(1);
+});
+
+it('blocks duplicate filters while keeping the rest of an explicit link, including epoch zero', async () => {
+  const site = clockFixture(1_800_000_000_000);
+  const view = await renderWithProviders(<EconomyAuditPage />, {
+    station: 'admin',
+    role: 'admin',
+    locale: 'en',
+    route: '/economy-audit?from=0&to=7200&asset=game&asset=game&bucket=day',
+  });
+  await screen.findByText('Check the link before running this report');
+  expect(site.summaries).toHaveLength(0);
+  await view.user.selectOptions(screen.getByRole('combobox', { name: 'Asset' }), 'game');
+  await screen.findByText('No trend data for this interval.');
+  await view.user.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(site.series).toHaveLength(2));
+  for (const p of [...site.summaries, ...site.series]) {
+    expect(Object.fromEntries(p)).toMatchObject({
+      asset: 'game',
+      bucket: 'day',
+      from: '0',
+      to: '7200',
+    });
+  }
+  expect(site.reads).toBe(0);
+});
+
 describe('administrator economy audit', () => {
   it.each([
     ['welfare_claim', 'welfare', 'Daily welfare · Claim', true],
@@ -96,7 +211,11 @@ describe('administrator economy audit', () => {
           if (url.pathname === '/admin/api/session')
             return response({ admin: { username: 'audit-admin' } });
           if (url.pathname === '/admin/api/time-context')
-            return response({ mode: 'site', offset_minutes: 330 });
+            return response({
+              mode: 'site',
+              offset_minutes: 330,
+              server_now_ms: 1_800_000_000_000,
+            });
           if (url.pathname.endsWith('/summary')) return response(summary);
           if (url.pathname.endsWith('/channels'))
             return response({
@@ -160,7 +279,7 @@ describe('administrator economy audit', () => {
         ).pathname;
         if (path === '/admin/api/session') return response({ admin: { username: 'audit-admin' } });
         if (path === '/admin/api/time-context')
-          return response({ mode: 'site', offset_minutes: 330 });
+          return response({ mode: 'site', offset_minutes: 330, server_now_ms: 1_800_000_000_000 });
         if (path.endsWith('/summary')) {
           summaryReads++;
           return !recovered
@@ -202,7 +321,7 @@ describe('administrator economy audit', () => {
         ).pathname;
         if (path === '/admin/api/session') return response({ admin: { username: 'audit-admin' } });
         if (path === '/admin/api/time-context')
-          return response({ mode: 'site', offset_minutes: 330 });
+          return response({ mode: 'site', offset_minutes: 330, server_now_ms: 1_800_000_000_000 });
         if (path.endsWith('/summary')) return response(summary);
         if (path.endsWith('/series')) return response({ metadata, bucket: 'hour', data: [] });
         if (path.endsWith('/operations'))
@@ -325,7 +444,7 @@ it('keeps the previous stock visible after a replacement summary times out', asy
       if (url.pathname === '/admin/api/session')
         return response({ admin: { username: 'audit-admin' } });
       if (url.pathname === '/admin/api/time-context')
-        return response({ mode: 'site', offset_minutes: 330 });
+        return response({ mode: 'site', offset_minutes: 330, server_now_ms: 1_800_000_000_000 });
       if (url.pathname.endsWith('/summary')) {
         return url.searchParams.get('bucket') === 'day'
           ? response({ error: { code: 'service_unavailable', message: 'Timed out' } }, 503)
@@ -362,7 +481,7 @@ it('keeps failed retained cursor navigation recoverable through Previous and Ret
       if (url.pathname === '/admin/api/session')
         return response({ admin: { username: 'audit-admin' } });
       if (url.pathname === '/admin/api/time-context')
-        return response({ mode: 'site', offset_minutes: 330 });
+        return response({ mode: 'site', offset_minutes: 330, server_now_ms: 1_800_000_000_000 });
       if (url.pathname.endsWith('/summary')) return response(summary);
       if (url.pathname.endsWith('/series')) return response({ metadata, bucket: 'hour', data: [] });
       if (url.pathname.endsWith('/operations')) {
@@ -450,7 +569,7 @@ it('uses one snapshot for the trend and its ranked sources and drills from net t
       );
       if (u.pathname.endsWith('/session')) return response({ admin: { username: 'audit-admin' } });
       if (u.pathname.endsWith('/time-context'))
-        return response({ mode: 'site', offset_minutes: 330 });
+        return response({ mode: 'site', offset_minutes: 330, server_now_ms: 1_800_000_000_000 });
       reads.push(u);
       if (u.pathname.endsWith('/summary'))
         return response({
@@ -575,7 +694,7 @@ it('looks up the hold behind a release on demand without changing the ledger fil
       if (url.pathname.endsWith('/session'))
         return response({ admin: { username: 'audit-admin' } });
       if (url.pathname.endsWith('/time-context'))
-        return response({ mode: 'site', offset_minutes: 330 });
+        return response({ mode: 'site', offset_minutes: 330, server_now_ms: 1_800_000_000_000 });
       if (url.pathname.endsWith('/summary')) return response(summary);
       if (!url.pathname.endsWith('/operations')) throw Error(url.pathname);
       requests.push(url);
@@ -632,7 +751,7 @@ it('labels a retained summary separately from fresh ledger dates after a timeout
       if (url.pathname.endsWith('/session'))
         return response({ admin: { username: 'audit-admin' } });
       if (url.pathname.endsWith('/time-context'))
-        return response({ mode: 'site', offset_minutes: 330 });
+        return response({ mode: 'site', offset_minutes: 330, server_now_ms: 1_800_000_000_000 });
       const meta = {
         ...metadata,
         from: Number(url.searchParams.get('from')),
@@ -677,7 +796,7 @@ it.each([
       if (url.pathname.endsWith('/session'))
         return response({ admin: { username: 'audit-admin' } });
       if (url.pathname.endsWith('/time-context'))
-        return response({ mode: 'site', offset_minutes: 330 });
+        return response({ mode: 'site', offset_minutes: 330, server_now_ms: 1_800_000_000_000 });
       if (url.pathname.endsWith('/summary')) {
         return response({
           ...summary,
@@ -731,7 +850,7 @@ it.each(['general', 'game'])(
         if (u.pathname.endsWith('/session'))
           return response({ admin: { username: 'audit-admin' } });
         if (u.pathname.endsWith('/time-context'))
-          return response({ mode: 'site', offset_minutes: 330 });
+          return response({ mode: 'site', offset_minutes: 330, server_now_ms: 1_800_000_000_000 });
         if (u.pathname.endsWith('/summary')) return response({ ...summary, metadata: meta });
         if (!u.pathname.endsWith('/operations')) throw Error(u.pathname);
         queries.push(u);

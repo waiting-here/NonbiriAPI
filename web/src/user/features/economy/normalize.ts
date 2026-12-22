@@ -364,7 +364,7 @@ export function normalizeCharityCapabilityModel(value: unknown): CharityCapabili
       'recurring_discount',
       'effective_discount',
     ],
-    ['recent_success'],
+    ['recent_success', 'auto_ignore_unsupported_parameters'],
   );
   const provider = charityModelName(item.provider, 'charity model provider');
   const model = charityModelName(item.model, 'charity model name');
@@ -446,6 +446,9 @@ export function normalizeCharityCapabilityModel(value: unknown): CharityCapabili
     provider,
     model,
     fullName,
+    ...(item.auto_ignore_unsupported_parameters === undefined
+      ? {}
+      : { autoIgnore: bool(item.auto_ignore_unsupported_parameters, 'optional sampling policy') }),
     modelTypes: normalizeModelTypes(item.model_types),
     ...(item.recent_success === undefined
       ? {}

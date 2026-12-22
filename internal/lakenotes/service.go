@@ -200,6 +200,9 @@ func mutateWithProjection[T any](ctx context.Context, s *Service, user int64, ad
 	idempotent := lakePhase(ctx, "idempotency")
 	d, e := idempotency.Begin(ctx, tx, prepared)
 	if errors.Is(e, idempotency.ErrConflict) || errors.Is(e, idempotency.ErrInProgress) {
+		if lakeOperation(ctx) == "lake_checkpoint" {
+			observability.MarkLakeDecision(ctx, observability.LakeReceiptConflict)
+		}
 		e = ErrConflict
 	}
 	idempotent(e)

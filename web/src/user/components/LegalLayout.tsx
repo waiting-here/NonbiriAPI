@@ -95,7 +95,16 @@ function LegalContent({
         <Note>{t('user.legal.authoritativeNotice', { locale: authoritativeName })}</Note>
       )}
       {override !== undefined && (
-        <LegalLayout documentKey={documentKey}>
+        <LegalLayout
+          documentKey={documentKey}
+          help={
+            documentKey === 'terms' && window.location.hash === '#contact'
+              ? override
+                ? 'published'
+                : 'template'
+              : undefined
+          }
+        >
           {override === '' ? children : <LegalSections override={override} />}
         </LegalLayout>
       )}
@@ -103,7 +112,11 @@ function LegalContent({
   );
 }
 
-export function LegalLayout({ documentKey, children }: DocumentProps) {
+export function LegalLayout({
+  documentKey,
+  children,
+  help,
+}: DocumentProps & { help?: 'published' | 'template' }) {
   const { t, i18n } = useTranslation();
   const body = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<Heading[]>([]);
@@ -133,16 +146,26 @@ export function LegalLayout({ documentKey, children }: DocumentProps) {
     return () =>
       nodes.forEach((heading) => heading.querySelector('.legal-heading-anchor')?.remove());
   }, [children, documentKey, i18n.resolvedLanguage]);
+  // This is a navigation hint only. A contact heading can move between
+  // languages or disappear altogether. Keep existing section links intact.
+  const contact =
+    help === 'published'
+      ? (headings.find(({ text }) => /联系|聯繫|聯絡|\bcontacts?\b/i.test(text)) ??
+        headings.find(({ text }) => /申诉|申訴|复核|覆核|\bappeals?\b/i.test(text)))
+      : undefined;
   useLayoutEffect(() => {
     // On a direct visit the browser can try the fragment before the site text
     // arrives. Wait until both the headings and the directory occupy space.
-    const section = headings.find(({ id }) => window.location.hash === '#' + id);
+    const section =
+      window.location.hash === '#contact'
+        ? contact
+        : headings.find(({ id }) => window.location.hash === '#' + id);
     if (!section) return;
     const target = document.getElementById(section.id);
     if (!target || !body.current?.contains(target)) return;
     target.focus({ preventScroll: true });
     target.scrollIntoView?.({ block: 'start' });
-  }, [headings]);
+  }, [contact, headings]);
   const links = (
     <ol>
       {headings.map((heading) => (
@@ -161,27 +184,34 @@ export function LegalLayout({ documentKey, children }: DocumentProps) {
     </ol>
   );
   return (
-    <div className="legal-layout">
-      {headings.length > 0 && (
-        <>
-          <nav className="legal-toc legal-toc--desktop" aria-label={t('user.legal.contents')}>
-            <h2>{t('user.legal.contents')}</h2>
-            {links}
-          </nav>
-          <div className="legal-toc legal-toc--mobile">
-            <Fold
-              title={t('user.legal.contents')}
-              open={directoryOpen}
-              onOpenChange={setDirectoryOpen}
-            >
-              <nav aria-label={t('user.legal.contents')}>{links}</nav>
-            </Fold>
-          </div>
-        </>
-      )}
-      <div className="legal-layout__body" ref={body}>
-        {children}
+    <>
+      {help && !contact ? (
+        <Note>
+          {help === 'template' ? t('user.legal.helpTemplate') : t('user.legal.helpSearch')}
+        </Note>
+      ) : null}
+      <div className="legal-layout">
+        {headings.length > 0 && (
+          <>
+            <nav className="legal-toc legal-toc--desktop" aria-label={t('user.legal.contents')}>
+              <h2>{t('user.legal.contents')}</h2>
+              {links}
+            </nav>
+            <div className="legal-toc legal-toc--mobile">
+              <Fold
+                title={t('user.legal.contents')}
+                open={directoryOpen}
+                onOpenChange={setDirectoryOpen}
+              >
+                <nav aria-label={t('user.legal.contents')}>{links}</nav>
+              </Fold>
+            </div>
+          </>
+        )}
+        <div className="legal-layout__body" ref={body}>
+          {children}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

@@ -13,7 +13,6 @@ import (
 	"io"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -189,7 +188,14 @@ func compileRequestWithDefaultResolver(request *openai.ChatRequest, upstreamMode
 	}()
 	for _, name := range fields {
 		if !allowed[name] {
-			return nil, fieldRejection(request.DiagnosticField(name), "unsupported top-level field")
+			field := request.DiagnosticField(name)
+			if connectorcontract.SamplingField(field) != 0 {
+				return nil, fmt.Errorf("%w: %w", ErrInvalidRequest, &connectorcontract.RequestRejection{
+					Stage: "protocol preflight", Field: field, Reason: "unsupported top-level field",
+					UnsupportedSampling: connectorcontract.SamplingPenalties | connectorcontract.SamplingTopK | connectorcontract.SamplingSeed,
+				})
+			}
+			return nil, fieldRejection(field, "unsupported top-level field")
 		}
 		value, ok := request.RawField(name)
 		if !ok || validateJSON(value) != nil {
@@ -424,71 +430,10 @@ func parseUnitNumber(raw []byte) (json.RawMessage, error) {
 		return nil, ErrInvalidRequest
 	}
 	var number json.Number
-	if json.Unmarshal(trimmed, &number) != nil || !unitDecimalInRange(number.String()) {
+	if json.Unmarshal(trimmed, &number) != nil || !connectorcontract.SamplingTopP.ValidValue(trimmed) {
 		return nil, ErrInvalidRequest
 	}
 	return append(json.RawMessage(nil), trimmed...), nil
-}
-
-// unitDecimalInRange compares a valid JSON number with [0, 1] without first
-// rounding it to binary floating point. That distinction matters at the two
-// boundaries: 1.0000000000000000001 and -1e-10000 are both out of range even
-// though a float64 conversion can round them to 1 and negative zero.
-func unitDecimalInRange(value string) bool {
-	if value == "" {
-		return false
-	}
-	negative := value[0] == '-'
-	if negative {
-		value = value[1:]
-	}
-	exponent := ""
-	if index := strings.IndexAny(value, "eE"); index >= 0 {
-		exponent = value[index+1:]
-		value = value[:index]
-	}
-	integerDigits := len(value)
-	if point := strings.IndexByte(value, '.'); point >= 0 {
-		integerDigits = point
-		value = value[:point] + value[point+1:]
-	}
-	firstNonZero := 0
-	for firstNonZero < len(value) && value[firstNonZero] == '0' {
-		firstNonZero++
-	}
-	if firstNonZero == len(value) {
-		return true
-	}
-	if negative {
-		return false
-	}
-	var exponentValue int64
-	if exponent != "" {
-		parsed, err := strconv.ParseInt(exponent, 10, 64)
-		if err != nil {
-			return exponent[0] == '-'
-		}
-		exponentValue = parsed
-	}
-	// Compare exponentValue+(integerDigits-firstNonZero) with 1 without
-	// performing an addition that a deliberately huge exponent could overflow.
-	boundaryExponent := int64(1 - (integerDigits - firstNonZero))
-	if exponentValue < boundaryExponent {
-		return true
-	}
-	if exponentValue > boundaryExponent {
-		return false
-	}
-	significant := value[firstNonZero:]
-	if significant[0] != '1' {
-		return false
-	}
-	for index := 1; index < len(significant); index++ {
-		if significant[index] != '0' {
-			return false
-		}
-	}
-	return true
 }
 
 func parseStop(raw []byte) ([]string, error) {

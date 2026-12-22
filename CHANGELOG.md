@@ -4,6 +4,40 @@ All notable changes to NonbiriAPI are documented here.
 
 Each version entry describes its source and compatibility boundary; a release tag is not an upgrade authorization.
 
+## 1.6.2
+
+### Before you upgrade
+
+- Back up the stopped service and run the [offline upgrade](docs/database-upgrades.md) explicitly. The service requires **schema 66**. Allow temporary space and time to build request history indexes. Rehearse on a consistent copy before setting the maintenance window.
+- Upgrading from v1.6.1 preserves Fat Fish levels and tickets. **Starting on schema 64 or earlier still resets Fat Fish.** [Export designs before stopping the old site and check the refund rules](docs/database-upgrades.md#fat-fish-data-loss-in-schema-65).
+- Account export advances to **format 44**. Log CSVs append three columns for the model setting, count and names of omitted parameters. Keep unknowns distinct from false or zero. Review [request diagnostics](docs/api-contract.md#optional-parameter-diagnostics) and local privacy notices. Older records stay unchanged.
+- Reload open tabs to pick up the new editors, model directory and time checks. Automatic omission stays off on upgraded and new models unless someone enables it.
+
+### Choosing and configuring models
+
+- Check which models you can use for a specific operation. Carry that choice into setup examples and debugging. Shared chat examples meet the configured minimum length. Eligible refusals link to alternative models you can use.
+- Owners of personal models and authorized staff for shared models can allow omission of six [optional sampling fields](docs/gateway-model-controls.md). A route that preserves the complete request takes priority. Only valid caller fields known to be unsupported qualify. An upstream refusal never triggers a reduced retry. Enabling this can change outputs, repeatability and usage, including charges for calls that previously stopped locally.
+- Preview possible omissions in the debugger. Check actual names in the request log without recording their values there. See whether a rejected parameter came from the caller or a setting. Review which targets can use automatic caching before enabling it.
+- When two tabs edit a personal model, load the latest revision and reconcile conflicting fields without losing unrelated edits. Model quota, pricing and cache controls stay readable in narrow panels.
+
+### Logs and site management
+
+- Keep unsent search changes while inspecting a request. See which filters apply to the displayed results and exports. Follow a detail link without silently dropping conditions. Downloads also work when the menu closes in WebKit.
+- Use the site clock for audit periods and the Beijing Thursday schedule. Correct invalid audit links before querying. Preserve a document's editing position across languages and review hidden settings before discarding changes.
+- Save a blank private announcement and preserve titles in both languages. You can save text while the site time zone is unavailable. An unchanged expiry keeps its original timestamp. Publish stays disabled while the expiry is hidden.
+- The announcement form pauses editing until creation finishes. If the result is uncertain, retry the same draft or explicitly start another.
+- Read-only stewards see the actions available to them. Home announcement preferences remain usable if the archive fails to load. Mobile visitors can read the site name and find help before signing in.
+
+### Games
+
+- In Lake Notes, Space activates the focused button. Leaving during cast start or resume keeps the game paused on return. See when the last moves did not save, retry a progress read before the next cast and reach controls on smaller screens.
+- Blue Whale keeps a voyage suspended if you leave during launch. Game warnings and draw controls fit smaller screens.
+
+### Operations
+
+- Narrow request log searches can use recent time ranges or selective attempt indexes. Cleanup batches expired request logs and keeps the existing cutoff, protections and settlement rules. See [local measurements and limits](docs/performance-validation.md).
+- [Minute aggregates](docs/deployment.md#reading-the-minute-aggregates) distinguish writer occupancy from waiting, show filter categories for slow searches, separate platform and upstream 401, 429 and 503 replies on Chat Completions, and count checkpoint conflict reasons.
+
 ## 1.6.1
 
 ### Before you upgrade

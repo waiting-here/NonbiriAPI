@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/pagination"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/ddl"
 )
 
 const errorIndexName = "idx_request_logs_caller_error_started"

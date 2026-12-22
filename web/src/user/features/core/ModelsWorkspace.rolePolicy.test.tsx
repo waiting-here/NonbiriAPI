@@ -30,7 +30,10 @@ function json(body: unknown, status = 200) {
     headers: { 'Content-Type': 'application/json' },
   });
 }
-function fixture(save?: (body: Record<string, unknown>) => Promise<Response>) {
+function fixture(
+  save?: (body: Record<string, unknown>) => Promise<Response>,
+  concurrent?: { latest: Record<string, unknown>; failRead?: boolean },
+) {
   let current = { ...original, role_policy: { default_action: 'native', rules: {} } };
   const writes: Record<string, unknown>[] = [];
   vi.stubGlobal(
@@ -52,7 +55,14 @@ function fixture(save?: (body: Record<string, unknown>) => Promise<Response>) {
             native_extension_paths: { mode: 'replace', values: [] },
             excluded_request_fields: [],
           });
-        if (url.pathname === '/api/models/' + original.id) return json(current);
+        if (url.pathname === '/api/models/' + original.id) {
+          if (concurrent?.failRead && writes.length)
+            return json(
+              { error: { code: 'temporarily_unavailable', message: 'Unavailable' } },
+              503,
+            );
+          return json(current);
+        }
         if (url.pathname.endsWith('/bindings'))
           return json({ bindings: [], binding_revision: '1' });
         if (url.pathname.endsWith('/binding-candidates'))
@@ -62,12 +72,16 @@ function fixture(save?: (body: Record<string, unknown>) => Promise<Response>) {
       if ((method === 'PATCH' || method === 'POST') && url.pathname.startsWith('/api/models')) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         writes.push(body);
+        if (concurrent && writes.length === 1) {
+          current = { ...current, ...concurrent.latest, revision: '2' };
+          return json({ error: { code: 'conflict', message: 'Changed' } }, 409);
+        }
         const wire = { ...body };
         delete wire.expected_revision;
         current = {
           ...current,
           ...wire,
-          revision: '2',
+          revision: concurrent ? '3' : '2',
           full_name:
             String(body.provider ?? current.provider) + '/' + String(body.model ?? current.model),
         };
@@ -115,6 +129,126 @@ async function addRule(
 afterEach(() => vi.unstubAllGlobals());
 
 describe('personal model role editor', () => {
+  it('merges a rename onto a newer policy and only saves against the reviewed revision', async () => {
+    const concurrent = { latest: { auto_ignore_unsupported_parameters: true } };
+    const f = fixture(undefined, concurrent);
+    const view = await renderEditor();
+    const save = () => screen.getByRole('button', { name: 'Save' });
+    const name = screen.getByRole('textbox', { name: 'Model name' });
+    await view.user.clear(name);
+    await view.user.type(name, 'renamed');
+    await view.user.click(save());
+    const load = await screen.findByRole('button', { name: 'Load latest' });
+    expect(save()).toBeDisabled();
+    await view.user.click(save());
+    expect(f.writes).toHaveLength(1);
+    await view.user.click(load);
+    await screen.findByText(/Loaded the latest settings and kept your edits/);
+    expect(name).toHaveValue('renamed');
+    expect(
+      screen.getByRole('switch', { name: 'Automatically ignore unsupported optional parameters' }),
+    ).toBeChecked();
+    expect(f.writes).toHaveLength(1);
+    await view.user.click(save());
+    await waitFor(() => expect(f.writes).toHaveLength(2));
+    expect(f.writes[1]).toMatchObject({ model: 'renamed', expected_revision: '2' });
+    expect(f.writes[1]).not.toHaveProperty('auto_ignore_unsupported_parameters');
+  });
+  it('keeps a pending rename after a failed refresh and retries only the read', async () => {
+    const concurrent = { latest: { silent_retry: true }, failRead: true };
+    const f = fixture(undefined, concurrent);
+    const view = await renderEditor();
+    const name = screen.getByRole('textbox', { name: 'Model name' });
+    await view.user.clear(name);
+    await view.user.type(name, 'next');
+    await view.user.click(screen.getByRole('button', { name: 'Save' }));
+    const load = await screen.findByRole('button', { name: 'Load latest' });
+    await view.user.click(load);
+    await waitFor(() => expect(load).toBeEnabled());
+    expect(name).toHaveValue('next');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    concurrent.failRead = false;
+    await view.user.click(load);
+    await screen.findByText(/Loaded the latest settings and kept your edits/);
+    expect(name).toHaveValue('next');
+    expect(f.writes).toHaveLength(1);
+  });
+  it('does not resend an edit that is already current in the other tab', async () => {
+    const f = fixture(undefined, { latest: { auto_ignore_unsupported_parameters: true } });
+    const view = await renderEditor();
+    await view.user.click(
+      screen.getByRole('switch', { name: 'Automatically ignore unsupported optional parameters' }),
+    );
+    await view.user.click(screen.getByRole('button', { name: 'Save' }));
+    await view.user.click(await screen.findByRole('button', { name: 'Load latest' }));
+    await screen.findByText(/Your draft matches the latest settings/);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(f.writes).toHaveLength(1);
+  });
+  it.each(['Use my draft', 'Use saved value'])(
+    'lets an owner choose “%s” for a concurrent name change without combining the names',
+    async (choice) => {
+      const f = fixture(undefined, {
+        latest: { provider: 'other', full_name: 'other/' + original.model },
+      });
+      const view = await renderEditor();
+      const name = screen.getByRole('textbox', { name: 'Model name' });
+      await view.user.clear(name);
+      await view.user.type(name, 'requested');
+      await view.user.click(
+        screen.getByRole('switch', {
+          name: 'Automatically ignore unsupported optional parameters',
+        }),
+      );
+      const save = () => screen.getByRole('button', { name: 'Save' });
+      await view.user.click(save());
+      await view.user.click(await screen.findByRole('button', { name: 'Load latest' }));
+      await screen.findByText('You both edited these settings');
+      expect(save()).toBeDisabled();
+      const comparison = within(screen.getByRole('group', { name: 'Calling name' }));
+      expect(comparison.getByText('other/' + original.model)).toBeVisible();
+      expect(comparison.getByText(original.provider + '/requested')).toBeVisible();
+      await view.user.click(screen.getByRole('button', { name: choice }));
+      await view.user.click(save());
+      await waitFor(() => expect(f.writes).toHaveLength(2));
+      expect(f.writes[1]).toMatchObject({
+        expected_revision: '2',
+        auto_ignore_unsupported_parameters: true,
+        ...(choice === 'Use my draft'
+          ? { provider: original.provider, model: 'requested' }
+          : { provider: 'other', model: original.model }),
+      });
+    },
+  );
+  it('enables automatic omission only on an explicit edit and clears the dirty state on discard', async () => {
+    const f = fixture();
+    const view = await renderEditor();
+    const toggle = screen.getByRole('switch', {
+      name: 'Automatically ignore unsupported optional parameters',
+    });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(
+      /presence_penalty.*frequency_penalty.*temperature.*top_p.*top_k.*seed.*reproducibility/,
+    );
+    await view.user.click(toggle);
+    expect(toggle).toBeChecked();
+    await view.user.click(screen.getByRole('button', { name: /^Discard/ }));
+    expect(toggle).not.toBeChecked();
+    expect(f.writes).toHaveLength(0);
+    await view.user.click(toggle);
+    await view.user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(f.writes).toHaveLength(1));
+    expect(f.writes[0]).toMatchObject({
+      expected_revision: original.revision,
+      auto_ignore_unsupported_parameters: true,
+    });
+    await waitFor(() =>
+      expect(view.queryClient.getQueryData(coreKeys.model(user.id, original.id))).toMatchObject({
+        revision: '2',
+        auto_ignore_unsupported_parameters: true,
+      }),
+    );
+  });
   it('creates a model with native handling and no extra role rules', async () => {
     const f = fixture();
     const view = await renderEditor(true);
@@ -129,6 +263,7 @@ describe('personal model role editor', () => {
     await waitFor(() => expect(f.writes).toHaveLength(1));
     expect(f.writes[0].model_types).toEqual(['chat_completions']);
     expect(f.writes[0].route_strategy).toBe('cache_balanced');
+    expect(f.writes[0]).not.toHaveProperty('auto_ignore_unsupported_parameters');
     expect(f.writes[0].role_policy).toEqual({ default_action: 'native', rules: {} });
     await waitFor(() =>
       expect(screen.getByRole('searchbox', { name: 'Search service names' })).toHaveFocus(),

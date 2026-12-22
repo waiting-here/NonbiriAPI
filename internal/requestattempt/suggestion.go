@@ -2,6 +2,80 @@ package requestattempt
 
 import "strings"
 
+// NormalizeDetail rebuilds every caller-visible explanation from a closed
+// vocabulary. Historical data and provider text cannot supply advice.
+func NormalizeDetail(detail *RejectionDetail) *RejectionDetail {
+	if detail == nil {
+		return nil
+	}
+	safe := NewDetail(detail.Field, detail.Reason)
+	if safe == nil || !parameterField(safe.Field) {
+		return safe
+	}
+	switch detail.ParameterSource {
+	case "personal_setting":
+		safe.Suggestion = "The model settings supplied this field. Check request defaults and overrides on your model and its endpoint."
+	case "charity_setting":
+		safe.Suggestion = "The shared model settings supplied this field. Choose another model or ask an operator to check request adaptation on the model and its bindings."
+	case "client":
+		safe.Suggestion = clientParameterSuggestion(safe.Field, safe.Reason, safe.Suggestion)
+	default:
+		return safe
+	}
+	safe.ParameterSource = detail.ParameterSource
+	return safe
+}
+
+func parameterField(field string) bool {
+	switch field {
+	case "presence_penalty", "frequency_penalty", "temperature", "top_p", "top_k", "seed",
+		"reasoning_effort", "reasoning", "reasoning.effort", "thinking", "thinking.type", "thinking.display", "thinking.budget_tokens",
+		"cache_control", "messages[].content[].cache_control", "messages[role=tool].content[].cache_control", "tools[].cache_control",
+		"prompt_cache_key", "prompt_cache_retention":
+		return true
+	}
+	return false
+}
+
+func clientParameterSuggestion(field, reason, fallback string) string {
+	switch reason {
+	case "unsupported effort value":
+		return "Select a valid effort in your client or omit the field for automatic selection. Recognized values are none, minimal, low, medium, high, xhigh and max. Availability depends on the model."
+	case "effort is not enabled for this model":
+		return "Use automatic reasoning effort in your client or choose a model that supports the requested level. To disable reasoning, select a model that allows it."
+	case "expected an ephemeral cache marker", "cache lifetime must be 5m or 1h":
+		return "Check the cache marker in your client. Use type ephemeral and omit ttl or set it to 5m or 1h."
+	case "configured provider omits top_p when temperature is present":
+		return "Send only one of temperature and top_p from your client or choose a model that supports both."
+	case "configured provider requires a value from 0 to 1":
+		return "Set this parameter in your client to a number from 0 through 1."
+	case "expected a number within the supported sampling range":
+		switch field {
+		case "temperature":
+			return "Set temperature in your client to a number from 0 through 2."
+		case "top_p":
+			return "Set this parameter in your client to a number from 0 through 1."
+		case "presence_penalty", "frequency_penalty":
+			return "Set the penalty to a number from -2 through 2."
+		}
+	case "configured provider would omit this field", "unsupported top-level field",
+		"cache mapping is not enabled for this model", "sampling parameter is not supported by this model",
+		"field cannot be represented by this connector", "Responses fields cannot be represented by the selected Chat protocol":
+		switch field {
+		case "presence_penalty", "frequency_penalty":
+			return "Stop sending this penalty in your client. Setting it to 0 still sends it. Choose a model that supports it if you need it."
+		case "reasoning", "reasoning_effort", "reasoning.effort":
+			return "This protocol cannot preserve the reasoning setting. Choose a model that supports it or omit the setting in your client."
+		case "temperature", "top_k", "top_p", "seed":
+			return "Omit this sampling parameter in your client or select a model that supports it."
+		}
+		if strings.HasSuffix(field, "cache_control") {
+			return "Your client sent a cache marker. Choose a model that supports it or stop sending the marker in your client."
+		}
+	}
+	return fallback
+}
+
 const unsupportedOptionSuggestion = "Omit this option. To keep it, choose a model that supports it or ask an operator to check the model's upstream bindings."
 
 // Suggestions are derived from the same bounded server-authored reason. A

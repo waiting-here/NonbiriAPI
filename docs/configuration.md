@@ -318,7 +318,9 @@ RPM and concurrency settings update the shared in-process controllers immediatel
 
 The user site loads `GET /api/config?view=site` for the site name and logo, donation notices, `legal_authoritative_locale`, `maintenance_mode`, `registration_open`, `artwork_r18_disabled` and `announcement_epoch`. This view omits all four legal documents.
 
-Privacy and Terms share a separate request to `GET /api/config`, which also returns the four override strings. An empty string for the selected document and language selects the embedded template. If loading fails, readers can retry. If a refresh fails, the last successfully loaded version stays visible with a warning. Both user endpoints are available anonymously, including during maintenance.
+Privacy and Terms share a separate request to `GET /api/config`, which also returns the four override strings. An empty string for the selected document and language selects the embedded template. If loading fails, readers can retry. If a refresh fails, the last successfully loaded version stays visible with a warning. Both user views are available anonymously, including during maintenance.
+
+Sign-in help links to `/terms#contact`. Give your terms a clear heading such as “Contact” or “Appeals” so visitors can jump to it in either language. The link never treats a privacy address as an appeal channel. Without scripts, visitors can search the published terms via `GET /api/config?view=terms-text` on the user site.
 
 The admin host still serves the full projection at `GET /admin/api/config` after administrator authentication. These responses exclude operational rate limits, Discord gate IDs, alert preferences and secrets.
 
@@ -356,6 +358,12 @@ Failed discovery displays a dedicated explanation and, while its diagnostic reco
 ## Card collection activity
 
 The Gacha Simulator entry is hidden by default and can be shown in its administrator settings. The display switch does not disable the activity URL. Eligible signed-in users can use the activity when the site is operational and its timezone is configured. Its dedicated administrator page uses `GET/POST /admin/api/gacha` for rules, prices, quotas, pools and saved presets. The generic activity master switch does not close this permanent collection activity. Only published limited pools use schedules; installation does not publish a limited pool automatically. See [the activity guide](gacha.md).
+
+## Optional parameters and automatic cache defaults
+
+To tolerate client sampling parameters that some targets cannot handle, open **Advanced behavior** for a personal model or **Advanced request settings** for a shared one. [Automatic omission](request-admission.md#optional-sampling-parameters) is a per-model setting. It is off initially. Check the effect on usage and reproducibility with the people using the model. Use a manual exclusion only when you want to remove the parameter on every route.
+
+For an automatic cache marker, open **Request adaptation** and review the listed Chat targets. A standard ephemeral marker with no TTL uses five minutes. A one-hour marker must come before any five-minute breakpoints. Switching the defaults group from inheritance to a local empty replacement also shadows other inherited defaults. [Review the whole group](api-contract.md#cache-compatibility-preview) before saving. Existing local overrides are never removed by an upgrade.
 
 ## Managed session headers
 

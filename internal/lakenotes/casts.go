@@ -505,9 +505,11 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 			return CastResult{}, e
 		}
 		if c.generation != generation || c.revision != expected {
+			observability.MarkLakeDecision(ctx, observability.LakeControlChanged)
 			return CastResult{}, ErrConflict
 		}
 		if castEnded(c.state) {
+			observability.MarkLakeDecision(ctx, observability.LakeEnded)
 			return CastResult{}, ErrConflict
 		}
 		settings, gateErr := s.qualifiedTx(ctx, tx, user, now.Unix())
@@ -532,10 +534,14 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 			return out, e
 		}
 		if c.state.Paused {
+			observability.MarkLakeDecision(ctx, observability.LakePaused)
 			return CastResult{}, ErrConflict
 		}
 		states, e := decodeEdges(c, in)
 		if e != nil {
+			if errors.Is(e, ErrConflict) {
+				observability.MarkLakeDecision(ctx, observability.LakeDiscontinuous)
+			}
 			return CastResult{}, e
 		}
 		if e = c.accrue(now.UnixNano()); e != nil {
@@ -543,6 +549,7 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 		}
 		budget := uint64(c.elapsed/int64(time.Second))*60 + uint64(c.elapsed%int64(time.Second))*60/uint64(time.Second) + 120
 		if in.ToTick > budget {
+			observability.MarkLakeDecision(ctx, observability.LakeAheadOfClock)
 			return CastResult{}, ErrConflict
 		}
 		row, e := profileTx(ctx, tx, user, false, now.Unix())
@@ -589,6 +596,7 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 			return result, readErr
 		}
 		if current.Cast.Generation != in.Generation {
+			observability.MarkLakeDecision(ctx, observability.LakeReplayChanged)
 			return result, ErrConflict
 		}
 		if current.Cast.Readonly && !castEnded(result.Value.Cast.State) {
@@ -598,6 +606,18 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 			result.Value.Cast.State.Held = false
 			result.Value.Cast.RecoveryAction = current.Cast.RecoveryAction
 			result.Value.Profile.Readonly = current.Profile.Readonly
+			// The UI also observes the profile after replay. Both copies must
+			// expose the same pause while retaining the receipt's own progress.
+			if active := result.Value.Profile.Cast; active != nil && active.ID == id {
+				*active = result.Value.Cast
+			}
+		}
+	}
+	if e == nil && result.Value.Cast.Readonly && !castEnded(result.Value.Cast.State) {
+		if result.Replayed {
+			observability.MarkLakeDecision(ctx, observability.LakeReadOnlyReplay)
+		} else {
+			observability.MarkLakeDecision(ctx, observability.LakeStopped)
 		}
 	}
 	return result, e

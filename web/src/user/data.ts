@@ -79,6 +79,7 @@ export interface PlatformModel {
   silent_retry: boolean;
   /** Experimental logical-model policy. */
   flatten_tool_calls: boolean;
+  auto_ignore_unsupported_parameters?: boolean;
   binding_count: number;
   created_at: string;
   updated_at: string;
@@ -505,6 +506,14 @@ export function normalizePlatformModel(value: unknown): PlatformModel {
     full_name: requiredText(recordValue(record, 'full_name'), 160, 'model full name'),
     route_strategy: routeStrategy(recordValue(record, 'route_strategy')),
     silent_retry: requiredBoolean(recordValue(record, 'silent_retry'), 'silent-retry policy'),
+    ...(record.auto_ignore_unsupported_parameters === undefined
+      ? {}
+      : {
+          auto_ignore_unsupported_parameters: requiredBoolean(
+            record.auto_ignore_unsupported_parameters,
+            'optional sampling policy',
+          ),
+        }),
     flatten_tool_calls: requiredBoolean(
       recordValue(record, 'flatten_tool_calls'),
       'tool-call policy',
@@ -865,6 +874,7 @@ export interface UpdateModelInput {
   silent_retry?: boolean;
   /** Experimental logical-model policy; the server validates connector support. */
   flatten_tool_calls?: boolean;
+  auto_ignore_unsupported_parameters?: boolean;
 }
 
 /**

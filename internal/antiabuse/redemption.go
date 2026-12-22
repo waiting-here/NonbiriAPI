@@ -9,6 +9,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/charityrouting"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/idempotency"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 // RedemptionAttempt contains only a classified outcome. GraceCampaign is a
@@ -70,7 +71,7 @@ func (s *Service) Redeem(parent context.Context, user int64, mutate RedemptionMu
 	}
 }
 
-func (s *Service) redemptionTx(ctx context.Context, user int64, mutate RedemptionMutation, retired bool) (bool, bool, error) {
+func (s *Service) redemptionTx(ctx context.Context, user int64, mutate RedemptionMutation, retired bool) (_, _ bool, resultErr error) {
 	if s.closed {
 		return false, false, charityrouting.ErrUnavailable
 	}
@@ -78,11 +79,11 @@ func (s *Service) redemptionTx(ctx context.Context, user int64, mutate Redemptio
 	if now < 0 || now > 253402300799 {
 		return false, false, charityrouting.ErrInvariant
 	}
-	tx, err := s.config.Database.BeginTx(ctx, nil)
+	tx, finish, err := observability.BeginMeasuredTx(ctx, s.config.Database, nil, "reward_redemption")
 	if err != nil {
 		return false, false, err
 	}
-	defer tx.Rollback()
+	defer func() { finish(resultErr) }()
 	reader := &transactionConfig{ctx: ctx, tx: tx}
 	cfg := readConfig(reader)
 	if reader.err != nil {

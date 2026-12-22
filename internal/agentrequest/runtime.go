@@ -13,6 +13,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/diagnostic"
 	"github.com/waiting-here/NonbiriAPI/internal/egress"
 	"github.com/waiting-here/NonbiriAPI/internal/flowcontrol"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 )
 
@@ -48,7 +49,7 @@ func New(c Config) (*Runtime, error) {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(observability.WorkerContext(context.Background(), "assistant_requests"))
 	return &Runtime{codex: c.Codex, chatgpt: c.ChatGPT, activeProviders: map[int64]string{}, adminAuthorize: c.AdminAuthorize, db: c.DB, readDB: c.ReadDB, stack: c.Stack, flow: c.Flow, secrets: c.Secrets, now: c.Now, authorize: c.Authorize, onEvent: c.OnEvent, context: ctx, cancel: cancel, changed: make(chan struct{}), active: map[int64]context.CancelFunc{}, failures: map[int64]error{}}, nil
 }
 func (r *Runtime) signal() {
@@ -102,7 +103,7 @@ func (r *Runtime) Close() error {
 func (r *Runtime) emit(id int64, client, state string) {
 	r.signal()
 	if r.onEvent != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(observability.WorkerContext(context.Background(), "assistant_requests"), 2*time.Second)
 		queue, _ := r.Queue(ctx, id)
 		cancel()
 		r.onEvent(Event{RequestID: id, ClientRequestID: client, State: state, Queue: queue})
@@ -319,7 +320,7 @@ func (r *Runtime) recordDispatchFailure(ctx context.Context, id int64, err error
 	r.signal()
 }
 func (r *Runtime) failPending(id int64, code string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(observability.WorkerContext(context.Background(), "assistant_requests"), 5*time.Second)
 	defer cancel()
 	_, err := r.db.ExecContext(ctx, "UPDATE agent_requests SET state='failed',error_code=?,completed_at=MAX(created_at,?) WHERE id=? AND state='pending'", code, r.now().UnixMilli(), id)
 	r.mu.Lock()
@@ -361,7 +362,7 @@ func (r *Runtime) Run(ctx context.Context, in Input) (Result, error) {
 	}
 	result, err := r.Wait(ctx, request.ID)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		cleanup, cancel := context.WithTimeout(observability.WorkerContext(context.Background(), "assistant_requests"), 5*time.Second)
 		_ = r.Cancel(cleanup, request.ID)
 		cancel()
 	}

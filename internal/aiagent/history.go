@@ -96,7 +96,7 @@ func historyItems(ops []Operation, outcome managementlog.Outcome, code string) [
 		// Only known field names are retained; model-produced values and arbitrary keys are never copied.
 		for _, field := range []string{"content", "name", "enabled", "description", "models", "targets", "decision", "handling", "note", "level", "balance", "permissions", "limits", "reason", "ban_until", "expires_at", "base_url", "weight", "priority", "quota", "failure_policy", "filter", "all",
 			"provider", "model", "pricing", "discount", "flatten_tool_calls", "cloudflare_proxy_enabled", "cloudflare_proxy_mode",
-			"recurring_discount", "session_headers", "model_types", "transport_rule", "role_policy", "excluded_request_fields",
+			"recurring_discount", "session_headers", "model_types", "transport_rule", "role_policy", "excluded_request_fields", "auto_ignore_unsupported_parameters",
 			"token_reserve_credits", "allowed_levels", "public_description", "route_strategy", "affinity_ttl_seconds",
 			"endpoint_limit", "rpm_limit", "concurrency_limit", "light_rpm_limit", "light_concurrency_limit", "global_rpm_limit",
 			"lang", "discord_gate_policy", "target", "direction", "amount", "duration_seconds", "donation_scope", "threshold"} {

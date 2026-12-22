@@ -28,6 +28,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes"
 	"github.com/waiting-here/NonbiriAPI/internal/limitedactivities"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/rewards"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
@@ -234,15 +235,15 @@ func (a *activityRuntime) Start(parent context.Context, failures chan<- error, u
 	a.workers.Add(4)
 	go func() {
 		defer a.workers.Done()
-		a.whale.RunForaging(ctx)
+		a.whale.RunForaging(observability.WorkerContext(ctx, "foraging"))
 	}()
 	go func() {
 		defer a.workers.Done()
-		a.rewards.Run(ctx, func(error) { slog.Error("reward delivery worker encountered an operational failure") })
+		a.rewards.Run(observability.WorkerContext(ctx, "rewards"), func(error) { slog.Error("reward delivery worker encountered an operational failure") })
 	}()
 	go func() {
 		defer a.workers.Done()
-		if err := a.images.Run(ctx); ctx.Err() == nil {
+		if err := a.images.Run(observability.WorkerContext(ctx, "images")); ctx.Err() == nil {
 			if unavailable != nil {
 				unavailable()
 			}
@@ -257,6 +258,7 @@ func (a *activityRuntime) Start(parent context.Context, failures chan<- error, u
 	}()
 	go func() {
 		defer a.workers.Done()
+		ctx := observability.WorkerContext(ctx, "inactivity")
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for {

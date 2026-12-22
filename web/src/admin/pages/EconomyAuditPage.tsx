@@ -19,7 +19,7 @@ import {
   useEconomyText,
 } from '../features/economyaudit/copy';
 import { useAuditAddress } from '../features/economyaudit/useAuditAddress';
-import { PeriodPicker } from '../features/economyaudit/PeriodPicker';
+import { PeriodPicker, RepairAuditLink } from '../features/economyaudit/PeriodPicker';
 import { AuditErrorState, Coverage } from '../features/economyaudit/AuditParts';
 import { Overview, Stock } from '../features/economyaudit/Overview';
 import { Trend } from '../features/economyaudit/Trend';
@@ -65,11 +65,12 @@ export function EconomyAuditPage() {
     tabs.current?.scrollIntoView?.({ block: 'start' });
   }, [location.key]);
 
+  const ready = !!account && !address.rejected && !address.needsClock;
   const summary = useQuery({
     queryKey: ['admin', account, 'economy-summary', filter],
     queryFn: ({ signal }) => stationSessionWrite(client, 'admin', () => getSummary(filter, signal)),
     staleTime: 0,
-    enabled: !!account,
+    enabled: ready,
     retry: false,
     refetchInterval: retryDelay,
   });
@@ -91,7 +92,7 @@ export function EconomyAuditPage() {
       ? cleanupPath(summary.data.metadata)
       : null;
   const supplement =
-    !!account &&
+    ready &&
     !waiting &&
     !retained &&
     (observed || (!!summary.error && independentReadAllowed(summary.error)));
@@ -221,6 +222,32 @@ export function EconomyAuditPage() {
   }
   if (session.error && (!account || !independentReadAllowed(session.error)))
     return <ErrorState error={session.error} onRetry={() => void session.refetch()} />;
+  if (!ready)
+    return (
+      <div className="page economy-audit">
+        <PageHeader title={copy('common.audit.economy')} />
+        {address.rejected ? (
+          <RepairAuditLink key={location.key} address={address} />
+        ) : address.clock.error ? (
+          <>
+            {independentReadAllowed(address.clock.error) && (
+              <p>
+                {t(
+                  '无法读取站点时间，尚未查询。',
+                  'Unable to read site time. No report was requested.',
+                )}
+              </p>
+            )}
+            <AuditErrorState
+              error={address.clock.error}
+              onRetry={() => void address.clock.refetch()}
+            />
+          </>
+        ) : (
+          <LoadingState />
+        )}
+      </div>
+    );
   return (
     <div className="page economy-audit">
       <PageHeader title={copy('common.audit.economy')} />

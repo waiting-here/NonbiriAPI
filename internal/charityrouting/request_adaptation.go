@@ -142,7 +142,8 @@ func (s *Service) GetAdaptation(ctx context.Context, role roleKind, actorID, mod
 			return adaptationConfigurationView{}, err
 		}
 	}
-	if _, err := readStoredModelTx(ctx, tx, modelID); err != nil {
+	model, err := readStoredModelTx(ctx, tx, modelID)
+	if err != nil {
 		return adaptationConfigurationView{}, err
 	}
 	if bindingID > 0 {
@@ -163,6 +164,7 @@ func (s *Service) GetAdaptation(ctx context.Context, role roleKind, actorID, mod
 	if err != nil {
 		return adaptationConfigurationView{}, err
 	}
+	view.CacheImpact = s.charityCacheImpactTx(ctx, tx, role, scope, model, bindingID)
 	if err := tx.Commit(); err != nil {
 		return adaptationConfigurationView{}, ErrUnavailable
 	}

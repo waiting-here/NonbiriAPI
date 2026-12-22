@@ -55,6 +55,7 @@
 }
 
 .nb-workflow-price-reference-body {
+  container: price-reference / inline-size;
   max-height: 40rem;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -62,6 +63,13 @@
 
 .nb-workflow-price-reference .nb-table {
   min-width: 0;
+}
+
+/* The price picker is a narrow second pane even on a large desktop. */
+@container price-reference (width < 24rem) {
+  .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
 }
 
 .charity-management .nb-pager button,

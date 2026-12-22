@@ -57,7 +57,7 @@ two options.
 
 ## Run the two branches
 
-Run these commands in separate supervised shells or units using the same job. Each command waits for its own child. Allow both final exits to be collected. For v1.6.1, use resumable source audit mode with the reviewed converter that implements that option. The ordinary `check` runs the converter's complete check without resumable receipts.
+Run these commands in separate supervised shells or units using the same job. Each command waits for its own child. Allow both final exits to be collected. For v1.6.2, use resumable source audit mode with the reviewed converter that implements that option. The ordinary `check` runs the converter's complete check without resumable receipts.
 
 ```bash
 op check "$job" --resume-audit --timeout 110m
@@ -128,7 +128,7 @@ Use the actual lengths from `candidate.json`. Measure free space **after** stagi
 | `--expand-in DIR` | `gzip_bytes` and `raw_bytes` together | The compressed package should be reusable on the receiver. It can be on a different volume. |
 | `--expand-in DIR --expanded-only` | `raw_bytes` plus small receipts | The expanded file fits on the database volume alongside the original. Keep the sealed gzip on the upgrade host. |
 
-Direct adoption of either expanded file requires the [same-volume installer](../upgrade-route/README.md) with `register --strategy keep`. Build it with the reviewed v1.6.0 host kit using `extend_host.py`. Use a fresh owner-only parent on the actual database volume, separate from the live database, receiver, controller stage and recovery directories. For example, run the following on the receiving host with the authenticated candidate stream on stdin. This replaces the default `receive` command.
+Direct adoption of either expanded file requires the [same-volume installer](../upgrade-route/README.md) with `register --strategy keep`. Use `extend_host.py` with the reviewed dual-upgrade host kit for this release. Use a fresh owner-only parent on the actual database volume, separate from the live database, receiver, controller stage and recovery directories. For example, run the following on the receiving host with the authenticated candidate stream on stdin. This replaces the default `receive` command.
 
 ~~~bash
 python3 -B "$remote_tool" receive "$remote" --candidate "$remote/candidate.json" \
@@ -170,11 +170,13 @@ For the default route pass the accepted `candidate.json`, package and actual `ap
 
 Run `python3 -B -m unittest -v test_compaction test_receive` in this directory for synthetic file and restart tests. Add `--compact` to the following rehearsal to run the full handoff with a compacted candidate.
 
-`smoke.py` creates an isolated synthetic v1.6.0 source with its real service and a nonempty WAL, invokes the real converter and target server, and restores the old service from the original archive. It tests interrupted conversion, lock exclusion, source audit failure after a successful conversion, mixed job receipts, partial transport, delayed boot and receiver-side mutation. Use compact Linux builds of the v1.5.1 server, v1.6.0 server and v1.6.0 converter; application stub frontend assets are sufficient for these readiness probes. Run in a supervised private network and temp namespace with Python linked to a compatible SQLite. For example:
+`smoke.py` creates an isolated synthetic v1.6.1 source with its real service and a nonempty WAL, invokes the real converter and target server, and restores the old service from the original archive. It tests interrupted conversion, lock exclusion, source audit failure after a successful conversion, mixed job receipts, partial transport, delayed boot and receiver-side mutation. Use a Linux v1.6.1 server for `OLD_SERVER` and Linux v1.6.2 builds for `SERVER` and `CONVERTER`. The old service must report schema 65 and the new pair must agree on schema 66. These probes can use stub frontend assets. Verify the actual release assets separately.
+
+Run in a supervised private network and temp namespace with Python linked to a compatible SQLite. Full distribution binaries require more time and space for the copies. Adjust the resource limits to fit the rehearsal host.
 
 ```bash
 systemd-run --quiet --pipe --wait --collect -p PrivateNetwork=yes -p PrivateTmp=yes \
-  -p MemoryMax=768M -p MemorySwapMax=0 -p CPUQuota=100% -p RuntimeMaxSec=220s \
+  -p MemoryMax=3300M -p MemorySwapMax=0 -p CPUQuota=185% -p RuntimeMaxSec=3600s \
   /usr/bin/python3 -B /opt/nonbiri-tools/dual-upgrade/smoke.py \
   --old "$OLD_SERVER" --server "$SERVER" --converter "$CONVERTER" --resume-audit
 ```

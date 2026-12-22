@@ -35,6 +35,28 @@ export const fromAuthority = (item: AdminAnnouncement): DraftState => ({
   expires_at: createTimeDraft(item.expires_at, 'minute'),
 });
 
+export function validTitleLength(value: string) {
+  // A supplementary code point occupies two UTF-16 code units.
+  return value.length <= 160 || (value.length <= 320 && Array.from(value).length <= 160);
+}
+
+export function checkAnnouncementContent(
+  draft: Pick<DraftState, 'title_zh' | 'body_zh' | 'title_en' | 'body_en'>,
+) {
+  const encoder = new TextEncoder();
+  const bytes = {
+    zh: encoder.encode(draft.body_zh).byteLength,
+    en: encoder.encode(draft.body_en).byteLength,
+  };
+  const valid = (['zh', 'en'] as const).every((lang) => {
+    const title = draft[`title_${lang}`];
+    const body = draft[`body_${lang}`];
+    if (!title && !body) return true;
+    return !!title.trim() && !!body.trim() && validTitleLength(title) && bytes[lang] <= 65536;
+  });
+  return { valid, zhBodyBytes: bytes.zh, enBodyBytes: bytes.en };
+}
+
 export type DraftField = keyof DraftState;
 const fields = [
   'title_zh',

@@ -175,6 +175,9 @@ func TestConnectionObservationTransactionPreparedAndErrors(t *testing.T) {
 	if r.sample("exec").completed != beforeExec || r.sample("rows").completed != beforeRows {
 		t.Fatal("transaction statements double counted as nontransaction phases")
 	}
+	if r.sample("commit").completed != 1 || r.sample("rollback").completed != 1 {
+		t.Fatalf("transaction ends: %+v", r.samples)
+	}
 	if r.sample("transaction").completed != 2 || r.sample("prepare").completed != 2 {
 		t.Fatalf("unexpected phases: %+v", r.samples)
 	}

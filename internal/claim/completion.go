@@ -154,7 +154,7 @@ func (s *Service) CompleteRequest(ctx context.Context, input CompleteRequestInpu
 		return Request{}, ErrInvalidInput
 	}
 	if input.RejectionDetail != nil {
-		input.RejectionDetail = requestattempt.NewDetail(input.RejectionDetail.Field, input.RejectionDetail.Reason)
+		input.RejectionDetail = requestattempt.NormalizeDetail(input.RejectionDetail)
 	}
 	at, err := s.nowUnix()
 	if err != nil {
@@ -189,6 +189,7 @@ func (s *Service) checkRequestCompletionTx(ctx context.Context, tx *sql.Tx, inpu
 }
 
 type claimRecord struct {
+	plannedSampling                  sql.NullInt64
 	backoffActive                    bool
 	backoffAccepted                  sql.NullInt64
 	streakDisposition, failureOrigin sql.NullString
@@ -228,7 +229,7 @@ func loadClaimTx(ctx context.Context, tx *sql.Tx, claimID string) (claimRecord, 
 	err := tx.QueryRowContext(ctx, `SELECT
 c.id,c.logical_request_id,c.attempt_seq,c.purpose,c.state,c.endpoint_key_id,c.secret_ref_id,
 c.donation_key_id,c.receiver_user_id,c.dispatched_at,c.terminal_at,c.donor_reward_actual_milli,
-c.donor_reward_state,l.id,COALESCE(t.wire_type,s.connector_type),COALESCE(t.canonical_base_url,s.canonical_base_url),l.upstream_model_id,e.id,c.streak_disposition,c.failure_origin,sb.claim_id IS NOT NULL,sb.accepted_at
+c.donor_reward_state,l.id,COALESCE(t.wire_type,s.connector_type),COALESCE(t.canonical_base_url,s.canonical_base_url),l.upstream_model_id,e.id,c.streak_disposition,c.failure_origin,sb.claim_id IS NOT NULL,sb.accepted_at,t.ignored_sampling
 FROM dispatch_claims c
 JOIN request_logs l ON l.logical_request_id=c.logical_request_id
 LEFT JOIN endpoint_key_secrets s ON s.id=c.secret_ref_id
@@ -240,7 +241,7 @@ WHERE c.id=?`, claimID).Scan(
 		&record.claimID, &record.requestID, &record.attemptSeq, &purposeText, &stateText,
 		&record.endpointKeyID, &record.secretRefID, &record.donationKeyID, &record.receiverUserID,
 		&record.dispatchedAt, &record.terminalAt, &record.rewardActual, &rewardText,
-		&record.requestLogID, &connectorText, &baseURL, &upstreamModel, &record.currentEndpoint, &record.streakDisposition, &record.failureOrigin, &record.backoffActive, &record.backoffAccepted)
+		&record.requestLogID, &connectorText, &baseURL, &upstreamModel, &record.currentEndpoint, &record.streakDisposition, &record.failureOrigin, &record.backoffActive, &record.backoffAccepted, &record.plannedSampling)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return claimRecord{}, ErrNotFound
@@ -489,7 +490,13 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ?='charity' THEN 'pen
 		if err != nil {
 			return fmt.Errorf("claim: persist request attempt: %w", err)
 		}
-		if err := persistAttemptServiceFactsTx(callbackCtx, callbackTx, record.claimID); err != nil {
+		// A planned omission is not an observed write. In particular a local
+		// dispatch failure or crash recovery has no proof of transmission.
+		var ignored sql.NullInt64
+		if outcome.RequestWritten || outcome.ProtocolSuccess || outcome.Kind == ResultResponse && outcome.UpstreamStatus > 0 {
+			ignored = record.plannedSampling
+		}
+		if err := persistAttemptServiceFactsTx(callbackCtx, callbackTx, record.claimID, ignored); err != nil {
 			return err
 		}
 		if facts := diagnostic.Decode(outcome.ErrorDiagnostics); facts != nil {
@@ -522,7 +529,7 @@ WHERE id=? AND state='dispatched'`, nullableSQLInt64(rewardActual), rewardState,
 		if err := requireOneRow(result); err != nil {
 			return err
 		}
-		if err := updateRequestLogAttemptAggregateTx(callbackCtx, callbackTx, record.requestLogID, outcome, diagText); err != nil {
+		if err := updateRequestLogAttemptAggregateTx(callbackCtx, callbackTx, record.requestLogID, outcome, diagText, ignored); err != nil {
 			return err
 		}
 		return connectionstore.ReleaseClaimAuthorizationTx(callbackCtx, callbackTx, record.claimID, at)
@@ -902,6 +909,7 @@ func updateRequestLogAttemptAggregateTx(
 	requestLogID int64,
 	outcome AttemptOutcome,
 	diag string,
+	ignored sql.NullInt64,
 ) error {
 	var attempts, unknown, mismatch int
 	var uncached, cacheWrite, cacheRead, output int64
@@ -935,10 +943,11 @@ FROM request_logs WHERE id=?`, requestLogID).Scan(
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE request_logs SET
 attempt_count=?,uncached_input_tokens=?,cache_write_input_tokens=?,
-cache_read_input_tokens=?,output_tokens=?,usage_unknown=?,usage_total_mismatch=?,usage_details=?,error_source=?,error_diag=?
+cache_read_input_tokens=?,output_tokens=?,usage_unknown=?,usage_total_mismatch=?,usage_details=?,error_source=?,error_diag=?,
+ignored_sampling=CASE WHEN ?>0 THEN max(coalesce(ignored_sampling,0),0) | ? ELSE ignored_sampling END
 WHERE id=?`, attempts+1,
 		combined.UncachedInputTokens, combined.CacheWriteInputTokens, combined.CacheReadInputTokens, combined.OutputTokens,
-		boolInt(!combined.Present), boolInt(combined.TotalMismatch), usageinfo.Encode(combined), errorSource, diag, requestLogID); err != nil {
+		boolInt(!combined.Present), boolInt(combined.TotalMismatch), usageinfo.Encode(combined), errorSource, diag, ignored, ignored, requestLogID); err != nil {
 		return fmt.Errorf("claim: update request attempt aggregate: %w", err)
 	}
 	return nil

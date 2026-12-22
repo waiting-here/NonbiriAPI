@@ -123,7 +123,7 @@ test('account page downloads the current export with personal session-header set
     }, account.user_id);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    const filename = 'nonbiriapi-account-export-v43.json';
+    const filename = 'nonbiriapi-account-export-v44.json';
     const [, download] = await Promise.all([
       page
         .waitForResponse(
@@ -155,7 +155,7 @@ test('account page downloads the current export with personal session-header set
       user: { id: string; foreground_language: string; foreground_language_at_ms: number };
       models: { id: string; session_headers: unknown }[];
     };
-    expect(exported.schema_version).toBe(43);
+    expect(exported.schema_version).toBe(44);
     expect(exported.bluewhale).toMatchObject({
       sessions: [],
       bests: [],

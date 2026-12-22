@@ -86,6 +86,8 @@ func assertFreshSafeApplication(t *testing.T, app *application) {
 		{name: "user health", host: auditUserHost, path: "/healthz", want: http.StatusOK},
 		{name: "admin health", host: auditAdminHost, path: "/healthz", want: http.StatusOK},
 		{name: "public bootstrap", host: auditUserHost, path: "/api/config", want: http.StatusOK},
+		{name: "public terms without scripts", host: auditUserHost, path: "/api/config?view=terms-text", want: http.StatusOK},
+		{name: "admin cannot reach public text view", host: auditAdminHost, path: "/api/config?view=terms-text", want: http.StatusNotFound},
 		{name: "site bootstrap during maintenance", host: auditUserHost, path: "/api/config?view=site", want: http.StatusOK},
 		{name: "admin cannot reach site bootstrap", host: auditAdminHost, path: "/api/config?view=site", want: http.StatusNotFound},
 		{name: "public bootstrap rejects unknown query", host: auditUserHost, path: "/api/config?unexpected=1", want: http.StatusBadRequest},

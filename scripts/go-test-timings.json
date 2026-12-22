@@ -2,7 +2,7 @@
   "version": 1,
   "default_package_seconds": 30,
   "package_seconds": {
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1": 7.696,
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2": 7.696,
     "github.com/waiting-here/NonbiriAPI/internal/accountstream": 0.517,
     "github.com/waiting-here/NonbiriAPI/internal/activities": 85.523,
     "github.com/waiting-here/NonbiriAPI/internal/adminalerts": 24.66,
@@ -127,7 +127,7 @@
     "github.com/waiting-here/NonbiriAPI/internal/textprivacy": 0.004,
     "github.com/waiting-here/NonbiriAPI/internal/timeapi": 0.056,
     "github.com/waiting-here/NonbiriAPI/internal/totp": 0.009,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration": 401.7,
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/migration": 401.7,
     "github.com/waiting-here/NonbiriAPI/internal/upstreamerror": 0.08,
     "github.com/waiting-here/NonbiriAPI/internal/usageinfo": 0.007,
     "github.com/waiting-here/NonbiriAPI/internal/worker": 0.826,
@@ -169,7 +169,7 @@
     "github.com/waiting-here/NonbiriAPI/internal/whalehaven": 18.999,
     "github.com/waiting-here/NonbiriAPI/internal/whalehaven/config": 0.054,
     "github.com/waiting-here/NonbiriAPI/internal/whalehaven/rules": 0.975,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/likeshistory": 5.132
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/likeshistory": 5.132
   },
   "source": {
     "run_url": "https://github.com/waiting-here/NonbiriAPI/actions/runs/49182662008",

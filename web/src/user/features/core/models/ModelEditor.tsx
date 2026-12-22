@@ -1,3 +1,4 @@
+import { SamplingPolicyField } from '@shared/components/SamplingPolicy';
 import { isRouteStrategy } from '../types';
 import { useTranslation } from 'react-i18next';
 import { SessionHeaderFields } from '@shared/components/charity/SessionHeaderFields';
@@ -11,27 +12,47 @@ import {
 } from '@shared/sessionHeaders';
 import { CloudflareProxyField } from '@shared/components/CloudflareProxyField';
 import { Field, Fields, FormActions, Segmented } from '@shared/components/ui';
+import {
+  compareModelEdits,
+  savedFields,
+  type RevisionFields,
+  type RevisionField,
+} from './personalRevision';
 import { sameRolePolicy } from './policy';
-import { ModelTypesField } from '@shared/components/ModelTypesField';
+import { ModelTypesField, ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { RolePolicyEditor } from '@shared/components/RolePolicyEditor';
-import { TransportRuleField } from '@shared/components/TransportRuleField';
-import { Fold, Panel, PanelBody, PanelHead, SaveBar, Toggle } from '@shared/components/ui';
+import { TransportRuleField, TransportRuleSummary } from '@shared/components/TransportRuleField';
+import {
+  Button,
+  Note,
+  Fold,
+  Panel,
+  PanelBody,
+  PanelHead,
+  SaveBar,
+  Toggle,
+} from '@shared/components/ui';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { sameModelTypes, type ModelType } from '@shared/modelTypes';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { buildRolePolicy, draftFromRolePolicy, type RolePolicy } from '@shared/rolePolicy';
 import { isTransportRule } from '@shared/transportRule';
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createModel, getModel, patchModel } from '../api';
 import { CoreErrorPanel } from '../components';
 import { useCoreCopy } from '../copy';
 import { personalNameError } from '../catalogInput';
-import { coreKeys, invalidateResourceDependents, storeConfirmedResource } from '../queries';
+import {
+  useModel,
+  coreKeys,
+  invalidateResourceDependents,
+  storeConfirmedResource,
+} from '../queries';
 import { isOutcomeUnknown } from '../request';
 import { readResourceResult, resourceStatus } from '../resourceOperation';
 import type { Model, ModelCreateInput, ModelPatchInput } from '../types';
-import { useModelText } from './copy';
+import { advancedHelpKey, useModelText } from './copy';
 
 import { asNotice, isAccessLoss, type VisibleOutcome } from './feedback';
 
@@ -74,7 +95,7 @@ export function ModelRoleSummary({ policy }: { policy?: RolePolicy }) {
 
 export function ModelEditor({
   accountId,
-  initial,
+  initial: opened,
   inSheet = false,
   onCancel,
   onSaved,
@@ -90,6 +111,7 @@ export function ModelEditor({
   const { t } = useCoreCopy();
   const { t: sharedText } = useTranslation();
   const queryClient = useQueryClient();
+  const [initial, setInitial] = useState(opened);
   const [provider, setProvider] = useState(initial?.provider ?? '');
   const [modelName, setModelName] = useState(initial?.model ?? '');
   const [strategy, setStrategy] = useState(initial?.route_strategy ?? 'cache_balanced');
@@ -108,10 +130,52 @@ export function ModelEditor({
   const [silentRetry, setSilentRetry] = useState(initial?.silent_retry ?? false);
   const [transportRule, setTransportRule] = useState(initial?.transport_rule ?? 'passthrough');
   const [flattenTools, setFlattenTools] = useState(initial?.flatten_tool_calls ?? false);
+  const [autoIgnore, setAutoIgnore] = useState(
+    initial?.auto_ignore_unsupported_parameters ?? false,
+  );
   const [roleDraft, setRoleDraft] = useState(() => draftFromRolePolicy(initial?.role_policy));
   const roleResult = buildRolePolicy(roleDraft);
   const textModel = useModelText();
   const formRef = useRef<HTMLFormElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const [checkingRevision, setCheckingRevision] = useState(false);
+  const [revisionFailed, setRevisionFailed] = useState(false);
+  const [conflicts, setConflicts] = useState<RevisionField[]>([]);
+  const [loadedRevision, setLoadedRevision] = useState(false);
+  const modelRead = useModel(accountId, initial?.id, false);
+  const version: RevisionFields = {
+    name: provider + '/' + modelName,
+    strategy,
+    types: modelTypes,
+    headers: sessionHeaders,
+    transport: transportRule,
+    roles: roleResult.policy ?? null,
+  };
+  const applyField = (key: RevisionField, next: Model) => {
+    switch (key) {
+      case 'name':
+        setProvider(next.provider);
+        setModelName(next.model);
+        break;
+      case 'strategy':
+        setStrategy(next.route_strategy);
+        break;
+      case 'types':
+        setModelTypes(next.model_types);
+        setShowTypeError(false);
+        break;
+      case 'headers':
+        setSessionHeaders(sessionHeaderDraft(next.session_headers));
+        break;
+      case 'transport':
+        setTransportRule(next.transport_rule);
+        break;
+      case 'roles':
+        setRoleDraft(draftFromRolePolicy(next.role_policy));
+        break;
+    }
+  };
+
   const providerError = personalNameError(sharedText, provider, true);
   const modelError = personalNameError(sharedText, modelName);
   const nameInvalid = Boolean(!provider || !modelName || providerError || modelError);
@@ -202,7 +266,7 @@ export function ModelEditor({
       },
     },
   );
-  const busy = operation.isPending || operation.isChecking,
+  const busy = operation.isPending || operation.isChecking || checkingRevision,
     hasAttempt = busy || operation.outcome === 'unknown';
   const outcome: VisibleOutcome =
     operation.outcome === 'unknown' || operation.outcome === 'conflict'
@@ -210,8 +274,54 @@ export function ModelEditor({
       : operation.outcome === 'failed'
         ? 'error'
         : null;
+  const stale = !!initial && outcome === 'conflict';
+  const reviewRequired = stale || conflicts.length !== 0;
+  useEffect(() => {
+    if (busy || (!reviewRequired && !loadedRevision && !revisionFailed)) return;
+    const node = noticeRef.current;
+    node?.focus({ preventScroll: true });
+    node?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  }, [busy, reviewRequired, loadedRevision, revisionFailed, conflicts.length]);
+
+  const loadLatest = async () => {
+    if (!initial || busy || !stale) return;
+    setCheckingRevision(true);
+    setRevisionFailed(false);
+    try {
+      const result = await modelRead.refetch();
+      const next = result.data;
+      if (
+        result.isError ||
+        !next ||
+        next.id !== initial.id ||
+        BigInt(next.revision) < BigInt(initial.revision)
+      ) {
+        setRevisionFailed(true);
+        return;
+      }
+      const edits = compareModelEdits(initial, version, next);
+      for (const key of edits.incoming) applyField(key, next);
+      // There are only two boolean states. When both editors changed one
+      // they agreed on the new value, so there is nothing to choose.
+      if (cloudflareProxy === initial.cloudflare_proxy_enabled)
+        setCloudflareProxy(next.cloudflare_proxy_enabled);
+      if (silentRetry === initial.silent_retry) setSilentRetry(next.silent_retry);
+      if (flattenTools === initial.flatten_tool_calls) setFlattenTools(next.flatten_tool_calls);
+      if (autoIgnore === (initial.auto_ignore_unsupported_parameters ?? false))
+        setAutoIgnore(next.auto_ignore_unsupported_parameters ?? false);
+      setInitial(next);
+      setConflicts(edits.conflicts);
+      setLoadedRevision(true);
+      operation.reset();
+    } catch {
+      setRevisionFailed(true);
+    } finally {
+      setCheckingRevision(false);
+    }
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy || reviewRequired) return;
     if (operation.isSuccess) {
       await operation.refresh();
       return;
@@ -246,10 +356,15 @@ export function ModelEditor({
           ? { transport_rule: transportRule }
           : {}),
         flatten_tool_calls: flattenTools,
+        ...(autoIgnore !== (initial?.auto_ignore_unsupported_parameters ?? false)
+          ? { auto_ignore_unsupported_parameters: autoIgnore }
+          : {}),
         role_policy: roleResult.policy,
         ...(initial ? { expected_revision: initial.revision } : {}),
       };
     }
+    setLoadedRevision(false);
+    setLoadedRevision(false);
     await operation.mutateAsync(input).catch(() => undefined);
   };
 
@@ -272,6 +387,7 @@ export function ModelEditor({
         silentRetry !== initial.silent_retry,
         transportRule !== initial.transport_rule,
         flattenTools !== initial.flatten_tool_calls,
+        autoIgnore !== (initial.auto_ignore_unsupported_parameters ?? false),
         !roleResult.policy || !sameRolePolicy(initial.role_policy, roleResult.policy),
       ].filter(Boolean).length
     : 0;
@@ -281,11 +397,76 @@ export function ModelEditor({
     sessionHeaders.length === 0 &&
     !silentRetry &&
     !flattenTools &&
+    !autoIgnore &&
     transportRule === 'passthrough' &&
     roleResult.policy &&
     sameRolePolicy(undefined, roleResult.policy);
+  const revisionLabels: Record<RevisionField, string> = {
+    name: textModel('callName'),
+    strategy: t('models.strategy'),
+    types: sharedText('common.modelTypes.title'),
+    headers: sharedText('common.operations.charity.sessionHeaders.title'),
+    transport: sharedText('common.transportRule.label'),
+    roles: sharedText('common.rolePolicy.title'),
+  };
+  const resolveField = (key: RevisionField) =>
+    setConflicts((current) => current.filter((value) => value !== key));
+  const printField = (key: RevisionField, value: RevisionFields) => {
+    const incomplete = <p>{sharedText('common.priceReview.invalid')}</p>;
+    switch (key) {
+      case 'name':
+        return (
+          <p>
+            <bdi>{value.name}</bdi>
+          </p>
+        );
+      case 'strategy':
+        return (
+          <p>
+            {value.strategy === 'ordered'
+              ? t('models.ordered')
+              : value.strategy === 'random'
+                ? t('models.random')
+                : value.strategy === 'cache_balanced'
+                  ? textModel('balancedSummary')
+                  : value.strategy}
+          </p>
+        );
+      case 'types':
+        return value.types.length ? <ModelTypesSummary value={value.types} /> : incomplete;
+      case 'headers':
+        return value.headers.length ? (
+          <ul>
+            {value.headers.map((h, i) => (
+              <li key={i}>
+                {'unavailable' in h ? (
+                  sharedText('common.operations.charity.sessionHeaders.readOnly')
+                ) : (
+                  <>
+                    <bdi>{h.name}</bdi> · {h.format} ·{' '}
+                    {sharedText('common.operations.charity.sessionHeaders.idle')} {h.idle_seconds}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>{sharedText('common.priceReview.empty')}</p>
+        );
+      case 'transport':
+        return (
+          <dl>
+            <TransportRuleSummary value={value.transport} />
+          </dl>
+        );
+      case 'roles':
+        return value.roles ? <ModelRoleSummary policy={value.roles} /> : incomplete;
+    }
+  };
   const discard = () => {
     if (!initial || hasAttempt) return;
+    setConflicts([]);
+    setLoadedRevision(false);
     setProvider(initial.provider);
     setModelName(initial.model);
     setStrategy(initial.route_strategy);
@@ -296,6 +477,7 @@ export function ModelEditor({
     setSilentRetry(initial.silent_retry);
     setTransportRule(initial.transport_rule);
     setFlattenTools(initial.flatten_tool_calls);
+    setAutoIgnore(initial.auto_ignore_unsupported_parameters ?? false);
     setRoleDraft(draftFromRolePolicy(initial.role_policy));
   };
   const basicFields = (
@@ -382,9 +564,9 @@ export function ModelEditor({
       <Fold
         plain={inSheet}
         title={textModel('advanced')}
-        summary={textModel('advancedHelp')}
+        summary={textModel(advancedHelpKey(modelTypes))}
         defaultOpen={Boolean(
-          initial?.session_headers?.length || sessionHeaders.length || headersInvalid,
+          autoIgnore || initial?.session_headers?.length || sessionHeaders.length || headersInvalid,
         )}
         meta={textModel(isDefault ? 'default' : 'customized')}
       >
@@ -426,15 +608,81 @@ export function ModelEditor({
               disabled={hasAttempt}
               onChange={setFlattenTools}
             />
+            <SamplingPolicyField
+              checked={autoIgnore}
+              disabled={hasAttempt}
+              onChange={setAutoIgnore}
+            />
             <RolePolicyEditor value={roleDraft} onChange={setRoleDraft} disabled={hasAttempt} />
           </>
         ) : null}
       </Fold>
-      {asNotice(
-        outcome,
-        () => void (operation.isSuccess ? operation.refresh() : operation.check()),
-        busy,
-        operation.outcome === 'refresh-failed',
+      {reviewRequired || loadedRevision ? (
+        <div className="nb-stack nb-stack--sm nb-wrap-anywhere" ref={noticeRef} tabIndex={-1}>
+          {stale ? (
+            <Note
+              tone="warn"
+              title={sharedText('common.outcome.conflictTitle')}
+              action={
+                <Button type="button" onClick={() => void loadLatest()} disabled={busy}>
+                  {sharedText('common.outcome.reload')}
+                </Button>
+              }
+            >
+              {sharedText(revisionFailed ? 'modelRevision.failed' : 'common.outcome.conflictBody')}
+            </Note>
+          ) : initial && conflicts.length ? (
+            <>
+              <Note tone="warn" title={sharedText('common.priceReview.title')}>
+                {sharedText('common.priceReview.help')}
+              </Note>
+              {conflicts.map((key) => {
+                const saved = savedFields(initial);
+                const unreadable = key === 'headers' && !!headersReadOnly;
+                return (
+                  <fieldset key={key} className="core-form">
+                    <legend>{revisionLabels[key]}</legend>
+                    <div>
+                      <strong>{sharedText('common.priceReview.saved')}</strong>
+                      {printField(key, saved)}
+                    </div>
+                    <div>
+                      <strong>{sharedText('common.priceReview.local')}</strong>
+                      {printField(key, version)}
+                    </div>
+                    <div className="nb-actions">
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          applyField(key, initial);
+                          resolveField(key);
+                        }}
+                      >
+                        {sharedText('common.priceReview.replace')}
+                      </Button>
+                      {!unreadable && (
+                        <Button type="button" onClick={() => resolveField(key)}>
+                          {sharedText('common.priceReview.keep')}
+                        </Button>
+                      )}
+                    </div>
+                  </fieldset>
+                );
+              })}
+            </>
+          ) : (
+            <Note tone="info">
+              {sharedText(dirtyCount ? 'modelRevision.review' : 'modelRevision.same')}
+            </Note>
+          )}
+        </div>
+      ) : (
+        asNotice(
+          outcome,
+          () => void (operation.isSuccess ? operation.refresh() : operation.check()),
+          busy,
+          operation.outcome === 'refresh-failed',
+        )
       )}
       {initial && dirtyCount > 0 && !hasAttempt ? (
         <>
@@ -444,7 +692,7 @@ export function ModelEditor({
           <SaveBar
             dirtyCount={dirtyCount}
             busy={busy}
-            saveDisabled={nameInvalid || !!roleResult.error || headersInvalid}
+            saveDisabled={reviewRequired || nameInvalid || !!roleResult.error || headersInvalid}
             onSave={() => formRef.current?.requestSubmit()}
             onDiscard={discard}
             saveLabel={t('common.save')}
@@ -469,6 +717,7 @@ export function ModelEditor({
             className="nb-btn nb-btn--primary"
             disabled={
               busy ||
+              reviewRequired ||
               (!hasAttempt &&
                 (nameInvalid ||
                   !!roleResult.error ||

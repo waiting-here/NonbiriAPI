@@ -1,3 +1,4 @@
+import { SamplingPolicySummary } from '@shared/components/SamplingPolicy';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -6,18 +7,14 @@ import { ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { Button, Field, FilterBar } from '@shared/components/ui';
 import type { ModelType } from '@shared/modelTypes';
 import { PagePagination } from '@shared/operations/PagePagination';
-import {
-  DEFAULT_CHARITY_CATALOG_FILTERS,
-  useCharityCatalog,
-  validCatalogQuery,
-} from '../economy/catalog';
+import { USABLE_CHARITY_FILTERS, useCharityCatalog, validCatalogQuery } from '../economy/catalog';
 import { CoreEmpty, CoreErrorPanel, CoreLoading } from './components';
 import { useNumberedModels } from './modelNumberedQueries';
 import type { PageWindow } from './pageTypes';
 import { canonicalResourceFilters } from './resourceFilters';
 
 export type Source = 'charity' | 'own';
-export type ClientModel = { name: string; types: ModelType[] };
+export type ClientModel = { name: string; types: readonly ModelType[]; type?: ModelType };
 export type CatalogView = PageWindow & { query: string; draft: string };
 
 export interface ModelBrowserProps {
@@ -41,7 +38,7 @@ export default function ModelBrowser({
   const isCharity = source === 'charity';
   const pageWindow = { page: view.page, pageSize: view.pageSize };
   const charity = useCharityCatalog(isCharity ? accountId : undefined, {
-    ...DEFAULT_CHARITY_CATALOG_FILTERS,
+    ...USABLE_CHARITY_FILTERS,
     query: view.query,
     ...pageWindow,
   });
@@ -51,8 +48,17 @@ export default function ModelBrowser({
   });
   const query = isCharity ? charity : own;
   const models = isCharity
-    ? charity.data?.models.map((model) => ({ name: model.fullName, types: model.modelTypes }))
-    : own.data?.data.map((model) => ({ name: model.full_name, types: model.model_types }));
+    ? charity.data?.models.map((model) => ({
+        name: model.fullName,
+        types: model.modelTypes,
+        autoIgnore: model.autoIgnore,
+        type: model.usableTypes[0],
+      }))
+    : own.data?.data.map((model) => ({
+        name: model.full_name,
+        types: model.model_types,
+        autoIgnore: model.auto_ignore_unsupported_parameters,
+      }));
   const [invalid, setInvalid] = useState(false);
   const resultsId = useId();
   const pagination = query.data?.pagination;
@@ -163,6 +169,7 @@ export default function ModelBrowser({
                   <code>{model.name}</code>
                   <span id={resultsId + index}>
                     <ModelTypesSummary value={model.types} />
+                    <SamplingPolicySummary enabled={model.autoIgnore} types={model.types} />
                   </span>
                 </span>
                 <span className="api-model-option__action">

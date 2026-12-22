@@ -71,6 +71,8 @@ button { font: inherit; }
 .browser-panel h1 { margin: 0; font-size: var(--nb-font-size-2xl); font-weight: var(--nb-font-weight-bold); line-height: var(--nb-line-tight); overflow-wrap: anywhere; }
 .browser-panel .page-description { margin: var(--nb-space-4) 0 0; color: var(--nb-color-text-muted); overflow-wrap: anywhere; }
 .browser-actions { display: flex; flex-wrap: wrap; gap: var(--nb-space-3); margin-top: var(--nb-space-8); }
+.browser-help { margin: var(--nb-space-4) 0 0; overflow-wrap: anywhere; }
+.browser-help a { color: var(--nb-color-accent); text-underline-offset: 0.18em; }
 .browser-brand:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); border-radius: var(--nb-radius-sm); }
 @media (width < 40rem), (height <= 28rem) {
   .browser-topbar { padding: 0.5rem 4vw; gap: 0.25rem; }

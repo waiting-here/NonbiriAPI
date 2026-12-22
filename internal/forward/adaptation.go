@@ -22,6 +22,7 @@ type preparedAttempt struct {
 	request     *validatedRequest
 	headers     http.Header
 	native      map[string]json.RawMessage
+	configured  map[string]bool
 	secrets     [][]byte
 	active      bool
 	outputFloor int64
@@ -238,7 +239,10 @@ func prepareAdaptedAttempt(request *validatedRequest, connectorType connectorcon
 		return nil, err
 	}
 	defer clear(logical)
-	adapted, bodySecrets, err := requestadaptation.ApplyBodyWithSecrets(logical, doc, request.bodyLimit())
+	if len(doc.BodyDefaults.Values)+len(doc.BodyForced.Values) > 0 {
+		prepared.configured = make(map[string]bool)
+	}
+	adapted, bodySecrets, err := requestadaptation.ApplyBodyTracked(logical, doc, request.bodyLimit(), prepared.configured)
 	if err != nil {
 		prepared.clear()
 		return nil, err

@@ -56,7 +56,9 @@ export default function DiscordAccessNotice({
         </div>
         <p>
           {t('user.discordAccess.appeal')}{' '}
-          <a href="/privacy">{t('user.discordAccess.contact')}</a>
+          <a href="/terms#contact" rel="noreferrer">
+            {t('user.discordAccess.contact')}
+          </a>
         </p>
         {error ? <ErrorState error={error} onRetry={onRefresh} /> : null}
       </section>

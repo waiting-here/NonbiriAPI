@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/connector/chatwire"
+	"github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
 )
 
@@ -94,13 +95,11 @@ func (s generationSupport) thinking(effort string) (map[string]any, error) {
 }
 
 func addGenerationSettings(root map[string]json.RawMessage, config map[string]any, support generationSupport, protocolOnly bool) error {
+	var unsupported string
 	for _, field := range [][2]string{{"presence_penalty", "presencePenalty"}, {"frequency_penalty", "frequencyPenalty"}, {"top_k", "topK"}} {
 		name, raw := field[0], root[field[0]]
 		if chatwire.Null(raw) {
 			continue
-		}
-		if support.fixedSampling {
-			return chatwire.RejectionReason(name, "sampling parameter is not supported by this model")
 		}
 		if name == "top_k" {
 			k, ok := chatwire.Integer(raw)
@@ -109,15 +108,20 @@ func addGenerationSettings(root map[string]json.RawMessage, config map[string]an
 			}
 			config[field[1]] = k
 		} else {
-			penalty, ok := chatwire.Number(raw)
-			if !ok || penalty < -2 || penalty > 2 {
+			if !contract.ValidPenalty(raw, false) {
 				return chatwire.RejectionReason(name, "expected a number from -2 to 2")
 			}
-			if penalty == 2 && (support.maxBudget != 0 || len(support.levels) != 0) {
+			if (support.maxBudget != 0 || len(support.levels) != 0) && !contract.ValidPenalty(raw, true) {
 				return chatwire.RejectionReason(name, "expected a number from -2 inclusive to 2 exclusive")
 			}
-			config[field[1]] = penalty
+			config[field[1]] = raw
 		}
+		if support.fixedSampling && unsupported == "" {
+			unsupported = name
+		}
+	}
+	if unsupported != "" {
+		return &contract.RequestRejection{Stage: "protocol preflight", Field: unsupported, Reason: "sampling parameter is not supported by this model", UnsupportedSampling: contract.SamplingPenalties | contract.SamplingTopK}
 	}
 	if raw := root["seed"]; !chatwire.Null(raw) {
 		var seed int32

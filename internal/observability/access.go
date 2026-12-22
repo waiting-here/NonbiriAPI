@@ -220,13 +220,13 @@ func (o *AccessObserver) run() {
 			o.dropped.Add(int64(n))
 			continue
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(WorkerContext(context.Background(), "access_log"), 2*time.Second)
 		dropped, _ := o.repository.recordAccessBatch(ctx, batch[:n])
 		o.dropped.Add(int64(dropped))
 		o.flushDropped(ctx)
 		cancel()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(WorkerContext(context.Background(), "access_log"), 2*time.Second)
 	defer cancel()
 	o.flushDropped(ctx)
 }

@@ -1,4 +1,28 @@
 export const rejectionDescriptionKeys: Record<string, string> = {
+  'The model settings supplied this field. Check request defaults and overrides on your model and its endpoint.':
+    'logs.rejectionSuggestions.The model settings supplied this field. Check request defaults and overrides on your model and its endpoint.',
+  'The shared model settings supplied this field. Choose another model or ask an operator to check request adaptation on the model and its bindings.':
+    'logs.rejectionSuggestions.The shared model settings supplied this field. Choose another model or ask an operator to check request adaptation on the model and its bindings.',
+  'Stop sending this penalty in your client. Setting it to 0 still sends it. Choose a model that supports it if you need it.':
+    'logs.rejectionSuggestions.Stop sending this penalty in your client. Setting it to 0 still sends it. Choose a model that supports it if you need it.',
+  'Select a valid effort in your client or omit the field for automatic selection. Recognized values are none, minimal, low, medium, high, xhigh and max. Availability depends on the model.':
+    'logs.rejectionSuggestions.Select a valid effort in your client or omit the field for automatic selection. Recognized values are none, minimal, low, medium, high, xhigh and max. Availability depends on the model.',
+  'Use automatic reasoning effort in your client or choose a model that supports the requested level. To disable reasoning, select a model that allows it.':
+    'logs.rejectionSuggestions.Use automatic reasoning effort in your client or choose a model that supports the requested level. To disable reasoning, select a model that allows it.',
+  'This protocol cannot preserve the reasoning setting. Choose a model that supports it or omit the setting in your client.':
+    'logs.rejectionSuggestions.This protocol cannot preserve the reasoning setting. Choose a model that supports it or omit the setting in your client.',
+  'Your client sent a cache marker. Choose a model that supports it or stop sending the marker in your client.':
+    'logs.rejectionSuggestions.Your client sent a cache marker. Choose a model that supports it or stop sending the marker in your client.',
+  'Check the cache marker in your client. Use type ephemeral and omit ttl or set it to 5m or 1h.':
+    'logs.rejectionSuggestions.Check the cache marker in your client. Use type ephemeral and omit ttl or set it to 5m or 1h.',
+  'Send only one of temperature and top_p from your client or choose a model that supports both.':
+    'logs.rejectionSuggestions.Send only one of temperature and top_p from your client or choose a model that supports both.',
+  'Set temperature in your client to a number from 0 through 2.':
+    'logs.rejectionSuggestions.Set temperature in your client to a number from 0 through 2.',
+  'Set this parameter in your client to a number from 0 through 1.':
+    'logs.rejectionSuggestions.Set this parameter in your client to a number from 0 through 1.',
+  'Omit this sampling parameter in your client or select a model that supports it.':
+    'logs.rejectionSuggestions.Omit this sampling parameter in your client or select a model that supports it.',
   'expected a number from -2 to 2': 'logs.rejectionDescriptions.expected a number from -2 to 2',
   'Set the penalty to a number from -2 through 2.':
     'logs.rejectionSuggestions.Set the penalty to a number from -2 through 2.',

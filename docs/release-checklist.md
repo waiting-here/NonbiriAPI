@@ -20,12 +20,32 @@ has passed.
 
 ## Stable candidate
 
+- Test model selection with one declared operation unavailable, one usable
+  only by another account and one available through conversion. Carry the
+  selected operation into setup and debugging. Compare full routes and
+  fallback routes with automatic omission off and on. Include manual
+  exclusions, protected settings, valid zeroes and invalid inputs. Check
+  actual upstream calls, stream termination, single settlement, log fields,
+  appended CSV columns and format 44 account export independently.
+- Exercise owner and steward model edits in two tabs, including unrelated
+  drafts, conflicting settings and inherited cache rules. Use a narrow
+  viewport with enlarged text for per-model quotas. Verify the last column
+  and action controls after horizontal scrolling.
+- Inspect a log with pending filters, restore the draft and export the applied
+  results in WebKit. Compare the same IDs with direct queries. Check audit
+  links with malformed dates and run Thursday scheduling across a site-day
+  boundary with a skewed device clock.
+- Interrupt a Lake Notes cast or Blue Whale launch before the reply. Verify
+  pause, read-only recovery, keyboard focus and resume. Compare known HTTP
+  outcomes and writer holds with the [minute aggregates](deployment.md#reading-the-minute-aggregates).
+
 - Play a free companion match from each game and replay a completed game from the player's seat. Verify blind setup, simultaneous choices, returning to an active game, the 20-second execution deadline after queueing and pinned program versions. Check personal and global history permissions and account export/deletion.
 - Check restart cancellation, original-source refunds and reservation release for each affected game, including repeated starts. A normal restart keeps sealed Blue Whale voyages. Separately verify the [settlement from sources earlier than schema 64](database-upgrades.md#sources-earlier-than-schema-64) for both playing and sealed voyages. Confirm that converting schema 64 preserves both states. Preserve committed results and Whale Haven visits, wages and offline production. Test the optional Linux upload component under its documented limits when included in the candidate.
 
-- Before conversion, export any Fat Fish designs you want to keep. Check the affected counts in `fat_fish_reset` and verify the [Fat Fish reset](database-upgrades.md#fat-fish-data-loss-in-schema-65). Verify ticket refunds to the original players, unchanged settled payments and rewards, removal of designs and progress, and a closed activity with no schedule. Check that a second run preserves new play.
-- Validate fresh/exact-current v1.6.1 schema 65 startup and the registered offline
-  conversions from each released database layout used by v1.3.10 through v1.6.0. Check fresh/converted target equality,
+- On schema 65, verify the converter preserves existing Fat Fish levels and active tickets. Check that automatic sampling changes default to off, that historical records retain unknown values, and that cancelling the index rebuild rolls back the entire transaction.
+- For sources on schema 64 or earlier, export any Fat Fish designs you want to keep. Check the affected counts in `fat_fish_reset` and verify the [Fat Fish reset](database-upgrades.md#fat-fish-data-loss-in-schema-65). Verify ticket refunds to the original players, unchanged settled payments and rewards, removal of designs and progress, and a closed activity with no schedule. Check that a second run preserves new play.
+- Validate fresh/exact-current v1.6.2 schema 66 startup and the registered offline
+  conversions from each released database layout used by v1.3.10 through v1.6.1. Check fresh/converted target equality,
   rollback/cancellation, re-entry and upgrade-then-start. Verify older, newer,
   unknown and incomplete storage is rejected by the service before migration,
   repair, checkpoint or recovery writes. Check descriptor source coverage and
@@ -53,7 +73,7 @@ has passed.
   association observations, per-model quota limits and usage, and Whale Haven
   balances, adopted home, foraging and feeding state, and currency movements.
   Verify owner isolation and the browser download of
-  `nonbiriapi-account-export-v43.json`. Check model/user deletion, late completions
+  `nonbiriapi-account-export-v44.json`. Check model/user deletion, late completions
   and the zero/default/positive idle-lifetime cases across all five session header formats.
 - Verify total and recurring quota limits at both key and model scope. Check
   usage and outstanding reservations after conversion, and settle a dispatched

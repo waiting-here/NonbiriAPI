@@ -241,6 +241,32 @@ describe('home announcement previews', () => {
     expect(loader).toHaveBeenCalledTimes(1);
   });
 
+  it('restores a hidden notice from an earlier cursor when a second tab removes the matching preference', async () => {
+    const item = summary('earlier');
+    const key = announcementDismissalKey('1', item);
+    window.localStorage.setItem(key, '1');
+    const loader = vi.fn<HomeAnnouncementLoader>(async () => page([item]));
+    const rendered = await renderWithProviders(
+      <HomeAnnouncements accountId="1" language="en" capability={available(loader)} />,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    confirmSession(rendered, '1');
+    await screen.findByRole('link', { name: 'View all announcements' });
+    expect(screen.queryByText(item.title)).toBeNull();
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: announcementDismissalKey('2', item), oldValue: '1' }),
+      );
+    });
+    expect(loader).toHaveBeenCalledTimes(1);
+    act(() => {
+      window.localStorage.removeItem(key);
+      window.dispatchEvent(new StorageEvent('storage', { key, oldValue: '1' }));
+    });
+    expect(await screen.findByText(item.title)).toBeVisible();
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
   it('reveals cached cards immediately and keeps them visible during a slow continuation', async () => {
     const notices = ['one', 'two', 'three', 'four', 'five'].map((name) => summary(name));
     const more = deferred<HomeAnnouncementPage>();
@@ -315,6 +341,7 @@ describe('home announcement previews', () => {
 
     await rendered.user.click(await screen.findByRole('button', { name: 'Hide from home' }));
     await waitFor(() => expect(screen.queryByText(hidden.title)).not.toBeInTheDocument());
+    expect(screen.getByText(/Hidden only on this page/)).toBeVisible();
     expect(setItem).toHaveBeenCalled();
     setItem.mockRestore();
   });

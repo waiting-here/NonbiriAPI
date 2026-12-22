@@ -49,6 +49,13 @@ func addLogAttemptBenchmarkIndexes(tb testing.TB, database *sql.DB) {
 	}
 }
 
+// Preserve the original independent-set queries as a benchmark baseline.
+const (
+	endpointKeyPredicate   = ` AND l.id IN (SELECT request_log_id FROM request_attempts WHERE endpoint_key_id_snapshot=?)`
+	endpointURLPredicate   = ` AND l.id IN (SELECT request_log_id FROM request_attempts WHERE canonical_base_url=?)`
+	upstreamModelPredicate = ` AND l.id IN (SELECT request_log_id FROM request_attempts WHERE upstream_model_id=?)`
+)
+
 func benchmarkAttemptWhere(mask int, correlated bool) (string, []any) {
 	where := `WHERE (l.completed_at IS NULL OR l.completed_at>?)`
 	args := []any{int64(1_799_000_000)}
@@ -136,7 +143,12 @@ func BenchmarkLogAttemptFilters(b *testing.B) {
 func TestLogAttemptFilterPlanUsesIndependentIndexedSets(t *testing.T) {
 	database := newLogQueryBenchmarkDatabase(t, 10_000)
 	addLogAttemptBenchmarkIndexes(t, database)
-	where, args := benchmarkAttemptWhere(7, false)
+	key, endpoint, model := int64(1), "https://endpoint-001.example/v1", "model-01"
+	where, args, err := listPredicates(t.Context(), database, logSearchScope{role: "admin"}, 1_800_001_000,
+		ListFilter{EndpointKeyID: &key, EndpointBaseURL: &endpoint, UpstreamModel: &model}, listCursor{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	queries := []string{`SELECT COUNT(*) FROM request_logs l ` + where}
 	query, queryArgs, metadata, err := logListPageQuery(context.Background(), database, `l.id`, "", where, args, &pagination.Request{Page: 1, Size: 10}, 10)
 	if err != nil {
@@ -171,10 +183,33 @@ func TestLogAttemptFilterPlanUsesIndependentIndexedSets(t *testing.T) {
 				t.Fatalf("missing covering filter %s: %s", index, plan.String())
 			}
 		}
-		if strings.Contains(plan.String(), "CORRELATED") {
-			t.Fatalf("attempt filter still runs for each logical row: %s", plan.String())
+		if !strings.Contains(plan.String(), "LIST SUBQUERY") || strings.Contains(plan.String(), "SCAN request_attempts") {
+			t.Fatalf("expected indexed lookup from a sparse set of log IDs: %s", plan.String())
 		}
 		t.Log(plan.String())
+	}
+}
+
+func TestRecentCommonAttemptSearchStartsInTimeRange(t *testing.T) {
+	database := newLogQueryBenchmarkDatabase(t, 10_000)
+	addLogAttemptBenchmarkIndexes(t, database)
+	model, from := "model-01", int64(1_800_000_990)
+	ctx := t.Context()
+	where, args, err := listPredicates(ctx, database, logSearchScope{role: "admin"}, 1_800_001_000,
+		ListFilter{UpstreamModel: &model, From: &from}, listCursor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := "SELECT count(*) FROM request_logs l " + where
+	var count int
+	if err := database.QueryRowContext(ctx, query, args...).Scan(&count); err != nil || count != 10 {
+		t.Fatalf("recent requests %d, %v", count, err)
+	}
+	plan := charityQueryPlan(t, database, query, args)
+	for _, want := range []string{"idx_request_logs_started", "idx_attempt_model_filter", "request_log_id=?"} {
+		if !strings.Contains(plan, want) {
+			t.Fatalf("missing %s in recent search: %s", want, plan)
+		}
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/calendar"
@@ -105,10 +106,14 @@ type resolveResponse struct {
 type timeContextResponse struct {
 	Mode          string `json:"mode"`
 	OffsetMinutes *int   `json:"offset_minutes"`
+	ServerNowMS   int64  `json:"server_now_ms,omitempty"`
 }
 
 func getTimeContext(writer http.ResponseWriter, request *http.Request, resolver ContextResolver, userID int64, admin bool) {
-	if !requireNoBody(writer, request) || !requireEmptyQuery(writer, request) {
+	// Relative audit ranges and Beijing schedules need a fresh station
+	// clock. Keep the ordinary offset response unchanged.
+	clock := admin && request != nil && request.URL != nil && request.URL.RawQuery == "clock=1"
+	if !requireNoBody(writer, request) || (!clock && !requireEmptyQuery(writer, request)) {
 		return
 	}
 	if resolver == nil || userID <= 0 {
@@ -128,16 +133,19 @@ func getTimeContext(writer http.ResponseWriter, request *http.Request, resolver 
 		writeContextError(writer, err)
 		return
 	}
-	if !value.Configured {
-		httperr.WriteJSON(writer, http.StatusOK, timeContextResponse{Mode: "site", OffsetMinutes: nil})
-		return
+	response := timeContextResponse{Mode: "site"}
+	if value.Configured {
+		if !db.ValidSiteTimezoneOffset(value.OffsetMinutes) {
+			writeContextError(writer, db.ErrTimezoneUnavailable)
+			return
+		}
+		response.OffsetMinutes = &value.OffsetMinutes
 	}
-	if !db.ValidSiteTimezoneOffset(value.OffsetMinutes) {
-		writeContextError(writer, db.ErrTimezoneUnavailable)
-		return
+	if clock {
+		response.ServerNowMS = time.Now().UnixMilli()
 	}
-	offset := value.OffsetMinutes
-	httperr.WriteJSON(writer, http.StatusOK, timeContextResponse{Mode: "site", OffsetMinutes: &offset})
+	writer.Header().Set("Cache-Control", "no-store")
+	httperr.WriteJSON(writer, http.StatusOK, response)
 }
 
 func writeContextError(writer http.ResponseWriter, err error) {

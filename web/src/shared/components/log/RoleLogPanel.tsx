@@ -48,7 +48,6 @@ import { CallerIdentity } from './CallerIdentity';
 import {
   roleLogExportPath,
   validateLogFilter,
-  LOG_FILTER_KEYS,
   logRequestID,
   type LogFiltersValue,
   type LogResultClass,
@@ -63,7 +62,7 @@ import { CopyValue } from '@shared/components/CopyValue';
 import { LogRecovery } from './LogRecovery';
 import { LogDetailPanel } from './LogDetailPanel';
 import { RequestRouteDecision } from './RequestRouteDecision';
-import { LogFilters, type LogFilterField } from './LogFilters';
+import { LogFilters, type LogFilterActions, type LogFilterField } from './LogFilters';
 import { LogOriginIdentity } from './LogOriginIdentity';
 import { LogResultBadge, logResult, logResultCopyKey } from './LogResult';
 import { LogTable, type LogColumn } from './LogTable';
@@ -353,6 +352,14 @@ function AttemptTable({
                   <UsageMismatchBadge visible={attempt.usage_total_mismatch} />
                 ) : null}
               </div>
+              {Boolean(attempt.ignored_parameters?.count) && (
+                <p className="nb-sub">
+                  {t('logs.samplingSent', {
+                    count: attempt.ignored_parameters?.count,
+                    names: attempt.ignored_parameters?.names.join(', '),
+                  })}
+                </p>
+              )}
               {attempt.role !== 'user' && attempt.failure_disablement && (
                 <div className="log-attempt-disablement">
                   <Note tone="warn" title={t('common.operations.logs.failureDisablement')}>
@@ -960,10 +967,9 @@ function ScopedRoleLogPanel({
     });
   };
 
-  const filterBy = (field: string, value: string) => {
-    if (!LOG_FILTER_KEYS[role].some((name) => name === field)) return;
-    applyFilters({ ...urlState, filters: { ...urlState.filters, [field]: value } });
-  };
+  const filterActions = useRef<LogFilterActions>(null);
+  const filterBy = (field: string, value: string) =>
+    filterActions.current?.fromDetail(field, value);
   const routeSummary = (route: LogRouteKind) =>
     route === 'model_discovery'
       ? t('common.operations.logs.presentation.models')
@@ -1118,6 +1124,11 @@ function ScopedRoleLogPanel({
       render: (row) => (
         <>
           <LogResultBadge row={row} />
+          {Boolean(row.ignored_parameters?.count) && (
+            <span className="nb-sub">
+              {t('logs.samplingBrief', { count: row.ignored_parameters?.count })}
+            </span>
+          )}
           {row.route_kind.startsWith('charity_') && row.automatic_actions?.length !== 0 && (
             <span className="nb-sub">
               {row.automatic_actions == null ? t('logs.actionsUnknown') : actionText(row)}
@@ -1262,6 +1273,24 @@ function ScopedRoleLogPanel({
             value: duration(detailRequest),
           },
           { label: t('logs.routeKind'), value: routeLabel(detailRequest.route_kind) },
+          ...(detailRequest.route_kind.endsWith('_chat_completions') ||
+          detailRequest.route_kind.endsWith('_responses')
+            ? [
+                {
+                  label: t('logs.samplingPolicy'),
+                  value: detailRequest.ignored_parameters?.count
+                    ? t('logs.samplingSent', {
+                        count: detailRequest.ignored_parameters.count,
+                        names: detailRequest.ignored_parameters.names.join(', '),
+                      })
+                    : detailRequest.auto_ignore_unsupported_parameters == null
+                      ? t('logs.samplingUnknown')
+                      : detailRequest.auto_ignore_unsupported_parameters
+                        ? t('logs.samplingEmpty')
+                        : t('logs.samplingDisabled'),
+                },
+              ]
+            : []),
           ...(detailRequest.route_kind.startsWith('charity_')
             ? [
                 {
@@ -1420,8 +1449,14 @@ function ScopedRoleLogPanel({
         className="log-export"
         label={<>{t('common.operations.logs.presentation.export')} ▾</>}
       >
+        <p className="log-export__scope">{t('logs.exportScope')}</p>
         {(['csv', 'json'] as const).map((format) => (
-          <a key={format} href={roleLogExportPath(role, exportFilters, format)} download>
+          <a
+            key={format}
+            href={roleLogExportPath(role, exportFilters, format)}
+            download
+            tabIndex={0}
+          >
             {t(
               format === 'csv'
                 ? 'common.operations.logs.presentation.exportCsv'
@@ -1542,7 +1577,20 @@ function ScopedRoleLogPanel({
                         detailRequest.rejection_reason !== 'service_unavailable') ||
                         detailRequest.rejection_detail) && (
                         <div className="log-outcome__reason">
-                          <strong>{t('logs.rejectionDetail')}</strong>
+                          <strong>
+                            {t('logs.rejectionDetail')}
+                            {detailRequest.rejection_detail?.parameter_source &&
+                              ' · ' +
+                                t(
+                                  (
+                                    {
+                                      client: 'logs.sentByClient',
+                                      personal_setting: 'logs.fromPersonalSettings',
+                                      charity_setting: 'logs.fromCharitySettings',
+                                    } as const
+                                  )[detailRequest.rejection_detail.parameter_source],
+                                )}
+                          </strong>
                           <p>
                             {detailRequest.rejection_detail
                               ? `${rejectionFieldLabel(detailRequest.rejection_detail.field, t)}: ${rejectionDescription(detailRequest.rejection_detail.reason)}`
@@ -1646,6 +1694,7 @@ function ScopedRoleLogPanel({
         }
       >
         <LogFilters
+          ref={filterActions}
           onOpenRequest={openDetail}
           station={station}
           fields={fields}
@@ -1673,6 +1722,11 @@ function ScopedRoleLogPanel({
               </Button>
               {exportMenu}
             </div>
+            {!listComplete && (!exportFilters || hasRows) && (
+              <p className="log-results-notice">
+                {t(exportFilters ? 'logs.exportEarlier' : 'logs.exportWait')}
+              </p>
+            )}
           </div>
         )}
         {role === 'user' &&

@@ -285,6 +285,7 @@ export interface Model {
   route_strategy: string;
   silent_retry: boolean;
   flatten_tool_calls: boolean;
+  auto_ignore_unsupported_parameters?: boolean;
   revision: string;
   binding_revision: string;
   binding_count: string;
@@ -437,6 +438,7 @@ export interface ModelCreateInput {
   route_strategy?: RouteStrategy;
   silent_retry?: boolean;
   flatten_tool_calls?: boolean;
+  auto_ignore_unsupported_parameters?: boolean;
   role_policy?: RolePolicy;
 }
 
@@ -450,6 +452,7 @@ export interface ModelPatchInput {
   route_strategy?: RouteStrategy;
   silent_retry?: boolean;
   flatten_tool_calls?: boolean;
+  auto_ignore_unsupported_parameters?: boolean;
   role_policy?: RolePolicy;
   expected_revision: string;
 }

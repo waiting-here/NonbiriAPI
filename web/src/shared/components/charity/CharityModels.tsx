@@ -36,6 +36,7 @@ import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ModelCallName } from '@shared/components/ModelCallName';
 import { ModelTypesField, ModelTypesSummary } from '@shared/components/ModelTypesField';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
+import { SamplingPolicyField, SamplingPolicySummary } from '@shared/components/SamplingPolicy';
 import { TransportRuleField } from '@shared/components/TransportRuleField';
 import {
   Button,
@@ -601,11 +602,17 @@ function ModelForm({
 
         <Fold
           title={t('common.operations.charity.advancedRequests')}
+          summary={
+            draft.modelTypes.includes('chat_completions') || draft.modelTypes.includes('responses')
+              ? t('common.operations.charity.advancedSampling')
+              : undefined
+          }
           defaultOpen={Boolean(
             base?.session_headers?.length ||
             draft.sessionHeaders.length ||
             draft.excluded ||
             draft.flatten ||
+            draft.autoIgnore ||
             draft.transportRule !== 'passthrough' ||
             draft.cloudflareProxy ||
             draft.rolePolicy.defaultAction !== 'native' ||
@@ -641,6 +648,11 @@ function ModelForm({
                   label={t(charityCopyKey(role, 'flattenExperimental'))}
                   checked={draft.flatten}
                   onChange={(flatten) => setDraft((current) => ({ ...current, flatten }))}
+                />
+                <SamplingPolicyField
+                  checked={draft.autoIgnore}
+                  disabled={locked || !canEditSettings}
+                  onChange={(autoIgnore) => setDraft((current) => ({ ...current, autoIgnore }))}
                 />
               </>
             ) : null}
@@ -1753,6 +1765,10 @@ export function ModelsPanel({
                           <ModelCallName value={model.full_name} />
                         </span>
                         <ModelTypesSummary value={model.model_types} />
+                        <SamplingPolicySummary
+                          enabled={model.auto_ignore_unsupported_parameters}
+                          types={model.model_types}
+                        />
                       </>
                     ),
                   },

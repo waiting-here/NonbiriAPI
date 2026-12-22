@@ -20,6 +20,7 @@ export type ControllerStatus =
   | 'running'
   | 'saving'
   | 'paused'
+  | 'partial'
   | 'unknown'
   | 'conflict'
   | 'terminal'
@@ -44,6 +45,7 @@ export class LakeController {
   private running = false;
   private controlling = false;
   private pausing = false;
+  private incomplete = false;
   private stopped = false;
   private attempt: Attempt | null = null;
   private inFlight: Promise<void> | null = null;
@@ -94,6 +96,15 @@ export class LakeController {
       result = { profile: result.profile, cast: current };
       control = false;
     }
+    // A profile refresh for the same paused point must not turn a
+    // discarded tail into a successful save.
+    const previous = this.confirmed?.cast;
+    this.incomplete =
+      this.incomplete &&
+      result.cast.paused &&
+      previous?.id === result.cast.id &&
+      previous.generation === result.cast.generation &&
+      previous.ack_tick === result.cast.ack_tick;
     this.confirmed = structuredClone(result);
     this.inputs = [];
     this.attempt = null;
@@ -109,7 +120,9 @@ export class LakeController {
         : this.running
           ? 'running'
           : result.cast.paused
-            ? 'paused'
+            ? this.incomplete
+              ? 'partial'
+              : 'paused'
             : 'readonly',
     );
   }
@@ -186,6 +199,9 @@ export class LakeController {
         )
           throw new ApiError('invalid_response', 'Invalid confirmed segment.', 200);
         this.inputs.splice(0, result.cast.ack_tick - oldTick);
+        // The server may stop at the last accepted tick, even on a
+        // successful response. Include ticks queued during this request.
+        this.incomplete = result.cast.paused && this.inputs.length > 0;
         this.confirmed = structuredClone(result);
         this.attempt = null;
         if (terminalPhase(result.cast.phase) || result.cast.paused || result.cast.readonly) {
@@ -200,7 +216,9 @@ export class LakeController {
           terminalPhase(result.cast.phase)
             ? 'terminal'
             : result.cast.paused
-              ? 'paused'
+              ? this.incomplete
+                ? 'partial'
+                : 'paused'
               : this.running
                 ? 'running'
                 : 'readonly',

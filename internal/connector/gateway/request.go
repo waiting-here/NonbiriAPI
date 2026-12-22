@@ -376,18 +376,7 @@ func compileChatForType(kind contract.Type, request *openai.ChatRequest, attribu
 				continue
 			}
 			wire := map[string]string{"temperature": "temperature", "top_p": "topP", "top_k": "topK", "presence_penalty": "presencePenalty", "frequency_penalty": "frequencyPenalty", "seed": "seed"}[name]
-			min, max, integer := 0.0, 2.0, false
-			switch name {
-			case "top_k":
-				max, integer = 2147483647, true
-			case "top_p":
-				max = 1
-			case "presence_penalty", "frequency_penalty":
-				min = -2
-			case "seed":
-				min, max, integer = -9007199254740991, 9007199254740991, true
-			}
-			if !number(raw, min, max, integer) {
+			if !contract.SamplingField(name).ValidGatewayValue(raw) {
 				return nil, reject("native compile", name, "expected a number within the supported sampling range")
 			}
 			output[wire] = json.RawMessage(raw)
@@ -1030,6 +1019,14 @@ func validateControlExtensions(request *openai.ChatRequest, native map[string]js
 	return nil
 }
 
+func unsupportedSampling(name string, omitted []string) error {
+	rejection := &contract.RequestRejection{Stage: "model preflight", Field: name, Reason: "configured provider would omit this field"}
+	for _, field := range omitted {
+		rejection.UnsupportedSampling |= contract.SamplingField(field)
+	}
+	return rejection
+}
+
 func validateAnthropicSampling(fields object, adaptive bool, normalizedModel string) error {
 	omitted := []string{"presence_penalty", "frequency_penalty", "seed"}
 	if adaptive {
@@ -1044,7 +1041,7 @@ func validateAnthropicSampling(fields object, adaptive bool, normalizedModel str
 		omitted = append(omitted, "temperature", "top_k", "top_p")
 	} else {
 		if raw, present := fields["temperature"]; present && !isNull(raw) {
-			if !number(raw, 0, 1, false) {
+			if !contract.SamplingTopP.ValidValue(raw) {
 				return reject("model preflight", "temperature", "configured provider requires a value from 0 to 1")
 			}
 			if rawTopP, hasTopP := fields["top_p"]; hasTopP && !isNull(rawTopP) {
@@ -1054,7 +1051,7 @@ func validateAnthropicSampling(fields object, adaptive bool, normalizedModel str
 	}
 	for _, name := range omitted {
 		if raw, present := fields[name]; present && !isNull(raw) {
-			return reject("model preflight", name, "configured provider would omit this field")
+			return unsupportedSampling(name, omitted)
 		}
 	}
 	return nil
@@ -1069,7 +1066,7 @@ func validateProviderControls(fields object, profile targetProfile, anthropicAda
 		}
 		for _, name := range omitted {
 			if raw, present := fields[name]; present && !isNull(raw) {
-				return reject("model preflight", name, "configured provider would omit this field")
+				return unsupportedSampling(name, omitted)
 			}
 		}
 	case vendorAnthropic:

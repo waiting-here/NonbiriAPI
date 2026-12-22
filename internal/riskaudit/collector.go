@@ -8,6 +8,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/flowcontrol"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 type MinuteWriter interface {
@@ -634,7 +635,7 @@ func (c *Collector) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			final, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			final, cancel := context.WithTimeout(observability.WorkerContext(context.Background(), "risk_collection"), 5*time.Second)
 			defer cancel()
 			c.opts.Boundary()
 			_ = c.Flush(final, c.opts.Now())

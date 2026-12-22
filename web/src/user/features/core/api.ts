@@ -1077,6 +1077,7 @@ export async function createModel(
       'route_strategy',
       'silent_retry',
       'flatten_tool_calls',
+      'auto_ignore_unsupported_parameters',
       'cloudflare_proxy_enabled',
       'role_policy',
       'transport_rule',
@@ -1108,6 +1109,14 @@ export async function createModel(
           cloudflare_proxy_enabled: exactBooleanInput(
             record.cloudflare_proxy_enabled,
             'Cloudflare proxy setting',
+          ),
+        }
+      : {}),
+    ...(Object.hasOwn(record, 'auto_ignore_unsupported_parameters')
+      ? {
+          auto_ignore_unsupported_parameters: exactBooleanInput(
+            record.auto_ignore_unsupported_parameters,
+            'optional sampling policy',
           ),
         }
       : {}),
@@ -1150,6 +1159,7 @@ export async function patchModel(
       'model_types',
       'silent_retry',
       'flatten_tool_calls',
+      'auto_ignore_unsupported_parameters',
       'cloudflare_proxy_enabled',
       'role_policy',
       'transport_rule',
@@ -1165,6 +1175,7 @@ export async function patchModel(
       'model_types',
       'silent_retry',
       'flatten_tool_calls',
+      'auto_ignore_unsupported_parameters',
       'cloudflare_proxy_enabled',
       'role_policy',
       'transport_rule',
@@ -1203,6 +1214,14 @@ export async function patchModel(
           cloudflare_proxy_enabled: exactBooleanInput(
             record.cloudflare_proxy_enabled,
             'Cloudflare proxy setting',
+          ),
+        }
+      : {}),
+    ...(Object.hasOwn(record, 'auto_ignore_unsupported_parameters')
+      ? {
+          auto_ignore_unsupported_parameters: exactBooleanInput(
+            record.auto_ignore_unsupported_parameters,
+            'optional sampling policy',
           ),
         }
       : {}),

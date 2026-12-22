@@ -8,16 +8,8 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/smartbackoff"
 )
 
-// Catalog availability describes the model's current resources independently
-// of the reader's level. The three filters can therefore be combined without
-// making the resource filter implicitly repeat the personal-access filter.
-// Count only through the runtime candidate ceiling: an oversized candidate set
-// cannot be dispatched, even when it contains individually eligible keys.
-// Only repository-owned SQL expressions are interpolated here.
-var catalogAvailabilitySQL = catalogAvailableBindingSQL("")
-
-// bindingID is an internal SQL expression, never request input. An empty
-// expression retains the public catalog's bounded model availability check.
+// Only repository-owned SQL expressions are interpolated. An empty
+// binding ID checks the model's bounded pool.
 func catalogAvailableBindingSQL(bindingID string, memberID ...string) string {
 	return `(` + availableCandidateThresholdSQL(bindingID, false, memberID...) + ` BETWEEN 1 AND ` + strconv.Itoa(MaxRuntimeCandidates) + `)`
 }
@@ -28,6 +20,10 @@ func catalogAvailableBindingSQL(bindingID string, memberID ...string) string {
 // predicate. Only caller lists exclude the reader's own donations (except
 // levels five and six, whose non-administrator identity is checked by CurrentLevel).
 func availableCandidateThresholdSQL(bindingID string, callerScoped bool, memberID ...string) string {
+	return candidateThresholdSQL(bindingID, callerScoped, "cm.model_types", memberID...)
+}
+
+func candidateThresholdSQL(bindingID string, callerScoped bool, modelTypes string, memberID ...string) string {
 	scope := ""
 	if len(memberID) > 0 && memberID[0] != "" {
 		scope += " AND dk.id=" + memberID[0]
@@ -65,7 +61,7 @@ func availableCandidateThresholdSQL(bindingID string, callerScoped bool, memberI
  AND ` + donorAvailableSQL("cx.decision_now") + `
  AND dk.ended_at IS NULL AND dk.enabled=1 AND dk.failure_disabled=0
  AND ` + smartbackoff.EffectiveUntilSQL("dk.id") + `<=cx.decision_now
- AND k.enabled=1 AND e.enabled=1 AND ` + charityscope.AvailableUseSQL("dk", "e", "target.native_service_mask", "cm.model_types", "target.upstream_model_id", "cx.decision_now") + `
+ AND k.enabled=1 AND e.enabled=1 AND ` + charityscope.AvailableUseSQL("dk", "e", "target.native_service_mask", modelTypes, "target.upstream_model_id", "cx.decision_now") + `
  AND NOT EXISTS(SELECT 1 FROM endpoint_key_suspensions x WHERE x.endpoint_key_id=k.id)
  AND (dk.expires_at IS NULL OR dk.expires_at>cx.decision_now)
  AND (dk.price_limit_mag IS NULL OR nbi_u128_remaining(dk.price_limit_mag,dk.price_used_mag,dk.price_reserved_mag,nbi_u128(0))>=nbi_u128(MAX(1,` + price + `)))

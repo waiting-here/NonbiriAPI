@@ -47,6 +47,17 @@ export function normalizeModelTypes(value: unknown): ModelType[] {
   return types;
 }
 
+/** Supply may be empty. Declarations must be nonempty. */
+export function normalizeSuppliedTypes(
+  value: unknown,
+  declared: readonly ModelType[],
+): ModelType[] {
+  if (Array.isArray(value) && !value.length) return [];
+  const supplied = normalizeModelTypes(value);
+  if (supplied.some((type) => !declared.includes(type))) invalidResponse('undeclared operation');
+  return supplied;
+}
+
 export function sameModelTypes(left: readonly ModelType[], right: readonly ModelType[]): boolean {
   const a = new Set(left);
   const b = new Set(right);

@@ -72,6 +72,15 @@ func receiveQueuedClaim(t *testing.T, done <-chan queuedClaimResult) queuedClaim
 	}
 }
 
+// A full queue should reject or fall back without waiting. Bound this probe
+// independently of the ticket that the test keeps in the queue.
+func immediateQueueResult(t *testing.T, s *Service, limited error) (Handle, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	return s.WaitForKey(ctx, KeyQueueCandidates(limited))
+}
+
 func TestKeyQueueFIFOSharedPurposesAndDispatchHandoff(t *testing.T) {
 	f := newClaimFixture(t)
 	owner, caller := f.seedUser("queue-owner", false), f.seedUser("queue-caller", false)
@@ -93,7 +102,7 @@ func TestKeyQueueFIFOSharedPurposesAndDispatchHandoff(t *testing.T) {
 	debug := selfLimitInput(f, owner, key)
 	debug.Purpose = PurposeDebugLive
 	_, limited := f.service.Claim(ctx, debug)
-	if _, err := f.service.WaitForKey(ctx, KeyQueueCandidates(limited)); !errors.Is(err, ErrKeyRateLimited) {
+	if _, err := immediateQueueResult(t, f.service, limited); !errors.Is(err, ErrKeyRateLimited) {
 		t.Fatalf("full shared queue: %v", err)
 	}
 	// More than one physical slot is now available. The first promoted waiter
@@ -112,7 +121,7 @@ func TestKeyQueueFIFOSharedPurposesAndDispatchHandoff(t *testing.T) {
 		t.Fatalf("newcomer bypassed handoff: %v", err)
 	}
 	// Existing second ticket survives the reduced queue cap; a new one does not.
-	if _, err := f.service.WaitForKey(ctx, KeyQueueCandidates(limited)); !errors.Is(err, ErrKeyRateLimited) {
+	if _, err := immediateQueueResult(t, f.service, limited); !errors.Is(err, ErrKeyRateLimited) {
 		t.Fatalf("handoff cap: %v", err)
 	}
 	dispatchLimitClaim(t, f, a.handle)
@@ -151,7 +160,7 @@ func TestKeyQueueMixedModesAndRPMBoundary(t *testing.T) {
 	awaitQueueSize(t, f.service, key.keyID, 1)
 	other := selfLimitInput(f, owner, key)
 	_, limited := f.service.Claim(ctx, other)
-	if _, err := f.service.WaitForKey(ctx, KeyQueueCandidates(limited)); !errors.Is(err, ErrKeyRateLimited) {
+	if _, err := immediateQueueResult(t, f.service, limited); !errors.Is(err, ErrKeyRateLimited) {
 		t.Fatalf("RPM queue cap must constrain shared queue: %v", err)
 	}
 	completeLimitClaim(t, f, active)
@@ -302,7 +311,7 @@ func TestBalancedAffinityQueuesBeforeIdleKeyAndFallsBackWhenFull(t *testing.T) {
 			done := startQueuedClaim(t, f, ctx, next())
 			awaitQueueSize(t, f.service, keys[0].keyID, 1)
 			_, limited := f.service.Claim(ctx, next())
-			fallback, err := f.service.WaitForKey(ctx, KeyQueueCandidates(limited))
+			fallback, err := immediateQueueResult(t, f.service, limited)
 			if err != nil || fallback.EndpointKeyID() != keys[1].keyID {
 				t.Fatalf("full affinity queue did not use idle candidate: key=%d %v", fallback.EndpointKeyID(), err)
 			}

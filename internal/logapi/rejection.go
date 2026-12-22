@@ -1,16 +1,65 @@
 package logapi
 
-import "github.com/waiting-here/NonbiriAPI/internal/requestattempt"
+import (
+	"database/sql"
+
+	"github.com/waiting-here/NonbiriAPI/internal/connector/contract"
+	"github.com/waiting-here/NonbiriAPI/internal/httperr"
+	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
+)
+
+// IgnoredParameters never contains caller values or arbitrary parameter names.
+// A logical request reports the union of confirmed physical attempts.
+type IgnoredParameters struct {
+	Count int      `json:"count"`
+	Names []string `json:"names"`
+}
+
+func ignoredParameters(mask sql.NullInt64) *IgnoredParameters {
+	if !mask.Valid || mask.Int64 < 0 || mask.Int64 > int64(contract.SamplingAll) {
+		return nil
+	}
+	names := contract.SamplingMask(mask.Int64).Names()
+	return &IgnoredParameters{Count: len(names), Names: names}
+}
 
 type RejectionFields struct {
-	RejectionDetail    *requestattempt.RejectionDetail `json:"rejection_detail,omitempty"`
-	RequestedStreaming *bool                           `json:"requested_streaming"`
-	AutomaticActions   []string                        `json:"automatic_actions"`
-	Phase              string                          `json:"phase"`
-	RejectionStage     *string                         `json:"rejection_stage"`
-	RejectionReason    *string                         `json:"rejection_reason"`
-	RequestMethod      *string                         `json:"request_method"`
-	RequestPath        *string                         `json:"request_path"`
+	AutoIgnoreUnsupportedParameters *bool                           `json:"auto_ignore_unsupported_parameters,omitempty"`
+	IgnoredParameters               *IgnoredParameters              `json:"ignored_parameters,omitempty"`
+	SuggestModelChange              bool                            `json:"suggest_model_change,omitempty"`
+	RejectionDetail                 *requestattempt.RejectionDetail `json:"rejection_detail,omitempty"`
+	RequestedStreaming              *bool                           `json:"requested_streaming"`
+	AutomaticActions                []string                        `json:"automatic_actions"`
+	Phase                           string                          `json:"phase"`
+	RejectionStage                  *string                         `json:"rejection_stage"`
+	RejectionReason                 *string                         `json:"rejection_reason"`
+	RequestMethod                   *string                         `json:"request_method"`
+	RequestPath                     *string                         `json:"request_path"`
+}
+
+// Keep the recommendation tied to a local model decision. A shared HTTP
+// status, account rate limit or provider refusal alone does not qualify.
+func suggestModelChange(r commonLogRecord) bool {
+	if !RouteKind(r.routeKind).IsCharity() || r.attemptCount != 0 || r.callerResultClass.String != "failed" ||
+		(r.rejectionStage.Valid && r.rejectionStage.String != "preflight") {
+		return false
+	}
+	switch r.callerErrorCode.String {
+	case httperr.CodeForbidden:
+		d := r.rejectionDetail
+		return d != nil && d.Field == "model" && d.Reason == "account level does not allow this model"
+	case httperr.CodeUnboundModel, httperr.CodeNotFound:
+		return true
+	case httperr.CodeResourceLimitExceeded, httperr.CodeRateLimited, httperr.CodeServiceUnavailable:
+		if d := r.rejectionDetail; d != nil && d.Field == "model" {
+			switch requestattempt.AdmissionCause(d.Reason) {
+			case requestattempt.AdmissionBudget, requestattempt.AdmissionCooldown, requestattempt.AdmissionConcurrency,
+				requestattempt.AdmissionQueueFull, requestattempt.AdmissionQueueTimeout, requestattempt.AdmissionMixed:
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func rejectionFields(r commonLogRecord) RejectionFields {
@@ -41,7 +90,23 @@ func rejectionFields(r commonLogRecord) RejectionFields {
 			}
 		}
 	}
-	return RejectionFields{RejectionDetail: r.rejectionDetail, RequestedStreaming: streaming, AutomaticActions: actions, Phase: phase, RejectionStage: textPointer(r.rejectionStage), RejectionReason: textPointer(r.rejectionReason), RequestMethod: textPointer(r.requestMethod), RequestPath: textPointer(r.requestPath)}
+	var autoIgnore *bool
+	if r.ignoredSampling.Valid {
+		autoIgnore = new(r.ignoredSampling.Int64 >= 0)
+	}
+	return RejectionFields{
+		AutoIgnoreUnsupportedParameters: autoIgnore,
+		IgnoredParameters:               ignoredParameters(r.ignoredSampling),
+		SuggestModelChange:              suggestModelChange(r),
+		RejectionDetail:                 r.rejectionDetail,
+		RequestedStreaming:              streaming,
+		AutomaticActions:                actions,
+		Phase:                           phase,
+		RejectionStage:                  textPointer(r.rejectionStage),
+		RejectionReason:                 textPointer(r.rejectionReason),
+		RequestMethod:                   textPointer(r.requestMethod),
+		RequestPath:                     textPointer(r.requestPath),
+	}
 }
 
 // Historical suggestions never prove that a scheduling gate was started or extended.

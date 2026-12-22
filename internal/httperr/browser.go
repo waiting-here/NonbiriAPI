@@ -168,6 +168,7 @@ type browserPage struct {
 	Status                    int
 	Title, Body, Action, Home browserCopy
 	ActionURL, HomeURL        string
+	Help                      bool
 	Styles                    template.CSS
 	Script                    template.JS
 }
@@ -239,6 +240,9 @@ func browserPageFor(code string, reason BrowserReason, options BrowserPageOption
 	}
 	if !options.Admin {
 		applyDiscordPage(&page, code, reason, accountVerification)
+		page.Help = !accountVerification && reason != BrowserReasonWrongStation &&
+			(page.ActionURL == "/api/auth/discord/start" || code == CodeServiceUnavailable ||
+				code == CodeForbidden || code == CodeStewardPermissionDenied)
 	}
 	if code == CodeForbidden && reason == BrowserReasonWrongStation {
 		page.Body = browserCopy{"请从对应站点的首页重新进入，再完成登录。", "Start again from the home page of the appropriate site and sign in there."}

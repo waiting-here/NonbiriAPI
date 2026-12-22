@@ -70,11 +70,12 @@ type Timing struct {
 
 type recorderKey struct{}
 type Recorder struct {
-	mu       sync.Mutex
-	start    time.Time
-	phase    string
-	facts    Failure
-	firstErr error
+	requestWritten bool
+	mu             sync.Mutex
+	start          time.Time
+	phase          string
+	facts          Failure
+	firstErr       error
 }
 
 // WithRecorder creates one observation scope for one physical attempt.
@@ -95,10 +96,27 @@ func RecorderFrom(ctx context.Context) *Recorder {
 	r, _ := ctx.Value(recorderKey{}).(*Recorder)
 	return r
 }
-func Phase(ctx context.Context, phase string) {
+
+// RecordRequestWritten runs only after the transport has written the entire
+// request successfully. Connection setup and header writes alone do not count.
+func RecordRequestWritten(ctx context.Context) { recordPhase(ctx, "wait_headers", true) }
+
+func RequestWritten(ctx context.Context) bool {
 	if r := RecorderFrom(ctx); r != nil {
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		return r.requestWritten
+	}
+	return false
+}
+
+func Phase(ctx context.Context, phase string) { recordPhase(ctx, phase, false) }
+
+func recordPhase(ctx context.Context, phase string, written bool) {
+	if r := RecorderFrom(ctx); r != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.requestWritten = r.requestWritten || written
 		r.phase = BoundTo(phase, 64)
 		if deadline, ok := ctx.Deadline(); ok {
 			r.facts.BudgetMS = max(0, deadline.Sub(r.start).Milliseconds())

@@ -220,6 +220,8 @@ A proxy correction affects new captures. Source records retain the selected addr
 
 Model calls allow up to 900 seconds for upstream response headers and 1200 seconds for the whole logical request, including retries and streaming. Keep proxy timeouts at least 1200 seconds. These are application defaults, not editable site settings. Model discovery retains its separate five-minute worker budget.
 
+### Reading the minute aggregates
+
 The process logger emits a `runtime performance` aggregate at INFO once per minute.
 Fixed route groups contain completed, active, peak, server-error and cancellation
 counts, plus duration p50/p95/p99 and maximum in milliseconds. Percentiles are
@@ -231,6 +233,36 @@ and `http.peak` is the true simultaneous peak across routes. Do not sum route
 peaks. Proxy refusals that never reach the process are outside these counters.
 Long streams span windows and complete when their handler returns.
 
+In v1.6.2, `writer_version: 2` adds writer occupancy and the following
+breakdowns in `routes`. When comparing releases, group the new routes such
+as `/api/gacha/actions` and `/api/rewards/redeem` with their former
+`/api/other` bucket.
+
+- For POST `/v1/chat/completions`, `chat.attempted_requests` counts requests
+  that entered a connector. `connector_attempts` counts each entry including
+  retries. These are counted on completion and do not prove provider receipt.
+  `no_status` counts requests that finished without an observed HTTP status.
+  Each of 401, 429 and 503 in `chat.responses` has its own `total`. Its parts
+  are `platform_before_identity`, `platform_before_attempt`,
+  `platform_after_attempt`, `upstream_after_attempt` and `unclassified`.
+  Missing or inconsistent evidence stays unclassified. A later stream error
+  cannot replace a 200 already sent to the client.
+- For POST `game.lake-notes`, divide `lake_checkpoints.conflicts` by
+  `lake_checkpoints.completed` to measure 409s among saves. Exclude empty
+  windows and sum counts before dividing. Each conflict has one entry in
+  `reasons` for a reused key with changed input (`receipt`), changed control
+  or revision (`changed`), an ended or paused cast (`ended`, `paused`),
+  discontinuous input (`input`), progress ahead of the clock (`clock`),
+  a replay after control changed (`replay_changed`) or `other`. The 200
+  counters `stopped` and `readonly_replays` distinguish first replies from
+  retries for read-only, unfinished casts. A conflict alone cannot tell
+  whether progress was lost.
+- For a request log search phase taking at least 500 ms, `slowest_shape`
+  describes the slowest qualifying sample that minute. Its duration is
+  `slow_max_ms`. The phase-wide `max_ms` can also include longer operations
+  without a search shape, such as an export. Only filter presence and page
+  and time-range buckets appear. No filter values are captured.
+
 For both `/admin/api/logs` and `/api/steward/logs`, the pressure monitor
 (`/pressure`), diagnostic storage summary (`/diagnostic-capacity`) and
 request detail (`/{id}`) have separate timers. Through v1.6.0 the detail
@@ -241,6 +273,15 @@ timer included all three. Compare like operations across the same time window.
 under `db_pools.writer` and `db_pools.reader` as `waits,wait_ms,in_use,open`.
 Wait time sums all waiters and can exceed wall time; a fall in writer waiting
 must be compared with reader waiting too. Pool sizes remain one and two.
+
+Use `occupancy.hold.<root>` to measure time with a writer connection checked
+out, including work outside transactions. The root identifies a known
+`operation.<name>`, `retention.<domain>`, `worker.<job>` or
+`http.<method>.<route>`. Include `unclassified` when summing hold time.
+For a busy root, inspect `occupancy.<phase>.<root>` for `transaction`,
+`commit`, `rollback`, `exec`, `rows`, `prepare` or `ping`. These phases
+can overlap each other and the hold. Sum only hold rows for occupied time
+and compare their `active_ms` with the window length and writer wait time.
 
 `connection.<operation>` measures connection acquisition; `transaction.<operation>`
 measures work from begin through commit/rollback and connection return. Fixed
@@ -376,17 +417,17 @@ own status in the details and do not acquire the site's login/session semantics.
 
 ## Database compatibility and version changes
 
-**[Schema 65 resets Fat Fish](database-upgrades.md#fat-fish-data-loss-in-schema-65).** Export any level designs you want to keep while the old service is still running.
+**[Upgrades from schema 64 or earlier reset Fat Fish](database-upgrades.md#fat-fish-data-loss-in-schema-65).** Export any level designs you want to keep while the old service is still running.
 
-A fresh installation creates v1.6.1 schema 65 directly. Stop an existing service and
-preserve the matching recovery set before running the v1.6.1
-[standalone upgrader](../scripts/migrations/v1.6.1/README.md) on the matching released database from v1.3.10 through v1.6.0. Earlier registered databases first use the
-v1.3.12 tool. Account exports use format 43. See [database upgrades](database-upgrades.md)
+A fresh installation creates v1.6.2 schema 66 directly. Stop an existing service and
+preserve the matching recovery set before running the v1.6.2
+[standalone upgrader](../scripts/migrations/v1.6.2/README.md) on the matching released database from v1.3.10 through v1.6.1. Earlier registered databases first use the
+v1.3.12 tool. Account exports use format 44. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.
 
 The service and upgrader expose their compiled identities via
 `maintenance schema-info --json` and `--schema-info --json`, respectively.
-The service requires the v1.6.1 release marker and exact schema 65 and declares no conversions. The tool
+The service requires the v1.6.2 release marker and exact schema 66 and declares no conversions. The tool
 lists the supported release fingerprints. Deployment hooks stop on mismatches so the operator can
 preserve the source and deliberately invoke conversion.
 
@@ -425,7 +466,7 @@ remains a separate operator action.
    An unchanged stopped-state retry reuses that snapshot.
 4. If the schema differs, verify that the matching upgrader declares the exact
    source. After the recovery set is ready, deliberately invoke
-   `./scripts/migrations/v1.6.1/migrate.sh --apply --database /path/to/database.sqlite` under
+   `./scripts/migrations/v1.6.2/migrate.sh --apply --database /path/to/database.sqlite` under
    exclusive database access with the existing key. Use `--check` for the separate
    full audit, or reuse a valid audit of this exact stopped source.
    [Compare the serial and two-copy paths](database-upgrades.md#one-time-conversion).

@@ -411,6 +411,13 @@ export async function mockRoleSession(
       body: { mode: 'site', offset_minutes: 480 },
     });
   }
+  if (station === 'admin')
+    await mockJson(page, {
+      origin,
+      method: 'GET',
+      path: '/admin/api/time-context?clock=1',
+      body: { mode: 'site', offset_minutes: 480, server_now_ms: Date.now() },
+    });
   if (station === 'admin' || role === 'level6') await mockManagedCallerKeys(page, station);
   await mockJson(page, {
     origin,

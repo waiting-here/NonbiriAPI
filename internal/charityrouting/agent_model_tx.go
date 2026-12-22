@@ -77,7 +77,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,?,?)`,
 	encodedHeaders, _ := sessionheader.Encode(input.SessionHeaders)
 	excluded, _ := openai.NormalizeExcludedRequestFields(input.ExcludedRequestFields)
 	encodedExcluded, _ := json.Marshal(excluded)
-	if _, err := tx.ExecContext(ctx, `UPDATE charity_models SET is_mainstream=?,excluded_request_fields=?,transport_rule=?,model_types=?,context_pricing=?,session_headers=?,recurring_discount=?,cloudflare_proxy_enabled=? WHERE id=?`, input.IsMainstream, string(encodedExcluded), input.TransportRule, input.ModelTypes, prices.contextPricing, encodedHeaders, recurring, input.CloudflareProxyEnabled, modelID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE charity_models SET is_mainstream=?,excluded_request_fields=?,transport_rule=?,model_types=?,context_pricing=?,session_headers=?,recurring_discount=?,cloudflare_proxy_enabled=?,auto_ignore_unsupported_parameters=? WHERE id=?`, input.IsMainstream, string(encodedExcluded), input.TransportRule, input.ModelTypes, prices.contextPricing, encodedHeaders, recurring, input.CloudflareProxyEnabled, input.AutoIgnoreUnsupportedParameters, modelID); err != nil {
 		return AdminCharityModel{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO charity_model_stats(model_id) VALUES(?)`, modelID); err != nil {
@@ -212,6 +212,9 @@ func (s *Service) patchModelTx(ctx context.Context, tx *sql.Tx, role roleKind, s
 		}
 		updated.rolePolicy = encoded
 	}
+	if input.AutoIgnoreUnsupportedParameters != nil {
+		updated.autoIgnoreUnsupportedParameters = *input.AutoIgnoreUnsupportedParameters
+	}
 	if input.CloudflareProxyEnabled != nil {
 		updated.cloudflareProxyEnabled = *input.CloudflareProxyEnabled
 	}
@@ -257,7 +260,7 @@ revision=revision+1,updated_at=? WHERE id=? AND revision=?`,
 			return AdminCharityModel{}, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE charity_models SET is_mainstream=?,excluded_request_fields=?,transport_rule=?,model_types=?,context_pricing=?,session_headers=?,recurring_discount=?,cloudflare_proxy_enabled=? WHERE id=?`, updated.isMainstream, updated.excludedFields, updated.transportRule, updated.modelTypes, updated.contextPricing, updated.sessionHeaders, updated.recurringDiscount, updated.cloudflareProxyEnabled, modelID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE charity_models SET is_mainstream=?,excluded_request_fields=?,transport_rule=?,model_types=?,context_pricing=?,session_headers=?,recurring_discount=?,cloudflare_proxy_enabled=?,auto_ignore_unsupported_parameters=? WHERE id=?`, updated.isMainstream, updated.excludedFields, updated.transportRule, updated.modelTypes, updated.contextPricing, updated.sessionHeaders, updated.recurringDiscount, updated.cloudflareProxyEnabled, updated.autoIgnoreUnsupportedParameters, modelID); err != nil {
 		return AdminCharityModel{}, err
 	}
 	if input.TokenReserveCredits != nil {

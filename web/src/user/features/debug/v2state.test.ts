@@ -137,6 +137,22 @@ describe('Debug v2 wire', () => {
     },
   );
 
+  it('keeps possible omissions separate from request values and rejects duplicate or unrecognized names', () => {
+    function read(names: unknown) {
+      return normalizeDebugTrace({
+        trace_id: oid('dbt_'), revision: '1', state: 'capturing',
+        request: {
+          route_kind: 'openai_chat_completions', model: 'provider/model', stream: false,
+          possible_ignored_parameters: names,
+          body: { media_type: 'application/json', byte_count: 2, text: '{}', base64: null, truncated: false },
+        },
+        upstream_result: null, caller_result: null, created_at: 1, updated_at: 2, truncated: false,
+      });
+    }
+    expect(read(['temperature', 'seed']).request.possible_ignored_parameters).toEqual(['temperature', 'seed']);
+    for (const names of [[], ['seed', 'seed'], ['cache_control'], ['reasoning_effort'], { seed: 1 }, null]) expect(() => read(names)).toThrow();
+  });
+
   it('rejects caller results whose status, source, and stable code disagree', () => {
     const trace = {
       trace_id: oid('dbt_'), revision: '1', state: 'terminal',

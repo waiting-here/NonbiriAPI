@@ -27,7 +27,7 @@ func diagnosticTrace(ctx context.Context) context.Context {
 		GotConn:           func(httptrace.GotConnInfo) { diagnostic.Phase(ctx, "send_request") },
 		WroteRequest: func(info httptrace.WroteRequestInfo) {
 			if info.Err == nil {
-				diagnostic.Phase(ctx, "wait_headers")
+				diagnostic.RecordRequestWritten(ctx)
 			}
 		},
 		GotFirstResponseByte: func() { diagnostic.Phase(ctx, "response_headers") },

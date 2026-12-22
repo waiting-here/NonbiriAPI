@@ -2,7 +2,7 @@ import { CopyValue } from '@shared/components/CopyValue';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { MessageField, MessagesView } from '@shared/components/MessagesView';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
-import { DataTable, Field, Fold, Note, StatusBadge } from '@shared/components/ui';
+import { DataTable, Fold, Note, StatusBadge } from '@shared/components/ui';
 import '@shared/operations/operations.css';
 import { isEmbeddingRoute, isDecisionRoute } from '@shared/operations/requestKind';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RecordsHeader } from '../components/RecordsHeader';
 import '../features/debug/debug-v2.css';
+import { TestCommand } from '../features/debug/TestCommand';
 import { useDebugV2 } from '../features/debug/useDebugV2';
 import type { DebugObserverStatus } from '../features/debug/v2stream';
 import {
@@ -149,6 +150,14 @@ function RequestDetails({ trace }: { trace: DebugTrace }) {
     <section aria-labelledby={titleId}>
       <h3 id={titleId}>{t('user.debug.request.title')}</h3>
       <p>{t('user.debug.request.ownerOnly')}</p>
+      {trace.request.possible_ignored_parameters?.length ? (
+        <Note title={t('samplingPolicy.preview')} tone="info">
+          <code className="nb-wrap-anywhere">
+            {trace.request.possible_ignored_parameters.join(', ')}
+          </code>
+          <p>{t('samplingPolicy.previewHelp')}</p>
+        </Note>
+      ) : null}
       {Array.isArray(root?.messages) ? (
         <MessagesView messages={root.messages} />
       ) : root && Object.hasOwn(root, 'messages') ? (
@@ -341,27 +350,11 @@ function mutationErrorKey(error: unknown): string | null {
 
 type Confirmation = 'live' | 'stop' | 'replace' | null;
 
-function buildTestCurl(modelName: string): string {
-  const safeModel = (modelName.trim() || 'openai/gpt-4o').slice(0, 200);
-  const endpoint = `${window.location.origin}/v1/chat/completions`.replaceAll("'", "'\\''");
-  const payload = JSON.stringify({
-    model: safeModel,
-    messages: [{ role: 'user', content: 'ping' }],
-  }).replaceAll("'", "'\\''");
-  return `curl -sS -X POST -H "Authorization: Bearer $NONBIRI_KEY" -H "Content-Type: application/json" -d '${payload}' '${endpoint}'`;
-}
-
 export function DebugPage() {
   const { t } = useTranslation();
   const debug = useDebugV2();
   const [searchParams] = useSearchState();
-  const queryModel = searchParams.get('model') ?? '';
-  const [modelDraft, setModelDraft] = useState<{ source: string; value: string }>(() => ({
-    source: queryModel,
-    value: queryModel,
-  }));
-  const displayedModel = modelDraft.source === queryModel ? modelDraft.value : queryModel;
-  const testCurl = useMemo(() => buildTestCurl(displayedModel), [displayedModel]);
+
   const [confirmation, setConfirmation] = useState<Confirmation>(null);
   const session = debug.view.session;
   const localizedMutationErrorKey = debug.mutationError
@@ -572,25 +565,22 @@ export function DebugPage() {
         </Card>
       ) : null}
 
-      <Fold defaultOpen={Boolean(queryModel)} title={t('user.debug.quickCurl.title')}>
-        <div className="nb-stack nb-stack--sm">
-          <Field label={t('user.debug.quickCurl.modelLabel')} help={t('user.debug.quickCurl.help')}>
-            {(props) => (
-              <input
-                {...props}
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                value={displayedModel}
-                placeholder={t('user.debug.quickCurl.modelPlaceholder')}
-                onChange={(event) =>
-                  setModelDraft({ source: queryModel, value: event.target.value })
-                }
-              />
-            )}
-          </Field>
-          <CopyValue value={testCurl} label={t('user.debug.quickCurl.title')} variant="secondary" />
-        </div>
+      <Fold
+        key={searchParams.toString()}
+        lazy
+        defaultOpen={searchParams.has('model')}
+        title={t('user.debug.quickCurl.title')}
+      >
+        <TestCommand
+          params={searchParams}
+          mode={
+            debug.authority.error || debug.mutating || debug.streamError
+              ? 'unknown'
+              : session.active
+                ? session.mode
+                : 'off'
+          }
+        />
       </Fold>
 
       <Fold title={t('user.records.debugResults')}>

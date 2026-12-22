@@ -176,7 +176,7 @@
     padding-inline: clamp(0.25rem, 2.75vw - 1.6rem, 1rem);
   }
 
-  .nb-user-header .nb-brand__name {
+  .nb-user-header:has(.nb-menu-button) .nb-brand__name {
     max-width: clamp(5rem, 10vw, 14rem);
   }
 

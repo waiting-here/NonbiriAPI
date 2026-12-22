@@ -9,7 +9,7 @@ donate some of their quota. A member can switch providers behind a model name
 without reconfiguring every client. Operators choose which donations to accept,
 set prices in site credits and investigate calls by request ID.
 
-This checkout describes **v1.6.1**. A running site can be on a different version.
+This checkout describes **v1.6.2**. A running site can be on a different version.
 See the [changelog](CHANGELOG.md) for the changes in each release.
 
 > **Content note** · The repository includes adult artwork. Both web interfaces
@@ -42,6 +42,17 @@ to your account. If a model appears but the call fails, open **Records → Calls
 and use the request ID to [trace the failure](docs/api-contract.md#request-failure-observations).
 Sending a generation request can incur charges.
 
+To try a particular operation, choose it in **Charity** and open the model's
+setup check. A model can have a working embeddings route while its chat route
+is unavailable. Check the operation, current access and any minimum chat
+length before using the example. Switching to a different API also changes
+the example body and the command shown in request debugging. Opening the
+debug page does not start a session.
+
+Some models allow the site to [ignore unsupported sampling parameters](docs/request-admission.md#optional-sampling-parameters).
+Check that setting if you rely on a fixed seed or a particular sampling
+value. The request log shows which parameters were actually omitted.
+
 ### Connect a provider
 
 In **My services → Services**, enter the provider's API address and key.
@@ -71,18 +82,18 @@ supports development and build checks.
 | New server | [Prepare the two hosts, Discord app and master key](docs/first-run-setup.md). Keep [the environment file](admin.env.example) outside the checkout. Choose a writable folder and a database file that does not exist yet. |
 | New build | [Build from source](#build-and-develop), then [install the service and TLS proxy](docs/deployment.md). Build with `-tags dist` to embed both stations. A build without that Go build tag serves placeholder pages. |
 | First sign-in | New sites start in maintenance with registration and public features closed. Configure [Discord access rules](docs/discord-access.md), review site policies and test recovery before opening. Sign-in checks work without a bot. |
-| Existing instance | [Check the source version](docs/database-upgrades.md), rehearse on a consistent copy, stop writes and save a complete recovery set. Run the [offline migration](scripts/migrations/v1.6.1/README.md) explicitly before starting the target. |
+| Existing instance | [Check the source version](docs/database-upgrades.md), rehearse on a consistent copy, stop writes and save a complete recovery set. Run the [offline migration](scripts/migrations/v1.6.2/README.md) explicitly before starting the target. |
 
-**Upgrading to v1.6.1 erases Fat Fish levels and play history.** Export
+**Upgrading from v1.6.0 or earlier erases Fat Fish levels and play history.** Export
 designs before stopping the old server. The converter hides the activity,
 clears its schedule and refunds open paid tickets. Read the
 [reset and backup instructions](docs/database-upgrades.md#fat-fish-data-loss-in-schema-65)
 before running it.
 
-v1.6.1 creates or opens **schema 65** with its matching release marker.
-The offline tool accepts released layouts from v1.3.10 through v1.6.0.
+v1.6.2 creates or opens **schema 66** with its matching release marker.
+The offline tool accepts released layouts from v1.3.10 through v1.6.1.
 Earlier supported releases first use the v1.3.12 tool. Account exports use
-format 43. Keep the database, SQLite sidecars, matching master key,
+format 44. Keep the database, SQLite sidecars, matching master key,
 configuration and build together. Upgrades are one-way. Check your deployment
 tool's [recovery boundary](docs/database-upgrades.md#recovery-after-an-interruption)
 before switching. Once the deployment is committed or reopening has begun,

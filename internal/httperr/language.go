@@ -138,6 +138,18 @@ var chineseCodes = map[string]string{
 }
 
 var chineseMessages = map[string]string{
+	"The model settings supplied this field. Check request defaults and overrides on your model and its endpoint.":                                                                              "模型设置补入或覆盖了这个参数。请检查自用模型的请求适配，以及从端点继承的默认值和强制值。",
+	"The shared model settings supplied this field. Choose another model or ask an operator to check request adaptation on the model and its bindings.":                                         "公益模型设置补入或覆盖了这个参数。请换用其他模型，或请站务检查模型和绑定的请求适配。",
+	"Stop sending this penalty in your client. Setting it to 0 still sends it. Choose a model that supports it if you need it.":                                                                 "请在客户端关闭这个惩罚参数的发送。填 0 仍会发送。需要保留时，请换用支持它的模型。",
+	"Select a valid effort in your client or omit the field for automatic selection. Recognized values are none, minimal, low, medium, high, xhigh and max. Availability depends on the model.": "请在客户端选择有效的推理强度，或改为自动并省略此字段。可识别的值有 none、minimal、low、medium、high、xhigh 和 max，具体可用档位取决于模型。",
+	"Use automatic reasoning effort in your client or choose a model that supports the requested level. To disable reasoning, select a model that allows it.":                                   "请在客户端将推理强度改为自动，或换用支持所需档位的模型。若要关闭推理，请选择明确支持关闭的模型。",
+	"This protocol cannot preserve the reasoning setting. Choose a model that supports it or omit the setting in your client.":                                                                  "此协议无法保留该推理设置。请换用支持它的模型，或在客户端省略该设置。",
+	"Your client sent a cache marker. Choose a model that supports it or stop sending the marker in your client.":                                                                               "客户端发送了缓存标记。请换用支持此标记的模型，或在客户端停止发送标记。",
+	"Check the cache marker in your client. Use type ephemeral and omit ttl or set it to 5m or 1h.":                                                                                             "请在客户端检查缓存标记。type 应为 ephemeral，ttl 可省略或设为 5m、1h。",
+	"Send only one of temperature and top_p from your client or choose a model that supports both.":                                                                                             "请在客户端只发送 temperature 和 top_p 中的一项，或选择能同时保留两项的模型。",
+	"Set temperature in your client to a number from 0 through 2.":                                                                                                                              "请在客户端将 temperature 设为 0 到 2 之间的数字。",
+	"Set this parameter in your client to a number from 0 through 1.":                                                                                                                           "请在客户端将这个参数设为 0 到 1 之间的数字。",
+	"Omit this sampling parameter in your client or select a model that supports it.":                                                                                                           "请在客户端省略这个采样参数，或换用支持它的模型。",
 	"response conversion failed":                                                                  "响应格式转换失败",
 	"expected a number from -2 to 2":                                                              "需要 -2 至 2 之间的数字（含两端）",
 	"Set the penalty to a number from -2 through 2.":                                              "将惩罚系数设为 -2 至 2 之间的数字，可取两端值。",

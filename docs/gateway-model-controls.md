@@ -32,6 +32,12 @@ Controls that require vendor-specific `providerOptions` are determined strictly 
 | `openai/<model>` | Rejected at `model preflight` | Maps boolean to `providerOptions.openai.store` (including `/v1/responses` `store:false`) | Maps to `providerOptions.openai.reasoningEffort` with `forceReasoning:true` and `systemMessageMode:"system"`. |
 | Other prefixes (`google/*`, `deepseek/*`) or unprefixed custom IDs | Rejected at `model preflight` | Rejected at `model preflight` | Rejected at `model preflight` (`v4` top-level `reasoning` remains supported). |
 
+### How to read the sampling rules
+
+These rules describe what the target can represent. With the model's [optional sampling setting](request-admission.md#optional-sampling-parameters) off, unsupported fields still rule out that target. With it on, the router first looks for a complete path. Only after that search fails can local conversion omit eligible caller fields. The setting never drops an explicit cache marker, changes a reasoning mode, resolves mutually exclusive choices or retries a provider rejection with a modified body.
+
+When configuring an automatic cache default, open the [target preview](api-contract.md#cache-compatibility-preview) in request adaptation. A shared model can have several targets in a single binding. For example, the same default can rule out a Gemini target and still work on an Anthropic target. Review inherited defaults and any forced values before switching to a local setting. Saving a rule does not test the provider.
+
 ### Anthropic sampling and cache rules
 
 On `anthropic/*` and `bedrock/[region.]anthropic.*` targets:

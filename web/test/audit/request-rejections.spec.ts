@@ -119,7 +119,7 @@ test('real rejection details show safe top-level positions and explain historica
             const alternatives = page.getByRole('link', { name: '查看当前可用的同类公益模型' });
             await expect(alternatives).toHaveAttribute(
               'href',
-              '/charity?tab=models&allowed_for_me=true&currently_available=true&model_type=chat_completions',
+              '/charity?tab=models&allowed_for_me=true&currently_available=all&available_for_me=true&model_type=chat_completions',
             );
             await alternatives.click();
             await expect(page).toHaveURL(
@@ -127,7 +127,8 @@ test('real rejection details show safe top-level positions and explain historica
                 url.pathname === '/charity' &&
                 url.searchParams.get('model_type') === 'chat_completions' &&
                 url.searchParams.get('allowed_for_me') === 'true' &&
-                url.searchParams.get('currently_available') === 'true',
+                url.searchParams.get('currently_available') === 'all' &&
+                url.searchParams.get('available_for_me') === 'true',
             );
             await page.goBack();
             await expect(alternatives).toBeVisible();

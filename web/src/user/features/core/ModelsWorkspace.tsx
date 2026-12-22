@@ -1,3 +1,4 @@
+import { SamplingPolicySummary } from '@shared/components/SamplingPolicy';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { isAISDKGateway } from '@shared/operations/connectorPolicy';
 import { CloudflareProxySummary } from '@shared/components/CloudflareProxyField';
@@ -33,7 +34,7 @@ import { CoreEmpty, CoreErrorPanel, CoreLoading, PendingCheck } from './componen
 import { useRemovalReview } from './useRemovalReview';
 import { useCoreCopy } from './copy';
 import { useNumberedModels } from './modelNumberedQueries';
-import { useModelText } from './models/copy';
+import { advancedHelpKey, useModelText } from './models/copy';
 import { validateResourceId } from './normalizers';
 import {
   coreKeys,
@@ -419,7 +420,11 @@ function ModelDetail({
             />
           ) : null}
           {activeTab === 'adaptation' && editing === null ? (
-            <Fold defaultOpen title={textModel('advanced')} summary={textModel('advancedHelp')}>
+            <Fold
+              defaultOpen
+              title={textModel('advanced')}
+              summary={textModel(advancedHelpKey(model.data.model_types))}
+            >
               <dl className="core-detail-list">
                 <div>
                   <dt>{t('models.silentRetry')}</dt>
@@ -429,6 +434,16 @@ function ModelDetail({
                 model.data.model_types.includes('responses') ? (
                   <>
                     <TransportRuleSummary value={model.data.transport_rule} />
+                    {model.data.auto_ignore_unsupported_parameters !== undefined && (
+                      <div>
+                        <dt>{sharedText('samplingPolicy.label')}</dt>
+                        <dd>
+                          {model.data.auto_ignore_unsupported_parameters
+                            ? t('common.yes')
+                            : t('common.no')}
+                        </dd>
+                      </div>
+                    )}
                     <div>
                       <dt>{t('models.flattenTools')}</dt>
                       <dd>{model.data.flatten_tool_calls ? t('common.yes') : t('common.no')}</dd>
@@ -574,6 +589,10 @@ export function ModelsWorkspace({ user }: { user: UserProfile }) {
           </button>
           <CopyValue value={model.full_name} label={model.full_name} showValue={false} />
           <ModelTypesSummary value={model.model_types} />
+          <SamplingPolicySummary
+            enabled={model.auto_ignore_unsupported_parameters}
+            types={model.model_types}
+          />
           <span className="nb-sub">
             {model.route_strategy === 'ordered'
               ? textModel('orderedSummary')

@@ -10,10 +10,9 @@
 .charity-management :is(.charity-model-editor, .donation-key-editor) {
   width: 100%;
 }
-/* A short table action must keep its intrinsic width in the 1% action column. */
-.charity-donations .nb-btn:not(.nb-row-action),
-.economy-donation-card .nb-btn,
-.charity-management .donation-key-editor .nb-btn {
+/* A row's direct action sets the intrinsic width of its 1% column, even in nested tables. */
+:where(.charity-donations, .economy-donation-card, .charity-management .donation-key-editor)
+  .nb-btn:not(td.is-action > *) {
   max-inline-size: 100%;
   min-inline-size: 0;
   white-space: normal;
@@ -189,6 +188,11 @@
 }
 @container donations-list (width < 52rem) {
   .charity-donations__list .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
+}
+@container donation-detail (width < 42rem) {
+  .nb-table-wrap {
     container: nb-card-table / inline-size;
   }
 }

@@ -150,6 +150,8 @@ func (middleware *CallerKeyMiddleware) wrap(next http.Handler, checkRoute func(s
 			return
 		}
 
+		// Identity is known even if a subsequent membership or service gate refuses access.
+		observability.MarkChatIdentity(request.Context())
 		writer = httperr.WithAccountLanguage(writer, identity.Language, strings.Join(request.Header.Values("Accept-Language"), ","), identity.ForegroundLanguage)
 		if middleware.discordAccess != nil {
 			switch middleware.discordAccess(request.Context(), identity.UserID) {

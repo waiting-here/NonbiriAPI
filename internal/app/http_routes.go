@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/waiting-here/NonbiriAPI/internal/adminapi"
@@ -46,7 +47,8 @@ func servePublicConfig(store *db.Store, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	siteOnly := r.URL != nil && !r.URL.ForceQuery && r.URL.RawQuery == "view=site"
-	if requestHasQuery(r) && !siteOnly || requestCarriesBody(r) {
+	termsText := r.URL != nil && !r.URL.ForceQuery && r.URL.RawQuery == "view=terms-text"
+	if requestHasQuery(r) && !siteOnly && !termsText || requestCarriesBody(r) {
 		httperr.WriteError(w, httperr.New(httperr.CodeInvalidRequest, "invalid request"))
 		return
 	}
@@ -55,7 +57,13 @@ func servePublicConfig(store *db.Store, w http.ResponseWriter, r *http.Request) 
 	if siteOnly {
 		out, err = adminapi.ReadPublicSiteConfigContext(r.Context(), store)
 	} else {
-		out, err = adminapi.ReadPublicConfigContext(r.Context(), store)
+		var full adminapi.PublicConfig
+		full, err = adminapi.ReadPublicConfigContext(r.Context(), store)
+		if err == nil && termsText {
+			writeTermsText(w, full)
+			return
+		}
+		out = full
 	}
 	if err != nil {
 		httperr.WriteError(w, httperr.New(httperr.CodeInternal, "service unavailable"))
@@ -63,6 +71,32 @@ func servePublicConfig(store *db.Store, w http.ResponseWriter, r *http.Request) 
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httperr.WriteJSON(w, http.StatusOK, out)
+}
+
+// A script-free reader can search the same operator text. Never interpret
+// its markup, extract an address or substitute the separate privacy policy.
+func writeTermsText(w http.ResponseWriter, config adminapi.PublicConfig) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	zh, en := config.LegalTermsOverrideZh, config.LegalTermsOverrideEn
+	if zh == "" && en == "" {
+		_, _ = io.WriteString(w, "本站没有另行发布服务条款。请向提供本站链接的人询问求助渠道。\nThis site has not published custom terms. Ask whoever shared the site link how to get help.\n")
+		return
+	}
+	_, _ = io.WriteString(w, "服务条款原文 · 可在页面内搜索“联系”或“申诉”。\nSite terms · Search this page for “contact” or “appeal”.\n")
+	if config.LegalAuthoritativeLocale == "zh" {
+		_, _ = io.WriteString(w, "以中文版本为准。The Chinese version takes precedence.\n")
+	} else if config.LegalAuthoritativeLocale == "en" {
+		_, _ = io.WriteString(w, "以英文版本为准。The English version takes precedence.\n")
+	}
+	if zh != "" {
+		_, _ = io.WriteString(w, "\n中文\n\n"+zh+"\n")
+	}
+	if en != "" {
+		_, _ = io.WriteString(w, "\nEnglish\n\n"+en+"\n")
+	}
 }
 
 func freshSafeMux(cfg *config.Config, store *db.Store) *http.ServeMux {

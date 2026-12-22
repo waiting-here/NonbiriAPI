@@ -220,6 +220,30 @@ describe('wall-clock input', () => {
     },
   );
 
+  it('distinguishes a hidden expiry from an empty field after a site time error and retry', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json({ error: { code: 'service_unavailable', message: 'Later' } }, 503),
+      )
+      .mockResolvedValueOnce(json({ mode: 'site', offset_minutes: 330 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const epoch = Date.parse('2030-01-01T00:00:37Z') / 1000;
+    const view = await renderWithProviders(<Harness epoch={epoch} station="steward" />, {
+      station: 'user',
+    });
+    const input = screen.getByLabelText('End time');
+    await screen.findByText(/fixed time zone could not be loaded/);
+    expect(input).toBeDisabled();
+    expect(input).toHaveAccessibleDescription(/saved time is hidden/);
+    await view.user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(input).toHaveValue('2030-01-01T05:30'));
+    expect(input).toBeEnabled();
+    expect(screen.queryByText(/saved time is hidden/)).not.toBeInTheDocument();
+    await view.user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByLabelText('Saved')).toHaveTextContent(String(epoch));
+  });
+
   it('blocks unknown site time, then preserves a half-hour offset and an unsaved edit across context refresh', async () => {
     let complete!: (response: Response) => void;
     vi.stubGlobal(
@@ -238,6 +262,7 @@ describe('wall-clock input', () => {
     const input = screen.getByLabelText('End time');
     expect(input).toBeDisabled();
     await waitFor(() => expect(complete).toBeTypeOf('function'));
+    expect(input).toHaveAccessibleDescription(/Loading.*saved time is hidden/);
     await act(async () => complete(json({ mode: 'site', offset_minutes: null })));
     expect(input).toBeDisabled();
     expect(await screen.findByText(/saved time is hidden/)).toBeVisible();

@@ -50,20 +50,21 @@ type CallerKeyResolver interface {
 
 // PersonalPreflight contains candidate-free owner-scoped logical facts.
 type PersonalPreflight struct {
-	CloudflareProxyEnabled bool
-	ModelTypes             modeltype.Set
-	TransportRule          transportpolicy.Rule
-	RolePolicy             rolepolicy.Policy
-	ModelID                int64
-	OwnerUserID            int64
-	Provider               string
-	Model                  string
-	FullName               string
-	RouteStrategy          string
-	SilentRetry            bool
-	FlattenToolCalls       bool
-	Revision               int64
-	BindingRevision        int64
+	AutoIgnoreUnsupportedParameters bool
+	CloudflareProxyEnabled          bool
+	ModelTypes                      modeltype.Set
+	TransportRule                   transportpolicy.Rule
+	RolePolicy                      rolepolicy.Policy
+	ModelID                         int64
+	OwnerUserID                     int64
+	Provider                        string
+	Model                           string
+	FullName                        string
+	RouteStrategy                   string
+	SilentRetry                     bool
+	FlattenToolCalls                bool
+	Revision                        int64
+	BindingRevision                 int64
 }
 
 // CharityPreflight contains candidate-free charity policy and price facts.
@@ -84,13 +85,14 @@ type CharityPreflight struct {
 // CharityRequestPolicy contains no physical candidates or credentials.
 // Exclusions are frozen before optional request fields are interpreted.
 type CharityRequestPolicy struct {
-	ModelTypes            modeltype.Set
-	TransportRule         transportpolicy.Rule
-	RolePolicy            rolepolicy.Policy
-	Revision              int64
-	ModelID               int64
-	FullName              string
-	ExcludedRequestFields []string
+	AutoIgnoreUnsupportedParameters bool
+	ModelTypes                      modeltype.Set
+	TransportRule                   transportpolicy.Rule
+	RolePolicy                      rolepolicy.Policy
+	Revision                        int64
+	ModelID                         int64
+	FullName                        string
+	ExcludedRequestFields           []string
 }
 
 // RouteCandidate is one credential-free physical candidate frozen before
@@ -110,6 +112,7 @@ type RouteCandidate struct {
 	UpstreamModelID   string
 	Policy            connectorcontract.AttemptPolicy
 	Order             int
+	ignoredSampling   connectorcontract.SamplingMask
 	prepared          *preparedAttempt
 	preparationError  error
 }

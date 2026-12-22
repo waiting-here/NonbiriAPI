@@ -266,7 +266,7 @@ function Accounts({
                 'Each Cyber loan pays out game credits from the platform and collects general credits immediately. A platform deficit does not block lending.',
               )}
             </span>
-            <Link to="/economy-audit?view=operations&channel=loan">
+            <Link to="/economy-audit?view=operations&channel=loan&kind=activity_loan">
               {t('借款流水', 'Loan entries')} →
             </Link>
           </div>

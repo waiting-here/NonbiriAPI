@@ -1,6 +1,6 @@
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { Button, Field, FilterBar } from '@shared/components/ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
@@ -28,7 +28,12 @@ const QUICK_RANGES = [
 ] as const;
 
 type FilterState = Pick<LogUrlState, 'rejected' | 'filters' | 'fromUnix' | 'toUnix' | 'range'>;
+export interface LogFilterActions {
+  fromDetail: (field: string, value: string) => void;
+}
+
 interface LogFiltersProps {
+  ref?: Ref<LogFilterActions>;
   station: TimeStation;
   fields: readonly LogFilterField[];
   state: FilterState;
@@ -36,7 +41,14 @@ interface LogFiltersProps {
   onOpenRequest?: (id: string) => void;
 }
 
-export function LogFilters({ station, fields, state, onApply, onOpenRequest }: LogFiltersProps) {
+export function LogFilters({
+  ref,
+  station,
+  fields,
+  state,
+  onApply,
+  onOpenRequest,
+}: LogFiltersProps) {
   const { t } = useTranslation();
   const formatDateTime = useDateTimeFormatter();
   const form = useRef<HTMLFormElement>(null);
@@ -55,6 +67,7 @@ export function LogFilters({ station, fields, state, onApply, onOpenRequest }: L
   const [draftFrom, setDraftFrom] = useState<TimeDraft>(() => createTimeDraft(initialFrom));
   const [draftTo, setDraftTo] = useState<TimeDraft>(() => createTimeDraft(initialTo));
   const [submitted, setSubmitted] = useState(false);
+  const [detailConflict, setDetailConflict] = useState<string>();
   const seed = (value: FilterState) =>
     JSON.stringify([
       Object.entries(value.rejected ?? {}).sort(([a], [b]) => a.localeCompare(b)),
@@ -75,6 +88,7 @@ export function LogFilters({ station, fields, state, onApply, onOpenRequest }: L
   } else if (seededFor !== stateSeed) {
     setPendingOwnSeed(null);
     setSeededFor(stateSeed);
+    setDetailConflict(undefined);
     setSubmitted(false);
     setDrafts(initialDrafts());
     setDraftFrom(createTimeDraft(initialFrom));
@@ -97,6 +111,19 @@ export function LogFilters({ station, fields, state, onApply, onOpenRequest }: L
       );
     else onApply(next);
   };
+  function hasDraft(name: string) {
+    return (drafts[name] ?? '').trim() !== (state.filters[name] ?? state.rejected?.[name] ?? '');
+  }
+  // Share the dropdown's partial update and pending navigation. An unsent
+  // edit of the very same field still belongs to the operator.
+  useImperativeHandle(ref, () => ({
+    fromDetail(name, value) {
+      if (!fields.some((field) => field.name === name)) return;
+      if (hasDraft(name) && (drafts[name] ?? '').trim() !== value) setDetailConflict(name);
+      else setDrafts((old) => ({ ...old, [name]: value }));
+      apply({ ...state, filters: { ...state.filters, [name]: value } }, true, name);
+    },
+  }));
   function fieldError(field: LogFilterField) {
     const key = field.name;
     const raw = drafts[key] ?? '';
@@ -162,6 +189,7 @@ export function LogFilters({ station, fields, state, onApply, onOpenRequest }: L
       return;
     }
     setSubmitted(false);
+    setDetailConflict(undefined);
     setDrafts(filters);
     apply({
       filters,
@@ -171,6 +199,7 @@ export function LogFilters({ station, fields, state, onApply, onOpenRequest }: L
     });
   };
   const reset = () => {
+    setDetailConflict(undefined);
     setLookupReset((value) => value + 1);
     setDrafts({});
     setDraftFrom(createTimeDraft(null));
@@ -190,13 +219,11 @@ export function LogFilters({ station, fields, state, onApply, onOpenRequest }: L
         delete errors[key];
     }
   }
+  const conflict = fields.find(
+    (field) => field.name === detailConflict && state.filters[field.name] && hasDraft(field.name),
+  );
   const pendingFields = fields
-    .filter(
-      (field) =>
-        !field.options &&
-        (drafts[field.name] ?? '').trim() !==
-          (state.filters[field.name] ?? state.rejected?.[field.name] ?? ''),
-    )
+    .filter((field) => !field.options && hasDraft(field.name))
     .map((field) => field.label);
   const timeBounds = [
     {
@@ -380,6 +407,7 @@ export function LogFilters({ station, fields, state, onApply, onOpenRequest }: L
           footer={
             pendingFields.length > 0 && (
               <span className="log-filters__pending" role="status">
+                {conflict && <>{t('logs.detailDraft', { field: conflict.label })} </>}
                 {t('logs.applyEdits', { fields: pendingFields.join(' · ') })}
               </span>
             )

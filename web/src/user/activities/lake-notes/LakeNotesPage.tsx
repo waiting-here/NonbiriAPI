@@ -1,9 +1,9 @@
 import { CreditText } from '@shared/components/CreditText';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shouldRetry } from '@shared/query/client';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { Field } from '@shared/components/ui/Field';
 import { Note } from '@shared/components/ui/Note';
@@ -23,6 +23,7 @@ import { useUserSession } from '../../data';
 import { economySessionRequest } from '../../features/economy/queries';
 import { type Action } from './rules';
 import { LakeController } from './controller';
+import type { LakeBridge } from './native.mjs';
 import { castProgress } from './progress';
 import { NativeLake } from './NativeLake';
 import { nativeEnglish } from './native-language';
@@ -350,6 +351,7 @@ export function LakeExchange({
 }
 
 function LakeContent({ account }: { account: string }) {
+  const navigate = useNavigate();
   const { t: text, language } = useLakeCopy(),
     client = useQueryClient();
   const query = useQuery({
@@ -422,6 +424,13 @@ function LakeContent({ account }: { account: string }) {
     },
     ['user', 'lake-notes'],
   );
+  // Only a new explicit cast or resume can undo a pause. Regaining focus
+  // or checking the outcome of an earlier operation cannot grant control.
+  const playRequested = useRef(false);
+  const pause = () => {
+    playRequested.current = false;
+    void controller.pause().catch(() => undefined);
+  };
   type StartControl =
     | { kind: 'start'; expected_profile_revision: string }
     | { kind: 'resume'; id: string; input: ControlInput };
@@ -435,7 +444,9 @@ function LakeContent({ account }: { account: string }) {
       context.commit(() => {
         update(result.profile);
         controller.adopt(result, true);
-        document.querySelector<HTMLElement>('.lake-original .track')?.focus();
+        if (controller.snapshot().status !== 'running') return;
+        if (!playRequested.current || document.hidden) pause();
+        else document.querySelector<HTMLElement>('.lake-original .track')?.focus();
       });
       return result;
     },
@@ -493,18 +504,31 @@ function LakeContent({ account }: { account: string }) {
     return action.mutateAsync({ ...input, expected_profile_revision: view.revision });
   };
   const progress = state.result ? castProgress(state.status, view.readonly) : null;
-  const hint =
-    !locked && !refreshFailed && !view.readonly && !unfinished && control.outcome === 'conflict'
+  const hint = refreshFailed
+    ? undefined
+    : control.isPending
       ? control.variables?.kind === 'resume'
-        ? 'castEnded'
-        : 'startChanged'
-      : progress?.hint;
+        ? 'awaitingResume'
+        : 'awaitingCast'
+      : control.outcome === 'unknown'
+        ? undefined
+        : !locked &&
+            !refreshFailed &&
+            !view.readonly &&
+            !unfinished &&
+            control.outcome === 'conflict'
+          ? control.variables?.kind === 'resume'
+            ? 'castEnded'
+            : 'startChanged'
+          : progress?.hint;
   const saveAction =
     progress?.action === 'takeOver' || progress?.action === 'resume'
       ? 'checkSaved'
       : progress?.action;
-  const checkSaved = () => void controller.readCurrent().catch(() => undefined);
-  const pause = () => void controller.pause().catch(() => undefined);
+  const checkSaved = () => {
+    if (control.outcome === 'failed') control.reset();
+    void controller.readCurrent().catch(() => undefined);
+  };
   const resume = () => {
     if (locked) return;
     const current = controller.snapshot();
@@ -523,6 +547,7 @@ function LakeContent({ account }: { account: string }) {
     ) {
       action.reset();
       collection.reset();
+      playRequested.current = !document.hidden;
       control.mutate({ kind: 'resume', id: cast.id, input: controlInput(cast) });
     }
   };
@@ -532,6 +557,35 @@ function LakeContent({ account }: { account: string }) {
     (action.outcome === 'failed' ? action.error : null) ??
     (control.outcome === 'failed' ? control.error : null);
   const unknown = [action, control, collection].some((op) => op.outcome === 'unknown');
+  const retryUnknown = () => {
+    if (action.outcome === 'unknown' && action.variables) action.mutate(action.variables);
+    else if (collection.outcome === 'unknown' && collection.variables)
+      collection.mutate(collection.variables);
+    else if (control.outcome === 'unknown' && control.variables) control.mutate(control.variables);
+  };
+  const refresh = () => void query.refetch();
+  // Keep recovery reachable on the same side of the overlay as the player.
+  // Resolving an old request and reading a fresh profile never start a cast.
+  const notice = (): LakeBridge['notice'] => {
+    if (state.status === 'unknown') return null;
+    if (unknown)
+      return {
+        message: text('saveUnknown'),
+        recovery: { label: text('retry'), run: retryUnknown },
+      };
+    if (refreshFailed) {
+      if (query.isFetching) return { message: text('checking') };
+      return {
+        message: text('refreshFailed'),
+        recovery: { label: text('refreshProgress'), run: refresh },
+      };
+    }
+    if (control.isPending && hint) return { message: text(hint) };
+    if (view.readonly && !unfinished) return { message: text('closed') };
+    if (hint === 'startChanged' || hint === 'castEnded') return { message: text(hint) };
+    if (control.outcome === 'failed') return { message: text('castRefused') };
+    return null;
+  };
   return (
     <div className="page lake-page">
       <PageHeader
@@ -578,10 +632,14 @@ function LakeContent({ account }: { account: string }) {
             if (blocked) return;
             action.reset();
             collection.reset();
+            playRequested.current = !document.hidden;
             control.mutate({ kind: 'start', expected_profile_revision: view.revision });
           },
           resume,
           pause,
+          checkSaved,
+          exit: () => void navigate('/games'),
+          notice: notice(),
           blocked: () => blocked,
           busy: () =>
             locked ||
@@ -598,7 +656,7 @@ function LakeContent({ account }: { account: string }) {
               type="button"
               className="nb-btn nb-btn--secondary"
               disabled={query.isFetching}
-              onClick={() => void query.refetch()}
+              onClick={refresh}
             >
               {text('refreshProgress')}
             </button>
@@ -630,18 +688,7 @@ function LakeContent({ account }: { account: string }) {
         {unknown ? (
           <div role="status">
             <p>{text('saveUnknown')}</p>
-            <button
-              className="nb-btn nb-btn--secondary"
-              type="button"
-              onClick={() => {
-                if (action.outcome === 'unknown' && action.variables)
-                  action.mutate(action.variables);
-                else if (collection.outcome === 'unknown' && collection.variables)
-                  collection.mutate(collection.variables);
-                else if (control.outcome === 'unknown' && control.variables)
-                  control.mutate(control.variables);
-              }}
-            >
+            <button className="nb-btn nb-btn--secondary" type="button" onClick={retryUnknown}>
               {text('retry')}
             </button>
           </div>

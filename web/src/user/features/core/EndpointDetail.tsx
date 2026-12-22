@@ -1973,6 +1973,16 @@ export function EndpointDetail({
   const [entryScopeOpen, setEntryScopeOpen] = useState(false);
   const entryScopeRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
+  const showAdaptation = location.hash === '#request-adaptation';
+  const focusAdaptation = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || !showAdaptation) return;
+      const summary = node.querySelector('summary');
+      summary?.focus({ preventScroll: true });
+      summary?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+    },
+    [showAdaptation],
+  );
   const focusKeyId =
     new URLSearchParams(location.search).get('key_id') ||
     new URLSearchParams(location.search).get('focus_key_id');
@@ -2539,27 +2549,30 @@ export function EndpointDetail({
           ) : null}
         </section>
       ) : null}
-      <Fold
-        lazy
-        title={ui('user.services.adaptation')}
-        meta={
-          adaptationCount === null
-            ? undefined
-            : adaptationCount
-              ? ui('user.services.adaptationCount', { count: adaptationCount })
-              : ui('user.services.adaptationNone')
-        }
-      >
-        <p className="nb-small nb-muted">{ui('user.services.adaptationHelp')}</p>
-        <RequestAdaptationEditor
-          key={`${accountId}:${endpoint.data.id}`}
-          url={`/api/endpoints/${encodeURIComponent(endpoint.data.id)}/request-adaptation`}
-          scope="endpoint"
-          connectorType={endpoint.data.connector_type}
-          editable
-          onConfiguredCount={setAdaptationCount}
-        />
-      </Fold>
+      <div id="request-adaptation" ref={focusAdaptation}>
+        <Fold
+          defaultOpen={showAdaptation}
+          lazy
+          title={ui('user.services.adaptation')}
+          meta={
+            adaptationCount === null
+              ? undefined
+              : adaptationCount
+                ? ui('user.services.adaptationCount', { count: adaptationCount })
+                : ui('user.services.adaptationNone')
+          }
+        >
+          <p className="nb-small nb-muted">{ui('user.services.adaptationHelp')}</p>
+          <RequestAdaptationEditor
+            key={`${accountId}:${endpoint.data.id}`}
+            url={`/api/endpoints/${encodeURIComponent(endpoint.data.id)}/request-adaptation`}
+            scope="endpoint"
+            connectorType={endpoint.data.connector_type}
+            editable
+            onConfiguredCount={setAdaptationCount}
+          />
+        </Fold>
+      </div>
       <section className="nb-panel nb-panel--danger">
         <div className="core-card__header">
           <h2>{t('endpoints.deleteEndpoint')}</h2>

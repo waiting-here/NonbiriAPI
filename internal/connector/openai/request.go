@@ -89,6 +89,9 @@ func (r *ChatRequest) Requirements() CapabilityRequirements {
 	}
 }
 
+// HasTopLevelField checks provenance without copying the field's value.
+func (r *ChatRequest) HasTopLevelField(name string) bool { return r != nil && hasField(r.fields, name) }
+
 // RawField returns a defensive copy of one validated top-level JSON value.
 // Protocol adapters use it for explicit translation; callers cannot mutate
 // the ingress snapshot or affect a later silent-retry attempt.

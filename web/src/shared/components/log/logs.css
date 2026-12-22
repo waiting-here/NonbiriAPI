@@ -364,6 +364,21 @@
 .log-export[open][data-above] .nb-more__menu {
   inset-block: auto calc(100% + 0.25rem);
 }
+.log-export__scope,
+.log-results-notice {
+  margin: 0;
+  color: var(--nb-color-text-muted);
+  font-size: var(--nb-font-size-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.log-export__scope {
+  padding: var(--nb-space-3);
+  border-bottom: 1px solid var(--nb-color-border);
+}
+.log-results-notice {
+  flex-basis: 100%;
+}
 .log-export .nb-more__menu a {
   display: block;
   min-height: 2.5rem;

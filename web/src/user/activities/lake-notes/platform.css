@@ -50,9 +50,42 @@
   margin-bottom: 0;
 }
 
-.lake-original:has(.skill-modal:not([hidden])) {
+/* Raise the containing stacking context, including when the page was
+   scrolled down to the save or exchange card before the overlay opened. */
+.lake-original:has(:is(.skill-modal, .overlay):not([hidden])) {
   position: relative;
   z-index: var(--nb-z-overlay);
+}
+.lake-original #gameRoot .overlay {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.lake-original #gameRoot .overlay-card {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.lake-original #gameRoot .overlay-actions [hidden] {
+  display: none;
+}
+.lake-original #gameRoot .overlay-actions button {
+  white-space: normal;
+  text-wrap: balance;
+}
+.lake-original #gameRoot #overlayNotice {
+  font-weight: var(--nb-font-weight-semibold);
+  color: var(--lakeink);
+}
+@media (max-height: 460px) {
+  .lake-original #gameRoot .overlay-card {
+    padding: 12px;
+  }
+  .lake-original #gameRoot .overlay-icon {
+    font-size: 22px;
+    margin-bottom: 0;
+  }
+  .lake-original #gameRoot .overlay-card h3 {
+    margin: 4px 0;
+    font-size: 20px;
+  }
 }
 .lake-original .catalog-reward {
   display: flex;

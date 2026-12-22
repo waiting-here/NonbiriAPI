@@ -20,12 +20,15 @@ import (
 
 type CatalogModel struct {
 	CapabilityModel
-	PublicDescription  string `json:"public_description"`
-	Enabled            bool   `json:"enabled"`
-	AllowedLevels      []int  `json:"allowed_levels"`
-	LevelAllowed       bool   `json:"level_allowed"`
-	CurrentlyAvailable bool   `json:"currently_available"`
-	Availability       string `json:"availability"`
+	PublicDescription  string        `json:"public_description"`
+	Enabled            bool          `json:"enabled"`
+	AllowedLevels      []int         `json:"allowed_levels"`
+	LevelAllowed       bool          `json:"level_allowed"`
+	CurrentlyAvailable bool          `json:"currently_available"`
+	AvailableTypes     modeltype.Set `json:"available_types"`
+	UsableTypes        modeltype.Set `json:"usable_types"`
+	AvailableForMe     bool          `json:"available_for_me"`
+	Availability       string        `json:"availability"`
 }
 
 type Catalog struct {
@@ -40,6 +43,7 @@ type CatalogFilter struct {
 	AllowedForMe       *bool
 	AllowedLevel       *int
 	CurrentlyAvailable *bool
+	AvailableForMe     *bool
 	ModelType          *connectorcontract.Operation
 }
 
@@ -67,8 +71,11 @@ func (s *Service) Catalog(ctx context.Context, userID int64, filter CatalogFilte
 		return Catalog{}, err
 	}
 	var tokenReserveText sql.NullString
+	var suspended, mayOwn bool
 	if err := tx.QueryRowContext(ctx, `SELECT CASE WHEN EXISTS(SELECT 1 FROM charity_models WHERE pricing_mode IN ('per_token','per_search_unit'))
-THEN (SELECT value FROM site_config WHERE key='charity_token_reserve_milli') ELSE '1' END`).Scan(&tokenReserveText); err != nil {
+THEN (SELECT value FROM site_config WHERE key='charity_token_reserve_milli') ELSE '1' END,
+ COALESCE((SELECT charity_suspended_until>? FROM users WHERE id=?),0),
+ EXISTS(SELECT 1 FROM donations WHERE user_id=?)`, now, userID, userID).Scan(&tokenReserveText, &suspended, &mayOwn); err != nil {
 		return Catalog{}, fmt.Errorf("charity routing: read catalog reserve: %w", err)
 	}
 	var tokenReserve int64
@@ -79,19 +86,28 @@ THEN (SELECT value FROM site_config WHERE key='charity_token_reserve_milli') ELS
 		}
 	}
 	const modelTables = ` FROM charity_models cm JOIN charity_model_access a ON a.model_id=cm.id`
-	from := modelTables + ` CROSS JOIN (SELECT ? AS decision_now,? AS token_reserve,? AS charity_enabled) cx WHERE 1=1`
-	args := []any{now, tokenReserve, access.enabled}
+	// Most readers have no donations. Only the self-use restriction can
+	// change which physical sources a reader with access can use.
+	excludeOwn := mayOwn && access.level != 5 && access.level != 6
+	matchingBits := allOperationBits
+	var requestedMask int64
+	if filter.ModelType != nil {
+		requestedMask, err = (modeltype.Set{*filter.ModelType}).Mask()
+		if err != nil {
+			return Catalog{}, ErrInvalidRequest
+		}
+		matchingBits = "[" + strconv.FormatInt(requestedMask, 10) + "]"
+	}
+	from := modelTables + ` CROSS JOIN (SELECT ? AS decision_now,? AS token_reserve,? AS charity_enabled,
+    ? AS operations,? AS caller_id,? AS caller_level) cx WHERE 1=1`
+	args := []any{now, tokenReserve, access.enabled, matchingBits, userID, access.level}
 	if filter.Query != "" {
 		from += ` AND (instr(lower(cm.full_name),lower(?))>0 OR instr(lower(a.public_description),lower(?))>0)`
 		args = append(args, filter.Query, filter.Query)
 	}
-	if filter.ModelType != nil {
-		mask, maskErr := (modeltype.Set{*filter.ModelType}).Mask()
-		if maskErr != nil {
-			return Catalog{}, ErrInvalidRequest
-		}
+	if requestedMask != 0 {
 		from += ` AND (cm.model_types & ?)<>0`
-		args = append(args, mask)
+		args = append(args, requestedMask)
 	}
 	if filter.AllowedForMe != nil {
 		from += ` AND ((a.allowed_level_mask & ?)<>0)=?`
@@ -103,39 +119,44 @@ THEN (SELECT value FROM site_config WHERE key='charity_token_reserve_milli') ELS
 	}
 	var total int64
 	var pageIDs string
-	availabilityProjection := catalogAvailabilitySQL
-	if filter.CurrentlyAvailable == nil {
+	filterSupply := filter.CurrentlyAvailable != nil || filter.AvailableForMe != nil
+	if !filterSupply {
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*)"+from, args...).Scan(&total); err != nil {
 			return Catalog{}, fmt.Errorf("charity routing: count catalog: %w", err)
 		}
 	} else {
-		// Reference the supply predicate just once. Even a materialized CTE
-		// referenced for both totals and page IDs made SQLite compile the
-		// quota checks several times. Only the clamped page leaves SQLite.
+		// Apply supply before counting, with a single reference per filter.
+		// Only the clamped page leaves SQLite.
+		if filter.CurrentlyAvailable != nil {
+			from += " AND " + anyOperationSQL(false) + "=?"
+			args = append(args, *filter.CurrentlyAvailable)
+		}
+		if filter.AvailableForMe != nil {
+			from += " AND (? AND (a.allowed_level_mask & ?)<>0 AND " + anyOperationSQL(excludeOwn) + ")=?"
+			args = append(args, !suspended, 1<<(access.level-1), *filter.AvailableForMe)
+		}
 		query := `WITH ranked AS (
- SELECT cm.id,ROW_NUMBER() OVER (ORDER BY cm.full_name,cm.id) AS pos,COUNT(*) OVER () AS total` + from + `
- AND ` + catalogAvailabilitySQL + `=?)
+ SELECT cm.id,ROW_NUMBER() OVER (ORDER BY cm.full_name,cm.id) AS pos,COUNT(*) OVER () AS total` + from + `)
 SELECT COALESCE(MAX(total),0),json_group_array(id) FROM ranked
 WHERE (pos-1)/?=MIN(?,(total-1)/?)`
-		params := append(args, *filter.CurrentlyAvailable, page.Size, page.Page-1, page.Size)
+		params := append(args, page.Size, page.Page-1, page.Size)
 		if err := tx.QueryRowContext(ctx, query, params...).Scan(&total, &pageIDs); err != nil {
 			return Catalog{}, fmt.Errorf("charity routing: select available catalog page: %w", err)
 		}
-		from = modelTables + ` WHERE cm.id IN (SELECT value FROM json_each(?))`
-		args = []any{pageIDs}
-		availabilityProjection = strconv.Itoa(boolInt(*filter.CurrentlyAvailable))
+		from = modelTables + ` CROSS JOIN (SELECT ? AS decision_now,? AS token_reserve,? AS charity_enabled) cx WHERE cm.id IN (SELECT value FROM json_each(?))`
+		args = []any{now, tokenReserve, access.enabled, pageIDs}
 	}
 	meta, offset, err := page.Window(total)
 	if err != nil {
 		return Catalog{}, ErrInvariant
 	}
-	if filter.CurrentlyAvailable != nil {
+	if filterSupply {
 		offset = 0 // The selected IDs already describe the clamped page.
 	}
 	rows, err := tx.QueryContext(ctx, db.MaterializePage(`SELECT cm.id,cm.provider,cm.model,cm.full_name,cm.pricing_mode,
 cm.request_user_price,cm.uncached_user_price,cm.cache_write_user_price,cm.cache_read_user_price,cm.output_user_price,
 cm.discount_enabled,cm.discount_percent,cm.discount_start_at,cm.discount_end_at,
-cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_pricing,cm.recurring_discount,`+availabilityProjection+from+` ORDER BY cm.full_name,cm.id LIMIT ? OFFSET ?`, `ORDER BY full_name,id`),
+cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_pricing,cm.recurring_discount,cm.auto_ignore_unsupported_parameters,`+siteOperationsSQL+from+` ORDER BY cm.full_name,cm.id LIMIT ? OFFSET ?`, `ORDER BY full_name,id`),
 		append(args, page.Size, offset)...)
 	if err != nil {
 		return Catalog{}, fmt.Errorf("charity routing: read catalog page: %w", err)
@@ -158,13 +179,36 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 	if err := rows.Close(); err != nil {
 		return Catalog{}, fmt.Errorf("charity routing: close catalog: %w", err)
 	}
+	var personal map[int64]modeltype.Set
+	if access.enabled && excludeOwn && !suspended {
+		allowed := make([]int64, 0, len(modelIDs))
+		for index, model := range models {
+			if model.LevelAllowed && model.Enabled {
+				allowed = append(allowed, modelIDs[index])
+			}
+		}
+		personal, err = availableOperationsTx(ctx, tx, allowed, now, userID, access.level)
+		if err != nil {
+			return Catalog{}, err
+		}
+	}
 	rates, err := observability.RecentSuccessBatchTx(ctx, tx, modelIDs, now)
 	if err != nil {
 		return Catalog{}, err
 	}
 	for index := range models {
 		model := &models[index]
-		model.RecentSuccess = rates[modelIDs[index]]
+		id := modelIDs[index]
+		model.RecentSuccess = rates[id]
+		model.CurrentlyAvailable = model.AvailableTypes.Matches(filter.ModelType)
+		model.UsableTypes = modeltype.Set{}
+		if !suspended && model.LevelAllowed {
+			model.UsableTypes = model.AvailableTypes
+			if excludeOwn {
+				model.UsableTypes = personal[id].Clone()
+			}
+		}
+		model.AvailableForMe = model.UsableTypes.Matches(filter.ModelType)
 		switch {
 		case !access.enabled:
 			model.Availability = "feature_disabled"
@@ -172,7 +216,9 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 			model.Availability = "model_disabled"
 		case !model.LevelAllowed:
 			model.Availability = "level_denied"
-		case model.CurrentlyAvailable:
+		case suspended:
+			model.Availability = "charity_suspended"
+		case model.AvailableForMe:
 			model.Availability = "available"
 		default:
 			model.Availability = "no_usable_key"
@@ -187,15 +233,21 @@ cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_p
 
 func scanCatalogModel(scanner interface{ Scan(...any) error }, level int, now int64) (CatalogModel, int64, error) {
 	var model CatalogModel
-	var id, requestPrice int64
+	var id, requestPrice, availableMask int64
 	var mode, contextPricing, recurring string
 	var tokenPrices [4]int64
 	var enabled, discountEnabled, mask int
 	var start, end sql.NullInt64
 	if err := scanner.Scan(&id, &model.Provider, &model.Model, &model.FullName, &mode,
 		&requestPrice, &tokenPrices[0], &tokenPrices[1], &tokenPrices[2], &tokenPrices[3],
-		&discountEnabled, &model.Discount.Percent, &start, &end, &enabled, &mask, &model.PublicDescription, &model.ModelTypes, &contextPricing, &recurring, &model.CurrentlyAvailable); err != nil {
+		&discountEnabled, &model.Discount.Percent, &start, &end, &enabled, &mask, &model.PublicDescription, &model.ModelTypes, &contextPricing, &recurring, &model.AutoIgnoreUnsupportedParameters, &availableMask); err != nil {
 		return CatalogModel{}, 0, fmt.Errorf("charity routing: scan catalog model: %w", err)
+	}
+	model.AvailableTypes = modeltype.Set{}
+	if availableMask != 0 {
+		if err := model.AvailableTypes.Scan(availableMask); err != nil {
+			return CatalogModel{}, 0, ErrInvariant
+		}
 	}
 	model.ID = strconv.FormatInt(id, 10)
 	model.Enabled = enabled == 1
@@ -239,7 +291,7 @@ func (api *httpAPI) catalog(writer http.ResponseWriter, request *http.Request, p
 		writeJSON(writer, map[string]string{"donation_intake": intake})
 		return
 	}
-	if !exactQuery(values, "view", "page", "page_size", "q", "allowed_for_me", "allowed_level", "currently_available", "model_type") || values.Get("view") != "catalog" {
+	if !exactQuery(values, "view", "page", "page_size", "q", "allowed_for_me", "allowed_level", "currently_available", "available_for_me", "model_type") || values.Get("view") != "catalog" {
 		writeRoutingError(writer, ErrInvalidRequest)
 		return
 	}
@@ -260,7 +312,13 @@ func (api *httpAPI) catalog(writer http.ResponseWriter, request *http.Request, p
 		writeRoutingError(writer, err)
 		return
 	}
-	filter := CatalogFilter{Query: values.Get("q"), AllowedForMe: allowed, CurrentlyAvailable: available}
+	_, present = values["available_for_me"]
+	personal, err := parseEnabledFilter(values.Get("available_for_me"), present)
+	if err != nil {
+		writeRoutingError(writer, err)
+		return
+	}
+	filter := CatalogFilter{Query: values.Get("q"), AllowedForMe: allowed, CurrentlyAvailable: available, AvailableForMe: personal}
 	if entries, present := values["model_type"]; present {
 		if len(entries) != 1 {
 			writeRoutingError(writer, ErrInvalidRequest)

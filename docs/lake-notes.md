@@ -53,7 +53,9 @@ The browser animates each move immediately. The server verifies inputs and commi
 
 When two tabs start from the same empty profile, only the first starts a cast. The other receives the existing cast with `cast.readonly` set to `true`, even if it is still running. Replaying a start, pause or resume also returns a read-only view. To take control, explicitly resume the current cast using its latest generation and revision. A replay can refer to a finished cast while `profile.cast` identifies a newer one.
 
-Use **Pause and save** before switching devices. This sends any moves since the last automatic save, then pauses the cast. If confirmation is missing, **Retry the same action** reuses the original request. If the cast changed, **Check latest progress** loads the saved state without taking control. Continuing on this device stops other pages from controlling the cast and keeps the same encounter.
+Use **Pause and save** before switching devices. It submits pending moves and asks the server to pause. A paused cast can still be missing your last moves. If the site says the last part was not saved, resume from the last confirmed checkpoint. If confirmation is missing, **Retry the same action** reuses the original request. **Check latest progress** reads saved state without taking control. Continuing on this device stops other pages from controlling the cast and keeps the same encounter.
+
+Space works on the fishing track and reel. On a focused button, Space activates that button. Leaving a page while starting or resuming a cast cancels the intention to play here. A late confirmation can update the saved state without resuming control. Resume explicitly when you return. If the next cast cannot start because the latest state is unavailable, retry the read from the result view.
 
 Each checkpoint advances at most 120 ticks at 60 Hz, with a six-second lease.
 The server reuses values within that checkpoint's transaction when building its
@@ -75,7 +77,10 @@ Past periods are read-only at `GET /admin/api/games/lake-notes/periods?page=1&pa
 After a lost response, retry the original request with the same key within
 24 hours. The server checks authorization again. Start, pause and resume
 return the current view of the original cast, even if another action has
-advanced it. A checkpoint retry returns the original confirmed result.
+advanced it. A checkpoint retry preserves the progress confirmed by that
+save. While the same controller remains, an unfinished cast can also
+reflect a later pause or loss of write access. A retry after another
+controller has taken over returns a conflict.
 Large receipts can be compressed without changing their contents or
 extending their lifetime. Reload state after a conflict.
 

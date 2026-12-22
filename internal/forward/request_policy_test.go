@@ -24,6 +24,30 @@ func policyIngress(f *serviceFixture, path, body string, user int64) *httptest.R
 	return w
 }
 
+func TestDrySamplingPreviewUsesAdmittedFieldsOnly(t *testing.T) {
+	for _, model := range []string{"provider/model", "[公益]care/model"} {
+		for _, enabled := range []bool{false, true} {
+			capture := &fakeDebugCapture{decision: debug.CaptureDecision{Active: true, Mode: debug.ModeDry}}
+			f := newServiceFixture(t, capture)
+			f.personal.preflight.AutoIgnoreUnsupportedParameters = enabled
+			f.charity.autoIgnore = enabled
+			f.charity.policyFields = []string{"temperature"}
+			body := `{"model":"` + model + `","messages":[{"role":"user","content":"hello"}],"temperature":1,"seed":null,"presence_penalty":0,"frequency_penalty":9,"metadata":{"top_p":0.5}}`
+			w := policyIngress(f, "/v1/chat/completions", body, 17)
+			var want contract.SamplingMask
+			if enabled {
+				want = contract.SamplingPresencePenalty
+				if model == "provider/model" {
+					want |= contract.SamplingTemperature
+				}
+			}
+			if w.Code != http.StatusUnprocessableEntity || capture.calls != 1 || capture.possible != want || len(f.claims.events) != 0 || f.charity.snapCalls != 0 {
+				t.Fatalf("model=%q enabled=%t status=%d capture=%d preview=%v want=%v", model, enabled, w.Code, capture.calls, capture.possible.Names(), want.Names())
+			}
+		}
+	}
+}
+
 func TestCharityExclusionPrecedesOptionalValidationAndDebug(t *testing.T) {
 	for _, test := range []struct{ name, path, field, input string }{
 		{"chat", "/v1/chat/completions", "temperature", `"messages":[{"role":"user","content":"hello"}],"temperature":{"invalid":"excluded"}`},

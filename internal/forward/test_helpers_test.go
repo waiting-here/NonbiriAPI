@@ -57,6 +57,7 @@ func (router *fakePersonalRouter) ListRoutableModels(_ context.Context, _ int64,
 }
 
 type fakeCharityRouter struct {
+	autoIgnore    bool
 	policyFields  []string
 	policyErr     error
 	policyModelID int64
@@ -84,7 +85,7 @@ func (router *fakeCharityRouter) RequestPolicy(_ context.Context, _ int64, model
 	if router.policyModelID != 0 {
 		id = router.policyModelID
 	}
-	return CharityRequestPolicy{TransportRule: router.preflight.TransportRule, RolePolicy: router.preflight.RolePolicy.Clone(), Revision: router.preflight.Revision, ModelID: id, FullName: model, ExcludedRequestFields: append([]string(nil), router.policyFields...)}, router.policyErr
+	return CharityRequestPolicy{AutoIgnoreUnsupportedParameters: router.autoIgnore, TransportRule: router.preflight.TransportRule, RolePolicy: router.preflight.RolePolicy.Clone(), Revision: router.preflight.Revision, ModelID: id, FullName: model, ExcludedRequestFields: append([]string(nil), router.policyFields...)}, router.policyErr
 }
 
 func (router *fakeCharityRouter) Preflight(_ context.Context, _ int64, _ string, _ *openai.ChatRequest, now int64) (CharityPreflight, error) {
@@ -154,6 +155,7 @@ func (router *fakeCharityRouter) ListAvailableModels(_ context.Context, userID i
 }
 
 type fakeDebugCapture struct {
+	possible connectorcontract.SamplingMask
 	decision debug.CaptureDecision
 	err      error
 	calls    int
@@ -163,6 +165,7 @@ type fakeDebugCapture struct {
 func (capture *fakeDebugCapture) DecideAfterAdmission(_ context.Context, input debug.CaptureInput) (debug.CaptureDecision, error) {
 	capture.calls++
 	capture.body = append([]byte(nil), input.Body...)
+	capture.possible = input.PossibleSampling
 	return capture.decision, capture.err
 }
 

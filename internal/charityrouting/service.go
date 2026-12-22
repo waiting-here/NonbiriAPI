@@ -491,6 +491,7 @@ func (s *Service) listModelsQuery(ctx context.Context, queryer modelQueryer, que
 }
 
 type storedModel struct {
+	autoIgnoreUnsupportedParameters  bool
 	cloudflareProxyEnabled           bool
 	recurringDiscount                string
 	sessionHeaders                   string
@@ -518,11 +519,11 @@ request_user_price,request_donor_reward,uncached_user_price,cache_write_user_pri
 uncached_donor_reward,cache_write_donor_reward,cache_read_donor_reward,output_donor_reward,
 discount_percent,discount_start_at,discount_end_at,discount_enabled,flatten_tool_calls,revision,binding_revision,
 (SELECT allowed_level_mask FROM charity_model_access WHERE model_id=charity_models.id),
-(SELECT public_description FROM charity_model_access WHERE model_id=charity_models.id),is_mainstream,excluded_request_fields,role_policy,transport_rule,model_types,context_pricing,session_headers,recurring_discount,cloudflare_proxy_enabled
+(SELECT public_description FROM charity_model_access WHERE model_id=charity_models.id),is_mainstream,excluded_request_fields,role_policy,transport_rule,model_types,context_pricing,session_headers,recurring_discount,cloudflare_proxy_enabled,auto_ignore_unsupported_parameters
 FROM charity_models WHERE id=?`, modelID).Scan(&value.id, &value.provider, &value.model, &value.enabled, &value.mode,
 		&value.requestUser, &value.requestReward, &value.user[0], &value.user[1], &value.user[2], &value.user[3],
 		&value.reward[0], &value.reward[1], &value.reward[2], &value.reward[3], &value.discountPercent,
-		&value.discountStart, &value.discountEnd, &value.discountEnabled, &value.flatten, &value.revision, &value.bindingRevision, &value.allowedMask, &value.publicDescription, &value.isMainstream, &value.excludedFields, &value.rolePolicy, &value.transportRule, &value.modelTypes, &value.contextPricing, &value.sessionHeaders, &value.recurringDiscount, &value.cloudflareProxyEnabled)
+		&value.discountStart, &value.discountEnd, &value.discountEnabled, &value.flatten, &value.revision, &value.bindingRevision, &value.allowedMask, &value.publicDescription, &value.isMainstream, &value.excludedFields, &value.rolePolicy, &value.transportRule, &value.modelTypes, &value.contextPricing, &value.sessionHeaders, &value.recurringDiscount, &value.cloudflareProxyEnabled, &value.autoIgnoreUnsupportedParameters)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storedModel{}, ErrNotFound
 	}
@@ -557,7 +558,7 @@ COALESCE((SELECT strategy FROM charity_model_routing WHERE model_id=cm.id),'expi
 (SELECT affinity_ttl_seconds FROM charity_routing_settings WHERE model_id=cm.id),
 (SELECT allowed_level_mask FROM charity_model_access WHERE model_id=cm.id),
 (SELECT public_description FROM charity_model_access WHERE model_id=cm.id),
-(SELECT amount_milli FROM charity_model_token_reserves WHERE model_id=cm.id),cm.is_mainstream,cm.excluded_request_fields,cm.role_policy,cm.transport_rule,cm.model_types,cm.context_pricing,cm.session_headers,cm.recurring_discount,cm.cloudflare_proxy_enabled
+(SELECT amount_milli FROM charity_model_token_reserves WHERE model_id=cm.id),cm.is_mainstream,cm.excluded_request_fields,cm.role_policy,cm.transport_rule,cm.model_types,cm.context_pricing,cm.session_headers,cm.recurring_discount,cm.cloudflare_proxy_enabled,cm.auto_ignore_unsupported_parameters
 FROM charity_models cm LEFT JOIN charity_model_stats s ON s.model_id=cm.id WHERE cm.id=?`
 
 type rowScanner interface{ Scan(...any) error }
@@ -578,7 +579,7 @@ func scanAdminModel(row rowScanner, at int64) (AdminCharityModel, error) {
 		&requestUser, &requestReward, &user[0], &user[1], &user[2], &user[3],
 		&reward[0], &reward[1], &reward[2], &reward[3], &discountEnabled, &value.Discount.Percent,
 		&start, &end, &flatten, &revision, &bindingRevision, &bindingCount, &samples, &successes,
-		&value.CreatedAt, &value.UpdatedAt, &value.RouteStrategy, &affinityTTL, &mask, &value.PublicDescription, &tokenReserve, &value.IsMainstream, &excluded, &encodedPolicy, &value.TransportRule, &value.ModelTypes, &contextPricing, &sessionHeaders, &recurring, &value.CloudflareProxyEnabled)
+		&value.CreatedAt, &value.UpdatedAt, &value.RouteStrategy, &affinityTTL, &mask, &value.PublicDescription, &tokenReserve, &value.IsMainstream, &excluded, &encodedPolicy, &value.TransportRule, &value.ModelTypes, &contextPricing, &sessionHeaders, &recurring, &value.CloudflareProxyEnabled, &value.AutoIgnoreUnsupportedParameters)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AdminCharityModel{}, ErrNotFound
 	}
@@ -684,7 +685,8 @@ func stewardModel(value AdminCharityModel) StewardCharityModel {
 	}
 	stewardContextPricing(value.Pricing, &pricing)
 	return StewardCharityModel{
-		CloudflareProxyEnabled: value.CloudflareProxyEnabled, CloudflareProxyMode: value.CloudflareProxyMode,
+		AutoIgnoreUnsupportedParameters: value.AutoIgnoreUnsupportedParameters,
+		CloudflareProxyEnabled:          value.CloudflareProxyEnabled, CloudflareProxyMode: value.CloudflareProxyMode,
 		RecurringDiscount: value.RecurringDiscount.Clone(), EffectiveDiscount: value.EffectiveDiscount, ServerNow: value.ServerNow,
 		SessionHeaders: append([]sessionheader.Config{}, value.SessionHeaders...),
 		ModelTypes:     value.ModelTypes.Clone(), TransportRule: value.TransportRule, RolePolicy: value.RolePolicy.Clone(),
@@ -766,7 +768,7 @@ func validateModelPatch(input ModelPatch) bool {
 		return false
 	}
 	if input.ExpectedRevision == "" || input.Provider == nil && input.Model == nil && input.Enabled == nil &&
-		input.Pricing == nil && input.Discount == nil && input.RecurringDiscount == nil && input.FlattenToolCalls == nil && input.CloudflareProxyEnabled == nil && input.RouteStrategy == nil && input.AffinityTTLSeconds == nil && input.AllowedLevels == nil && input.PublicDescription == nil && input.TokenReserveCredits == nil && input.IsMainstream == nil && input.ExcludedRequestFields == nil && input.ModelTypes == nil && input.TransportRule == nil && input.RolePolicy == nil && input.SessionHeaders == nil {
+		input.Pricing == nil && input.Discount == nil && input.RecurringDiscount == nil && input.FlattenToolCalls == nil && input.CloudflareProxyEnabled == nil && input.AutoIgnoreUnsupportedParameters == nil && input.RouteStrategy == nil && input.AffinityTTLSeconds == nil && input.AllowedLevels == nil && input.PublicDescription == nil && input.TokenReserveCredits == nil && input.IsMainstream == nil && input.ExcludedRequestFields == nil && input.ModelTypes == nil && input.TransportRule == nil && input.RolePolicy == nil && input.SessionHeaders == nil {
 		return false
 	}
 	if input.Provider != nil && !validModelName(*input.Provider) || input.Model != nil && !validModelName(*input.Model) ||

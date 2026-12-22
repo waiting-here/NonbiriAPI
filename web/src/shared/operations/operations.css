@@ -148,6 +148,11 @@ form.nb-toolbar > label {
   gap: var(--nb-space-3);
   margin: 0;
 }
+.announcement-read-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .announcement-conflict__value {
   max-inline-size: 100%;
   max-block-size: min(38vh, 18rem);

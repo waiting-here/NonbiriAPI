@@ -48,7 +48,12 @@ const welfarePool: Pool = {
   closed_at: null,
 };
 
-function installActivities(initialPeriod: Period | null, rejectWrite = false, pool?: Pool) {
+function installActivities(
+  initialPeriod: Period | null,
+  rejectWrite = false,
+  pool?: Pool,
+  clock: () => number | null = () => Date.now(),
+) {
   let period = initialPeriod;
   let config: ActivitiesConfig = {
     revision: '4',
@@ -73,6 +78,12 @@ function installActivities(initialPeriod: Period | null, rejectWrite = false, po
         window.location.origin,
       );
       const method = init?.method ?? 'GET';
+      if (
+        method === 'GET' &&
+        url.pathname === '/admin/api/time-context' &&
+        url.search === '?clock=1'
+      )
+        return reply({ mode: 'site', offset_minutes: -210, server_now_ms: clock() });
       if (method === 'GET' && url.pathname === '/admin/api/session')
         return reply({ admin: { username: 'fixture-admin' } });
       if (method === 'GET' && url.pathname === '/admin/api/activities/config') return reply(config);
@@ -819,6 +830,53 @@ describe('automatic activity schedules', () => {
         expected_period_id: period.id,
       }),
     );
+  });
+
+  it.each([-180_000, 180_000])(
+    'uses Beijing time from the server instead of a %s ms client skew',
+    async (skew) => {
+      const now = scheduled.opens_at * 1000 + (skew > 0 ? -120000 : 120000);
+      vi.mocked(Date.now).mockReturnValue(now + skew);
+      const writes = installActivities(null, false, undefined, () => now);
+      const view = await renderActivities();
+      await waitFor(() => expect(view.entry).toBeEnabled());
+      await view.user.type(view.entry, '7');
+      await view.user.click(screen.getByRole('button', { name: 'Save and schedule' }));
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0]).toMatchObject({
+        period_key: skew > 0 ? '2026-09-17' : '2026-09-24',
+        expected_revision: '4',
+        entry: '7',
+      });
+      expect(writes[0]).not.toHaveProperty('master_enabled');
+    },
+  );
+
+  it('rechecks an intentionally later period without losing changes when the server clock is unavailable', async () => {
+    let now: number | null = scheduled.opens_at * 1000 - 9 * 86400000;
+    vi.mocked(Date.now).mockReturnValue(scheduled.opens_at * 1000 + 1);
+    const writes = installActivities(scheduled, false, undefined, () => now);
+    const view = await renderActivities();
+    await waitFor(() => expect(view.entry).toBeEnabled());
+    fireEvent.change(view.entry, { target: { value: '7' } });
+    now = null;
+    const save = screen.getByRole('button', { name: 'Save and schedule' });
+    await view.user.click(save);
+    const error = await screen.findByText(/Cannot verify site time/);
+    expect(writes).toHaveLength(0);
+    expect(view.entry).toHaveValue('7');
+    expect(save).toBeDisabled();
+    now = scheduled.opens_at * 1000 - 60000;
+    await view.user.click(within(error.parentElement!).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(writes).toHaveLength(0);
+    await view.user.click(save);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toMatchObject({
+      expected_period_id: scheduled.id,
+      period_key: scheduled.period_key,
+      entry: '7',
+    });
   });
 
   it('cannot edit a period that opened while the tab was suspended', async () => {

@@ -14,7 +14,14 @@ func (r *ChatRequest) CheckTopLevelFields(allowed ...string) error {
 	}
 	for index, name := range r.requirements.topLevel {
 		if !slices.Contains(allowed, name) {
-			return &contract.RequestRejection{Stage: "protocol preflight", Field: requestattempt.TopLevelField(name, index+1), Reason: "unsupported top-level field"}
+			rejection := &contract.RequestRejection{Stage: "protocol preflight", Field: requestattempt.TopLevelField(name, index+1), Reason: "unsupported top-level field"}
+			if contract.SamplingField(name) != 0 {
+				rejection.UnsupportedSampling = contract.SamplingAll
+				for _, supported := range allowed {
+					rejection.UnsupportedSampling &^= contract.SamplingField(supported)
+				}
+			}
+			return rejection
 		}
 	}
 	return nil

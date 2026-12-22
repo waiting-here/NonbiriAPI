@@ -2,6 +2,13 @@ package gateway
 
 import "encoding/json"
 
+// SupportsCacheControl uses the same target profile as v3 and v4 compilation.
+func SupportsCacheControl(upstreamModel string) bool {
+	return parseTargetProfile(upstreamModel).mapsCacheControl()
+}
+
+func (p targetProfile) mapsCacheControl() bool { return p.vendor == vendorAnthropic }
+
 // cacheControl accepts the Anthropic cache lifetime vocabulary without changing
 // the marker's position or choosing a different lifetime.
 func cacheControl(raw json.RawMessage, profile *targetProfile, field string) (object, error) {
@@ -16,7 +23,7 @@ func cacheControl(raw json.RawMessage, profile *targetProfile, field string) (ob
 			return nil, reject("native compile", field, "cache lifetime must be 5m or 1h")
 		}
 	}
-	if profile != nil && profile.vendor != vendorAnthropic {
+	if profile != nil && !profile.mapsCacheControl() {
 		return nil, reject("model preflight", field, "cache mapping is not enabled for this model")
 	}
 	return value, nil

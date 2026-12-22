@@ -3,12 +3,15 @@ import { useLocation } from 'react-router';
 import { useSearchState } from './useSearchState';
 
 /** Retain private list searches in the current account's history entry. */
-export function useScopedListSearch(scope: string) {
+export function useScopedListSearch(
+  scope: string,
+  validValue: (value: string) => boolean = (value) => value.length <= 160,
+) {
   const location = useLocation();
   const [, setParams] = useSearchState();
   const saved = location.state?.listSearch;
   const applied =
-    scope && saved?.scope === scope && typeof saved.value === 'string' && saved.value.length <= 160
+    scope && saved?.scope === scope && typeof saved.value === 'string' && validValue(saved.value)
       ? (saved.value as string)
       : '';
   const [edit, setEdit] = useState({ scope, applied, value: applied });

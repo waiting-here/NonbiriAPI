@@ -292,10 +292,17 @@ func (service *Service) execute(ctx context.Context, writer http.ResponseWriter,
 	if short != nil {
 		warning = &debug.ShortContentWarning{Actual: short.Actual, Minimum: short.Minimum}
 	}
+	// Only the validated, post-exclusion caller request participates. No target
+	// is resolved by a dry capture, so this is an upper bound, not a send log.
+	var possible connectorcontract.SamplingMask
+	if admission.autoIgnoreUnsupportedParameters || (short != nil && request.autoIgnoreUnsupportedParameters) {
+		fields := request.samplingFields()
+		possible = fields.Valid | fields.GatewayValid
+	}
 	decision, err := service.debug.DecideAfterAdmission(bounded, debug.CaptureInput{
 		UserID: userID, RouteKind: routeKind, Model: request.Model, Stream: request.Stream,
 		MediaType: mediaType, Body: body, Charity: admission.charity,
-		IdentityCertain: true, Language: language, ShortContent: warning,
+		IdentityCertain: true, Language: language, ShortContent: warning, PossibleSampling: possible,
 	})
 	if err != nil {
 		service.writePreAcceptanceFailure(parent, writer, nil, nil, err, admission.charity, language)
@@ -682,6 +689,11 @@ func failureForError(err error, charity bool) wireFailure {
 		failure := platformFailure(httperr.CodeInvalidRequest, rejected.Field+": "+rejected.Reason)
 		failure.diagnostic = rejected.Error()
 		failure.detail = requestattempt.NewDetail(rejected.Field, rejected.Reason)
+		var parameter *parameterRejection
+		if failure.detail != nil && errors.As(err, &parameter) {
+			failure.detail.ParameterSource = parameter.source
+			failure.detail = requestattempt.NormalizeDetail(failure.detail)
+		}
 		return failure
 	}
 	var validation *openai.ValidationError
@@ -792,6 +804,10 @@ func failureForAttempt(result connectorcontract.AttemptResult, charity bool) wir
 		diagnostic = ""
 	}
 	failure := upstreamWireFailure(status, message, diagnostic, true)
+	if result.UpstreamStatus == http.StatusBadRequest && result.ErrorDetail.Message() == "" {
+		failure.message = "The provider rejected the request. Check the model and options in your client or share the request ID with an operator."
+		failure.chineseMessage = "上游服务商拒绝了请求。请检查客户端选用的模型和参数，或将请求编号交给站务核对。"
+	}
 	failure.upstreamCode = result.ErrorDetail.Code()
 	return failure
 }

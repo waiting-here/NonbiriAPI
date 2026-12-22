@@ -105,7 +105,7 @@ export function TimeInput({
     draft.siteOffsetMinutes !== null &&
     browserOffset !== null &&
     draft.siteOffsetMinutes !== browserOffset;
-  const contextPending = station !== 'user' && !context.isSuccess;
+  const contextPending = station !== 'user' && context.isPending;
   const contextFailed = station !== 'user' && context.isError;
   const pendingDraft =
     contextPending || contextFailed || timeDraftValue(draft, browserZone) === undefined;
@@ -191,7 +191,6 @@ export function TimeInput({
     !draft.needsUTCConfirmation &&
     (station === 'user' ? !registry.isPending : fixedReady);
   const storedTimeHidden =
-    !contextPending &&
     draft.mode === 'site' &&
     draft.siteOffsetMinutes === null &&
     draft.originalEpoch !== null &&
@@ -238,7 +237,7 @@ export function TimeInput({
       />
       {hasHint ? (
         <span id={hintId} className="field-help time-input-hint" aria-live="polite">
-          {showZoneHint && (!storedTimeHidden || contextFailed) && (
+          {showZoneHint && (!storedTimeHidden || contextPending || contextFailed) && (
             <span>
               {contextFailed
                 ? t('common.time.contextFailed')

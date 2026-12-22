@@ -199,12 +199,12 @@ material.
 ## 6. Prepare a Generation 2 database path
 
 For a fresh start, the configured database and its `-wal`, `-shm` and `-journal` paths
-must all be absent. Fresh storage uses v1.6.1 schema 65. For an existing instance, the
-v1.6.1 [standalone upgrader](database-upgrades.md#one-time-conversion) accepts
-the released database layouts from v1.3.10 through v1.6.0. Older supported
+must all be absent. Fresh storage uses v1.6.2 schema 66. For an existing instance, the
+v1.6.2 [standalone upgrader](database-upgrades.md#one-time-conversion) accepts
+the released database layouts from v1.3.10 through v1.6.1. Older supported
 releases first use the v1.3.12 tool.
 
-**Upgrading to schema 65 deletes Fat Fish levels and play history.**
+**Upgrading from schema 64 or earlier deletes Fat Fish levels and play history.**
 Export level designs before stopping the old site. Review the
 [Fat Fish reset](database-upgrades.md#fat-fish-data-loss-in-schema-65) for ticket refunds and reopening.
 

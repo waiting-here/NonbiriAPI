@@ -30,7 +30,9 @@ func (s logSearchScope) valid() bool {
 }
 
 func (s logSearchScope) visibleLogs(now int64) (string, []any) {
-	const retained = "(l.completed_at IS NULL OR l.completed_at>?)"
+	// Incomplete requests stay visible. A single expression avoids a
+	// multi-index OR scan of the retention index for every short time range.
+	const retained = "COALESCE(l.completed_at>?,1)"
 	if s.role == "user" {
 		return "WHERE l.user_id=? AND " + retained, []any{s.actorID, now - requestLogRetentionSeconds}
 	}
@@ -59,24 +61,22 @@ func listPredicates(ctx context.Context, reader logReadQueryer, scope logSearchS
 		query += ` AND l.origin_discord_id=?`
 		args = append(args, *filter.DiscordID)
 	}
-	if filter.EndpointKeyID != nil {
-		query += endpointKeyPredicate
-		args = append(args, *filter.EndpointKeyID)
+	attempts, values, err := attemptMatches(ctx, reader, filter)
+	if err != nil {
+		return "", nil, err
 	}
-	if filter.EndpointBaseURL != nil {
-		query += endpointURLPredicate
-		args = append(args, *filter.EndpointBaseURL)
-	}
-	if filter.UpstreamModel != nil {
-		query += upstreamModelPredicate
-		args = append(args, *filter.UpstreamModel)
-	}
+	query += attempts
+	args = append(args, values...)
 	if filter.ErrorCode != nil {
 		query += ` AND l.caller_error_code=?`
 		args = append(args, *filter.ErrorCode)
 	}
 	if filter.Status != nil {
 		query += ` AND l.caller_status=?`
+		// Let SQLite use the partial index for uncommon status codes.
+		if *filter.Status != 200 {
+			query += " AND l.caller_status<>200"
+		}
 		args = append(args, *filter.Status)
 	}
 	if filter.UsageTotalMismatch != nil {

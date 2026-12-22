@@ -11,6 +11,7 @@ import {
 } from '@playwright/test';
 import common from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import type { ModelLimitView } from '../../src/shared/operations/modelLimits';
+import { expectSingleLineActions } from '../controls';
 
 interface Cookie {
   Name: string;
@@ -91,10 +92,36 @@ async function open(page: Page, role: 'admin' | 'owner' | 'steward') {
         : `${state.user_url}/charity/donations/${data.donation_id}`,
   );
   await page.getByText(copy.title, { exact: true }).click();
-  return page
+  const fold = page
     .locator('details')
     .filter({ has: page.locator('summary').filter({ hasText: copy.title }) })
     .last();
+  const action = fold.getByRole('button', {
+    name: role === 'owner' ? copy.view : copy.edit,
+    exact: true,
+  });
+  await expect(action.first()).toBeVisible();
+  const size = page.viewportSize()!;
+  try {
+    for (const [width, scale] of [
+      [1440, 1],
+      [844, 2],
+      [390, 1],
+    ] as const) {
+      await page.setViewportSize({ width, height: size.height });
+      const style = await page.addStyleTag({
+        content: `html { font-size: ${scale * 100}% !important }`,
+      });
+      try {
+        await expectSingleLineActions(action, data.upstream_models.length);
+      } finally {
+        await style.evaluate((element) => element.parentNode?.removeChild(element));
+      }
+    }
+  } finally {
+    await page.setViewportSize(size);
+  }
+  return fold;
 }
 async function choose(fold: Locator, model: string, editable: boolean) {
   await fold

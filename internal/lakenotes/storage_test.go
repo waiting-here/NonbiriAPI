@@ -9,7 +9,7 @@ import (
 
 	storedcheckpoint "github.com/waiting-here/NonbiriAPI/internal/lakenotes/checkpoint"
 	"github.com/waiting-here/NonbiriAPI/internal/lakenotes/rules"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/migration"
 )
 
 func TestCurrentCastDecoderRequiresMatchingStoredIdentity(t *testing.T) {

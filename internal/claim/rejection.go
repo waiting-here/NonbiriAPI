@@ -37,6 +37,7 @@ func (s *Service) RecordRejection(ctx context.Context, user int64, fact requesta
 
 func (s *Service) RecordRejectionTx(ctx context.Context, tx *sql.Tx, user int64, fact requestattempt.Fact, at int64) error {
 	if s == nil || ctx == nil || tx == nil || user <= 0 || !db.ValidateOpaqueID(fact.ID, "req_") || !requestattempt.ValidRoute(fact.Method, fact.Path) ||
+		fact.InitialIgnoredSampling != nil && (*fact.InitialIgnoredSampling < -1 || *fact.InitialIgnoredSampling > 0) ||
 		at < 0 || at > maxUnixSecond || fact.Status < 400 || fact.Status > 599 || !httperr.IsStableCode(fact.Code) ||
 		(fact.Stage != "authorization" && fact.Stage != "flow" && fact.Stage != "preflight") {
 		return ErrInvalidInput
@@ -84,8 +85,8 @@ VALUES(?,?,?,?,'terminal',1,'failed',?,?,'none',0,'user',?,?,?,?,?,?,?)`, fact.I
 		detail = requestattempt.EncodeDetail(requestattempt.NewDetail("request", "request validation failed without a recorded field"))
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO request_logs
-(logical_request_id,user_id,model,route_kind,caller_result_class,caller_status,caller_error_code,status_code,error_code,started_at,completed_at,rejection_stage,rejection_reason,request_method,request_path,error_diag,requested_streaming,automatic_actions)
-VALUES(?,?,?,?,'failed',?,?,?,?,?,?,?,?,?,?,?,?,0)`, fact.ID, user, model, route, fact.Status, fact.Code, fact.Status, fact.Code, at, at, fact.Stage, fact.Reason, fact.Method, fact.Path, detail, fact.RequestedStreaming); err != nil {
+(logical_request_id,user_id,model,route_kind,caller_result_class,caller_status,caller_error_code,status_code,error_code,started_at,completed_at,rejection_stage,rejection_reason,request_method,request_path,error_diag,requested_streaming,automatic_actions,ignored_sampling)
+VALUES(?,?,?,?,'failed',?,?,?,?,?,?,?,?,?,?,?,?,0,?)`, fact.ID, user, model, route, fact.Status, fact.Code, fact.Status, fact.Code, at, at, fact.Stage, fact.Reason, fact.Method, fact.Path, detail, fact.RequestedStreaming, fact.InitialIgnoredSampling); err != nil {
 		return err
 	}
 	if s.observations != nil {

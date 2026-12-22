@@ -6,12 +6,13 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
+import { usePublicConfig } from '@shared/query/publicConfig';
 import { ApiAddressCopy, markOnboarding, useOnboardingFlag } from '../features/core/onboarding';
 import { useNumberedModels } from '../features/core/modelNumberedQueries';
-import { DEFAULT_CHARITY_CATALOG_FILTERS, useCharityCatalog } from '../features/economy/catalog';
+import { USABLE_CHARITY_FILTERS, useCharityCatalog } from '../features/economy/catalog';
 import { Icon } from '@shared/components/Icon';
 import { useWhaleHavenAvailability, type WhaleHomeStatus } from '../games/common/useWhaleHavenOpen';
 import { gachaEntryKey, type GachaEntryState } from '../activities/gacha/entry';
@@ -172,10 +173,37 @@ async function accountScopedHomeLoad<T>(
 
 function SignedOutHome() {
   const { t } = useCoreCopy();
+  // Use the shell's snapshot. Some names differ only beyond the header's ellipsis.
+  const siteName = usePublicConfig(false).data?.siteName;
+  const intro = useRef<HTMLElement>(null);
+  const [showName, setShowName] = useState(false);
+  useLayoutEffect(() => {
+    const brand = intro.current
+      ?.closest('.nb-user-shell')
+      ?.querySelector<HTMLElement>('.nb-user-header .nb-brand__name');
+    if (!brand || !siteName) return;
+    const measure = () => setShowName(!brand.clientWidth || brand.scrollWidth > brand.clientWidth);
+    measure();
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(brand);
+    if (!observer) window.addEventListener('resize', measure);
+    document.fonts?.addEventListener('loadingdone', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      document.fonts?.removeEventListener('loadingdone', measure);
+    };
+  }, [siteName]);
   const { t: text } = useRegisteredCopy(pageCopyKeys);
   return (
     <div className="page core-page core-stack home-page">
-      <section className="nb-panel home-intro">
+      <section className="nb-panel home-intro" ref={intro}>
+        {showName && siteName && siteName !== t('home.signedOutTitle') ? (
+          <p className="home-intro-site" dir="auto">
+            {siteName}
+          </p>
+        ) : null}
         <h1>{t('home.signedOutTitle')}</h1>
         <p>{t('home.signedOutBody')}</p>
         <div className="home-intro-points">
@@ -436,7 +464,7 @@ function useHomeOnboarding(accountId: string, sessionReady: boolean) {
   const charity = useCharityCatalog(
     accountId,
     {
-      ...DEFAULT_CHARITY_CATALOG_FILTERS,
+      ...USABLE_CHARITY_FILTERS,
       ...firstPage,
     },
     enabled && (models.isError || (models.isSuccess && models.data.data.length === 0)),

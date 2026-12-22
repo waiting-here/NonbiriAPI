@@ -27,9 +27,11 @@ function validReason(value: string): boolean {
 
 export function MaintenancePanel({
   role,
+  canEnable = role === 'admin',
   onAuthorityLoss,
 }: {
   role: MaintenanceRole;
+  canEnable?: boolean;
   onAuthorityLoss?: () => void;
 }) {
   const { t } = useTranslation();
@@ -102,7 +104,7 @@ export function MaintenancePanel({
     );
 
   const authority = state.data;
-  const mayAct = Boolean(authority && (role === 'admin' || !authority.enabled));
+  const mayAct = Boolean(authority && (role === 'admin' || (canEnable && !authority.enabled)));
   const action: MaintenanceAction = authority?.enabled ? 'disable' : 'enable';
   const reasonOK = validReason(reason);
   const title =
@@ -122,7 +124,13 @@ export function MaintenancePanel({
     <Panel tone="danger">
       <PanelHead
         title={title}
-        description={description}
+        description={
+          mayAct
+            ? description
+            : role === 'steward' && !authority?.enabled
+              ? t('common.operations.maintenance.viewOnly')
+              : undefined
+        }
         actions={
           authority ? (
             <StatusBadge tone={authority.enabled ? 'warn' : 'neutral'}>
@@ -190,7 +198,7 @@ export function MaintenancePanel({
           </>
         ) : null}
         <ConfirmDialog
-          open={confirmation !== null}
+          open={mayAct && confirmation === action}
           title={
             confirmation === 'enable'
               ? t('common.operations.maintenance.enableConfirmTitle')
@@ -210,7 +218,9 @@ export function MaintenancePanel({
           onConfirm={() => {
             if (
               !authority ||
+              !mayAct ||
               !confirmation ||
+              confirmation !== action ||
               !reasonOK ||
               (confirmation === 'disable' && role !== 'admin')
             )

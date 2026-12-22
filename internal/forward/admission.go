@@ -15,18 +15,19 @@ import (
 )
 
 type logicalAdmission struct {
-	cloudflareProxyEnabled bool
-	transportRule          transportpolicy.Rule
-	rolePolicy             rolepolicy.Policy
-	modelRevision          int64
-	charity                bool
-	modelID                int64
-	fullName               string
-	strategy               string
-	silentRetry            bool
-	flatten                bool
-	reservedMilli          int64
-	decisionNow            int64
+	autoIgnoreUnsupportedParameters bool
+	cloudflareProxyEnabled          bool
+	transportRule                   transportpolicy.Rule
+	rolePolicy                      rolepolicy.Policy
+	modelRevision                   int64
+	charity                         bool
+	modelID                         int64
+	fullName                        string
+	strategy                        string
+	silentRetry                     bool
+	flatten                         bool
+	reservedMilli                   int64
+	decisionNow                     int64
 }
 
 func (service *Service) preflight(ctx context.Context, userID int64, request *validatedRequest) (logicalAdmission, *validatedRequest, func(), error) {
@@ -76,8 +77,9 @@ func (service *Service) preflight(ctx context.Context, userID int64, request *va
 			return logicalAdmission{charity: true}, request, nil, charityrouting.ErrNotFound
 		}
 		admission := logicalAdmission{
-			cloudflareProxyEnabled: value.CloudflareProxyEnabled,
-			transportRule:          value.TransportRule, rolePolicy: value.RolePolicy.Clone(), modelRevision: value.Revision, charity: true, modelID: value.ModelID, fullName: value.FullName, strategy: "ordered",
+			autoIgnoreUnsupportedParameters: request.autoIgnoreUnsupportedParameters,
+			cloudflareProxyEnabled:          value.CloudflareProxyEnabled,
+			transportRule:                   value.TransportRule, rolePolicy: value.RolePolicy.Clone(), modelRevision: value.Revision, charity: true, modelID: value.ModelID, fullName: value.FullName, strategy: "ordered",
 			silentRetry: true, flatten: value.FlattenToolCalls, reservedMilli: value.ReservedMilli,
 			decisionNow: now,
 		}
@@ -101,6 +103,7 @@ func (service *Service) preflight(ctx context.Context, userID int64, request *va
 	if request.policyModelID != 0 && request.policyModelID != value.ModelID {
 		return logicalAdmission{}, request, nil, routing.ErrNotFound
 	}
+	observeSamplingPolicy(ctx, request.operation, value.AutoIgnoreUnsupportedParameters)
 	if service.clientGuard != nil {
 		now, err := service.nowUnix()
 		if err != nil {
@@ -114,8 +117,9 @@ func (service *Service) preflight(ctx context.Context, userID int64, request *va
 		return logicalAdmission{}, request, nil, unsupportedModelType()
 	}
 	admission := logicalAdmission{
-		cloudflareProxyEnabled: value.CloudflareProxyEnabled,
-		transportRule:          value.TransportRule, rolePolicy: value.RolePolicy.Clone(), modelRevision: value.Revision, modelID: value.ModelID, fullName: value.FullName, strategy: value.RouteStrategy,
+		autoIgnoreUnsupportedParameters: value.AutoIgnoreUnsupportedParameters,
+		cloudflareProxyEnabled:          value.CloudflareProxyEnabled,
+		transportRule:                   value.TransportRule, rolePolicy: value.RolePolicy.Clone(), modelRevision: value.Revision, modelID: value.ModelID, fullName: value.FullName, strategy: value.RouteStrategy,
 		silentRetry: value.SilentRetry, flatten: value.FlattenToolCalls,
 	}
 	if request.roleSnapshot != nil {

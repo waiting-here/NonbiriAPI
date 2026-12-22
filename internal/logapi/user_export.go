@@ -30,31 +30,9 @@ func (r *Repository) ExportUser(ctx context.Context, user int64, filter ListFilt
 	if err != nil {
 		return nil, err
 	}
-	query := `WHERE l.user_id=? AND (l.completed_at IS NULL OR l.completed_at>?)` + phaseFilter(filter.Phase) + outcomeFilter(filter.Outcome)
-	args := []any{user, now - requestLogRetentionSeconds}
-	if useOperationRange(filter) {
-		query += " AND " + logOperationSQL + "=?"
-		args = append(args, filter.Operation)
-	}
-	if filter.Model != nil {
-		query += ` AND l.model=?`
-		args = append(args, *filter.Model)
-	}
-	if filter.ErrorCode != nil {
-		query += ` AND l.caller_error_code=?`
-		args = append(args, *filter.ErrorCode)
-	}
-	if filter.Status != nil {
-		query += ` AND l.caller_status=?`
-		args = append(args, *filter.Status)
-	}
-	if filter.From != nil {
-		query += ` AND l.started_at>=?`
-		args = append(args, *filter.From)
-	}
-	if filter.To != nil {
-		query += ` AND l.started_at<?`
-		args = append(args, *filter.To)
+	query, args, err := listPredicates(ctx, tx, logSearchScope{role: "user", actorID: user}, now, filter, listCursor{})
+	if err != nil {
+		return nil, err
 	}
 	query = logExportQuery(userProjection.columns, userProjection.join, query)
 	args = append(args, maxExportRows+1)
@@ -124,7 +102,7 @@ func MarshalUserCSV(rows []UserLogRow) ([]byte, error) {
 	}
 	var b bytes.Buffer
 	w := csv.NewWriter(&b)
-	if err := w.Write([]string{"id", "route_kind", "model", "caller_result_class", "caller_status", "caller_error_code", "started_at", "completed_at", "attempt_count", "uncached_input_tokens", "cache_write_input_tokens", "cache_read_input_tokens", "output_tokens", "total_tokens", "usage_unknown", "charge", "phase", "rejection_stage", "rejection_reason", "request_method", "request_path", "requested_streaming", "automatic_actions", "search_units", "modalities", "pricing", "rejection_field", "rejection_detail", "rejection_suggestion"}); err != nil {
+	if err := w.Write([]string{"id", "route_kind", "model", "caller_result_class", "caller_status", "caller_error_code", "started_at", "completed_at", "attempt_count", "uncached_input_tokens", "cache_write_input_tokens", "cache_read_input_tokens", "output_tokens", "total_tokens", "usage_unknown", "charge", "phase", "rejection_stage", "rejection_reason", "request_method", "request_path", "requested_streaming", "automatic_actions", "search_units", "modalities", "pricing", "rejection_field", "rejection_detail", "rejection_suggestion", "auto_ignore_unsupported_parameters", "ignored_parameter_count", "ignored_parameter_names"}); err != nil {
 		return nil, ErrUnavailable
 	}
 	for _, row := range rows {
@@ -140,6 +118,7 @@ func MarshalUserCSV(rows []UserLogRow) ([]byte, error) {
 		record := []string{csvSafe(v.ID), csvSafe(string(v.RouteKind)), csvSafe(v.Model), csvResultClass(v.CallerResultClass), csvInt(v.CallerStatus), csvString(v.CallerErrorCode), strconv.FormatInt(v.StartedAt, 10), csvInt64(v.CompletedAt), v.AttemptCount, v.Usage.UncachedInputTokens, v.Usage.CacheWriteInputTokens, v.Usage.CacheReadInputTokens, v.Usage.OutputTokens, v.Usage.TotalTokens, strconv.FormatBool(v.Usage.UsageUnknown), v.Usage.Charge, csvSafe(v.Phase), csvString(v.RejectionStage), csvString(v.RejectionReason), csvString(v.RequestMethod), csvString(v.RequestPath), csvBool(v.RequestedStreaming), csvActions(v.AutomaticActions)}
 		record = append(record, usageCSV(v.Usage)...)
 		record = append(record, rejectionCSV(v.RejectionDetail)...)
+		record = append(record, samplingCSV(v.RejectionFields)...)
 		for index := range record {
 			record[index] = textprivacy.IPv4(record[index])
 		}

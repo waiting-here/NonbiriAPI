@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { expectSingleLineActions } from '../controls';
 import { USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
@@ -31,6 +32,9 @@ interface CatalogFixtureModel extends JSONRecord {
   level_allowed: boolean;
   availability: 'level_denied' | 'no_usable_key' | 'available';
   currently_available: boolean;
+  available_types: readonly string[];
+  usable_types: readonly string[];
+  available_for_me: boolean;
 }
 
 interface CatalogFixture {
@@ -69,7 +73,7 @@ const MODEL_DEFINITIONS: ReadonlyArray<
   ['26', [3], false, true, 'phi-denied'],
 ];
 
-function capabilityModel(id: string, model: string): JSONRecord {
+function capabilityModel(id: string, model: string) {
   const modelTypes = modelTypesForID(id);
   return {
     recurring_discount: { enabled: false, time_zone: 'UTC', default_percent: 100, periods: [] },
@@ -125,7 +129,10 @@ function catalogModel(
         : 'no_usable_key'
       : 'level_denied',
     currently_available: currentlyAvailable,
-  } as CatalogFixtureModel;
+    available_types: currentlyAvailable ? modelTypesForID(id) : [],
+    usable_types: currentlyAvailable && levelAllowed ? modelTypesForID(id) : [],
+    available_for_me: currentlyAvailable && levelAllowed,
+  };
 }
 
 function createCatalogFixture(): CatalogFixture {
@@ -184,6 +191,8 @@ function matchesCatalogRequest(model: CatalogFixtureModel, url: URL): boolean {
   const currentlyAvailable = url.searchParams.get('currently_available');
   if (currentlyAvailable === 'true' && !model.currently_available) return false;
   if (currentlyAvailable === 'false' && model.currently_available) return false;
+  const caller = url.searchParams.get('available_for_me');
+  if (caller && caller !== String(model.available_for_me)) return false;
   const modelType = url.searchParams.get('model_type');
   if (modelType && modelType !== 'all' && !model.model_types.includes(modelType)) return false;
   return true;
@@ -299,7 +308,7 @@ async function openFilters(page: Page) {
   await expect(more).toHaveCount(1);
   if (!(await more.evaluate((element) => (element as HTMLDetailsElement).open)))
     await more.locator('summary').click();
-  await expect(filters.getByRole('combobox')).toHaveCount(4);
+  await expect(filters.getByRole('combobox')).toHaveCount(5);
   for (const control of await filters.getByRole('combobox').all()) {
     await expect(control).toBeVisible();
   }
@@ -462,8 +471,10 @@ test('opening a model late does not restart a price window or keep a stale disco
   await expect(detail.getByRole('button', { name: 'Check price again' })).toBeVisible();
   await expect(prices.first().getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Check price again' })).toHaveCount(2);
-  await page.setViewportSize({ width: 320, height: 740 });
   const checkLast = prices.last().getByRole('button', { name: 'Check price again' });
+  await expectSingleLineActions(checkLast);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await expectSingleLineActions(checkLast);
   await checkLast.scrollIntoViewIfNeeded();
   await expect(retry).not.toBeInViewport();
   model.effective_discount = { source: 'fixed', percent: 100, next_change_at: null };
@@ -682,8 +693,8 @@ for (const locale of ['zh', 'en'] as const) {
     const assertChoices = async () => {
       await assertNoHorizontalOverflow(page);
       const mirrors = filters.locator('.economy-catalog-choice');
-      await expect(mirrors).toHaveCount(4);
-      for (let i = 0; i < 4; i++) {
+      await expect(mirrors).toHaveCount(5);
+      for (let i = 0; i < 5; i++) {
         const label = await choices
           .nth(i)
           .evaluate((el) => (el as HTMLSelectElement).selectedOptions[0].label);
@@ -869,6 +880,18 @@ test('catalog filters use a counted complete sample and restore URL-backed state
     '/api/charity/models?view=catalog&page=1&page_size=20&allowed_for_me=true&currently_available=true',
   );
 
+  const mine = page.getByRole('combobox', { name: 'Availability for you', exact: true });
+  await expect(mine).toHaveValue('all');
+  await mine.selectOption('false');
+  await expect(page.getByText(/Active catalog filters are hiding models/)).toBeVisible();
+  await expect(page.locator('.charity-model-name')).toHaveCount(0);
+  expect(fixture.requests.at(-1)).toContain('available_for_me=false');
+  await mine.selectOption('true');
+  await expect(page.locator('.charity-model-name')).toHaveCount(14);
+  expect(fixture.requests.at(-1)).toContain('available_for_me=true');
+  await page.getByRole('button', { name: 'Remove my availability filter' }).click();
+  await expect(mine).toHaveValue('all');
+  expect(new URL(page.url()).searchParams.has('available_for_me')).toBe(false);
   await level.selectOption('3');
   await expect(page.locator('.charity-model-name')).toHaveCount(9);
   await expect(access).toHaveValue('true');

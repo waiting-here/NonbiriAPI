@@ -32,7 +32,7 @@ it('loads the open source only and keeps the chosen model and search across page
       calls.push(url);
       if (url.pathname === '/api/charity/models') {
         expect(url.searchParams.get('allowed_for_me')).toBe('true');
-        expect(url.searchParams.get('currently_available')).toBe('true');
+        expect(url.searchParams.get('available_for_me')).toBe('true');
         if (failCharity)
           return Response.json(
             { error: { code: 'internal', message: 'Catalog unavailable' } },
@@ -43,6 +43,29 @@ it('loads the open source only and keeps the chosen model and search across page
           donation_intake: 'open',
           server_now: 1800000000,
           pagination: { page: '1', page_size: 10, total_items: '0', total_pages: '1' },
+        });
+      }
+      if (url.pathname === '/api/model-preflight') {
+        expect(url.searchParams.get('model')).toBe("mine/reader's-v2");
+        return Response.json({
+          model: "mine/reader's-v2",
+          scope: 'personal',
+          found: true,
+          has_caller_key: true,
+          feature_enabled: true,
+          charity_suspended: false,
+          model_enabled: true,
+          user_level: 1,
+          allowed_levels: [],
+          level_allowed: true,
+          required_milli: 0,
+          balance_sufficient: true,
+          currently_available: true,
+          availability: 'available',
+          model_types: ['embeddings', 'responses'],
+          usable_types: ['embeddings', 'responses'],
+          auto_ignore_unsupported_parameters: true,
+          requested_type_supported: true,
         });
       }
       expect(url.pathname).toBe('/api/models');
@@ -58,7 +81,7 @@ it('loads the open source only and keeps the chosen model and search across page
           provider: 'mine',
           model: name,
           full_name: 'mine/' + name,
-          model_types: ['embeddings'],
+          model_types: ['embeddings', 'responses'],
           route_strategy: 'ordered',
           silent_retry: false,
           transport_rule: 'passthrough',
@@ -134,11 +157,31 @@ it('loads the open source only and keeps the chosen model and search across page
     .parentElement!.querySelector('code')!;
   expect(JSON.parse(body.textContent!)).toEqual({
     model: target,
-    input: 'How does a comet differ from an asteroid?',
+    input:
+      'How does a comet differ from an asteroid? Give one example of each for a middle school class.',
   });
   const callsBefore = calls.length;
   await view.queryClient.invalidateQueries();
-  expect(calls).toHaveLength(callsBefore);
+  expect(calls.slice(callsBefore).map((url) => url.pathname)).toEqual(['/api/model-preflight']);
+  expect(screen.getByRole('link', { name: 'Open request debugging' })).toHaveAttribute(
+    'href',
+    "/debug?model=mine%2Freader's-v2&model_type=embeddings",
+  );
+  const policy = 'Unsupported sampling parameters may be ignored';
+  expect(screen.queryByText(policy)).not.toBeInTheDocument();
+  await view.user.selectOptions(
+    screen.getByRole('combobox', { name: 'Supported APIs' }),
+    'responses',
+  );
+  expect(await screen.findByText(policy)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Open request debugging' })).toHaveAttribute(
+    'href',
+    "/debug?model=mine%2Freader's-v2&model_type=responses",
+  );
+  await view.user.click(screen.getByText('Supported APIs'));
+  const closedCount = calls.length;
+  await view.queryClient.invalidateQueries();
+  expect(calls).toHaveLength(closedCount);
   const change = screen.getByRole('button', { name: 'Change model' });
   await view.user.click(change);
   expect(screen.getByRole('tab', { name: 'My models' })).toHaveAttribute('aria-selected', 'true');

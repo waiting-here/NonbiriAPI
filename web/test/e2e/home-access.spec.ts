@@ -62,6 +62,9 @@ const charityModel = {
   allowed_levels: [1],
   level_allowed: true,
   currently_available: true,
+  available_types: ['chat_completions', 'embeddings'],
+  available_for_me: true,
+  usable_types: ['chat_completions', 'embeddings'],
   availability: 'available',
 };
 const pagination = (total: number) => ({
@@ -122,10 +125,35 @@ async function mockHome(page: Page, state: State, locale: 'en' | 'zh') {
         },
       });
     }
+    if (url.pathname === '/api/model-preflight') {
+      expect(url.searchParams.get('model')).toBe(model.full_name);
+      return route.fulfill({
+        json: {
+          model: model.full_name,
+          scope: 'personal',
+          found: true,
+          has_caller_key: true,
+          feature_enabled: true,
+          charity_suspended: false,
+          model_enabled: true,
+          user_level: 1,
+          allowed_levels: [],
+          level_allowed: true,
+          required_milli: 0,
+          balance_sufficient: true,
+          currently_available: true,
+          availability: 'available',
+          model_types: model.model_types,
+          usable_types: model.model_types,
+          requested_type_supported: true,
+        },
+      });
+    }
     if (url.pathname === '/api/charity/models') {
       expect(url.searchParams.get('view')).toBe('catalog');
       expect(url.searchParams.get('page_size')).toBe('10');
       expect(url.searchParams.get('allowed_for_me')).toBe('true');
+      expect(url.searchParams.get('available_for_me')).toBe('true');
       return route.fulfill({
         json: {
           models: state.charity ? [charityModel] : [],
@@ -417,7 +445,7 @@ for (const locale of ['en', 'zh'] as const) {
       state.reads.slice(readCount).some((path) => path.includes('connection_state=available')),
     ).toBe(true);
     expect(
-      state.reads.slice(readCount).some((path) => path.includes('currently_available=true')),
+      state.reads.slice(readCount).some((path) => path.includes('available_for_me=true')),
     ).toBe(true);
     await capture(page, 'api-model-names', locale, metrics);
     const copyTarget = await nameButton.boundingBox();
@@ -531,7 +559,8 @@ for (const locale of ['en', 'zh'] as const) {
     page.on('pageerror', () => violations.push('pageerror'));
     const guard = { assertNone: () => expect(violations).toEqual([]) };
     await page.addInitScript((language) => localStorage.setItem('nb.lang', language), locale);
-    await mockPublicConfig(page, 'user');
+    const name = locale === 'zh' ? '图书馆的公益服务 试用区' : 'Library tools';
+    await mockPublicConfig(page, 'user', { site_name: name });
     await mockRoleSession(page, 'user', 'anonymous');
     const privateReads: string[] = [];
     page.on('request', (request) => {
@@ -549,6 +578,15 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(page.locator('.home-intro-points > div')).toHaveCount(3);
     const metrics: unknown[] = [];
     await capture(page, 'home-logged-out', locale, metrics);
+    const brand = page.getByRole('link', { name, exact: true });
+    const intro = page.locator('.home-intro-site');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(brand).toBeVisible();
+    await expect(intro).toHaveText(name);
+    await expect(intro).toBeInViewport();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await expect(brand.locator('.nb-brand__name')).toBeVisible();
+    await expect(intro).toBeHidden();
     expect(privateReads).toEqual([]);
     if (process.env.NONBIRI_VISUAL_DIR)
       await writeFile(

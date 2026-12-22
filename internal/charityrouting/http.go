@@ -376,25 +376,26 @@ func parseDiscount(wire discountWire) (DiscountInput, map[string]any, error) {
 }
 
 type modelCreateWire struct {
-	CloudflareProxyEnabled requiredField[bool]                   `json:"cloudflare_proxy_enabled"`
-	RecurringDiscount      requiredField[charitydiscount.Config] `json:"recurring_discount"`
-	SessionHeaders         requiredField[[]sessionheader.Config] `json:"session_headers"`
-	ModelTypes             requiredField[modeltype.Set]          `json:"model_types"`
-	TransportRule          requiredField[transportpolicy.Rule]   `json:"transport_rule"`
-	RolePolicy             requiredField[rolepolicy.Policy]      `json:"role_policy"`
-	IsMainstream           requiredField[bool]                   `json:"is_mainstream"`
-	ExcludedRequestFields  requiredField[[]string]               `json:"excluded_request_fields"`
-	TokenReserveCredits    nullableField[string]                 `json:"token_reserve_credits"`
-	AllowedLevels          requiredField[[]int]                  `json:"allowed_levels"`
-	PublicDescription      requiredField[string]                 `json:"public_description"`
-	RouteStrategy          requiredField[string]                 `json:"route_strategy"`
-	AffinityTTLSeconds     requiredField[int]                    `json:"affinity_ttl_seconds"`
-	Provider               requiredField[string]                 `json:"provider"`
-	Model                  requiredField[string]                 `json:"model"`
-	Enabled                requiredField[bool]                   `json:"enabled"`
-	Pricing                requiredField[pricingWire]            `json:"pricing"`
-	Discount               requiredField[discountWire]           `json:"discount"`
-	FlattenToolCalls       requiredField[bool]                   `json:"flatten_tool_calls"`
+	AutoIgnoreUnsupportedParameters requiredField[bool]                   `json:"auto_ignore_unsupported_parameters"`
+	CloudflareProxyEnabled          requiredField[bool]                   `json:"cloudflare_proxy_enabled"`
+	RecurringDiscount               requiredField[charitydiscount.Config] `json:"recurring_discount"`
+	SessionHeaders                  requiredField[[]sessionheader.Config] `json:"session_headers"`
+	ModelTypes                      requiredField[modeltype.Set]          `json:"model_types"`
+	TransportRule                   requiredField[transportpolicy.Rule]   `json:"transport_rule"`
+	RolePolicy                      requiredField[rolepolicy.Policy]      `json:"role_policy"`
+	IsMainstream                    requiredField[bool]                   `json:"is_mainstream"`
+	ExcludedRequestFields           requiredField[[]string]               `json:"excluded_request_fields"`
+	TokenReserveCredits             nullableField[string]                 `json:"token_reserve_credits"`
+	AllowedLevels                   requiredField[[]int]                  `json:"allowed_levels"`
+	PublicDescription               requiredField[string]                 `json:"public_description"`
+	RouteStrategy                   requiredField[string]                 `json:"route_strategy"`
+	AffinityTTLSeconds              requiredField[int]                    `json:"affinity_ttl_seconds"`
+	Provider                        requiredField[string]                 `json:"provider"`
+	Model                           requiredField[string]                 `json:"model"`
+	Enabled                         requiredField[bool]                   `json:"enabled"`
+	Pricing                         requiredField[pricingWire]            `json:"pricing"`
+	Discount                        requiredField[discountWire]           `json:"discount"`
+	FlattenToolCalls                requiredField[bool]                   `json:"flatten_tool_calls"`
 }
 
 func parseModelCreate(wire modelCreateWire) (ModelCreate, map[string]any, error) {
@@ -432,6 +433,10 @@ func parseModelCreate(wire modelCreateWire) (ModelCreate, map[string]any, error)
 	if wire.IsMainstream.Set {
 		input.IsMainstream = wire.IsMainstream.Value
 		canonical["is_mainstream"] = input.IsMainstream
+	}
+	if wire.AutoIgnoreUnsupportedParameters.Set {
+		input.AutoIgnoreUnsupportedParameters = wire.AutoIgnoreUnsupportedParameters.Value
+		canonical["auto_ignore_unsupported_parameters"] = input.AutoIgnoreUnsupportedParameters
 	}
 	if wire.ExcludedRequestFields.Set {
 		input.ExcludedRequestFields = wire.ExcludedRequestFields.Value
@@ -571,26 +576,27 @@ func parseDiscountPatch(wire discountPatchWire) (*DiscountPatchInput, map[string
 }
 
 type modelPatchWire struct {
-	CloudflareProxyEnabled requiredField[bool]                   `json:"cloudflare_proxy_enabled"`
-	RecurringDiscount      requiredField[charitydiscount.Config] `json:"recurring_discount"`
-	SessionHeaders         requiredField[[]sessionheader.Config] `json:"session_headers"`
-	ModelTypes             requiredField[modeltype.Set]          `json:"model_types"`
-	TransportRule          requiredField[transportpolicy.Rule]   `json:"transport_rule"`
-	RolePolicy             requiredField[rolepolicy.Policy]      `json:"role_policy"`
-	IsMainstream           requiredField[bool]                   `json:"is_mainstream"`
-	ExcludedRequestFields  requiredField[[]string]               `json:"excluded_request_fields"`
-	TokenReserveCredits    nullableField[string]                 `json:"token_reserve_credits"`
-	AllowedLevels          requiredField[[]int]                  `json:"allowed_levels"`
-	PublicDescription      requiredField[string]                 `json:"public_description"`
-	RouteStrategy          requiredField[string]                 `json:"route_strategy"`
-	AffinityTTLSeconds     requiredField[int]                    `json:"affinity_ttl_seconds"`
-	ExpectedRevision       requiredField[string]                 `json:"expected_revision"`
-	Provider               requiredField[string]                 `json:"provider"`
-	Model                  requiredField[string]                 `json:"model"`
-	Enabled                requiredField[bool]                   `json:"enabled"`
-	Pricing                requiredField[pricingWire]            `json:"pricing"`
-	Discount               requiredField[discountPatchWire]      `json:"discount"`
-	FlattenToolCalls       requiredField[bool]                   `json:"flatten_tool_calls"`
+	AutoIgnoreUnsupportedParameters requiredField[bool]                   `json:"auto_ignore_unsupported_parameters"`
+	CloudflareProxyEnabled          requiredField[bool]                   `json:"cloudflare_proxy_enabled"`
+	RecurringDiscount               requiredField[charitydiscount.Config] `json:"recurring_discount"`
+	SessionHeaders                  requiredField[[]sessionheader.Config] `json:"session_headers"`
+	ModelTypes                      requiredField[modeltype.Set]          `json:"model_types"`
+	TransportRule                   requiredField[transportpolicy.Rule]   `json:"transport_rule"`
+	RolePolicy                      requiredField[rolepolicy.Policy]      `json:"role_policy"`
+	IsMainstream                    requiredField[bool]                   `json:"is_mainstream"`
+	ExcludedRequestFields           requiredField[[]string]               `json:"excluded_request_fields"`
+	TokenReserveCredits             nullableField[string]                 `json:"token_reserve_credits"`
+	AllowedLevels                   requiredField[[]int]                  `json:"allowed_levels"`
+	PublicDescription               requiredField[string]                 `json:"public_description"`
+	RouteStrategy                   requiredField[string]                 `json:"route_strategy"`
+	AffinityTTLSeconds              requiredField[int]                    `json:"affinity_ttl_seconds"`
+	ExpectedRevision                requiredField[string]                 `json:"expected_revision"`
+	Provider                        requiredField[string]                 `json:"provider"`
+	Model                           requiredField[string]                 `json:"model"`
+	Enabled                         requiredField[bool]                   `json:"enabled"`
+	Pricing                         requiredField[pricingWire]            `json:"pricing"`
+	Discount                        requiredField[discountPatchWire]      `json:"discount"`
+	FlattenToolCalls                requiredField[bool]                   `json:"flatten_tool_calls"`
 }
 
 func parseModelPatch(wire modelPatchWire) (ModelPatch, map[string]any, error) {
@@ -618,6 +624,10 @@ func parseModelPatch(wire modelPatchWire) (ModelPatch, map[string]any, error) {
 	if wire.IsMainstream.Set {
 		input.IsMainstream = &wire.IsMainstream.Value
 		canonical["is_mainstream"] = wire.IsMainstream.Value
+	}
+	if wire.AutoIgnoreUnsupportedParameters.Set {
+		input.AutoIgnoreUnsupportedParameters = &wire.AutoIgnoreUnsupportedParameters.Value
+		canonical["auto_ignore_unsupported_parameters"] = wire.AutoIgnoreUnsupportedParameters.Value
 	}
 	if wire.ExcludedRequestFields.Set {
 		input.ExcludedRequestFields = &wire.ExcludedRequestFields.Value

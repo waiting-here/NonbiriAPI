@@ -171,6 +171,9 @@ function catalogModel(model: Record<string, unknown>, levelAllowed = true) {
     level_allowed: levelAllowed,
     availability: levelAllowed ? 'available' : 'level_denied',
     currently_available: true,
+    available_types: model.model_types,
+    available_for_me: levelAllowed,
+    usable_types: levelAllowed ? model.model_types : [],
   };
 }
 

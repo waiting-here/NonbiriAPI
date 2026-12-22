@@ -94,6 +94,32 @@ it('keeps retained origin identity distinct from the current account and rejects
   );
 });
 
+it('limits automatic omission facts to the six public names and validates the count', () => {
+  const ignored_parameters = { count: 2, names: ['presence_penalty', 'seed'] };
+  const record = { auto_ignore_unsupported_parameters: true, ignored_parameters };
+  expect(normalizeUserLogRow({ ...userRow, ...record })).toMatchObject(record);
+  for (const normalize of [normalizeAdminLogAttempt, normalizeStewardLogAttempt]) {
+    expect(normalize({ ...attempt, ignored_parameters }).ignored_parameters).toEqual(
+      ignored_parameters,
+    );
+  }
+  expect(
+    normalizeUserLogAttempt({ ...attempt, endpoint_note: '', key_note: '', ignored_parameters })
+      .ignored_parameters,
+  ).toEqual(ignored_parameters);
+  expect(normalizeUserLogRow(userRow).ignored_parameters).toBeNull();
+  for (const names of [
+    ['top_k'],
+    ['temperature', 'temperature'],
+    ['presence_penalty', 'messages'],
+    ['seed', 'PRIVATE'],
+  ]) {
+    expect(() =>
+      normalizeUserLogRow({ ...userRow, ...record, ignored_parameters: { count: 2, names } }),
+    ).toThrow();
+  }
+});
+
 const attempt = {
   attempt_seq: '1',
   result_kind: 'response',

@@ -115,21 +115,22 @@ type UserCharityLogRow struct {
 func (UserCharityLogRow) userLogRow() {}
 
 type UserSelfLogAttempt struct {
-	ErrorDiagnostics *diagnostic.Failure `json:"error_diagnostics,omitempty"`
-	AttemptSeq       string              `json:"attempt_seq"`
-	ResultKind       ResultKind          `json:"result_kind"`
-	EndpointKeyID    *string             `json:"endpoint_key_id"`
-	EndpointBaseURL  string              `json:"endpoint_base_url"`
-	EndpointNote     string              `json:"endpoint_note"`
-	KeyNote          string              `json:"key_note"`
-	ConnectorType    string              `json:"connector_type"`
-	UpstreamModelID  string              `json:"upstream_model_id"`
-	StatusCode       *int                `json:"status_code"`
-	UpstreamCode     *string             `json:"upstream_code"`
-	Diag             *string             `json:"diag"`
-	Usage            LogUsage            `json:"usage"`
-	StartedAt        int64               `json:"started_at"`
-	CompletedAt      int64               `json:"completed_at"`
+	IgnoredParameters *IgnoredParameters  `json:"ignored_parameters,omitempty"`
+	ErrorDiagnostics  *diagnostic.Failure `json:"error_diagnostics,omitempty"`
+	AttemptSeq        string              `json:"attempt_seq"`
+	ResultKind        ResultKind          `json:"result_kind"`
+	EndpointKeyID     *string             `json:"endpoint_key_id"`
+	EndpointBaseURL   string              `json:"endpoint_base_url"`
+	EndpointNote      string              `json:"endpoint_note"`
+	KeyNote           string              `json:"key_note"`
+	ConnectorType     string              `json:"connector_type"`
+	UpstreamModelID   string              `json:"upstream_model_id"`
+	StatusCode        *int                `json:"status_code"`
+	UpstreamCode      *string             `json:"upstream_code"`
+	Diag              *string             `json:"diag"`
+	Usage             LogUsage            `json:"usage"`
+	StartedAt         int64               `json:"started_at"`
+	CompletedAt       int64               `json:"completed_at"`
 }
 
 type UserSelfLogDetail struct {
@@ -176,6 +177,7 @@ type AdminLogRow struct {
 }
 
 type AdminLogAttempt struct {
+	IgnoredParameters  *IgnoredParameters             `json:"ignored_parameters,omitempty"`
 	HealthImpact       *AttemptHealthImpact           `json:"health_impact,omitempty"`
 	NativeService      string                         `json:"native_service,omitempty"`
 	FailureDisablement *diagnostic.FailureDisablement `json:"failure_disablement,omitempty"`
@@ -233,6 +235,7 @@ type CallerIdentity struct {
 }
 
 type StewardLogAttempt struct {
+	IgnoredParameters  *IgnoredParameters             `json:"ignored_parameters,omitempty"`
 	HealthImpact       *AttemptHealthImpact           `json:"health_impact,omitempty"`
 	NativeService      string                         `json:"native_service,omitempty"`
 	FailureDisablement *diagnostic.FailureDisablement `json:"failure_disablement,omitempty"`

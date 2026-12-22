@@ -1,3 +1,4 @@
+import { validTitleLength, checkAnnouncementContent } from '@shared/operations/announcementDraft';
 import { AnnouncementContentFields } from './AnnouncementContentFields';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { useScopedListSearch } from '@shared/operations/useScopedListSearch';
@@ -26,7 +27,7 @@ import {
 } from '@shared/components/States';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
-import { createTimeDraft, timeDraftValue, type TimeDraft } from '@shared/time';
+import { createTimeDraft, timeDraftValueOrOriginal, type TimeDraft } from '@shared/time';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import {
@@ -63,12 +64,14 @@ interface AnnouncementCreateInput {
 
 export function AnnouncementManagement({
   role,
+  canManage = role === 'admin',
   account,
   sessionError,
   onAuthorityLoss,
   embedded = false,
 }: {
   role: ManagementRole;
+  canManage?: boolean;
   account: string | undefined;
   sessionError?: unknown;
   onAuthorityLoss?: () => void;
@@ -104,7 +107,10 @@ export function AnnouncementManagement({
     applied: titleQuery,
     apply: applyTitleSearch,
     listSearch,
-  } = useScopedListSearch(accountID && !sessionError ? role + ':announcements:' + accountID : '');
+  } = useScopedListSearch(
+    accountID && !sessionError ? role + ':announcements:' + accountID : '',
+    validTitleLength,
+  );
   const [reviewed, setReviewed] = useState(false);
   const pager = useUrlPagePager({
     station: role === 'admin' ? 'admin' : 'user',
@@ -114,6 +120,7 @@ export function AnnouncementManagement({
     resetKey: `${state}\u0000${severity}\u0000${titleQuery}`,
   });
   const savedDestination = useRef<string | undefined>(undefined);
+  const [separate, setSeparate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<AnnouncementDraft>(() => ({
     title_zh: '',
@@ -162,9 +169,10 @@ export function AnnouncementManagement({
     },
     root,
   );
-  const expiry = timeDraftValue(draft.expires);
-  const zhBodyBytes = new TextEncoder().encode(draft.body_zh).byteLength;
-  const enBodyBytes = new TextEncoder().encode(draft.body_en).byteLength;
+  const expiry = timeDraftValueOrOriginal(draft.expires);
+  const searchValid = validTitleLength(titleSearch);
+  const uncertain = create.outcome === 'unknown';
+  const locked = create.isPending || create.isSuccess || (uncertain && !separate);
   const pageData = list.data;
   const busy = list.isFetching;
   const { announcementSource, remember } = useAnnouncementReturn(Boolean(pageData) && !busy);
@@ -182,37 +190,29 @@ export function AnnouncementManagement({
       return next;
     });
   };
-  const languagePairsValid =
-    Boolean(draft.title_zh.trim()) === Boolean(draft.body_zh.trim()) &&
-    Boolean(draft.title_en.trim()) === Boolean(draft.body_en.trim());
-  const draftValid =
-    Boolean(draft.title_zh.trim() || draft.title_en.trim()) &&
-    languagePairsValid &&
-    zhBodyBytes <= 65_536 &&
-    enBodyBytes <= 65_536 &&
-    expiry !== undefined;
-  const submitCreate = () => {
-    const expiresAt = timeDraftValue(draft.expires);
-    if (expiresAt === undefined || !draftValid) return;
-    create.mutate(
-      {
-        title_zh: draft.title_zh,
-        body_zh: draft.body_zh,
-        title_en: draft.title_en,
-        body_en: draft.body_en,
-        severity: draft.severity,
-        pinned: draft.pinned,
-        dismissible: draft.dismissible,
-        expires_at: expiresAt,
+  const draftValid = checkAnnouncementContent(draft).valid && expiry !== undefined;
+  const input: AnnouncementCreateInput = {
+    title_zh: draft.title_zh,
+    body_zh: draft.body_zh,
+    title_en: draft.title_en,
+    body_en: draft.body_en,
+    severity: draft.severity,
+    pinned: draft.pinned,
+    dismissible: draft.dismissible,
+    expires_at: expiry ?? null,
+  };
+  const original = uncertain ? create.variables : undefined;
+  const changed = !!original && JSON.stringify(input) !== JSON.stringify(original);
+  const submitCreate = (value: AnnouncementCreateInput) => {
+    if (!canManage || create.isPending || create.isSuccess || !accountID || sessionError) return;
+    setSeparate(false);
+    create.mutate(value, {
+      onSuccess: (receipt) => {
+        const destination = detailPath(receipt.id);
+        savedDestination.current = destination;
+        navigate(destination, { state: { returnTo, listSearch } });
       },
-      {
-        onSuccess: (receipt) => {
-          const destination = detailPath(receipt.id);
-          savedDestination.current = destination;
-          navigate(destination, { state: { returnTo, listSearch } });
-        },
-      },
-    );
+    });
   };
   const authorityError = list.error ?? create.error;
   useEffect(() => {
@@ -234,11 +234,14 @@ export function AnnouncementManagement({
   };
   if (isUnauthorized(authorityError) || isForbidden(authorityError))
     return <ErrorState error={authorityError} />;
-  const createAction = (
+  const intro = t(
+    canManage ? 'management.announcements.description' : 'management.announcements.readOnly',
+  );
+  const createAction = canManage && (
     <Button
       variant="primary"
       type="button"
-      disabled={!accountID || Boolean(sessionError)}
+      disabled={locked || !accountID || Boolean(sessionError)}
       onClick={() => setCreating((value) => !value)}
     >
       {creating
@@ -250,121 +253,169 @@ export function AnnouncementManagement({
     <div className="page nb-page-stack">
       <DraftLeaveGuard
         dirty={Boolean(
-          !create.isSuccess &&
-          (draft.title_zh ||
-            draft.title_en ||
-            draft.body_zh ||
-            draft.body_en ||
-            draft.pinned ||
-            !draft.dismissible ||
-            draft.severity !== 'info' ||
-            expiry !== null),
+          create.isPending ||
+          uncertain ||
+          (!create.isSuccess &&
+            (draft.title_zh ||
+              draft.title_en ||
+              draft.body_zh ||
+              draft.body_en ||
+              draft.pinned ||
+              !draft.dismissible ||
+              draft.severity !== 'info' ||
+              expiry !== null)),
         )}
         allowNavigation={({ nextLocation }) =>
           nextLocation.pathname + nextLocation.search === savedDestination.current ||
-          create.isSuccess ||
           (nextLocation.pathname === location.pathname && nextLocation.search === location.search)
         }
       />
       {embedded ? (
         <SectionHead
           title={t('management.announcements.title')}
-          description={t('management.announcements.description')}
+          description={intro}
           actions={createAction}
         />
       ) : (
         <PageHeader
           title={t('management.announcements.title')}
-          description={t('management.announcements.description')}
+          description={intro}
           actions={createAction}
         />
       )}
-      {creating ? (
+      {canManage && creating ? (
         <Card>
           <h2>{t('management.announcements.newDraft')}</h2>
           <p>{t('management.announcements.draftHint')}</p>
-          <AnnouncementContentFields
-            draft={draft}
-            onReview={() => setReviewed(true)}
-            onChange={(key, value) => setDraft({ ...draft, [key]: value })}
-          />
-          {reviewed && !draftValid ? (
-            <p className="field-error" role="alert">
-              {t('management.announcements.validation')}
+          <fieldset disabled={locked} className="nb-fieldset nb-stack">
+            <AnnouncementContentFields
+              disabled={locked}
+              draft={draft}
+              onReview={() => setReviewed(true)}
+              onChange={(key, value) => setDraft({ ...draft, [key]: value })}
+            />
+            {reviewed && !draftValid ? (
+              <p className="field-error" role="alert">
+                {t('management.announcements.validation')}
+              </p>
+            ) : null}
+            <Fields>
+              <Field label={t('management.announcements.severityLabel')} size="short">
+                {(field) => (
+                  <select
+                    {...field}
+                    value={draft.severity}
+                    onChange={(event) => setDraft({ ...draft, severity: event.target.value })}
+                  >
+                    <option value="info">{severityLabels.info}</option>
+                    <option value="warning">{severityLabels.warning}</option>
+                    <option value="important">{severityLabels.important}</option>
+                  </select>
+                )}
+              </Field>
+              <TimeInput
+                disabled={locked}
+                station={role === 'admin' ? 'admin' : 'steward'}
+                label={t('management.announcements.expiryOptional')}
+                draft={draft.expires}
+                onChange={(update) =>
+                  setDraft((current) => ({
+                    ...current,
+                    expires: update(current.expires),
+                  }))
+                }
+              />
+              <Field label={t('management.announcements.pinned')} size="short">
+                {(field) => (
+                  <input
+                    {...field}
+                    type="checkbox"
+                    checked={draft.pinned}
+                    onChange={(event) => setDraft({ ...draft, pinned: event.target.checked })}
+                  />
+                )}
+              </Field>
+              <Field label={t('management.announcements.dismissible')} size="short">
+                {(field) => (
+                  <input
+                    {...field}
+                    type="checkbox"
+                    checked={draft.dismissible}
+                    onChange={(event) => setDraft({ ...draft, dismissible: event.target.checked })}
+                  />
+                )}
+              </Field>
+            </Fields>
+          </fieldset>
+          {create.error && !uncertain ? <ErrorState error={create.error} /> : null}
+          {create.isSuccess || create.isPending ? (
+            <p role="status">
+              {t(
+                create.isSuccess
+                  ? 'management.announcements.opening'
+                  : 'management.announcements.creating',
+              )}
             </p>
           ) : null}
-          <Fields>
-            <Field label={t('management.announcements.severityLabel')} size="short">
-              {(field) => (
-                <select
-                  {...field}
-                  value={draft.severity}
-                  onChange={(event) => setDraft({ ...draft, severity: event.target.value })}
-                >
-                  <option value="info">{severityLabels.info}</option>
-                  <option value="warning">{severityLabels.warning}</option>
-                  <option value="important">{severityLabels.important}</option>
-                </select>
+          {original && !create.isPending ? (
+            <div role="alert" className="nb-stack">
+              <p>
+                {t(
+                  separate
+                    ? 'management.announcements.otherDraftHelp'
+                    : 'management.announcements.unknownCreate',
+                )}
+              </p>
+              {!separate && (
+                <FormActions>
+                  <Button
+                    variant="primary"
+                    disabled={!accountID || Boolean(sessionError)}
+                    onClick={() => submitCreate(original)}
+                  >
+                    {t('management.announcements.retryCreate')}
+                  </Button>
+                  <Button variant="secondary" onClick={() => setSeparate(true)}>
+                    {t('management.announcements.otherDraft')}
+                  </Button>
+                </FormActions>
               )}
-            </Field>
-            <TimeInput
-              station={role === 'admin' ? 'admin' : 'steward'}
-              label={t('management.announcements.expiryOptional')}
-              draft={draft.expires}
-              onChange={(update) =>
-                setDraft((current) => ({
-                  ...current,
-                  expires: update(current.expires),
-                }))
-              }
-            />
-            <Field label={t('management.announcements.pinned')} size="short">
-              {(field) => (
-                <input
-                  {...field}
-                  type="checkbox"
-                  checked={draft.pinned}
-                  onChange={(event) => setDraft({ ...draft, pinned: event.target.checked })}
-                />
-              )}
-            </Field>
-            <Field label={t('management.announcements.dismissible')} size="short">
-              {(field) => (
-                <input
-                  {...field}
-                  type="checkbox"
-                  checked={draft.dismissible}
-                  onChange={(event) => setDraft({ ...draft, dismissible: event.target.checked })}
-                />
-              )}
-            </Field>
-          </Fields>
-          {create.error ? <ErrorState error={create.error} /> : null}
-          <FormActions>
-            <Button
-              variant="primary"
-              type="button"
-              disabled={create.isPending || !draftValid || !accountID || Boolean(sessionError)}
-              onClick={submitCreate}
-            >
-              {t('management.announcements.createPrivateDraft')}
-            </Button>
-          </FormActions>
+            </div>
+          ) : null}
+          {(!original || separate) && (
+            <FormActions>
+              <Button
+                variant="primary"
+                type="button"
+                disabled={locked || !draftValid || !accountID || Boolean(sessionError)}
+                onClick={() => submitCreate(input)}
+              >
+                {t(
+                  original && !changed
+                    ? 'management.announcements.retryCreate'
+                    : 'management.announcements.createPrivateDraft',
+                )}
+              </Button>
+            </FormActions>
+          )}
         </Card>
       ) : null}
       <Card>
         <FilterBar
           query={list}
           activeCount={[state, severity, titleQuery].filter(Boolean).length}
+          submitDisabled={!searchValid}
           onSubmit={() => applyTitleSearch()}
           search={
             <>
-              <Field label={t('common.announcementTitleSearch')}>
+              <Field
+                label={t('common.announcementTitleSearch')}
+                error={searchValid ? undefined : t('management.announcements.titleTooLong')}
+              >
                 {(field) => (
                   <input
                     {...field}
                     type="search"
-                    maxLength={160}
                     value={titleSearch}
                     onChange={(event) => setTitleSearch(event.target.value)}
                   />
@@ -534,7 +585,11 @@ export function AnnouncementManagement({
                               });
                             }}
                           >
-                            {t('management.announcements.edit')}
+                            {t(
+                              canManage
+                                ? 'management.announcements.edit'
+                                : 'management.announcements.readAction',
+                            )}
                           </Button>
                         ),
                       },

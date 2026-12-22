@@ -82,7 +82,7 @@ func (adapter *PersonalRoutingAdapter) Preflight(ctx context.Context, userID int
 	return PersonalPreflight{
 		ModelTypes: value.ModelTypes(), TransportRule: value.TransportRule(), RolePolicy: value.RolePolicy(), ModelID: value.ModelID(), OwnerUserID: value.OwnerUserID(), Provider: value.Provider(),
 		Model: value.Model(), FullName: value.FullName(), RouteStrategy: value.RouteStrategy(),
-		SilentRetry: value.SilentRetry(), FlattenToolCalls: value.FlattenToolCalls(), CloudflareProxyEnabled: value.CloudflareProxyEnabled(),
+		SilentRetry: value.SilentRetry(), FlattenToolCalls: value.FlattenToolCalls(), AutoIgnoreUnsupportedParameters: value.AutoIgnoreUnsupportedParameters(), CloudflareProxyEnabled: value.CloudflareProxyEnabled(),
 		Revision: value.Revision(), BindingRevision: value.BindingRevision(),
 	}, nil
 }
@@ -102,7 +102,7 @@ func (adapter *PersonalRoutingAdapter) Snapshot(ctx context.Context, userID int6
 	out := PersonalSnapshot{PersonalPreflight: PersonalPreflight{
 		ModelTypes: value.ModelTypes(), TransportRule: value.TransportRule(), RolePolicy: value.RolePolicy(), ModelID: value.ModelID(), OwnerUserID: value.OwnerUserID(), Provider: value.Provider(),
 		Model: value.Model(), FullName: value.FullName(), RouteStrategy: value.RouteStrategy(),
-		SilentRetry: value.SilentRetry(), FlattenToolCalls: value.FlattenToolCalls(), CloudflareProxyEnabled: value.CloudflareProxyEnabled(),
+		SilentRetry: value.SilentRetry(), FlattenToolCalls: value.FlattenToolCalls(), AutoIgnoreUnsupportedParameters: value.AutoIgnoreUnsupportedParameters(), CloudflareProxyEnabled: value.CloudflareProxyEnabled(),
 		Revision: value.Revision(), BindingRevision: value.BindingRevision(),
 	}}
 	for _, candidate := range value.Candidates() {
@@ -206,7 +206,7 @@ func (adapter *CharityRoutingAdapter) RequestPolicy(ctx context.Context, userID 
 	if err != nil {
 		return CharityRequestPolicy{}, err
 	}
-	return CharityRequestPolicy{ModelTypes: policy.ModelTypes.Clone(), TransportRule: policy.TransportRule, RolePolicy: policy.RolePolicy.Clone(), Revision: policy.Revision, ModelID: policy.ModelID, FullName: policy.FullName, ExcludedRequestFields: append([]string(nil), policy.ExcludedRequestFields...)}, nil
+	return CharityRequestPolicy{AutoIgnoreUnsupportedParameters: policy.AutoIgnoreUnsupportedParameters, ModelTypes: policy.ModelTypes.Clone(), TransportRule: policy.TransportRule, RolePolicy: policy.RolePolicy.Clone(), Revision: policy.Revision, ModelID: policy.ModelID, FullName: policy.FullName, ExcludedRequestFields: append([]string(nil), policy.ExcludedRequestFields...)}, nil
 }
 
 func (adapter *CharityRoutingAdapter) Snapshot(ctx context.Context, userID, modelID, now int64, connectorTypes []connectorcontract.Type, operation connectorcontract.Operation) (CharitySnapshot, error) {

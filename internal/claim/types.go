@@ -135,6 +135,7 @@ const (
 // revalidates its physical endpoint and key identity; it never expands the
 // accepted request's attempt limit or chooses a replacement candidate.
 type Candidate struct {
+	IgnoredSampling  connectorcontract.SamplingMask
 	Authorization    routing.TargetAuthorization
 	EndpointID       int64
 	EndpointKeyID    int64
@@ -323,6 +324,8 @@ func (*Dispatch) LogValue() slog.Value {
 }
 
 type AttemptOutcome struct {
+	// RequestWritten means the transport confirmed writing the outbound request.
+	RequestWritten bool
 	// ErrorDiagnostics is a safe structured observation snapshot, never a body.
 	ErrorDiagnostics  string
 	CallerFault       upstreamerror.CallerFault

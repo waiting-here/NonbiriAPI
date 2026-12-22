@@ -58,6 +58,37 @@ func TestGetTimeContextReturnsOnlyFixedSiteOffset(t *testing.T) {
 	}
 }
 
+func TestAdminClockIncludesAuthorizedOffsetAndFreshServerTime(t *testing.T) {
+	resolver := stubContextResolver{admin: TimeContext{Configured: true, OffsetMinutes: -210}}
+	for _, tt := range []struct {
+		query  string
+		admin  bool
+		user   int64
+		status int
+	}{
+		{"clock=1", true, 7, 200}, {"clock=1", false, 7, 400}, {"clock=1", true, 0, 401},
+		{"clock=1&clock=1", true, 7, 400}, {"clock=1&x=2", true, 7, 400}, {"clock=0", true, 7, 400},
+	} {
+		w := httptest.NewRecorder()
+		start := time.Now().UnixMilli()
+		getTimeContext(w, httptest.NewRequest(http.MethodGet, "/time-context?"+tt.query, nil), resolver, tt.user, tt.admin)
+		end := time.Now().UnixMilli()
+		if w.Code != tt.status {
+			t.Fatalf("%+v status %d", tt, w.Code)
+		}
+		if w.Code != 200 {
+			if strings.Contains(w.Body.String(), "server_now_ms") {
+				t.Fatal("clock exposed on rejected request")
+			}
+			continue
+		}
+		var body timeContextResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Mode != "site" || body.OffsetMinutes == nil || *body.OffsetMinutes != -210 || body.ServerNowMS < start || body.ServerNowMS > end || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("station clock: %s, %v", w.Body.String(), err)
+		}
+	}
+}
+
 func TestGetTimeContextRejectsUnauthorizedAndInvalidOffset(t *testing.T) {
 	tests := []struct {
 		name     string

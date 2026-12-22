@@ -28,6 +28,31 @@ func RequestedStreaming(ctx context.Context) *bool {
 	return nil
 }
 
+// SamplingPolicy records the first resolved model setting. Failure before
+// policy lookup and historical rows remain unknown. A rejection can never
+// claim an omission: positive masks require a confirmed outbound attempt.
+func SamplingPolicy(ctx context.Context, enabled bool) {
+	if a := get(ctx); a != nil {
+		mode := uint32(1)
+		if enabled {
+			mode = 2
+		}
+		a.sampling.CompareAndSwap(0, mode)
+	}
+}
+
+func InitialIgnoredSampling(ctx context.Context) *int {
+	if a := get(ctx); a != nil {
+		switch a.sampling.Load() {
+		case 1:
+			return new(-1)
+		case 2:
+			return new(0)
+		}
+	}
+	return nil
+}
+
 const (
 	ActionShortDeduction = 1 << iota
 	ActionShortBan

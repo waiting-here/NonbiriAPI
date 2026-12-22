@@ -1201,6 +1201,14 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
           if (await more.count()) await more.click();
           await page.getByRole('checkbox', { name: label, exact: true }).check();
         }
+        const advanced = page
+          .locator('details:not([open]) > summary')
+          .filter({ hasText: commonEn.common.operations.charity.advancedRequests });
+        if (await advanced.count()) await advanced.click();
+        const autoIgnore = page.getByRole('switch', { name: commonEn.samplingPolicy.label });
+        await expect(autoIgnore).not.toBeChecked();
+        await page.getByText(commonEn.samplingPolicy.label, { exact: true }).click();
+        await expect(autoIgnore).toBeChecked();
         const savingTypes = page.waitForResponse(
           (response) =>
             response.request().method() === 'PATCH' &&
@@ -1218,6 +1226,10 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
           ]),
         );
         await page.reload();
+        await expect(autoIgnore).toBeChecked();
+        expect(
+          (await read(admin, state.admin_url, modelPath)).auto_ignore_unsupported_parameters,
+        ).toBe(true);
         for (const label of [
           commonEn.common.modelTypes.chat_completions,
           commonEn.common.modelTypes.responses,
@@ -1240,6 +1252,9 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
       });
       await defaults.getByLabel('Configuration source').selectOption('replace');
       await defaults.getByLabel(commonEn.requestAdaptation.cache.label).selectOption('5m');
+      await expect(
+        defaults.getByText(commonEn.requestAdaptation.cache.supported, { exact: true }),
+      ).toBeVisible();
       const adaptationPath = modelPath + '/bindings/' + binding.id + '/request-adaptation';
       const saving = page.waitForResponse(
         (response) =>
@@ -1253,6 +1268,7 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
         action: 'replace',
         value: { type: 'ephemeral', ttl: '5m' },
       });
+      await expect(defaults.getByLabel(commonEn.requestAdaptation.cache.label)).toHaveValue('5m');
       await expect(editor.getByText('Request adaptation saved.', { exact: true })).toBeVisible();
       expect(await read(admin, state.admin_url, adaptationPath)).toMatchObject({
         body_defaults: { mode: 'replace', values: { '/cache_control': { has_value: true } } },
@@ -1274,6 +1290,12 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
         .click();
       const stewardEditor = stewardPage.locator('section.core-card').last();
       await expect(stewardEditor.getByLabel(commonEn.requestAdaptation.cache.label)).toBeEnabled();
+      await expect(stewardEditor.getByLabel(commonEn.requestAdaptation.cache.label)).toHaveValue(
+        '5m',
+      );
+      await expect(
+        stewardEditor.getByText(commonEn.requestAdaptation.cache.supported, { exact: true }),
+      ).toBeVisible();
       await expect(
         stewardEditor.getByRole('button', { name: 'Save request adaptation', exact: true }),
       ).toBeVisible();
@@ -1292,7 +1314,23 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
           body_defaults: { source: 'binding', values: { '/cache_control': { has_value: true } } },
         },
       });
+      const concurrent = await admin.newPage();
+      await concurrent.goto(page.url());
+      await concurrent
+        .getByRole('row')
+        .filter({ hasText: upstream })
+        .getByRole('button', { name: 'Request headers and body', exact: true })
+        .click();
+      await concurrent
+        .getByText(commonEn.common.operations.charity.adaptationSettings, { exact: true })
+        .click();
+      const later = concurrent.locator('section.core-card').last();
+      const pending = later.getByLabel(commonEn.requestAdaptation.cache.label);
+      await expect(pending).toHaveValue('5m');
+      await pending.selectOption('1h');
       await defaults.getByLabel(commonEn.requestAdaptation.cache.label).selectOption('off');
+      await expect(defaults.getByText(commonEn.requestAdaptation.cache.pending)).toBeVisible();
+      await expect(defaults.getByText(commonEn.requestAdaptation.cache.empty)).toBeVisible();
       await expect(editor.getByText('Request adaptation saved.', { exact: true })).toHaveCount(0);
       const clearing = page.waitForResponse(
         (response) =>
@@ -1301,6 +1339,12 @@ for (const connectorType of ['ai-sdk-gateway-v3', 'ai-sdk-gateway-v4'] as const)
       );
       await editor.getByRole('button', { name: 'Save request adaptation', exact: true }).click();
       expect((await clearing).ok()).toBe(true);
+      await later.getByRole('button', { name: 'Save request adaptation', exact: true }).click();
+      await expect(later.getByText(commonEn.requestAdaptation.editor.conflict)).toBeVisible();
+      await expect(pending).toHaveValue('1h');
+      await expect(
+        later.getByRole('button', { name: 'Save request adaptation', exact: true }),
+      ).toBeDisabled();
       const cleared = await read(admin, state.admin_url, adaptationPath);
       expect(cleared.body_defaults.values).toEqual({});
       expect(cleared.effective.body_defaults.values).toEqual({});

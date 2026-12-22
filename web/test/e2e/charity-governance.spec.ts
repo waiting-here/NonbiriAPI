@@ -283,6 +283,9 @@ function catalogModel(id: string, model: string, overrides: JSONRecord = {}): JS
     allowed_levels: [1, 3, 5],
     level_allowed: true,
     currently_available: true,
+    available_types: ['chat_completions', 'embeddings'],
+    available_for_me: true,
+    usable_types: ['chat_completions', 'embeddings'],
     availability: 'available',
     ...overrides,
   };
@@ -540,6 +543,8 @@ test('user catalog searches, filters levels, paginates, and expands plain descri
     public_description: 'Needle public description',
     allowed_levels: [2, 4],
     level_allowed: false,
+    available_for_me: false,
+    usable_types: [],
     availability: 'level_denied',
   });
   const catalogRequests: string[] = [];
@@ -650,7 +655,10 @@ test('user catalog searches, filters levels, paginates, and expands plain descri
   await page.getByRole('combobox', { name: '本人访问权限', exact: true }).selectOption('false');
   await expect(page.getByText('[公益]provider/denied', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '[公益]provider/denied', exact: true }).click();
-  await expect(page.locator('.charity-model-detail')).toContainText('当前等级不可访问');
+  const denied = page.locator('.charity-model-detail');
+  await expect(denied).toContainText('当前等级不可访问');
+  await expect(denied.getByText('全站有资源', { exact: true })).toHaveCount(2);
+  await expect(denied.getByText('我暂时不能用', { exact: true })).toHaveCount(2);
   await expect(page.getByText('本人等级不允许', { exact: true })).toBeVisible();
   expect(catalogRequests).toContain(
     '/api/charity/models?view=catalog&page=1&page_size=50&q=needle&allowed_for_me=false&currently_available=true',

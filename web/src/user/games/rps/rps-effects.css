@@ -62,7 +62,12 @@
 
 .rps-atmosphere[data-level='3'] .rps-atmosphere__halo {
   opacity: 0.9;
-  background: radial-gradient(circle, rgb(245 158 11 / 0.2), rgb(139 92 246 / 0.14) 45%, transparent 72%);
+  background: radial-gradient(
+    circle,
+    rgb(245 158 11 / 0.2),
+    rgb(139 92 246 / 0.14) 45%,
+    transparent 72%
+  );
 }
 
 .rps-atmosphere i {
@@ -179,6 +184,8 @@
 }
 
 .rps-countdown b {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 1.75rem;
   line-height: 1.1;
   color: var(--nb-color-accent);
@@ -532,11 +539,7 @@
 }
 
 .rps-result--tie .rps-result-hero {
-  background: linear-gradient(
-    135deg,
-    var(--nb-color-accent-soft),
-    var(--nb-color-surface-muted)
-  );
+  background: linear-gradient(135deg, var(--nb-color-accent-soft), var(--nb-color-surface-muted));
 }
 
 .rps-result--ascension .rps-result-hero {
@@ -704,12 +707,6 @@
   }
   .rps-match__heading > div:first-child {
     flex: 1 1 10rem;
-  }
-  .rps-connection,
-  .rps-connection > * {
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
   .rps-match__heading .eyebrow {
     display: none;

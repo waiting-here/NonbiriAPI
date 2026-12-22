@@ -19,12 +19,29 @@ func RetentionWriterContext(ctx context.Context, domain string) context.Context 
 	return context.WithValue(ctx, connectionRootKey{}, "retention."+domain)
 }
 
+// WorkerContext marks only known jobs. The driver observes the actual
+// checkout and return, including work that never opens a transaction.
+// More specific measured operations and retention domains take precedence.
+func WorkerContext(ctx context.Context, job string) context.Context {
+	switch job {
+	case "startup", "lifecycle", "management_cleanup", "rankings", "discord_access", "return_alerts",
+		"access_log", "risk_collection", "risk_scans", "credit_fund", "economy_audit", "pressure",
+		"foraging", "rewards", "images", "inactivity", "abuse_windows",
+		"assistant", "assistant_requests", "game", "game.fishing", "game.rps", "game.linklink",
+		"game.bidding", "game.blackjack", "game.likes", "game.gwent", "game.bluewhale",
+		"game.steadycatch", "game.lakenotes":
+		return context.WithValue(ctx, connectionRootKey{}, "worker."+job)
+	default:
+		return ctx
+	}
+}
+
 // StartConnectionSpan observes actual writer occupancy independently of whether
 // the caller opted into a measured transaction. Phases overlap the hold span.
 // Only private, preclassified context values can produce a root label.
 func (p *Performance) StartConnectionSpan(ctx context.Context, kind string) func(error) {
 	switch kind {
-	case "hold", "transaction", "rows", "exec", "prepare", "ping":
+	case "hold", "transaction", "commit", "rollback", "rows", "exec", "prepare", "ping":
 	default:
 		return func(error) {}
 	}

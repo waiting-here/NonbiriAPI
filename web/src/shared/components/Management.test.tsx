@@ -1221,6 +1221,93 @@ describe('shared account management', () => {
 });
 
 describe('shared announcement editor', () => {
+  it('keeps read-only announcements browsable and follows permission changes on focus', async () => {
+    const id = 'ann_' + 'A'.repeat(22);
+    const entry = {
+      id,
+      state: 'draft',
+      revision: '1',
+      draft: { zh: null, en: { title: 'Fixture notice', body: '<b>Private body</b>' } },
+      published: null,
+      severity: 'info',
+      pinned: false,
+      dismissible: true,
+      expires_at: null,
+      withdrawn_at: null,
+      created_at: 1800000000,
+      updated_at: 1800000000,
+    };
+    let manage = false;
+    let revision = 1;
+    const calls = install((call) => {
+      if (call.path === '/api/session') {
+        const policy = defaultStewardPermissions(5);
+        policy.revision = String(revision);
+        policy.permissions['announcements.read'] = true;
+        policy.permissions['announcements.manage'] = manage;
+        return { user: { ...session(5).user, steward_permissions: policy } };
+      }
+      if (call.path.startsWith('/api/steward/announcements?')) return page([entry]);
+      if (call.path === '/api/steward/announcements/' + id) return entry;
+      throw new Error('Unexpected request ' + call.path);
+    });
+    const view = await renderWithProviders(<StewardPage />, {
+      station: 'user',
+      role: 'user',
+      locale: 'en',
+      route: '/steward?tab=announcements&state=draft',
+    });
+    const read = await screen.findByRole('button', { name: 'View' });
+    expect(screen.queryByRole('button', { name: 'Create draft' })).toBeNull();
+    await view.user.click(read);
+    expect(await screen.findByText('<b>Private body</b>')).toBeVisible();
+    expect(screen.queryByLabelText('English body')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+    manage = true;
+    revision++;
+    fireEvent.focus(window);
+    await screen.findByLabelText('English body');
+    manage = false;
+    revision++;
+    fireEvent.focus(window);
+    expect(await screen.findByText('<b>Private body</b>', { selector: 'dd' })).toBeVisible();
+    expect(screen.queryByLabelText('English body')).toBeNull();
+    expect(calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ])(
+    'checks the separate maintenance grant (%s) and current maintenance state (%s)',
+    async (granted, enabled) => {
+      const policy = defaultStewardPermissions(5);
+      policy.permissions['maintenance.read'] = true;
+      policy.permissions['maintenance.enable'] = granted;
+      const calls = install((call) => {
+        if (call.path === '/api/session')
+          return { user: { ...session(5).user, steward_permissions: policy } };
+        if (call.path === '/api/steward/maintenance') return { enabled, revision: '1' };
+        throw new Error('Unexpected request ' + call.path);
+      });
+      await renderWithProviders(<StewardPage />, {
+        station: 'user',
+        role: 'user',
+        locale: 'en',
+        route: '/steward?tab=maintenance',
+      });
+      await screen.findByText(enabled ? 'Maintenance on' : 'Maintenance off');
+      expect(!!screen.queryByRole('button', { name: 'Enable maintenance' })).toBe(
+        granted && !enabled,
+      );
+      expect(!!screen.queryByLabelText('Reason')).toBe(granted && !enabled);
+      expect(screen.queryByRole('button', { name: 'Disable maintenance' })).toBeNull();
+      expect(calls.every((call) => call.method === 'GET')).toBe(true);
+    },
+  );
+
   it('closes a private announcement draft when a steward is demoted', async () => {
     let currentLevel = 6;
     install((call) => {
@@ -1292,6 +1379,7 @@ describe('shared announcement editor', () => {
     const view = await renderWithProviders(
       <AnnouncementEditor
         role="steward"
+        canManage
         account="9"
         announcementId={id}
         backTo="/steward?tab=announcements"

@@ -33,6 +33,9 @@ function fixture(language: 'zh' | 'en' = 'zh') {
     start: vi.fn(),
     resume: vi.fn(),
     pause: vi.fn(),
+    checkSaved: vi.fn(),
+    exit: vi.fn(),
+    notice: null,
     blocked: () => false,
     busy: () => false,
     readonly: () => false,
@@ -69,7 +72,9 @@ test.each(['zh', 'en'] as const)(
     button = root.querySelector('.catalog-reward button') as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     expect(root.querySelector('.catalog-reward')?.textContent).toContain(
-      language === 'en' ? '50 donation credit + 100,000 game credits' : '50 捐赠回馈＋100,000 游戏悠哉积分',
+      language === 'en'
+        ? '50 donation credit + 100,000 game credits'
+        : '50 捐赠回馈＋100,000 游戏悠哉积分',
     );
     button.click();
     await vi.waitFor(() => expect(bridge.claimCollection).toHaveBeenCalledWith('lake'));
@@ -159,6 +164,161 @@ test('an English to Chinese remount restores static original copy and replaces l
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
+function castFixture(profile: ReturnType<typeof initialProfile>, encounter: 'debris' | 'fish') {
+  const prediction = start(profile, () => 0, 1);
+  const waiting = structuredClone(prediction.cast);
+  for (let tick = 0; tick < 240; tick++) step(prediction.profile, prediction.cast, false);
+  const cast: CastResult['cast'] = {
+    id: 'lnc_AAAAAAAAAAAAAAAAAAAAAA',
+    rules_id: RULES_ID,
+    generation: '1',
+    revision: '1',
+    ack_tick: encounter === 'debris' ? waiting.tick : prediction.cast.tick,
+    phase: encounter === 'debris' ? 'waiting' : 'playing',
+    paused: false,
+    readonly: false,
+    state: encounter === 'debris' ? waiting : structuredClone(prediction.cast),
+    profile_revision: '1',
+  };
+  const result: CastResult = {
+    cast,
+    profile: {
+      readonly: false,
+      revision: '1',
+      rules_id: RULES_ID,
+      profile,
+      cast,
+      wallet: { general_milli: '0', game_milli: '0' },
+      settings: {
+        revision: '1',
+        enabled: true,
+        exchanges: {
+          coins_to_general: { enabled: false, source_amount: '', target_amount: '' },
+          general_to_coins: { enabled: false, source_amount: '', target_amount: '' },
+          coins_to_game: { enabled: false, source_amount: '', target_amount: '' },
+          game_to_coins: { enabled: false, source_amount: '', target_amount: '' },
+        },
+      },
+    },
+  };
+  return { prediction, result };
+}
+
+test.each([true, false])(
+  'a pause covers the old save control without reclaiming another window (focus %s)',
+  (focused) => {
+    const { root, profile, bridge, game } = fixture();
+    const save = document.createElement('button');
+    save.className = 'lake-platform-controls';
+    document.body.append(save);
+    save.focus();
+    const { prediction, result } = castFixture(profile, 'fish');
+    result.cast.paused = true;
+    bridge.projection = () => prediction;
+    bridge.snapshot = () => ({ status: 'paused', result, error: null });
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(focused);
+    try {
+      game.refresh();
+      const heading = root.querySelector('#overlayTitle');
+      expect(focused ? heading : save).toHaveFocus();
+      hasFocus.mockReturnValue(true);
+      window.dispatchEvent(new Event('focus'));
+      expect(heading).toHaveFocus();
+      const resume = root.querySelector<HTMLButtonElement>('#overlayButton')!;
+      resume.focus();
+      game.refresh();
+      window.dispatchEvent(new Event('focus'));
+      expect(resume).toHaveFocus();
+      expect(bridge.checkSaved).not.toHaveBeenCalled();
+      expect(bridge.resume).not.toHaveBeenCalled();
+    } finally {
+      hasFocus.mockRestore();
+      game.dispose();
+    }
+  },
+);
+
+test('the pause dialog keeps reads and exit reachable without transferring control', () => {
+  const { root, profile, bridge, game } = fixture();
+  const { prediction, result } = castFixture(profile, 'fish');
+  result.cast.paused = result.cast.readonly = true;
+  bridge.projection = () => prediction;
+  bridge.snapshot = () => ({ status: 'partial', result, error: null });
+  bridge.blocked = () => true;
+  game.refresh();
+  const button = (name: string) => root.querySelector<HTMLButtonElement>('#overlay' + name)!;
+  expect(root.querySelector('#overlayText')).toHaveTextContent('partialSave');
+  const tab = (shiftKey = false) =>
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }),
+    );
+  tab();
+  expect(button('Button')).toHaveFocus();
+  tab(true);
+  expect(button('Exit')).toHaveFocus();
+  tab();
+  expect(button('Button')).toHaveFocus();
+  button('Check').click();
+  expect(bridge.checkSaved).toHaveBeenCalledOnce();
+  button('Exit').click();
+  expect(bridge.exit).toHaveBeenCalledOnce();
+  expect(bridge.resume).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+  game.dispose();
+});
+
+test('only the track and reel own Space, and moving focus releases the keyboard independently', () => {
+  const { root, profile, bridge, game } = fixture();
+  const { prediction, result } = castFixture(profile, 'fish');
+  bridge.snapshot = () => ({ result, status: 'running', error: null });
+  bridge.projection = () => prediction;
+  let time = performance.now();
+  const draw = () => {
+    time += 40;
+    vi.mocked(requestAnimationFrame).mock.lastCall![0](time);
+  };
+  draw();
+  const track = root.querySelector<HTMLElement>('#track')!;
+  const reel = root.querySelector<HTMLElement>('#holdButton')!;
+  const pause = document.createElement('button');
+  document.body.append(pause);
+  const key = (type: string, repeat = false) =>
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent(type, { code: 'Space', key: ' ', repeat, bubbles: true, cancelable: true }),
+    );
+  pause.focus();
+  expect(key('keydown')).toBe(true);
+  draw();
+  expect(bridge.held).toHaveBeenLastCalledWith(false);
+  expect(key('keyup')).toBe(true);
+  for (const target of [track, reel]) {
+    target.focus();
+    expect(key('keydown')).toBe(false);
+    draw();
+    expect(bridge.held).toHaveBeenLastCalledWith(true);
+    pause.focus();
+    draw();
+    expect(bridge.held).toHaveBeenLastCalledWith(false);
+    expect(key('keyup')).toBe(true);
+    target.focus();
+    key('keydown', true);
+    draw();
+    expect(bridge.held).toHaveBeenLastCalledWith(false);
+    key('keyup');
+  }
+  reel.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 3, bubbles: true }));
+  track.focus();
+  key('keydown');
+  pause.focus();
+  key('keyup');
+  draw();
+  expect(bridge.held).toHaveBeenLastCalledWith(true);
+  window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 3 }));
+  draw();
+  expect(bridge.held).toHaveBeenLastCalledWith(false);
+  game.dispose();
+});
+
 test.each(['fish', 'debris'] as const)(
   'a lost %s terminal save exposes retry instead of an endless saving overlay',
   (encounter) => {
@@ -170,42 +330,7 @@ test.each(['fish', 'debris'] as const)(
         bestQuality: 0,
         perfectCount: '0',
       };
-    const prediction = start(profile, () => 0, 1);
-    const waiting = structuredClone(prediction.cast);
-    for (let tick = 0; tick < 240; tick++) step(prediction.profile, prediction.cast, false);
-    const cast: CastResult['cast'] = {
-      id: 'lnc_AAAAAAAAAAAAAAAAAAAAAA',
-      rules_id: RULES_ID,
-      generation: '1',
-      revision: '1',
-      ack_tick: encounter === 'debris' ? waiting.tick : prediction.cast.tick,
-      phase: encounter === 'debris' ? 'waiting' : 'playing',
-      paused: false,
-      readonly: false,
-      state: encounter === 'debris' ? waiting : structuredClone(prediction.cast),
-      profile_revision: '1',
-    };
-    const result: CastResult = {
-      cast,
-      profile: {
-        readonly: false,
-        revision: '1',
-        rules_id: RULES_ID,
-        profile,
-        cast,
-        wallet: { general_milli: '0', game_milli: '0' },
-        settings: {
-          revision: '1',
-          enabled: true,
-          exchanges: {
-            coins_to_general: { enabled: false, source_amount: '', target_amount: '' },
-            general_to_coins: { enabled: false, source_amount: '', target_amount: '' },
-            coins_to_game: { enabled: false, source_amount: '', target_amount: '' },
-            game_to_coins: { enabled: false, source_amount: '', target_amount: '' },
-          },
-        },
-      },
-    };
+    const { prediction, result } = castFixture(profile, encounter);
     if (encounter === 'fish') prediction.cast.phase = 'failed';
     else {
       expect(prediction.cast.result?.debris).toBeTruthy();
@@ -242,7 +367,7 @@ test.each(['fish', 'debris'] as const)(
       // debris result and allow another cast without refreshing the page.
       const confirmed: CastResult = {
         cast: {
-          ...cast,
+          ...result.cast,
           phase: 'success',
           ack_tick: prediction.cast.tick,
           state: structuredClone(prediction.cast),
@@ -258,6 +383,28 @@ test.each(['fish', 'debris'] as const)(
       drawFrame();
       expect(root.querySelector('#overlayTitle')).toHaveTextContent('捞起一份杂物');
       expect(button).toBeEnabled();
+      const recover = vi.fn();
+      bridge.notice = { message: 'read failed', recovery: { label: 'reload', run: recover } };
+      bridge.blocked = () => true;
+      drawFrame();
+      const retry = root.querySelector<HTMLButtonElement>('#overlayRecovery')!;
+      expect(button).not.toBeVisible();
+      expect(root.querySelector('#overlayNotice')).toHaveTextContent('read failed');
+      expect(retry).toBeVisible();
+      retry.click();
+      expect(recover).toHaveBeenCalledOnce();
+      expect(bridge.start).not.toHaveBeenCalled();
+      // Do not apply a pointer press to a different recovery operation.
+      retry.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      bridge.notice = { message: 'unconfirmed', recovery: { label: 'retry', run: recover } };
+      drawFrame();
+      retry.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+      expect(recover).toHaveBeenCalledOnce();
+      bridge.notice = null;
+      bridge.blocked = () => false;
+      drawFrame();
+      expect(retry).not.toBeVisible();
+      expect(button).toBeVisible();
       button.click();
       expect(bridge.start).toHaveBeenCalledOnce();
     }

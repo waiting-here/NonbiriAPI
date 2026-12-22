@@ -21,8 +21,9 @@ import {
   StatusBadge,
 } from '@shared/components/States';
 import { isForbidden, isNotFoundError, isUnauthorized } from '@shared/query/http';
-import { createTimeDraft, timeDraftValue } from '@shared/time';
+import { createTimeDraft, timeDraftValueOrOriginal } from '@shared/time';
 import {
+  checkAnnouncementContent,
   draftChanged,
   fromAuthority,
   mergeDraft,
@@ -52,8 +53,15 @@ type LifecycleInput = {
   reason: string;
 };
 
+function announcementExpiry(draft: DraftState['expires_at']) {
+  const value = timeDraftValueOrOriginal(draft);
+  const hidden = value != null && draft.mode === 'site' && draft.siteOffsetMinutes === null;
+  return { value, hidden };
+}
+
 export function AnnouncementEditor({
   role,
+  canManage = role === 'admin',
   account,
   announcementId,
   backTo,
@@ -61,6 +69,7 @@ export function AnnouncementEditor({
   embedded = false,
 }: {
   role: ManagementRole;
+  canManage?: boolean;
   account: string;
   announcementId: string;
   backTo: string;
@@ -250,7 +259,9 @@ export function AnnouncementEditor({
   const description = t(
     awaitingAuthority
       ? 'management.announcements.detail.loadingDescription'
-      : 'management.announcements.detail.description',
+      : canManage
+        ? 'management.announcements.detail.description'
+        : 'management.announcements.readOnly',
   );
   const back = (
     <Link
@@ -286,16 +297,10 @@ export function AnnouncementEditor({
       </div>
     );
   const item = authority.data;
-  const zhBodyBytes = new TextEncoder().encode(draft.body_zh).byteLength;
-  const enBodyBytes = new TextEncoder().encode(draft.body_en).byteLength;
-  const languagePairsValid =
-    Boolean(draft.title_zh.trim()) === Boolean(draft.body_zh.trim()) &&
-    Boolean(draft.title_en.trim()) === Boolean(draft.body_en.trim());
-  const expiry = timeDraftValue(draft.expires_at);
-  const expiryValid = expiry !== undefined;
+  const { value: expiry, hidden: hiddenExpiry } = announcementExpiry(draft.expires_at);
   const draftDirty = draftChanged(base.draft, draft);
-  const draftValid =
-    languagePairsValid && zhBodyBytes <= 65_536 && enBodyBytes <= 65_536 && expiryValid;
+  const { valid, zhBodyBytes, enBodyBytes } = checkAnnouncementContent(draft);
+  const draftValid = valid && expiry !== undefined;
   const complete =
     draftValid &&
     Boolean(
@@ -332,8 +337,9 @@ export function AnnouncementEditor({
   };
   const displayField = (key: DraftField, values: DraftState) => {
     if (key === 'expires_at') {
-      const time = timeDraftValue(values.expires_at);
-      return time
+      const { value: time, hidden } = announcementExpiry(values.expires_at);
+      if (hidden) return t('common.time.storedTimeHidden');
+      return time != null
         ? formatDateTime(time)
         : values.expires_at.text || t('management.announcements.detail.emptyValue');
     }
@@ -351,32 +357,87 @@ export function AnnouncementEditor({
     preview.variables?.title_en === draft.title_en &&
     preview.variables?.body_zh === draft.body_zh &&
     preview.variables?.body_en === draft.body_en;
+  const overview = (
+    <>
+      <div className="nb-toolbar announcement-editor-head">
+        <h2>
+          {t(
+            canManage
+              ? 'management.announcements.detail.editorTitle'
+              : 'management.announcements.readHeading',
+          )}
+        </h2>
+        <StatusBadge active={item.state === 'published'} label={stateLabels[item.state]} />
+        <Fold plain title={t('common.operations.management.details')}>
+          <span>
+            {t('management.announcements.detail.authorityRevision', {
+              revision: item.revision,
+            })}
+          </span>
+          {item.published ? (
+            <span>
+              {t('management.announcements.detail.publishedRevision', {
+                revision: item.published.revision,
+              })}
+            </span>
+          ) : null}
+        </Fold>
+      </div>
+      {authority.error ? (
+        <ErrorState error={authority.error} onRetry={() => void authority.refetch()} />
+      ) : null}
+    </>
+  );
+  const projection = item.published ? (
+    <Card>
+      <h2>{t('management.announcements.detail.currentProjection')}</h2>
+      <p>
+        {t('management.announcements.detail.publishedHint', {
+          date: formatDateTime(item.published.published_at),
+        })}
+      </p>
+      <div className="nb-auto-grid">
+        {item.published.zh ? (
+          <section>
+            <h3>{item.published.zh.title}</h3>
+            <SafeAnnouncementBody html={item.published.zh.rendered_body} />
+          </section>
+        ) : null}
+        {item.published.en ? (
+          <section>
+            <h3>{item.published.en.title}</h3>
+            <SafeAnnouncementBody html={item.published.en.rendered_body} />
+          </section>
+        ) : null}
+      </div>
+    </Card>
+  ) : null;
+  if (!canManage) {
+    const saved = fromAuthority(item);
+    return (
+      <div className={pageClassName}>
+        {header}
+        <Card>
+          {overview}
+          <dl className="nb-facts">
+            {(Object.keys(fieldLabels) as DraftField[]).map((key) => (
+              <div key={key}>
+                <dt>{fieldLabels[key]}</dt>
+                <dd className="announcement-read-value">{displayField(key, saved)}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+        {projection}
+      </div>
+    );
+  }
   return (
     <div className={pageClassName}>
       <DraftLeaveGuard dirty={draftDirty} />
       {header}
       <Card>
-        <div className="nb-toolbar announcement-editor-head">
-          <h2>{t('management.announcements.detail.editorTitle')}</h2>
-          <StatusBadge active={item.state === 'published'} label={stateLabels[item.state]} />
-          <Fold plain title={t('common.operations.management.details')}>
-            <span>
-              {t('management.announcements.detail.authorityRevision', {
-                revision: item.revision,
-              })}
-            </span>
-            {item.published ? (
-              <span>
-                {t('management.announcements.detail.publishedRevision', {
-                  revision: item.published.revision,
-                })}
-              </span>
-            ) : null}
-          </Fold>
-        </div>
-        {authority.error ? (
-          <ErrorState error={authority.error} onRetry={() => void authority.refetch()} />
-        ) : null}
+        {overview}
         {mergedRevision ? (
           <p className="inline-notice" role="status">
             {t('management.announcements.detail.conflict', { revision: mergedRevision })}
@@ -559,30 +620,7 @@ export function AnnouncementEditor({
           </div>
         </Card>
       ) : null}
-      {item.published ? (
-        <Card>
-          <h2>{t('management.announcements.detail.currentProjection')}</h2>
-          <p>
-            {t('management.announcements.detail.publishedHint', {
-              date: formatDateTime(item.published.published_at),
-            })}
-          </p>
-          <div className="nb-auto-grid">
-            {item.published.zh ? (
-              <section>
-                <h3>{item.published.zh.title}</h3>
-                <SafeAnnouncementBody html={item.published.zh.rendered_body} />
-              </section>
-            ) : null}
-            {item.published.en ? (
-              <section>
-                <h3>{item.published.en.title}</h3>
-                <SafeAnnouncementBody html={item.published.en.rendered_body} />
-              </section>
-            ) : null}
-          </div>
-        </Card>
-      ) : null}
+      {projection}
       <Card>
         <h2>{t('management.announcements.detail.lifecycleTitle')}</h2>
         {lifecycle.error ? (
@@ -604,7 +642,12 @@ export function AnnouncementEditor({
             variant="primary"
             type="button"
             disabled={
-              authorityBlocked || !complete || draftDirty || conflicts.length > 0 || writeLocked
+              authorityBlocked ||
+              !complete ||
+              hiddenExpiry ||
+              draftDirty ||
+              conflicts.length > 0 ||
+              writeLocked
             }
             onClick={() => requestLifecycle('publish')}
           >

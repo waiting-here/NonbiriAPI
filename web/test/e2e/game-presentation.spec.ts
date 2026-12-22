@@ -975,6 +975,62 @@ test.describe('RPS dealer and follower controls', () => {
   });
 });
 
+for (const game of ['linklink', 'rps'] as const) {
+  test(`${game} keeps the clock and continuation warning readable while the lease is pending or lost`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 760 });
+    await signedIn(page);
+    await installGameRoutes(page, { linkHome: linkActive('1', 0, false) });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/games/**/lease', async (route) => {
+      await held;
+      await route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'Lost' } } });
+    });
+    const heading = page.locator(game === 'linklink' ? '.linklink-heading' : '.rps-match__heading');
+    const check = async (copy: string) => {
+      const warning = heading.getByText(copy, { exact: false });
+      await expect(warning).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      for (const width of [320, 390, 512, 768, 960]) {
+        await page.setViewportSize({ width, height: 760 });
+        const geometry = await warning.evaluate((element) => {
+          const bounds = element.getBoundingClientRect();
+          const card = element.closest('.card')!.getBoundingClientRect();
+          const documentWidth = document.documentElement.clientWidth;
+          return {
+            page: document.documentElement.scrollWidth - documentWidth,
+            clipped: element.scrollWidth > element.clientWidth + 1,
+            outside:
+              bounds.left < Math.max(0, card.left) - 1 ||
+              bounds.right > Math.min(documentWidth, card.right) + 1,
+          };
+        });
+        expect(geometry).toEqual({ page: 0, clipped: false, outside: false });
+        if (game === 'linklink') {
+          await expect(heading.locator('.linklink-countdown')).toBeVisible();
+        } else {
+          const seconds = page.locator('.rps-countdown b');
+          await expect(seconds).toBeVisible();
+          expect(
+            await seconds.evaluate(
+              (el) => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1,
+            ),
+          ).toBe(true);
+        }
+      }
+    };
+    await page.goto(`${USER_ORIGIN}/games/${game}`);
+    try {
+      await check('Confirming that this page can continue');
+    } finally {
+      release();
+    }
+    await check('This page can no longer confirm');
+  });
+}
+
 test('RPS stream transitions emphasize a new phase, disable during a gap, and recover on a full snapshot', async ({
   page,
 }) => {
