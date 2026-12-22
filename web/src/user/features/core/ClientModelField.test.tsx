@@ -62,8 +62,9 @@ it('loads the open source only and keeps the chosen model and search across page
           balance_sufficient: true,
           currently_available: true,
           availability: 'available',
-          model_types: ['embeddings'],
-          usable_types: ['embeddings'],
+          model_types: ['embeddings', 'responses'],
+          usable_types: ['embeddings', 'responses'],
+          auto_ignore_unsupported_parameters: true,
           requested_type_supported: true,
         });
       }
@@ -80,7 +81,7 @@ it('loads the open source only and keeps the chosen model and search across page
           provider: 'mine',
           model: name,
           full_name: 'mine/' + name,
-          model_types: ['embeddings'],
+          model_types: ['embeddings', 'responses'],
           route_strategy: 'ordered',
           silent_retry: false,
           transport_rule: 'passthrough',
@@ -165,6 +166,17 @@ it('loads the open source only and keeps the chosen model and search across page
   expect(screen.getByRole('link', { name: 'Open request debugging' })).toHaveAttribute(
     'href',
     "/debug?model=mine%2Freader's-v2&model_type=embeddings",
+  );
+  const policy = 'Unsupported sampling parameters may be ignored';
+  expect(screen.queryByText(policy)).not.toBeInTheDocument();
+  await view.user.selectOptions(
+    screen.getByRole('combobox', { name: 'Supported APIs' }),
+    'responses',
+  );
+  expect(await screen.findByText(policy)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Open request debugging' })).toHaveAttribute(
+    'href',
+    "/debug?model=mine%2Freader's-v2&model_type=responses",
   );
   await view.user.click(screen.getByText('Supported APIs'));
   const closedCount = calls.length;

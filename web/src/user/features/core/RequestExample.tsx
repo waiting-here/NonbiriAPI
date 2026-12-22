@@ -42,9 +42,12 @@ export function RequestExample({
   const usable = data?.usableTypes;
   return (
     <div className="api-model-example">
-      {showSampling && data?.found && declared && (type === 'chat_completions' || $1) && (
-        <SamplingPolicyNotice enabled={data.autoIgnore} />
-      )}
+      {showSampling &&
+        data?.found &&
+        declared &&
+        (type === 'chat_completions' || type === 'responses') && (
+          <SamplingPolicyNotice enabled={data.autoIgnore} />
+        )}
       {types.length > 0 && (types.length > 1 || !declared) ? (
         <select
           value={type ?? ''}
