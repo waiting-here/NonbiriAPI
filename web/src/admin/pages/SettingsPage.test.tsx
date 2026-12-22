@@ -331,6 +331,54 @@ describe('saving from more than one settings page', () => {
       view.queryClient.setQueryData(adminCoreKeys.settings, structuredClone(bundle));
     });
   }
+  it('lists hidden edits before discarding, keeps them on cancel and only resets this page', async () => {
+    const key = 'legal_terms_override_zh';
+    bundle.catalog.push({ ...textEntry(key, 'Chinese terms', 65536, 'legal'), type: 'text' });
+    bundle.values[key] = 'Original';
+    const view = await open();
+    fireEvent.change(await screen.findByLabelText('Response wait'), { target: { value: '160' } });
+    const search = screen.getByRole('searchbox');
+    const find = (value: string) => fireEvent.change(search, { target: { value } });
+    find(key);
+    const doc = screen.getByLabelText<HTMLTextAreaElement>('Chinese terms');
+    fireEvent.change(doc, { target: { value: 'First line\nSecond line' } });
+    doc.setSelectionRange(9, 14, 'backward');
+    find('no matching settings');
+    expect(doc.closest('[inert]')).not.toBeNull();
+    const review = () =>
+      view.user.click(screen.getByRole('button', { name: 'Discard all 2 changes' }));
+    await review();
+    const dialog = within(screen.getByRole('alertdialog'));
+    expect(dialog.getAllByRole('listitem')).toHaveLength(2);
+    expect(dialog.getByText('Chinese terms')).toBeVisible();
+    expect(dialog.getByText('Response wait')).toBeVisible();
+    expect(dialog.queryByText(/Second line/)).toBeNull();
+    await view.user.click(dialog.getByRole('button', { name: 'Keep editing' }));
+    find(key);
+    expect(screen.getByLabelText('Chinese terms')).toBe(doc);
+    expect([doc.selectionStart, doc.selectionEnd, doc.selectionDirection]).toEqual([
+      9,
+      14,
+      'backward',
+    ]);
+    find('Response wait');
+    await view.user.click(screen.getByRole('button', { name: /Undo this change/ }));
+    expect(screen.getByLabelText('Response wait')).toHaveValue(130);
+    publish(view, '2', { [key]: 'Saved on another page' });
+    const single = () => view.user.click(screen.getByRole('button', { name: 'Discard 1 change' }));
+    await single();
+    await view.user.keyboard('{Escape}');
+    find(key);
+    expect(doc).toHaveValue('First line\nSecond line');
+    await single();
+    await view.user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Discard 1 change' }),
+    );
+    expect(doc).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Chinese terms')).toHaveValue('Saved on another page');
+    expect(api.patchSiteSettings).not.toHaveBeenCalled();
+  });
+
   it('only submits reviewed documents and keeps the rest on this page', async () => {
     const keys = [
       'legal_privacy_override_en',
@@ -343,6 +391,7 @@ describe('saving from more than one settings page', () => {
     const view = await open('/settings?group=legal');
     await screen.findByLabelText(keys[0]!);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'legal_' } });
+    const editors = keys.map((key) => screen.getByLabelText(key));
     const docs = keys.map((_, index) => String(index).repeat(65536));
     keys.forEach((key, i) =>
       fireEvent.change(screen.getByLabelText(key), { target: { value: docs[i] } }),
@@ -369,6 +418,8 @@ describe('saving from more than one settings page', () => {
       values: { [keys[0]!]: docs[0], [keys[1]!]: docs[1], [keys[3]!]: docs[3] },
     });
     expect(screen.getByLabelText(keys[2]!)).toHaveValue(docs[2]);
+    expect(screen.getByLabelText(keys[2]!)).toBe(editors[2]);
+    expect(screen.getByLabelText(keys[0]!)).not.toBe(editors[0]);
     await view.user.click(save());
     expect(dialog().getByText(keys[2]!)).toBeVisible();
     await view.user.click(dialog().getByRole('button', { name: 'Save all changes' }));
@@ -487,7 +538,7 @@ describe('saving from more than one settings page', () => {
     fireEvent.change(search, { target: { value: terms } });
     fireEvent.change(screen.getByLabelText(terms), { target: { value: mine } });
     fireEvent.change(search, { target: { value: '' } });
-    expect(screen.queryByLabelText(terms)).toBeNull();
+    expect(screen.getByLabelText(terms).closest('[inert]')).not.toBeNull();
     publish(view, '2', { [terms]: saved });
     await view.user.click(await screen.findByRole('button', { name: 'Review conflicts (1)' }));
     const editor = await screen.findByLabelText(terms);

@@ -36,6 +36,7 @@ export type EditorProps = {
   busy: boolean;
   onEdit: (key: string, draft: SettingDraft) => void;
   onReset: (key: string) => void;
+  onClear: (key: string) => void;
 };
 
 export function SettingField({
@@ -47,6 +48,7 @@ export function SettingField({
   busy,
   onEdit,
   onReset,
+  onClear,
 }: EditorProps & { entry: SiteConfigCatalogEntry }) {
   const { t } = useTranslation();
   const value = values[entry.key];
@@ -80,7 +82,7 @@ export function SettingField({
       (entry.type === 'amount' && parsed.value === '0'));
   const change = (text: string) => {
     if (text === '' && value === null && entry.nullable && !entry.null_writable) {
-      onReset(entry.key);
+      onClear(entry.key);
       return;
     }
     onEdit(entry.key, { ...draft, text });

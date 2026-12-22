@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
+import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { ApiError } from '@shared/query/http';
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -31,6 +32,7 @@ import {
   catalogLocale,
   DONATION_NOTICE_KEYS,
   LEGAL_OVERRIDE_KEYS,
+  MULTILINE_KEYS,
   parsedDraft,
   type CatalogValue,
   type SettingDraft,
@@ -87,6 +89,7 @@ const extraGroupDefaults: Record<string, string> = {
 };
 type MultilineSelection = {
   searching: boolean;
+  resets: Readonly<Record<string, number>>;
   legalDoc: 'privacy' | 'terms';
   setLegalDoc: (doc: 'privacy' | 'terms') => void;
   legalLang: 'zh' | 'en';
@@ -102,17 +105,36 @@ function navigationLabel(t: TFunction, name: string) {
 function Group({
   name,
   entries,
+  visible,
   multiline,
   ...editor
 }: EditorProps & {
   name: string;
   entries: SiteConfigCatalogEntry[];
+  visible: SiteConfigCatalogEntry[];
   multiline: MultilineSelection;
 }) {
   const { t } = useTranslation();
   const field = (entry: SiteConfigCatalogEntry) => (
-    <SettingField key={entry.key} entry={entry} {...editor} />
+    <SettingField
+      key={`${entry.key}:${multiline.resets[entry.key] ?? 0}`}
+      entry={entry}
+      {...editor}
+    />
   );
+  const isVisible = (entry: SiteConfigCatalogEntry) => visible.includes(entry);
+  // Reuse the native editing host. Replacing a textarea with the same
+  // value still loses the browser's undo history, selection and scroll.
+  const documents = (items: SiteConfigCatalogEntry[], active: SiteConfigCatalogEntry) =>
+    items.map((item) => (
+      <RetainedSettingsPanel
+        key={item.key}
+        editor
+        active={isVisible(item) && (multiline.searching || item === active)}
+      >
+        {field(item)}
+      </RetainedSettingsPanel>
+    ));
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
   const used = new Set<string>();
   const pairs = REWARD_PAIRS.filter((pair) => pair.every((key) => byKey.has(key)));
@@ -139,17 +161,13 @@ function Group({
     <Panel tone={DANGEROUS_GROUPS.has(name) ? 'danger' : undefined}>
       <PanelHead
         title={groupLabel(t, name)}
-        description={t('admin.settings.groupCount', { count: entries.length })}
+        description={t('admin.settings.groupCount', { count: visible.length })}
       />
       <PanelBody>
         <Fields columns={2}>
           {entries.map((entry) => {
             if (used.has(entry.key)) return null;
-            if (
-              !multiline.searching &&
-              legalEntries.length >= 2 &&
-              LEGAL_OVERRIDE_KEYS.includes(entry.key as never)
-            ) {
+            if (LEGAL_OVERRIDE_KEYS.includes(entry.key as never)) {
               legalEntries.forEach((item) => used.add(item.key));
               const hasPrivacy =
                 byKey.has('legal_privacy_override_zh') || byKey.has('legal_privacy_override_en');
@@ -167,30 +185,70 @@ function Group({
               const termsDirty =
                 isEntryDirty('legal_terms_override_zh') || isEntryDirty('legal_terms_override_en');
               return (
-                <div key="legal-overrides" className="settings-multiline-editor nb-field--span">
-                  <div className="settings-multiline-toolbar">
-                    {hasPrivacy && hasTerms ? (
-                      <Segmented
-                        label={t('admin.settings.legalDocument')}
-                        value={doc}
-                        onChange={multiline.setLegalDoc}
-                        options={[
-                          {
-                            value: 'privacy',
-                            label: `${t('admin.settings.privacyPolicy')}${privacyDirty ? ` · ${t('admin.settings.unsaved')}` : ''}`,
-                          },
-                          {
-                            value: 'terms',
-                            label: `${t('admin.settings.termsOfService')}${termsDirty ? ` · ${t('admin.settings.unsaved')}` : ''}`,
-                          },
-                        ]}
-                      />
-                    ) : null}
-                    {zhEntry && enEntry ? (
+                <div
+                  key="legal-overrides"
+                  className="settings-multiline-editor nb-field--span"
+                  inert={!legalEntries.some(isVisible)}
+                >
+                  {!multiline.searching && ((hasPrivacy && hasTerms) || (zhEntry && enEntry)) && (
+                    <div className="settings-multiline-toolbar">
+                      {hasPrivacy && hasTerms ? (
+                        <Segmented
+                          label={t('admin.settings.legalDocument')}
+                          value={doc}
+                          onChange={multiline.setLegalDoc}
+                          options={[
+                            {
+                              value: 'privacy',
+                              label: `${t('admin.settings.privacyPolicy')}${privacyDirty ? ` · ${t('admin.settings.unsaved')}` : ''}`,
+                            },
+                            {
+                              value: 'terms',
+                              label: `${t('admin.settings.termsOfService')}${termsDirty ? ` · ${t('admin.settings.unsaved')}` : ''}`,
+                            },
+                          ]}
+                        />
+                      ) : null}
+                      {zhEntry && enEntry ? (
+                        <Segmented
+                          label={t('admin.settings.documentLanguage')}
+                          value={lang}
+                          onChange={multiline.setLegalLang}
+                          options={[
+                            {
+                              value: 'zh',
+                              label: `${t('admin.settings.enumValues.zh')}${isEntryDirty(zhEntry.key) ? ` · ${t('admin.settings.unsaved')}` : ''}`,
+                            },
+                            {
+                              value: 'en',
+                              label: `${t('admin.settings.enumValues.en')}${isEntryDirty(enEntry.key) ? ` · ${t('admin.settings.unsaved')}` : ''}`,
+                            },
+                          ]}
+                        />
+                      ) : null}
+                    </div>
+                  )}
+                  {documents(legalEntries, activeEntry)}
+                </div>
+              );
+            }
+            if (DONATION_NOTICE_KEYS.includes(entry.key as never)) {
+              noticeEntries.forEach((item) => used.add(item.key));
+              const zhEntry = byKey.get('charity_donation_notice_zh');
+              const enEntry = byKey.get('charity_donation_notice_en');
+              const activeEntry = (multiline.noticeLang === 'zh' ? zhEntry : enEntry) ?? entry;
+              return (
+                <div
+                  key="donation-notices"
+                  className="settings-multiline-editor nb-field--span"
+                  inert={!noticeEntries.some(isVisible)}
+                >
+                  {!multiline.searching && zhEntry && enEntry && (
+                    <div className="settings-multiline-toolbar">
                       <Segmented
                         label={t('admin.settings.documentLanguage')}
-                        value={lang}
-                        onChange={multiline.setLegalLang}
+                        value={multiline.noticeLang}
+                        onChange={multiline.setNoticeLang}
                         options={[
                           {
                             value: 'zh',
@@ -202,41 +260,9 @@ function Group({
                           },
                         ]}
                       />
-                    ) : null}
-                  </div>
-                  {field(activeEntry)}
-                </div>
-              );
-            }
-            if (
-              !multiline.searching &&
-              noticeEntries.length === 2 &&
-              DONATION_NOTICE_KEYS.includes(entry.key as never)
-            ) {
-              noticeEntries.forEach((item) => used.add(item.key));
-              const zhEntry = byKey.get('charity_donation_notice_zh')!;
-              const enEntry = byKey.get('charity_donation_notice_en')!;
-              const activeEntry = multiline.noticeLang === 'zh' ? zhEntry : enEntry;
-              return (
-                <div key="donation-notices" className="settings-multiline-editor nb-field--span">
-                  <div className="settings-multiline-toolbar">
-                    <Segmented
-                      label={t('admin.settings.documentLanguage')}
-                      value={multiline.noticeLang}
-                      onChange={multiline.setNoticeLang}
-                      options={[
-                        {
-                          value: 'zh',
-                          label: `${t('admin.settings.enumValues.zh')}${isEntryDirty(zhEntry.key) ? ` · ${t('admin.settings.unsaved')}` : ''}`,
-                        },
-                        {
-                          value: 'en',
-                          label: `${t('admin.settings.enumValues.en')}${isEntryDirty(enEntry.key) ? ` · ${t('admin.settings.unsaved')}` : ''}`,
-                        },
-                      ]}
-                    />
-                  </div>
-                  {field(activeEntry)}
+                    </div>
+                  )}
+                  {documents(noticeEntries, activeEntry)}
                 </div>
               );
             }
@@ -294,10 +320,27 @@ function Group({
   );
 }
 
-function RetainedSettingsPanel({ active, children }: { active: boolean; children: ReactNode }) {
+function RetainedSettingsPanel({
+  active,
+  children,
+  editor = false,
+}: {
+  active: boolean;
+  children: ReactNode;
+  editor?: boolean;
+}) {
   const [visited, setVisited] = useState(active);
   if (active && !visited) setVisited(true);
-  return <div hidden={!active}>{active || visited ? children : null}</div>;
+  if (!active && !visited) return null;
+  // In Firefox display:none destroys a textarea's undo history even if
+  // the DOM node survives. Keep inactive documents laid out but inert.
+  return editor ? (
+    <div className="settings-editor-panel" inert={!active} aria-hidden={!active || undefined}>
+      {children}
+    </div>
+  ) : (
+    <div hidden={!active}>{children}</div>
+  );
 }
 
 export function SettingsPage() {
@@ -313,6 +356,17 @@ export function SettingsPage() {
     request: SettingsUpdate;
     choose: boolean;
   } | null>(null);
+  const [resets, setResets] = useState<Record<string, number>>({});
+  const [discardReview, setDiscardReview] = useState(false);
+  const clearHistory = (keys: string[]) => {
+    const documents = keys.filter((key) => MULTILINE_KEYS.has(key));
+    if (documents.length)
+      setResets((old) => {
+        const next = { ...old };
+        for (const key of documents) next[key] = (next[key] ?? 0) + 1;
+        return next;
+      });
+  };
   const resetField = (key: string) => {
     save.reset();
     setDrafts((current) =>
@@ -345,34 +399,36 @@ export function SettingsPage() {
       draft = { ...draft, original: saved };
     setDrafts((current) => ({ ...current, [key]: draft }));
   };
-  const save = useSettingsSave(authority.refetch, (input) =>
+  const save = useSettingsSave(authority.refetch, (input) => {
+    clearHistory(Object.keys(input.values));
     setDrafts((current) =>
       Object.fromEntries(
         Object.entries(current).filter(([key]) => !Object.hasOwn(input.values, key)),
       ),
-    ),
-  );
+    );
+  });
   const uncertain = save.outcome === 'unknown' ? save.variables : undefined;
   const pending: Record<string, CatalogValue> = {};
   const changedElsewhere: SiteConfigCatalogEntry[] = [];
   const invalidDrafts: { entry: SiteConfigCatalogEntry; message: string }[] = [];
-  let pendingCount = 0;
+  const edited: SiteConfigCatalogEntry[] = [];
   for (const entry of authority.data?.catalog ?? []) {
     const draft = drafts[entry.key];
     if (!draft) continue;
     const parsed = parsedDraft(entry, draft, t);
     if (parsed.error !== null) {
       invalidDrafts.push({ entry, message: parsed.error });
-      pendingCount += 1;
+      edited.push(entry);
       continue;
     }
     const current = authority.data?.values[entry.key];
     if (parsed.value !== current) {
-      pendingCount += 1;
+      edited.push(entry);
       pending[entry.key] = parsed.value;
       if (draft.original !== current) changedElsewhere.push(entry);
     }
   }
+  const pendingCount = edited.length;
   const dependency = settingDependency(t, { ...authority.data?.values, ...pending });
   const dependencyError = dependency?.message;
   const dependencyField =
@@ -406,9 +462,8 @@ export function SettingsPage() {
   const saveErrorMessage =
     save.error instanceof ApiError ? save.error.message.replace(/^\[NonbiriAPI\]\s*/, '') : '';
   const locale = catalogLocale(i18n.resolvedLanguage ?? i18n.language);
-  const groups = useMemo(() => {
+  const catalogGroups = useMemo(() => {
     if (!authority.data) return new Map<string, SiteConfigCatalogEntry[]>();
-    const needle = search.trim().toLocaleLowerCase();
     const result = new Map<string, SiteConfigCatalogEntry[]>();
     for (const entry of authority.data.catalog) {
       if (
@@ -416,14 +471,26 @@ export function SettingsPage() {
         !entry.write_endpoint.startsWith('/admin/api/site-config/')
       )
         continue;
-      const searchable = `${entry.key} ${entry.title.en} ${entry.title.zh} ${entry.description.en} ${entry.description.zh}`;
-      if (needle && !searchable.toLocaleLowerCase().includes(needle)) continue;
       const list = result.get(entry.group) ?? [];
       list.push(entry);
       result.set(entry.group, list);
     }
     return result;
-  }, [authority.data, search]);
+  }, [authority.data]);
+  const groups = useMemo(() => {
+    const needle = search.trim().toLocaleLowerCase();
+    if (!needle) return catalogGroups;
+    const result = new Map<string, SiteConfigCatalogEntry[]>();
+    for (const [name, entries] of catalogGroups) {
+      const matches = entries.filter((entry) =>
+        `${entry.key} ${entry.title.en} ${entry.title.zh} ${entry.description.en} ${entry.description.zh}`
+          .toLocaleLowerCase()
+          .includes(needle),
+      );
+      if (matches.length) result.set(name, matches);
+    }
+    return result;
+  }, [catalogGroups, search]);
   const catalogLabels = useMemo<Readonly<Record<string, string>>>(
     () => ({
       charity_model_pricing: t('admin.settings.charityModelPricing'),
@@ -441,17 +508,7 @@ export function SettingsPage() {
     }),
     [authority.data, locale, t],
   );
-  const allGroups = [
-    ...new Set(
-      (authority.data?.catalog ?? [])
-        .filter(
-          (entry) =>
-            entry.key !== 'default_locale' &&
-            entry.write_endpoint.startsWith('/admin/api/site-config/'),
-        )
-        .map((entry) => entry.group),
-    ),
-  ];
+  const allGroups = [...catalogGroups.keys()];
   const navigationGroups = [
     ...GROUP_ORDER.filter((name) => allGroups.includes(name) || EXTRA_GROUP_LABELS[name]),
     ...allGroups.filter((name) => !GROUP_ORDER.includes(name)),
@@ -487,18 +544,26 @@ export function SettingsPage() {
     }
     return false;
   });
-  const editedGroups = [
-    ...new Set(
-      (authority.data?.catalog ?? [])
-        .filter((entry) => {
-          const draft = drafts[entry.key];
-          if (!draft) return false;
-          const parsed = parsedDraft(entry, draft, t);
-          return parsed.error !== null || parsed.value !== authority.data?.values[entry.key];
-        })
-        .map((entry) => entry.group),
-    ),
-  ];
+  const editedGroups = [...new Set(edited.map((entry) => entry.group))];
+  const reviewDiscard =
+    pendingCount > 1 ||
+    changedElsewhere.length > 0 ||
+    edited.some(
+      (entry) =>
+        entry.type === 'text' ||
+        MULTILINE_KEYS.has(entry.key) ||
+        (search.trim() ? !groups.get(entry.group)?.includes(entry) : entry.group !== activeGroup),
+    );
+  const discardLabel = t(
+    reviewDiscard ? 'admin.settings.discardScope' : 'admin.settings.discardAll',
+    { count: pendingCount },
+  );
+  const discard = () => {
+    setDiscardReview(false);
+    clearHistory(Object.keys(drafts));
+    setDrafts({});
+    save.reset();
+  };
   const pendingFocus = useRef<{ key: string; group: string } | null>(null);
   const selectGroup = (name: string) => {
     setSearch('');
@@ -566,12 +631,17 @@ export function SettingsPage() {
     drafts,
     busy: save.isPending || Boolean(uncertain),
     onEdit: editField,
-    onReset: resetField,
+    onReset: (key: string) => {
+      clearHistory([key]);
+      resetField(key);
+    },
+    onClear: resetField,
     language: i18n.language,
     catalogLabels,
   };
   const multiline: MultilineSelection = {
     searching: Boolean(search.trim()),
+    resets,
     legalDoc,
     setLegalDoc,
     legalLang,
@@ -727,38 +797,40 @@ export function SettingsPage() {
               </div>
             </nav>
             <div className="settings-content">
-              {search.trim() ? (
-                groups.size || matchedTools.length ? (
-                  <>
-                    {matchedTools.map((name) => (
-                      <Button key={name} variant="secondary" onClick={() => selectGroup(name)}>
-                        {navigationLabel(t, name)}
-                      </Button>
-                    ))}
-                    {[...groups].map(([name, entries]) => (
-                      <Group
-                        key={name}
-                        name={name}
-                        entries={entries}
-                        multiline={multiline}
-                        {...editor}
-                      />
-                    ))}
-                  </>
-                ) : (
-                  <EmptyState
-                    title={t('admin.settings.ordinaryEmpty')}
-                    body={t('admin.settings.ordinaryEmptyBody')}
-                  />
-                )
-              ) : !EXTRA_GROUP_LABELS[activeGroup] ? (
-                <Group
-                  name={activeGroup}
-                  entries={groups.get(activeGroup) ?? []}
-                  multiline={multiline}
-                  {...editor}
+              {matchedTools.map((name) => (
+                <Button key={name} variant="secondary" onClick={() => selectGroup(name)}>
+                  {navigationLabel(t, name)}
+                </Button>
+              ))}
+              {search.trim() && !groups.size && !matchedTools.length && (
+                <EmptyState
+                  title={t('admin.settings.ordinaryEmpty')}
+                  body={t('admin.settings.ordinaryEmptyBody')}
                 />
-              ) : null}
+              )}
+              {[...catalogGroups].map(([name, all]) => {
+                const visible = multiline.searching
+                  ? (groups.get(name) ?? [])
+                  : name === activeGroup
+                    ? all
+                    : [];
+                const entries =
+                  visible === all
+                    ? all
+                    : all.filter((item) => MULTILINE_KEYS.has(item.key) || visible.includes(item));
+                if (!entries.length) return null;
+                return (
+                  <RetainedSettingsPanel key={name} editor active={visible.length > 0}>
+                    <Group
+                      name={name}
+                      entries={entries}
+                      visible={visible}
+                      multiline={multiline}
+                      {...editor}
+                    />
+                  </RetainedSettingsPanel>
+                );
+              })}
               <RetainedSettingsPanel active={!search.trim() && activeGroup === 'legal-hold'}>
                 <LegalHoldPanel />
               </RetainedSettingsPanel>
@@ -884,18 +956,35 @@ export function SettingsPage() {
               busy={save.isPending}
               saveDisabled={saveDisabled}
               onSave={requestSave}
-              onDiscard={() => {
-                setDrafts({});
-                save.reset();
-              }}
+              onDiscard={() => (reviewDiscard ? setDiscardReview(true) : discard())}
               saveLabel={
                 save.isPending
                   ? t('common.working')
                   : t(canChoose ? 'admin.settings.batchChoose' : 'admin.settings.saveAll')
               }
-              discardLabel={t('admin.settings.discardAll')}
+              discardLabel={discardLabel}
               dirtyLabel={(count) => t('admin.settings.pendingChanges', { count })}
             />
+          )}
+          {discardReview && (
+            <ConfirmDialog
+              open
+              danger
+              title={t('admin.settings.discardTitle', { count: pendingCount })}
+              description={t('admin.settings.discardHelp')}
+              confirmLabel={t('admin.settings.discardScope', { count: pendingCount })}
+              cancelLabel={t('admin.settings.keepEdits')}
+              onCancel={() => setDiscardReview(false)}
+              onConfirm={discard}
+            >
+              <ul className="settings-discard-list">
+                {edited.map((entry) => (
+                  <li key={entry.key}>
+                    {navigationLabel(t, entry.group)} · <strong>{catalogLabels[entry.key]}</strong>
+                  </li>
+                ))}
+              </ul>
+            </ConfirmDialog>
           )}
           {confirmation && (
             <SettingsReview

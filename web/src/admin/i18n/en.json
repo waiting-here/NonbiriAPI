@@ -1394,6 +1394,12 @@
       "pendingChanges": "Unsaved changes ({{count}})",
       "saveAll": "Save all changes",
       "discardAll": "Discard changes",
+      "discardScope": "Discard all {{count}} changes",
+      "discardTitle": "Discard {{count}} unsaved changes?",
+      "discardHelp": "This removes the listed edits from this page, including any hidden by a search. Saved settings and other tabs are unaffected.",
+      "keepEdits": "Keep editing",
+      "discardScope_one": "Discard 1 change",
+      "discardTitle_one": "Discard 1 unsaved change?",
       "saved": "Settings saved.",
       "changedElsewhere": "These settings changed on another page. Compare the values before saving.",
       "dependencies": {
