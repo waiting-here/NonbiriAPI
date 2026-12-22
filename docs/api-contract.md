@@ -1,6 +1,6 @@
 # NonbiriAPI HTTP API Contract
 
-This document describes the **v1.6.1 source tree**. Confirm which build the
+This document describes the **v1.6.2 source tree**. Confirm which build the
 site runs before using new routes or settings. For a first connection,
 [configure a client](../README.md#connect-a-client). For a version change,
 start with the [changelog](../CHANGELOG.md).
@@ -202,10 +202,10 @@ Recognizable JSON errors and plain-text errors retain a useful message after rem
 
 ### 1.4 Database and export versions
 
-The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 65. The release marker is `v1.6.1`.
-Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.6.1 offline tool converts the released database layouts from v1.3.10 through v1.6.0. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
+The Generation 2 database uses SQLite `application_id=0x4E425249`, `user_version=2` and schema 66. The release marker is `v1.6.2`.
+Startup initializes absent storage or opens an existing database with the exact release marker and structure. A mismatch reports the actual and required schema and the explicit upgrade entry point before repair or recovery writes. The v1.6.2 offline tool converts the released database layouts from v1.3.10 through v1.6.1. Older registered databases must first be converted with the v1.3.12 tool. Preserve the complete stopped recovery set before running the converter. A converted database requires the new server. [Database upgrades](database-upgrades.md)
 
-`maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.6.1"`, `schema_version=65`, `minimum_schema_version=65`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.6.1/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
+`maintenance schema-info --json` reads compiled metadata without opening storage. Its version-1 descriptor reports `database_release="v1.6.2"`, `schema_version=66`, `minimum_schema_version=66`, `startup_policy="exact"` and `upgrade_tool="scripts/migrations/v1.6.2/migrate.sh"`, with empty source and conversion arrays. The matching standalone tool lists the registered source fingerprints in `offline_conversions`. Startup validates the current structure, configuration and key check, then recovers unfinished work. Full offline verification is available with `maintenance verify`.
 
 Current account export `schema_version=43` is independent of SQLite `user_version`; its filename is `nonbiriapi-account-export-v43.json`. The download preserves the original JSON. The client checks the attachment name against the numeric version in the document, the owner's account, the timestamp and the size limit. Optional sections can change independently. See §9 for its safe projections. This contract describes the source tree, not an instance's release or deployment status.
 
@@ -1797,7 +1797,7 @@ Fishing's administrator configuration also controls the probability that a legen
 
 ### 5.10 Fat Fish limited activity
 
-**Schema 65 resets this activity.** [Export levels before the upgrade](database-upgrades.md#fat-fish-data-loss-in-schema-65). A pre-upgrade idempotency key stays reserved until its original expiry. Replaying it can return a conflict after the reset.
+**Upgrading a database from schema 64 or earlier resets this activity.** [Export levels before the upgrade](database-upgrades.md#fat-fish-data-loss-in-schema-65). A pre-upgrade idempotency key stays reserved until its original expiry. Replaying it can return a conflict after the reset.
 
 Fat Fish is a session-authenticated limited activity under `/api/limited-activities/fat-fish`; it is not a `/v1/*` API or an ordinary game-center route. Only the environment administrator can edit content under `/admin/api/limited-activities/fat-fish`. Ordinary users and level-5/6 stewards have no editor authority. Mutations use same-origin/CSRF protection, strict JSON, a 22–128-character `Idempotency-Key`, and no query parameters; GETs have no body. A repeated key and identical request return its receipt, while a changed request conflicts. Responses and errors use `no-store` and the shared error envelope.
 
@@ -1849,7 +1849,7 @@ The administrator's local preview runs entirely in the browser, with pause, step
 
 `GET .../periods/{id}/layout` returns `{revision,nodes}`. `PUT` takes `{expected_revision,nodes}` with an independent layout revision and the full set of positions `{node_id,map_x,map_y}`. Include each current node exactly once. Each coordinate is an integer from −1,000,000 through 1,000,000. The request limit is 32 KiB. A stale revision or changed set of nodes returns 409. Changing positions leaves prerequisites, prices and rewards unchanged.
 
-Startup and retries of the completed schema 65 conversion preserve levels and periods created after the reset.
+Startup, conversion from schema 65 and retries of completed conversions preserve levels and periods created after the reset.
 
 ## 6. Debug and steward surfaces
 

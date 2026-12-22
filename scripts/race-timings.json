@@ -29,7 +29,7 @@
     "github.com/waiting-here/NonbiriAPI/internal/charity",
     "github.com/waiting-here/NonbiriAPI/internal/connectionstore",
     "github.com/waiting-here/NonbiriAPI/internal/game/duel",
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration",
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/migration",
     "github.com/waiting-here/NonbiriAPI/internal/riskaudit",
     "github.com/waiting-here/NonbiriAPI/internal/fatfish",
     "github.com/waiting-here/NonbiriAPI/internal/imageactivity",
@@ -63,7 +63,7 @@
     "github.com/waiting-here/NonbiriAPI/internal/charity": 141,
     "github.com/waiting-here/NonbiriAPI/internal/connectionstore": 16,
     "github.com/waiting-here/NonbiriAPI/internal/game/duel": 59,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration": 38,
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/migration": 38,
     "github.com/waiting-here/NonbiriAPI/internal/riskaudit": 93,
     "github.com/waiting-here/NonbiriAPI/internal/fatfish": 49,
     "github.com/waiting-here/NonbiriAPI/internal/imageactivity": 96,
@@ -72,7 +72,7 @@
   },
   "split_group_caps": {
     "github.com/waiting-here/NonbiriAPI/internal/db": 1,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration": 2,
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/migration": 2,
     "github.com/waiting-here/NonbiriAPI/internal/charity": 2
   },
   "test_seconds": {
@@ -2358,7 +2358,7 @@
       "TestMiddlewareMetersOnlyChatCompletions": 0.001,
       "TestConcurrencySiteDefaultsHotUpdateOverridesAndInFlightRelease": 13.14
     },
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration": {
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/migration": {
       "TestProgressCancellationBeforeStepDoesNotExecuteIt": 0.001,
       "TestConversionWaitsForExclusiveDatabaseAccess": 715.9,
       "TestProgressSerializesHeartbeatStagesAndStopsBeforeReturn": 0.001,
@@ -2927,7 +2927,7 @@
       "TestPersonalPenaltyExportOwnProjectionAndIndependentExpiry": 10.51,
       "TestCasePagePreservesLatestActionOrderAndFilteredWindows": 10.17
     },
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1": {
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2": {
       "TestCurrentDatabaseCommandNeedsOnlyEncryptionEnvironment": 11.4,
       "TestSchemaInfoNeedsNoDatabaseOrSecretEnvironment": 0.001,
       "TestCLISurvivesClosedStderrPipe": 7.68,
@@ -5539,7 +5539,7 @@
       "TestTailorCouponSettlement": 0.001,
       "TestWorkerContributionLimitsAndSneakConservation": 0.001
     },
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/likeshistory": {
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/likeshistory": {
       "TestBalanceV3KeepsPublishedIdentity": 0.07,
       "TestDifferentialCatalogVariantsAndRounds": 20.44,
       "TestPreviousCatalogIdentityAndPlanningTime": 0.07,
@@ -5679,11 +5679,11 @@
     "github.com/waiting-here/NonbiriAPI/internal/game/rating": 1.159,
     "github.com/waiting-here/NonbiriAPI/internal/textprivacy": 1.011,
     "github.com/waiting-here/NonbiriAPI/internal/modeltype": 1.029,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration": 8450.683,
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/migration": 8450.683,
     "github.com/waiting-here/NonbiriAPI/internal/smartbackoff": 1.037,
     "github.com/waiting-here/NonbiriAPI/internal/usageinfo": 1.024,
     "github.com/waiting-here/NonbiriAPI/internal/headerfacts": 2.029,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1": 99.163,
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2": 99.163,
     "github.com/waiting-here/NonbiriAPI/internal/totp": 1.016,
     "github.com/waiting-here/NonbiriAPI/internal/connector/chatwire": 1.204,
     "github.com/waiting-here/NonbiriAPI/internal/charitydiscount": 1.044,
@@ -5725,7 +5725,7 @@
     "github.com/waiting-here/NonbiriAPI/internal/whalehaven": 191.97,
     "github.com/waiting-here/NonbiriAPI/internal/whalehaven/config": 1.169,
     "github.com/waiting-here/NonbiriAPI/internal/whalehaven/rules": 2.476,
-    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/likeshistory": 22.403
+    "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/likeshistory": 22.403
   },
   "source": {
     "run_url": "https://github.com/waiting-here/NonbiriAPI/actions/runs/49182662008",

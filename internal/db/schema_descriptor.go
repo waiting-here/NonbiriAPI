@@ -27,7 +27,7 @@ func SchemaDescriptor() StorageSchemaDescriptor {
 	return StorageSchemaDescriptor{
 		FormatVersion: 1, ApplicationID: DatabaseApplicationID, UserVersion: DatabaseUserVersion,
 		StartupPolicy: "exact", DatabaseRelease: DatabaseRelease,
-		UpgradeTool:                "scripts/migrations/v1.6.1/migrate.sh",
+		UpgradeTool:                "scripts/migrations/v1.6.2/migrate.sh",
 		GenerationTwoCompatibility: GenerationTwoCompatibilityDescriptor(),
 		OfflineConversions:         []OfflineConversionDescriptor{},
 	}

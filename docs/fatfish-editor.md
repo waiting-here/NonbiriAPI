@@ -1,6 +1,6 @@
 # Design and run a Fat Fish event
 
-**Before upgrading to v1.6.1, back up the database and export any levels you want to keep.**
+**Before upgrading from v1.6.0 or earlier, back up the database and export any levels you want to keep.**
 [Schema 65 clears Fat Fish data](database-upgrades.md#fat-fish-data-loss-in-schema-65),
 including drafts, published versions, periods, playtest results, challenges and
 progress. An exported level preserves the design. Rebuild the event and

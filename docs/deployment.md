@@ -376,17 +376,17 @@ own status in the details and do not acquire the site's login/session semantics.
 
 ## Database compatibility and version changes
 
-**[Schema 65 resets Fat Fish](database-upgrades.md#fat-fish-data-loss-in-schema-65).** Export any level designs you want to keep while the old service is still running.
+**[Upgrades from schema 64 or earlier reset Fat Fish](database-upgrades.md#fat-fish-data-loss-in-schema-65).** Export any level designs you want to keep while the old service is still running.
 
-A fresh installation creates v1.6.1 schema 65 directly. Stop an existing service and
-preserve the matching recovery set before running the v1.6.1
-[standalone upgrader](../scripts/migrations/v1.6.1/README.md) on the matching released database from v1.3.10 through v1.6.0. Earlier registered databases first use the
+A fresh installation creates v1.6.2 schema 66 directly. Stop an existing service and
+preserve the matching recovery set before running the v1.6.2
+[standalone upgrader](../scripts/migrations/v1.6.2/README.md) on the matching released database from v1.3.10 through v1.6.1. Earlier registered databases first use the
 v1.3.12 tool. Account exports use format 43. See [database upgrades](database-upgrades.md)
 for the source fingerprint, conversion and recovery procedure.
 
 The service and upgrader expose their compiled identities via
 `maintenance schema-info --json` and `--schema-info --json`, respectively.
-The service requires the v1.6.1 release marker and exact schema 65 and declares no conversions. The tool
+The service requires the v1.6.2 release marker and exact schema 66 and declares no conversions. The tool
 lists the supported release fingerprints. Deployment hooks stop on mismatches so the operator can
 preserve the source and deliberately invoke conversion.
 
@@ -425,7 +425,7 @@ remains a separate operator action.
    An unchanged stopped-state retry reuses that snapshot.
 4. If the schema differs, verify that the matching upgrader declares the exact
    source. After the recovery set is ready, deliberately invoke
-   `./scripts/migrations/v1.6.1/migrate.sh --apply --database /path/to/database.sqlite` under
+   `./scripts/migrations/v1.6.2/migrate.sh --apply --database /path/to/database.sqlite` under
    exclusive database access with the existing key. Use `--check` for the separate
    full audit, or reuse a valid audit of this exact stopped source.
    [Compare the serial and two-copy paths](database-upgrades.md#one-time-conversion).

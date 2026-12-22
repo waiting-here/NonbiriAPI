@@ -1,0 +1,13 @@
+ALTER TABLE models ADD COLUMN auto_ignore_unsupported_parameters INTEGER NOT NULL DEFAULT 0 CHECK(auto_ignore_unsupported_parameters IN (0,1));
+ALTER TABLE charity_models ADD COLUMN auto_ignore_unsupported_parameters INTEGER NOT NULL DEFAULT 0 CHECK(auto_ignore_unsupported_parameters IN (0,1));
+ALTER TABLE dispatch_claim_targets ADD COLUMN ignored_sampling INTEGER CHECK(ignored_sampling BETWEEN 0 AND 63);
+ALTER TABLE request_attempt_service_facts ADD COLUMN ignored_sampling INTEGER CHECK(ignored_sampling BETWEEN 0 AND 63);
+ALTER TABLE request_logs ADD COLUMN ignored_sampling INTEGER CHECK(ignored_sampling IS NULL OR (typeof(ignored_sampling)='integer' AND ignored_sampling BETWEEN -1 AND 63));
+DROP INDEX idx_request_logs_started;
+CREATE INDEX idx_request_logs_started ON request_logs(started_at,id,completed_at,caller_result_class,rejection_stage,caller_status);
+DROP INDEX idx_request_logs_user_started;
+CREATE INDEX idx_request_logs_user_started ON request_logs(user_id,started_at,id,completed_at,caller_status,caller_error_code,caller_result_class,rejection_stage);
+CREATE INDEX idx_request_logs_user_model ON request_logs(model,user_id,started_at,id,completed_at);
+CREATE INDEX idx_request_logs_predispatch ON request_logs(started_at,id,completed_at,user_id) WHERE rejection_stage IS NOT NULL OR (caller_result_class='failed' AND attempt_count=0 AND error_source='platform');
+CREATE INDEX idx_request_logs_non200 ON request_logs(caller_status,started_at,id,completed_at,user_id) WHERE caller_status<>200;
+UPDATE schema_state SET version=66,release='v1.6.2' WHERE id=1;

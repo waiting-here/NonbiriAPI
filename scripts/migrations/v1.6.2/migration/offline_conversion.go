@@ -15,7 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/ddl"
 )
 
 //go:embed release.sql
@@ -23,6 +23,9 @@ var releaseMarkerSQL string
 
 //go:embed schema64.sql
 var schema64SQL string
+
+//go:embed schema66.sql
+var schema66SQL string
 
 // operatorMessage contains only application-owned descriptions. SQLite and
 // codec errors can contain stored values or paths and must not reach the CLI.
@@ -75,9 +78,9 @@ func inspectVersion(ctx context.Context, q queryer) (int, error) {
 		if want == "" {
 			switch {
 			case version < SourceSchemaVersion:
-				return 0, operatorMessage(fmt.Sprintf("schema %d is outside this v1.6.1 migration; earlier registered sources can use the v1.3.12 bridge", version))
+				return 0, operatorMessage(fmt.Sprintf("schema %d is outside this v1.6.2 migration; earlier registered sources can use the v1.3.12 bridge", version))
 			case version > targetSchema:
-				return 0, operatorMessage(fmt.Sprintf("schema %d is newer than v1.6.1; use its matching release", version))
+				return 0, operatorMessage(fmt.Sprintf("schema %d is newer than v1.6.2; use its matching release", version))
 			default:
 				return 0, operatorMessage(fmt.Sprintf("schema %d is not a supported release; use a matching recovery set", version))
 			}
@@ -92,7 +95,7 @@ func inspectVersion(ctx context.Context, q queryer) (int, error) {
 	}
 	// Schema 62 introduced a release marker separate from the layout.
 	if version >= 62 && version < db.CurrentSchemaVersion {
-		wantRelease := map[int]string{62: "v1.5.0", 63: "v1.5.1", 64: "v1.6.0"}[version]
+		wantRelease := map[int]string{62: "v1.5.0", 63: "v1.5.1", 64: "v1.6.0", 65: "v1.6.1"}[version]
 		var release string
 		if err := q.QueryRowContext(ctx, "SELECT release FROM schema_state WHERE id=1").Scan(&release); err != nil {
 			return 0, err
@@ -127,7 +130,7 @@ func convertOffline(ctx context.Context, path string, codec *secret.Vault, apply
 			if err := auditSource(ctx, read, codec, source, &report.GatewayChanges, checkpoint); err != nil {
 				return err
 			}
-			if source < db.CurrentSchemaVersion {
+			if source < 65 {
 				if err := offlineStep(ctx, "audit", 0, "fatfish_challenges", "check Fat Fish ticket receipts", func() error {
 					info, _, err := inspectFatFish(ctx, read)
 					report.FatFishReset = info
@@ -208,7 +211,7 @@ func auditSource(ctx context.Context, read *sql.DB, codec *secret.Vault, source 
 	if source == db.CurrentSchemaVersion {
 		return checkpoint.step(ctx, "target", "target_controls", "", "target schema and configuration validation", nil, func() error { return db.ValidateCurrentStorage(ctx, read, codec) })
 	}
-	if source == 64 {
+	if source >= 64 {
 		return step("source_controls", "", "source configuration validation", func() error { return validateSourceControls(ctx, read, codec, source) })
 	}
 	if err := step("donation_receipts", "idempotency_records", "donation receipt conversion", func() error {
@@ -362,8 +365,16 @@ func applyUpgrade(ctx context.Context, database *sql.DB, codec *secret.Vault, so
 			return err
 		}
 	}
-	if err := offlineStep(ctx, "migration", 65, "fatfish_levels", "reset Fat Fish and refund open tickets", func() error {
-		return resetFatFish(ctx, tx, report)
+	if source < 65 {
+		if err := offlineStep(ctx, "migration", 65, "fatfish_levels", "reset Fat Fish and refund open tickets", func() error {
+			return resetFatFish(ctx, tx, report)
+		}); err != nil {
+			return err
+		}
+	}
+	if err := offlineStep(ctx, "migration", 66, "request_logs", "add optional sampling settings and request log indexes", func() error {
+		_, err := tx.ExecContext(ctx, schema66SQL)
+		return err
 	}); err != nil {
 		return err
 	}

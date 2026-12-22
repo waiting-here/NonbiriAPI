@@ -2,30 +2,31 @@
 
 ## Supported databases
 
-v1.6.1 uses schema 65 and requires the release marker `v1.6.1`. Stop the existing instance and preserve its
+v1.6.2 uses schema 66 and requires the release marker `v1.6.2`. Stop the existing instance and preserve its
 complete recovery set before running the explicit offline conversion.
 
-**Every upgrade to schema 65 resets Fat Fish.** [Review the data loss and export your designs first](#fat-fish-data-loss-in-schema-65).
+**Upgrades from schema 64 and earlier reset Fat Fish.** [Review the data loss and export your designs first](#fat-fish-data-loss-in-schema-65).
 
-| Starting state | How to use v1.6.1 |
+| Starting state | How to use v1.6.2 |
 | --- | --- |
-| Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 65 directly. |
-| v1.6.1, exact schema 65 | Start the service with its matching configuration and master key. |
-| Exact v1.6.0 schema 64 | Run the offline upgrader for the Fat Fish reset. Existing wallet indexes, Blue Whale saves and other games skip the older conversions. |
+| Fresh deployment | Start with the database file and SQLite sidecars absent. The service creates schema 66 directly. |
+| v1.6.2, exact schema 66 | Start the service with its matching configuration and master key. |
+| Exact v1.6.1 schema 65 | Run the offline upgrader to add model settings and request log indexes. Existing Fat Fish levels, challenges and payments are preserved. |
+| Exact v1.6.0 schema 64 | The offline upgrader also performs the Fat Fish reset. Existing wallet indexes, Blue Whale saves and other games skip the older conversions. |
 | Exact v1.5.1 schema 63 | Run the offline upgrader to settle outstanding Blue Whale voyages, add A11–A20, and prepare the account language and active-user records. |
 | Exact v1.5.0 schema 62 | Run the offline upgrader. It converts saved Lake Notes data to the new rule identifier, retires Gateway capability declarations, updates Whale Haven visits, and adds five Blue Whale rankings, four save slots and challenge rewards. |
 | Exact v1.4.3 schema 59 | The same converter also prepares caller-input receipts and Blue Whale storage. Existing balances and failure counts carry forward. |
-| Exact v1.4.2 schema 56 | Use the v1.6.1 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
+| Exact v1.4.2 schema 56 | Use the v1.6.2 offline upgrader to extend caller-error receipts and preserve fractional reservation discounts. |
 | Exact v1.4.0 / v1.4.1 schema 55 | The same converter also adds sign-in presentation settings. |
 | Exact v1.3.10 through v1.3.12 schema 54 | The same converter also applies the model-usage conversion. |
-| Earlier supported database | Use the v1.3.12 upgrader first, then convert its schema 54 database using v1.6.1. |
+| Earlier supported database | Use the v1.3.12 upgrader first, then convert its schema 54 database using v1.6.2. |
 
 For conversions from schema 56 or earlier on sites using the former Whale Haven defaults of 28 g per meal and 35 g per visit coin,
 conversion adds a settings revision with a rate of 28 g per coin. Earlier meals
 use the settings effective at settlement. Custom meal sizes and coin rates keep
 their configured values.
 
-Conversions from schema 63 and earlier build the wallet history lookup from existing nonzero user entries. Balances, ledger amounts and account export format 43 keep their existing meaning. The service reads the completed lookup when a user opens wallet history.
+Conversions from schema 63 and earlier build the wallet history lookup from existing nonzero user entries. The index preserves the meaning of balances and ledger amounts. The service reads the completed lookup when a user opens wallet history.
 
 The converter identifies each source layout by its schema manifest.
 
@@ -38,6 +39,7 @@ The converter identifies each source layout by its schema manifest.
 | v1.5.0 (`6ec2ebff`) | 62 | `f67b4cb44752ca8c6243b2db47fc65fe3159b1c2f92b70bdf540356c0931ba56` |
 | v1.5.1 (`ec7af69a`) | 63 | `ccb27dce3a8ca551d57cb8bd13e221044f66240f7d7ab5295aa6ab48999d33df` |
 | v1.6.0 (`d9296f0d`) | 64 | `e21147a5ea8aadfe5726627ff0d950ced1191893fc6f83ca3ebb5147f9b32163` |
+| v1.6.1 (`a2ceef8c`) | 65 | `243ef6e38df65b38d1d7f7d58d46944ae4ef925a8f5f324cdf0c233b8825832c` |
 
 For earlier releases, check the v1.3.12 source matrix before the first conversion.
 Unregistered, damaged and newer layouts require separate investigation.
@@ -48,10 +50,27 @@ required version, the actual version when readable and the upgrade entry point.
 An empty placeholder file, partial database or orphaned sidecar is an error.
 The SQLite application ID stays `0x4E425249` and its `user_version` stays 2.
 
+## Model settings and log queries in schema 66
+
+The upgrader leaves automatic omission of unsupported sampling fields off for all
+personal and shared models. It keeps existing manual exclusions, model revisions
+and cached request adaptations. New columns distinguish actual omissions on
+dispatched attempts from decisions during route selection. Historical records
+keep unknown values. The converter never reconstructs them from current settings.
+
+The upgrade builds indexes for request history, model searches, non-200 statuses
+and rejections before dispatch. Allow space for the new indexes, temporary
+sorting files, the transaction journal and a separate recovery set. Rehearse on a
+consistent copy with the same retention window and check peak disk use. The
+index build, target checks and version update share a single transaction.
+
 ## Fat Fish data loss in schema 65
 
+This section applies only to source schemas 64 and earlier. The conversion
+from v1.6.1 skips the reset and omits `fat_fish_reset` from the report.
+
 **Export any levels you want to keep before stopping the old server.**
-Keep a complete, restorable backup. Every conversion from an earlier schema
+Keep a complete, restorable backup. The schema 65 step
 erases the Fat Fish library, drafts, versions, playtests, periods, maps,
 challenges, unlocks, scores and rankings. It clears the schedule and hides
 the activity. An export can recover a design. It cannot restore a season or
@@ -118,7 +137,7 @@ A lost partial transfer will need a fresh upload.
 ## One-time conversion
 
 [Rehearse against an isolated, consistent backup](deployment.md#manual-deployment-procedure).
-Use the target revision's [migration tool](../scripts/migrations/v1.6.1/README.md),
+Use the target revision's [migration tool](../scripts/migrations/v1.6.2/README.md),
 the source's protected environment and the original master key. Measure
 the audit, conversion, commit and first start separately. Allow for database
 growth, temporary SQLite files and the complete recovery set. The tool's
@@ -137,13 +156,13 @@ your measurements.
    access. No startup or deployment hook performs the conversion.
 
 ```sh
-./scripts/migrations/v1.6.1/migrate.sh --check --database /path/to/database.sqlite
+./scripts/migrations/v1.6.2/migrate.sh --check --database /path/to/database.sqlite
 ```
 
 After a successful audit, use the same stopped source for the conversion.
 
 ```sh
-./scripts/migrations/v1.6.1/migrate.sh --apply --database /path/to/database.sqlite
+./scripts/migrations/v1.6.2/migrate.sh --apply --database /path/to/database.sqlite
 ```
 
 The [two-copy procedure](../scripts/operations/dual-upgrade/README.md) can run
@@ -173,12 +192,12 @@ snapshot would lose work. Check its recorded state before attempting recovery.
   doubt, keep both sets intact until the deployment state is clear.
 
 The following commands print their compiled identities without loading
-configuration or opening storage. The service declares release `v1.6.1` and exact schema 65.
+configuration or opening storage. The service declares release `v1.6.2` and exact schema 66.
 The upgrader lists the accepted source versions and their source identities.
 
 ```sh
 ./nonbiriapi maintenance schema-info --json
-./scripts/migrations/v1.6.1/migrate.sh --schema-info --json
+./scripts/migrations/v1.6.2/migrate.sh --schema-info --json
 ```
 
 ## Schema changes

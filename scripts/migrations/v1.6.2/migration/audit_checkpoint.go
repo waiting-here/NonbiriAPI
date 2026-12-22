@@ -119,7 +119,7 @@ func hashAuditFile(ctx context.Context, path string, wal bool) ([sha256.Size]byt
 
 func (c *auditCheckpoint) prepare(ctx context.Context, database string, vault *secret.Vault) error {
 	var err error
-	c.key, err = vault.DeriveGenerationTwoSubkey([]byte("offline/v1.6.1/source-audit/checkpoint/v1"))
+	c.key, err = vault.DeriveGenerationTwoSubkey([]byte("offline/v1.6.2/source-audit/checkpoint/v1"))
 	if err != nil {
 		return err
 	}
@@ -183,7 +183,7 @@ func (c *auditCheckpoint) save() error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(c.path), ".v161-audit-*")
+	tmp, err := os.CreateTemp(filepath.Dir(c.path), ".v162-audit-*")
 	if err != nil {
 		return receiptIO
 	}

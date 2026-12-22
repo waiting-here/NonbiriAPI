@@ -30,7 +30,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
 	"github.com/waiting-here/NonbiriAPI/internal/whalehaven/config"
-	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/ddl"
+	legacyddl "github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/ddl"
 )
 
 // The source program creates this populated database. Its own executable
@@ -71,7 +71,7 @@ func TestConvertReleasedAttendanceDatabase(t *testing.T) {
 		t.Skip("the pinned release gate supplies the source")
 	}
 	version, err := strconv.Atoi(os.Getenv("NONBIRI_UPGRADE_SOURCE_SCHEMA"))
-	manifests := map[int]string{55: legacyddl.Schema55ManifestHash, 56: legacyddl.Schema56ManifestHash, 59: legacyddl.Schema59ManifestHash, 62: legacyddl.Schema62ManifestHash, 63: legacyddl.Schema63ManifestHash, 64: legacyddl.Schema64ManifestHash}
+	manifests := map[int]string{55: legacyddl.Schema55ManifestHash, 56: legacyddl.Schema56ManifestHash, 59: legacyddl.Schema59ManifestHash, 62: legacyddl.Schema62ManifestHash, 63: legacyddl.Schema63ManifestHash, 64: legacyddl.Schema64ManifestHash, 65: legacyddl.Schema65ManifestHash}
 	if err != nil || manifests[version] == "" {
 		t.Fatal("unsupported attendance fixture", version, err)
 	}
@@ -94,7 +94,7 @@ func TestBlueWhaleUpgradePreservesRankingHistory(t *testing.T) {
 	}
 	for _, apply := range []bool{false, true} {
 		result, err := Run(t.Context(), path, vault, Options{Apply: apply})
-		if err != nil || result.SourceSchemaVersion != 59 || result.TargetSchemaVersion != 65 {
+		if err != nil || result.SourceSchemaVersion != 59 || result.TargetSchemaVersion != 66 {
 			t.Fatal(result, err)
 		}
 	}
@@ -400,7 +400,7 @@ func convertReleasedFixture(t *testing.T, fixtureEnv string, keyByte byte, versi
 					steps = append(steps, event.MigrationVersion)
 				}
 			}
-			want := slices.DeleteFunc([]int{55, 56, 59, 62, 63, 64, targetSchema}, func(step int) bool { return step <= version })
+			want := slices.DeleteFunc([]int{55, 56, 59, 62, 63, 64, 65, targetSchema}, func(step int) bool { return step <= version })
 			if got := slices.Compact(steps); !slices.Equal(got, want) {
 				t.Fatal("unexpected release transitions", got, want)
 			}
@@ -514,7 +514,7 @@ func TestUnsupportedUpgradeSourcesRemainUnchanged(t *testing.T) {
 	for _, tc := range []struct {
 		marker  int
 		message string
-	}{{53, "v1.3.12"}, {28, "v1.3.12"}, {db.CurrentSchemaVersion + 1, "newer"}, {54, "differs from the released schema"}, {55, "differs from the released schema"}, {56, "differs from the released schema"}, {59, "differs from the released schema"}, {62, "differs from the released schema"}, {63, "differs from the released schema"}, {64, "differs from the released schema"}, {57, "not a supported release"}, {58, "not a supported release"}, {60, "not a supported release"}, {61, "not a supported release"}} {
+	}{{53, "v1.3.12"}, {28, "v1.3.12"}, {db.CurrentSchemaVersion + 1, "newer"}, {54, "differs from the released schema"}, {55, "differs from the released schema"}, {56, "differs from the released schema"}, {59, "differs from the released schema"}, {62, "differs from the released schema"}, {63, "differs from the released schema"}, {64, "differs from the released schema"}, {65, "differs from the released schema"}, {57, "not a supported release"}, {58, "not a supported release"}, {60, "not a supported release"}, {61, "not a supported release"}} {
 		database, err := sql.Open("sqlite", path)
 		if err != nil {
 			t.Fatal(err)
@@ -642,6 +642,10 @@ UPDATE schema_state SET version=64,release='v1.6.0' WHERE id=1;`)
 
 func TestSchema62RequiresItsReleaseMarker(t *testing.T) {
 	checkSourceReleaseMarker(t, dbtest.RestoreSchema62Fixture)
+}
+
+func TestSchema65RequiresItsReleaseMarker(t *testing.T) {
+	checkSourceReleaseMarker(t, dbtest.RestoreSchema65Fixture)
 }
 
 func TestSchema64RequiresItsReleaseMarker(t *testing.T) {
@@ -798,7 +802,7 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 		}
 	}}
 	checkRes, err := Run(t.Context(), path, vault, options)
-	if err != nil || checkRes.Status != "ready" || checkRes.SourceSchemaVersion != 62 || checkRes.TargetSchemaVersion != 65 {
+	if err != nil || checkRes.Status != "ready" || checkRes.SourceSchemaVersion != 62 || checkRes.TargetSchemaVersion != 66 {
 		t.Fatalf("schema 62 --check failed: %+v %v", checkRes, err)
 	}
 	if len(checkRes.GatewayChanges) != 3 || !strings.Contains(checkRes.GatewayChanges[0], "above 128000") ||
@@ -844,11 +848,11 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 			applyTables = append(applyTables, p.Table)
 		}
 	}})
-	if err != nil || applyRes.Status != "converted" || applyRes.SourceSchemaVersion != 62 || applyRes.TargetSchemaVersion != 65 {
+	if err != nil || applyRes.Status != "converted" || applyRes.SourceSchemaVersion != 62 || applyRes.TargetSchemaVersion != 66 {
 		t.Fatalf("schema 62 --apply failed: %+v %v", applyRes, err)
 	}
-	if got := slices.Compact(applySteps); !slices.Equal(got, []int{63, 64, 65}) || !slices.Contains(applyTables, "lake_notes_casts") {
-		t.Fatalf("unexpected schema 62 -> 65 steps=%v tables=%v", applySteps, applyTables)
+	if got := slices.Compact(applySteps); !slices.Equal(got, []int{63, 64, 65, 66}) || !slices.Contains(applyTables, "lake_notes_casts") {
+		t.Fatalf("unexpected schema 62 -> 66 steps=%v tables=%v", applySteps, applyTables)
 	}
 
 	rerun, err := Run(t.Context(), path, vault, Options{Apply: true})
@@ -858,7 +862,7 @@ func TestSchema62To63UpgradeMigratesLakeRetiresRunableGatewayAndPreservesBlueWha
 
 	target, err := db.Open(path, vault)
 	if err != nil {
-		t.Fatal("open converted schema 65:", err)
+		t.Fatal("open converted schema 66:", err)
 	}
 	defer target.Close()
 

@@ -17,7 +17,7 @@ import (
 // Transform a copy during read-only validation. Only the explicit offline
 // conversion below may replace the actual settings in the database.
 func validateSourceControls(ctx context.Context, q queryer, codec *secret.Vault, source int) error {
-	if source == 64 {
+	if source >= 64 {
 		return db.ValidateOfflineStorageControls(ctx, q, codec, nil)
 	}
 	return db.ValidateOfflineStorageControls(ctx, q, codec, func(values map[string]string) error {

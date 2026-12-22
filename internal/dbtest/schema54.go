@@ -24,7 +24,8 @@ func restoreThrough(t *testing.T, source *sql.DB, want int, visit func(int)) {
 		version int
 		restore func(*testing.T, *sql.DB)
 	}{
-		{64, RestoreSchema64Fixture},
+		{65, RestoreSchema65Fixture},
+		{64, restoreSchema64},
 		{63, restoreSchema63},
 		{62, restoreSchema62},
 		{59, restoreSchema59},
@@ -387,8 +388,35 @@ CREATE INDEX idx_risk_minutes_retention ON risk_audit_minutes(minute,user_id);
 	}
 }
 
+// RestoreSchema65Fixture reconstructs a v1.6.1 database, including existing rows.
+func RestoreSchema65Fixture(t *testing.T, source *sql.DB) {
+	t.Helper()
+	_, err := source.ExecContext(t.Context(), `
+DROP INDEX idx_request_logs_user_model;
+DROP INDEX idx_request_logs_predispatch;
+DROP INDEX idx_request_logs_non200;
+DROP INDEX idx_request_logs_started;
+DROP INDEX idx_request_logs_user_started;
+CREATE INDEX idx_request_logs_started ON request_logs(started_at,id);
+CREATE INDEX idx_request_logs_user_started ON request_logs(user_id,started_at,id,completed_at,caller_status,caller_error_code);
+ALTER TABLE request_logs DROP COLUMN ignored_sampling;
+ALTER TABLE request_attempt_service_facts DROP COLUMN ignored_sampling;
+ALTER TABLE dispatch_claim_targets DROP COLUMN ignored_sampling;
+ALTER TABLE charity_models DROP COLUMN auto_ignore_unsupported_parameters;
+ALTER TABLE models DROP COLUMN auto_ignore_unsupported_parameters;
+UPDATE schema_state SET version=65,release='v1.6.1' WHERE id=1;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // RestoreSchema64Fixture reconstructs the v1.6.0 layout on a synthetic database.
 func RestoreSchema64Fixture(t *testing.T, source *sql.DB) {
+	t.Helper()
+	restoreThrough(t, source, 64, nil)
+}
+
+func restoreSchema64(t *testing.T, source *sql.DB) {
 	t.Helper()
 	restoreReleasedChecks(t, source, []fixtureEdit{{
 		`UPDATE sqlite_schema SET sql=replace(sql,'engine_version IN (1,2,3,4)','engine_version IN (1,2,3)')

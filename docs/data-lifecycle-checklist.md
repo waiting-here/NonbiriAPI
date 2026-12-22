@@ -547,16 +547,16 @@ only addresses already retained by endpoints, donation keys or manual tags, and
 is removed when its final source address is removed. Neither rules nor the index
 add credentials or change account export format or donation-history retention.
 
-Normal startup initializes absent storage or opens only exact current v1.6.1 schema 65.
-After preserving the matching recovery set, run the v1.6.1 offline tool to
-convert a released database from v1.3.10 through v1.6.0. Upgrades require
+Normal startup initializes absent storage or opens only exact current v1.6.2 schema 66.
+After preserving the matching recovery set, run the v1.6.2 offline tool to
+convert a released database from v1.3.10 through v1.6.1. Upgrades require
 explicit operator action. Atomic conversion preserves the relevant indexes,
 authorization, steward policy/audit/tag data and assistant storage. Pending
 catalog reads do not grant inference access. Current export format is 43.
 Upgrades are one-way. An upgraded database cannot be opened by the old server.
 Fresh creation requires the main database and sidecars to be absent. Conversion
 preserves accounts, credentials, compatible saves, configuration and instance
-legal text. Every upgrade to schema 65 includes the [Fat Fish reset](database-upgrades.md#fat-fish-data-loss-in-schema-65).
+legal text. Only upgrades from schema 64 or earlier include the [Fat Fish reset](database-upgrades.md#fat-fish-data-loss-in-schema-65).
 Only [sources earlier than schema 64](database-upgrades.md#sources-earlier-than-schema-64)
 also settle active and sealed Blue Whale voyages during conversion. Full historical audits use offline
 `maintenance verify`.

@@ -18,7 +18,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/dbfixture"
 	"github.com/waiting-here/NonbiriAPI/internal/dbtest"
 	"github.com/waiting-here/NonbiriAPI/internal/secret"
-	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.1/migration"
+	"github.com/waiting-here/NonbiriAPI/scripts/migrations/v1.6.2/migration"
 )
 
 func auditCommands(dir string) []string {
@@ -145,7 +145,7 @@ func TestResumeAuditInterruptedCLIAndChangedInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	child("interrupt", 77)
-	receipt := path + ".v161-audit.json"
+	receipt := path + ".v162-audit.json"
 	part := read(receipt)
 	if !bytes.Contains(part, []byte("sqlite_quick_check")) || bytes.Contains(part, []byte("foreign_keys")) {
 		t.Fatalf("wrong durable boundary: %s", part)
@@ -270,7 +270,7 @@ func TestResumeAuditInterruptedCLIAndChangedInputs(t *testing.T) {
 	dbfixture.Materialize(t, second, vault)
 	args := auditCommands(dir)
 	args[3] = second
-	write(second+".v161-audit.json", full)
+	write(second+".v162-audit.json", full)
 	if err := run(t.Context(), args, io.Discard); err == nil || !strings.Contains(err.Error(), "different inputs") {
 		t.Fatal(err)
 	}

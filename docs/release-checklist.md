@@ -23,9 +23,10 @@ has passed.
 - Play a free companion match from each game and replay a completed game from the player's seat. Verify blind setup, simultaneous choices, returning to an active game, the 20-second execution deadline after queueing and pinned program versions. Check personal and global history permissions and account export/deletion.
 - Check restart cancellation, original-source refunds and reservation release for each affected game, including repeated starts. A normal restart keeps sealed Blue Whale voyages. Separately verify the [settlement from sources earlier than schema 64](database-upgrades.md#sources-earlier-than-schema-64) for both playing and sealed voyages. Confirm that converting schema 64 preserves both states. Preserve committed results and Whale Haven visits, wages and offline production. Test the optional Linux upload component under its documented limits when included in the candidate.
 
-- Before conversion, export any Fat Fish designs you want to keep. Check the affected counts in `fat_fish_reset` and verify the [Fat Fish reset](database-upgrades.md#fat-fish-data-loss-in-schema-65). Verify ticket refunds to the original players, unchanged settled payments and rewards, removal of designs and progress, and a closed activity with no schedule. Check that a second run preserves new play.
-- Validate fresh/exact-current v1.6.1 schema 65 startup and the registered offline
-  conversions from each released database layout used by v1.3.10 through v1.6.0. Check fresh/converted target equality,
+- On schema 65, verify the converter preserves existing Fat Fish levels and active tickets. Check that automatic sampling changes default to off, that historical records retain unknown values, and that cancelling the index rebuild rolls back the entire transaction.
+- For sources on schema 64 or earlier, export any Fat Fish designs you want to keep. Check the affected counts in `fat_fish_reset` and verify the [Fat Fish reset](database-upgrades.md#fat-fish-data-loss-in-schema-65). Verify ticket refunds to the original players, unchanged settled payments and rewards, removal of designs and progress, and a closed activity with no schedule. Check that a second run preserves new play.
+- Validate fresh/exact-current v1.6.2 schema 66 startup and the registered offline
+  conversions from each released database layout used by v1.3.10 through v1.6.1. Check fresh/converted target equality,
   rollback/cancellation, re-entry and upgrade-then-start. Verify older, newer,
   unknown and incomplete storage is rejected by the service before migration,
   repair, checkpoint or recovery writes. Check descriptor source coverage and
