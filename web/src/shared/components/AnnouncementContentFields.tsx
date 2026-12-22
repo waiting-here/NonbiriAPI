@@ -1,3 +1,4 @@
+import { validTitleLength } from '@shared/operations/announcementDraft';
 import { useTranslation } from 'react-i18next';
 import { Field } from './ui/Field';
 import { Fields } from './ui/Fields';
@@ -24,6 +25,11 @@ export function AnnouncementContentFields({
         return (
           <Fields columns={1} key={language}>
             <Field
+              error={
+                validTitleLength(draft[title])
+                  ? undefined
+                  : t('management.announcements.titleTooLong')
+              }
               label={t(
                 language === 'zh'
                   ? 'management.announcements.chineseTitle'
@@ -35,7 +41,6 @@ export function AnnouncementContentFields({
                   {...field}
                   lang={language}
                   value={draft[title]}
-                  maxLength={160}
                   disabled={disabled}
                   onBlur={onReview}
                   onChange={(event) => onChange(title, event.target.value)}

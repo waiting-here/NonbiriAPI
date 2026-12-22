@@ -4572,6 +4572,13 @@
       "closeCreator": "Close creator",
       "createDraft": "Create draft",
       "createPrivateDraft": "Create private draft",
+      "titleTooLong": "Use up to 160 Unicode characters, including emoji.",
+      "creating": "Creating a private draft.",
+      "opening": "Draft saved. Opening its details.",
+      "unknownCreate": "We could not confirm the save. Retry the same request to open the draft and keep editing. Creating a different draft may leave two copies.",
+      "retryCreate": "Retry same request",
+      "otherDraft": "Edit as a separate draft",
+      "otherDraftHelp": "Changed content will create a separate draft. The first save may already have succeeded.",
       "description": "Only managers can see drafts. Publish a new announcement or publish an update to make changes visible to users.",
       "detail": {
         "authorityRevision": "Current revision {{revision}}",

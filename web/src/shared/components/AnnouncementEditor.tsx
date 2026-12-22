@@ -23,6 +23,7 @@ import {
 import { isForbidden, isNotFoundError, isUnauthorized } from '@shared/query/http';
 import { createTimeDraft, timeDraftValue } from '@shared/time';
 import {
+  checkAnnouncementContent,
   draftChanged,
   fromAuthority,
   mergeDraft,
@@ -286,16 +287,10 @@ export function AnnouncementEditor({
       </div>
     );
   const item = authority.data;
-  const zhBodyBytes = new TextEncoder().encode(draft.body_zh).byteLength;
-  const enBodyBytes = new TextEncoder().encode(draft.body_en).byteLength;
-  const languagePairsValid =
-    Boolean(draft.title_zh.trim()) === Boolean(draft.body_zh.trim()) &&
-    Boolean(draft.title_en.trim()) === Boolean(draft.body_en.trim());
   const expiry = timeDraftValue(draft.expires_at);
-  const expiryValid = expiry !== undefined;
   const draftDirty = draftChanged(base.draft, draft);
-  const draftValid =
-    languagePairsValid && zhBodyBytes <= 65_536 && enBodyBytes <= 65_536 && expiryValid;
+  const { valid, zhBodyBytes, enBodyBytes } = checkAnnouncementContent(draft);
+  const draftValid = valid && expiry !== undefined;
   const complete =
     draftValid &&
     Boolean(

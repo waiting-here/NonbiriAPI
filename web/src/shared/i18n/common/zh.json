@@ -4572,6 +4572,13 @@
       "closeCreator": "关闭创建表单",
       "createDraft": "创建草稿",
       "createPrivateDraft": "创建私有草稿",
+      "titleTooLong": "标题最多 160 个字，表情符号也计入。",
+      "creating": "正在创建私有草稿，请稍候。",
+      "opening": "草稿已保存，正在打开详情。",
+      "unknownCreate": "暂时无法确认草稿是否已保存。原样重试会沿用刚才的操作，成功后可继续编辑。修改后另建可能留下两份草稿。",
+      "retryCreate": "原样重试",
+      "otherDraft": "修改后另建",
+      "otherDraftHelp": "内容改变后会创建另一份草稿，原操作可能已经成功。",
       "description": "保存草稿后只有管理人员能看到。新公告要发布，已发布的公告要点「发布更新」，用户才会看到改动。",
       "detail": {
         "authorityRevision": "当前修订 {{revision}}",
