@@ -26,6 +26,7 @@ type performanceSeries struct {
 	slowCount                                        int64
 	slowMax                                          time.Duration
 	slowShape                                        *LogReadShape
+	lake                                             *LakeCheckpointPerformance
 	total, first                                     latencyHistogram
 	activeSince                                      time.Time
 	activeTime                                       time.Duration
@@ -80,23 +81,24 @@ func (h latencyHistogram) percentile(count, percent int64) int64 {
 }
 
 type PerformanceRow struct {
-	Route        string        `json:"route"`
-	Method       string        `json:"method,omitempty"`
-	Completed    int64         `json:"completed"`
-	ServerErrors int64         `json:"server_errors,omitempty"`
-	Failures     int64         `json:"failures,omitempty"`
-	Canceled     int64         `json:"canceled,omitempty"`
-	Deadlines    int64         `json:"deadlines,omitempty"`
-	SlowCount    int64         `json:"slow_count,omitempty"`
-	SlowestShape *LogReadShape `json:"slowest_shape,omitempty"`
-	Active       int64         `json:"active"`
-	Peak         int64         `json:"peak"`
-	ActiveMS     int64         `json:"active_ms"`
-	P50MS        int64         `json:"p50_ms"`
-	P95MS        int64         `json:"p95_ms"`
-	P99MS        int64         `json:"p99_ms"`
-	MaxMS        int64         `json:"max_ms"`
-	FirstP95MS   int64         `json:"first_response_p95_ms,omitempty"`
+	Route           string                     `json:"route"`
+	Method          string                     `json:"method,omitempty"`
+	Completed       int64                      `json:"completed"`
+	ServerErrors    int64                      `json:"server_errors,omitempty"`
+	Failures        int64                      `json:"failures,omitempty"`
+	Canceled        int64                      `json:"canceled,omitempty"`
+	Deadlines       int64                      `json:"deadlines,omitempty"`
+	SlowCount       int64                      `json:"slow_count,omitempty"`
+	LakeCheckpoints *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
+	SlowestShape    *LogReadShape              `json:"slowest_shape,omitempty"`
+	Active          int64                      `json:"active"`
+	Peak            int64                      `json:"peak"`
+	ActiveMS        int64                      `json:"active_ms"`
+	P50MS           int64                      `json:"p50_ms"`
+	P95MS           int64                      `json:"p95_ms"`
+	P99MS           int64                      `json:"p99_ms"`
+	MaxMS           int64                      `json:"max_ms"`
+	FirstP95MS      int64                      `json:"first_response_p95_ms,omitempty"`
 }
 
 type HTTPPerformance struct {
@@ -135,6 +137,8 @@ func NewPerformance() *Performance {
 }
 
 type performanceResult struct {
+	status                     int
+	checkpoint                 *checkpointSample
 	failed, canceled, deadline bool
 	shape                      *LogReadShape
 }
@@ -170,6 +174,9 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 			p.http.Active--
 			p.http.Completed++
 		}
+		if result.checkpoint != nil {
+			s.addCheckpoint(result.status, result.checkpoint)
+		}
 		if result.failed {
 			s.failed++
 		}
@@ -198,7 +205,8 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		key := performanceKey{performanceRoute(r.URL.Path), performanceMethod(r.Method)}
-		finish := p.begin(key)
+		finish := p.beginSample(key)
+		var checkpoint *checkpointSample
 		writer := &performanceWriter{ResponseWriter: w, started: started}
 		returned := false
 		defer func() {
@@ -207,10 +215,18 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 			if !writer.responded {
 				first = elapsed
 			}
-			finish(elapsed, first, !returned || writer.status >= 500, r.Context().Err() != nil)
+			finish(elapsed, first, performanceResult{
+				failed:   !returned || writer.status >= 500,
+				canceled: r.Context().Err() != nil,
+				status:   writer.status, checkpoint: checkpoint,
+			})
 		}()
 		root := "http." + key.method + "." + key.route
 		ctx := context.WithValue(p.Context(r.Context()), connectionRootKey{}, root)
+		if key.method == http.MethodPost && isCheckpoint(r.URL.Path) {
+			checkpoint = &checkpointSample{}
+			ctx = context.WithValue(ctx, checkpointKey{}, checkpoint)
+		}
 		next.ServeHTTP(writer, r.WithContext(ctx))
 		returned = true
 	})
@@ -255,7 +271,7 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 			ActiveMS: s.activeTime.Milliseconds(),
 			P50MS:    s.total.percentile(s.count, 50), P95MS: s.total.percentile(s.count, 95),
 			P99MS: s.total.percentile(s.count, 99), MaxMS: s.total.max.Milliseconds(),
-			FirstP95MS: s.first.percentile(s.count, 95),
+			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake,
 		}
 		if key.method == "" {
 			row.Failures, row.ServerErrors = s.failed, 0
