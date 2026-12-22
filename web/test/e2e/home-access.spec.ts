@@ -531,7 +531,8 @@ for (const locale of ['en', 'zh'] as const) {
     page.on('pageerror', () => violations.push('pageerror'));
     const guard = { assertNone: () => expect(violations).toEqual([]) };
     await page.addInitScript((language) => localStorage.setItem('nb.lang', language), locale);
-    await mockPublicConfig(page, 'user');
+    const name = locale === 'zh' ? '图书馆的公益服务 试用区' : 'Library tools';
+    await mockPublicConfig(page, 'user', { site_name: name });
     await mockRoleSession(page, 'user', 'anonymous');
     const privateReads: string[] = [];
     page.on('request', (request) => {
@@ -549,6 +550,15 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(page.locator('.home-intro-points > div')).toHaveCount(3);
     const metrics: unknown[] = [];
     await capture(page, 'home-logged-out', locale, metrics);
+    const brand = page.getByRole('link', { name, exact: true });
+    const intro = page.locator('.home-intro-site');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(brand).toBeVisible();
+    await expect(intro).toHaveText(name);
+    await expect(intro).toBeInViewport();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await expect(brand.locator('.nb-brand__name')).toBeVisible();
+    await expect(intro).toBeHidden();
     expect(privateReads).toEqual([]);
     if (process.env.NONBIRI_VISUAL_DIR)
       await writeFile(
