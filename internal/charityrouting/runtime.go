@@ -694,13 +694,17 @@ func capabilityAccessTx(ctx context.Context, tx *sql.Tx, userID int64) (capabili
 	if err != nil {
 		return capabilityAccess{}, err
 	}
-	charity, err := capabilityGateTx(ctx, tx, "charity_enabled")
-	if err != nil {
-		return capabilityAccess{}, err
+	var charity, donation string
+	err = tx.QueryRowContext(ctx, `SELECT c.value,d.value FROM site_config c JOIN site_config d
+    ON d.key='donation_accept_enabled' WHERE c.key='charity_enabled'`).Scan(&charity, &donation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return capabilityAccess{}, ErrInvariant
 	}
-	donation, err := capabilityGateTx(ctx, tx, "donation_accept_enabled")
 	if err != nil {
-		return capabilityAccess{}, err
+		return capabilityAccess{}, fmt.Errorf("charity routing: read directory settings: %w", err)
+	}
+	if charity != "0" && charity != "1" || donation != "0" && donation != "1" {
+		return capabilityAccess{}, ErrInvariant
 	}
 	if charity == "0" && donation == "1" {
 		return capabilityAccess{}, ErrInvariant

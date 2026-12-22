@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -21,6 +20,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/modelname"
 	"github.com/waiting-here/NonbiriAPI/internal/modeltype"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
+	"github.com/waiting-here/NonbiriAPI/internal/routing"
 )
 
 const userModelPreflightRoute = "/api/model-preflight"
@@ -43,6 +43,7 @@ type modelPreflightResponse struct {
 	CurrentlyAvailable     bool          `json:"currently_available"`
 	Availability           string        `json:"availability"`
 	ModelTypes             modeltype.Set `json:"model_types"`
+	UsableTypes            modeltype.Set `json:"usable_types"`
 	RequestedTypeSupported bool          `json:"requested_type_supported"`
 	PersonalModelID        string        `json:"personal_model_id,omitempty"`
 }
@@ -105,6 +106,7 @@ func (a *application) serveModelPreflight(store *db.Store, roleAuthorizer *roleF
 		BalanceSufficient:      true,
 		Availability:           "not_found",
 		ModelTypes:             modeltype.Set{},
+		UsableTypes:            modeltype.Set{},
 		RequestedTypeSupported: true,
 	}
 
@@ -128,6 +130,7 @@ func (a *application) serveModelPreflight(store *db.Store, roleAuthorizer *roleF
 		out.CurrentlyAvailable = facts.CurrentlyAvailable
 		out.Availability = facts.Availability
 		out.ModelTypes = facts.ModelTypes.Clone()
+		out.UsableTypes = facts.UsableTypes.Clone()
 	} else {
 		out.Scope = "personal"
 		var level int
@@ -140,26 +143,33 @@ func (a *application) serveModelPreflight(store *db.Store, roleAuthorizer *roleF
 			return
 		}
 		out.UserLevel = level
-		personalID, types, hasUsableBinding, found, err := readPersonalModelPreflightTx(ctx, tx, principal.UserID, modelName)
-		if err != nil {
+		facts, usable, err := routing.ModelSupplyTx(ctx, tx, principal.UserID, modelName)
+		if err != nil && !errors.Is(err, routing.ErrNotFound) {
 			writeModelPreflightError(w, err)
 			return
 		}
-		out.Found = found
-		if found {
-			out.PersonalModelID = strconv.FormatInt(personalID, 10)
-			out.ModelTypes = types
-			out.CurrentlyAvailable = hasUsableBinding
-			if hasUsableBinding {
+		if err == nil {
+			out.Found = true
+			out.PersonalModelID = strconv.FormatInt(facts.ModelID(), 10)
+			out.ModelTypes = facts.ModelTypes()
+			out.UsableTypes = usable
+			out.CurrentlyAvailable = len(usable) > 0
+			out.Availability = "unbound"
+			if out.CurrentlyAvailable {
 				out.Availability = "available"
-			} else {
-				out.Availability = "unbound"
 			}
 		}
 	}
 
 	if requestedType != nil && out.Found {
 		out.RequestedTypeSupported = out.ModelTypes.Supports(*requestedType)
+		if out.CurrentlyAvailable && !out.UsableTypes.Supports(*requestedType) {
+			out.CurrentlyAvailable = false
+			out.Availability = "no_usable_key"
+			if out.Scope == "personal" {
+				out.Availability = "unbound"
+			}
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -245,32 +255,6 @@ func readCallerKeySummaryTx(ctx context.Context, tx *sql.Tx, userID int64) (bool
 		return false, "", charityrouting.ErrInvariant
 	}
 	return true, "nbk_" + head + "…" + tail, nil
-}
-
-func readPersonalModelPreflightTx(ctx context.Context, tx *sql.Tx, userID int64, fullName string) (int64, modeltype.Set, bool, bool, error) {
-	if strings.TrimSpace(fullName) == "" {
-		return 0, nil, false, false, nil
-	}
-	var id int64
-	var types modeltype.Set
-	var usable bool
-	err := tx.QueryRowContext(ctx, `SELECT m.id,m.model_types,EXISTS(
-SELECT 1 FROM model_bindings b
-JOIN model_binding_targets t ON t.binding_id=b.id
-JOIN endpoint_keys k ON k.id=t.endpoint_key_id
-JOIN endpoints e ON e.id=k.endpoint_id
-JOIN self_grant_availability a ON a.endpoint_key_id=k.id AND a.owner_user_id=m.user_id
-WHERE b.model_id=m.id AND e.user_id=m.user_id AND e.enabled=1 AND k.enabled=1
-  AND NOT EXISTS(SELECT 1 FROM endpoint_key_suspensions s WHERE s.endpoint_key_id=k.id)
-  AND (a.native_service_mask & t.native_service_mask)<>0
-) FROM models m WHERE m.user_id=? AND m.full_name=?`, userID, fullName).Scan(&id, &types, &usable)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil, false, false, nil
-	}
-	if err != nil {
-		return 0, nil, false, false, err
-	}
-	return id, types.Clone(), usable, true, nil
 }
 
 func writeModelPreflightError(w http.ResponseWriter, err error) {

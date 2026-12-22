@@ -125,7 +125,7 @@ func TestCatalogExplainsAllStatesWithoutPrivateFieldsOrWrites(t *testing.T) {
 		if err := json.Unmarshal(encoded, &fields); err != nil {
 			t.Fatal(err)
 		}
-		if len(fields) != 16 || fields["recurring_discount"] == nil || fields["effective_discount"] == nil {
+		if len(fields) != 19 || fields["available_types"] == nil || fields["usable_types"] == nil || fields["available_for_me"] == nil || fields["recurring_discount"] == nil || fields["effective_discount"] == nil {
 			t.Fatalf("catalog model fields: %s", encoded)
 		}
 		var effective map[string]json.RawMessage

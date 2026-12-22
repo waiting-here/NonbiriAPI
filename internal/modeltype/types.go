@@ -46,6 +46,16 @@ func (s Set) Supports(operation contract.Operation) bool {
 	}
 	return false
 }
+
+// Matches reports supply for one requested operation or any operation if
+// the caller is browsing without a type filter.
+func (s Set) Matches(operation *contract.Operation) bool {
+	if operation == nil {
+		return len(s) > 0
+	}
+	return s.Supports(*operation)
+}
+
 func (s Set) Value() (driver.Value, error) { return s.Mask() }
 func (s *Set) Scan(value any) error {
 	mask, ok := value.(int64)

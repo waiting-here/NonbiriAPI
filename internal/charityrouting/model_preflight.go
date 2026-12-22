@@ -30,6 +30,7 @@ type CharityModelPreflight struct {
 	CurrentlyAvailable bool
 	Availability       string
 	ModelTypes         modeltype.Set
+	UsableTypes        modeltype.Set
 }
 
 // ModelPreflightTx evaluates zero-cost read-only admission and resource facts
@@ -159,11 +160,12 @@ WHERE kind='user' AND user_id=? AND asset_type='general'`, userID).Scan(&balance
 	case !reserveConfigured:
 		out.Availability = "reserve_unconfigured"
 	default:
-		avail, err := callerAvailabilityTx(ctx, tx, userID, level, decisionNow, []int64{modelID})
+		avail, err := availableOperationsTx(ctx, tx, []int64{modelID}, decisionNow, userID, level)
 		if err != nil {
 			return CharityModelPreflight{}, err
 		}
-		out.CurrentlyAvailable = avail[modelID]
+		out.UsableTypes = avail[modelID].Clone()
+		out.CurrentlyAvailable = len(out.UsableTypes) > 0
 		out.Availability = "no_usable_key"
 		if out.CurrentlyAvailable {
 			out.Availability = "available"

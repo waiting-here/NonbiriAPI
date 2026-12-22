@@ -274,7 +274,7 @@ func TestCatalogFilteredPagesUseCompleteCollectionAndStrictQueries(t *testing.T)
 	if err != nil || empty.Pagination.TotalItems != "0" || empty.Pagination.Page != "1" || len(empty.Models) != 0 {
 		t.Fatalf("empty result: %+v, err=%v", empty, err)
 	}
-	for _, query := range []string{"allowed_level=0", "allowed_level=7", "allowed_level=01", "allowed_level=1&allowed_level=2", "allowed_level=", "currently_available=1", "currently_available=", "currently_available=true&currently_available=false", "model_type=", "model_type=unknown", "model_type=embeddings&model_type=chat_completions"} {
+	for _, query := range []string{"allowed_level=0", "allowed_level=7", "allowed_level=01", "allowed_level=1&allowed_level=2", "allowed_level=", "available_for_me=1", "available_for_me=true&available_for_me=true", "currently_available=1", "currently_available=", "currently_available=true&currently_available=false", "model_type=", "model_type=unknown", "model_type=embeddings&model_type=chat_completions"} {
 		response := httptest.NewRecorder()
 		(&httpAPI{service: env.service}).capability(response, httptest.NewRequest(http.MethodGet, routeCapability+"?view=catalog&"+query, nil), UserPrincipal{UserID: env.caller})
 		if response.Code != 400 {
@@ -365,6 +365,71 @@ func TestCatalogModelTypeFiltersUseCompleteMatchingSetAndIntersect(t *testing.T)
 	if _, err := env.service.Catalog(context.Background(), env.caller,
 		CatalogFilter{ModelType: &invalid}, pagination.Default()); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("invalid type filter error = %v", err)
+	}
+}
+
+func TestCatalogFiltersSiteAndCallerOperationsBeforePaging(t *testing.T) {
+	env := newRoutingTestEnv(t)
+	env.seedUser(t, true, nil)
+	_, ownKey, _ := env.seedCandidate(t, env.caller, 'p', "upstream")
+	owner := env.seedUser(t, false, nil)
+	_, otherKey, _ := env.seedCandidate(t, owner, 'q', "upstream")
+	chat := connectorcontract.OperationChatCompletions
+	vector := connectorcontract.OperationEmbeddings
+	responses := connectorcontract.OperationResponses
+	service, _ := connectorcontract.ParseNativeServices([]connectorcontract.NativeService{connectorcontract.NativeServiceChatCompletions})
+	for i := 0; i < 13; i++ {
+		model := catalogCreate(t, env, byte('a'+i), fmt.Sprintf("demo%02d", i), nil, true)
+		key := otherKey
+		if i < 2 {
+			key = ownKey
+		}
+		catalogBind(t, env, model, key, byte('A'+i))
+	}
+	update := func(query string, args ...any) {
+		t.Helper()
+		if _, err := env.store.DB().Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update("UPDATE charity_models SET model_types=?", modeltype.Set{chat, vector, responses})
+	update("UPDATE charity_binding_targets SET native_service_mask=?", service.Mask())
+	yes, no := true, false
+	check := func(filter CatalogFilter, wantTotal, wantPage string, wantCount int) []CatalogModel {
+		t.Helper()
+		page, err := env.service.Catalog(t.Context(), env.caller, filter, pagination.Request{Page: 77, Size: 10})
+		if err != nil || page.Pagination.TotalItems != wantTotal || page.Pagination.Page != wantPage || len(page.Models) != wantCount {
+			t.Fatalf("catalog metadata %+v, count=%d err=%v", page.Pagination, len(page.Models), err)
+		}
+		return page.Models
+	}
+	check(CatalogFilter{ModelType: &vector, CurrentlyAvailable: &yes}, "0", "1", 0)
+	missing := check(CatalogFilter{ModelType: &vector, CurrentlyAvailable: &no}, "13", "2", 3)
+	for _, model := range missing {
+		if model.CurrentlyAvailable || model.AvailableForMe || model.Availability != "no_usable_key" || !model.ModelTypes.Supports(vector) || !reflect.DeepEqual(model.UsableTypes, modeltype.Default()) {
+			t.Fatalf("vector: %+v", model)
+		}
+	}
+	check(CatalogFilter{ModelType: &responses, CurrentlyAvailable: &yes}, "13", "2", 3)
+	other := check(CatalogFilter{ModelType: &chat, AvailableForMe: &yes}, "11", "2", 1)
+	if !other[0].AvailableForMe || !other[0].CurrentlyAvailable || other[0].Model != "demo12" {
+		t.Errorf("last model=%+v", other[0])
+	}
+	own := check(CatalogFilter{CurrentlyAvailable: &yes, AvailableForMe: &no, AllowedForMe: &yes}, "2", "1", 2)
+	for _, model := range own {
+		if !model.CurrentlyAvailable || model.AvailableForMe || len(model.UsableTypes) != 0 || !reflect.DeepEqual(model.AvailableTypes, modeltype.Default()) {
+			t.Fatalf("own source: %+v", model)
+		}
+	}
+	for _, level := range []int{5, 6} {
+		update("UPDATE users SET level=? WHERE id=?", level, env.caller)
+		check(CatalogFilter{AvailableForMe: &yes, ModelType: &responses}, "13", "2", 3)
+	}
+	update("UPDATE users SET charity_suspended_until=? WHERE id=?", env.clock.Load()+100, env.caller)
+	check(CatalogFilter{AvailableForMe: &yes}, "0", "1", 0)
+	suspended := check(CatalogFilter{AvailableForMe: &no, CurrentlyAvailable: &yes}, "13", "2", 3)
+	if suspended[0].Availability != "charity_suspended" || len(suspended[0].UsableTypes) != 0 {
+		t.Fatal("suspended caller received usable operations")
 	}
 }
 
