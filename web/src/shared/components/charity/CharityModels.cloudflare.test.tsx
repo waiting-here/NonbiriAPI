@@ -157,6 +157,9 @@ describe('managed model optional sampling', () => {
     async (role) => {
       const f = fixture(role, false, { chat: true });
       const view = await editor(role);
+      expect(
+        screen.getByText(/automatically ignore unsupported optional parameters or exclude fields/),
+      ).toBeVisible();
       const toggle = await screen.findByRole('switch', {
         name: 'Automatically ignore unsupported optional parameters',
       });

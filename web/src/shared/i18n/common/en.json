@@ -1122,6 +1122,7 @@
           "rule": "Header {{n}}"
         },
         "currentEndpointTags": "Current endpoint tags",
+        "advancedSampling": "Set session headers, automatically ignore unsupported optional parameters or exclude fields by name.",
         "advancedRequests": "Advanced request settings",
         "modelSections": "Model configuration sections",
         "tabConnections": "Connection pool & routing",

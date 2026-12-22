@@ -22,6 +22,8 @@ const keys = {
   addService: 'user.models.addService',
   advanced: 'user.models.advanced',
   advancedHelp: 'user.models.advancedHelp',
+  responsesHelp: 'user.models.responsesHelp',
+  generalHelp: 'user.models.generalHelp',
   default: 'user.models.default',
   customized: 'user.models.customized',
   retryHelp: 'user.models.retryHelp',
@@ -44,6 +46,11 @@ const keys = {
   discard: 'user.models.discard',
   deleteHelp: 'user.models.deleteHelp',
 } as const;
+
+export function advancedHelpKey(types: readonly string[]) {
+  if (types.includes('chat_completions')) return 'advancedHelp';
+  return types.includes('responses') ? 'responsesHelp' : 'generalHelp';
+}
 
 export function useModelText() {
   return useRegisteredCopy(keys).t;

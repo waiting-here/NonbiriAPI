@@ -34,7 +34,7 @@ import { CoreEmpty, CoreErrorPanel, CoreLoading, PendingCheck } from './componen
 import { useRemovalReview } from './useRemovalReview';
 import { useCoreCopy } from './copy';
 import { useNumberedModels } from './modelNumberedQueries';
-import { useModelText } from './models/copy';
+import { advancedHelpKey, useModelText } from './models/copy';
 import { validateResourceId } from './normalizers';
 import {
   coreKeys,
@@ -420,7 +420,11 @@ function ModelDetail({
             />
           ) : null}
           {activeTab === 'adaptation' && editing === null ? (
-            <Fold defaultOpen title={textModel('advanced')} summary={textModel('advancedHelp')}>
+            <Fold
+              defaultOpen
+              title={textModel('advanced')}
+              summary={textModel(advancedHelpKey(model.data.model_types))}
+            >
               <dl className="core-detail-list">
                 <div>
                   <dt>{t('models.silentRetry')}</dt>

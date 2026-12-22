@@ -602,6 +602,11 @@ function ModelForm({
 
         <Fold
           title={t('common.operations.charity.advancedRequests')}
+          summary={
+            draft.modelTypes.includes('chat_completions') || draft.modelTypes.includes('responses')
+              ? t('common.operations.charity.advancedSampling')
+              : undefined
+          }
           defaultOpen={Boolean(
             base?.session_headers?.length ||
             draft.sessionHeaders.length ||

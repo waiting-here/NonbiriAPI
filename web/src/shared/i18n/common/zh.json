@@ -1122,6 +1122,7 @@
           "rule": "请求头 {{n}}"
         },
         "currentEndpointTags": "当前端点标签",
+        "advancedSampling": "设置会话请求头、自动忽略可选参数或按名称排除参数。",
         "advancedRequests": "高级请求设置",
         "modelSections": "模型配置分区",
         "tabConnections": "连接池与路由",

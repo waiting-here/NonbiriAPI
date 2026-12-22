@@ -52,7 +52,7 @@ import {
 import { isOutcomeUnknown } from '../request';
 import { readResourceResult, resourceStatus } from '../resourceOperation';
 import type { Model, ModelCreateInput, ModelPatchInput } from '../types';
-import { useModelText } from './copy';
+import { advancedHelpKey, useModelText } from './copy';
 
 import { asNotice, isAccessLoss, type VisibleOutcome } from './feedback';
 
@@ -564,7 +564,7 @@ export function ModelEditor({
       <Fold
         plain={inSheet}
         title={textModel('advanced')}
-        summary={textModel('advancedHelp')}
+        summary={textModel(advancedHelpKey(modelTypes))}
         defaultOpen={Boolean(
           autoIgnore || initial?.session_headers?.length || sessionHeaders.length || headersInvalid,
         )}
