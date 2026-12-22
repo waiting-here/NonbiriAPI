@@ -5,12 +5,17 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 )
 
 func TestPhysicalKeyAdmissionReasonsAndQueueDeadline(t *testing.T) {
+	synctest.Test(t, testPhysicalKeyAdmissionReasonsAndQueueDeadline)
+}
+
+func testPhysicalKeyAdmissionReasonsAndQueueDeadline(t *testing.T) {
 	f := newClaimFixture(t)
 	owner := f.seedUser("blocked", false)
 	key := f.seedKey(owner, "fixture-private-marker")
@@ -32,16 +37,32 @@ func TestPhysicalKeyAdmissionReasonsAndQueueDeadline(t *testing.T) {
 		}
 	}
 	configureQueue(t, f, key.keyID, 1, 0, 1, 0, "queue", "reject")
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	// Keep the only slot occupied until the full-queue probe has returned.
+	// Database work under -race can outlast a real-time waiter deadline.
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := startQueuedClaim(t, f, ctx, input)
 	awaitQueueSize(t, f.service, key.keyID, 1)
 	_, limited := f.service.Claim(t.Context(), selfLimitInput(f, owner, key))
-	_, err = f.service.WaitForKey(t.Context(), KeyQueueCandidates(limited))
+	_, err = immediateQueueResult(t, f.service, limited)
 	if !errors.Is(err, ErrKeyRateLimited) || AdmissionReason(err) != requestattempt.AdmissionQueueFull {
 		t.Fatalf("full queue: %v (%q)", err, AdmissionReason(err))
 	}
-	timedOut := receiveQueuedClaim(t, done)
+	cancel()
+	if got := receiveQueuedClaim(t, done); !errors.Is(got.err, context.Canceled) || AdmissionReason(got.err) != "" {
+		t.Fatalf("canceled waiter: %v (%q)", got.err, AdmissionReason(got.err))
+	}
+	awaitQueueSize(t, f.service, key.keyID, 0)
+
+	// Exercise a real queue deadline independently on the controlled clock.
+	waiting, stop := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer stop()
+	expiring := startQueuedClaim(t, f, waiting, input)
+	synctest.Wait()
+	if size := queueSize(f.service, key.keyID); size != 1 {
+		t.Fatalf("queue before deadline: %d", size)
+	}
+	timedOut := receiveQueuedClaim(t, expiring)
 	if !errors.Is(timedOut.err, context.DeadlineExceeded) || AdmissionReason(timedOut.err) != requestattempt.AdmissionQueueTimeout {
 		t.Fatalf("waiting deadline: %v (%q)", timedOut.err, AdmissionReason(timedOut.err))
 	}
