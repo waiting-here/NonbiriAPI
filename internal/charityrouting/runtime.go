@@ -72,6 +72,11 @@ func (s *Service) PreflightDecision(ctx context.Context, userID int64, fullName 
 	return s.preflight(ctx, userID, fullName, nil, decisionNow)
 }
 
+func parseChatMinimum(raw string) (int, bool) {
+	n, err := strconv.Atoi(raw)
+	return n, err == nil && n >= 0 && int64(n) <= openai.MaxRequestBodyBytes
+}
+
 func (s *Service) preflight(ctx context.Context, userID int64, fullName string, textRunes *int, decisionNow int64) (RuntimePreflight, error) {
 	if s == nil || s.readDB == nil || ctx == nil || userID <= 0 || fullName == "" || decisionNow < 0 || decisionNow > maxUnixSecond {
 		return RuntimePreflight{}, ErrInvalidRequest
@@ -108,8 +113,8 @@ WHERE u.id=?`, userID).Scan(&admin, &banned, &bannedUntil, &suspendedUntil, &gat
 	if suspendedUntil.Valid && suspendedUntil.Int64 > decisionNow {
 		return RuntimePreflight{}, ErrCharitySuspended
 	}
-	minimum, err := strconv.Atoi(minimumText)
-	if err != nil || minimum < 0 || int64(minimum) > openai.MaxRequestBodyBytes {
+	minimum, valid := parseChatMinimum(minimumText)
+	if !valid {
 		return RuntimePreflight{}, ErrInvariant
 	}
 	if textRunes != nil && *textRunes < minimum {

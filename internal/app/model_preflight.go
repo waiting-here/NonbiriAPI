@@ -44,6 +44,7 @@ type modelPreflightResponse struct {
 	Availability           string        `json:"availability"`
 	ModelTypes             modeltype.Set `json:"model_types"`
 	UsableTypes            modeltype.Set `json:"usable_types"`
+	ChatMinimumChars       *int          `json:"chat_minimum_chars,omitempty"`
 	RequestedTypeSupported bool          `json:"requested_type_supported"`
 	PersonalModelID        string        `json:"personal_model_id,omitempty"`
 }
@@ -131,6 +132,7 @@ func (a *application) serveModelPreflight(store *db.Store, roleAuthorizer *roleF
 		out.Availability = facts.Availability
 		out.ModelTypes = facts.ModelTypes.Clone()
 		out.UsableTypes = facts.UsableTypes.Clone()
+		out.ChatMinimumChars = facts.ChatMinimumChars
 	} else {
 		out.Scope = "personal"
 		var level int

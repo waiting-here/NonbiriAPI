@@ -9,6 +9,7 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/charityaccess"
 	"github.com/waiting-here/NonbiriAPI/internal/charityreserve"
+	connectorcontract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/credits"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/modeltype"
@@ -31,6 +32,7 @@ type CharityModelPreflight struct {
 	Availability       string
 	ModelTypes         modeltype.Set
 	UsableTypes        modeltype.Set
+	ChatMinimumChars   *int
 }
 
 // ModelPreflightTx evaluates zero-cost read-only admission and resource facts
@@ -48,11 +50,13 @@ func (s *Service) ModelPreflightTx(ctx context.Context, tx *sql.Tx, userID int64
 		return CharityModelPreflight{}, err
 	}
 	var gate string
+	var minimum sql.NullString
 	var suspendedUntil sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT c.value,u.charity_suspended_until
+	if err := tx.QueryRowContext(ctx, `SELECT c.value,u.charity_suspended_until,m.value
 FROM users u
 JOIN site_config c ON c.key='charity_enabled'
-WHERE u.id=?`, userID).Scan(&gate, &suspendedUntil); err != nil {
+LEFT JOIN site_config m ON m.key='charity_min_chars'
+WHERE u.id=?`, userID).Scan(&gate, &suspendedUntil, &minimum); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return CharityModelPreflight{}, ErrUnauthorized
 		}
@@ -109,6 +113,13 @@ WHERE cm.full_name=?`, fullName).Scan(
 	out.LevelAllowed = charityaccess.Allows(mask, level)
 	out.PricingMode = pricingMode
 	out.ModelTypes = types.Clone()
+	// The same threshold is visible in a short-content warning. Missing or
+	// invalid guidance must neither mean "off" nor suppress other checks.
+	if out.FeatureEnabled && !out.CharitySuspended && types.Supports(connectorcontract.OperationChatCompletions) && minimum.Valid {
+		if n, ok := parseChatMinimum(minimum.String); ok {
+			out.ChatMinimumChars = &n
+		}
+	}
 
 	activeDiscount, err := activeDiscountAt(discount, discountEnabled, discountStart, discountEnd, recurring, decisionNow)
 	if err != nil {

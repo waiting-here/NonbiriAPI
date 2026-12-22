@@ -28,6 +28,7 @@ func TestModelPreflightChecksTheOperationWithoutChangingTheDeclaration(t *testin
 	chat, _ := contract.ParseNativeServices([]contract.NativeService{contract.NativeServiceChatCompletions})
 	vector, _ := contract.ParseNativeServices([]contract.NativeService{contract.NativeServiceEmbeddings})
 	f.exec(t, "UPDATE charity_binding_targets SET native_service_mask=?", chat.Mask()|vector.Mask())
+	var expectedMinimum *int
 	check := func(model string, want modeltype.Set) {
 		t.Helper()
 		for _, op := range append(types.Clone(), "") {
@@ -39,6 +40,9 @@ func TestModelPreflightChecksTheOperationWithoutChangingTheDeclaration(t *testin
 			var out modelPreflightResponse
 			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
 				t.Fatalf("preflight %s status %d", query, rec.Code)
+			}
+			if (expectedMinimum == nil) != (out.ChatMinimumChars == nil) || expectedMinimum != nil && *expectedMinimum != *out.ChatMinimumChars {
+				t.Fatalf("unexpected minimum for %s: got %v, want %v", model, out.ChatMinimumChars, expectedMinimum)
 			}
 			available := op == "" && len(want) > 0 || slices.Contains(want, op)
 			if !out.RequestedTypeSupported || !slices.Equal(out.ModelTypes, types) || !slices.Equal(out.UsableTypes, want) || out.CurrentlyAvailable != available || (out.Availability == "available") != available {
@@ -53,6 +57,13 @@ func TestModelPreflightChecksTheOperationWithoutChangingTheDeclaration(t *testin
 	f.exec(t, "UPDATE model_binding_targets SET native_service_mask=?", vector.Mask())
 	check(own, modeltype.Set{contract.OperationEmbeddings})
 	const public = "[公益]provider/per_request"
+	for _, n := range []int{20, 21, 0, 1 << 20} {
+		f.exec(t, "UPDATE site_config SET value=? WHERE key='charity_min_chars'", fmt.Sprint(n))
+		expectedMinimum = &n
+		check(public, types)
+	}
+	f.exec(t, "DELETE FROM site_config WHERE key='charity_min_chars'")
+	expectedMinimum = nil
 	f.exec(t, "UPDATE donation_uses SET enabled=0,revision=revision+1 WHERE native_service_bit=?", chat.Mask())
 	check(public, modeltype.Set{contract.OperationEmbeddings})
 	f.exec(t, "UPDATE donation_uses SET enabled=0,revision=revision+1 WHERE native_service_bit=?", vector.Mask())
