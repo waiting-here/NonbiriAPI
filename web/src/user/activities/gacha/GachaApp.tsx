@@ -113,8 +113,11 @@ export function GachaApp({
   const measureDrawActions = useCallback((bar: HTMLDivElement | null) => {
     if (!bar || typeof ResizeObserver === 'undefined') return;
     const root = bar.ownerDocument.documentElement;
-    const measure = () =>
-      root.style.setProperty('--gacha-drawbar-h', `${bar.getBoundingClientRect().height}px`);
+    const measure = () => {
+      const height =
+        getComputedStyle(bar).position === 'fixed' ? bar.getBoundingClientRect().height : 0;
+      root.style.setProperty('--gacha-drawbar-h', `${height}px`);
+    };
     const observer = new ResizeObserver(measure);
     measure();
     observer.observe(bar);

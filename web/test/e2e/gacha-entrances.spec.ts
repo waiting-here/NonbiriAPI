@@ -157,6 +157,21 @@ test('ticket totals, tabs and pool controls stay inside a narrow gacha page', as
       });
     });
     expect(cropped).toEqual([]);
+    const bar = page.locator('.gacha-draw-actions');
+    await expect(bar).toHaveCSS('position', size === 32 ? 'static' : 'fixed');
+    if (size === 32) {
+      for (const button of await page
+        .locator('.gacha-draw-actions button, .gacha-collection-summary button')
+        .all()) {
+        await button.evaluate((node) =>
+          node.scrollIntoView({ block: 'center', behavior: 'instant' }),
+        );
+        await expect(button).toBeInViewport({ ratio: 1 });
+        await button.click({ trial: true });
+        const top = await page.locator('.site-header').boundingBox();
+        expect((await button.boundingBox())!.y).toBeGreaterThanOrEqual(top!.y + top!.height - 1);
+      }
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );

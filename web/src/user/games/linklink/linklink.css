@@ -84,16 +84,26 @@
 
 .linklink-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--nb-space-4);
+  gap: var(--nb-space-2) var(--nb-space-4);
+}
+
+.linklink-heading > .nb-badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.linklink-heading > :is(.nb-badge--warn, .nb-badge--bad) {
+  border-radius: var(--nb-radius-md);
 }
 
 .linklink-heading__main {
   display: grid;
   gap: 0.35rem;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 9rem;
 }
 
 .linklink-heading__title-row {

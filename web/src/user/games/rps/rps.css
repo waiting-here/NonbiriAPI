@@ -39,6 +39,13 @@
   justify-content: flex-end;
   gap: 0.4rem;
 }
+.rps-connection,
+.rps-connection > .nb-badge {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 /* Three-Player Duel Seats */
 .rps-seats {

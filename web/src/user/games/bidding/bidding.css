@@ -594,6 +594,7 @@
   cursor: pointer;
   list-style: none;
   font-size: 1.45rem;
+  line-height: 1.1;
   box-shadow:
     2px 3px 0 color-mix(in srgb, var(--bid-line-strong) 45%, transparent),
     0 4px 10px rgb(16 28 23 / 0.1);

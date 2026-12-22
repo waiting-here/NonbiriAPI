@@ -145,6 +145,13 @@ for (const width of [390, 1440])
             }),
           ).toBeGreaterThan(0);
           await expect(hand.getByRole('button').last()).toBeInViewport({ ratio: 0.99 });
+          const decks = page.locator('.bid-reward-deck > summary');
+          await expect(decks).toHaveCount(2);
+          expect(
+            await decks.evaluateAll((items) =>
+              items.every((item) => item.scrollHeight <= item.clientHeight + 1),
+            ),
+          ).toBe(true);
         }
         if (process.env.NONBIRI_VISUAL_DIR)
           await page.screenshot({

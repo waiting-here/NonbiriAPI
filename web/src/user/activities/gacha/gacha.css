@@ -106,6 +106,7 @@
   gap: var(--nb-space-2);
 }
 .gacha-shell {
+  container: gacha-shell / inline-size;
   background: var(--g-paper);
   border: 1px solid var(--g-gold);
   border-radius: var(--nb-radius-xl);
@@ -1932,6 +1933,36 @@
 }
 @media (width < 25rem) {
   .gacha-draw-actions .nb-icon {
+    display: none;
+  }
+}
+/* At large text sizes the fixed draw bar and site header can leave less
+   space than the collection button itself. Let both actions scroll. */
+@container gacha-shell (width < 10rem) {
+  .gacha-drawbar {
+    padding-inline: 4%;
+  }
+  .gacha-draw-actions {
+    position: static;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+}
+@container gacha-shell (width < 14rem) {
+  .gacha-home-bottom {
+    margin-inline: 4%;
+  }
+  .gacha-collection-summary .nb-btn {
+    padding-inline: 4%;
+    flex-direction: column;
+  }
+  .gacha-collection-summary .nb-btn span {
+    margin: 0;
+  }
+  .gacha-collection-summary .nb-icon {
     display: none;
   }
 }
