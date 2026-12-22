@@ -1,8 +1,12 @@
 package logapi
 
-import "github.com/waiting-here/NonbiriAPI/internal/requestattempt"
+import (
+	"github.com/waiting-here/NonbiriAPI/internal/httperr"
+	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
+)
 
 type RejectionFields struct {
+	SuggestModelChange bool                            `json:"suggest_model_change,omitempty"`
 	RejectionDetail    *requestattempt.RejectionDetail `json:"rejection_detail,omitempty"`
 	RequestedStreaming *bool                           `json:"requested_streaming"`
 	AutomaticActions   []string                        `json:"automatic_actions"`
@@ -11,6 +15,31 @@ type RejectionFields struct {
 	RejectionReason    *string                         `json:"rejection_reason"`
 	RequestMethod      *string                         `json:"request_method"`
 	RequestPath        *string                         `json:"request_path"`
+}
+
+// Keep the recommendation tied to a local model decision. A shared HTTP
+// status, account rate limit or provider refusal alone does not qualify.
+func suggestModelChange(r commonLogRecord) bool {
+	if !RouteKind(r.routeKind).IsCharity() || r.attemptCount != 0 || r.callerResultClass.String != "failed" ||
+		(r.rejectionStage.Valid && r.rejectionStage.String != "preflight") {
+		return false
+	}
+	switch r.callerErrorCode.String {
+	case httperr.CodeForbidden:
+		d := r.rejectionDetail
+		return d != nil && d.Field == "model" && d.Reason == "account level does not allow this model"
+	case httperr.CodeUnboundModel, httperr.CodeNotFound:
+		return true
+	case httperr.CodeResourceLimitExceeded, httperr.CodeRateLimited, httperr.CodeServiceUnavailable:
+		if d := r.rejectionDetail; d != nil && d.Field == "model" {
+			switch requestattempt.AdmissionCause(d.Reason) {
+			case requestattempt.AdmissionBudget, requestattempt.AdmissionCooldown, requestattempt.AdmissionConcurrency,
+				requestattempt.AdmissionQueueFull, requestattempt.AdmissionQueueTimeout, requestattempt.AdmissionMixed:
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func rejectionFields(r commonLogRecord) RejectionFields {
@@ -41,7 +70,17 @@ func rejectionFields(r commonLogRecord) RejectionFields {
 			}
 		}
 	}
-	return RejectionFields{RejectionDetail: r.rejectionDetail, RequestedStreaming: streaming, AutomaticActions: actions, Phase: phase, RejectionStage: textPointer(r.rejectionStage), RejectionReason: textPointer(r.rejectionReason), RequestMethod: textPointer(r.requestMethod), RequestPath: textPointer(r.requestPath)}
+	return RejectionFields{
+		SuggestModelChange: suggestModelChange(r),
+		RejectionDetail:    r.rejectionDetail,
+		RequestedStreaming: streaming,
+		AutomaticActions:   actions,
+		Phase:              phase,
+		RejectionStage:     textPointer(r.rejectionStage),
+		RejectionReason:    textPointer(r.rejectionReason),
+		RequestMethod:      textPointer(r.requestMethod),
+		RequestPath:        textPointer(r.requestPath),
+	}
 }
 
 // Historical suggestions never prove that a scheduling gate was started or extended.

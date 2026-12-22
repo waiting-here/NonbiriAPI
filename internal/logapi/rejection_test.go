@@ -2,6 +2,7 @@ package logapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -10,6 +11,47 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 )
+
+func TestModelChangeRequiresAnUndispatchedCharityModelFailure(t *testing.T) {
+	for _, tc := range []struct {
+		code    string
+		cause   requestattempt.AdmissionCause
+		suggest bool
+	}{
+		{httperr.CodeUnboundModel, "", true},
+		{httperr.CodeNotFound, "", true},
+		{httperr.CodeForbidden, "account level does not allow this model", true},
+		{httperr.CodeForbidden, "", false},
+		{httperr.CodeResourceLimitExceeded, requestattempt.AdmissionCooldown, true},
+		{httperr.CodeRateLimited, requestattempt.AdmissionBudget, true},
+		{httperr.CodeResourceLimitExceeded, requestattempt.AdmissionBudget, true},
+		{httperr.CodeRateLimited, requestattempt.AdmissionRPM, false},
+		{httperr.CodeRateLimited, "", false},
+		{httperr.CodeResourceLimitExceeded, "", false},
+		{httperr.CodeServiceUnavailable, requestattempt.AdmissionRouting, false},
+		{"upstream", requestattempt.AdmissionBudget, false},
+	} {
+		r := commonLogRecord{routeKind: "charity_embeddings",
+			callerErrorCode:   sql.NullString{String: tc.code, Valid: true},
+			callerResultClass: sql.NullString{String: "failed", Valid: true},
+			rejectionDetail:   requestattempt.NewDetail("model", string(tc.cause))}
+		if rejectionFields(r).SuggestModelChange != tc.suggest {
+			t.Errorf("%s %s: want model suggestion %v", tc.code, tc.cause, tc.suggest)
+		}
+		for _, change := range []func(*commonLogRecord){
+			func(r *commonLogRecord) { r.attemptCount = 1 },
+			func(r *commonLogRecord) { r.routeKind = "openai_embeddings" },
+			func(r *commonLogRecord) { r.rejectionStage = sql.NullString{String: "flow", Valid: true} },
+			func(r *commonLogRecord) { r.callerResultClass.String = "success" },
+		} {
+			other := r
+			change(&other)
+			if rejectionFields(other).SuggestModelChange {
+				t.Fatal("unrelated request offered charity substitution")
+			}
+		}
+	}
+}
 
 func TestPrehandlerPhaseFiltersAndManagementExport(t *testing.T) {
 	f := newLogFixture(t)
