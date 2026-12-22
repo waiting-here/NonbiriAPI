@@ -3063,6 +3063,7 @@
       "saved": "进度已保存。",
       "saving": "正在保存…",
       "autoSave": "钓鱼时会定时保存。",
+      "castRefused": "这次操作未生效。请检查当前进度后再试。",
       "awaitingCast": "正在等服务器确认抛竿…",
       "awaitingResume": "正在等服务器确认接续…",
       "pausedSaved": "已暂停，进度已保存。",

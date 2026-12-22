@@ -33,6 +33,9 @@ function fixture(language: 'zh' | 'en' = 'zh') {
     start: vi.fn(),
     resume: vi.fn(),
     pause: vi.fn(),
+    checkSaved: vi.fn(),
+    exit: vi.fn(),
+    notice: null,
     blocked: () => false,
     busy: () => false,
     readonly: () => false,
@@ -201,6 +204,35 @@ function castFixture(profile: ReturnType<typeof initialProfile>, encounter: 'deb
   return { prediction, result };
 }
 
+test('the pause dialog keeps reads and exit reachable without transferring control', () => {
+  const { root, profile, bridge, game } = fixture();
+  const { prediction, result } = castFixture(profile, 'fish');
+  result.cast.paused = result.cast.readonly = true;
+  bridge.projection = () => prediction;
+  bridge.snapshot = () => ({ status: 'partial', result, error: null });
+  bridge.blocked = () => true;
+  game.refresh();
+  const button = (name: string) => root.querySelector<HTMLButtonElement>('#overlay' + name)!;
+  expect(root.querySelector('#overlayText')).toHaveTextContent('partialSave');
+  const tab = (shiftKey = false) =>
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }),
+    );
+  tab();
+  expect(button('Button')).toHaveFocus();
+  tab(true);
+  expect(button('Exit')).toHaveFocus();
+  tab();
+  expect(button('Button')).toHaveFocus();
+  button('Check').click();
+  expect(bridge.checkSaved).toHaveBeenCalledOnce();
+  button('Exit').click();
+  expect(bridge.exit).toHaveBeenCalledOnce();
+  expect(bridge.resume).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+  game.dispose();
+});
+
 test('only the track and reel own Space, and moving focus releases the keyboard independently', () => {
   const { root, profile, bridge, game } = fixture();
   const { prediction, result } = castFixture(profile, 'fish');
@@ -317,6 +349,28 @@ test.each(['fish', 'debris'] as const)(
       drawFrame();
       expect(root.querySelector('#overlayTitle')).toHaveTextContent('捞起一份杂物');
       expect(button).toBeEnabled();
+      const recover = vi.fn();
+      bridge.notice = { message: 'read failed', recovery: { label: 'reload', run: recover } };
+      bridge.blocked = () => true;
+      drawFrame();
+      const retry = root.querySelector<HTMLButtonElement>('#overlayRecovery')!;
+      expect(button).not.toBeVisible();
+      expect(root.querySelector('#overlayNotice')).toHaveTextContent('read failed');
+      expect(retry).toBeVisible();
+      retry.click();
+      expect(recover).toHaveBeenCalledOnce();
+      expect(bridge.start).not.toHaveBeenCalled();
+      // Do not apply a pointer press to a different recovery operation.
+      retry.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      bridge.notice = { message: 'unconfirmed', recovery: { label: 'retry', run: recover } };
+      drawFrame();
+      retry.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+      expect(recover).toHaveBeenCalledOnce();
+      bridge.notice = null;
+      bridge.blocked = () => false;
+      drawFrame();
+      expect(retry).not.toBeVisible();
+      expect(button).toBeVisible();
       button.click();
       expect(bridge.start).toHaveBeenCalledOnce();
     }

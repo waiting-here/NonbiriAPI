@@ -40,6 +40,7 @@ const keys = {
   controllerLost: 'user.lakeNotes.controllerLost',
   startChanged: 'user.lakeNotes.startChanged',
   castEnded: 'user.lakeNotes.castEnded',
+  castRefused: 'user.lakeNotes.castRefused',
   actionChanged: 'user.lakeNotes.actionChanged',
   again: 'user.lakeNotes.again',
   pause: 'user.lakeNotes.pause',

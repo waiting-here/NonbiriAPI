@@ -3063,6 +3063,7 @@
       "saved": "Progress saved.",
       "saving": "Saving…",
       "autoSave": "Progress saves periodically while you fish.",
+      "castRefused": "The cast did not change. Check your progress and try again.",
       "awaitingCast": "Waiting for the server to confirm the cast…",
       "awaitingResume": "Waiting for the server to confirm the handover…",
       "pausedSaved": "Paused. Progress saved.",
