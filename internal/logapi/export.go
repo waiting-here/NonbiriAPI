@@ -31,7 +31,7 @@ func (repository *Repository) ExportAdmin(ctx context.Context, filter ListFilter
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := repository.exportManagement(ctx, tx, filter)
+	rows, err := repository.exportManagement(ctx, tx, logSearchScope{role: "admin"}, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (repository *Repository) ExportSteward(ctx context.Context, userID int64, f
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := repository.exportManagement(ctx, tx, filter)
+	rows, err := repository.exportManagement(ctx, tx, logSearchScope{role: "steward", actorID: userID, steward: authorizer}, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -65,20 +65,12 @@ func (repository *Repository) ExportSteward(ctx context.Context, userID int64, f
 	return rows, nil
 }
 
-func (repository *Repository) exportManagement(ctx context.Context, reader logReadQueryer, filter ListFilter) (result []AdminLogRow, resultErr error) {
+func (repository *Repository) exportManagement(ctx context.Context, reader logReadQueryer, scope logSearchScope, filter ListFilter) (result []AdminLogRow, resultErr error) {
 	if filter.Cursor != "" || filter.Limit != 0 || filter.Model != nil || filter.Page != nil {
 		return nil, ErrInvalid
 	}
-	normalized, err := normalizeListFilter(ListFilter{
-		Operation: filter.Operation,
-		Phase:     filter.Phase,
-		Outcome:   filter.Outcome,
-		UserID:    filter.UserID, DiscordID: filter.DiscordID, EndpointKeyID: filter.EndpointKeyID, EndpointBaseURL: filter.EndpointBaseURL,
-		UpstreamModel: filter.UpstreamModel, CharityModel: filter.CharityModel, ErrorCode: filter.ErrorCode,
-		ErrorCategory: filter.ErrorCategory, ErrorPhase: filter.ErrorPhase,
-		Status: filter.Status, UsageTotalMismatch: filter.UsageTotalMismatch,
-		From: filter.From, To: filter.To, Limit: maximumLimit,
-	}, "admin")
+	filter.Limit = maximumLimit
+	normalized, err := normalizeListFilter(filter, scope.role)
 	if err != nil {
 		return nil, err
 	}
@@ -86,61 +78,10 @@ func (repository *Repository) exportManagement(ctx context.Context, reader logRe
 	if err != nil {
 		return nil, err
 	}
-	query := `WHERE (l.completed_at IS NULL OR l.completed_at>?)`
-	args := make([]any, 0, 16)
-	args = append(args, now-requestLogRetentionSeconds)
-	if useOperationRange(normalized) {
-		query += " AND " + logOperationSQL + "=?"
-		args = append(args, normalized.Operation)
-	}
-	query += phaseFilter(normalized.Phase) + outcomeFilter(normalized.Outcome)
-	query, args = diagnosisFilter(query, args, normalized)
-	if normalized.UserID != nil {
-		query += ` AND l.origin_user_id=?`
-		args = append(args, *normalized.UserID)
-	}
-	if normalized.DiscordID != nil {
-		query += ` AND l.origin_discord_id=?`
-		args = append(args, *normalized.DiscordID)
-	}
-	if normalized.EndpointBaseURL != nil {
-		query += endpointURLPredicate
-		args = append(args, *normalized.EndpointBaseURL)
-	}
-	if normalized.EndpointKeyID != nil {
-		query += endpointKeyPredicate
-		args = append(args, *normalized.EndpointKeyID)
-	}
-	if normalized.UpstreamModel != nil {
-		query += upstreamModelPredicate
-		args = append(args, *normalized.UpstreamModel)
-	}
-	if normalized.ErrorCode != nil {
-		query += ` AND l.caller_error_code=?`
-		args = append(args, *normalized.ErrorCode)
-	}
-	if normalized.Status != nil {
-		query += ` AND l.caller_status=?`
-		args = append(args, *normalized.Status)
-	}
-	if normalized.UsageTotalMismatch != nil {
-		query += ` AND l.usage_total_mismatch=?`
-		args = append(args, *normalized.UsageTotalMismatch)
-	}
-	if normalized.From != nil {
-		query += ` AND l.started_at>=?`
-		args = append(args, *normalized.From)
-	}
-	if normalized.To != nil {
-		query += ` AND l.started_at<?`
-		args = append(args, *normalized.To)
-	}
-	modelPredicate, modelArgs, err := charityModelFilter(ctx, reader, normalized)
+	query, args, err := listPredicates(ctx, reader, scope, now, normalized, listCursor{})
 	if err != nil {
 		return nil, err
 	}
-	query += modelPredicate
-	args = append(args, modelArgs...)
 	query = logExportQuery(commonListColumns+`,`+callerIdentityColumns+`,l.user_id`, callerIdentityJoin, query)
 	args = append(args, maxExportRows+1)
 	finishRows := observeLogRead(ctx, "rows")

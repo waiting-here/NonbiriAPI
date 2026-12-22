@@ -30,31 +30,9 @@ func (r *Repository) ExportUser(ctx context.Context, user int64, filter ListFilt
 	if err != nil {
 		return nil, err
 	}
-	query := `WHERE l.user_id=? AND (l.completed_at IS NULL OR l.completed_at>?)` + phaseFilter(filter.Phase) + outcomeFilter(filter.Outcome)
-	args := []any{user, now - requestLogRetentionSeconds}
-	if useOperationRange(filter) {
-		query += " AND " + logOperationSQL + "=?"
-		args = append(args, filter.Operation)
-	}
-	if filter.Model != nil {
-		query += ` AND l.model=?`
-		args = append(args, *filter.Model)
-	}
-	if filter.ErrorCode != nil {
-		query += ` AND l.caller_error_code=?`
-		args = append(args, *filter.ErrorCode)
-	}
-	if filter.Status != nil {
-		query += ` AND l.caller_status=?`
-		args = append(args, *filter.Status)
-	}
-	if filter.From != nil {
-		query += ` AND l.started_at>=?`
-		args = append(args, *filter.From)
-	}
-	if filter.To != nil {
-		query += ` AND l.started_at<?`
-		args = append(args, *filter.To)
+	query, args, err := listPredicates(ctx, tx, logSearchScope{role: "user", actorID: user}, now, filter, listCursor{})
+	if err != nil {
+		return nil, err
 	}
 	query = logExportQuery(userProjection.columns, userProjection.join, query)
 	args = append(args, maxExportRows+1)

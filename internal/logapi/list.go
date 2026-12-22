@@ -26,14 +26,6 @@ ELSE COALESCE((SELECT ce.delta_mag
 l.rejection_stage,l.rejection_reason,l.request_method,l.request_path,l.requested_streaming,l.automatic_actions,l.usage_details,CASE WHEN l.rejection_stage IS NOT NULL OR
  (l.attempt_count=0 AND l.caller_result_class='failed' AND l.error_source='platform' AND l.caller_error_code IN ('unbound_model','rate_limited','service_unavailable','internal')) THEN l.error_diag END`
 
-// Each condition can match a different attempt. Independent sets also prevent
-// repeated attempts from duplicating logical requests or their count.
-const (
-	endpointKeyPredicate   = ` AND l.id IN (SELECT request_log_id FROM request_attempts WHERE endpoint_key_id_snapshot=?)`
-	endpointURLPredicate   = ` AND l.id IN (SELECT request_log_id FROM request_attempts WHERE canonical_base_url=?)`
-	upstreamModelPredicate = ` AND l.id IN (SELECT request_log_id FROM request_attempts WHERE upstream_model_id=?)`
-)
-
 type logProjection[T any] struct {
 	columns string
 	join    string
