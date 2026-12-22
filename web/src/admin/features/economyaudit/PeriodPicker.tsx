@@ -1,10 +1,12 @@
-import { useId, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Button, Field } from '@shared/components/ui';
+import { useId, useRef, useEffect, useState } from 'react';
+import { useLocation } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Button, Field, Panel, PanelBody } from '@shared/components/ui';
 import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
 import {
   createTimeDraft,
+  fetchAdminClock,
   fetchTimeContext,
   fixedOffsetZone,
   timeContextQueryKey,
@@ -25,13 +27,17 @@ interface Props {
 function CustomPeriod({
   filter,
   apply,
+  initialFrom = filter.from,
+  initialTo = filter.to,
 }: {
+  initialFrom?: number | null;
+  initialTo?: number | null;
   filter: AuditFilter;
   apply: (next: AuditFilter) => void;
 }) {
   const t = useEconomyText();
-  const [from, setFrom] = useState(() => createTimeDraft(filter.from, 'second'));
-  const [to, setTo] = useState(() => createTimeDraft(filter.to, 'second'));
+  const [from, setFrom] = useState(() => createTimeDraft(initialFrom, 'second'));
+  const [to, setTo] = useState(() => createTimeDraft(initialTo, 'second'));
   const [bucket, setBucket] = useState(filter.bucket);
   const start = timeDraftValue(from),
     end = timeDraftValue(to),
@@ -110,6 +116,126 @@ function CustomPeriod({
   );
 }
 
+export function RepairAuditLink({ address }: { address: ReturnType<typeof useAuditAddress> }) {
+  const t = useEconomyText();
+  const { invalid, repair, filter, from, to } = address;
+  const asset = t('资产', 'Asset');
+  const interval = t('统计间隔', 'Group by');
+  const defaults: Record<string, null> = {};
+  if (invalid.view) defaults.view = null;
+  if (invalid.asset) defaults.asset = null;
+  if (invalid.range) {
+    defaults.from = null;
+    defaults.to = null;
+  }
+  if (invalid.bucket) defaults.bucket = null;
+  if (invalid.business) {
+    defaults.kind = null;
+    defaults.channel = null;
+  }
+  return (
+    <Panel>
+      <PanelBody>
+        <div className="audit-picker">
+          <h2 role="alert">
+            {t('链接中的条件有误，尚未查询', 'Check the link before running this report')}
+          </h2>
+          <p>
+            {t(
+              '请修正重复、缺失或无效的条件。其余有效条件会保留。',
+              'Fix the duplicate, missing or invalid filters. Other valid filters will stay in place.',
+            )}
+          </p>
+          {!invalid.asset && (
+            <p>
+              {asset} · {assetLabel(filter.asset, t)}
+            </p>
+          )}
+          {invalid.asset && (
+            <Field label={asset} size="short">
+              {(props) => (
+                <select
+                  {...props}
+                  value=""
+                  aria-invalid="true"
+                  onChange={(e) => repair({ asset: e.target.value })}
+                >
+                  <option value="" disabled>
+                    {t('请选择资产', 'Choose an asset')}
+                  </option>
+                  {assets.map((item) => (
+                    <option key={item} value={item}>
+                      {assetLabel(item, t)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          )}
+          {invalid.range ? (
+            <div>
+              <p>
+                {t(
+                  '起止时间须各有一个，且结束时间要晚于开始时间。',
+                  'Enter one start and one later end time.',
+                )}
+              </p>
+              <CustomPeriod
+                filter={filter}
+                initialFrom={from}
+                initialTo={to}
+                apply={(next) =>
+                  repair({ from: String(next.from), to: String(next.to), bucket: next.bucket })
+                }
+              />
+              <TimeContextNotice station="admin" />
+              <Button onClick={() => repair({ from: null, to: null })}>
+                {t('改用近 24 小时', 'Use the last 24 hours')}
+              </Button>
+            </div>
+          ) : (
+            invalid.bucket && (
+              <Field label={interval} size="short">
+                {(props) => (
+                  <select
+                    {...props}
+                    value=""
+                    aria-invalid="true"
+                    onChange={(e) => repair({ bucket: e.target.value })}
+                  >
+                    <option value="" disabled>
+                      {t('请选择适用的统计间隔', 'Choose a valid interval')}
+                    </option>
+                    {filter.to - filter.from <= 31 * 86400 && (
+                      <option value="hour">{t('每小时', 'Hourly')}</option>
+                    )}
+                    <option value="day">{t('每天', 'Daily')}</option>
+                  </select>
+                )}
+              </Field>
+            )
+          )}
+          {invalid.view && (
+            <Button onClick={() => repair({ view: null })}>
+              {t('视图有误，改看趋势', 'Invalid view. Show the trend')}
+            </Button>
+          )}
+          {invalid.business && (
+            <Button onClick={() => repair({ kind: null, channel: null })}>
+              {t('清除无效的业务筛选', 'Clear invalid business filters')}
+            </Button>
+          )}
+          <div>
+            <Button variant="secondary" onClick={() => repair(defaults)}>
+              {t('仅将有误项恢复为默认值', 'Reset invalid filters only')}
+            </Button>
+          </div>
+        </div>
+      </PanelBody>
+    </Panel>
+  );
+}
+
 export function PeriodPicker({ filter, period, update, refresh, pending }: Props) {
   const t = useEconomyText();
   const [custom, setCustom] = useState(false);
@@ -126,16 +252,54 @@ export function PeriodPicker({ filter, period, update, refresh, pending }: Props
       ? t('近 24 小时', 'Last 24 hours')
       : t('前 ' + days + ' 天', 'Last ' + days + ' days');
   const unavailable = (days: Period) => days !== 1 && offset == null;
-  const choose = (days: Period, replace: boolean, now: number) => {
-    const next = preset(days, Math.floor(now / 1000), offset ?? 0);
-    if (
-      replace &&
-      filter.from === next.from &&
-      filter.to === next.to &&
-      filter.bucket === next.bucket
-    )
-      refresh();
-    else update({ ...filter, ...next }, { period: days, replace });
+  const client = useQueryClient();
+  const location = useLocation();
+  const [clock, setClock] = useState<{
+    key: string;
+    loading: boolean;
+    days: Period;
+    replace: boolean;
+  } | null>(null);
+  if (clock && clock.key !== location.key) setClock(null);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      controller.current?.abort();
+      controller.current = null;
+    };
+  }, [location.key]);
+  const reading = !!clock?.loading;
+  const choose = async (days: Period, replace: boolean) => {
+    controller.current?.abort();
+    const request = new AbortController();
+    controller.current = request;
+    setClock({ key: location.key, days, replace, loading: true });
+    try {
+      const time = await fetchAdminClock(request.signal);
+      if (request.signal.aborted) return;
+      client.setQueryData(timeContextQueryKey('admin'), {
+        mode: time.mode,
+        offset_minutes: time.offset_minutes,
+      });
+      if (days !== 1 && time.offset_minutes === null) {
+        setClock(null);
+        return;
+      }
+      const base = preset(days, Math.floor(time.nowMs / 1000), time.offset_minutes ?? 0);
+      const next = replace ? { ...base, bucket: filter.bucket } : base;
+      setClock(null);
+      setCustom(false);
+      if (
+        filter.from === next.from &&
+        filter.to === next.to &&
+        filter.bucket === next.bucket &&
+        period === days
+      )
+        refresh();
+      else update({ ...filter, ...next }, { period: days, replace });
+    } catch {
+      if (!request.signal.aborted) setClock({ key: location.key, days, replace, loading: false });
+    }
   };
   return (
     <div className="audit-picker">
@@ -144,6 +308,7 @@ export function PeriodPicker({ filter, period, update, refresh, pending }: Props
           {(props) => (
             <select
               {...props}
+              disabled={reading}
               value={filter.asset}
               onChange={(e) => {
                 const asset = e.target.value as AuditFilter['asset'];
@@ -177,10 +342,9 @@ export function PeriodPicker({ filter, period, update, refresh, pending }: Props
               aria-label={label(days)}
               variant="ghost"
               aria-pressed={period === days && !custom}
-              disabled={unavailable(days)}
+              disabled={reading || unavailable(days)}
               onClick={() => {
-                setCustom(false);
-                choose(days, false, Date.now());
+                void choose(days, false);
               }}
             >
               <span className="audit-period-long">{label(days)}</span>
@@ -194,6 +358,7 @@ export function PeriodPicker({ filter, period, update, refresh, pending }: Props
             aria-label={t('自定时间', 'Custom dates')}
             aria-pressed={period === null || custom}
             aria-expanded={custom}
+            disabled={reading}
             aria-controls={custom ? id : undefined}
             onClick={() => setCustom((open) => !open)}
           >
@@ -203,16 +368,27 @@ export function PeriodPicker({ filter, period, update, refresh, pending }: Props
         </div>
         <Button
           className="audit-refresh"
-          disabled={pending}
+          disabled={pending || reading}
           onClick={() => {
-            if (period !== null && !unavailable(period) && !custom)
-              choose(period, true, Date.now());
+            if (period !== null && !custom) void choose(period, true);
             else refresh();
           }}
         >
           {t('刷新', 'Refresh')}
         </Button>
       </div>
+      {reading && <p role="status">{t('正在读取站点时间…', 'Reading site time…')}</p>}
+      {clock && !clock.loading && (
+        <p role="alert">
+          {t(
+            '无法读取站点时间，仍显示原时段。',
+            'Unable to read site time. The previous range is still shown.',
+          )}{' '}
+          <Button size="sm" onClick={() => void choose(clock.days, clock.replace)}>
+            {t('重试', 'Retry')}
+          </Button>
+        </p>
+      )}
       {custom && (
         <div id={id}>
           <CustomPeriod
