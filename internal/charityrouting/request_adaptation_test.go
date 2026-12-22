@@ -184,6 +184,13 @@ func TestBindingAdaptationConfigurationInheritanceAndSafeReceipts(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
+		if view.CacheImpact == nil || len(view.CacheImpact.Targets) != 1 || view.CacheImpact.Targets[0].Related.OtherDefaults != 2 || view.CacheImpact.Targets[0].UpstreamModel != "upstream" {
+			t.Fatal("missing authorized binding preview")
+		}
+		data, err := json.Marshal(view.CacheImpact)
+		if err != nil || strings.Contains(string(data), "protected-") || strings.Contains(string(data), "also-hidden") || strings.Contains(string(data), "base_url") || strings.Contains(string(data), "key_id") {
+			t.Fatal("unsafe impact projection")
+		}
 		if string(view.FixedHeaders.Values["X-Plain"].Value) != `"binding-value"` || view.FixedHeaders.Values["X-Protected"].Value != nil || view.Effective == nil {
 			t.Fatal("binding configuration did not respect markers")
 		}

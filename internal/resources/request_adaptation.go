@@ -40,6 +40,7 @@ func (r *Repository) GetEndpointAdaptation(ctx context.Context, userID, endpoint
 	}
 	defer snapshot.Clear()
 	projection := snapshot.ConfigurationProjection()
+	projection.CacheImpact = personalCacheImpactTx(ctx, tx, userID, endpointID, 0)
 	if err := tx.Commit(); err != nil {
 		return requestadaptation.ConfigurationProjection{}, ErrUnavailable
 	}
@@ -158,6 +159,7 @@ func (r *Repository) GetModelAdaptation(ctx context.Context, userID, modelID int
 	}
 	defer snapshot.Clear()
 	projection := snapshot.ConfigurationProjection()
+	projection.CacheImpact = personalCacheImpactTx(ctx, tx, userID, 0, modelID)
 	if err := tx.Commit(); err != nil {
 		return requestadaptation.ConfigurationProjection{}, ErrUnavailable
 	}
