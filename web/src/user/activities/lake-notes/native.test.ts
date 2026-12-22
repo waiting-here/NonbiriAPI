@@ -204,6 +204,40 @@ function castFixture(profile: ReturnType<typeof initialProfile>, encounter: 'deb
   return { prediction, result };
 }
 
+test.each([true, false])(
+  'a pause covers the old save control without reclaiming another window (focus %s)',
+  (focused) => {
+    const { root, profile, bridge, game } = fixture();
+    const save = document.createElement('button');
+    save.className = 'lake-platform-controls';
+    document.body.append(save);
+    save.focus();
+    const { prediction, result } = castFixture(profile, 'fish');
+    result.cast.paused = true;
+    bridge.projection = () => prediction;
+    bridge.snapshot = () => ({ status: 'paused', result, error: null });
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(focused);
+    try {
+      game.refresh();
+      const heading = root.querySelector('#overlayTitle');
+      expect(focused ? heading : save).toHaveFocus();
+      hasFocus.mockReturnValue(true);
+      window.dispatchEvent(new Event('focus'));
+      expect(heading).toHaveFocus();
+      const resume = root.querySelector<HTMLButtonElement>('#overlayButton')!;
+      resume.focus();
+      game.refresh();
+      window.dispatchEvent(new Event('focus'));
+      expect(resume).toHaveFocus();
+      expect(bridge.checkSaved).not.toHaveBeenCalled();
+      expect(bridge.resume).not.toHaveBeenCalled();
+    } finally {
+      hasFocus.mockRestore();
+      game.dispose();
+    }
+  },
+);
+
 test('the pause dialog keeps reads and exit reachable without transferring control', () => {
   const { root, profile, bridge, game } = fixture();
   const { prediction, result } = castFixture(profile, 'fish');

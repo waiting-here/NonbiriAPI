@@ -3631,7 +3631,23 @@ export function mountLake(root, bridge) {
   let confirmedProfile = structuredClone(game.profile),
     profileRevision = '',
     collectionBlocked = bridge.blocked();
+  function focusOverlay() {
+    if (ui.overlay.hidden || document.hidden || !document.hasFocus()) return;
+    const active = document.activeElement;
+    if (ui.overlay.contains(active)) return;
+    if (
+      active === document.body ||
+      root.contains(active) ||
+      active?.closest('.lake-platform-controls')
+    ) {
+      // A held key must not activate a newly exposed action or the covered save button.
+      ui.overlayTitle.tabIndex = -1;
+      ui.overlayTitle.focus({ preventScroll: true });
+    }
+  }
+  on(window, 'focus', focusOverlay);
   function syncCast() {
+    const wasHidden = ui.overlay.hidden;
     syncProgress();
     if (ui.overlay.hidden) return;
     const notice = bridge.notice;
@@ -3653,6 +3669,7 @@ export function mountLake(root, bridge) {
     ui.overlayCheck.toggleAttribute('disabled', bridge.busy());
     ui.overlayExit.toggleAttribute('hidden', !paused);
     if (!paused && bridge.blocked()) ui.overlayButton.toggleAttribute('disabled', true);
+    if (wasHidden) focusOverlay();
   }
   function syncProgress() {
     if (collectionBlocked !== bridge.blocked()) {
