@@ -91,22 +91,15 @@ export function DonationPendingBadge({
         ? charityKeys.badge(role, accountID)
         : [...charityKeys.badge(role, accountID), revision],
     queryFn: async ({ signal }) => {
-      try {
-        if (!reviewOnly) return await getDonationBadge(role, signal);
-        const page = await getManagedDonationsPage(
-          role,
-          { review_status: 'any_pending' },
-          '1',
-          10,
-          signal,
-        );
-        return { pending_count: page.pagination.total_items, server_now: 0 };
-      } catch (error) {
-        if (!signal.aborted && (isUnauthorized(error) || isManagementForbidden(error))) {
-          setRevokedIdentity(identity);
-        }
-        throw error;
-      }
+      if (!reviewOnly) return getDonationBadge(role, signal);
+      const page = await getManagedDonationsPage(
+        role,
+        { review_status: 'any_pending' },
+        '1',
+        10,
+        signal,
+      );
+      return { pending_count: page.pagination.total_items, server_now: 0 };
     },
     enabled: eligible && !revoked && accountID !== '',
     retry: false,
@@ -130,7 +123,10 @@ export function DonationPendingBadge({
       void badge.refetch({ cancelRefetch: false });
     }
   }, [occluded, eligible, revoked, accountID, badge]);
+  // The dashboard can initiate the same read. Observe the shared result even
+  // when this component's query function did not run.
   const lost = isUnauthorized(badge.error) || isManagementForbidden(badge.error);
+  if (lost && !revoked) setRevokedIdentity(identity);
   useEffect(() => {
     if (!revoked) return;
     if (isUnauthorized(badge.error)) clearStationSession(client, role);

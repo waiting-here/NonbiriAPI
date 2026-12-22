@@ -66,13 +66,8 @@ export function AdminNavigation({
   const input = useRef<HTMLInputElement>(null);
   const nav = useRef<HTMLElement>(null);
   const [query, setQuery] = useState('');
-  const alerts = useAdminAlertPage(
-    accountId ? 'admin:' + accountId : undefined,
-    'false',
-    '1',
-    20,
-    Boolean(accountId),
-  );
+  const scope = accountId ? 'admin:' + accountId : '';
+  const alerts = useAdminAlertPage(scope || undefined, 'false', '1', 20, Boolean(accountId));
   const reports = useQuery({
     queryKey: reportPageKeys.badge(accountId || 'anonymous'),
     queryFn: ({ signal }) => getReportBadge(signal),
@@ -309,7 +304,7 @@ export function AdminNavigation({
                 return item.key === 'admin-charity' ? (
                   <div className="nb-admin-sidebar__row" key={item.key}>
                     {link}
-                    <DonationPendingBadge role="admin" accountID={accountId} onNavigate={follow} />
+                    <DonationPendingBadge role="admin" accountID={scope} onNavigate={follow} />
                   </div>
                 ) : (
                   link

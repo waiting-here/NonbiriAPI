@@ -374,7 +374,11 @@ export function AdminLayout() {
             className={`nb-admin-sidebar${menuOpen ? ' is-open' : ''}`}
             aria-label={t('admin.shell.navLabel')}
           >
-            <AdminNavigation key={toastIdentity} accountId={toastIdentity} onNavigate={closeMenu} />
+            <AdminNavigation
+              key={toastIdentity}
+              accountId={session.data.admin.username}
+              onNavigate={closeMenu}
+            />
             {menuOpen && <DrawerHeader onClose={closeMenu} />}
           </aside>
         </FocusScope>

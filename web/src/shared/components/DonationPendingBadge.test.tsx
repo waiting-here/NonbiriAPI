@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
-import { charityKeys } from '@shared/operations/charity';
+import { charityKeys, getDonationBadge } from '@shared/operations/charity';
 import { DonationPendingBadge } from './DonationPendingBadge';
 import { defaultStewardPermissions } from '@shared/operations/stewardPermissions';
 import * as donationPages from '@shared/operations/donationPages';
@@ -25,6 +25,45 @@ afterEach(() => {
 });
 
 describe('DonationPendingBadge', () => {
+  it.each([401, 403])(
+    'clears access when another view refreshes the shared count and gets %i',
+    async (status) => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockImplementationOnce(async () => jsonResponse(badge('3')))
+        .mockImplementation(async () =>
+          jsonResponse(
+            { error: { code: status === 401 ? 'unauthorized' : 'forbidden', message: 'denied' } },
+            status,
+          ),
+        );
+      vi.stubGlobal('fetch', fetchMock);
+      const account = 'admin:operator';
+      const { queryClient } = await renderWithProviders(
+        <DonationPendingBadge role="admin" accountID={account} />,
+        { station: 'admin', role: 'admin' },
+      );
+      expect(await screen.findByRole('link', { name: /follow-up \(3\)/ })).toBeVisible();
+      const sentinel = [...charityKeys.root('admin'), 'sentinel'];
+      queryClient.setQueryData(sentinel, { private: 'marker' });
+      const ordinary = ['admin', 'ordinary-page'];
+      queryClient.setQueryData(ordinary, { available: true });
+      await expect(
+        queryClient.fetchQuery({
+          queryKey: charityKeys.badge('admin', account),
+          queryFn: ({ signal }) => getDonationBadge('admin', signal),
+          staleTime: 0,
+        }),
+      ).rejects.toMatchObject({ status });
+      await waitFor(() => expect(screen.queryByRole('link')).not.toBeInTheDocument());
+      expect(queryClient.getQueryData(sentinel)).toBeUndefined();
+      expect(queryClient.getQueryData(ordinary)).toEqual(
+        status === 401 ? undefined : { available: true },
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('uses the same combined pending-review filter for the count and its destination after a grant revision', async () => {
     const page = vi.spyOn(donationPages, 'getManagedDonationsPage').mockResolvedValue({
       data: [],
