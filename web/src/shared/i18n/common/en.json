@@ -5056,6 +5056,11 @@
       }
     }
   },
+  "modelRevision": {
+    "failed": "Could not load the latest settings. Your draft is still here. Try again.",
+    "same": "Your draft matches the latest settings. No more changes to save.",
+    "review": "Loaded the latest settings and kept your edits. Review them before saving."
+  },
   "samplingPolicy": {
     "label": "Automatically ignore unsupported optional parameters",
     "help": "For Chat Completions and Responses. First try to keep every parameter. If no target can do so, omit only valid top-level values the caller supplied that a target explicitly cannot handle ({{names}}). Manual exclusions always apply. Results, reproducibility and usage may change.",
