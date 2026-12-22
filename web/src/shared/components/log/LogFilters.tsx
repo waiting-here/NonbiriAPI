@@ -1,6 +1,6 @@
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { Button, Field, FilterBar } from '@shared/components/ui';
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
@@ -95,21 +95,36 @@ export function LogFilters({
     setDraftTo(createTimeDraft(initialTo));
   }
 
+  // A second shortcut can fire before the router renders the first one.
+  // Compose only submitted changes. A new URL or account replaces this base.
+  const applied = useRef(state);
+  useLayoutEffect(() => {
+    applied.current = state;
+  }, [state]);
+
   const apply = (next: FilterState, partial = false, corrected?: string) => {
-    // A shortcut only changes its own field. Keep unfinished drafts and
-    // require the operator to resolve any other invalid fields in a link.
     const keep = partial
-      ? Object.entries(state.rejected ?? {}).filter(([key]) =>
+      ? Object.entries(applied.current.rejected ?? {}).filter(([key]) =>
           corrected === 'range' ? !isLogTimeParam(key) : key !== corrected,
         )
       : [];
-    setPendingOwnSeed(seed({ ...next, rejected: Object.fromEntries(keep) }));
+    const target = { ...next };
+    if (keep.length) target.rejected = Object.fromEntries(keep);
+    else delete target.rejected;
+    applied.current = target;
+    setPendingOwnSeed(seed(target));
     if (keep.length)
       onApply(
-        next,
+        target,
         keep.map(([name]) => name),
       );
-    else onApply(next);
+    else onApply(target);
+  };
+  const applyField = (name: string, value: string) => {
+    const filters = { ...applied.current.filters };
+    if (value) filters[name] = value;
+    else delete filters[name];
+    apply({ ...applied.current, filters }, true, name);
   };
   function hasDraft(name: string) {
     return (drafts[name] ?? '').trim() !== (state.filters[name] ?? state.rejected?.[name] ?? '');
@@ -121,7 +136,7 @@ export function LogFilters({
       if (!fields.some((field) => field.name === name)) return;
       if (hasDraft(name) && (drafts[name] ?? '').trim() !== value) setDetailConflict(name);
       else setDrafts((old) => ({ ...old, [name]: value }));
-      apply({ ...state, filters: { ...state.filters, [name]: value } }, true, name);
+      applyField(name, value);
     },
   }));
   function fieldError(field: LogFilterField) {
@@ -195,7 +210,7 @@ export function LogFilters({
       filters,
       fromUnix: from ?? undefined,
       toUnix: to ?? undefined,
-      range: from === null && to === null ? state.range : undefined,
+      range: from === null && to === null ? applied.current.range : undefined,
     });
   };
   const reset = () => {
@@ -276,10 +291,7 @@ export function LogFilters({
                 onChange={(event) => {
                   const value = event.target.value;
                   setDrafts((old) => ({ ...old, [field.name]: value }));
-                  const filters = { ...state.filters };
-                  if (value) filters[field.name] = value;
-                  else delete filters[field.name];
-                  apply({ ...state, filters }, true, field.name);
+                  applyField(field.name, value);
                 }}
               >
                 {state.rejected?.[field.name] !== undefined && (
@@ -346,7 +358,7 @@ export function LogFilters({
                 setDraftTo(createTimeDraft(null));
                 apply(
                   {
-                    filters: state.filters,
+                    filters: applied.current.filters,
                     fromUnix: undefined,
                     toUnix: undefined,
                     range: range.value,
@@ -420,7 +432,7 @@ export function LogFilters({
                     key: 'range',
                     label: t('common.logRolling', { range: t(appliedRange.key) }),
                     removeLabel: t('logs.removeFilter', { field: t(appliedRange.key) }),
-                    onRemove: () => apply({ ...state, range: undefined }, true),
+                    onRemove: () => apply({ ...applied.current, range: undefined }, true),
                   },
                 ]
               : []),
@@ -440,10 +452,8 @@ export function LogFilters({
                 ),
                 removeLabel: t('logs.removeFilter', { field: field.label }),
                 onRemove: () => {
-                  const filters = { ...state.filters };
-                  delete filters[field.name];
                   setDrafts((old) => ({ ...old, [field.name]: '' }));
-                  apply({ ...state, filters }, true);
+                  applyField(field.name, '');
                 },
               })),
             ...timeBounds.flatMap((bound) =>
@@ -456,7 +466,7 @@ export function LogFilters({
                       removeLabel: t('logs.removeFilter', { field: bound.label }),
                       onRemove: () => {
                         bound.setDraft(createTimeDraft(null));
-                        apply({ ...state, [bound.key]: undefined }, true);
+                        apply({ ...applied.current, [bound.key]: undefined }, true);
                       },
                     },
                   ],

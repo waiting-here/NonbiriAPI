@@ -1,8 +1,8 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { createRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../../test/unit/support';
-import { LogFilters, type LogFilterField } from './LogFilters';
+import { LogFilters, type LogFilterActions, type LogFilterField } from './LogFilters';
 import type { LogUrlState } from './useLogUrlState';
 
 const nativeOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
@@ -153,6 +153,88 @@ describe('shared log filters', () => {
       fromUnix: undefined,
       toUnix: undefined,
     });
+  });
+
+  it('composes edits made before navigation renders without submitting text drafts', async () => {
+    const onApply = vi.fn();
+    const actions = createRef<LogFilterActions>();
+    const state = { filters: { model: 'applied' }, fromUnix: 45, toUnix: 75 };
+    const choices: readonly LogFilterField[] = [
+      ...fields,
+      {
+        name: 'operation',
+        label: 'Service',
+        ariaLabel: 'Service',
+        options: [
+          { value: '', label: 'All' },
+          { value: 'chat_completions', label: 'Chat' },
+        ],
+      },
+      {
+        name: 'outcome',
+        label: 'Result',
+        ariaLabel: 'Result',
+        options: [
+          { value: '', label: 'All' },
+          { value: 'failed', label: 'Failed' },
+        ],
+      },
+    ];
+    const render = (next: Pick<LogUrlState, 'filters' | 'range' | 'fromUnix' | 'toUnix'>) => (
+      <LogFilters ref={actions} station="user" fields={choices} state={next} onApply={onApply} />
+    );
+    const view = await renderWithProviders(render(state), { station: 'user' });
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Last hour' }));
+    fireEvent.change(screen.getByLabelText('Service'), { target: { value: 'chat_completions' } });
+    fireEvent.change(screen.getByLabelText('Result'), { target: { value: 'failed' } });
+    const combined = {
+      filters: { model: 'applied', operation: 'chat_completions', outcome: 'failed' },
+      range: '1h' as const,
+      fromUnix: undefined,
+      toUnix: undefined,
+    };
+    expect(onApply).toHaveBeenLastCalledWith(combined);
+    view.rerender(render(combined));
+    expect(screen.getByLabelText('Model')).toHaveValue('draft');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Last hour filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Service filter' }));
+    act(() => actions.current!.fromDetail('status', '503'));
+    expect(onApply).toHaveBeenLastCalledWith({
+      filters: { model: 'applied', outcome: 'failed', status: '503' },
+      range: undefined,
+      fromUnix: undefined,
+      toUnix: undefined,
+    });
+
+    // History changes invalidate the pending shortcut, even for a private field.
+    view.rerender(render({ filters: { model: 'other' } }));
+    fireEvent.change(screen.getByLabelText('Result'), { target: { value: 'failed' } });
+    expect(onApply).toHaveBeenLastCalledWith({ filters: { model: 'other', outcome: 'failed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    fireEvent.change(screen.getByLabelText('Service'), { target: { value: 'chat_completions' } });
+    expect(onApply).toHaveBeenLastCalledWith({
+      filters: { operation: 'chat_completions' },
+      fromUnix: undefined,
+      toUnix: undefined,
+      range: undefined,
+    });
+  });
+
+  it('retains only the unresolved link errors across pending corrections', async () => {
+    const onApply = vi.fn();
+    const state = { filters: {}, rejected: { category: 'unknown', status: '40', range: 'wrong' } };
+    await renderWithProviders(
+      <LogFilters station="user" fields={fields} state={state} onApply={onApply} />,
+      { station: 'user' },
+    );
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'network' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Last hour' }));
+    expect(onApply).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filters: { category: 'network' }, range: '1h' }),
+      ['status'],
+    );
+    expect(state.rejected).toEqual({ category: 'unknown', status: '40', range: 'wrong' });
   });
 
   it('rebuilds drafts when navigation changes the applied URL', async () => {
