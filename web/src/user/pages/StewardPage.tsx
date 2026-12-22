@@ -106,6 +106,20 @@ export function StewardPage() {
     sections.find((value) => value === requestedTab) ??
     sections.find((value) => access[value]) ??
     'logs';
+  useEffect(() => {
+    if (section !== 'announcements' && section !== 'maintenance') return;
+    const refresh = () => {
+      if (document.visibilityState !== 'hidden') void refetchAuthority({ cancelRefetch: false });
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('pageshow', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('pageshow', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [section, refetchAuthority]);
   const reviewReturnTo = reviewReturnPath(location.state, 'steward');
   const browserReturnTo = browserAuditReturnPath(location.state, 'steward');
   const logReturnTo = logManagementReturnPath(location.state, 'steward', location.search);
@@ -380,6 +394,7 @@ export function StewardPage() {
                     key={`announcement:${authority.data.id}:${announcement}`}
                     role="steward"
                     account={authority.data.id}
+                    canManage={has('announcements.manage')}
                     announcementId={announcement}
                     backTo={
                       listReturnPath(location.state, '/steward') === '/steward'
@@ -392,6 +407,7 @@ export function StewardPage() {
                 ) : (
                   <AnnouncementManagement
                     key={`announcements:${authority.data.id}`}
+                    canManage={has('announcements.manage')}
                     role="steward"
                     account={authority.data.id}
                     onAuthorityLoss={authorityLoss}
@@ -402,6 +418,7 @@ export function StewardPage() {
               {section === 'maintenance' ? (
                 <MaintenancePanel
                   key={`maintenance:${authority.data.id}`}
+                  canEnable={has('maintenance.enable')}
                   role="steward"
                   onAuthorityLoss={authorityLoss}
                 />

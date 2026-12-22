@@ -64,12 +64,14 @@ interface AnnouncementCreateInput {
 
 export function AnnouncementManagement({
   role,
+  canManage = role === 'admin',
   account,
   sessionError,
   onAuthorityLoss,
   embedded = false,
 }: {
   role: ManagementRole;
+  canManage?: boolean;
   account: string | undefined;
   sessionError?: unknown;
   onAuthorityLoss?: () => void;
@@ -202,7 +204,7 @@ export function AnnouncementManagement({
   const original = uncertain ? create.variables : undefined;
   const changed = !!original && JSON.stringify(input) !== JSON.stringify(original);
   const submitCreate = (value: AnnouncementCreateInput) => {
-    if (create.isPending || create.isSuccess || !accountID || sessionError) return;
+    if (!canManage || create.isPending || create.isSuccess || !accountID || sessionError) return;
     setSeparate(false);
     create.mutate(value, {
       onSuccess: (receipt) => {
@@ -232,7 +234,10 @@ export function AnnouncementManagement({
   };
   if (isUnauthorized(authorityError) || isForbidden(authorityError))
     return <ErrorState error={authorityError} />;
-  const createAction = (
+  const intro = t(
+    canManage ? 'management.announcements.description' : 'management.announcements.readOnly',
+  );
+  const createAction = canManage && (
     <Button
       variant="primary"
       type="button"
@@ -268,17 +273,17 @@ export function AnnouncementManagement({
       {embedded ? (
         <SectionHead
           title={t('management.announcements.title')}
-          description={t('management.announcements.description')}
+          description={intro}
           actions={createAction}
         />
       ) : (
         <PageHeader
           title={t('management.announcements.title')}
-          description={t('management.announcements.description')}
+          description={intro}
           actions={createAction}
         />
       )}
-      {creating ? (
+      {canManage && creating ? (
         <Card>
           <h2>{t('management.announcements.newDraft')}</h2>
           <p>{t('management.announcements.draftHint')}</p>
@@ -580,7 +585,11 @@ export function AnnouncementManagement({
                               });
                             }}
                           >
-                            {t('management.announcements.edit')}
+                            {t(
+                              canManage
+                                ? 'management.announcements.edit'
+                                : 'management.announcements.readAction',
+                            )}
                           </Button>
                         ),
                       },
