@@ -48,7 +48,6 @@ import { CallerIdentity } from './CallerIdentity';
 import {
   roleLogExportPath,
   validateLogFilter,
-  LOG_FILTER_KEYS,
   logRequestID,
   type LogFiltersValue,
   type LogResultClass,
@@ -63,7 +62,7 @@ import { CopyValue } from '@shared/components/CopyValue';
 import { LogRecovery } from './LogRecovery';
 import { LogDetailPanel } from './LogDetailPanel';
 import { RequestRouteDecision } from './RequestRouteDecision';
-import { LogFilters, type LogFilterField } from './LogFilters';
+import { LogFilters, type LogFilterActions, type LogFilterField } from './LogFilters';
 import { LogOriginIdentity } from './LogOriginIdentity';
 import { LogResultBadge, logResult, logResultCopyKey } from './LogResult';
 import { LogTable, type LogColumn } from './LogTable';
@@ -960,10 +959,9 @@ function ScopedRoleLogPanel({
     });
   };
 
-  const filterBy = (field: string, value: string) => {
-    if (!LOG_FILTER_KEYS[role].some((name) => name === field)) return;
-    applyFilters({ ...urlState, filters: { ...urlState.filters, [field]: value } });
-  };
+  const filterActions = useRef<LogFilterActions>(null);
+  const filterBy = (field: string, value: string) =>
+    filterActions.current?.fromDetail(field, value);
   const routeSummary = (route: LogRouteKind) =>
     route === 'model_discovery'
       ? t('common.operations.logs.presentation.models')
@@ -1420,8 +1418,14 @@ function ScopedRoleLogPanel({
         className="log-export"
         label={<>{t('common.operations.logs.presentation.export')} ▾</>}
       >
+        <p className="log-export__scope">{t('logs.exportScope')}</p>
         {(['csv', 'json'] as const).map((format) => (
-          <a key={format} href={roleLogExportPath(role, exportFilters, format)} download>
+          <a
+            key={format}
+            href={roleLogExportPath(role, exportFilters, format)}
+            download
+            tabIndex={0}
+          >
             {t(
               format === 'csv'
                 ? 'common.operations.logs.presentation.exportCsv'
@@ -1646,6 +1650,7 @@ function ScopedRoleLogPanel({
         }
       >
         <LogFilters
+          ref={filterActions}
           onOpenRequest={openDetail}
           station={station}
           fields={fields}
@@ -1673,6 +1678,11 @@ function ScopedRoleLogPanel({
               </Button>
               {exportMenu}
             </div>
+            {!listComplete && (!exportFilters || hasRows) && (
+              <p className="log-results-notice">
+                {t(exportFilters ? 'logs.exportEarlier' : 'logs.exportWait')}
+              </p>
+            )}
           </div>
         )}
         {role === 'user' &&

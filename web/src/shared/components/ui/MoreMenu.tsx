@@ -146,12 +146,13 @@ export function DisclosureMenu({
   children: ReactNode;
 }) {
   const disclosure = useRef<HTMLDetailsElement>(null);
-  const [open, setOpen] = useState(false);
   useEffect(() => {
     const node = disclosure.current;
-    if (!open || !node) return;
+    if (!node) return;
+    // Native toggle events can be coalesced when a disclosure is reopened.
     const closeOutside = (event: Event) => {
-      if (event.target instanceof Node && !node.contains(event.target)) node.open = false;
+      if (node.open && event.target instanceof Node && !node.contains(event.target))
+        node.open = false;
     };
     const closeWithEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !node.open || event.defaultPrevented) return;
@@ -168,10 +169,19 @@ export function DisclosureMenu({
       document.removeEventListener('focusin', closeOutside);
       document.removeEventListener('keydown', closeWithEscape, true);
     };
-  }, [open]);
+  }, []);
   return (
     <details
       ref={disclosure}
+      onMouseDown={(event) => {
+        if (event.button !== 0 || !(event.target instanceof Element)) return;
+        const link = event.target.closest<HTMLAnchorElement>('a[download]');
+        if (!link) return;
+        // WebKit can focus an ancestor on mouse down (also after a tap).
+        // Keep focus inside until the native link receives its click.
+        event.preventDefault();
+        link.focus({ preventScroll: true });
+      }}
       className={`nb-more${className ? ` ${className}` : ''}`}
       onClick={(event) => {
         if (event.target instanceof Element && event.target.closest('a[download]')) {
@@ -179,7 +189,6 @@ export function DisclosureMenu({
           event.currentTarget.querySelector('summary')?.focus({ preventScroll: true });
         }
       }}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary
         className="nb-btn nb-btn--secondary nb-btn--sm"

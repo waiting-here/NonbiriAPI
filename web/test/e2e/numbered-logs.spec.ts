@@ -176,6 +176,118 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
 
 for (const role of ['user', 'admin', 'steward'] as const) {
   test(
+    role + ' preserves rejected filters and drafts while filtering from a request',
+    async ({ page }) => {
+      const { origin, guard } = await prepare(page, role, 'en', role === 'admin' ? 1440 : 390);
+      const path =
+        role === 'user' ? '/api/logs' : role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
+      const link = origin + (role === 'steward' ? '/steward?tab=logs&' : '/logs?');
+      const queries: URLSearchParams[] = [];
+      const request = {
+        ...row(role, 1),
+        ...(role === 'user' ? {} : { caller_identity: null }),
+        phase: 'pre_handler',
+        rejection_stage: 'preflight',
+        rejection_reason: 'invalid_request',
+        request_method: 'POST',
+        request_path: '/v1/chat/completions',
+        route_kind: 'openai_chat_completions',
+        caller_result_class: 'failed',
+        caller_status: 400,
+        caller_error_code: 'invalid_request',
+        attempt_count: '0',
+        usage: { ...usage, output_tokens: '0', total_tokens: '0' },
+      };
+      await page.route(
+        (url) => url.origin === origin && url.pathname.startsWith(path),
+        async (route) => {
+          const url = new URL(route.request().url());
+          if (url.pathname === path + '/' + request.id)
+            return route.fulfill({
+              json: {
+                request,
+                attempts: { data: [], next_cursor: null },
+                attempt_pagination: windowFor(0, 1, 20),
+              },
+            });
+          if (url.pathname === path) {
+            queries.push(url.searchParams);
+            return route.fulfill({
+              headers: { 'X-Nonbiri-Log-Window': '1799999101,1800000001' },
+              json: { data: [request], next_cursor: null, pagination: windowFor(1, 1, 20) },
+            });
+          }
+          return route.fallback();
+        },
+      );
+      const form = page.getByTestId('log-filters');
+      const code = form.locator('[name=error_code]');
+      const status = form.locator('[name=status]');
+      const other = form.locator(role === 'user' ? '[name=model]' : '[name=user_id]');
+      const lookup = page.locator('.log-lookup input');
+      await page.goto(
+        link + 'from=1797100040&to=1797100000&status=401&status=402&error_code=x&error_code=y',
+      );
+      await expect(code).toHaveAttribute('aria-invalid', 'true');
+      await expect(status).toHaveAttribute('aria-invalid', 'true');
+      await lookup.fill(request.id);
+      await lookup.press('Enter');
+      const dialog = page.getByRole('dialog');
+      const choose = dialog.getByRole('button', { name: 'Filter by this value' });
+      await dialog.getByText('Technical information', { exact: true }).click();
+      await choose.click();
+      await expect(dialog).toHaveCount(0);
+      await expect(code).toHaveValue('invalid_request');
+      await expect(status).toHaveAttribute('aria-invalid', 'true');
+      await expect(form.locator('[name=to]')).toHaveAttribute('aria-invalid', 'true');
+      expect(new URL(page.url()).searchParams.getAll('status')).toEqual(['401', '402']);
+      await page.getByRole('button', { name: 'Last 15 minutes' }).click();
+      await expect(status).toHaveAttribute('aria-invalid', 'true');
+      await expect(page.locator('.log-export')).toHaveCount(0);
+      expect(queries).toEqual([]);
+      await status.fill('400');
+      await status.press('Enter');
+      await expect(page.locator('.log-table tbody tr')).toHaveCount(1);
+      await other.fill(role === 'user' ? 'unsubmitted' : '17');
+      await code.fill('pending');
+      await page.locator('.log-table [data-inspect-id]').click();
+      await dialog.getByText('Technical information', { exact: true }).click();
+      await choose.click();
+      await expect(dialog).toHaveCount(0);
+      await expect(code).toHaveValue('pending');
+      await expect(other).toHaveValue(role === 'user' ? 'unsubmitted' : '17');
+      await expect(form.locator('.log-filters__pending')).toContainText('Your edit is still');
+      await expect(page.locator('[data-log-search-state=complete]')).toBeVisible();
+      for (const q of queries) {
+        expect(q.get('error_code')).toBe('invalid_request');
+        expect(q.get('lookback_seconds')).toBe('900');
+        expect(q.has('model') || q.has('user_id')).toBe(false);
+      }
+      expect(new URL(page.url()).searchParams.has('error_code')).toBe(false);
+      const trigger = page.locator('.log-export summary');
+      await trigger.click();
+      const anchor = page.locator('.log-export a[download][href*="export.csv"]');
+      await trigger.press('Tab');
+      await expect(anchor).toBeFocused();
+      const download = page.waitForEvent('download');
+      await anchor.click();
+      // Native Chromium downloads can bypass page routes, so inspect the
+      // browser's own download URL instead of a synthetic response name.
+      const file = new URL((await download).url());
+      await expect(trigger).toBeFocused();
+      expect(file.origin + file.pathname).toBe(origin + path + '/export.csv');
+      expect([...file.searchParams]).toHaveLength(4);
+      expect(Object.fromEntries(file.searchParams)).toEqual({
+        from: '1799999101',
+        to: '1800000001',
+        status: '400',
+        error_code: 'invalid_request',
+      });
+      guard.assertNone();
+    },
+  );
+
+  test(
     role + ' log filters keep complete pasted values and block invalid links',
     async ({ page }) => {
       const { origin, guard } = await prepare(
