@@ -158,6 +158,11 @@ func TestBrowserNextStepsForSignInAndVerification(t *testing.T) {
 			SetBrowserReason(writer, tc.reason)
 			WriteError(writer, New(tc.code, ""))
 			body := rec.Body.String()
+			help := tc.action == login || tc.name == "unknown"
+			if strings.Contains(body, `href="/api/config?view=terms-text"`) != help ||
+				strings.Contains(body, `href="/privacy"`) {
+				t.Fatalf("wrong help route for %s", tc.name)
+			}
 			if !strings.Contains(body, `nb-btn--primary" href="`+tc.action+`"`) ||
 				!strings.Contains(body, `href="`+home+`"`) ||
 				strings.Contains(body, `href="`+login+`"`) != (tc.action == login) {

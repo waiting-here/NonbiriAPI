@@ -48,6 +48,40 @@ describe('legal navigation', () => {
   });
 });
 
+it.each([
+  ['published', 'Changes and contact', 'contact'],
+  ['published', '变更与联系', 'contact'],
+  ['published', '使用规则', 'appeal'],
+  ['template', 'Changes and contact', 'template'],
+] as const)(
+  'helps visitors find %s terms without changing numbered links (%s)',
+  async (help, label, expected) => {
+    const url = window.location.href;
+    try {
+      window.history.replaceState(null, '', '/terms#contact');
+      const view = await renderWithProviders(
+        <LegalLayout documentKey="terms" help={help}>
+          <h2>Appeals</h2>
+          <p>Ask for review</p>
+          <h3>{label}</h3>
+          <p>Example</p>
+        </LegalLayout>,
+        { station: 'user', role: 'user', locale: 'en' },
+      );
+      const appeal = screen.getByRole('heading', { name: 'Appeals' });
+      const contact = screen.getByRole('heading', { name: label });
+      expect(contact).toHaveAttribute('id', 'terms-section-2');
+      if (expected === 'template') {
+        expect(contact).not.toHaveFocus();
+        expect(appeal).not.toHaveFocus();
+        expect(screen.getByText(view.i18n.t('user.legal.helpTemplate'))).toBeVisible();
+      } else expect(expected === 'contact' ? contact : appeal).toHaveFocus();
+    } finally {
+      window.history.replaceState(null, '', url);
+    }
+  },
+);
+
 function TranslatedLegal() {
   const { t } = useTranslation();
   return (

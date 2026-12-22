@@ -2,7 +2,7 @@
   "user": {
     "discordAccess": {
       "appeal": "Want to appeal?",
-      "contact": "Find contact details for the site operator",
+      "contact": "Look for contact or appeal options in the site terms",
       "frozen": "Your Discord account no longer meets this site's requirements",
       "unavailable": "Discord verification unavailable",
       "denied": "Check that you still belong to the required Discord servers and have the right roles.",
@@ -2048,6 +2048,8 @@
       "nav": "Account"
     },
     "legal": {
+      "helpTemplate": "This site has not published custom terms in this language. Try the other language or ask whoever shared the site link how to get help.",
+      "helpSearch": "Search this page for “contact” or “appeal”. If you find neither, ask whoever shared the site link how to get help.",
       "loadFailed": "We couldn't load the text published by this site.",
       "refreshFailed": "We couldn't check for updates. You're reading the last version loaded on this page.",
       "authoritativeNotice": "In the event of any conflict between language versions, the {{locale}} version prevails.",

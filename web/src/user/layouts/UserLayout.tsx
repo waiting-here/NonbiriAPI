@@ -188,7 +188,14 @@ export function UserLayout() {
       return;
     }
     if (pending !== 'export' && pending !== 'delete') return;
-    if (location.pathname === USER_ACCOUNT_PATH) return;
+    // Visitors must be able to read the operator's help even while a
+    // previous verification is waiting for the account page.
+    if (
+      location.pathname === USER_ACCOUNT_PATH ||
+      location.pathname === USER_TERMS_PATH ||
+      location.pathname === USER_PRIVACY_PATH
+    )
+      return;
     const hasElevated = document.cookie
       .split(';')
       .map((part) => part.trim())

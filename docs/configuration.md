@@ -318,7 +318,9 @@ RPM and concurrency settings update the shared in-process controllers immediatel
 
 The user site loads `GET /api/config?view=site` for the site name and logo, donation notices, `legal_authoritative_locale`, `maintenance_mode`, `registration_open`, `artwork_r18_disabled` and `announcement_epoch`. This view omits all four legal documents.
 
-Privacy and Terms share a separate request to `GET /api/config`, which also returns the four override strings. An empty string for the selected document and language selects the embedded template. If loading fails, readers can retry. If a refresh fails, the last successfully loaded version stays visible with a warning. Both user endpoints are available anonymously, including during maintenance.
+Privacy and Terms share a separate request to `GET /api/config`, which also returns the four override strings. An empty string for the selected document and language selects the embedded template. If loading fails, readers can retry. If a refresh fails, the last successfully loaded version stays visible with a warning. Both user views are available anonymously, including during maintenance.
+
+Sign-in help links to `/terms#contact`. Give your terms a clear heading such as “Contact” or “Appeals” so visitors can jump to it in either language. The link never treats a privacy address as an appeal channel. Without scripts, visitors can search the published terms via `GET /api/config?view=terms-text` on the user site.
 
 The admin host still serves the full projection at `GET /admin/api/config` after administrator authentication. These responses exclude operational rate limits, Discord gate IDs, alert preferences and secrets.
 

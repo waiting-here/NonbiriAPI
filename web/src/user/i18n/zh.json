@@ -2,7 +2,7 @@
   "user": {
     "discordAccess": {
       "appeal": "需要申诉？",
-      "contact": "查看管理员联系方式",
+      "contact": "在服务条款中查找联系或申诉方式",
       "frozen": "暂时不符合本站的 Discord 要求",
       "unavailable": "暂时无法确认 Discord 资格",
       "denied": "请检查自己是否仍在指定的 Discord 服务器里，并确认身份组是否符合要求。",
@@ -2048,6 +2048,8 @@
       "nav": "账号"
     },
     "legal": {
+      "helpTemplate": "本站未发布这个语言版本的自定义条款。可切换语言查看，或向提供本站链接的人询问求助渠道。",
+      "helpSearch": "可在页内搜索“联系”或“申诉”。若找不到，请向提供本站链接的人询问求助渠道。",
       "loadFailed": "暂时无法读取本站发布的正文。",
       "refreshFailed": "暂时无法检查更新，以下是上次成功加载的版本。",
       "authoritativeNotice": "如不同语言版本有冲突，以{{locale}}版本为准。",

@@ -13,6 +13,8 @@
     ? theme
     : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.addEventListener('DOMContentLoaded', () => {
+    const help = document.getElementById('browser-help');
+    if (help) help.href = '/terms#contact';
     const languageButton = document.getElementById('browser-language');
     const themeButton = document.getElementById('browser-theme');
     const sync = () => {

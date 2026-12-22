@@ -65,7 +65,7 @@ func TestFreshSiteConfigView(t *testing.T) {
 	if site := read("/api/config?view=site"); !maps.Equal(site, full) || len(site) != 9 {
 		t.Fatal("site response must omit only the four legal overrides")
 	}
-	for _, query := range []string{"", "view", "view=", "view=other", "view=site&view=site", "view=site&other=1", "view=site&", "view=site%"} {
+	for _, query := range []string{"", "view", "view=", "view=other", "view=site&view=site", "view=site&other=1", "view=site&", "view=site%", "view=terms-text&", "view=terms-text&code=1", "view=terms-text&view=site"} {
 		rec := testHTTPResponse(t, handler, http.MethodGet, auditUserHost, "/api/config?"+query)
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("query %q: status %d", query, rec.Code)
@@ -85,6 +85,49 @@ func TestFreshSiteConfigView(t *testing.T) {
 	}
 }
 
+func TestScriptFreeTermsUseOnlyPublishedTerms(t *testing.T) {
+	store := openBootstrapStore(t)
+	handler := freshSafeMux(auditConfig(), store)
+	const path = "/api/config?view=terms-text"
+	read := func() string {
+		t.Helper()
+		rec := testHTTPResponse(t, handler, http.MethodGet, auditUserHost, path)
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" ||
+			rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" ||
+			rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Fatalf("status=%d headers=%v", rec.Code, rec.Header())
+		}
+		if strings.Contains(rec.Body.String(), "privacy-only") {
+			t.Fatal("a privacy address must not become an appeal channel")
+		}
+		return rec.Body.String()
+	}
+	for key, value := range map[string]string{"legal_privacy_override_zh": "privacy-only", "legal_privacy_override_en": "privacy-only"} {
+		if err := store.SetSiteConfigValue(key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := read(); !strings.Contains(s, "求助渠道") || !strings.Contains(s, "not published") {
+		t.Fatal(s)
+	}
+	const raw = "## Alternate heading\n<script>literal</script> contact@example.invalid"
+	if err := store.SetSiteConfigValue("legal_terms_override_en", raw); err != nil {
+		t.Fatal(err)
+	}
+	if s := read(); !strings.Contains(s, raw) || strings.Contains(s, "not published") {
+		t.Fatal(s)
+	}
+	if err := store.SetSiteConfigValue("legal_terms_override_zh", "## 申诉\n站务处"); err != nil {
+		t.Fatal(err)
+	}
+	if s := read(); !strings.Contains(s, raw) || !strings.Contains(s, "站务处") {
+		t.Fatal(s)
+	}
+	if code := testApplicationRequest(t, handler, http.MethodGet, auditUserHost, path, "{}", nil, nil).Code; code != http.StatusBadRequest {
+		t.Fatalf("GET with body returned %d", code)
+	}
+}
+
 func TestPublicBootstrapCancellationReleasesPoolWait(t *testing.T) {
 	store := openBootstrapStore(t)
 	for _, endpoint := range []struct {
@@ -93,6 +136,7 @@ func TestPublicBootstrapCancellationReleasesPoolWait(t *testing.T) {
 	}{
 		{"/api/config", servePublicConfig},
 		{"/api/config?view=site", servePublicConfig},
+		{"/api/config?view=terms-text", servePublicConfig},
 		{"/admin/api/branding", servePublicBranding},
 	} {
 		t.Run(endpoint.path, func(t *testing.T) {
