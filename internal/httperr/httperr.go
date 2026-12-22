@@ -269,6 +269,9 @@ func writeError(w http.ResponseWriter, e Error, statusOverride *int, allowUpstre
 		e = sanitizeError(Localize(e, language), allowUpstreamContext)
 		w.Header().Set("Content-Language", language)
 	}
+	// Durable rejection recording can replace the original failure. Report
+	// only the validated source of the envelope we are about to send.
+	ReportErrorSource(w, status, e.Source)
 	if writeBrowserError(w, e, status) {
 		return
 	}
@@ -276,6 +279,22 @@ func writeError(w http.ResponseWriter, e Error, statusOverride *int, allowUpstre
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(Envelope{Error: e})
+}
+
+// ReportErrorSource forwards fixed error metadata through response wrappers
+// without adding a public header or exposing the envelope to the observer.
+func ReportErrorSource(w http.ResponseWriter, status int, source string) {
+	for w != nil {
+		if sink, ok := w.(interface{ ObserveErrorSource(int, string) }); ok {
+			sink.ObserveErrorSource(status, source)
+			return
+		}
+		wrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return
+		}
+		w = wrapper.Unwrap()
+	}
 }
 
 func sanitizeError(e Error, allowUpstreamContext bool) Error {

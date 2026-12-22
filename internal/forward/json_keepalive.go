@@ -105,6 +105,10 @@ func (w *jsonKeepaliveWriter) armHeartbeat() {
 
 func (w *jsonKeepaliveWriter) Header() http.Header { return w.header }
 
+func (w *jsonKeepaliveWriter) ObserveErrorSource(status int, source string) {
+	httperr.ReportErrorSource(w.writer, status, source)
+}
+
 func (w *jsonKeepaliveWriter) ErrorLanguage() string { return httperr.Language(w.writer) }
 
 func (w *jsonKeepaliveWriter) contextErrorLocked() error {

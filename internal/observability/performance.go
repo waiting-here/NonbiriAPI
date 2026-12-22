@@ -27,6 +27,7 @@ type performanceSeries struct {
 	slowMax                                          time.Duration
 	slowShape                                        *LogReadShape
 	lake                                             *LakeCheckpointPerformance
+	chat                                             *ChatPerformance
 	total, first                                     latencyHistogram
 	activeSince                                      time.Time
 	activeTime                                       time.Duration
@@ -89,6 +90,7 @@ type PerformanceRow struct {
 	Canceled        int64                      `json:"canceled,omitempty"`
 	Deadlines       int64                      `json:"deadlines,omitempty"`
 	SlowCount       int64                      `json:"slow_count,omitempty"`
+	Chat            *ChatPerformance           `json:"chat,omitempty"`
 	LakeCheckpoints *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
 	SlowestShape    *LogReadShape              `json:"slowest_shape,omitempty"`
 	Active          int64                      `json:"active"`
@@ -138,6 +140,8 @@ func NewPerformance() *Performance {
 }
 
 type performanceResult struct {
+	chat                       *chatSample
+	origin                     *chatOrigin
 	status                     int
 	checkpoint                 *checkpointSample
 	failed, canceled, deadline bool
@@ -174,6 +178,9 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 		if key.method != "" {
 			p.http.Active--
 			p.http.Completed++
+		}
+		if result.chat != nil {
+			s.addChat(result)
 		}
 		if result.checkpoint != nil {
 			s.addCheckpoint(result.status, result.checkpoint)
@@ -220,10 +227,18 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 				failed:   !returned || writer.status >= 500,
 				canceled: r.Context().Err() != nil,
 				status:   writer.status, checkpoint: checkpoint,
+				chat: writer.chat, origin: writer.origin,
 			})
 		}()
 		root := "http." + key.method + "." + key.route
 		ctx := context.WithValue(p.Context(r.Context()), connectionRootKey{}, root)
+		if key.method == http.MethodPost && key.route == "/v1/chat/completions" {
+			writer.chat, _ = ctx.Value(chatKey{}).(*chatSample)
+			if writer.chat == nil {
+				writer.chat = &chatSample{}
+				ctx = context.WithValue(ctx, chatKey{}, writer.chat)
+			}
+		}
 		if key.method == http.MethodPost && isCheckpoint(r.URL.Path) {
 			checkpoint = &checkpointSample{}
 			ctx = context.WithValue(ctx, checkpointKey{}, checkpoint)
@@ -272,7 +287,7 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 			ActiveMS: s.activeTime.Milliseconds(),
 			P50MS:    s.total.percentile(s.count, 50), P95MS: s.total.percentile(s.count, 95),
 			P99MS: s.total.percentile(s.count, 99), MaxMS: s.total.max.Milliseconds(),
-			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake,
+			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake, Chat: s.chat,
 		}
 		if key.method == "" {
 			row.Failures, row.ServerErrors = s.failed, 0
@@ -326,6 +341,8 @@ func (p *Performance) Run(ctx context.Context, stats func() (sql.DBStats, sql.DB
 
 type performanceWriter struct {
 	http.ResponseWriter
+	chat      *chatSample
+	origin    *chatOrigin
 	started   time.Time
 	first     time.Duration
 	status    int
@@ -336,6 +353,9 @@ func (w *performanceWriter) Unwrap() http.ResponseWriter { return w.ResponseWrit
 func (w *performanceWriter) WriteHeader(status int) {
 	if status >= 200 && !w.responded {
 		w.responded, w.status, w.first = true, status, time.Since(w.started)
+		if w.chat != nil {
+			w.origin = w.chat.pending.Load()
+		}
 	}
 	w.ResponseWriter.WriteHeader(status)
 }

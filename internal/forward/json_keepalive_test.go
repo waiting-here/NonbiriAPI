@@ -15,6 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/claim"
 	contract "github.com/waiting-here/NonbiriAPI/internal/connector/contract"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/transportpolicy"
 )
 
@@ -158,7 +159,21 @@ func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
 			defer request.Clear()
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
-			f.service.Chat(ctx, w, 1, request, nil, "application/json", "en")
+			perf := observability.NewPerformance()
+			handler := perf.Wrap(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+				observability.MarkChatIdentity(r.Context())
+				f.service.Chat(r.Context(), out, 1, request, nil, "application/json", "en")
+			}))
+			handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", nil))
+			var summary *observability.ChatPerformance
+			for _, row := range perf.Drain() {
+				if row.Chat != nil {
+					summary = row.Chat
+				}
+			}
+			if summary == nil || summary.Attempts != 2 || summary.AttemptedRequests != 1 || len(summary.Responses) != 0 {
+				t.Fatalf("late failures must not replace the heartbeat status: %+v", summary)
+			}
 			if calls != 2 || snapshots != 1 || w.Code != 200 || !json.Valid(w.Body.Bytes()) || len(f.claims.outcomes) != 2 {
 				t.Fatalf("calls=%d snapshots=%d status=%d body=%q outcomes=%+v", calls, snapshots, w.Code, w.Body.String(), f.claims.outcomes)
 			}
