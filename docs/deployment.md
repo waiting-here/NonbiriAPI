@@ -258,8 +258,10 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   retries for read-only, unfinished casts. A conflict alone cannot tell
   whether progress was lost.
 - For a request log search phase taking at least 500 ms, `slowest_shape`
-  describes the slowest qualifying sample that minute. Only filter presence
-  and page and time-range buckets appear. No filter values are captured.
+  describes the slowest qualifying sample that minute. Its duration is
+  `slow_max_ms`. The phase-wide `max_ms` can also include longer operations
+  without a search shape, such as an export. Only filter presence and page
+  and time-range buckets appear. No filter values are captured.
 
 For both `/admin/api/logs` and `/api/steward/logs`, the pressure monitor
 (`/pressure`), diagnostic storage summary (`/diagnostic-capacity`) and

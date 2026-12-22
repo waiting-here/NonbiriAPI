@@ -90,6 +90,7 @@ type PerformanceRow struct {
 	Canceled        int64                      `json:"canceled,omitempty"`
 	Deadlines       int64                      `json:"deadlines,omitempty"`
 	SlowCount       int64                      `json:"slow_count,omitempty"`
+	SlowMaxMS       int64                      `json:"slow_max_ms,omitempty"`
 	Chat            *ChatPerformance           `json:"chat,omitempty"`
 	LakeCheckpoints *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
 	SlowestShape    *LogReadShape              `json:"slowest_shape,omitempty"`
@@ -283,7 +284,9 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 		s.accrue(now)
 		row := PerformanceRow{
 			Route: key.route, Method: key.method, Completed: s.count,
-			ServerErrors: s.failed, Canceled: s.canceled, Deadlines: s.deadlines, SlowCount: s.slowCount, SlowestShape: s.slowShape, Active: s.active, Peak: s.peak,
+			ServerErrors: s.failed, Canceled: s.canceled, Deadlines: s.deadlines,
+			SlowCount: s.slowCount, SlowMaxMS: s.slowMax.Milliseconds(), SlowestShape: s.slowShape,
+			Active: s.active, Peak: s.peak,
 			ActiveMS: s.activeTime.Milliseconds(),
 			P50MS:    s.total.percentile(s.count, 50), P95MS: s.total.percentile(s.count, 95),
 			P99MS: s.total.percentile(s.count, 99), MaxMS: s.total.max.Milliseconds(),
