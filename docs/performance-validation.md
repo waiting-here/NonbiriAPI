@@ -31,9 +31,52 @@ check-in awards took a median of 21.41 and 8.36 ms over three passes. The
 sweep preserves the referenced headers. Compaction of new entries still checks
 each operation's conservation and balance before committing the batch.
 
+## Cleanup and foreground writes in v1.6.2
+
+A pass with no expired request logs can finish on a reader. When work exists,
+the writer selects and deletes a bounded batch in one transaction. The
+predicate still protects held and unfinished requests. Ledger cleanup
+checks balances and active challenges in its transaction. These changes do
+not move the cutoff, defer settlements or change the six-hour interval.
+
+A local Windows/amd64 test with Go 1.26.11 used four fresh synthetic databases.
+Each run processed 7,600 expired records, kept the same 20 recent records
+and reached the same sequence (15,216). The ten-second load combined 24
+fishing clients with 60 page reads per second and recorded 744 requests.
+The variants ran in the order shown. Times are milliseconds.
+
+| Run | Cleanup elapsed | Writer pool wait, sum | HTTP p95 | HTTP requests at least 20 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Previous, first | 6,647 | 2,467 | 16.4 | 23 |
+| Batched, first | 6,259 | 2,067 | 14.9 | 9 |
+| Batched, second | 6,356 | 2,230 | 15.4 | 14 |
+| Previous, second | 6,495 | 2,251 | 14.7 | 11 |
+
+The two batched runs together took 4.0% less elapsed cleanup time and
+accumulated 8.9% less writer wait. The faster previous run had a lower
+HTTP p95 than either batched run. The comparison does not establish a
+general improvement in tail latency. When testing on a different workload,
+verify the retained set, balances, holds and cleanup progress as well as
+the [writer measurements](deployment.md#reading-the-minute-aggregates).
+
 ## Request log searches
 
-With Go 1.26.11, run the search experiment on a local temporary database.
+In v1.6.2, bounded probes choose between starting with a small set of
+matching attempts and walking a narrow log time range. The final predicate
+counts the complete visible result. Separate attempts on one request can
+satisfy separate filters. Page membership, background searches and exports
+use the same criteria. New indexes have a disk and write cost.
+
+In a 144,000-row synthetic fixture the median time for choosing a plan,
+counting and selecting IDs for a busy endpoint over the final 15 minutes
+fell from 170.64 ms to 6.68 ms. With updated planner statistics, the same
+comparison was 172.16 ms and 6.20 ms. Both paths had the candidate indexes,
+one warm-up and five measured runs. The final 500 rows included six
+attempts per completed request. The test checked all expected IDs independently
+and excluded display-column loading. Do not interpret it as end-to-end latency.
+
+The following separate experiment examines the earlier indexes for status
+and model filters. With Go 1.26.11, run it on a local temporary database.
 
 ```sh
 NONBIRI_LOG_SEARCH_SCALE=1 GOTOOLCHAIN=local CGO_ENABLED=0 GOMAXPROCS=3 \

@@ -220,6 +220,8 @@ A proxy correction affects new captures. Source records retain the selected addr
 
 Model calls allow up to 900 seconds for upstream response headers and 1200 seconds for the whole logical request, including retries and streaming. Keep proxy timeouts at least 1200 seconds. These are application defaults, not editable site settings. Model discovery retains its separate five-minute worker budget.
 
+### Reading the minute aggregates
+
 The process logger emits a `runtime performance` aggregate at INFO once per minute.
 Fixed route groups contain completed, active, peak, server-error and cancellation
 counts, plus duration p50/p95/p99 and maximum in milliseconds. Percentiles are
@@ -231,6 +233,34 @@ and `http.peak` is the true simultaneous peak across routes. Do not sum route
 peaks. Proxy refusals that never reach the process are outside these counters.
 Long streams span windows and complete when their handler returns.
 
+In v1.6.2, `writer_version: 2` adds writer occupancy and the following
+breakdowns in `routes`. When comparing releases, group the new routes such
+as `/api/gacha/actions` and `/api/rewards/redeem` with their former
+`/api/other` bucket.
+
+- For POST `/v1/chat/completions`, `chat.attempted_requests` counts requests
+  that entered a connector. `connector_attempts` counts each entry including
+  retries. These are counted on completion and do not prove provider receipt.
+  `no_status` counts requests that finished without an observed HTTP status.
+  Each of 401, 429 and 503 in `chat.responses` has its own `total`. Its parts
+  are `platform_before_identity`, `platform_before_attempt`,
+  `platform_after_attempt`, `upstream_after_attempt` and `unclassified`.
+  Missing or inconsistent evidence stays unclassified. A later stream error
+  cannot replace a 200 already sent to the client.
+- For POST `game.lake-notes`, divide `lake_checkpoints.conflicts` by
+  `lake_checkpoints.completed` to measure 409s among saves. Exclude empty
+  windows and sum counts before dividing. Each conflict has one entry in
+  `reasons` for a reused key with changed input (`receipt`), changed control
+  or revision (`changed`), an ended or paused cast (`ended`, `paused`),
+  discontinuous input (`input`), progress ahead of the clock (`clock`),
+  a replay after control changed (`replay_changed`) or `other`. The 200
+  counters `stopped` and `readonly_replays` distinguish first replies from
+  retries for read-only, unfinished casts. A conflict alone cannot tell
+  whether progress was lost.
+- For a request log search phase taking at least 500 ms, `slowest_shape`
+  describes the slowest qualifying sample that minute. Only filter presence
+  and page and time-range buckets appear. No filter values are captured.
+
 For both `/admin/api/logs` and `/api/steward/logs`, the pressure monitor
 (`/pressure`), diagnostic storage summary (`/diagnostic-capacity`) and
 request detail (`/{id}`) have separate timers. Through v1.6.0 the detail
@@ -241,6 +271,15 @@ timer included all three. Compare like operations across the same time window.
 under `db_pools.writer` and `db_pools.reader` as `waits,wait_ms,in_use,open`.
 Wait time sums all waiters and can exceed wall time; a fall in writer waiting
 must be compared with reader waiting too. Pool sizes remain one and two.
+
+Use `occupancy.hold.<root>` to measure time with a writer connection checked
+out, including work outside transactions. The root identifies a known
+`operation.<name>`, `retention.<domain>`, `worker.<job>` or
+`http.<method>.<route>`. Include `unclassified` when summing hold time.
+For a busy root, inspect `occupancy.<phase>.<root>` for `transaction`,
+`commit`, `rollback`, `exec`, `rows`, `prepare` or `ping`. These phases
+can overlap each other and the hold. Sum only hold rows for occupied time
+and compare their `active_ms` with the window length and writer wait time.
 
 `connection.<operation>` measures connection acquisition; `transaction.<operation>`
 measures work from begin through commit/rollback and connection return. Fixed
