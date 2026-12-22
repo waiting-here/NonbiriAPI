@@ -47,6 +47,15 @@ function catalogModel(overrides: Record<string, unknown> = {}) {
     level_allowed: true,
     currently_available: true,
     availability: 'available',
+    available_types:
+      overrides.currently_available === false
+        ? []
+        : (overrides.model_types ?? ['chat_completions', 'embeddings']),
+    available_for_me: (overrides.availability ?? 'available') === 'available',
+    usable_types:
+      (overrides.availability ?? 'available') === 'available'
+        ? (overrides.model_types ?? ['chat_completions', 'embeddings'])
+        : [],
     ...overrides,
   };
 }
@@ -158,12 +167,24 @@ describe('charity catalog normalizer', () => {
     ).toThrow();
     expect(() =>
       normalizeCharityCatalog(
-        catalogPage([catalogModel({ availability: 'available', currently_available: false })]),
+        catalogPage([
+          catalogModel({
+            availability: 'available',
+            currently_available: false,
+            available_types: ['embeddings'],
+          }),
+        ]),
       ),
     ).toThrow();
     expect(() =>
       normalizeCharityCatalog(
-        catalogPage([catalogModel({ availability: 'no_usable_key', currently_available: true })]),
+        catalogPage([
+          catalogModel({
+            availability: 'no_usable_key',
+            currently_available: true,
+            available_for_me: true,
+          }),
+        ]),
       ),
     ).toThrow();
   });
@@ -176,6 +197,25 @@ describe('charity catalog normalizer', () => {
     expect(result.pricing).toEqual(normalizeCharityCatalog(catalogPage()).models[0].pricing);
   });
 
+  it('checks site supply and the caller subset against the selected operation', () => {
+    const own = catalogModel({
+      usable_types: ['embeddings'],
+      available_for_me: false,
+      availability: 'no_usable_key',
+    });
+    const page = catalogPage([own]);
+    expect(normalizeCharityCatalog(page, 'chat_completions').models[0]).toMatchObject({
+      availableForMe: false,
+      currentlyAvailable: true,
+      usableTypes: ['embeddings'],
+    });
+    expect(() => normalizeCharityCatalog(page, 'embeddings')).toThrow();
+    for (const bad of [['rerank'], ['embeddings', 'embeddings'], ['chat_completions'], [null]]) {
+      expect(() =>
+        normalizeCharityCatalog(catalogPage([{ ...own, usable_types: bad }]), 'chat_completions'),
+      ).toThrow();
+    }
+  });
   it('keeps resource availability independent from the reader level', () => {
     expect(
       normalizeCharityCatalog(
@@ -272,6 +312,7 @@ describe('charity catalog request', () => {
       query: 'public',
       allowedForMe: 'false',
       allowedLevel: '3',
+      availableForMe: 'all',
       currentlyAvailable: 'true',
       modelType: 'embeddings',
     });
@@ -296,6 +337,7 @@ describe('charity catalog request', () => {
       query: '',
       allowedForMe: 'all',
       allowedLevel: 'all',
+      availableForMe: 'all',
       currentlyAvailable: 'all',
       modelType: 'all',
     });
@@ -314,6 +356,7 @@ describe('charity catalog request', () => {
         query: '界'.repeat(129),
         allowedForMe: 'all',
         allowedLevel: 'all',
+        availableForMe: 'all',
         currentlyAvailable: 'all',
         modelType: 'all',
       }),
@@ -325,6 +368,7 @@ describe('charity catalog request', () => {
         query: 'bad\u0000query',
         allowedForMe: 'all',
         allowedLevel: 'all',
+        availableForMe: 'all',
         currentlyAvailable: 'all',
         modelType: 'all',
       }),
@@ -336,6 +380,7 @@ describe('charity catalog request', () => {
         query: '',
         allowedForMe: 'all',
         allowedLevel: 'all',
+        availableForMe: 'all',
         currentlyAvailable: 'all',
         modelType: 'unknown' as CatalogModelTypeFilter,
       }),

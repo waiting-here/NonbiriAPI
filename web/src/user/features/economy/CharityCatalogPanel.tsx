@@ -50,6 +50,7 @@ const AVAILABILITY_COPY: Record<CatalogAvailability, string> = {
   feature_disabled: 'user.charity.catalog.availability.feature_disabled',
   model_disabled: 'user.charity.catalog.availability.model_disabled',
   level_denied: 'user.charity.catalog.availability.level_denied',
+  charity_suspended: 'user.charity.catalog.suspended',
   no_usable_key: 'user.charity.catalog.availability.no_usable_key',
   available: 'user.charity.catalog.availability.available',
 };
@@ -57,6 +58,7 @@ const AVAILABILITY_TONE: Record<CatalogAvailability, StatusTone> = {
   feature_disabled: 'bad',
   model_disabled: 'neutral',
   level_denied: 'neutral',
+  charity_suspended: 'warn',
   no_usable_key: 'warn',
   available: 'ok',
 };
@@ -81,6 +83,7 @@ function CatalogFilters({
   onAccessChange,
   onLevelChange,
   onAvailabilityChange,
+  onCallerAvailabilityChange,
   onModelTypeChange,
   onClear,
 }: {
@@ -90,6 +93,7 @@ function CatalogFilters({
   onAccessChange: (value: CatalogAccessFilter) => void;
   onLevelChange: (value: CatalogLevelFilter) => void;
   onAvailabilityChange: (value: CatalogAvailabilityFilter) => void;
+  onCallerAvailabilityChange: (value: CatalogAvailabilityFilter) => void;
   onModelTypeChange: (value: CatalogModelTypeFilter) => void;
   onClear: () => void;
 }) {
@@ -208,6 +212,20 @@ function CatalogFilters({
             onRemove: () => onAvailabilityChange('all'),
           },
         ]),
+    ...(filter.availableForMe === 'all'
+      ? []
+      : [
+          {
+            key: 'caller-availability',
+            label: t(
+              filter.availableForMe === 'true'
+                ? 'user.charity.catalog.canUse'
+                : 'user.charity.catalog.cannotUse',
+            ),
+            removeLabel: t('user.charity.catalog.clearMySupply'),
+            onRemove: () => onCallerAvailabilityChange('all'),
+          },
+        ]),
     ...(filter.allowedLevel === 'all'
       ? []
       : [
@@ -299,6 +317,17 @@ function CatalogFilters({
                 { value: 'all', label: t('user.charity.catalog.availabilityAll') },
                 { value: 'true', label: t('user.charity.catalog.availabilityAllowed') },
                 { value: 'false', label: t('user.charity.catalog.availabilityDenied') },
+              ],
+            )}
+            {select(
+              'availableForMe',
+              t('user.charity.catalog.mySupply'),
+              filter.availableForMe,
+              onCallerAvailabilityChange,
+              [
+                { value: 'all', label: t('user.charity.catalog.availabilityAll') },
+                { value: 'true', label: t('user.charity.catalog.canUse') },
+                { value: 'false', label: t('user.charity.catalog.cannotUse') },
               ],
             )}
             {select(
@@ -397,6 +426,7 @@ export function CharityCatalogPanel({
       query: '',
       allowedForMe: 'all',
       currentlyAvailable: 'all',
+      availableForMe: 'all',
       allowedLevel: 'all',
       modelType: 'all',
     });
@@ -410,6 +440,7 @@ export function CharityCatalogPanel({
     filter.allowedForMe !== 'all' ||
     filter.allowedLevel !== 'all' ||
     filter.currentlyAvailable !== 'all' ||
+    filter.availableForMe !== 'all' ||
     filter.modelType !== 'all';
   const changePage = (page: string) => {
     setExpanded(new Set());
@@ -420,6 +451,7 @@ export function CharityCatalogPanel({
     <Card className="economy-catalog-card">
       <h2>{t('user.charity.catalog.title')}</h2>
       <p className="nb-sub">{t('user.charity.catalog.pricingHelp')}</p>
+      <p className="nb-small nb-muted">{t('user.charity.catalog.supplyHelp')}</p>
       <CatalogFilters
         filter={filter}
         issues={urlState.issues}
@@ -427,6 +459,7 @@ export function CharityCatalogPanel({
         onAccessChange={changeAccess}
         onLevelChange={changeLevel}
         onAvailabilityChange={changeAvailability}
+        onCallerAvailabilityChange={(availableForMe) => updateFilter({ availableForMe })}
         onModelTypeChange={changeModelType}
         onClear={clearFilters}
       />
@@ -454,9 +487,11 @@ export function CharityCatalogPanel({
                 body={
                   filter.query
                     ? t('user.charity.presentation.noSearchMatch', { query: filter.query })
-                    : hasCatalogFilters
-                      ? t('user.charity.presentation.filteredEmpty')
-                      : t('user.charity.catalog.emptyBody')
+                    : filter.availableForMe === 'true'
+                      ? t('user.charity.catalog.noSupply')
+                      : hasCatalogFilters
+                        ? t('user.charity.presentation.filteredEmpty')
+                        : t('user.charity.catalog.emptyBody')
                 }
                 action={
                   filter.query ? (
@@ -467,6 +502,15 @@ export function CharityCatalogPanel({
                     >
                       {t('user.charity.presentation.clearSearch')}
                     </button>
+                  ) : filter.availableForMe === 'true' ? (
+                    <div className="nb-actions">
+                      <Button type="button" variant="secondary" disabled={busy} onClick={retry}>
+                        {t('common.retry')}
+                      </Button>
+                      <Button type="button" variant="secondary" onClick={clearFilters}>
+                        {t('user.charity.presentation.showAll')}
+                      </Button>
+                    </div>
                   ) : hasCatalogFilters ? (
                     <button
                       type="button"
@@ -532,11 +576,21 @@ export function CharityCatalogPanel({
                     key: 'status',
                     header: t('user.charity.presentation.status'),
                     cell: 'status',
-                    render: (model) => (
-                      <StatusBadge tone={AVAILABILITY_TONE[model.availability]}>
-                        {t(AVAILABILITY_COPY[model.availability])}
-                      </StatusBadge>
-                    ),
+                    render: (model) => {
+                      const partial =
+                        filter.modelType === 'all' &&
+                        model.availableForMe &&
+                        model.usableTypes.length < model.modelTypes.length;
+                      return (
+                        <StatusBadge
+                          tone={partial ? 'warn' : AVAILABILITY_TONE[model.availability]}
+                        >
+                          {partial
+                            ? t('user.charity.catalog.partial')
+                            : t(AVAILABILITY_COPY[model.availability])}
+                        </StatusBadge>
+                      );
+                    },
                   },
                   {
                     key: 'price',
@@ -622,16 +676,37 @@ export function CharityCatalogPanel({
                             : 'user.charity.catalog.deniedForMe',
                         )}
                       </p>
-                      {!model.levelAllowed ? (
-                        <p>
-                          {t('user.charity.catalog.resourceAvailability')}:{' '}
-                          {t(
-                            model.currentlyAvailable
-                              ? 'user.charity.catalog.currentlyAvailable'
-                              : 'user.charity.catalog.currentlyUnavailable',
-                          )}
-                        </p>
-                      ) : null}
+                      <p>
+                        {t(
+                          model.currentlyAvailable
+                            ? 'user.charity.catalog.currentlyAvailable'
+                            : 'user.charity.catalog.currentlyUnavailable',
+                        )}
+                      </p>
+                      <ul
+                        className="charity-operation-supply"
+                        aria-label={t('user.charity.catalog.resourceAvailability')}
+                      >
+                        {model.modelTypes.map((type) => (
+                          <li key={type}>
+                            <strong>{t(MODEL_TYPE_GROUP_LABEL_KEYS[type])}</strong>
+                            <span>
+                              {t(
+                                model.availableTypes.includes(type)
+                                  ? 'user.charity.catalog.siteYes'
+                                  : 'user.charity.catalog.siteNo',
+                              )}
+                            </span>
+                            <span>
+                              {t(
+                                model.usableTypes.includes(type)
+                                  ? 'user.charity.catalog.canUse'
+                                  : 'user.charity.catalog.cannotUse',
+                              )}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
                     </section>
                   ) : null
                 }
@@ -658,6 +733,7 @@ export function CharityCatalogPanel({
         accountId={accountID}
         modelName={preflightModel?.fullName ?? null}
         modelTypes={preflightModel?.modelTypes}
+        initialType={filter.modelType === 'all' ? undefined : filter.modelType}
       />
     </Card>
   );

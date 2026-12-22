@@ -104,6 +104,7 @@ export type AutomaticAction = (typeof AUTOMATIC_ACTIONS)[number];
 
 interface LogRowCommon {
   rejection_detail?: RejectionDetail | null;
+  suggest_model_change?: boolean;
   requested_streaming?: boolean | null;
   automatic_actions?: AutomaticAction[] | null;
   phase: 'handler' | 'pre_handler';
@@ -303,6 +304,7 @@ const COMMON_ROW_FIELDS = [
   'requested_streaming',
   'automatic_actions',
   'rejection_detail',
+  'suggest_model_change',
 ] as const;
 const ATTEMPT_FIELDS = [
   'attempt_seq',
@@ -565,6 +567,7 @@ function commonRow(root: WireRecord, redactedDisplay = false): LogRowCommon {
   return {
     ...rejection(root),
     rejection_detail: rejectionDetail(root),
+    ...(root.suggest_model_change === true ? { suggest_model_change: true } : {}),
     requested_streaming:
       root.requested_streaming == null
         ? null

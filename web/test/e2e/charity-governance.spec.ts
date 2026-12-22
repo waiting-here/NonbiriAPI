@@ -283,6 +283,9 @@ function catalogModel(id: string, model: string, overrides: JSONRecord = {}): JS
     allowed_levels: [1, 3, 5],
     level_allowed: true,
     currently_available: true,
+    available_types: ['chat_completions', 'embeddings'],
+    available_for_me: true,
+    usable_types: ['chat_completions', 'embeddings'],
     availability: 'available',
     ...overrides,
   };

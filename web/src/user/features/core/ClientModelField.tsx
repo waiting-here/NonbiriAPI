@@ -3,7 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { CopyValue } from '@shared/components/CopyValue';
 import { Button, Fold, Sheet, Tabs } from '@shared/components/ui';
 import { MODEL_TYPE_LABEL_KEYS, MODEL_TYPE_PATHS, type ModelType } from '@shared/modelTypes';
-import { ClientSetupPresets, sampleRequest } from './ClientSetupPresets';
+import { Link } from 'react-router';
+import { ClientSetupPresets } from './ClientSetupPresets';
+import { useModelPreflight } from './modelPreflight';
+import { RequestExample } from './RequestExample';
+import { debugTarget, useSetupReturn } from './setupReturn';
 import { CoreErrorPanel, CoreLoading } from './components';
 import type { CatalogView, ClientModel, ModelBrowserProps, Source } from './ClientModelBrowser';
 
@@ -29,51 +33,60 @@ function ModelBrowserContent({
 
 const initialView: CatalogView = { page: '1', pageSize: 10, query: '', draft: '' };
 
-function ModelUsage({ model }: { model: ClientModel }) {
+function ModelUsage({
+  open,
+  model,
+  accountId,
+  remember,
+}: {
+  open: boolean;
+  model: ClientModel;
+  accountId: string;
+  remember: ReturnType<typeof useSetupReturn>['remember'];
+}) {
   const { t } = useTranslation();
-  const [selected, setSelected] = useState<ModelType>();
-  const type = selected && model.types.includes(selected) ? selected : model.types[0];
-  const example = type ? sampleRequest(type, model.name, t('user.core.keys.sampleInput')) : null;
+  const [selected, setSelected] = useState<ModelType | undefined>(model.type);
+  const preflight = useModelPreflight(accountId, open ? model.name : undefined, selected);
+  const data = preflight.error ? undefined : preflight.data;
+  const types = data?.modelTypes ?? model.types;
+  const type = selected ?? data?.usableTypes[0] ?? types[0];
   return (
-    <Fold plain lazy title={t('user.core.keys.supportedPaths')}>
+    <>
       <ul className="api-model-paths">
-        {model.types.map((supported) => (
+        {types.map((supported) => (
           <li key={supported}>
-            <span>{t(MODEL_TYPE_LABEL_KEYS[supported])}</span>
+            <span>
+              {t(MODEL_TYPE_LABEL_KEYS[supported])}
+              {data &&
+                !data.usableTypes.includes(supported) &&
+                ' · ' + t('user.core.preflight.statusUnavailable')}
+            </span>
             <code>{MODEL_TYPE_PATHS[supported]}</code>
           </li>
         ))}
       </ul>
-      {type && example ? (
-        <div className="api-model-example">
-          {model.types.length > 1 ? (
-            <select
-              aria-label={t('user.core.keys.supportedPaths')}
-              value={type}
-              onChange={(event) => setSelected(event.target.value as ModelType)}
-            >
-              {model.types.map((item) => (
-                <option key={item} value={item}>
-                  {t(MODEL_TYPE_LABEL_KEYS[item])}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          {example.body ? <h4>{t('user.core.keys.exampleBody')}</h4> : null}
-          <p className="nb-small nb-muted">
-            {t('user.core.keys.exampleBilling', { path: MODEL_TYPE_PATHS[type] })}
-          </p>
-          {example.body ? (
-            <CopyValue
-              value={JSON.stringify(example.body, null, 2)}
-              label={t('user.core.keys.exampleBody')}
-              variant="secondary"
-            />
-          ) : null}
-          <CopyValue value={example.curl} label="cURL" variant="secondary" />
-        </div>
-      ) : null}
-    </Fold>
+      {preflight.error && (
+        <CoreErrorPanel compact error={preflight.error} onRetry={() => void preflight.refetch()} />
+      )}
+      <RequestExample
+        showPath={false}
+        name={model.name}
+        types={types}
+        type={type}
+        onChange={setSelected}
+        data={data}
+      />
+      {type && types.includes(type) && (
+        <Link
+          to={debugTarget(model.name, type)}
+          className="nb-btn nb-btn--secondary"
+          state={{ fromSetup: true }}
+          onClick={() => remember({ name: model.name, types, type })}
+        >
+          {t('user.core.preflight.openDebug')}
+        </Link>
+      )}
+    </>
   );
 }
 
@@ -83,7 +96,9 @@ export function ClientModelField({ accountId }: { accountId: string }) {
   const openBrowser = () => setBrowserModule(loadModelBrowser());
   const [source, setSource] = useState<Source>('charity');
   const [views, setViews] = useState({ charity: initialView, own: initialView });
-  const [selected, setSelected] = useState<ClientModel>();
+  const { saved, remember, clear } = useSetupReturn(accountId, 'keys');
+  const [selected, setSelected] = useState<ClientModel | undefined>(saved);
+  const [showAPIs, setShowAPIs] = useState(Boolean(saved));
   return (
     <div className="api-client-row">
       <h3>{t('user.core.keys.modelName')}</h3>
@@ -102,12 +117,22 @@ export function ClientModelField({ accountId }: { accountId: string }) {
         </div>
         {selected ? (
           <>
-            <ClientSetupPresets
-              modelName={selected.name}
-              modelTypes={selected.types}
-              showCurl={false}
-            />
-            <ModelUsage model={selected} />
+            <ClientSetupPresets modelName={selected.name} modelTypes={selected.types} />
+            <Fold
+              plain
+              lazy
+              key={selected.name}
+              open={showAPIs}
+              onOpenChange={setShowAPIs}
+              title={t('user.core.keys.supportedPaths')}
+            >
+              <ModelUsage
+                open={showAPIs}
+                model={selected}
+                accountId={accountId}
+                remember={remember}
+              />
+            </Fold>
           </>
         ) : null}
       </div>
@@ -144,6 +169,8 @@ export function ClientModelField({ accountId }: { accountId: string }) {
                   }))
                 }
                 onChoose={(model) => {
+                  clear();
+                  setShowAPIs(false);
                   setSelected(model);
                   setBrowserModule(undefined);
                 }}

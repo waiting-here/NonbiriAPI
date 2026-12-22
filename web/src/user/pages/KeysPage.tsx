@@ -322,7 +322,7 @@ export function CallerKeyPanel({
             <div className="api-client-row__value">
               <ApiAddressCopy accountId={accountId} />
               <Fold plain lazy title={text('clientPresetsFold')}>
-                <ClientSetupPresets showCurl={false} />
+                <ClientSetupPresets />
               </Fold>
             </div>
           </div>

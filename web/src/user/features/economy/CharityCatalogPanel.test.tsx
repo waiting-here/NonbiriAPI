@@ -49,6 +49,15 @@ function catalogModel(
     level_allowed: true,
     currently_available: true,
     availability: 'available',
+    available_types:
+      overrides.currently_available === false
+        ? []
+        : (overrides.model_types ?? ['chat_completions', 'embeddings']),
+    available_for_me: (overrides.availability ?? 'available') === 'available',
+    usable_types:
+      (overrides.availability ?? 'available') === 'available'
+        ? (overrides.model_types ?? ['chat_completions', 'embeddings'])
+        : [],
     ...overrides,
   };
 }

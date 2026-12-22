@@ -32,6 +32,7 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
           currently_available: false,
           availability,
           model_types: found ? ['chat_completions'] : [],
+          usable_types: [],
           requested_type_supported: false,
         }),
       ),
@@ -70,6 +71,8 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
           currently_available: true,
           availability: 'available',
           model_types: ['chat_completions', 'responses'],
+          usable_types: ['chat_completions', 'responses'],
+          chat_minimum_chars: 20,
           requested_type_supported: true,
         });
       }),
@@ -111,7 +114,7 @@ describe('ModelPreflightSheet and ClientSetupPresets', () => {
     expect(dialog.getByRole('button', { name: 'Copy cURL' })).toBeVisible();
     expect(dialog.getByRole('link', { name: 'Open request debugging' })).toHaveAttribute(
       'href',
-      `/debug?model=${encodeURIComponent('[公益]openai/gpt-5.4')}`,
+      `/debug?model=${encodeURIComponent('[公益]openai/gpt-5.4')}&model_type=chat_completions`,
     );
   });
 });

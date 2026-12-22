@@ -21,7 +21,7 @@ import {
   unixSecond,
 } from '@shared/operations/wire';
 import { ApiError, apiFetch, isUnauthorized } from '@shared/query/http';
-import { MODEL_TYPES, type ModelType } from '@shared/modelTypes';
+import { MODEL_TYPES, normalizeSuppliedTypes, type ModelType } from '@shared/modelTypes';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { normalizeCharityCapabilityModel } from './normalize';
@@ -29,7 +29,12 @@ import { economyKeys } from './queryKeys';
 import type { CharityCapabilityModel, DonationIntakeState } from './types';
 
 export type CatalogAvailability =
-  'feature_disabled' | 'model_disabled' | 'level_denied' | 'no_usable_key' | 'available';
+  | 'feature_disabled'
+  | 'model_disabled'
+  | 'level_denied'
+  | 'charity_suspended'
+  | 'no_usable_key'
+  | 'available';
 
 export type CatalogAccessFilter = 'all' | 'true' | 'false';
 export type CatalogLevelFilter = 'all' | '1' | '2' | '3' | '4' | '5' | '6';
@@ -41,17 +46,13 @@ export interface CharityCatalogUrlFilters {
   allowedForMe: CatalogAccessFilter;
   allowedLevel: CatalogLevelFilter;
   currentlyAvailable: CatalogAvailabilityFilter;
+  availableForMe: CatalogAvailabilityFilter;
   modelType: CatalogModelTypeFilter;
 }
 
-export interface CatalogFilter {
+export interface CatalogFilter extends CharityCatalogUrlFilters {
   page: string;
   pageSize: PageSize;
-  query: string;
-  allowedForMe: CatalogAccessFilter;
-  allowedLevel: CatalogLevelFilter;
-  currentlyAvailable: CatalogAvailabilityFilter;
-  modelType: CatalogModelTypeFilter;
 }
 
 export interface CatalogModel extends CharityCapabilityModel {
@@ -61,6 +62,9 @@ export interface CatalogModel extends CharityCapabilityModel {
   levelAllowed: boolean;
   availability: CatalogAvailability;
   currentlyAvailable: boolean;
+  availableForMe: boolean;
+  availableTypes: ModelType[];
+  usableTypes: ModelType[];
 }
 
 export interface CharityCatalog {
@@ -79,6 +83,7 @@ export const charityCatalogKeys = {
       filter.allowedForMe,
       filter.allowedLevel,
       filter.currentlyAvailable,
+      filter.availableForMe,
       filter.modelType,
       filter.page,
       filter.pageSize,
@@ -90,7 +95,16 @@ export const DEFAULT_CHARITY_CATALOG_FILTERS: CharityCatalogUrlFilters = {
   allowedForMe: 'true',
   allowedLevel: 'all',
   currentlyAvailable: 'true',
+  availableForMe: 'all',
   modelType: 'all',
+};
+
+// Onboarding and the client picker both need an actual source for this
+// account. The directory itself also supports browsing unavailable entries.
+export const USABLE_CHARITY_FILTERS: CharityCatalogUrlFilters = {
+  ...DEFAULT_CHARITY_CATALOG_FILTERS,
+  currentlyAvailable: 'all',
+  availableForMe: 'true',
 };
 
 const CATALOG_URL_FILTER_NAMES = {
@@ -98,6 +112,7 @@ const CATALOG_URL_FILTER_NAMES = {
   allowedForMe: 'allowed_for_me',
   allowedLevel: 'allowed_level',
   currentlyAvailable: 'currently_available',
+  availableForMe: 'available_for_me',
   modelType: 'model_type',
 } as const;
 
@@ -105,6 +120,7 @@ const CATALOG_AVAILABILITIES: readonly CatalogAvailability[] = [
   'feature_disabled',
   'model_disabled',
   'level_denied',
+  'charity_suspended',
   'no_usable_key',
   'available',
 ];
@@ -155,7 +171,11 @@ function isModelType(value: string): value is CatalogModelTypeFilter {
 }
 
 function normalizedFilter(filter: CatalogFilter): CatalogFilter {
-  if (!isAccess(filter.allowedForMe) || !isAccess(filter.currentlyAvailable))
+  if (
+    !isAccess(filter.allowedForMe) ||
+    !isAccess(filter.currentlyAvailable) ||
+    !isAccess(filter.availableForMe)
+  )
     invalidRequest('catalog access filter');
   if (!isLevel(filter.allowedLevel)) invalidRequest('catalog allowed level filter');
   if (!isModelType(filter.modelType)) invalidRequest('catalog model type filter');
@@ -203,6 +223,7 @@ export function readCharityCatalogUrlState(params: URLSearchParams) {
     allowedForMe: choice('allowedForMe', defaults.allowedForMe, isAccess),
     allowedLevel: choice('allowedLevel', defaults.allowedLevel, isLevel),
     currentlyAvailable: choice('currentlyAvailable', defaults.currentlyAvailable, isAccess),
+    availableForMe: choice('availableForMe', defaults.availableForMe, isAccess),
     modelType: choice('modelType', defaults.modelType, isModelType),
   };
   return { filters, issues };
@@ -218,7 +239,7 @@ export function writeCharityCatalogFilters(
     const name = CATALOG_URL_FILTER_NAMES[field];
     if (changes[field] === undefined && params.has(name)) continue;
     const value = changes[field] ?? DEFAULT_CHARITY_CATALOG_FILTERS[field];
-    if (value === '') next.delete(name);
+    if (value === '' || (field === 'availableForMe' && value === 'all')) next.delete(name);
     else next.set(name, value);
   }
   return next;
@@ -230,6 +251,7 @@ export function charityCatalogFilterKey(filters: CharityCatalogUrlFilters): stri
     filters.allowedForMe,
     filters.allowedLevel,
     filters.currentlyAvailable,
+    filters.availableForMe,
     filters.modelType,
   ].join('\u001f');
 }
@@ -257,7 +279,10 @@ function normalizeAllowedLevels(value: unknown): number[] {
   return levels;
 }
 
-export function normalizeCatalogModel(value: unknown): CatalogModel {
+export function normalizeCatalogModel(
+  value: unknown,
+  type: CatalogModelTypeFilter = 'all',
+): CatalogModel {
   const required = [
     'model_types',
     'id',
@@ -273,6 +298,9 @@ export function normalizeCatalogModel(value: unknown): CatalogModel {
     'allowed_levels',
     'level_allowed',
     'currently_available',
+    'available_for_me',
+    'available_types',
+    'usable_types',
     'availability',
   ];
   const root = record(value, [...required, 'recent_success'], 'charity catalog model', required);
@@ -300,6 +328,11 @@ export function normalizeCatalogModel(value: unknown): CatalogModel {
     root.currently_available,
     'charity catalog current availability',
   );
+  const availableTypes = normalizeSuppliedTypes(root.available_types, capability.modelTypes);
+  const usableTypes = normalizeSuppliedTypes(root.usable_types, capability.modelTypes);
+  const availableForMe = boolean(root.available_for_me, 'caller availability');
+  const matches = (types: ModelType[]) =>
+    type === 'all' ? types.length > 0 : types.includes(type);
   if (
     (availability === 'model_disabled' && enabled) ||
     (availability === 'level_denied' && (!enabled || levelAllowed)) ||
@@ -309,11 +342,12 @@ export function normalizeCatalogModel(value: unknown): CatalogModel {
     invalidResponse('charity catalog availability state');
   }
   if (
-    ((availability === 'feature_disabled' ||
-      availability === 'model_disabled' ||
-      availability === 'no_usable_key') &&
-      currentlyAvailable) ||
-    (availability === 'available' && !currentlyAvailable)
+    !matches(capability.modelTypes) ||
+    matches(availableTypes) !== currentlyAvailable ||
+    matches(usableTypes) !== availableForMe ||
+    (availability === 'available') !== availableForMe ||
+    ((!enabled || availability === 'feature_disabled') && availableTypes.length > 0) ||
+    (availability !== 'available' && availability !== 'no_usable_key' && usableTypes.length > 0)
   ) {
     invalidResponse('charity catalog current availability state');
   }
@@ -325,18 +359,24 @@ export function normalizeCatalogModel(value: unknown): CatalogModel {
     levelAllowed,
     availability,
     currentlyAvailable,
+    availableForMe,
+    availableTypes,
+    usableTypes,
   };
 }
 
-export function normalizeCharityCatalog(value: unknown): CharityCatalog {
+export function normalizeCharityCatalog(
+  value: unknown,
+  type: CatalogModelTypeFilter = 'all',
+): CharityCatalog {
   const root = record(
     value,
     ['models', 'pagination', 'donation_intake', 'server_now'],
     'charity catalog',
   );
   const pagination = normalizePageMetadata(root.pagination);
-  const models = array(root.models, 'charity catalog models', pagination.page_size).map(
-    normalizeCatalogModel,
+  const models = array(root.models, 'charity catalog models', pagination.page_size).map((model) =>
+    normalizeCatalogModel(model, type),
   );
   const total = BigInt(pagination.total_items);
   const page = BigInt(pagination.page);
@@ -382,9 +422,11 @@ export async function getCharityCatalog(
   if (normalized.currentlyAvailable !== 'all') {
     query.set('currently_available', normalized.currentlyAvailable);
   }
+  if (normalized.availableForMe !== 'all') query.set('available_for_me', normalized.availableForMe);
   if (normalized.modelType !== 'all') query.set('model_type', normalized.modelType);
   const result = normalizeCharityCatalog(
     await apiFetch<unknown>(`/api/charity/models?${query.toString()}`, { signal }),
+    normalized.modelType,
   );
   validatePageResponse(result.pagination, normalized.page, normalized.pageSize);
   return result;

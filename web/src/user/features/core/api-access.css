@@ -102,6 +102,10 @@
   gap: var(--nb-space-2);
   margin-block-start: var(--nb-space-3);
 }
+.api-model-example select {
+  min-width: 0;
+  max-width: 100%;
+}
 .api-model-example h4,
 .api-model-example p {
   margin: 0;

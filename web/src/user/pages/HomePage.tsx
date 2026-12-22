@@ -12,7 +12,7 @@ import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { ApiAddressCopy, markOnboarding, useOnboardingFlag } from '../features/core/onboarding';
 import { useNumberedModels } from '../features/core/modelNumberedQueries';
-import { DEFAULT_CHARITY_CATALOG_FILTERS, useCharityCatalog } from '../features/economy/catalog';
+import { USABLE_CHARITY_FILTERS, useCharityCatalog } from '../features/economy/catalog';
 import { Icon } from '@shared/components/Icon';
 import { useWhaleHavenAvailability, type WhaleHomeStatus } from '../games/common/useWhaleHavenOpen';
 import { gachaEntryKey, type GachaEntryState } from '../activities/gacha/entry';
@@ -464,7 +464,7 @@ function useHomeOnboarding(accountId: string, sessionReady: boolean) {
   const charity = useCharityCatalog(
     accountId,
     {
-      ...DEFAULT_CHARITY_CATALOG_FILTERS,
+      ...USABLE_CHARITY_FILTERS,
       ...firstPage,
     },
     enabled && (models.isError || (models.isSuccess && models.data.data.length === 0)),

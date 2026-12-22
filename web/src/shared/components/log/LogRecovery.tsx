@@ -33,7 +33,8 @@ function guidance(row: RoleLogRow, hasFailureSummary: boolean) {
   }
 }
 
-const available = '/charity?tab=models&allowed_for_me=true&currently_available=true';
+const available =
+  '/charity?tab=models&allowed_for_me=true&currently_available=all&available_for_me=true';
 
 function nextSteps(row: UserLogRow) {
   if (row.caller_result_class !== 'failed') return [];
@@ -56,30 +57,20 @@ function nextSteps(row: UserLogRow) {
     row.model && !row.model.includes('[redacted]') && !exactTextIssue(row.model, 512)
       ? encodeURIComponent(row.model)
       : '';
+  const type = row.route_kind.slice(row.kind === 'charity' ? 'charity_'.length : 'openai_'.length);
+  const operation = '&model_type=' + encodeURIComponent(type);
   if (code === 'invalid_request' || code === 'content_too_short' || code === 'payload_too_large') {
     return [
-      [model ? '/debug?model=' + model : '/debug', 'logs.recovery.openDebug'],
+      [model ? '/debug?model=' + model + operation : '/debug', 'logs.recovery.openDebug'],
       ['/keys#client', 'logs.recovery.checkClientSetup'],
     ];
   }
   if (row.kind === 'charity') {
-    if (code === 'forbidden' || code === 'level_denied')
-      return [[available, 'logs.recovery.browseAllowedCharity']];
-    if (
-      code === 'unbound_model' ||
-      code === 'not_found' ||
-      code === 'no_usable_key' ||
-      code === 'upstream' ||
-      code === 'shared_rpm'
-    ) {
-      const modelType = row.route_kind.slice('charity_'.length);
-      return [
-        [
-          available + '&model_type=' + encodeURIComponent(modelType),
-          'logs.recovery.browseAvailableCharity',
-        ],
-      ];
+    if (row.suggest_model_change) {
+      return [[available + operation, 'logs.recovery.browseAvailableCharity']];
     }
+    if (code === 'level_denied')
+      return [[available + operation, 'logs.recovery.browseAllowedCharity']];
   } else {
     const models = [model ? '/models?q=' + model : '/models', 'logs.recovery.checkPersonalModel'];
     if (code === 'unbound_model' || code === 'not_found' || code === 'no_usable_key')
