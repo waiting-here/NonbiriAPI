@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { expectSingleLineActions } from '../controls';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession } from './support';
@@ -115,11 +116,12 @@ for (const width of [1440, 390])
         }
       };
       await checkNames('.nb-workflow-price-reference');
-      await page
+      const view = page
         .getByRole('row')
         .filter({ hasText: prefix + 'edit' })
-        .getByRole('button', { name: 'View full prices', exact: true })
-        .click();
+        .getByRole('button', { name: 'View full prices', exact: true });
+      await expectSingleLineActions(view);
+      await view.click();
       await expect(
         page.getByRole('button', { name: 'Fill all prices', exact: true }),
       ).toBeVisible();

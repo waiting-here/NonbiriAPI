@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { expectSingleLineActions } from '../controls';
 import { USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
@@ -462,8 +463,10 @@ test('opening a model late does not restart a price window or keep a stale disco
   await expect(detail.getByRole('button', { name: 'Check price again' })).toBeVisible();
   await expect(prices.first().getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Check price again' })).toHaveCount(2);
-  await page.setViewportSize({ width: 320, height: 740 });
   const checkLast = prices.last().getByRole('button', { name: 'Check price again' });
+  await expectSingleLineActions(checkLast);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await expectSingleLineActions(checkLast);
   await checkLast.scrollIntoViewIfNeeded();
   await expect(retry).not.toBeInViewport();
   model.effective_discount = { source: 'fixed', percent: 100, next_change_at: null };

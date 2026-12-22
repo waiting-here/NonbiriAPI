@@ -5,9 +5,14 @@
 .economy-catalog-results {
   container: charity-catalog / inline-size;
 }
-@container charity-catalog (width < 48rem) {
+@container charity-catalog (width < 58rem) {
   .economy-catalog-results .nb-table-wrap {
     container: nb-card-table / inline-size;
+  }
+}
+@container charity-catalog (width >= 58rem) {
+  .charity-prices-compact .charity-check-price.nb-btn {
+    white-space: nowrap;
   }
 }
 .economy-catalog-card > h2 {

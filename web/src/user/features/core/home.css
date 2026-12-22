@@ -436,6 +436,11 @@
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-danger);
 }
+@container nb-stepper (width < 21rem) {
+  .home-address-copy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 .home-shortcuts {
   display: flex;

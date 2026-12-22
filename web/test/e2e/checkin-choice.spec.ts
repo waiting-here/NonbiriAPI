@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { expectSingleLineActions } from '../controls';
 import { USER_ORIGIN } from './ports';
 import { mockJson, mockPublicConfig, mockRoleSession } from './support';
 import { expect, test } from './test';
@@ -173,6 +174,7 @@ test('large text leaves check-in recovery and the original choice readable', asy
   await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
   const failures = page.locator('.core-checkin-card .core-state--error');
   await expect(failures).toHaveCount(2);
+  await expectSingleLineActions(page.locator('.home-address-copy button'));
   const card = page.locator('.core-checkin-card').filter({ hasText: 'General-credit check-in' });
   const retry = card.getByRole('button', { name: 'Retry' });
   const readable = () =>
