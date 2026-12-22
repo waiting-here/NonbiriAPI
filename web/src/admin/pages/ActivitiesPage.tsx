@@ -66,6 +66,7 @@ import {
   resumeChange,
   type SettlementCheckpoint,
 } from '../features/activities/useActivityChange';
+import { useScheduleClock } from '../features/activities/useScheduleClock';
 import { PeriodReview, PeriodValues } from '../features/activities/PeriodReview';
 import {
   changedPeriodFields,
@@ -138,24 +139,17 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   const [configBase, setConfigBase] = useState<ActivitiesConfig | null>(null);
   const [confirmResume, setConfirmResume] = useState<SettlementCheckpoint | null>(null);
   const [periodOverride, setPeriodOverride] = useState<PeriodEdit | null>(null);
-  const [nextSchedule, setNextSchedule] = useState(() => nextThursdaySchedule(Date.now()));
-  useEffect(() => {
-    const refresh = () => setNextSchedule(nextThursdaySchedule(Date.now()));
-    const timer = window.setTimeout(
-      refresh,
-      Math.max(0, nextSchedule.opens_at * 1_000 - Date.now()),
-    );
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [nextSchedule.opens_at]);
+  const [checkingClock, setCheckingClock] = useState(false);
   const period = thursday.data?.period ?? null;
   const scheduledPeriod =
     period && ['configured', 'open', 'settling'].includes(period.state) ? period : null;
+  const clock = useScheduleClock(
+    account,
+    scopeReady,
+    scheduledPeriod?.opens_at,
+    scheduledPeriod?.closes_at,
+  );
+  const { now, next: nextSchedule } = clock;
   const onlyRevisionChanged =
     config.data &&
     configBase &&
@@ -212,16 +206,15 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
           latest?.state === 'configured' &&
           latest.id === input.expected_period_id &&
           latest.revision === input.expected_revision &&
-          input.opens_at * 1000 > Date.now()
+          latest.opens_at === input.opens_at &&
+          input.opens_at * 1000 > (await clock.verify())
         );
       if (latest && ['configured', 'open', 'settling'].includes(latest.state)) return false;
       const settings = await config.refetch({ throwOnError: true });
-      const next = nextThursdaySchedule(Date.now());
-      if (next.opens_at !== input.opens_at) {
-        setNextSchedule(next);
-        return false;
-      }
-      return settings.data?.revision === input.expected_revision;
+      return (
+        settings.data?.revision === input.expected_revision &&
+        input.opens_at === nextThursdaySchedule(await clock.verify()).opens_at
+      );
     },
   });
   const resume = useActivityChange(resumeChange, {
@@ -235,31 +228,15 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       );
     },
   });
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const refresh = () => setNow(Date.now());
 
-    const nextBoundary = [period?.opens_at, period?.closes_at].find(
-      (stamp) => stamp !== undefined && stamp * 1_000 > now,
-    );
-    const timer = nextBoundary
-      ? window.setTimeout(
-          refresh,
-          Math.min(2147483647, Math.max(1, nextBoundary * 1_000 - Date.now())),
-        )
-      : undefined;
-    window.addEventListener('focus', refresh);
-    return () => {
-      if (timer !== undefined) window.clearTimeout(timer);
-      window.removeEventListener('focus', refresh);
-    };
-  }, [now, period?.opens_at, period?.closes_at]);
   const periodLocked =
     period?.state === 'open' ||
     period?.state === 'settling' ||
-    (period?.state === 'configured' && period.opens_at * 1_000 <= now);
+    (period?.state === 'configured' && now !== undefined && period.opens_at * 1_000 <= now);
   const periodNeedsConfigRevision = period?.state !== 'configured';
   const periodAuthorityReady =
+    !!nextSchedule &&
+    !clock.error &&
     thursday.data !== undefined &&
     !thursday.error &&
     !thursday.isFetching &&
@@ -306,7 +283,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     (periodOverride.base?.id !== period?.id ||
       periodOverride.base?.revision !== period?.revision ||
       periodOverride.base?.state !== period?.state ||
-      periodOverride.schedule.opens_at !== currentSchedule.opens_at);
+      periodOverride.schedule.opens_at !== currentSchedule?.opens_at);
   const validUserLimit =
     /^\d+$/.test(periodDraft.per_user_limit) &&
     Number(periodDraft.per_user_limit) >= 1 &&
@@ -320,10 +297,11 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     rates.some((rate) => !Number.isFinite(rate)) ||
     rates.reduce((sum, rate) => sum + rate, 0) >= 10000;
   const configBusy = waitingForResult(saveConfig) || !scopeReady;
-  const periodBusy = waitingForResult(savePeriod);
+  const periodBusy = waitingForResult(savePeriod) || checkingClock;
 
   const schedule = submittedPeriod ?? currentSchedule;
   const editPeriod = (patch: Partial<PeriodDraft>) => {
+    if (!currentSchedule) return;
     savePeriod.reset();
     const base = periodOverride ? periodOverride.base : period;
     const values = { ...periodDraft, ...patch };
@@ -334,6 +312,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     );
   };
   const reviewLatestPeriod = (values: PeriodDraft) => {
+    if (!currentSchedule) return;
     setPeriodOverride(
       changedPeriodFields(draftForPeriod(period), values).length
         ? { base: period, values, schedule: currentSchedule }
@@ -346,10 +325,12 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     savePeriod.reset();
   };
 
-  const submitPeriod = () => {
+  const submitPeriod = async () => {
     const revision = thursdayMutationRevision(config.data, period);
     if (
       !periodAuthorityReady ||
+      !nextSchedule ||
+      clock.isFetching ||
       periodLocked ||
       periodStale ||
       periodUnchanged ||
@@ -361,15 +342,22 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
       invalidPumps
     )
       return;
-    const submittedSchedule = scheduledPeriod ?? nextThursdaySchedule(Date.now());
-    if (scheduledPeriod && scheduledPeriod.opens_at * 1000 <= Date.now()) {
-      setNow(Date.now());
+    setCheckingClock(true);
+    let checked: number;
+    try {
+      checked = await clock.verify();
+    } catch {
+      // The clock query exposes the failure and a retry without losing the draft.
+      return;
+    } finally {
+      setCheckingClock(false);
+    }
+    const submittedSchedule = scheduledPeriod ?? nextThursdaySchedule(checked);
+    if (scheduledPeriod && scheduledPeriod.opens_at * 1000 <= checked) {
       void thursday.refetch();
       return;
     }
     if (!scheduledPeriod && submittedSchedule.opens_at !== nextSchedule.opens_at) {
-      // A sleeping tab can miss the boundary before its focus/timer event.
-      setNextSchedule(submittedSchedule);
       if (!periodOverride)
         setPeriodOverride({ base: period, values: periodDraft, schedule: nextSchedule });
       return;
@@ -421,6 +409,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
 
   useEffect(() => {
     if (
+      isUnauthorized(clock.error) ||
       isUnauthorized(config.error) ||
       isUnauthorized(thursday.error) ||
       isUnauthorized(pools.error) ||
@@ -433,6 +422,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
     }
   }, [
     client,
+    clock.error,
     config.error,
     pools.error,
     thursday.error,
@@ -457,6 +447,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
   };
   const authorityError = [
     sessionError,
+    clock.error,
     config.error,
     thursday.error,
     pools.error,
@@ -472,6 +463,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
         dirty={
           configChanges > 0 ||
           periodDirty ||
+          checkingClock ||
           waitingForResult(saveConfig) ||
           waitingForResult(savePeriod) ||
           waitingForResult(resume)
@@ -769,9 +761,22 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         ? t('admin.activities.period.updateTitle')
                         : t('admin.activities.period.createTitle')}
                 </h3>
+                {clock.error && !sessionError && (
+                  <div role="alert">
+                    <p>
+                      {text(
+                        '暂时无法核对站点时间。已保留排期内容，请重试。',
+                        'Cannot verify site time. Your schedule is preserved. Retry to check the date.',
+                      )}
+                    </p>
+                    <Button onClick={() => void clock.refetch()} disabled={clock.isFetching}>
+                      {t('common.retry')}
+                    </Button>
+                  </div>
+                )}
                 {sessionError ? (
                   <ErrorState error={sessionError} />
-                ) : !scopeReady ? (
+                ) : !schedule && clock.error ? null : !scopeReady || !schedule ? (
                   <LoadingState />
                 ) : (
                   <>
@@ -951,7 +956,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                         }
                       />
                     )}
-                    {periodStale && periodOverride && !submittedPeriod && (
+                    {periodStale && periodOverride && currentSchedule && !submittedPeriod && (
                       <PeriodReview
                         edit={periodOverride}
                         current={period}
@@ -976,6 +981,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                           !scopeReady ||
                           !periodAuthorityReady ||
                           periodLocked ||
+                          clock.isFetching ||
                           periodStale ||
                           periodUnchanged ||
                           !validUserLimit ||
