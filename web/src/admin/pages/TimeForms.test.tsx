@@ -86,7 +86,13 @@ function installAdminFixtures(
         return json({ version: 'go1.26.6-zoneinfo', zones: [zone] });
       }
       if (url.pathname === '/admin/api/time-context') {
-        return json({ mode: 'site', offset_minutes: 0 });
+        return json({
+          mode: 'site',
+          offset_minutes: 0,
+          ...(url.search === '?clock=1'
+            ? { server_now_ms: Date.parse('2030-01-01T00:00:00Z') }
+            : {}),
+        });
       }
       if (url.pathname === '/admin/api/time/resolve') {
         const local = url.searchParams.get('local');
@@ -153,8 +159,9 @@ describe('administrator time forms', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Create draft' })).toBeEnabled());
     await view.user.click(screen.getByRole('button', { name: 'Create draft' }));
     const create = screen.getByRole('button', { name: 'Create private draft' });
-    expect(create).toBeDisabled();
+    expect(create).toBeEnabled();
     await view.user.type(screen.getByRole('textbox', { name: 'English title' }), 'Maintenance');
+    expect(create).toBeDisabled();
     await view.user.type(
       screen.getByRole('textbox', { name: 'English body' }),
       'Service resumes at midnight.',
@@ -255,6 +262,7 @@ describe('administrator time forms', () => {
     await waitFor(() =>
       expect(saved).toEqual(
         expect.objectContaining({
+          expected_period_id: periodId,
           expected_revision: '9',
           period_key: '2030-01-03',
           opens_at: originalPeriodOpening,
