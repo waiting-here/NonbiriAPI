@@ -554,10 +554,11 @@ export function SettingsPage() {
         MULTILINE_KEYS.has(entry.key) ||
         (search.trim() ? !groups.get(entry.group)?.includes(entry) : entry.group !== activeGroup),
     );
-  const discardLabel = t(
-    reviewDiscard ? 'admin.settings.discardScope' : 'admin.settings.discardAll',
-    { count: pendingCount },
-  );
+  const discardScope =
+    pendingCount === 1
+      ? t('admin.settings.discardOne')
+      : t('admin.settings.discardScope', { count: pendingCount });
+  const discardLabel = reviewDiscard ? discardScope : t('admin.settings.discardAll');
   const discard = () => {
     setDiscardReview(false);
     clearHistory(Object.keys(drafts));
@@ -970,9 +971,13 @@ export function SettingsPage() {
             <ConfirmDialog
               open
               danger
-              title={t('admin.settings.discardTitle', { count: pendingCount })}
+              title={
+                pendingCount === 1
+                  ? t('admin.settings.discardOneTitle')
+                  : t('admin.settings.discardTitle', { count: pendingCount })
+              }
               description={t('admin.settings.discardHelp')}
-              confirmLabel={t('admin.settings.discardScope', { count: pendingCount })}
+              confirmLabel={discardScope}
               cancelLabel={t('admin.settings.keepEdits')}
               onCancel={() => setDiscardReview(false)}
               onConfirm={discard}
