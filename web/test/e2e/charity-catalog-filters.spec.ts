@@ -692,7 +692,7 @@ for (const locale of ['zh', 'en'] as const) {
     const modelType = choices.first();
     const assertChoices = async () => {
       await assertNoHorizontalOverflow(page);
-      const mirrors = filters.locator('.economy-catalog-choice');
+      const mirrors = filters.locator('.nb-wrapping-select__label');
       await expect(mirrors).toHaveCount(5);
       for (let i = 0; i < 5; i++) {
         const label = await choices
@@ -703,7 +703,7 @@ for (const locale of ['zh', 'en'] as const) {
       }
       const clipped = await page
         .locator(
-          '.economy-catalog-choice, .economy-catalog-results button, .charity-price-wrap, .charity-price-pair, .model-types-summary, .progression-ranking button, .nb-toggle__text, .nb-filter__row, .nb-tabs [role=tab]',
+          '.nb-wrapping-select__label, .economy-catalog-results button, .charity-price-wrap, .charity-price-pair, .model-types-summary, .progression-ranking button, .nb-toggle__text, .nb-filter__row, .nb-tabs [role=tab]',
         )
         .evaluateAll((elements) =>
           elements

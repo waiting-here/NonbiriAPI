@@ -12,6 +12,47 @@ const ALLOWED_WEBSOCKET_ORIGINS = new Set(
 );
 const URL_OBSERVER_BINDING = '__NONBIRI_REPORT_URL_HIT__';
 
+/** Compare the visible text with the browser's actual form selection, including its suffix. */
+export async function assertReadableSelection(control: Locator) {
+  await control.scrollIntoViewIfNeeded();
+  const layout = await control.evaluate(async (element: HTMLSelectElement) => {
+    await document.fonts.ready;
+    const label = element.selectedOptions[0].label;
+    const box = element.getBoundingClientRect();
+    const mirror = element.nextElementSibling;
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (mirror?.getAttribute('aria-hidden') === 'true' && mirror.clientWidth > 0) {
+      const range = document.createRange();
+      range.selectNodeContents(mirror);
+      const fits = Array.from(range.getClientRects()).every(
+        (r) =>
+          r.left >= box.left - 1 &&
+          r.right <= box.right + 1 &&
+          r.top >= box.top - 1 &&
+          r.bottom <= box.bottom + 1,
+      );
+      return { actual: mirror.textContent, label, clickable: hit === element, fits };
+    }
+    const style = getComputedStyle(element);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+    const space =
+      element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 17;
+    return {
+      actual: label,
+      label,
+      clickable: hit === element,
+      fits: context.measureText(label).width <= space + 1,
+    };
+  });
+  expect(layout).toEqual({
+    actual: layout.label,
+    label: layout.label,
+    clickable: true,
+    fits: true,
+  });
+}
+
 export async function assertResponsiveOperationTables(
   page: Page,
   { required = false } = {},

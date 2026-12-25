@@ -1,0 +1,48 @@
+import type { ComponentPropsWithoutRef } from 'react';
+import { Icon } from '../Icon';
+
+type Choice = { value: string; label: string; disabled?: boolean };
+type Group = { label: string; options: readonly Choice[] };
+type Props = Omit<
+  ComponentPropsWithoutRef<'select'>,
+  'value' | 'defaultValue' | 'children' | 'multiple' | 'size'
+> & {
+  value: string;
+  options: readonly (Choice | Group)[];
+};
+
+function option(item: Choice) {
+  return (
+    <option key={item.value} value={item.value} disabled={item.disabled}>
+      {item.label}
+    </option>
+  );
+}
+
+/** The native control owns focus, selection and submission. Only its visible label wraps. */
+export function WrappingSelect({ value, options, ...props }: Props) {
+  const selected = options
+    .flatMap((item) => ('options' in item ? item.options : [item]))
+    .find((item) => item.value === value);
+  return (
+    <span className="nb-wrapping-select">
+      <select {...props} value={value}>
+        {options.map((item) =>
+          'options' in item ? (
+            <optgroup key={item.label} label={item.label}>
+              {item.options.map(option)}
+            </optgroup>
+          ) : (
+            option(item)
+          ),
+        )}
+      </select>
+      {selected && (
+        <span className="nb-wrapping-select__label" aria-hidden="true">
+          {selected.label}
+          <Icon name="chevron-down" />
+        </span>
+      )}
+    </span>
+  );
+}

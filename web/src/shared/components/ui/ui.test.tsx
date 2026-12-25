@@ -19,11 +19,58 @@ import {
   Segmented,
   Tabs,
   Toggle,
+  WrappingSelect,
 } from './index';
 
 afterEach(() => sessionStorage.clear());
 
 describe('shared UI patterns', () => {
+  it('keeps a single native selection when the displayed choice wraps or becomes unavailable', async () => {
+    const user = userEvent.setup();
+    const changed = vi.fn();
+    const source = (value: string, disabled = false) => (
+      <form aria-label="Settings">
+        <Field label="Source" help="Save after choosing a source">
+          {(props) => (
+            <WrappingSelect
+              {...props}
+              name="source"
+              value={value}
+              disabled={disabled}
+              onChange={(event) => changed(event.target.value)}
+              options={[
+                { value: '', label: 'Use default' },
+                {
+                  label: 'Pool',
+                  options: [
+                    { value: '7', label: 'Pool <7>', disabled: true },
+                    { value: '8', label: 'Pool <8>' },
+                  ],
+                },
+              ]}
+            />
+          )}
+        </Field>
+      </form>
+    );
+    const view = render(source('7'));
+    const select = screen.getByRole('combobox', { name: 'Source' });
+    const mirror = select.nextElementSibling!;
+    expect(select).toHaveAccessibleDescription('Save after choosing a source');
+    expect(mirror).toHaveAttribute('aria-hidden', 'true');
+    expect(mirror.textContent).toBe('Pool <7>');
+    expect(screen.getByRole('option', { selected: true })).toBeDisabled();
+    await user.selectOptions(select, '8');
+    expect(changed).toHaveBeenCalledExactlyOnceWith('8');
+    view.rerender(source('8'));
+    const data = () => new FormData(select.closest('form')!).getAll('source');
+    expect(data()).toEqual(['8']);
+    expect(mirror.textContent).toBe('Pool <8>');
+    view.rerender(source('', true));
+    expect(select).toBeDisabled();
+    expect(mirror.textContent).toBe('Use default');
+    expect(data()).toEqual([]);
+  });
   it('keeps a focused radio draft locked for visible-label and arrow-key attempts', async () => {
     const user = userEvent.setup();
     const changed = vi.fn();

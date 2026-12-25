@@ -12,7 +12,14 @@ import { useTranslation } from 'react-i18next';
 import { useSearchDraft } from '@shared/operations/useSearchDraft';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { CharityPriceTable, type CharityPriceRow } from '@shared/components/CharityPriceTable';
-import { Button, DataTable, Field, FilterBar, StatusBadge } from '@shared/components/ui';
+import {
+  Button,
+  DataTable,
+  Field,
+  FilterBar,
+  StatusBadge,
+  WrappingSelect,
+} from '@shared/components/ui';
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { CopyValue } from '@shared/components/CopyValue';
 import { ModelPreflightSheet } from '../core/ModelPreflightSheet';
@@ -119,9 +126,6 @@ function CatalogFilters({
     options: readonly { value: T; label: string }[],
   ) {
     const issue = issues[key];
-    const selected = issue
-      ? t('common.chooseFilter')
-      : options.find((item) => item.value === value)?.label;
     return (
       <Field
         label={label}
@@ -133,28 +137,16 @@ function CatalogFilters({
         }
       >
         {(field) => (
-          <span className="economy-catalog-select">
-            <select
-              {...field}
-              value={issue ? '' : value}
-              onChange={(e) => change(e.target.value as T)}
-            >
-              {issue && (
-                <option value="" disabled>
-                  {t('common.chooseFilter')}
-                </option>
-              )}
-              {options.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            <span className="economy-catalog-choice" aria-hidden="true">
-              {selected}
-              <Icon name="chevron-down" />
-            </span>
-          </span>
+          <WrappingSelect
+            {...field}
+            value={issue ? '' : value}
+            onChange={(e) => change(e.target.value as T)}
+            options={
+              issue
+                ? [{ value: '', label: t('common.chooseFilter'), disabled: true }, ...options]
+                : options
+            }
+          />
         )}
       </Field>
     );

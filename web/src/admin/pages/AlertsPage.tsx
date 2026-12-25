@@ -16,6 +16,7 @@ import {
   Fold,
   StatusBadge,
   Note,
+  WrappingSelect,
 } from '@shared/components/ui';
 import { HeaderCapacitySummary } from '@shared/observability/HeaderCapacitySummary';
 import { resumeRetention } from '../features/operations/maintenance';
@@ -1069,24 +1070,24 @@ export function AlertsPage() {
                   </Field>
                   <Field label={t('admin.alerts.filterKind')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={kind}
                         onChange={(event) => selectKind(event.target.value)}
-                      >
-                        <option value="all">{t('common.all')}</option>
-                        {kindGroups.map((group) => (
-                          <optgroup key={group.label} label={group.label}>
-                            {group.kinds.map((value) => (
-                              <option key={value} value={value}>
-                                {value === 'forward_error'
+                        options={[
+                          { value: 'all', label: t('common.all') },
+                          ...kindGroups.map((group) => ({
+                            label: group.label,
+                            options: group.kinds.map((value) => ({
+                              value,
+                              label:
+                                value === 'forward_error'
                                   ? t('admin.alerts.filterForwardErrorsAndReturns')
-                                  : kindLabels[value]}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </select>
+                                  : kindLabels[value],
+                            })),
+                          })),
+                        ]}
+                      />
                     )}
                   </Field>
                 </>

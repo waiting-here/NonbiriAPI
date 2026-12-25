@@ -1,6 +1,7 @@
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
+  assertReadableSelection,
   assertResponsiveOperationTables,
   collectConsoleViolations,
   mockPublicConfig,
@@ -140,6 +141,11 @@ test('deletion alerts can be filtered and resolved in a selected batch', async (
   await expect(page.getByText('123456789012345678')).toBeVisible();
   await expect(page.getByText('-2500.125')).toBeVisible();
   await layout(page, 'deletion-alert');
+  const kind = page.getByLabel('Alert type');
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await assertReadableSelection(kind);
+  }
   await page.getByRole('checkbox', { name: 'Select alert 7' }).check();
   await page.getByRole('button', { name: 'Resolve selected (1)' }).click();
   await page
