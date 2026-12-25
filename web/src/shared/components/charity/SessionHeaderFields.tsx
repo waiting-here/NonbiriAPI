@@ -4,8 +4,11 @@ import { Field } from '@shared/components/ui/Field';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
 import { Fold } from '@shared/components/ui/Fold';
 import { Button } from '@shared/components/ui/Button';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
+import { sessionHeaderLabels } from './sessionHeaderLabels';
 import {
   DEFAULT_SESSION_HEADER_IDLE,
+  SESSION_HEADER_FORMATS,
   isUnavailableSessionHeader,
   sessionIdleSeconds,
   validSessionHeaderName,
@@ -54,6 +57,8 @@ export function SessionHeaderFields({
       </Fold>
     );
   }
+  const formats = sessionHeaderLabels(t);
+  const options = SESSION_HEADER_FORMATS.map((value) => ({ value, label: formats[value] }));
   return (
     <Fold
       title={t('common.operations.charity.sessionHeaders.title')}
@@ -131,27 +136,14 @@ export function SessionHeaderFields({
             </Field>
             <Field label={t('common.operations.charity.sessionHeaders.format')}>
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={row.format}
+                  options={options}
                   onChange={(e) =>
                     update(i, { format: e.target.value as SessionHeaderDraft['format'] })
                   }
-                >
-                  <option value="uuid_v4">UUID v4</option>
-                  <option value="hex_32">
-                    {t('common.operations.charity.sessionHeaders.hex')}
-                  </option>
-                  <option value="opencode_session">
-                    {t('common.operations.charity.sessionHeaders.opencodeSession')}
-                  </option>
-                  <option value="opencode_message">
-                    {t('common.operations.charity.sessionHeaders.opencodeMessage')}
-                  </option>
-                  <option value="opencode_part">
-                    {t('common.operations.charity.sessionHeaders.opencodePart')}
-                  </option>
-                </select>
+                />
               )}
             </Field>
           </Fields>

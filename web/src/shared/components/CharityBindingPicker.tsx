@@ -4,7 +4,7 @@ import {
   BindingModelChoice,
 } from './charity/BindingChoices';
 import { BindingRouteGuide, BindingServiceEditor } from './charity/BindingRouteGuide';
-import { Fold } from './ui';
+import { Fold, WrappingSelect } from './ui';
 import type { NativeService } from '@shared/nativeServices';
 import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { Button } from '@shared/components/ui/Button';
@@ -534,15 +534,16 @@ function CharityBindingPickerBody({
                 />
                 <Field label={t('common.operations.charity.sourceScope')} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       value={scope}
                       disabled={interactionBlocked}
                       onChange={(event) => changeScope(event.target.value as SourceScope)}
-                    >
-                      <option value="active">{t('common.operations.charity.scopeActive')}</option>
-                      <option value="all">{t('common.operations.charity.scopeAll')}</option>
-                    </select>
+                      options={[
+                        { value: 'active', label: t('common.operations.charity.scopeActive') },
+                        { value: 'all', label: t('common.operations.charity.scopeAll') },
+                      ]}
+                    />
                   )}
                 </Field>
               </TextFilterBar>

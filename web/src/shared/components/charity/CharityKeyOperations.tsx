@@ -8,7 +8,16 @@ import { QuotaAmountField } from '../QuotaAmountField';
 import { ChoiceRow } from '../ui/ChoiceRow';
 import { Card, ErrorState, SectionHead } from '@shared/components/States';
 import { DonationDetailState } from './DonationDetailState';
-import { Button, Field, Fields, Fold, FormActions, Note, StatusBadge } from '@shared/components/ui';
+import {
+  Button,
+  Field,
+  Fields,
+  Fold,
+  FormActions,
+  Note,
+  StatusBadge,
+  WrappingSelect,
+} from '@shared/components/ui';
 import {
   charityKeys,
   getManagedDonation,
@@ -524,7 +533,7 @@ function DonationKeySettings({
               </Field>
               <Field label={t('common.operations.charity.charitySwitchChange')} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.enabled === null ? '' : String(draft.enabled)}
                     onChange={(event) =>
@@ -533,13 +542,12 @@ function DonationKeySettings({
                         enabled: event.target.value === '' ? null : event.target.value === 'true',
                       })
                     }
-                  >
-                    <option value="">{t('common.operations.charity.leaveUnchanged')}</option>
-                    <option value="true">{t('common.operations.charity.enableForCharity')}</option>
-                    <option value="false">
-                      {t('common.operations.charity.disableForCharity')}
-                    </option>
-                  </select>
+                    options={[
+                      { value: '', label: t('common.operations.charity.leaveUnchanged') },
+                      { value: 'true', label: t('common.operations.charity.enableForCharity') },
+                      { value: 'false', label: t('common.operations.charity.disableForCharity') },
+                    ]}
+                  />
                 )}
               </Field>
               <KeyExpiryEditor

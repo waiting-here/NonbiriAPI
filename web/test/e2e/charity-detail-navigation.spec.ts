@@ -5,6 +5,7 @@ import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
+  assertReadableSelection,
   collectConsoleViolations,
   installURLPersistenceObserver,
   mockPublicConfig,
@@ -1769,6 +1770,13 @@ for (const scenario of [
       await expect(
         page.getByRole('heading', { name: '[公益]DetailProvider/detail-model-1', exact: true }),
       ).toBeVisible();
+      const mode = page.getByRole('combobox', {
+        name: locale === 'en' ? 'Add sources' : '添加来源',
+        exact: true,
+      });
+      await page.setViewportSize({ width: 320, height: 900 });
+      await assertReadableSelection(mode);
+      await page.setViewportSize({ width: 1440, height: 900 });
       await page
         .getByRole('tab', {
           name: locale === 'en' ? 'Model settings & pricing' : '模型设置与定价',
@@ -1896,6 +1904,12 @@ for (const station of ['admin', 'user'] as const) {
       const base = station === 'admin' ? '/charity?' : '/steward?tab=charity&';
       await page.goto(setup.origin + base + 'charity_section=models&charity_model=1');
       const picker = page.locator('.charity-binding-picker');
+      const scope = picker.getByRole('combobox', { name: '来源范围' });
+      await expect(picker).toBeVisible();
+      if (!(await scope.isVisible())) await picker.locator('.nb-filter__more > summary').click();
+      await page.setViewportSize({ width: 390, height: 900 });
+      await assertReadableSelection(scope);
+      await page.setViewportSize({ width: 1440, height: 900 });
       await picker.getByRole('button', { name: /detail-source-1.example.test/ }).click();
       await picker.getByRole('button', { name: /Synthetic detail note/ }).click();
       const refresh = picker.getByRole('button', { name: '重新拉取模型列表', exact: true });
@@ -1991,6 +2005,11 @@ for (const [station, target, width] of [
         exact: true,
       });
       await expect(keyHeading).toBeVisible();
+      if (station === 'admin') {
+        await assertReadableSelection(
+          page.getByRole('combobox', { name: 'Charity switch change' }),
+        );
+      }
       await page.getByRole('button', { name: 'Related charity models', exact: true }).click();
       const open = page.getByRole('button', { name: 'Manage model', exact: true });
       await open.click();

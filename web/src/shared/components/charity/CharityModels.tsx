@@ -56,6 +56,7 @@ import {
   PanelHead,
   Sheet,
   Tabs,
+  WrappingSelect,
 } from '@shared/components/ui';
 import { PriceConfigBrief } from './PriceConfigSummary';
 import {
@@ -1380,7 +1381,7 @@ function BindingsPanel({
               help={t('common.connections.addBindingModeHelp')}
             >
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   disabled={disabled}
                   value={addMode}
@@ -1389,10 +1390,11 @@ function BindingsPanel({
                     setAddMode(mode);
                     if (mode === 'group') setGroupVisited(true);
                   }}
-                >
-                  <option value="single">{t('common.connections.addSeparateSources')}</option>
-                  <option value="group">{t('common.connections.combineSources')}</option>
-                </select>
+                  options={[
+                    { value: 'single', label: t('common.connections.addSeparateSources') },
+                    { value: 'group', label: t('common.connections.combineSources') },
+                  ]}
+                />
               )}
             </Field>
             <div hidden={addMode !== 'single'}>
