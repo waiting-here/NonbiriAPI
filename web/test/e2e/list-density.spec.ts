@@ -1689,6 +1689,39 @@ for (const locale of ['en', 'zh'] as const)
       .getByRole('button', { name: locale === 'en' ? 'Show users' : '展开用户', exact: true })
       .click();
     await expect(page.locator('.nb-table .nb-table')).toHaveCount(1);
+    const original = page.viewportSize();
+    const tags = page.locator('.endpoint-tag-cell summary').first();
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, font] of [
+      [1440, 16],
+      [320, 32],
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size + 'px';
+      }, font);
+      const layout = await tags.evaluate((summary) => {
+        const label = summary.closest('.endpoint-tag-cell')!.querySelector('.endpoint-tag-badges')!;
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const title = summary.querySelector('strong')!.getBoundingClientRect();
+        const box = summary.getBoundingClientRect();
+        const frame = summary.closest('.nb-table-wrap')!.getBoundingClientRect();
+        return {
+          lines: range.getClientRects().length,
+          inside: box.left >= frame.left - 1 && box.right <= frame.right + 1,
+          arrow: box.right - title.right >= parseFloat(getComputedStyle(summary, '::after').width),
+        };
+      });
+      expect(layout).toEqual({ lines: 1, inside: true, arrow: true });
+      await tags.click();
+      await expect(page.locator('.endpoint-tag-cell button').first()).toBeVisible();
+      await tags.click();
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('font-size');
+    });
+    if (original) await page.setViewportSize(original);
     await assertResponsiveOperationTables(page);
     await mockJson(page, {
       origin: ADMIN_ORIGIN,
@@ -1770,3 +1803,59 @@ for (const locale of ['en', 'zh'] as const)
     await assertResponsiveOperationTables(page);
     guard.assertNone();
   });
+
+test('rule-managed endpoint tags fit beside a long URL', async ({ page }) => {
+  const guard = await prepare(page, 'admin', 'en');
+  const tags = ['noncommercial_gateway', 'mainstream'];
+  await mockJson(page, {
+    origin: ADMIN_ORIGIN,
+    method: 'GET',
+    path: '/admin/api/overview/endpoints?page=1&page_size=20',
+    body: numberedResponse(
+      [
+        {
+          base_url: 'https://api.example.test/' + 'long-resource-path/'.repeat(12) + 'v1',
+          tags: ['user_gateway', ...tags],
+          manual_tags: ['user_gateway'],
+          tag_rules: [{ pattern: '*.example.test', action: 'add', tags }],
+          user_count: '2',
+          endpoint_count: '12',
+          key_count: '120',
+          users: [
+            { user_id: '1', endpoint_count: '6', key_count: '60', enabled_count: '5' },
+            { user_id: '2', endpoint_count: '6', key_count: '60', enabled_count: '6' },
+          ],
+        },
+      ],
+      '1',
+      20,
+    ),
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(ADMIN_ORIGIN + '/endpoints');
+  const badges = page.locator('.endpoint-tag-badges .nb-badge');
+  await expect(badges).toHaveCount(3);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const overflow = await badges.evaluateAll((items) =>
+      items
+        .filter((item) => {
+          const bounds = item.closest('.endpoint-tag-cell')!.getBoundingClientRect();
+          const box = item.getBoundingClientRect();
+          return (
+            box.right > bounds.right + 1 ||
+            box.left < bounds.left - 1 ||
+            item.scrollWidth > item.clientWidth + 1
+          );
+        })
+        .map((item) => item.textContent),
+    );
+    expect(overflow).toEqual([]);
+    const summary = page.locator('.endpoint-tag-cell summary');
+    await summary.click();
+    await expect(page.locator('.endpoint-rule-sources')).toContainText('*.example.test');
+    await summary.click();
+  }
+  guard.assertNone();
+});

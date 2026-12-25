@@ -153,6 +153,14 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* Let status words contribute to the table's minimum column width.
+   The narrow card layout still allows long labels to wrap. */
+@container donations-list (width >= 22rem) {
+  .charity-donations__list td:is([data-column='status'], [data-column='handling']) .nb-badge {
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+}
 @container donation-detail (width < 28rem) {
   /* Keep space for native date fields with seconds, with or without the per-key fold. */
   .charity-donations__panes

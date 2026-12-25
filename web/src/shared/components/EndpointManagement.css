@@ -47,16 +47,33 @@
   gap: var(--nb-space-2);
 }
 .endpoint-tag-cell {
-  min-width: 0;
+  min-width: 7rem;
   gap: var(--nb-space-2);
 }
 .endpoint-tag-cell .nb-fold__title {
-  white-space: nowrap;
+  white-space: normal;
+  text-wrap: balance;
+}
+.endpoint-tag-cell .nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
+  margin-inline-start: 0;
+  padding-inline: min(var(--nb-space-2), 4%);
+}
+.endpoint-tag-cell .nb-fold__body {
+  padding-inline: 0;
+}
+.endpoint-tag-cell .nb-badge,
+.endpoint-tag-cell .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .endpoint-tag-cell p {
   margin: 0;
 }
 @container nb-card-table (width >= 0rem) {
+  .endpoint-management .endpoint-tag-cell {
+    min-width: 0;
+  }
   .endpoint-management .nb-table td[data-column='tags'] {
     grid-column: 1 / -1;
     grid-row: auto;

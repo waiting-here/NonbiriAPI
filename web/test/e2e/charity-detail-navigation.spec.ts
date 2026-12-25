@@ -1341,6 +1341,37 @@ for (const station of ['admin', 'user'] as const) {
       await page.goto(query('donations_page_size=10'));
       for (const id of ['1', '2', '3', '4', '5'])
         await expect(donationListRow(page, id)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const originalViewport = page.viewportSize();
+      const statuses = page
+        .locator('.charity-donations__list td[data-cell="status"] .nb-badge')
+        .filter({ hasText: /^(Expired|Donation ended)$/ });
+      await expect(statuses).toHaveCount(10);
+      for (const [width, font] of [
+        [906, 16],
+        [1440, 20],
+      ]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate((size) => {
+          document.documentElement.style.fontSize = size + 'px';
+        }, font);
+        const split = await statuses.evaluateAll((badges) =>
+          badges
+            .filter((badge) => {
+              const text = document.createRange();
+              text.selectNodeContents(badge);
+              return (
+                text.getClientRects().length > (badge.textContent ?? '').trim().split(/\s+/).length
+              );
+            })
+            .map((badge) => badge.textContent),
+        );
+        expect(split, 'status labels at ' + width + 'px').toEqual([]);
+      }
+      await page.evaluate(() => {
+        document.documentElement.style.removeProperty('font-size');
+      });
+      if (originalViewport) await page.setViewportSize(originalViewport);
       for (const id of ['1', '2', '4']) {
         await donationListRow(page, id)
           .getByRole('button', { name: 'Review', exact: true })
