@@ -130,6 +130,24 @@ test('a fixed draw bar cannot cover the last mobile navigation link', async ({ p
   expect(entries()).toBe(1);
 });
 
+async function expectDialogFit(dialog: Locator) {
+  const cropped = await dialog.evaluate((frame) => {
+    const edge = frame.getBoundingClientRect();
+    const controls = frame.querySelectorAll<HTMLElement>(
+      'button, h2, [role=tab], [role=tablist], input, dt, dd, .gacha-rates strong',
+    );
+    return [frame, ...controls].flatMap((el) => {
+      const box = el.getBoundingClientRect();
+      return el.scrollWidth > el.clientWidth + 1 ||
+        box.left < edge.left - 1 ||
+        box.right > edge.right + 1
+        ? [el.getAttribute('aria-label') || el.textContent || el.tagName]
+        : [];
+    });
+  });
+  expect(cropped).toEqual([]);
+}
+
 test('ticket totals, tabs and pool controls stay inside a narrow gacha page', async ({ page }) => {
   await page.setViewportSize({ width: 305, height: 568 });
   await ratedFixture(page, 'light');
@@ -179,7 +197,18 @@ test('ticket totals, tabs and pool controls stay inside a narrow gacha page', as
       await button.click();
       const dialog = page.getByRole('dialog', { name: 'Exchange credits for tickets' });
       await expect(dialog).toBeVisible();
-      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+      const close = dialog.getByRole('button', { name: 'Close', exact: true });
+      // Clicking would scroll an off-screen control into view before testing it.
+      await expectDialogFit(dialog);
+      await expect(close).toBeInViewport({ ratio: 1 });
+      const other = await dialog.getByRole('tab', { selected: false }).innerText();
+      await dialog.getByRole('tab', { selected: true }).press('ArrowRight');
+      await expect(dialog.getByRole('tab', { selected: true })).toHaveText(other);
+      await dialog.getByRole('textbox', { name: 'Quantity' }).fill('100');
+      await expect(dialog.locator('dd').last()).toHaveText('1,000,000 credits');
+      await expect(dialog.getByRole('button', { name: 'Not enough credits' })).toBeDisabled();
+      await expectDialogFit(dialog);
+      await close.click();
       await expect(dialog).toBeHidden();
     }
   }
@@ -188,6 +217,32 @@ test('ticket totals, tabs and pool controls stay inside a narrow gacha page', as
   await expect(actions).toHaveCSS('position', 'static');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(actions).toBeInViewport();
+});
+
+test('rates and sound previews fit the open dialog at narrow widths', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await ratedFixture(page, 'light', true);
+  await page.goto(USER_ORIGIN + '/activities/gacha');
+  await expect(page.locator('.gacha-wallet button')).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  for (const font of [16, 32]) {
+    await page.evaluate((font) => {
+      document.documentElement.style.fontSize = font + 'px';
+    }, font);
+    await page.getByRole('button', { name: 'Rules', exact: true }).click();
+    const rates = page.getByRole('dialog', { name: 'Rates and activity rules' });
+    await expect(rates.locator('.gacha-rates strong')).toHaveCount(4);
+    await expectDialogFit(rates);
+    await page.keyboard.press('Escape');
+    await expect(rates).toBeHidden();
+    await page.getByRole('button', { name: 'Sound & motion', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Sound & motion' });
+    await settings.locator('summary').filter({ hasText: 'Listen to reveal sounds' }).click();
+    await expect(settings.getByRole('button', { name: 'Theme unlock' })).toBeVisible();
+    await expectDialogFit(settings);
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(settings).toBeHidden();
+  }
 });
 
 async function expectBlurred(cover: Locator) {
