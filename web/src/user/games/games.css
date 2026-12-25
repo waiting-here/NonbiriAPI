@@ -666,7 +666,7 @@ button .game-money__unit {
 
 .game-actionbar {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--nb-space-4);
   width: 100%;
@@ -676,7 +676,7 @@ button .game-money__unit {
   display: grid;
   gap: 0.1rem;
   flex: 0 0 auto;
-  max-width: 48%;
+  max-width: 100%;
   overflow-wrap: anywhere;
   font-size: var(--nb-font-size-xs);
   color: var(--nb-color-text-muted);
@@ -691,6 +691,11 @@ button .game-money__unit {
 .game-actionbar > button {
   margin-left: auto;
   min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .likes-loadout-step {
@@ -763,15 +768,17 @@ button .game-money__unit {
     z-index: 30;
     margin: 0;
     border-radius: 0;
-    padding: 0.65rem max(1rem, env(safe-area-inset-left))
-      calc(0.65rem + env(safe-area-inset-bottom));
+    gap: 0.25rem min(var(--nb-space-4), 3%);
+    padding-block: min(0.65rem, 3%) calc(min(0.65rem, 3%) + env(safe-area-inset-bottom));
+    padding-left: max(min(1rem, 4%), env(safe-area-inset-left));
+    padding-right: max(min(1rem, 4%), env(safe-area-inset-right));
     background: var(--nb-color-surface);
     border-top: 1px solid var(--nb-color-border);
     box-shadow: 0 -4px 18px rgb(8 14 30 / 0.14);
   }
-  .game-actionbar > button {
-    flex: 0 1 auto;
-    max-width: 68%;
+  .game-actionbar.nb-actionbar > button {
+    flex: 1 1 auto;
+    padding-inline: min(1rem, 4%);
   }
   .likes-game .likes-loadout-step {
     display: block;
@@ -896,13 +903,17 @@ button .game-money__unit {
 }
 .game-toolbar__items {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--nb-space-2);
 }
 .game-toolbar .game-toolbar__button {
   min-width: 40px;
   min-height: 40px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   padding: var(--nb-space-2);
   font-size: var(--nb-font-size-sm);
   text-decoration: none;

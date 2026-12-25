@@ -2093,7 +2093,7 @@ button.nb-row:hover {
 .nb-actionbar {
   display: none;
 }
-@media (width <= 40rem) {
+@media (width < 40rem) {
   .nb-actionbar {
     position: sticky;
     bottom: 0;

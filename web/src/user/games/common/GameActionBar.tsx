@@ -29,11 +29,11 @@ export function GameActionBar({ cost, children }: { cost: ReactNode; children: R
     const bar = ref.current;
     if (!bar || typeof ResizeObserver === 'undefined') return;
     const root = bar.ownerDocument.documentElement;
-    const measure = () =>
-      root.style.setProperty('--game-actionbar-h', `${bar.getBoundingClientRect().height}px`);
+    // The padding using this value is already scaled with the rest of the page.
+    const measure = () => root.style.setProperty('--game-actionbar-h', `${bar.offsetHeight}px`);
     const observer = new ResizeObserver(measure);
     measure();
-    observer.observe(bar);
+    observer.observe(bar, { box: 'border-box' });
     return () => {
       observer.disconnect();
       root.style.removeProperty('--game-actionbar-h');

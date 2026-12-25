@@ -308,6 +308,35 @@ for (const width of [1440, 768, 390])
             path: `${evidence}/${game || 'lobby'}-${locale}-${width}.png`,
             fullPage: true,
           });
+        if (game && width === 390) {
+          await page.setViewportSize({ width: 320, height: 844 });
+          await page.evaluate(() => {
+            document.documentElement.style.fontSize = '32px';
+          });
+          const bar = page.locator('.game-actionbar');
+          await expect(bar.locator('button')).toBeInViewport({ ratio: 1 });
+          const outside = await page
+            .locator(
+              '.game-toolbar__button, .game-actionbar, .game-actionbar > button, .game-actionbar__cost',
+            )
+            .evaluateAll((controls) =>
+              controls
+                .filter((el) => {
+                  const box = el.getBoundingClientRect();
+                  return (
+                    box.left < -1 ||
+                    box.right > innerWidth + 1 ||
+                    el.scrollWidth > el.clientWidth + 1
+                  );
+                })
+                .map((el) => el.getAttribute('aria-label') || el.textContent),
+            );
+          expect(outside, game).toEqual([]);
+          await page.evaluate(() => {
+            document.documentElement.style.removeProperty('font-size');
+          });
+          await page.setViewportSize({ width, height: 900 });
+        }
       }
       active = true;
       for (const game of ['bidding', 'blackjack']) {

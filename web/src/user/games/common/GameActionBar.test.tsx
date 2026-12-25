@@ -19,8 +19,8 @@ it('updates the reserved height when the bar resizes and releases it on unmount'
     },
   );
   const bounds = vi
-    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-    .mockImplementation(() => ({ height }) as DOMRect);
+    .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+    .mockImplementation(() => height);
   try {
     const view = await renderWithProviders(
       <GameActionBar cost="1,000">
@@ -30,7 +30,9 @@ it('updates the reserved height when the bar resizes and releases it on unmount'
     );
     const root = document.documentElement;
     expect(root.style.getPropertyValue('--game-actionbar-h')).toBe('76px');
-    expect(observe).toHaveBeenCalledWith(view.container.querySelector('.game-actionbar'));
+    expect(observe).toHaveBeenCalledWith(view.container.querySelector('.game-actionbar'), {
+      box: 'border-box',
+    });
     height = 112;
     act(() => resize());
     expect(root.style.getPropertyValue('--game-actionbar-h')).toBe('112px');

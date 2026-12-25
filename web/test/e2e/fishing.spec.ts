@@ -897,18 +897,47 @@ test('Fishing remains keyboard usable in Chinese at 390px, 200% zoom, both theme
   await closeNavigation.click();
   await expect(drawer).not.toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBeCloseTo(scrollBeforeMenu, 0);
-  await page.evaluate(() => {
-    document.documentElement.style.zoom = '2';
-  });
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).zoom)).toBe('2');
-  const zoomLayout = await page.evaluate(() => ({
-    viewport: window.innerWidth,
-    body: document.body.scrollWidth,
-    zoom: getComputedStyle(document.documentElement).zoom,
-  }));
-  expect(zoomLayout.zoom).toBe('2');
-  expect(zoomLayout.body <= zoomLayout.viewport).toBe(true);
   const start = page.getByRole('button', { name: '开始垂钓' });
+  for (const [width, font, zoom] of [
+    [320, 32, 1],
+    [390, 16, 2],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(
+      ([font, zoom]) => {
+        document.documentElement.style.fontSize = font + 'px';
+        document.documentElement.style.zoom = String(zoom);
+        scrollTo(0, 0);
+      },
+      [font, zoom],
+    );
+    await expect(page.locator('html')).toHaveCSS('zoom', String(zoom));
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const root = document.documentElement;
+          const bar = document.querySelector<HTMLElement>('.game-actionbar')!;
+          const reserved = parseFloat(
+            getComputedStyle(root).getPropertyValue('--game-actionbar-h'),
+          );
+          return Math.abs(bar.offsetHeight - reserved);
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    const tools = page.locator('.game-toolbar__button');
+    await expect(tools.last()).toBeInViewport({ ratio: 1 });
+    await expect(start).toBeInViewport({ ratio: 1 });
+    expect(
+      await start.evaluate((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return text.getClientRects().length;
+      }),
+    ).toBe(1);
+  }
   await tabTo(page, start);
   await expect(start).toBeFocused();
   await page.keyboard.press('Enter');

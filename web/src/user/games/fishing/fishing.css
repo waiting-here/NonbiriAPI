@@ -488,16 +488,6 @@
   }
 }
 
-@media (width < 22rem) {
-  .fishing-page .game-actionbar {
-    gap: var(--nb-space-2);
-  }
-
-  .fishing-page .fishing-start {
-    padding-inline: var(--nb-space-2);
-  }
-}
-
 /* Catch Result & Rarity Reveal Cards */
 .fishing-result > section {
   gap: var(--nb-space-3);
