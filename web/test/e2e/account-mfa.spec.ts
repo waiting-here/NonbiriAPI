@@ -115,8 +115,29 @@ for (const required of [false, true]) {
     await expect.poll(() => qr.evaluate((el) => (el as HTMLCanvasElement).width)).toBe(224);
     const confirm = page.getByRole('button', { name: en.mfa.confirmSetup, exact: true });
     await expect(confirm).toBeVisible();
-    for (const width of [320, 305, 390, 568]) {
+    for (const width of [320, 305, 390, 568, 641]) {
       await page.setViewportSize({ width, height: 740 });
+      if (required) {
+        const languages = page.locator('.nb-public-shell__actions .lang-switcher');
+        const labels = await languages.evaluate((group) => {
+          const frame = group.getBoundingClientRect();
+          return Array.from(group.querySelectorAll('button'), (button) => {
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            const box = button.getBoundingClientRect();
+            return {
+              text: button.textContent,
+              lines: new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top)))
+                .size,
+              inside: box.left >= frame.left && box.right <= frame.right && box.right <= innerWidth,
+            };
+          });
+        });
+        expect.soft(labels, String(width)).toEqual([
+          { text: '中文', lines: 1, inside: true },
+          { text: 'EN', lines: 1, inside: true },
+        ]);
+      }
       const metrics = await qr.evaluate((el) => {
         const rect = el.getBoundingClientRect();
         const frame = el.closest('[role="alertdialog"], .mfa-challenge')!;
