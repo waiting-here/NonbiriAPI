@@ -126,6 +126,7 @@ async function mockHome(page: Page, state: State, locale: 'en' | 'zh') {
       });
     }
     if (url.pathname === '/api/model-preflight') {
+      expect(route.request().method()).toBe('GET');
       expect(url.searchParams.get('model')).toBe(model.full_name);
       return route.fulfill({
         json: {
@@ -459,10 +460,26 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(
       page.getByRole('button', { name: locale === 'zh' ? '更换模型' : 'Change model' }),
     ).toBeFocused();
+    const preflightReads = () =>
+      state.reads.slice(readCount).filter((path) => path.startsWith('/api/model-preflight?'));
+    expect(preflightReads()).toHaveLength(0);
     await page
       .getByText(locale === 'zh' ? '支持的接口' : 'Supported APIs', { exact: true })
       .click();
     await expect(page.getByText('/v1/embeddings', { exact: true })).toBeVisible();
+    const checks = page.getByRole('region', {
+      name: locale === 'zh' ? '调用前检查' : 'Before you call',
+    });
+    await expect(checks).toContainText(
+      locale === 'zh' ? '有可用的服务密钥' : 'A provider key is available',
+    );
+    expect(preflightReads()).toHaveLength(1);
+    await checks
+      .getByRole('button', { name: locale === 'zh' ? '重新预检' : 'Check again' })
+      .click();
+    await expect.poll(() => preflightReads().length).toBe(2);
+    await expect(checks).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByText('GET /v1/models', { exact: false })).toBeVisible();
     await page
       .getByText(locale === 'zh' ? '检查 API 接入' : 'Check API access', { exact: true })
       .click();

@@ -49,6 +49,26 @@ function installCallerKeyFetch(secret: string) {
 }
 
 describe('CallerKeyPanel one-time plaintext boundary', () => {
+  it('makes the read-only check visible before expansion and only copies a model list request', async () => {
+    const secret = `nbk_${'Z'.repeat(43)}`;
+    const requests = installCallerKeyFetch(secret);
+    const { user } = await renderWithProviders(<CallerKeyPanel accountId="1" />, {
+      station: 'user',
+      role: 'user',
+      locale: 'en',
+    });
+    await screen.findByText('No key yet');
+    expect(screen.getByText(/GET \/v1\/models/)).toBeVisible();
+    expect(screen.getByText(/short test prompts/i)).toBeVisible();
+    expect(screen.queryByText(/Bearer/)).toBeNull();
+    await user.click(screen.getByText('Check API access'));
+    await user.click(screen.getByRole('button', { name: 'Copy Check API access' }));
+    expect(await navigator.clipboard.readText()).toBe(
+      `curl -i -H "Authorization: Bearer $NONBIRI_KEY" '${window.location.origin}/v1/models'`,
+    );
+    expect(requests).toHaveBeenCalledTimes(1);
+  });
+
   it('moves through loading, empty, success, and close without caching or storing plaintext', async () => {
     const secret = `nbk_${'A'.repeat(43)}`;
     installCallerKeyFetch(secret);

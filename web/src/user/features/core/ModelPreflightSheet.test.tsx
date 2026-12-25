@@ -8,6 +8,51 @@ afterEach(() => {
 });
 
 describe('ModelPreflightSheet and ClientSetupPresets', () => {
+  it('rechecks a missing source without generating content or requiring a key display', async () => {
+    const modelName = '[公益]example/model';
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = new URL(input, window.location.origin);
+        calls.push([init?.method ?? 'GET', url.pathname, url.searchParams.get('model')].join(' '));
+        const available = calls.length > 1;
+        return Response.json({
+          model: modelName,
+          scope: 'charity',
+          found: true,
+          has_caller_key: true,
+          feature_enabled: true,
+          charity_suspended: false,
+          model_enabled: true,
+          user_level: 1,
+          allowed_levels: [1],
+          level_allowed: true,
+          pricing_mode: 'per_request',
+          required_milli: 0,
+          balance_sufficient: true,
+          currently_available: available,
+          availability: available ? 'available' : 'no_usable_key',
+          model_types: ['chat_completions'],
+          usable_types: available ? ['chat_completions'] : [],
+          requested_type_supported: true,
+        });
+      }),
+    );
+    const { user } = await renderWithProviders(
+      <ModelPreflightSheet open onClose={vi.fn()} accountId="7" modelName={modelName} />,
+      { station: 'user' },
+    );
+    const checks = within(await screen.findByRole('region', { name: 'Before you call' }));
+    expect(await checks.findByText(/No donated key is available/)).toBeVisible();
+    expect(checks.getByText('A site API key has been created.')).toBeVisible();
+    expect(checks.queryByText(/Create a site API key/)).toBeNull();
+    await user.click(checks.getByRole('button', { name: 'Check again' }));
+    expect(await checks.findByText('A provider key is available')).toBeVisible();
+    expect(checks.queryByText(/No donated key is available/)).toBeNull();
+    expect(calls).toEqual(Array(2).fill('GET /api/model-preflight ' + modelName));
+  });
+
   it.each([
     [false, 'not_found', 'Model not found'],
     [true, 'reserve_unconfigured', 'This model has no credit reserve configured.'],

@@ -6,6 +6,7 @@ import { MODEL_TYPE_LABEL_KEYS, MODEL_TYPE_PATHS, type ModelType } from '@shared
 import { Link } from 'react-router';
 import { ClientSetupPresets } from './ClientSetupPresets';
 import { useModelPreflight } from './modelPreflight';
+import { ModelPreflightChecks } from './ModelPreflightChecks';
 import { RequestExample } from './RequestExample';
 import { debugTarget, useSetupReturn } from './setupReturn';
 import { CoreErrorPanel, CoreLoading } from './components';
@@ -65,11 +66,10 @@ function ModelUsage({
           </li>
         ))}
       </ul>
-      {preflight.error && (
-        <CoreErrorPanel compact error={preflight.error} onRetry={() => void preflight.refetch()} />
-      )}
+      <ModelPreflightChecks inline preflight={preflight} selected={selected} currentType={type} />
       <RequestExample
         showPath={false}
+        showSampling={false}
         name={model.name}
         types={types}
         type={type}
@@ -125,6 +125,7 @@ export function ClientModelField({ accountId }: { accountId: string }) {
               open={showAPIs}
               onOpenChange={setShowAPIs}
               title={t('user.core.keys.supportedPaths')}
+              summary={t('user.core.keys.preflightSummary')}
             >
               <ModelUsage
                 open={showAPIs}
