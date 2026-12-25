@@ -111,14 +111,25 @@ export function normalizeDonationKeyCatalogPage(value: unknown): DonationKeyCata
   };
 }
 
+const catalogAccount = (role: DonationKeyCatalogRole, accountId: string) =>
+  [
+    ...(role === 'admin' ? (['admin', 'operations'] as const) : (['user'] as const)),
+    'donation-key-catalog',
+    accountId,
+  ] as const;
+const catalogDonation = (role: DonationKeyCatalogRole, accountId: string, donationId: string) =>
+  [...catalogAccount(role, accountId), donationId] as const;
+const catalogKey = (
+  role: DonationKeyCatalogRole,
+  accountId: string,
+  donationId: string,
+  keyId: string,
+) => [...catalogDonation(role, accountId, donationId), keyId] as const;
+
 export const donationKeyCatalogKeys = {
-  donation: (role: DonationKeyCatalogRole, accountId: string, donationId: string) =>
-    [
-      ...(role === 'admin' ? (['admin', 'operations'] as const) : (['user'] as const)),
-      'donation-key-catalog',
-      accountId,
-      donationId,
-    ] as const,
+  account: catalogAccount,
+  donation: catalogDonation,
+  key: catalogKey,
   page: (
     role: DonationKeyCatalogRole,
     accountId: string,
@@ -127,17 +138,7 @@ export const donationKeyCatalogKeys = {
     page: string,
     pageSize: PageSize,
     q: string,
-  ) =>
-    [
-      ...(role === 'admin' ? (['admin', 'operations'] as const) : (['user'] as const)),
-      'donation-key-catalog',
-      accountId,
-      donationId,
-      keyId,
-      page,
-      pageSize,
-      q,
-    ] as const,
+  ) => [...catalogKey(role, accountId, donationId, keyId), page, pageSize, q] as const,
 };
 
 export function getDonationKeyCatalog(

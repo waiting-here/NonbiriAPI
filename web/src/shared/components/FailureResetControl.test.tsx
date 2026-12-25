@@ -20,7 +20,11 @@ describe('failure reset controls', () => {
       vi.stubGlobal('fetch', fetch);
       const view = await renderWithProviders(
         kind === 'discovery' ? (
-          <DonationDiscoveryControl role="admin" target={{ donation_id: null }} />
+          <DonationDiscoveryControl
+            role="admin"
+            accountId="admin:fixture"
+            target={{ donation_id: null }}
+          />
         ) : (
           <FailureResetControl role="admin" selection={{ view: 'donations' }} choices={[]} />
         ),

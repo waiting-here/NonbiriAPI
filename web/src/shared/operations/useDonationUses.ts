@@ -23,9 +23,28 @@ export interface KeyUseScope {
   useBatch?: readonly string[] | undefined;
 }
 
-function usesPrefix(role: UseRole, accountId: string, donationId: string) {
+function usesPrefix(role: UseRole, accountId: string, donationId: string | null) {
   const root = role === 'admin' ? ['admin', 'operations'] : ['user'];
-  return [...root, 'donation-uses', accountId, donationId];
+  const account = [...root, 'donation-uses', accountId];
+  return donationId === null ? account : [...account, donationId];
+}
+
+function includesKey(ids: unknown, keyId: string) {
+  return ids === 'all' || (Array.isArray(ids) && ids.includes(keyId));
+}
+
+export function managedUseQueries(
+  role: Exclude<UseRole, 'owner'>,
+  accountId: string,
+  donationId: string | null,
+  donationKeyId?: string,
+): QueryFilters {
+  return {
+    queryKey: usesPrefix(role, accountId, donationId),
+    predicate: (query) =>
+      query.queryKey.at(-2) === role &&
+      (!donationKeyId || includesKey(query.queryKey.at(-1), donationKeyId)),
+  };
 }
 
 export function refreshKeyUses(
@@ -34,10 +53,7 @@ export function refreshKeyUses(
 ) {
   const filter: QueryFilters = {
     queryKey: usesPrefix(role, accountId, donationId),
-    predicate: (query) => {
-      const ids = query.queryKey.at(-1);
-      return ids === 'all' || (Array.isArray(ids) && ids.includes(donationKeyId));
-    },
+    predicate: (query) => includesKey(query.queryKey.at(-1), donationKeyId),
   };
   // Include older page groupings of this key, but do not make the saved
   // result depend on unrelated groups that may be offline.

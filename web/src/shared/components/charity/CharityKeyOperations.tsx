@@ -744,6 +744,8 @@ export function ScopedKeyBrowser({
                       onCapabilityLoss={onCapabilityLoss}
                     />
                     <DonationDiscoveryControl
+                      key={`discovery:${accountId}:${snapshot.key_id}`}
+                      accountId={accountId}
                       role="steward"
                       target={{ donation_id: snapshot.donation_id, key_id: snapshot.key_id }}
                       disabled={managedKeyEnded(snapshot)}
@@ -865,6 +867,8 @@ export function PickerKeyManager({
               onCapabilityLoss={onCapabilityLoss}
             />
             <DonationDiscoveryControl
+              key={`discovery:${role}:${accountId}:${keyID}`}
+              accountId={accountId}
               role={role}
               target={{ donation_id: donationID, key_id: keyID }}
               disabled={

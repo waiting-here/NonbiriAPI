@@ -687,9 +687,10 @@ function CharityBindingPickerBody({
               ) : (
                 <>
                   <div className="charity-binding-key-shortcuts">
-                    {!managingKey ? (
+                    {!managingKey && account ? (
                       <DonationDiscoveryControl
                         key={selectedKey.key_id}
+                        accountId={role === 'admin' ? `admin:${account}` : account}
                         role={role}
                         target={{
                           donation_id: selectedKey.donation_id,

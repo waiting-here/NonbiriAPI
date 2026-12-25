@@ -773,6 +773,7 @@ function DonationKeyPages({
       />
       <DonationDiscoveryControl
         key={`discovery:${role}:${accountId}:${item.id}`}
+        accountId={accountId}
         role={role}
         target={{ donation_id: item.id }}
         disabled={
@@ -905,6 +906,7 @@ function DonationKeyPages({
                         />
                         <DonationDiscoveryControl
                           key={`discovery:${role}:${accountId}:${key.id}`}
+                          accountId={accountId}
                           role={role}
                           target={{ donation_id: item.id, key_id: key.id }}
                           disabled={managedKeyEnded(key, item.status)}
@@ -1545,6 +1547,7 @@ export function DonationsPanel({
             <div hidden={batch !== 'discovery'} className="charity-batch-section">
               <DonationDiscoveryControl
                 key={`discovery-all:${role}:${accountId}`}
+                accountId={accountId}
                 role={role}
                 target={{ donation_id: null }}
                 onCapabilityLoss={onCapabilityLoss}

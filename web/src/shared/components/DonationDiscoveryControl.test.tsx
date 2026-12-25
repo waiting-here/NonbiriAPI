@@ -2,6 +2,8 @@ import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test/unit/support';
 import { DonationDiscoveryControl } from './DonationDiscoveryControl';
+import { DonationKeyCatalogFold } from './DonationKeyCatalogFold';
+import { donationKeyCatalogKeys } from '@shared/operations/donationKeyCatalog';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -24,7 +26,11 @@ async function fetchOne(responses: Response[]) {
   });
   vi.stubGlobal('fetch', fetch);
   const view = await renderWithProviders(
-    <DonationDiscoveryControl role="admin" target={{ donation_id: '7', key_id: '11' }} />,
+    <DonationDiscoveryControl
+      role="admin"
+      accountId="admin:fixture"
+      target={{ donation_id: '7', key_id: '11' }}
+    />,
     { station: 'admin', locale: 'en' },
   );
   view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
@@ -32,7 +38,145 @@ async function fetchOne(responses: Response[]) {
   return { fetch, user: view.user };
 }
 
-describe('individual donation model checks', () => {
+describe('donation model checks', () => {
+  it.each(['7', null])(
+    'refreshes the selected scope once after a batch for donation %s and discards a late catalog',
+    async (donationId) => {
+      const account = 'admin:fixture';
+      const rows = ['11', '12'].map((key_id) => ({ donation_id: '7', key_id }));
+      const responses = [
+        json({ items: rows, next_cursor: null }),
+        ...rows.flatMap(() => [
+          accepted(),
+          json({ ...checking, state: 'failed', safe_class: 'auth' }),
+        ]),
+      ];
+      const fetch = vi.fn(async () => responses.shift()!);
+      vi.stubGlobal('fetch', fetch);
+      const { queryClient, user } = await renderWithProviders(
+        <DonationDiscoveryControl
+          role="admin"
+          accountId={account}
+          target={{ donation_id: donationId }}
+        />,
+        { station: 'admin', locale: 'en' },
+      );
+      queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture' } });
+      const keys = (who: string, id: string) => [
+        donationKeyCatalogKeys.page('admin', who, id, '11', '1', 20, ''),
+        ['admin', 'operations', 'donation-uses', who, id, 'admin', 'all'],
+      ];
+      const inside = keys(account, '7');
+      const outside = keys(account, '8');
+      const other = keys('admin:other', '7');
+      for (const key of [...inside, ...outside, ...other]) queryClient.setQueryData(key, 'old');
+      let resolve!: (value: string) => void;
+      const delayed = new Promise<string>((finish) => {
+        resolve = finish;
+      });
+      const pending = queryClient
+        .fetchQuery({ queryKey: inside[0]!, queryFn: () => delayed, staleTime: 0 })
+        .catch(() => undefined);
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+      await user.click(screen.getByRole('button', { name: /Fetch models for all/ }));
+      await user.click(screen.getByRole('button', { name: 'Start fetching' }));
+      expect(await screen.findByText(/2 failed/)).toBeVisible();
+      resolve('late');
+      await pending;
+      expect(queryClient.getQueryData(inside[0]!)).toBe('old');
+      for (const key of inside) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+      for (const key of outside)
+        expect(queryClient.getQueryState(key)?.isInvalidated).toBe(donationId === null);
+      for (const key of other) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+      expect(
+        invalidate.mock.calls.filter(([filters]) =>
+          filters?.queryKey?.includes('donation-key-catalog'),
+        ),
+      ).toHaveLength(1);
+      expect(fetch).toHaveBeenCalledTimes(5);
+    },
+  );
+  it.each(['admin', 'steward'] as const)(
+    'refreshes the open %s catalog and earlier groups of the same key after a check',
+    async (role) => {
+      const admin = role === 'admin';
+      const account = admin ? 'admin:fixture' : '3';
+      const station = admin ? 'admin' : 'user';
+      const root = admin ? ['admin', 'operations'] : ['user'];
+      const uses = [...root, 'donation-uses', account, '7'];
+      const affected = [
+        [...uses, role, ['10', '11']],
+        [...uses, role, 'all'],
+        donationKeyCatalogKeys.page(role, account, '7', '11', '2', 10, 'previous'),
+      ];
+      const unrelated = [
+        [...uses, role, ['12']],
+        [...uses, 'owner', ['11']],
+        [...root, 'donation-uses', '9', '7', role, ['11']],
+        [...root, 'donation-uses', account, '8', role, ['11']],
+        donationKeyCatalogKeys.page(role, account, '7', '12', '1', 10, ''),
+        donationKeyCatalogKeys.page(role, '9', '7', '11', '1', 10, ''),
+      ];
+      let catalogs = 0;
+      let starts = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const path = new URL(String(input), 'https://fixture.invalid').pathname;
+          if (path.endsWith('/refresh')) {
+            ++starts;
+            return accepted();
+          }
+          if (path.endsWith('/discovery'))
+            return json({ ...checking, state: 'succeeded', result: 'nonempty', count: '1' });
+          if (!path.endsWith('/catalog')) throw new Error('Unexpected request');
+          return json({
+            sources: [],
+            data: [
+              {
+                model_id: ++catalogs === 1 ? 'previous-model' : 'updated-model',
+                display_name: '',
+                in_pending_discovery: false,
+                in_approved_discovery: true,
+                in_donor_manual: false,
+                in_charity_manual: false,
+              },
+            ],
+            pagination: { page: '1', page_size: 20, total_items: '1', total_pages: '1' },
+          });
+        }),
+      );
+      const { queryClient, user } = await renderWithProviders(
+        <>
+          <DonationDiscoveryControl
+            role={role}
+            accountId={account}
+            target={{ donation_id: '7', key_id: '11' }}
+          />
+          <DonationKeyCatalogFold role={role} accountId={account} donationId="7" keyId="11" />
+        </>,
+        { station, locale: 'en' },
+      );
+      queryClient.setQueryData(
+        [station, 'session'],
+        admin
+          ? { admin: { username: 'fixture' } }
+          : { user: { id: account, username: 'fixture', effective_level: 6 } },
+      );
+      for (const key of [...affected, ...unrelated]) queryClient.setQueryData(key, 'old');
+      await user.click(screen.getByText('View models for this key'));
+      expect(await screen.findByText('previous-model')).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Fetch model list' }));
+      expect(await screen.findByText(/Models fetched \(1\)/)).toBeVisible();
+      expect(await screen.findByText('updated-model')).toBeVisible();
+      expect(screen.queryByText('previous-model')).toBeNull();
+      for (const key of affected) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+      for (const key of unrelated)
+        expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+      expect(catalogs).toBe(2);
+      expect(starts).toBe(1);
+    },
+  );
   it('shows a safe failure and a way to locate the matching diagnostic without expanding a list', async () => {
     const { fetch } = await fetchOne([
       accepted(),

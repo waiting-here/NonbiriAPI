@@ -13,6 +13,8 @@ import {
 } from '@shared/charityManagement';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { charityKeys, type CharityRole } from '@shared/operations/charity';
+import { donationKeyCatalogKeys } from '@shared/operations/donationKeyCatalog';
+import { managedUseQueries } from '@shared/operations/useDonationUses';
 import {
   readDonationDiscovery,
   selectDonationDiscoveries,
@@ -31,6 +33,7 @@ import './DonationDiscoveryControl.css';
 
 interface Props {
   role: CharityRole;
+  accountId: string;
   target: DiscoveryTarget;
   disabled?: boolean;
   buttonLabel?: string;
@@ -60,6 +63,7 @@ function CheckResult({ item }: { item: DiscoveryResult }) {
 
 export function DonationDiscoveryControl({
   role,
+  accountId,
   target,
   disabled,
   buttonLabel,
@@ -128,8 +132,26 @@ export function DonationDiscoveryControl({
           return;
         }
         render((value) => value + 1);
-        if (run.phase === 'done')
-          void client.invalidateQueries({ queryKey: charityKeys.root(role) });
+        if (run.phase !== 'done') return;
+        void client.invalidateQueries({ queryKey: charityKeys.root(role) });
+        // The catalog and use snapshots have their own account-scoped queries.
+        // Refresh once per run, including earlier page groupings of this key.
+        const catalog =
+          'key_id' in target
+            ? donationKeyCatalogKeys.key(role, accountId, target.donation_id, target.key_id)
+            : target.donation_id === null
+              ? donationKeyCatalogKeys.account(role, accountId)
+              : donationKeyCatalogKeys.donation(role, accountId, target.donation_id);
+        const uses = managedUseQueries(
+          role,
+          accountId,
+          target.donation_id,
+          'key_id' in target ? target.key_id : undefined,
+        );
+        for (const filter of [{ queryKey: catalog }, uses]) {
+          void client.cancelQueries(filter);
+          void client.invalidateQueries(filter);
+        }
       },
     });
     active.current = run;
