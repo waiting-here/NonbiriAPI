@@ -7,11 +7,13 @@ import type {
   DiscoveryTarget,
 } from './donationDiscovery';
 
-export type DiscoveryStatus = 'succeeded' | 'failed' | 'ineligible' | 'conflict' | 'superseded';
+export type DiscoveryStatus =
+  'succeeded' | 'failed' | 'ineligible' | 'conflict' | 'superseded' | 'unconfirmed';
 export interface DiscoveryResult extends DiscoveryRef {
   status: DiscoveryStatus;
   count?: string;
   reason?: DiscoveryEvidence['safe_class'];
+  observedAt?: number;
 }
 interface Transport {
   select: (donationID: string | null, cursor: string | null) => Promise<DiscoverySelection>;
@@ -50,6 +52,14 @@ export class DonationDiscoveryRun {
   stop() {
     this.stopped = true;
   }
+  get awaitingResult() {
+    return this.pending?.revision !== undefined;
+  }
+  async skipResult() {
+    if (this.phase !== 'paused' || !this.error || !this.awaitingResult) return;
+    this.finish('unconfirmed');
+    await this.resume();
+  }
   private finish(status: DiscoveryStatus, evidence?: DiscoveryEvidence) {
     if (!this.pending) return;
     const result = {
@@ -57,6 +67,7 @@ export class DonationDiscoveryRun {
       status,
       count: evidence?.count ?? undefined,
       reason: evidence?.safe_class,
+      observedAt: evidence?.observed_at ?? undefined,
     };
     if (this.results.length === 100) this.results.shift();
     this.results.push(result);
@@ -123,6 +134,9 @@ export class DonationDiscoveryRun {
             await this.io.wait();
           }
         } catch (error) {
+          // The read rechecks eligibility. Its rejection cannot tell us whether
+          // the accepted operation reached the provider. Preserve the revision.
+          if (this.awaitingResult) throw error;
           if (error instanceof ApiError && error.code === 'resource_locked')
             this.finish('ineligible');
           else if (error instanceof ApiError && error.status === 409) this.finish('conflict');

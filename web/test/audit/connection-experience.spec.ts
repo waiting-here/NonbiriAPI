@@ -569,11 +569,12 @@ for (const configuredCatalog of [false, true]) {
         );
         await fetchButton.click();
         expect((await result).status()).toBe(202);
-        const completed = common.common.donationDiscovery.done.replace('{{processed}}', '1');
-        await expect(use.getByRole('status')).toHaveText(completed);
-        await expect(
-          use.getByText('1 succeeded · 0 failed · 0 skipped', { exact: true }),
-        ).toBeVisible();
+        const completed = use.getByRole('status');
+        await expect(completed).toContainText(
+          'Donation ' + donation.id + ' · key ' + donation.keys[0]!.id,
+        );
+        await expect(completed).toHaveText(/Models fetched \(\d+\)$/);
+        await expect(use.getByText(common.common.donationDiscovery.results)).toHaveCount(0);
         if (status === 'pending')
           for (const width of [1440, 390])
             for (const theme of ['light', 'dark'] as const) {

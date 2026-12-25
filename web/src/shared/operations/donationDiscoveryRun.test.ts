@@ -66,6 +66,41 @@ describe('managed donation discovery', () => {
     expect(io.read).toHaveBeenCalledTimes(2);
     expect(run.phase).toBe('done');
   });
+  it.each([
+    ['resource_locked', 423],
+    ['conflict', 409],
+    ['invalid_request', 400],
+  ] as const)(
+    'distinguishes %s after acceptance from a rejected submission',
+    async (code, status) => {
+      const io = transport();
+      io.read.mockRejectedValueOnce(new ApiError(code, 'Read unavailable', status));
+      const run = new DonationDiscoveryRun(item, io);
+      await run.resume();
+      expect(run.phase).toBe('paused');
+      expect(run.counts.processed).toBe(0);
+      expect(run.results).toEqual([]);
+      await run.resume();
+      expect(io.start).toHaveBeenCalledTimes(1);
+      expect(io.read).toHaveBeenCalledTimes(2);
+      expect(run.results[0]).toMatchObject({ ...item, status: 'succeeded', count: '0' });
+    },
+  );
+  it('can leave a blocked result unconfirmed and continue a batch without sending it again', async () => {
+    const io = transport();
+    const next = { donation_id: '2', key_id: '4' };
+    io.select.mockResolvedValue({ items: [item, next], next_cursor: null });
+    io.read.mockRejectedValueOnce(new ApiError('resource_locked', 'Unavailable', 423));
+    const run = new DonationDiscoveryRun({ donation_id: '2' }, io);
+    await run.resume();
+    expect(run.awaitingResult).toBe(true);
+    await run.skipResult();
+    expect(run.results.map((row) => row.status)).toEqual(['unconfirmed', 'succeeded']);
+    expect(io.start.mock.calls.map(([ref]) => ref)).toEqual([item, next]);
+    expect(run.phase).toBe('done');
+    expect(run.awaitingResult).toBe(false);
+    expect(run.counts.skipped).toBe(1);
+  });
   it('stops before the next key, then resumes without skipping or repeating the first', async () => {
     const io = transport();
     const next = { donation_id: '8', key_id: '9' };

@@ -1070,12 +1070,16 @@ for (const station of ['admin', 'user'] as const) {
     expect(selections.at(-1)).toEqual({ donation_id: '20', cursor: null });
     await page.getByRole('button', { name: 'Fetch model list', exact: true }).click();
     await expect(
-      page.getByText('Fetch complete · Keys processed (1)', { exact: true }),
-    ).toHaveCount(2);
+      page.getByRole('status').filter({ hasText: 'Donation 20 · key 1019 · Models fetched (0)' }),
+    ).toBeVisible();
     expect(starts).toHaveLength(3);
     expect(starts[2]).toContain('/donations/20/keys/1019/');
-    await page.getByText('Recent results (up to 100)', { exact: true }).last().click();
-    await expect(page.getByText('Models fetched (0)', { exact: false }).last()).toBeVisible();
+    const batchResults = page.getByText('Recent results (up to 100)', { exact: true });
+    await expect(batchResults).toHaveCount(1);
+    await batchResults.click();
+    await expect(
+      page.getByRole('listitem').filter({ hasText: 'Models fetched (0)' }),
+    ).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);

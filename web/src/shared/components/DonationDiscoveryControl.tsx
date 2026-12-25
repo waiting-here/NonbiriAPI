@@ -19,7 +19,12 @@ import {
   startDonationDiscovery,
   type DiscoveryTarget,
 } from '@shared/operations/donationDiscovery';
-import { DonationDiscoveryRun } from '@shared/operations/donationDiscoveryRun';
+import {
+  DonationDiscoveryRun,
+  type DiscoveryResult,
+} from '@shared/operations/donationDiscoveryRun';
+import { formatDateTime } from '@shared/utils/datetime';
+import { useDisplayTimeContext } from './timeContextValue';
 import { useCharityModelScope } from './charityModelScopeContext';
 import { ErrorState } from './States';
 import './DonationDiscoveryControl.css';
@@ -31,6 +36,28 @@ interface Props {
   buttonLabel?: string;
   onCapabilityLoss?: () => void;
 }
+
+function CheckResult({ item }: { item: DiscoveryResult }) {
+  const { t } = useTranslation();
+  const time = useDisplayTimeContext();
+  return (
+    <>
+      {t('common.donationDiscovery.current', {
+        donation: item.donation_id,
+        key: item.key_id,
+      })}
+      {' · '}
+      {t(`common.donationDiscovery.status.${item.status}`, { count: item.count ?? '0' })}
+      {item.status === 'failed' && item.reason && item.reason !== 'none'
+        ? ` · ${t(`common.donationDiscovery.reasons.${item.reason}`)}`
+        : null}
+      {item.status === 'failed' && item.observedAt !== undefined
+        ? ` · ${formatDateTime(item.observedAt, undefined, time, 'second')}`
+        : null}
+    </>
+  );
+}
+
 export function DonationDiscoveryControl({
   role,
   target,
@@ -56,6 +83,7 @@ export function DonationDiscoveryControl({
     };
   }, []);
   const begin = () => {
+    if (active.current && active.current.phase !== 'done') return;
     let session: ReturnType<typeof captureStationSession>;
     try {
       session = captureStationSession(client, role);
@@ -123,7 +151,6 @@ export function DonationDiscoveryControl({
       <DraftLeaveGuard dirty={working || job?.phase === 'paused'} />
       <Button
         type="button"
-
         disabled={disabled || (job !== null && job.phase !== 'done')}
         aria-expanded={single ? undefined : confirming}
         aria-controls={single ? undefined : id}
@@ -139,11 +166,7 @@ export function DonationDiscoveryControl({
             <Button type="button" variant="primary" disabled={disabled} onClick={begin}>
               {t('common.donationDiscovery.confirm')}
             </Button>
-            <Button
-              type="button"
-
-              onClick={() => setConfirming(false)}
-            >
+            <Button type="button" onClick={() => setConfirming(false)}>
               {t('common.cancel')}
             </Button>
           </div>
@@ -152,9 +175,13 @@ export function DonationDiscoveryControl({
       {job ? (
         <div className="donation-discovery-progress">
           <p role="status" aria-live="polite">
-            {t(`common.donationDiscovery.${job.phase}`, job.counts)}
+            {single && job.results[0] ? (
+              <CheckResult item={job.results[0]} />
+            ) : (
+              t(`common.donationDiscovery.${job.phase}`, job.counts)
+            )}
           </p>
-          <p>{t('common.donationDiscovery.counts', job.counts)}</p>
+          {!single ? <p>{t('common.donationDiscovery.counts', job.counts)}</p> : null}
           {working && job.current ? (
             <p>
               {t('common.donationDiscovery.current', {
@@ -163,45 +190,58 @@ export function DonationDiscoveryControl({
               })}
             </p>
           ) : null}
-          {working ? (
+          {working && !single ? (
             <Button type="button" onClick={() => job.stop()}>
               {t('common.donationDiscovery.stop')}
             </Button>
           ) : null}
           {job.phase === 'paused' ? (
             <>
-              <p>{t('common.donationDiscovery.resumeHelp')}</p>
-              <Button
-                type="button"
-
-                disabled={disabled}
-                onClick={() => void job.resume()}
-              >
-                {t('common.donationDiscovery.resume')}
-              </Button>
+              <p>
+                {job.awaitingResult
+                  ? t('common.donationDiscovery.acceptedHelp')
+                  : t(
+                      single
+                        ? 'common.donationDiscovery.uncertainHelp'
+                        : 'common.donationDiscovery.resumeHelp',
+                    )}
+              </p>
+              <div className="nb-actions">
+                <Button type="button" disabled={disabled} onClick={() => void job.resume()}>
+                  {job.awaitingResult
+                    ? t(
+                        single
+                          ? 'common.donationDiscovery.check'
+                          : 'common.donationDiscovery.checkAndResume',
+                      )
+                    : t('common.donationDiscovery.resume')}
+                </Button>
+                {job.awaitingResult && job.error ? (
+                  <Button type="button" disabled={disabled} onClick={() => void job.skipResult()}>
+                    {t(
+                      single
+                        ? 'common.donationDiscovery.endWait'
+                        : 'common.donationDiscovery.skipResult',
+                    )}
+                  </Button>
+                ) : null}
+              </div>
             </>
           ) : null}
           {job.error ? <ErrorState error={job.error} /> : null}
-          {job.results.length > 0 ? (
+          {!single && job.results.length > 0 ? (
             <Fold plain title={t('common.donationDiscovery.results')}>
               <ol>
                 {job.results.map((item) => (
                   <li key={item.key_id}>
-                    {t('common.donationDiscovery.current', {
-                      donation: item.donation_id,
-                      key: item.key_id,
-                    })}
-                    {' · '}
-                    {t(`common.donationDiscovery.status.${item.status}`, {
-                      count: item.count ?? '0',
-                    })}
-                    {item.status === 'failed' && item.reason && item.reason !== 'none'
-                      ? ` · ${t(`common.donationDiscovery.reasons.${item.reason}`)}`
-                      : null}
+                    <CheckResult item={item} />
                   </li>
                 ))}
               </ol>
             </Fold>
+          ) : null}
+          {job.results.some((item) => item.status === 'failed' && item.observedAt !== undefined) ? (
+            <p className="nb-sub">{t('common.donationDiscovery.diagnosticHint')}</p>
           ) : null}
         </div>
       ) : null}

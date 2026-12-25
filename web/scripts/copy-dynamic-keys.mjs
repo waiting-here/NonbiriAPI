@@ -480,10 +480,9 @@ dynamicCopyKeys.push(
       leaf,
       't(`common.donationDiscovery.${job.phase}`, job.counts)',
     ]),
-    ...['succeeded', 'failed', 'ineligible', 'conflict', 'superseded'].map((leaf) => [
-      'status.' + leaf,
-      'common.donationDiscovery.status.${item.status}',
-    ]),
+    ...['succeeded', 'failed', 'ineligible', 'conflict', 'superseded', 'unconfirmed'].map(
+      (leaf) => ['status.' + leaf, 'common.donationDiscovery.status.${item.status}'],
+    ),
     ...[
       'auth',
       'rate_limit',
