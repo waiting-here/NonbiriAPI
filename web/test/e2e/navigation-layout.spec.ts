@@ -36,6 +36,25 @@ async function expectHeaderControls(page: Page) {
   expect(overlaps).toEqual([]);
 }
 
+async function checkZoomedMenus(page: Page) {
+  const originalFont = await page.evaluate(() => {
+    const style = document.documentElement.style;
+    const original = style.fontSize;
+    style.fontSize = '16px';
+    style.zoom = '2';
+    return original;
+  });
+  for (const width of [305, 320, 390, 464, 568]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectHeaderControls(page);
+  }
+  await checkDrawerMenus(page, 320, 844);
+  await page.evaluate((font) => {
+    document.documentElement.style.removeProperty('zoom');
+    document.documentElement.style.fontSize = font;
+  }, originalFont);
+}
+
 async function checkDrawerMenus(page: Page, width = 568, height = 320) {
   await page.setViewportSize({ width, height });
   const toggle = page.locator('.nb-menu-button');
@@ -64,6 +83,7 @@ async function checkDrawerMenus(page: Page, width = 568, height = 320) {
   const account = page.locator('.nb-account-trigger');
   await account.click();
   const menu = page.locator('.nb-account-popover');
+  await expect(menu).toBeInViewport({ ratio: 0.99 });
   const signOut = menu.getByRole('button').last();
   await expect
     .poll(() => menu.evaluate((el) => el.scrollWidth - el.clientWidth))
@@ -325,6 +345,7 @@ for (const locale of ['en', 'zh'] as const) {
         await expect(page.locator('.donation-pending-badge__count')).toHaveText('99+');
         await expect(page.locator('.nb-user-header .nb-background-view-trigger')).toBeVisible();
       }
+      await checkZoomedMenus(page);
       for (const width of [1920, 1441, 1440, 1280, 1152, 1120, 1119, 1024, 768, 390, 320]) {
         await page.setViewportSize({ width, height: width < 1024 ? 1024 : 900 });
         await expect
@@ -613,6 +634,7 @@ for (const locale of ['en', 'zh'] as const) {
         }
       }
       if (role === 'admin') {
+        await checkZoomedMenus(page);
         await checkDrawerMenus(page);
         await page.evaluate(() => {
           document.documentElement.style.fontSize = '32px';

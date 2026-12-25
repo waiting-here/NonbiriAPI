@@ -347,9 +347,10 @@
   position: relative;
   inset: auto;
   margin: 0;
-  min-width: 12rem;
-  max-width: calc(100vw - 16px);
-  max-height: calc(100vh - 16px);
+  min-width: min(12rem, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  grid-template-columns: minmax(0, 1fr);
   overflow-y: auto;
   padding: var(--nb-space-1);
   background: var(--nb-color-surface-raised);
@@ -2312,6 +2313,22 @@ span.nb-inline {
   scroll-padding-block: var(--nb-space-1);
   overscroll-behavior: contain;
 }
+/* Only override React Aria's inline placement when CSS zoom scales
+   viewport coordinates. Keep the entire menu inside the fixed viewport. */
+:is(.nb-account-popover, .nb-more__popover)[data-scaled] {
+  position: fixed !important;
+  inset: 0 !important;
+  margin: auto;
+  width: min(18rem, calc(100% - 16px));
+  height: fit-content;
+  max-height: calc(100% - 16px) !important;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.nb-more__popover[data-scaled] .nb-more__menu {
+  min-width: 0;
+  max-width: 100%;
+}
 .nb-account-popover .nb-account-menu {
   position: relative;
   inset: auto;
@@ -2321,6 +2338,7 @@ span.nb-inline {
 }
 .nb-more__menu [role^='menuitem'] {
   display: block;
+  overflow-wrap: anywhere;
 }
 .nb-more__menu [role='separator'] {
   height: 1px;

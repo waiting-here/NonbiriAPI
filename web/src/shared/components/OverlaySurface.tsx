@@ -188,6 +188,21 @@ export function AnchoredSurface({ open, onClose, triggerRef, children, className
     },
     overlayState(open, onClose),
   );
+  useLayoutEffect(() => {
+    const surface = localRef.current;
+    if (!open || !surface) return;
+    // A CSS-scaled portal would scale the measured trigger coordinates a second time.
+    const root = surface.ownerDocument.documentElement;
+    const updatePlacement = () => {
+      const zoom = surface.currentCSSZoom || parseFloat(getComputedStyle(root).zoom) || 1;
+      surface.toggleAttribute('data-scaled', zoom !== 1);
+    };
+    updatePlacement();
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updatePlacement);
+    observer?.observe(root);
+    return () => observer?.disconnect();
+  }, [open, localRef]);
   if (!open) return null;
   return (
     <OverlayPortal>

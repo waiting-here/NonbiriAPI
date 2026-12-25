@@ -929,6 +929,14 @@ test('Fishing remains keyboard usable in Chinese at 390px, 200% zoom, both theme
     );
     const tools = page.locator('.game-toolbar__button');
     await expect(tools.last()).toBeInViewport({ ratio: 1 });
+    const sound = page.locator('.game-toolbar .nb-more button').first();
+    await sound.click();
+    const options = page.locator('.nb-more__popover');
+    await expect(options).toBeInViewport({ ratio: 1 });
+    await expect(options.getByRole('menuitemcheckbox').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sound).toBeFocused();
+    await page.evaluate(() => scrollTo(0, 0));
     await expect(start).toBeInViewport({ ratio: 1 });
     expect(
       await start.evaluate((el) => {

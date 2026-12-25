@@ -400,7 +400,7 @@
   .nb-admin-sidebar {
     position: fixed;
     inset: 0 auto auto 0;
-    height: 100dvh;
+    height: 100%;
     z-index: var(--nb-z-drawer);
     width: min(20rem, calc(100% - clamp(44px, 14vw, 56px)));
     transform: translateX(-110%);
@@ -462,6 +462,17 @@
   }
   .nb-admin-header .nb-brand__name {
     display: none;
+  }
+}
+@container admin-header (width < 244px) {
+  .nb-admin-header:has(.nb-menu-button) .nb-admin-header__brand {
+    grid-column: 2 / -1;
+    justify-content: flex-end;
+  }
+  .nb-admin-header:has(.nb-menu-button) .site-actions {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    justify-content: space-between;
   }
 }
 @container admin-header (width < 14rem) {

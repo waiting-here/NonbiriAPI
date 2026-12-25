@@ -135,7 +135,7 @@
   width: 100%;
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-card);
-  padding: min(var(--nb-space-3), 12px);
+  padding: min(var(--nb-space-3), 12px, 4%);
   background: var(--nb-color-surface-raised);
   box-shadow: var(--nb-elevation-overlay);
 }
@@ -160,7 +160,7 @@
 .nb-account-menu__actions :is(.nb-btn, select) {
   min-width: 0;
   max-width: 100%;
-  padding-inline: min(0.6rem, 2vw);
+  padding-inline: min(0.6rem, 3%);
   white-space: normal;
   overflow-wrap: anywhere;
 }

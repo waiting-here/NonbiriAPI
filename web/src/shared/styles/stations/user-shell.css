@@ -459,6 +459,34 @@
   }
 }
 
+/* The fixed touch targets still need room when page zoom narrows the
+ * layout below a phone width. A pending donation adds a third action. */
+@container user-shell (width < 268px) {
+  .nb-user-header__actions--signed-in {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .nb-user-header:has(.donation-pending-badge) .nb-brand {
+    grid-column: 2 / -1;
+    justify-self: end;
+  }
+  .nb-user-header__actions--signed-in:has(.donation-pending-badge) {
+    grid-column: 1 / -1;
+  }
+}
+@container user-shell (width < 208px) {
+  .nb-user-header:has(.nb-menu-button) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .nb-user-header:has(.nb-menu-button) .nb-brand {
+    grid-column: 2 / -1;
+    justify-self: end;
+  }
+  .nb-user-header__actions--signed-in {
+    grid-column: 1 / -1;
+  }
+}
+
 /* Keep every primary link reachable when size containers are unavailable. */
 @supports not (container-type: inline-size) {
   .nb-user-header {

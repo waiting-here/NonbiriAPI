@@ -963,11 +963,13 @@ button .game-money__unit {
   border-color: var(--nb-color-border-strong);
 }
 .game-toolbar__menu [role^='menuitem'] {
+  min-height: 2.75rem;
+  color: var(--nb-color-text);
+}
+.game-toolbar__menu [role^='menuitem'] > span {
   display: flex;
   align-items: center;
   gap: var(--nb-space-2);
-  min-height: 2.75rem;
-  color: var(--nb-color-text);
 }
 .game-toolbar__menu [role^='menuitem']:hover,
 .game-toolbar__menu [role^='menuitem']:focus-visible {
