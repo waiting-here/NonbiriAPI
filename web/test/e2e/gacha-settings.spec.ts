@@ -1,6 +1,11 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
-import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
+import {
+  assertReadableSelection,
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+} from './support';
 import { ADMIN_ORIGIN } from './ports';
 import { artworkCatalog } from '../../src/shared/artwork/catalog';
 import type { AdminInput, Configuration, Pool } from '../../src/user/activities/gacha/types';
@@ -565,6 +570,7 @@ test('narrow English editor keeps filtered selections and corrects a rate total 
 }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   const writes = await setup(page, 'light', false, undefined, 'en');
+  await assertReadableSelection(page.getByRole('combobox', { name: 'Artwork rating' }).first());
   await page.getByRole('button', { name: 'Load and adjust', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Limited pool', exact: true });
   const navigation = dialog.getByRole('navigation', { name: 'Jump to a section' });

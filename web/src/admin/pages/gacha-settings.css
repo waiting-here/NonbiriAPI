@@ -13,6 +13,7 @@
   gap: var(--nb-space-4);
 }
 .gacha-admin-filters {
+  container: gacha-filters / inline-size;
   gap: var(--nb-space-3);
 }
 .gacha-admin-receipt {
@@ -631,9 +632,6 @@ html:has(.gacha-admin-dialog[open]) {
     flex-basis: 7.5rem;
     max-width: min(100%, 10rem);
   }
-  .gacha-admin-search {
-    grid-template-columns: minmax(0, 1fr) minmax(7rem, 32%);
-  }
   .gacha-admin-preview > .nb-stack {
     display: contents;
   }
@@ -665,7 +663,7 @@ html:has(.gacha-admin-dialog[open]) {
     padding-inline: var(--nb-space-2);
   }
 }
-@media (width < 22rem) {
+@container gacha-filters (width < 24rem) {
   .gacha-admin-search {
     grid-template-columns: minmax(0, 1fr);
   }

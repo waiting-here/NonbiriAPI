@@ -237,7 +237,7 @@ export function PoolDirectory({
                   <input
                     {...props}
                     type="search"
-                    placeholder={t('羊年 Claude 全年龄', '2027 Claude general')}
+                    placeholder={t('羊年 SP', '2027 SP')}
                     value={search}
                     onChange={(e) => onChange({ ...filters, search: e.target.value })}
                   />
