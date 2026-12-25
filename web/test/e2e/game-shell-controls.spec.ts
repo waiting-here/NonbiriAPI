@@ -317,7 +317,18 @@ for (const width of [1440, 768, 390])
           await expect(bar.locator('button')).toBeInViewport({ ratio: 1 });
           const outside = await page
             .locator(
-              '.game-toolbar__button, .game-actionbar, .game-actionbar > button, .game-actionbar__cost',
+              [
+                '.game-toolbar__button',
+                '.game-actionbar',
+                '.game-actionbar > button',
+                '.game-actionbar__cost',
+                '.bid-companion-bar a',
+                '.likes-game > a.nb-btn',
+                '.bj-timing',
+                '.bj-quick-stakes button',
+                '.linklink-specs button',
+                '.rps-modes button',
+              ].join(', '),
             )
             .evaluateAll((controls) =>
               controls
@@ -332,6 +343,10 @@ for (const width of [1440, 768, 390])
                 .map((el) => el.getAttribute('aria-label') || el.textContent),
             );
           expect(outside, game).toEqual([]);
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+            game,
+          ).toBeLessThanOrEqual(1);
           await page.evaluate(() => {
             document.documentElement.style.removeProperty('font-size');
           });

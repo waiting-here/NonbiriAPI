@@ -496,6 +496,7 @@
 }
 
 .linklink-specs {
+  container: linklink-specs / inline-size;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--nb-space-3);
@@ -503,6 +504,7 @@
 
 .linklink-specs > button {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: space-between;
   gap: var(--nb-space-2);
   min-width: 0;
@@ -586,6 +588,9 @@
 
 .linklink-specs > button :is(.nb-badge, .status-badge) {
   justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Completion Summary & Celebration Banner */
@@ -824,9 +829,22 @@
     gap: var(--nb-space-2);
   }
   .linklink-specs > button {
-    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     padding: 0.65rem 0.8rem;
+  }
+  .linklink-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container linklink-specs (width < 39rem) {
+  .linklink-specs > button {
+    grid-column: 1 / -1;
+  }
+}
+@container linklink-specs (20rem <= width < 39rem) {
+  .linklink-specs > button {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   .linklink-spec-card__meta {
     grid-column: 1;
@@ -836,8 +854,10 @@
     grid-row: 1 / 3;
     justify-self: end;
   }
-  .linklink-facts {
-    grid-template-columns: minmax(0, 1fr);
+}
+@container linklink-specs (width < 20rem) {
+  .linklink-spec-card__head {
+    flex-wrap: wrap;
   }
 }
 

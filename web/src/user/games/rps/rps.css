@@ -302,6 +302,7 @@
 }
 
 .rps-modes {
+  container: rps-modes / inline-size;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--nb-space-3);
@@ -348,6 +349,9 @@
 
 .rps-modes > button > :is(.nb-badge, .status-badge) {
   justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   margin-top: var(--nb-space-1);
 }
 
@@ -570,6 +574,23 @@
 @media (width < 32rem) {
   .rps-board-heading {
     display: grid;
+  }
+}
+
+@container rps-modes (width < 46rem) {
+  .rps-modes > button {
+    grid-column: 1 / -1;
+  }
+}
+@container rps-modes (width < 14rem) {
+  .rps-modes > button {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rps-modes > button > :not(.game-hero) {
+    grid-column: 1;
+  }
+  .rps-modes .game-hero {
+    display: none;
   }
 }
 

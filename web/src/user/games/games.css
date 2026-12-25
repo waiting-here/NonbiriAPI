@@ -857,6 +857,17 @@ button .game-money__unit {
   border-color: var(--bid-line);
 }
 
+.bid-companion-bar > .nb-btn,
+.likes-game > a.nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  padding-inline: min(1rem, 4%);
+}
+
 .game-header-tool {
   width: 40px;
   min-width: 40px;
