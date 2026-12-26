@@ -226,6 +226,8 @@
 .duel-history-list button:hover {
   background: var(--nb-color-surface-muted);
 }
+/* On return, the pointer can still hover a different result under the old Back button. */
+.duel-history-list button:focus,
 .duel-dialog :focus-visible {
   outline: 3px solid var(--nb-color-focus);
   outline-offset: 3px;
