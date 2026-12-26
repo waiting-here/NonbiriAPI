@@ -1,4 +1,9 @@
-import { setControlChecked } from '../controls';
+import {
+  expectControlsInFrame,
+  expectWholeWords,
+  setControlChecked,
+  withEnlargedView,
+} from '../controls';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -1293,6 +1298,28 @@ test('a local season publishes explicitly and the original user tab resumes, set
       await expect(details).not.toContainText('ffn_');
       await expect(details.getByRole('button', { name: 'Unlock stage' })).toHaveCount(0);
       await capture(page, '08-stage-prerequisite');
+      await withEnlargedView(page, 305, 'page', async () => {
+        await expectControlsInFrame(page.locator('.fatfish-node-list button'), '.ff-route');
+        await expectWholeWords(page.locator('.fatfish-node-list .ff-name, .ff-requirement button'));
+        await expectControlsInFrame(details.locator('.fatfish-facts > *'), '.fatfish-node-detail');
+        // The map can pan inside its own frame. Both ends must remain reachable.
+        const visible = await map.evaluate((el) => {
+          const initial = el.scrollLeft;
+          const buttons = Array.from(el.querySelectorAll('button'));
+          const frame = el.getBoundingClientRect();
+          el.scrollLeft = el.scrollWidth;
+          const right = Math.max(...buttons.map((b) => b.getBoundingClientRect().right));
+          el.scrollLeft = 0;
+          const left = Math.min(...buttons.map((b) => b.getBoundingClientRect().left));
+          el.scrollLeft = initial;
+          return buttons.length > 0 && left >= frame.left - 1 && right <= frame.right + 1;
+        });
+        expect(visible).toBe(true);
+      });
+      await withEnlargedView(page, 1024, 'text', async () => {
+        await expectWholeWords(page.locator('.fatfish-node-list .ff-name'));
+        await expectControlsInFrame(page.locator('.fatfish-map-controls button'), '.ff-route');
+      });
       await details.getByRole('button', { name: 'Rice introduction', exact: true }).click();
       await expect(
         details.getByRole('heading', { name: 'Rice introduction', exact: true }),
@@ -1412,6 +1439,28 @@ test('a local season publishes explicitly and the original user tab resumes, set
     ).toBeVisible();
     await capture(page, '13-results-ranking-and-history');
     await expect(page.locator('.fatfish-board')).toContainText('#1');
+    const scope = page.locator('.fatfish-scope-filter');
+    const ranking = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname.endsWith('/leaderboard') && url.searchParams.get('node_id') === nodes[0].id
+      );
+    });
+    await scope.locator('select').selectOption(nodes[0].id);
+    expect((await ranking).status()).toBe(200);
+    await expect(page.locator('.fatfish-board')).toContainText('#1');
+    await withEnlargedView(page, 320, 'page', async () => {
+      const label = scope.locator('.nb-wrapping-select__label');
+      await expect(label).toHaveText('Rice introduction');
+      await expectControlsInFrame(label, '.nb-panel__head');
+      await expectWholeWords(label);
+      await expectControlsInFrame(
+        page.locator('.fatfish-node-detail button:visible'),
+        '.fatfish-node-detail',
+      );
+      await expectWholeWords(page.locator('.fatfish-board .public-game-identity__name'));
+    });
+    await scope.locator('select').selectOption('');
     expect(await page.locator('.fatfish-history').innerText()).toContain(
       'Ticket: 1 credit · Refund: 0 credits · Rewards:',
     );

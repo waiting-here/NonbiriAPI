@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Fold, Note, Panel, PanelBody, PanelHead } from '@shared/components/ui';
+import { Fold, Note, Panel, PanelBody, PanelHead, WrappingSelect } from '@shared/components/ui';
 import { statusLabel, useActivityText } from '@shared/limitedactivities/copy';
 import { StageRoute } from './StageRoute';
 import { StageDetails } from './StageDetails';
@@ -674,22 +674,20 @@ function Content({ account }: { account: string }) {
               actions={
                 <label className="fatfish-scope-filter">
                   <span>{text('common.scope')}</span>
-                  <select
+                  <WrappingSelect
                     value={boardNode}
                     onChange={(event) => {
                       setBoardNode(event.target.value);
                       setBoardPage(1);
                     }}
-                  >
-                    <option value="">{text('common.periodTotal')}</option>
-                    {nodes
-                      .filter((item) => item.title)
-                      .map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {stageTitle(item)}
-                        </option>
-                      ))}
-                  </select>
+                    options={[
+                      { value: '', label: text('common.periodTotal') },
+                      ...Array.from(visibleStages.values(), (item) => ({
+                        value: item.id,
+                        label: stageTitle(item) ?? '',
+                      })),
+                    ]}
+                  />
                 </label>
               }
             />
