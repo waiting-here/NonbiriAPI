@@ -723,6 +723,56 @@ test('real administrator editor and narrow bilingual user pages preserve role an
   }
 });
 
+test('the catalog keeps keyboard browsing separate from opening a model', async ({ browser }) => {
+  const admin = await context(browser, 0, 'en', true);
+  try {
+    const page = await admin.newPage();
+    await page.goto(fixture().admin_url + '/limited-activities?activity=picture-book');
+    await page.getByRole('tab', { name: 'Model catalog', exact: true }).click();
+    const picker = page.getByLabel('Choose a model to configure');
+    const editor = page.getByRole('group', { name: 'Edit model', exact: true });
+    await expect(picker.locator('option')).toHaveCount(6);
+    const values = await picker
+      .locator('option')
+      .evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value));
+    const browse = async (key: string, index: number) => {
+      await page.keyboard.press(key);
+      await expect(picker).toHaveValue(values[index]);
+      // Selection used to move focus on the next frame, before another key could reach it.
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      await expect(picker).toBeFocused();
+    };
+    await picker.focus();
+    await browse('ArrowDown', 1);
+    await browse('ArrowDown', 2);
+    await browse('End', 5);
+    await browse('ArrowUp', 4);
+    await page.keyboard.press('Enter');
+    await expect(editor).toBeFocused();
+    await expect(picker).toHaveValue(values[4]);
+    await picker.focus();
+    await picker.selectOption(values[1]);
+    await expect(editor).toBeFocused();
+    const paper = page.getByRole('textbox', { name: 'Sketch paper per image', exact: true });
+    await paper.fill('187');
+    await picker.focus();
+    await page.keyboard.press('ArrowDown');
+    const keep = page.getByRole('button', { name: 'Keep draft and switch' });
+    await expect(keep).toBeVisible();
+    await expect(picker).toHaveValue(values[1]);
+    await page.getByRole('button', { name: 'Continue editing' }).click();
+    await expect(editor).toBeFocused();
+    await expect(paper).toHaveValue('187');
+  } finally {
+    await admin.close();
+  }
+});
+
 test('real linked size editors preserve drafts and quote all four modes without consumption', async ({
   browser,
 }) => {

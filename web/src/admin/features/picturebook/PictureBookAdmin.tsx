@@ -98,17 +98,26 @@ const Catalog = forwardRef<
   const draftDirty = changed.length > 0;
   const querySize = new TextEncoder().encode(filter.q).length;
   const tooLong = querySize > 128;
-  const finishSelection = (model: AdminModel | null, discard = false) => {
-    drafts.open(model, discard);
+  const browsing = useRef(false);
+  const finishSelection = (
+    model: AdminModel | null,
+    intent: 'edit' | 'browse' | 'discard' = 'edit',
+  ) => {
+    drafts.open(model, intent === 'discard');
     setPendingSelection(null);
-    if (model) requestAnimationFrame(() => revealPageResults(editorRegion.id));
+    if (!model || intent === 'browse') return;
+    const origin = document.activeElement;
+    requestAnimationFrame(() => {
+      if (document.activeElement === origin || document.activeElement === document.body)
+        revealPageResults(editorRegion.id);
+    });
   };
-  const selectModel = (model: AdminModel | null) => {
+  const selectModel = (model: AdminModel | null, intent: 'edit' | 'browse' = 'edit') => {
     if (selected && entries[selected.id]?.dirty && selected.id !== model?.id) {
       setPendingSelection({ model });
       return;
     }
-    finishSelection(model);
+    finishSelection(model, intent);
   };
   useLayoutEffect(() => {
     if (pendingSelection) prompt.current?.focus();
@@ -445,9 +454,44 @@ const Catalog = forwardRef<
                     {...props}
                     disabled={blocked}
                     value={selected?.id ?? ''}
+                    onPointerDown={() => {
+                      browsing.current = false;
+                    }}
+                    onBlur={() => {
+                      browsing.current = false;
+                    }}
+                    onKeyDown={(event) => {
+                      // A closed native select fires change for every arrow or type-ahead key.
+                      if (
+                        event.key === 'Enter' &&
+                        browsing.current &&
+                        selected &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        revealPageResults(editorRegion.id);
+                        return;
+                      }
+                      browsing.current =
+                        !event.altKey &&
+                        !event.ctrlKey &&
+                        !event.metaKey &&
+                        ([
+                          'ArrowDown',
+                          'ArrowUp',
+                          'ArrowLeft',
+                          'ArrowRight',
+                          'Home',
+                          'End',
+                          'PageDown',
+                          'PageUp',
+                        ].includes(event.key) ||
+                          (event.key.length === 1 && event.key !== ' '));
+                    }}
                     onChange={(event) =>
                       selectModel(
                         models.data?.data.find((model) => model.id === event.target.value) ?? null,
+                        browsing.current ? 'browse' : 'edit',
                       )
                     }
                     options={[
@@ -514,7 +558,7 @@ const Catalog = forwardRef<
                   <Button
                     variant="secondary"
                     disabled={blocked}
-                    onClick={() => finishSelection(pendingSelection.model, true)}
+                    onClick={() => finishSelection(pendingSelection.model, 'discard')}
                   >
                     {t('放弃草稿并切换', 'Discard draft and switch')}
                   </Button>
