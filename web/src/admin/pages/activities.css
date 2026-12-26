@@ -2,6 +2,14 @@
   container-name: activities;
   container-type: inline-size;
 }
+.activities-admin-page .nb-page-header .nb-btn {
+  max-inline-size: 100%;
+  block-size: auto;
+  padding-inline: min(0.65rem, 4%);
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
 .activities-admin-page > section[id] {
   scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-4));
 }
@@ -64,6 +72,7 @@
 }
 .activity-review {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-2);
   font-size: var(--nb-font-size-sm);
 }
@@ -86,6 +95,15 @@
 }
 .activity-review li > span:first-child {
   color: var(--nb-color-text-muted);
+}
+.activity-review .nb-amount,
+.activity-estimate .nb-amount {
+  white-space: normal;
+}
+.activity-review .credit-number,
+.activity-estimate .credit-number {
+  display: inline-block;
+  max-inline-size: 100%;
 }
 .activity-review .nb-amount {
   font-size: inherit;
@@ -153,5 +171,13 @@
   }
   .activity-thursday-time span {
     white-space: nowrap;
+  }
+}
+@container activities (width < 14rem) {
+  .activity-thursday-time > span {
+    display: block;
+    max-inline-size: 100%;
+    white-space: normal;
+    text-wrap: wrap;
   }
 }

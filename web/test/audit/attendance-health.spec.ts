@@ -203,6 +203,12 @@ test('admin configures sparse periods and the seventh independent sign-in automa
       exact: true,
     });
     await withEnlargedView(admin.page, 320, 'text', async () => {
+      const destinations = admin.page.locator('.activities-admin-page .nb-page-header .nb-btn');
+      await expectWholeWords(destinations);
+      await expectControlsInFrame(destinations, '.activities-admin-page');
+      const dates = admin.page.locator('.activity-thursday-time > span');
+      await expect(dates).toHaveCount(2);
+      await expectControlsInFrame(dates, '.activity-thursday-time');
       const actions = admin.page.locator('.nb-savebar__actions button');
       await expect(actions).toHaveCount(2);
       await expectWholeWords(actions);
