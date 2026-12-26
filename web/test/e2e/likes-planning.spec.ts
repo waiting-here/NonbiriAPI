@@ -10,6 +10,7 @@ for (const [width, height, zoom] of [
   [390, 844, 1],
   [320, 810, 2],
   [639, 360, 1],
+  [568, 320, 2],
   [768, 970, 2],
 ] as const) {
   test(`battle clock and plan stay accessible at ${width} with ${zoom}x zoom`, async ({ page }) => {
@@ -90,7 +91,27 @@ for (const [width, height, zoom] of [
     await expect(board.locator('.likes-shop-grid > .is-selected')).toHaveCount(1);
     await purchase.click();
     await board.locator('[data-guide="tab:skills"]').click();
-    await choose.click();
+    if (height === 320) {
+      for (let i = 0; i < 8; i++) {
+        await page.keyboard.press('Tab');
+        if (await choose.evaluate((el) => el === document.activeElement)) break;
+      }
+      await expect(choose).toBeFocused();
+      const name = choose.locator('strong');
+      await expect
+        .poll(() =>
+          name.evaluate((el) => {
+            const { left, top, width, height } = el.getBoundingClientRect();
+            return [0.1, 0.5, 0.9].every((y) =>
+              el.contains(document.elementFromPoint(left + width / 2, top + y * height)),
+            );
+          }),
+        )
+        .toBe(true);
+      await page.keyboard.press('Space');
+    } else {
+      await choose.click();
+    }
     await expect(choose).toHaveAttribute('aria-pressed', 'true');
     await expect
       .poll(() =>

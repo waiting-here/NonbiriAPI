@@ -591,6 +591,11 @@
   :is(button, input, select) {
   scroll-margin-block-start: calc(var(--likes-phase-height, 0px) + var(--likes-plan-height, 0px));
 }
+.likes-plan-editor .likes-skill-option button > strong {
+  scroll-margin-block-start: calc(
+    var(--likes-phase-height, 0px) + var(--likes-plan-height, 0px) + 0.4rem
+  );
+}
 .likes-phase-info {
   display: contents;
 }

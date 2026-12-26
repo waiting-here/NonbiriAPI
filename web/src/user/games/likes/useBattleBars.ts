@@ -42,11 +42,28 @@ export function useBattleBars(contentKey?: string) {
     for (const element of [header, root, phase, timer, confirm]) {
       if (element) observer?.observe(element, { box: 'border-box' });
     }
+    // A skill description may be taller than the unobstructed part of the screen.
+    // Browser focus can reveal the middle of the card while the name stays hidden.
+    const revealSkill = (event: FocusEvent) => {
+      const item = event.target;
+      if (
+        item instanceof HTMLElement &&
+        item.matches('.likes-skill-option button:focus-visible:not(:active)')
+      ) {
+        item.querySelector('strong')?.scrollIntoView?.({
+          block: 'nearest',
+          inline: 'nearest',
+          behavior: 'instant',
+        });
+      }
+    };
+    root.addEventListener('focusin', revealSkill);
     window.addEventListener('resize', measure);
     viewport?.addEventListener('resize', measure);
     measure();
     return () => {
       observer?.disconnect();
+      root.removeEventListener('focusin', revealSkill);
       window.removeEventListener('resize', measure);
       viewport?.removeEventListener('resize', measure);
       phase.removeAttribute('data-short');
