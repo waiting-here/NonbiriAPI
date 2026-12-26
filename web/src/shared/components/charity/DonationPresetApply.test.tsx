@@ -180,6 +180,64 @@ describe('donation preset result snapshots', () => {
     ).toBe(true);
   });
 
+  it('rechecks a failed refresh without applying the preset a second time', async () => {
+    let writes = 0;
+    let reads = 0;
+    let release!: () => void;
+    const retry = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (_input, init) => {
+        if ((init?.method ?? 'GET') === 'GET') {
+          ++reads;
+          if (reads === 2) throw new TypeError('lost refresh');
+          if (reads > 2) await retry;
+          return json({
+            channel_id: channel,
+            channel_revision: '1',
+            preset_revision: '1',
+            mappings,
+          });
+        }
+        ++writes;
+        return json({
+          items: [{ donation_key_id: '21', results: ['missing_model', 'already_bound'] }],
+          models: [
+            { charity_model_id: '31', binding_revision: '1' },
+            { charity_model_id: '32', binding_revision: '2' },
+          ],
+          added_count: '0',
+        });
+      }),
+    );
+    const view = await renderWithProviders(
+      <DonationPresetApply role="admin" accountId="fixture-admin" item={item} />,
+      { station: 'admin' },
+    );
+    act(() => {
+      view.queryClient.setQueryData(['admin', 'session'], { admin: { username: 'fixture-admin' } });
+    });
+    const apply = { name: 'Apply preset to all keys' };
+    await view.user.click(await screen.findByRole('button', apply));
+    const recheck = await screen.findByRole('button', { name: 'Check again' });
+    expect(recheck).toBeEnabled();
+    expect(screen.getByRole('region', { name: 'Binding results' })).toHaveTextContent(
+      'Already bound',
+    );
+    await view.user.click(recheck);
+    expect(recheck).toBeDisabled();
+    await act(async () => release());
+    expect(await screen.findByRole('button', apply)).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Binding results' })).toHaveTextContent(
+      'Already bound',
+    );
+    expect(reads).toBe(3);
+    expect(writes).toBe(1);
+  });
+
   it('labels an unknown retry with its original preset order after the preset has changed', async () => {
     const writes: { body: unknown; key: string | null }[] = [];
     vi.stubGlobal(

@@ -628,8 +628,33 @@ test('administrator and level 6 configure channel presets and apply missing or r
       await expect(
         page.getByRole('textbox', { name: presets.upstreamLabel.replace('{{number}}', '2') }),
       ).toHaveValue('binding-up-3');
-      await page.getByRole('button', { name: common.common.save, exact: true }).click();
+      const prefix = role === 'admin' ? '/admin/api/' : '/api/steward/';
+      const presetURL = origin + prefix + 'charity-binding-presets/' + data.binding_channel_id;
+      let writes = 0;
+      let missedReads = 0;
+      await page.route(presetURL, async (route) => {
+        if (route.request().method() === 'PUT') writes++;
+        else if (writes && missedReads < 2) {
+          missedReads++;
+          return route.abort('connectionreset');
+        }
+        await route.continue();
+      });
+      await save.click();
+      const recheck = page.getByRole('button', {
+        name: common.common.outcome.recheck,
+        exact: true,
+      });
+      await expect(recheck).toBeEnabled();
+      await expect(second).toBeDisabled();
+      await recheck.click();
+      await expect.poll(() => missedReads).toBe(2);
+      await recheck.click();
       await expect(page.getByText(common.common.outcome.saved, { exact: true })).toBeVisible();
+      await expect(second).toBeEnabled();
+      await expect(second).toHaveValue('binding-up-3');
+      expect(writes).toBe(1);
+      await page.unroute(presetURL);
       if (role === 'admin')
         await visuals(page, info, 'channel-binding-preset', () =>
           page

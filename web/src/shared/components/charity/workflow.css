@@ -32,6 +32,13 @@
   overflow-wrap: anywhere;
 }
 
+.nb-preset-mappings {
+  padding-inline-start: 1.25rem;
+}
+.nb-binding-upstream {
+  white-space: pre-wrap;
+}
+
 .nb-workflow-price-tools {
   display: grid;
   gap: var(--nb-space-3);

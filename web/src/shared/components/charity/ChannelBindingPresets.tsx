@@ -346,9 +346,12 @@ function PresetWorkspace({
     queryFn: ({ signal }) => getBindingPreset(role, channel.channel_id, signal),
     retry: false,
   });
+  const { t } = useTranslation();
+  const lost = isManagementForbidden(detail.error) || isUnauthorized(detail.error);
   useEffect(() => {
-    if (isManagementForbidden(detail.error) || isUnauthorized(detail.error)) onCapabilityLoss?.();
-  }, [detail.error, onCapabilityLoss]);
+    if (lost) onCapabilityLoss?.();
+  }, [lost, onCapabilityLoss]);
+  if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   if (!detail.data)
     return detail.error ? (
       <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
@@ -356,18 +359,18 @@ function PresetWorkspace({
       <LoadingState />
     );
   return (
-    <>
-      {detail.error ? (
-        <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
-      ) : null}
-      <PresetEditor
-        role={role}
-        accountId={accountId}
-        channel={channel}
-        value={detail.data}
-        onCapabilityLoss={onCapabilityLoss}
-      />
-    </>
+    <PresetEditor
+      role={role}
+      accountId={accountId}
+      channel={channel}
+      value={detail.data}
+      refreshNotice={
+        detail.error ? (
+          <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
+        ) : null
+      }
+      onCapabilityLoss={onCapabilityLoss}
+    />
   );
 }
 
@@ -376,12 +379,14 @@ function PresetEditor({
   accountId,
   channel,
   value,
+  refreshNotice,
   onCapabilityLoss,
 }: {
   role: CharityRole;
   accountId: string;
   channel: PresetChannel;
   value: BindingPreset;
+  refreshNotice: ReactNode;
   onCapabilityLoss?: () => void;
 }) {
   const { t } = useTranslation();
@@ -412,8 +417,8 @@ function PresetEditor({
   useEffect(() => {
     if (lost) onCapabilityLoss?.();
   }, [lost, onCapabilityLoss]);
-  const locked =
-    save.isPending || save.outcome === 'unknown' || save.outcome === 'refresh-failed' || reading;
+  const busy = save.isPending || save.isChecking || reading;
+  const locked = busy || save.outcome === 'unknown' || save.outcome === 'refresh-failed';
   const readOnly = channel.state === 'retired';
   const errors = draft.map(({ upstream_model_id: id, charity_model_id: target }, index) => {
     if (!id) return t('common.bindingPresets.missingID');
@@ -458,6 +463,7 @@ function PresetEditor({
     <Panel>
       <PanelBody>
         <div className="nb-form">
+          {save.outcome !== 'refresh-failed' ? refreshNotice : null}
           <DraftLeaveGuard
             dirty={dirty || save.outcome === 'unknown'}
             allowNavigation={({ currentLocation, nextLocation }) =>
@@ -618,7 +624,7 @@ function PresetEditor({
                       ? { kind: 'saved' }
                       : { kind: 'idle' }
             }
-            busy={locked}
+            busy={busy}
           />
           {save.outcome === 'unknown' && save.variables ? (
             <Button type="button" disabled={save.isPending} onClick={() => submit(save.variables!)}>

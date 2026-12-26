@@ -81,7 +81,11 @@ export function BindingBatchResults({
               header: t('common.bindingBatch.upstream'),
               mobileLabel: t('common.bindingBatch.upstream'),
               cell: 'meta',
-              render: (row) => <span className="mono nb-workflow-id">{row.upstream_model_id}</span>,
+              render: (row) => (
+                <bdi className="mono nb-workflow-id nb-binding-upstream">
+                  {row.upstream_model_id}
+                </bdi>
+              ),
             },
             {
               key: 'status',
