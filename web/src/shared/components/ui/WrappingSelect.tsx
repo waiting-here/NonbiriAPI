@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef } from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { Icon } from '../Icon';
 
 type Choice = { value: string; label: string; disabled?: boolean; title?: string; key?: string };
@@ -9,6 +9,7 @@ type Props = Omit<
 > & {
   value: string;
   options: readonly (Choice | Group)[];
+  renderLabel?: (label: string) => ReactNode;
 };
 
 function option(item: Choice) {
@@ -25,7 +26,7 @@ function option(item: Choice) {
 }
 
 /** The native control owns focus, selection and submission. Only its visible label wraps. */
-export function WrappingSelect({ value, options, ...props }: Props) {
+export function WrappingSelect({ value, options, renderLabel, ...props }: Props) {
   const selected = options
     .flatMap((item) => ('options' in item ? item.options : [item]))
     .find((item) => item.value === value);
@@ -44,7 +45,7 @@ export function WrappingSelect({ value, options, ...props }: Props) {
       </select>
       {selected && (
         <span className="nb-wrapping-select__label" aria-hidden="true">
-          {selected.label}
+          {renderLabel ? renderLabel(selected.label) : selected.label}
           <Icon name="chevron-down" />
         </span>
       )}

@@ -1,4 +1,10 @@
 import { expect, test } from './test';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { mockPublicConfig, mockRoleSession, collectConsoleViolations } from './support';
 import { USER_ORIGIN } from './ports';
 import { loanActivity, loanQuote, loanReceipt } from '../fixtures/loans';
@@ -96,6 +102,24 @@ for (const scenario of [
       }
     }
     await page.setViewportSize({ width: scenario.width, height: 900 });
+    if (scenario.width === 390) {
+      const choice = page.locator('.loan-promo__offer select');
+      await choice.selectOption('3');
+      await withEnlargedView(page, 320, 'page', async () => {
+        const label = page.locator('.loan-promo__offer .nb-wrapping-select__label');
+        await expect(label).toHaveText(zh ? '1,000,000 悠哉积分' : '1,000,000 Nonbiri credits');
+        await expectControlsInFrame(label, '.loan-promo__offer');
+        await expectSingleLineActions(label.locator('.loan-promo__amount'));
+        await expectWholeWords(label, '悠哉积分|Nonbiri|credits');
+        await expectControlsInFrame(page.locator('.loan-card .card-title-row > *'), '.loan-card');
+        if (zh) await expectSingleLineActions(page.locator('.loan-promo__offer button:visible'), 2);
+      });
+      await withEnlargedView(page, 1024, 'text', async () => {
+        await expectControlsInFrame(page.locator('.loan-promo__copy > *'), '.loan-promo__copy');
+      });
+      await choice.selectOption('1');
+      expect(writes).toEqual([]);
+    }
     const trigger = page.getByRole('button', { name: zh ? '我要借款' : 'Get a loan', exact: true });
     await trigger.focus();
     await trigger.press('Enter');
@@ -174,6 +198,11 @@ for (const scenario of [
       name: zh ? '借款明细' : 'Loan history',
       exact: true,
     });
+    if (zh && scenario.width === 390) {
+      await withEnlargedView(page, 768, 'text', async () =>
+        expectSingleLineActions(historyTrigger),
+      );
+    }
     await historyTrigger.click();
     const history = page.getByRole('dialog');
     await expect(history.locator('.loan-facts dd')).toHaveText([

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Field, FormActions, StatusBadge } from '@shared/components/ui';
+import { Field, FormActions, StatusBadge, WrappingSelect } from '@shared/components/ui';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { LoanFacts, LoanHistory } from '@shared/components/LoanDetails';
 import { loanReasons, useLoanText } from '@shared/components/loanCopy';
@@ -20,6 +20,29 @@ import { economyKeys, economySessionRequest } from './queries';
 import { creditHistoryKeys } from '../credits/queries';
 import './loanPromo.css';
 import { formatCredits } from '@shared/utils/formatNumber';
+
+// Let long amounts break between thousands, preserving the native option text.
+function renderTierLabel(label: string) {
+  const split = label.indexOf(' ');
+  const groups = label.slice(0, split).split(',');
+  return (
+    <span>
+      <span className="loan-promo__amount">
+        {groups.map((group, index) => (
+          <Fragment key={index}>
+            {index > 0 && (
+              <>
+                ,<wbr />
+              </>
+            )}
+            {group}
+          </Fragment>
+        ))}
+      </span>
+      {label.slice(split)}
+    </span>
+  );
+}
 
 export function LoanCard({
   loan,
@@ -156,18 +179,17 @@ export function LoanCard({
           {available ? (
             <Field label={text('借款额度', 'Loan amount')} size="short">
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={tier}
+                  renderLabel={renderTierLabel}
                   disabled={!available || busy || quote !== null}
                   onChange={(event) => setTier(event.target.value as '1' | '2' | '3')}
-                >
-                  {loan.tiers.map((value, index) => (
-                    <option value={String(index + 1)} key={value}>
-                      {formatCredits(value)} {text('悠哉积分', 'Nonbiri credits')}
-                    </option>
-                  ))}
-                </select>
+                  options={loan.tiers.map((value, index) => ({
+                    value: String(index + 1),
+                    label: formatCredits(value) + ' ' + text('悠哉积分', 'Nonbiri credits'),
+                  }))}
+                />
               )}
             </Field>
           ) : null}
