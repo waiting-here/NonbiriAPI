@@ -38,6 +38,17 @@
   max-width: 100%;
   white-space: normal;
 }
+.audit-page
+  :where(
+    .review-options-toggle,
+    h2,
+    .review-links a,
+    .nb-fold__title strong,
+    .nb-field__label,
+    .review-section-line > .nb-btn
+  ) {
+  text-wrap: balance;
+}
 @media (width <= 40rem) {
   .audit-page .nb-kv {
     grid-template-columns: minmax(0, 1fr);
@@ -528,6 +539,7 @@
   .review-tabs.nb-tabs [role='tab'] {
     box-sizing: border-box;
     flex: 1 1 26%;
+    align-content: center;
     min-inline-size: 0;
     text-align: center;
     white-space: normal;
@@ -572,10 +584,27 @@
     gap: var(--nb-space-1);
   }
 }
+@container review-panel (width < 12rem) {
+  .review-tabs.nb-tabs [role='tab']:lang(zh) {
+    padding-inline: 1%;
+  }
+}
 @container review-panel (width < 11rem) {
   .audit-rule-details > summary:not(:lang(zh)) {
     flex-direction: column;
     align-items: start;
+  }
+}
+.audit-page :is(.nb-field__label, .review-section-line h2):lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+@container audit-results (width < 13rem) {
+  .review-config {
+    padding-inline: var(--nb-space-2);
+  }
+  .review-section-line > .nb-btn:lang(zh) {
+    padding-inline: var(--nb-space-2);
   }
 }
 @container audit-results (width < 38rem) {

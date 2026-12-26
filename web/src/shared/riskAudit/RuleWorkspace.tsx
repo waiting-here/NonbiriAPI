@@ -899,7 +899,7 @@ export function Configuration({
     role === 'admin' ? ['admin', 'risk-audit'] : ['user', 'steward', 'risk-audit'],
   );
   return (
-    <Card>
+    <Card className="review-config">
       <p>{c.configHelp}</p>
       {mutation.error ? (
         <ErrorState
