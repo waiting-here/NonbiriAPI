@@ -361,6 +361,12 @@ for (const locale of ['en', 'zh'] as const) {
       reads: [],
     };
     await mockHome(page, state, locale);
+    await mockJson(page, {
+      origin: USER_ORIGIN,
+      method: 'GET',
+      path: '/api/debug/session',
+      body: { active: false },
+    });
     await page.goto(USER_ORIGIN + '/models?page_size=10');
     await page
       .getByRole('button', { name: zh ? '接入与预检' : 'Connect & preflight', exact: true })
@@ -396,7 +402,25 @@ for (const locale of ['en', 'zh'] as const) {
     await expect(open).toHaveAttribute('href', /model_type=embeddings/);
     await open.click();
     await expect(page).toHaveURL(/\/debug.*model_type=embeddings/);
-    await page.goBack();
+    const command = page.locator('main .api-model-example');
+    await expect(command.locator('select')).toHaveValue('embeddings');
+    await expect(command).toContainText('/v1/embeddings');
+    const back = page.getByRole('button', {
+      name: zh ? '返回接入页' : 'Back to setup',
+      exact: true,
+    });
+    await withEnlargedView(page, 305, 'page', async () => {
+      const controls = page.locator('main form .nb-actions').filter({ has: back });
+      await expectControlsInFrame(controls.locator('button,a'), '.nb-fold');
+      await expectWholeWords(controls.locator('button,a'));
+      await expectWholeWords(command.locator('.nb-wrapping-select__label'));
+      await expect(command.locator('select')).toHaveValue('embeddings');
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(1);
+    });
+    if (zh) await back.click();
+    else await page.goBack();
     await expect(select).toHaveValue('embeddings');
     await expect(example).toContainText('/v1/embeddings');
     await page.keyboard.press('Escape');

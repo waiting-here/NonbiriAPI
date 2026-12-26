@@ -12,6 +12,17 @@ beforeAll(async () => {
     .init({ resources: { en: { translation: en }, zh: { translation: zh } }, lng: 'en' });
 });
 describe('structured messages', () => {
+  it('keeps unusual field names intact without adding one element per separator', () => {
+    const many = 'x_'.repeat(4096);
+    const names = ['encoding_format', '_mixed__parts_', many];
+    const { container } = render(
+      <MessagesView messages={[Object.fromEntries(names.map((name) => [name, 'exact']))]} />,
+    );
+    const fields = Array.from(container.querySelectorAll('.nb-message-field > dt'));
+    expect(fields.map((field) => field.textContent)).toEqual(names);
+    expect(fields[0].querySelector('wbr')).not.toBeNull();
+    expect(fields[2].childElementCount).toBe(0);
+  });
   it('keeps field order and safe text, folding long fields individually', () => {
     const long = 'x'.repeat(2001);
     const { container } = render(

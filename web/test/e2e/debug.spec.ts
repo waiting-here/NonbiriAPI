@@ -1,6 +1,12 @@
 import { expect, test } from './test';
 import { resolve } from 'node:path';
 import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
+import {
   assertNoSensitiveBrowserPersistence,
   collectConsoleViolations,
   installURLPersistenceObserver,
@@ -329,6 +335,39 @@ for (const locale of ['en', 'zh'] as const)
             ),
           });
         const stop = locale === 'zh' ? '停止会话' : 'Stop session';
+        if (width === 390 && theme === 'light') {
+          await trace
+            .locator('summary')
+            .filter({ hasText: locale === 'zh' ? /原始请求正文/ : /Raw request body/ })
+            .click();
+          const json = trace.locator('pre.debug-v2-json');
+          await expect(json).toBeVisible();
+          const buttons = page.locator('.debug-v2-actions button');
+          const stopButton = page.getByRole('button', { name: stop, exact: true });
+          const copy = trace.locator('.nb-actions .nb-copy-value button');
+          for (const enlarged of [320, 768]) {
+            await withEnlargedView(page, enlarged, 'page', async () => {
+              await assertViewportContract(page);
+              await expectControlsInFrame(buttons, '.card');
+              await expectWholeWords(buttons);
+              await expectWholeWords(status.locator('.nb-badge'), '[A-Za-z]{3,}|已连接');
+              await expectControlsInFrame(
+                trace.locator(
+                  '.debug-v2-sections, .debug-v2-presence, .nb-message-field pre, .debug-v2-json, .nb-actions button',
+                ),
+                '.debug-v2-trace',
+              );
+              await expectSingleLineActions(copy);
+              if (enlarged === 320) {
+                await stopButton.click();
+                await expect(page.getByRole('alertdialog')).toBeVisible();
+                await page.keyboard.press('Escape');
+                await expect(stopButton).toBeFocused();
+                expect(fixture.deleteCalls).toBe(0);
+              }
+            });
+          }
+        }
         await confirmSessionAction(page, stop, stop);
         await expect(page.locator('.debug-v2-trace')).toHaveCount(0);
         await expect(page.getByText('caller-supplied')).toHaveCount(0);

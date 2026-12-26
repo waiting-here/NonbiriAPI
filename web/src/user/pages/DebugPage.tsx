@@ -1,6 +1,7 @@
 import { CopyValue } from '@shared/components/CopyValue';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
-import { MessageField, MessagesView } from '@shared/components/MessagesView';
+import { BreakableIdentifier, MessageField, MessagesView } from '@shared/components/MessagesView';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { DataTable, Fold, Note, StatusBadge } from '@shared/components/ui';
 import '@shared/operations/operations.css';
@@ -184,7 +185,9 @@ function RequestDetails({ trace }: { trace: DebugTrace }) {
           const presence = valuePresence(value, present);
           return (
             <div key={name}>
-              <dt>{name}</dt>
+              <dt>
+                <BreakableIdentifier value={name} />
+              </dt>
               <dd>
                 <code>{t(PRESENCE_LABEL_KEYS[presence])}</code>
                 {present ? (
@@ -256,8 +259,13 @@ function TraceCard({ trace }: { trace: DebugTrace }) {
       <Fold
         plain
         lazy
-        summary={summary}
-        title={`${t(ROUTE_LABEL_KEYS[trace.request.route_kind])} · ${trace.request.model} · ${t(TRACE_STATE_LABEL_KEYS[trace.state])}`}
+        summary={<BreakableIdentifier value={summary} />}
+        title={
+          <>
+            {t(ROUTE_LABEL_KEYS[trace.request.route_kind])} ·{' '}
+            <ModelCallName value={trace.request.model} /> · {t(TRACE_STATE_LABEL_KEYS[trace.state])}
+          </>
+        }
       >
         <div className="debug-v2-sections">
           <RequestDetails trace={trace} />
@@ -275,7 +283,11 @@ function TraceCard({ trace }: { trace: DebugTrace }) {
                 </div>
                 <div>
                   <dt>{t('user.debug.upstream.safeCode')}</dt>
-                  <dd>{trace.upstream_result.upstream_code ?? t('common.none')}</dd>
+                  <dd>
+                    <BreakableIdentifier
+                      value={trace.upstream_result.upstream_code ?? t('common.none')}
+                    />
+                  </dd>
                 </div>
                 <div>
                   <dt>{t('user.debug.upstream.safeDiagnostic')}</dt>
@@ -321,7 +333,11 @@ function TraceCard({ trace }: { trace: DebugTrace }) {
                 </div>
                 <div>
                   <dt>{t('user.debug.caller.errorCode')}</dt>
-                  <dd>{trace.caller_result.error_code ?? t('common.none')}</dd>
+                  <dd>
+                    <BreakableIdentifier
+                      value={trace.caller_result.error_code ?? t('common.none')}
+                    />
+                  </dd>
                 </div>
                 <div>
                   <dt>{t('user.debug.caller.source')}</dt>
@@ -413,7 +429,7 @@ export function DebugPage() {
   }
 
   return (
-    <div className="page nb-stack">
+    <div className="page nb-stack debug-page">
       <RecordsHeader
         description={t('user.debug.description')}
         actions={
@@ -600,7 +616,10 @@ export function DebugPage() {
                 cell: 'meta',
                 render: ([, code, status]) => (
                   <>
-                    <code>{code}</code> ({status})
+                    <code>
+                      <BreakableIdentifier value={code} />
+                    </code>{' '}
+                    ({status})
                   </>
                 ),
               },

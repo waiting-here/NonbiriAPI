@@ -1,3 +1,6 @@
+.debug-page {
+  container: debug-page / inline-size;
+}
 .debug-v2-actions,
 .debug-v2-traces,
 .debug-v2-sections {
@@ -41,11 +44,11 @@
   }
 }
 .debug-v2-actions {
-  grid-template-columns: repeat(auto-fit, minmax(10rem, max-content));
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), max-content));
   align-items: end;
 }
 .debug-v2-trace {
-  overflow: hidden;
+  container: debug-trace / inline-size;
 }
 .debug-v2-trace summary {
   cursor: pointer;
@@ -53,6 +56,7 @@
   overflow-wrap: anywhere;
 }
 .debug-v2-sections {
+  min-width: 0;
   margin-top: var(--nb-space-4);
 }
 .debug-v2-json {
@@ -77,14 +81,80 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-@media (width <= 40rem) {
+.debug-v2-actions .nb-btn,
+.debug-v2-trace .nb-btn,
+.debug-page > .nb-fold .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  padding-inline: min(1rem, 4cqi);
+}
+.debug-v2-traces,
+.debug-v2-sections {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.debug-v2-sections .nb-message-field pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@container debug-trace (width < 32rem) {
   .debug-v2-presence {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .debug-v2-presence > div {
     display: block;
+    min-width: 0;
   }
   .debug-v2-presence dd {
     margin-top: 0.25rem;
+  }
+}
+@container debug-page (width < 24rem) {
+  .debug-page > .card {
+    padding-inline: 4%;
+  }
+  .debug-v2-trace {
+    padding-inline: 2%;
+  }
+  .debug-page > .card h2 {
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .debug-page > .nb-fold > .nb-fold__body {
+    padding-inline: 2%;
+  }
+  .debug-page > .nb-fold .nb-actions a {
+    text-wrap: balance;
+  }
+  .debug-page > .nb-fold > summary {
+    gap: 3%;
+    padding-inline: 4%;
+  }
+  .debug-v2-status .nb-stat {
+    padding-inline: 3%;
+  }
+  .debug-v2-status .nb-badge {
+    padding-inline: 0.25rem;
+    gap: 0.25rem;
+  }
+  .debug-v2-trace summary {
+    gap: 3%;
+  }
+}
+@container debug-trace (width < 15rem) {
+  .debug-v2-trace > .nb-fold.nb-fold--plain > summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding-inline: 0;
+    margin-inline-start: 0;
+  }
+  .debug-v2-trace > .nb-fold > summary::after {
+    justify-self: end;
+    grid-row: 1;
+    margin-inline-end: 0.25rem;
   }
 }
