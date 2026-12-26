@@ -111,7 +111,7 @@
 }
 .likes-tutorial {
   width: min(1500px, 98vw);
-  max-height: 96dvh;
+  --duel-dialog-height: 96dvh;
 }
 .likes-tutorial[open] {
   display: flex;

@@ -141,7 +141,12 @@
 }
 .duel-dialog {
   width: min(56rem, calc(100vw - 2rem));
-  max-height: 85dvh;
+  /* A scaled document can fit less than the viewport units suggest. */
+  max-width: calc(100% - 0.75rem);
+  max-height: min(var(--duel-dialog-height, 85dvh), calc(100% - 0.75rem));
+  overscroll-behavior: contain;
+  container: duel-dialog / inline-size;
+  overflow-wrap: anywhere;
   box-sizing: border-box;
   padding: 0;
   border: 1px solid var(--nb-color-border);
@@ -223,5 +228,35 @@
   .duel-dialog > header,
   .duel-dialog__body {
     padding: var(--nb-space-4);
+  }
+}
+@container duel-dialog (width < 25rem) {
+  .duel-dialog > header,
+  .duel-dialog > .duel-dialog__body {
+    padding: 0.6rem min(4%, 1rem);
+  }
+  .duel-dialog > header {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .duel-dialog > header h2 {
+    font-size: var(--nb-font-size-lg);
+    text-wrap: balance;
+    line-height: 1.35;
+  }
+  .duel-dialog > header button {
+    max-width: 100%;
+    padding-inline: min(4%, 0.65rem);
+    white-space: normal;
+  }
+}
+@container duel-dialog (width < 15rem) {
+  .duel-dialog > header {
+    position: static;
+  }
+}
+@media (height < 32rem) {
+  .duel-dialog > header {
+    position: static;
   }
 }

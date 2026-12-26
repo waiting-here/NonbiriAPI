@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test } from './test';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import {
   collectConsoleViolations,
   mockPublicConfig,
@@ -212,6 +213,38 @@ for (const width of [1440, 768, 390])
           await page.keyboard.press('Escape');
           await expect(dialog).not.toBeVisible();
           await expect(rules).toBeFocused();
+          if (width === 390)
+            await withEnlargedView(page, 320, 'page', async () => {
+              await rules.scrollIntoViewIfNeeded();
+              const initial = await page.evaluate(() => scrollY);
+              await rules.press('Enter');
+              const close = dialog.locator(':scope > header button');
+              await expect(close).toBeFocused();
+              await expect(close).toBeInViewport({ ratio: 1 });
+              await expectWholeWords(
+                dialog.locator(':scope > header :is(h2,button)'),
+                '[A-Za-z]{3,}|关闭',
+              );
+              const position = await dialog.evaluate((el) => {
+                const bounds = el.getBoundingClientRect();
+                const last = el.querySelector('.duel-dialog__body > :last-child')!;
+                el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+                return {
+                  within:
+                    bounds.top >= 0 &&
+                    bounds.bottom <= innerHeight &&
+                    bounds.left >= 0 &&
+                    bounds.right <= innerWidth,
+                  horizontal: el.scrollWidth - el.clientWidth,
+                  bottom:
+                    last.getBoundingClientRect().bottom <= Math.min(innerHeight, bounds.bottom) + 1,
+                };
+              });
+              expect(position).toEqual({ within: true, horizontal: 0, bottom: true });
+              await close.click();
+              await expect(rules).toBeFocused();
+              expect(await page.evaluate(() => scrollY)).toBe(initial);
+            });
         }
         if (game === 'likes' && width === 390) {
           const steps = page.locator('.likes-loadout-step');

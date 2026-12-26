@@ -601,5 +601,5 @@
 
 .duel-dialog.rps-tutorial-dialog {
   width: min(34rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
+  --duel-dialog-height: calc(100dvh - 2rem);
 }

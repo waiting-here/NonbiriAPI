@@ -55,31 +55,14 @@
   min-width: 0;
 }
 .companion-page .companion-history {
-  container: companion-history / inline-size;
   width: min(56rem, calc(100% - 1rem));
-  max-width: calc(100% - 0.75rem);
 }
-@container companion-history (width < 22rem) {
-  .companion-page .companion-history > header,
-  .companion-page .companion-history > .duel-dialog__body {
-    padding: 0.6rem min(4%, 1rem);
-  }
-  .companion-page .companion-history > header {
-    flex-wrap: wrap;
-    gap: var(--nb-space-2);
-  }
-  .companion-page .companion-history > header h2 {
-    font-size: var(--nb-font-size-lg);
-    text-wrap: balance;
-  }
+@container duel-dialog (width < 22rem) {
   .companion-page .companion-history .nb-btn {
     padding-inline: min(4%, 0.65rem);
   }
 }
-@container companion-history (width < 15rem) {
-  .companion-page .companion-history > header {
-    position: static;
-  }
+@container duel-dialog (width < 15rem) {
   .companion-page .companion-history .bidding-game {
     padding-inline: 2%;
   }
