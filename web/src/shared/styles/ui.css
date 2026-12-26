@@ -969,6 +969,12 @@
   position: static;
   z-index: auto;
 }
+/* The editor can also contain links and disclosures. Keep focus clear of the
+ * actions without adding a second margin to the actions themselves. */
+:where(:has(> .nb-savebar:not([data-inline])))
+  :where(:focus-visible, .nb-toggle:focus-within, .nb-seg:focus-within):not(:where(.nb-savebar *)) {
+  scroll-margin-block-end: var(--nb-savebar-height);
+}
 .nb-savebar__state {
   min-width: 0;
   text-wrap: balance;

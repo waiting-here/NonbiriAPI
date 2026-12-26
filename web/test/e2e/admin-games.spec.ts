@@ -380,6 +380,9 @@ test('pausing games preserves unrelated edits and remembers the previous modules
   await fishing.click();
   await page.getByLabel('Worm bait', { exact: true }).fill('4.25');
   await page.getByRole('button', { name: 'Done, keep draft', exact: true }).click();
+  await page.setViewportSize({ width: 375, height: 667 });
+  await expect(page.locator('.nb-savebar')).toHaveCSS('position', 'sticky');
+  await assertVisibleTabRoundTrip(page.getByLabel('Games master switch'), 8);
   await page.setViewportSize({ width: 320, height: 730 });
   await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
   await assertVisibleTabRoundTrip(fishing, 8);

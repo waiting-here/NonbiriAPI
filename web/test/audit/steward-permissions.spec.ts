@@ -552,6 +552,24 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
       )
       .toBe(1);
     await expect(padded).toHaveValue(raw);
+    await withEnlargedView(page, 414, 'page', async () => {
+      await expect(page.locator('.nb-savebar')).toHaveCSS('position', 'sticky');
+      await padded.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      await expect(padded).toBeFocused();
+      await expect
+        .poll(() =>
+          padded.evaluate((input) => {
+            const rect = input.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            return [rect.top + 4, rect.bottom - 4].every(
+              (y) => document.elementFromPoint(x, y) === input,
+            );
+          }),
+        )
+        .toBe(true);
+      await expect(padded).toHaveValue(raw);
+    });
     await page
       .getByRole('button', { name: copy.management.permissions.discard, exact: true })
       .click();

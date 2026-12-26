@@ -5,14 +5,14 @@ import { type ReactNode, useLayoutEffect, useRef } from 'react';
 // Browsers scroll a focused input into the viewport, including the area behind
 // a sticky bar. Resizing a dialog or changing text size can also leave
 // the same focused control completely outside its scroll area.
-function keepEditorVisible(bar: HTMLElement, resizedArea?: HTMLElement | null) {
+function keepEditorVisible(bar: HTMLElement, scroller: HTMLElement | null) {
   const field = document.activeElement;
   if (
     !(field instanceof HTMLElement) ||
     !bar.parentElement?.contains(field) ||
     bar.contains(field) ||
     field.closest('dialog') !== bar.closest('dialog') ||
-    !field.matches('input,textarea,select,[contenteditable="true"],button')
+    !field.matches('input,textarea,select,[contenteditable="true"],button,a[href],summary')
   )
     return;
   const target = field.closest<HTMLElement>('.nb-toggle,.nb-seg') ?? field;
@@ -23,14 +23,22 @@ function keepEditorVisible(bar: HTMLElement, resizedArea?: HTMLElement | null) {
     area.top < actions.bottom &&
     area.left < actions.right &&
     area.right > actions.left;
-  const bounds = resizedArea?.getBoundingClientRect();
+  // A switch's native input can fit while its visible indicator is on a
+  // different line. Check the whole control, including after a resize.
+  const bounds = scroller?.getBoundingClientRect();
+  const header =
+    !scroller && !field.closest('dialog')
+      ? field.ownerDocument.querySelector('.site-header')?.getBoundingClientRect()
+      : undefined;
+  const top = Math.max(bounds?.top ?? header?.bottom ?? 0, 0);
+  const bottom = Math.min(bounds?.bottom ?? Infinity, window.innerHeight);
   const center = area.top + area.height / 2;
-  const lostOnResize =
-    resizedArea !== undefined &&
+  const clipped =
     area.height > 0 &&
-    (center < Math.max(bounds?.top ?? 0, 0) ||
-      center > Math.min(bounds?.bottom ?? Infinity, window.innerHeight));
-  if (covered || lostOnResize) {
+    (area.height <= bottom - top
+      ? area.top < top || area.bottom > bottom
+      : center < top || center > bottom);
+  if (covered || clipped) {
     target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
   }
 }
@@ -76,7 +84,7 @@ export function SaveBar({
     const check = () => {
       // A pointer press focuses the target before the click. Moving a partially
       // covered button at that point makes the release land on a different row.
-      if (!parent.matches(':active')) keepEditorVisible(bar);
+      if (!parent.matches(':active')) keepEditorVisible(bar, area);
     };
     const viewport = window.visualViewport;
     const area = scrollArea(parent);
@@ -90,6 +98,10 @@ export function SaveBar({
       const inline = bar.getBoundingClientRect().height > height / 3;
       const moving = inline !== bar.hasAttribute('data-inline');
       bar.toggleAttribute('data-inline', inline);
+      // Reserve the actual sticky area when centering a field below the header.
+      // offsetHeight and CSS scroll margins use the same units under page zoom.
+      if (inline) parent.style.removeProperty('--nb-savebar-height');
+      else parent.style.setProperty('--nb-savebar-height', `${bar.offsetHeight}px`);
       if (moving && inline && bar.contains(document.activeElement) && !parent.matches(':active')) {
         document.activeElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       }
@@ -109,6 +121,7 @@ export function SaveBar({
       parent.removeEventListener('focusin', check);
       parent.removeEventListener('click', check);
       sizes?.disconnect();
+      parent.style.removeProperty('--nb-savebar-height');
     };
   }, [visible]);
   if (!visible) return null;

@@ -313,6 +313,8 @@ describe('shared UI patterns', () => {
     const panel = bar.parentElement!;
     const height = vi.spyOn(bar, 'getBoundingClientRect');
     let available = 600;
+    Object.defineProperty(bar, 'offsetHeight', { get: () => bar.getBoundingClientRect().height });
+    const margin = () => panel.style.getPropertyValue('--nb-savebar-height');
     Object.defineProperty(panel, 'clientHeight', { get: () => available });
     const fit = (pixels: number) => {
       height.mockReturnValue({ height: pixels } as DOMRect);
@@ -320,8 +322,10 @@ describe('shared UI patterns', () => {
     };
     fit(100);
     expect(bar).not.toHaveAttribute('data-inline');
+    expect(margin()).toBe('100px');
     fit(240);
     expect(bar).toHaveAttribute('data-inline');
+    expect(margin()).toBe('');
     fit(180);
     expect(bar).not.toHaveAttribute('data-inline');
     available = 320;
@@ -330,7 +334,9 @@ describe('shared UI patterns', () => {
     available = 600;
     fit(180);
     expect(bar).not.toHaveAttribute('data-inline');
+    expect(margin()).toBe('180px');
     view.unmount();
+    expect(margin()).toBe('');
     height.mockClear();
     window.dispatchEvent(new Event('resize'));
     expect(height).not.toHaveBeenCalled();
