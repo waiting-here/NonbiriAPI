@@ -1,6 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expectSingleLineActions, expectWholeWords, withEnlargedView } from '../controls';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
@@ -480,6 +485,13 @@ for (const locale of ['en', 'zh'] as const) {
       state.reads.slice(readCount).some((path) => path.includes('available_for_me=true')),
     ).toBe(true);
     await capture(page, 'api-model-names', locale, metrics);
+    await withEnlargedView(page, 320, 'page', async () => {
+      await expectWholeWords(dialog.locator('.api-model-option'));
+      await expectControlsInFrame(
+        dialog.locator('.api-model-browser button:visible'),
+        '.nb-sheet__body',
+      );
+    });
     const copyTarget = await nameButton.boundingBox();
     expect(copyTarget?.height).toBeGreaterThanOrEqual(44);
     expect(copyTarget?.width).toBeGreaterThanOrEqual(44);
@@ -530,6 +542,39 @@ for (const locale of ['en', 'zh'] as const) {
       .click();
     await expect(page.locator('.personal-automation-guide details')).toHaveAttribute('open', '');
     await capture(page, 'api-automation', locale, metrics);
+    await withEnlargedView(page, 320, 'page', async () => {
+      const usage = page.locator('.api-model-example');
+      const type = usage.getByRole('combobox');
+      await expectWholeWords(usage.locator('.nb-wrapping-select__label'));
+      await type.selectOption('embeddings');
+      await expect(usage).toContainText('/v1/embeddings');
+      await type.press('ArrowUp');
+      await expect(usage).toContainText('/v1/chat/completions');
+
+      const snippets = page.locator('.personal-automation-guide .core-copy-value');
+      await expect(snippets.first()).toBeVisible();
+      expect(
+        await snippets.evaluateAll((items) =>
+          items.every((item) => {
+            const code = item.querySelector('code')!.getBoundingClientRect();
+            return code.width >= item.getBoundingClientRect().width - 1;
+          }),
+        ),
+      ).toBe(true);
+      const presets = page.locator('.api-client-presets');
+      await presets.locator('.nb-seg label').last().click();
+      const badges = presets.locator('.nb-badge');
+      await expect(badges).toHaveCount(2);
+      await expectWholeWords(badges);
+      await expectControlsInFrame(badges, '.api-client-preset-card');
+      await expectControlsInFrame(
+        page.locator('.api-client-row .nb-fold__body > a.nb-btn'),
+        '.nb-fold__body',
+      );
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        321,
+      );
+    });
 
     state.models = true;
     await page.goto(USER_ORIGIN);
