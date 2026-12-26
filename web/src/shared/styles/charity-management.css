@@ -164,6 +164,28 @@
     word-break: keep-all;
   }
 }
+/* A long description may otherwise take almost the entire desktop row. */
+@container donations-list (width >= 52rem) {
+  .charity-donations__list td[data-column='owner'] {
+    min-inline-size: clamp(7rem, 14cqi, 12rem);
+    overflow-wrap: anywhere;
+  }
+  .charity-donations__list td[data-column='status'] {
+    min-inline-size: 9rem;
+  }
+  .charity-donations__list td[data-column='handling'] .nb-badge {
+    white-space: nowrap;
+  }
+  .charity-donations__list th {
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+}
+@container donations-list (width >= 62rem) {
+  .charity-donations__list td[data-column='status'] .nb-badge {
+    white-space: nowrap;
+  }
+}
 @container donation-detail (width < 28rem) {
   /* Keep space for native date fields with seconds, with or without the per-key fold. */
   .charity-donations__panes

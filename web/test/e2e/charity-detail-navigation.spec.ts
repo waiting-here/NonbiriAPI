@@ -1173,6 +1173,89 @@ for (const station of ['admin', 'user'] as const) {
   );
 }
 
+for (const locale of ['zh', 'en'] as const) {
+  test(`the steward queue keeps review and handling labels readable beside portrait artwork (${locale})`, async ({
+    context,
+    page,
+  }) => {
+    const setup = await prepareStation(context, page, 'user', 1637, locale);
+    await installManagementRoutes(page, 'user', initialState());
+    await page.route('**/api/appearance', (route) =>
+      fulfillJSON(route, {
+        selected: 'wandering',
+        unlocked: ['default', 'wandering'],
+        visible: ['default', 'wandering'],
+        updated_at: null,
+      }),
+    );
+    const rows = [true, false].map((pending, index) => {
+      const row = donationSummary(index);
+      return {
+        ...row,
+        description: '演示服务说明。 '.repeat(50),
+        owner: { user_id: '42', discord_id: null, display_name: '小岛咖啡（下午见）' },
+        status: pending ? 'pending' : 'approved',
+        reviewer: pending ? null : row.reviewer,
+        review_result: pending ? null : row.review_result,
+        state_counts: pending ? { ...stateCounts(), available: '0', pending: '1' } : stateCounts(),
+        use_summary: {
+          total: '1',
+          pending: pending ? '1' : '0',
+          approved: pending ? '0' : '1',
+          review_status: pending ? 'pending' : 'approved',
+        },
+      };
+    });
+    await page.route('**' + setup.root + '/donations?**', (route) =>
+      fulfillJSON(route, numberedPage(rows, new URL(route.request().url()).searchParams)),
+    );
+    await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations');
+    await expect(page.locator('.nb-art-stage[data-composition="portrait"]')).toBeVisible();
+    const list = page.locator('.charity-donations__list');
+    const approval = list.locator('td[data-column="status"] .nb-badge');
+    const handling = list.locator('td[data-column="handling"] .nb-badge');
+    const actions = list.locator('td[data-cell="action"] button');
+    const owners = list.locator('td[data-column="owner"]');
+    await expect(approval).toHaveText(
+      locale === 'zh'
+        ? ['待审 · 暂无批准', '全部已批准']
+        : ['Pending, no approvals', 'All approved'],
+    );
+    await expect(handling).toHaveText(
+      Array(2).fill(locale === 'zh' ? '待处理' : 'Pending follow-up'),
+    );
+    await expect(owners).toHaveCount(2);
+    await expect(actions).toHaveCount(2);
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [906, 1440, 1637, 2048]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [cells, limit] of [
+        [approval, locale === 'zh' ? 1 : 2],
+        [handling, 1],
+        [actions, 1],
+        [owners, 2],
+      ] as const) {
+        const split = await cells.evaluateAll(
+          (items, maxLines) =>
+            items
+              .filter((item) => {
+                const range = document.createRange();
+                range.selectNodeContents(item);
+                return range.getClientRects().length > maxLines;
+              })
+              .map((item) => item.textContent),
+          limit,
+        );
+        expect(split, 'labels at ' + width).toEqual([]);
+      }
+      expect(
+        await list.locator('.nb-table-wrap').evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    }
+    setup.consoleGuard.assertNone();
+  });
+}
+
 test('an unavailable donation keeps the short retry action on one line and allows returning to the queue', async ({
   context,
   page,
