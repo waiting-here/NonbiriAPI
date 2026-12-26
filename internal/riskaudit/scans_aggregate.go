@@ -204,9 +204,7 @@ func processUserGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpo
 }
 
 func startIPGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpoint *scanCheckpoint) error {
-	var ip string
-	var firstSource int64
-	err := tx.QueryRowContext(ctx, `SELECT s.effective_ip,s.request_log_id FROM request_source_facts s JOIN request_logs l ON l.id=s.request_log_id WHERE effective_ip>? AND occurred_at>=? AND occurred_at<? AND source_id<=? AND l.origin_user_id IS NOT NULL AND ((?=0 AND l.origin_discord_id IS NOT NULL) OR l.origin_user_id=?) AND kind IN ('self','charity','unclassified') AND (?='total' OR kind=?) AND ip_quality IN ('direct_peer','trusted_forwarded') ORDER BY effective_ip,occurred_at,request_log_id LIMIT 1`, checkpoint.AfterIP, scan.From, scan.To, scan.upperSource, scan.UserID, scan.UserID, scan.Kind, scan.Kind).Scan(&ip, &firstSource)
+	ip, firstSource, err := scan.nextSourceGroup(ctx, tx, checkpoint.AfterIP, scan.From)
 	if err != nil {
 		return err
 	}

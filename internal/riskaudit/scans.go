@@ -728,7 +728,7 @@ func (r *Repository) ProcessScanBatch(ctx context.Context) (progress bool, resul
 		}
 		return true, commitScanResult(ctx, tx, scan.ID)
 	}
-	if scan.ScanKind == "user_ips" && scan.UserID == 0 {
+	if scan.groupByDiscord() {
 		return r.processUserIPsBatch(ctx, tx, scan, now)
 	}
 	if scan.ScanKind != "client_hits" {

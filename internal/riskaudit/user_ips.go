@@ -227,14 +227,14 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 }
 
 func startDiscordGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, cp *scanCheckpoint, from int64) error {
-	var root int64
-	err := tx.QueryRowContext(ctx, `SELECT l.origin_discord_id,s.request_log_id FROM request_source_facts s JOIN request_logs l ON l.id=s.request_log_id WHERE l.origin_discord_id>? AND l.origin_user_id IS NOT NULL AND s.occurred_at>=? AND s.occurred_at<? AND s.source_id<=? AND s.kind IN ('self','charity','unclassified') AND (?='total' OR s.kind=?) AND s.ip_quality IN ('direct_peer','trusted_forwarded') ORDER BY l.origin_discord_id,s.occurred_at,s.request_log_id LIMIT 1`, cp.AfterDiscord, from, scan.To, scan.upperSource, scan.Kind, scan.Kind).Scan(&cp.PendingDiscord, &root)
+	discord, root, err := scan.nextSourceGroup(ctx, tx, cp.AfterDiscord, from)
 	if err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO risk_scan_results(scan_id,row_no,request_log_id,published,result_json) VALUES(?,?,?,0,'{}')`, scan.ID, scan.Matched+1, root); err != nil {
 		return err
 	}
+	cp.PendingDiscord = discord
 	cp.SourceAt, cp.SourceID = from, 0
 	cp.UserIPSummary = &UserIPs{DiscordID: cp.PendingDiscord, IPs: []string{}, Accounts: []IPAssociation{}}
 	return nil
