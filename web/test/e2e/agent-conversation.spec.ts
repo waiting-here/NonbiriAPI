@@ -173,6 +173,44 @@ for (const scenario of [
         })),
       ).toEqual({ width, scroll: width });
     };
+    const checkMagnified = async () => {
+      const original = page.viewportSize()!;
+      await page.setViewportSize({ width: 320, height: 844 });
+      const zoom = await page.evaluate(() => {
+        const before = document.documentElement.style.zoom;
+        document.documentElement.style.zoom = '2';
+        return before;
+      });
+      try {
+        await fits(320);
+        const issues = await page.evaluate(async () => {
+          await document.fonts.ready;
+          const area =
+            document.querySelector('[role="alertdialog"]') ??
+            document.querySelector('.agent-workspace')!;
+          const controls = area.querySelectorAll<HTMLElement>(
+            '.nb-dialog__scroll, .nb-panel, .agent-tool-activity, .agent-tool-title, .agent-tool-status, .agent-number, .nb-badge, .nb-btn, input[readonly]',
+          );
+          return Array.from(controls)
+            .filter((node) => {
+              const box = node.getBoundingClientRect();
+              return (
+                box.width > 0 &&
+                (box.left < -1 ||
+                  box.right > innerWidth + 1 ||
+                  node.scrollWidth > node.clientWidth + 1)
+              );
+            })
+            .map((node) => node.className || node.tagName);
+        });
+        expect(issues).toEqual([]);
+      } finally {
+        await page.evaluate((value) => {
+          document.documentElement.style.zoom = value;
+        }, zoom);
+        await page.setViewportSize(original);
+      }
+    };
     const evidence = async (name: string) => {
       if (!process.env.NONBIRI_VISUAL_DIR) return;
       mkdirSync(process.env.NONBIRI_VISUAL_DIR, { recursive: true });
@@ -189,6 +227,15 @@ for (const scenario of [
     await readCard.scrollIntoViewIfNeeded();
     await fits();
     await evidence('tools');
+    const clearButton = page.getByRole('button', { name: copy.clearChat, exact: true });
+    expect(
+      await clearButton.evaluate((button) => {
+        const text = document.createRange();
+        text.selectNodeContents(button);
+        return new Set(Array.from(text.getClientRects(), (rect) => Math.round(rect.top))).size;
+      }),
+    ).toBe(1);
+    await checkMagnified();
     await readCard.locator('summary').press('Enter');
     await expect(readCard.locator('pre').last()).toContainText(longModel);
     await fits();
@@ -231,6 +278,7 @@ for (const scenario of [
     await expect(historyPlan.getByRole('region', { name: copy.plan })).toBeVisible();
     await fits();
     await evidence('plan-completed');
+    await checkMagnified();
     await page.getByRole('textbox', { name: copy.message }).fill('/compact 保留待确认操作');
     await expect(page.getByRole('button', { name: copy.compactNow })).toBeEnabled();
     await fits();
@@ -481,6 +529,7 @@ for (const scenario of [
       await dialog.getByLabel(headers[0]!).fill('first');
       await fits();
       await evidence('protected');
+      await checkMagnified();
       await approve.click();
       await expect.poll(() => decisions.length).toBe(6);
       expect(decisions[5]).toEqual({
@@ -538,6 +587,7 @@ for (const scenario of [
       await code.scrollIntoViewIfNeeded();
       await fits();
       await evidence('device');
+      await checkMagnified();
       await challenge.click();
       await expect(code).toHaveCount(0);
       attempt = 'other';

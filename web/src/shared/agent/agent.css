@@ -106,7 +106,6 @@
   font-size: var(--nb-font-size-sm);
 }
 .agent-tool-status {
-  white-space: nowrap;
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
@@ -123,23 +122,42 @@
   margin-block: var(--nb-space-3) var(--nb-space-2);
   font-size: var(--nb-font-size-sm);
 }
+.agent-chat {
+  container: agent-chat / inline-size;
+  overflow-wrap: anywhere;
+}
+.agent-workspace,
+.agent-chat > .nb-panel__body,
+.agent-transcript,
+.agent-operation-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.agent-chat :is(.nb-btn, .nb-badge, .agent-number),
+.agent-operation-summary .nb-badge,
+.agent-tool-status,
+.agent-tool-title {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.agent-workspace .agent-login-code {
+  padding-inline: min(3%, var(--nb-space-3));
+}
+
+/* The approval dialog lives outside the chat panel. */
+.agent-operation-summary .nb-fold > summary {
+  gap: min(var(--nb-space-3), 3%);
+  padding-inline: min(var(--nb-space-5), 4%);
+}
+
+.agent-operation-summary .nb-fold__title strong {
+  text-wrap: balance;
+}
 @media (width < 40rem) {
-  .agent-tool-activity > summary {
-    position: relative;
-    flex-wrap: wrap;
-    gap: var(--nb-space-2);
-  }
-  .agent-tool-activity .nb-fold__title {
-    flex-basis: 100%;
-    padding-inline-end: var(--nb-space-6);
-  }
-  .agent-tool-activity > summary::after {
-    position: absolute;
-    inset-inline-end: var(--nb-space-4);
-    top: var(--nb-space-5);
-  }
-  .agent-tool-activity .nb-fold__meta {
-    margin-inline-start: var(--nb-space-6);
+  .agent-workspace .nb-tabs [role='tab'] {
+    padding-inline: min(0.7rem, 3vw, 4%);
   }
 }
 .agent-message__head,
@@ -361,4 +379,98 @@
   border-top: 1px solid var(--nb-color-border);
   padding-top: var(--nb-space-3);
   overflow-wrap: anywhere;
+}
+
+@container agent-chat (width < 25rem) {
+  .nb-panel__body,
+  .nb-panel__head {
+    padding-inline: min(3%, var(--nb-space-3));
+  }
+  .nb-panel__head .nb-inline {
+    min-width: 0;
+  }
+  .nb-btn:not(.nb-btn--icon) {
+    padding-inline: min(var(--nb-space-3), 4cqi);
+  }
+  .nb-badge {
+    padding-inline: var(--nb-space-1);
+  }
+  .agent-message:not(.agent-message--activity),
+  .agent-plan:not(.agent-plan--history),
+  .agent-diff pre,
+  .agent-raw,
+  .agent-memory-preview,
+  .agent-operation-list > li,
+  .nb-note,
+  .nb-fold__body,
+  .nb-fold > summary {
+    padding-inline: min(4%, var(--nb-space-2));
+  }
+  .nb-fold > summary {
+    gap: var(--nb-space-2);
+  }
+  .nb-fold__title strong {
+    text-wrap: balance;
+  }
+  .nb-fold__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agent-tool-activity > summary {
+    position: relative;
+    padding-inline: min(4%, var(--nb-space-3));
+  }
+  .agent-tool-activity > summary::after {
+    position: absolute;
+    inset-inline-end: min(4%, var(--nb-space-3));
+    top: var(--nb-space-4);
+  }
+  .agent-tool-activity .nb-fold__title {
+    flex-basis: 100%;
+  }
+  .agent-tool-title {
+    padding-inline-end: var(--nb-space-4);
+  }
+  .agent-tool-title,
+  .agent-tool-status {
+    gap: var(--nb-space-1);
+    flex-wrap: wrap;
+  }
+}
+@container agent-chat (width < 15rem) {
+  .nb-note {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agent-operation-list {
+    list-style-position: inside;
+    padding-inline-start: 0;
+  }
+  .nb-badge {
+    border-radius: var(--nb-radius-md);
+  }
+}
+@container agent-chat (width < 10rem) {
+  .agent-plan:not(.agent-plan--history) {
+    padding-inline: 0;
+    border-inline: none;
+  }
+  .agent-operation-list > li {
+    padding-inline: 0;
+    background: transparent;
+  }
+  .agent-operation-summary > strong {
+    text-wrap: balance;
+  }
+  .agent-tool-title {
+    flex-direction: column;
+    align-items: start;
+    padding-inline-end: 0;
+  }
+  .agent-plan .nb-fold > summary {
+    gap: var(--nb-space-1);
+    padding-inline: var(--nb-space-1);
+  }
+  .agent-plan .nb-fold__title strong {
+    font-size: var(--nb-font-size-sm);
+  }
 }
