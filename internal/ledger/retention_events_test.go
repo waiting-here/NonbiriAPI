@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -240,8 +241,25 @@ func TestRetentionRevisitsOnlyChangedReceipts(t *testing.T) {
  VALUES(?,1,'test','openai_chat_completions',100,101,'success',200,200)`, req)
 	exec(`INSERT INTO legal_holds(id,object_kind,object_ref,state,revision,basis,created_by_user_id,created_at,expires_at)
  SELECT ?,'request_log',CAST(id AS TEXT),'active',1,'held evidence',1,102,200 FROM request_logs WHERE logical_request_id=?`, hold, req)
-	exec("DELETE FROM checkins WHERE operation_id=?", op)
-	run(DetailRetentionSeconds+1200, 1)
+	// The same full page also contains a replacement receipt and unprotected
+	// headers. A failed delete must put every work item back for the retry.
+	exec("DELETE FROM checkins WHERE operation_id=? OR id BETWEEN 8 AND 106", op)
+	exec(`INSERT INTO checkins(user_id,site_day,award_milli,operation_id,created_at) VALUES(1,'2025-01-03',1000,?,100)`, fmt.Sprintf("op_%021dA", 8))
+	exec(`CREATE TRIGGER stop_header BEFORE DELETE ON credit_operations WHEN OLD.ledger_seq=50
+ BEGIN SELECT RAISE(ABORT,'cannot remove header'); END`)
+	if _, err := retainDetails(ctx, db, read, DetailRetentionSeconds+1200, 100); err == nil || !strings.Contains(err.Error(), "cannot remove header") {
+		t.Fatal("expected injected header failure", err)
+	}
+	if count("SELECT count(*) FROM credit_retention_work WHERE hold_id IS NULL") != 100 ||
+		count("SELECT count(*) FROM credit_operations WHERE ledger_seq=4 OR ledger_seq BETWEEN 8 AND 106") != 100 {
+		t.Fatal("partial recheck after header failure")
+	}
+	exec("DROP TRIGGER stop_header")
+	run(DetailRetentionSeconds+1200, 100)
+	if count("SELECT count(*) FROM credit_operations WHERE ledger_seq BETWEEN 8 AND 106") != 1 ||
+		count("SELECT count(*) FROM credit_operations WHERE ledger_seq=8") != 1 {
+		t.Fatal("failed to keep exactly the new receipt")
+	}
 	if count("SELECT count(*) FROM credit_retention_work WHERE hold_id IS NOT NULL") != 1 {
 		t.Fatal("unobserved legal protection")
 	}

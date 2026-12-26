@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/db/creditretention"
@@ -96,14 +97,18 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 			return RetentionResult{}, err
 		}
 		balances := make(map[int64]Amount)
+		changes := retentionChanges{group: len(due) >= retentionGroupSize}
 		for _, result := range due {
 			if err = addOpeningBalances(ctx, tx, balances, result); err != nil {
 				return RetentionResult{}, err
 			}
 			op := retentionOperation{id: result.OperationID, seq: result.LedgerSeq, source: result.SourceType, sourceID: result.SourceID}
-			if err = compactOperation(ctx, tx, op, protections); err != nil {
+			if err = changes.compact(ctx, tx, op, protections); err != nil {
 				return RetentionResult{}, err
 			}
+		}
+		if err := changes.apply(ctx, tx); err != nil {
+			return RetentionResult{}, err
 		}
 		for id, balance := range balances {
 			if _, err = tx.ExecContext(ctx, `INSERT INTO credit_opening_balances(account_id,balance_sign,balance_mag) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET balance_sign=excluded.balance_sign,balance_mag=excluded.balance_mag`, id, balance.Sign(), db.EncodeU128(balance.value.Mag)); err != nil {
@@ -119,6 +124,7 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 	if err != nil {
 		return RetentionResult{}, err
 	}
+	changes := retentionChanges{group: len(batch) >= retentionGroupSize}
 	for _, op := range batch {
 		if op.seq > through {
 			return RetentionResult{}, ErrInvariant
@@ -126,9 +132,12 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 		if _, err := tx.ExecContext(ctx, "DELETE FROM credit_retention_work WHERE ledger_seq=?", op.seq); err != nil {
 			return RetentionResult{}, err
 		}
-		if err := compactOperation(ctx, tx, op, protections); err != nil {
+		if err := changes.compact(ctx, tx, op, protections); err != nil {
 			return RetentionResult{}, err
 		}
+	}
+	if err := changes.apply(ctx, tx); err != nil {
+		return RetentionResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return RetentionResult{}, err
@@ -215,13 +224,41 @@ func addOpeningBalances(ctx context.Context, tx *sql.Tx, balances map[int64]Amou
 	return nil
 }
 
-func compactOperation(ctx context.Context, tx *sql.Tx, operation retentionOperation, protections retentionProtections) error {
+// Decisions stay per operation in the writer's snapshot. Only the mutations
+// of already checked ledger records are grouped, within the same bounded page.
+type retentionChanges struct {
+	group         bool
+	details       []any
+	checkReceipts []any
+}
+
+// For small pages preparing SQLite's correlated delete costs more than
+// the separate receipt checks. Both paths use the same reference list.
+const retentionGroupSize = 32
+
+const compactHeader = `UPDATE credit_operations
+ SET compacted=1,actor_user_id=NULL,donation_credit_user_id=NULL,
+ donation_credit_delta_sign=0,donation_credit_delta_mag=zeroblob(16),donation_credit_after=NULL,reason=NULL
+ WHERE id`
+
+var retentionReceiptGuard = creditretention.ReceiptReference("credit_operations.id")
+
+func (c *retentionChanges) compact(ctx context.Context, tx *sql.Tx, operation retentionOperation, protections retentionProtections) error {
 	protected, sourceExists, err := retentionSource(ctx, tx, operation, protections)
 	if err != nil || protected {
 		return err
 	}
+	if c.group {
+		if !operation.compacted {
+			c.details = append(c.details, operation.id)
+		}
+		if !sourceExists {
+			c.checkReceipts = append(c.checkReceipts, operation.id)
+		}
+		return nil
+	}
 	if !operation.compacted {
-		_, err = tx.ExecContext(ctx, `UPDATE credit_operations SET compacted=1,actor_user_id=NULL,donation_credit_user_id=NULL,donation_credit_delta_sign=0,donation_credit_delta_mag=zeroblob(16),donation_credit_after=NULL,reason=NULL WHERE id=?`, operation.id)
+		_, err = tx.ExecContext(ctx, compactHeader+"=?", operation.id)
 		if err != nil {
 			return err
 		}
@@ -238,6 +275,26 @@ func compactOperation(ctx context.Context, tx *sql.Tx, operation retentionOperat
 	}
 	_, err = tx.ExecContext(ctx, `DELETE FROM credit_operations WHERE id=?`, operation.id)
 	return err
+}
+
+func (c *retentionChanges) apply(ctx context.Context, tx *sql.Tx) error {
+	// The compaction watermark and each header must precede entry deletion.
+	if n := len(c.details); n != 0 {
+		ids := "(?" + strings.Repeat(",?", n-1) + ")"
+		if _, err := tx.ExecContext(ctx, compactHeader+" IN "+ids, c.details...); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM credit_entries WHERE operation_id IN "+ids, c.details...); err != nil {
+			return err
+		}
+	}
+	if n := len(c.checkReceipts); n != 0 {
+		// A replacement receipt can refer to any one of these headers.
+		ids := "(?" + strings.Repeat(",?", n-1) + ")"
+		_, err := tx.ExecContext(ctx, "DELETE FROM credit_operations WHERE id IN "+ids+" AND NOT "+retentionReceiptGuard, c.checkReceipts...)
+		return err
+	}
+	return nil
 }
 
 var retainedOperationReferenceQuery = "SELECT " + creditretention.ReceiptReference("?1")

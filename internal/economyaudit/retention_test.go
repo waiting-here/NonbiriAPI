@@ -58,7 +58,8 @@ func TestLedgerRetentionDrainsFullBatches(t *testing.T) {
 
 func TestLedgerRetentionRollsBackDetailsAndWatermarkTogether(t *testing.T) {
 	f := newAuditFixture(t)
-	f.fund(t, 2, auditNow-ledger.DetailRetentionSeconds-10)
+	const count = 40
+	f.fund(t, count, auditNow-ledger.DetailRetentionSeconds-count)
 	f.project(t)
 	if _, err := f.database.Exec(`CREATE TEMP TRIGGER stop_opening BEFORE INSERT ON credit_opening_balances
 BEGIN SELECT RAISE(ABORT,'cannot save opening balance'); END`); err != nil {
@@ -73,7 +74,7 @@ BEGIN SELECT RAISE(ABORT,'cannot save opening balance'); END`); err != nil {
 FROM credit_compaction WHERE id=1`).Scan(&through, &detailsBefore, &entries, &openings); err != nil {
 		t.Fatal(err)
 	}
-	if through != 0 || detailsBefore != 0 || entries != 4 || openings != 0 {
+	if through != 0 || detailsBefore != 0 || entries != 2*count || openings != 0 {
 		t.Fatal("partial compaction", through, detailsBefore, entries, openings)
 	}
 	if _, err := f.database.Exec("DROP TRIGGER stop_opening"); err != nil {
@@ -258,8 +259,12 @@ func TestLedgerRetentionProtectsSettlementAndHeldRequest(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		p, e := ledger.NewAdminUserAdjustment(f.meta(t, old), f.wallets[ledger.General], f.external[ledger.General], ledger.AmountFromMilli(1000), 0, ledger.Amount{}, "funding")
-		applyAuditPlan(t, tx, p, e)
+		// Keep the open reservation in a page with enough unprotected
+		// adjustments to exercise grouped compaction.
+		for range 40 {
+			p, e := ledger.NewAdminUserAdjustment(f.meta(t, old), f.wallets[ledger.General], f.external[ledger.General], ledger.AmountFromMilli(25), 0, ledger.Amount{}, "funding")
+			applyAuditPlan(t, tx, p, e)
+		}
 		if e = ledger.Reserve(ctx, tx, ref, one, func(ctx context.Context, tx *sql.Tx) error {
 			_, e := tx.Exec(`INSERT INTO logical_requests(id,user_id,route_kind,model_snapshot,state,attempt_limit,accounting_state,account_reserved_milli,settlement_destination,ledger_rows_remaining,created_at) VALUES(?,?,'openai_chat_completions','test','accepted',1,'reserved',100,'user',?,?)`, requestID, f.user, db.EncodeU128(one), old)
 			return e
@@ -268,13 +273,16 @@ func TestLedgerRetentionProtectsSettlementAndHeldRequest(t *testing.T) {
 		}
 		meta := f.meta(t, old+1)
 		reserveID = meta.OperationID
-		p, e = ledger.NewForwardReserve(meta, requestID, f.wallets[ledger.General], forward.ID, ledger.AmountFromMilli(100))
+		p, e := ledger.NewForwardReserve(meta, requestID, f.wallets[ledger.General], forward.ID, ledger.AmountFromMilli(100))
 		applyAuditPlan(t, tx, p, e)
 	})
 	if _, err := f.service.Advance(ctx); err != nil {
 		t.Fatal(err)
 	}
-	drainLedgerRetention(t, f, auditNow)
+	first, err := ledger.RetainDetails(ctx, f.store, auditNow, 100)
+	if err != nil || first.Processed != 41 || first.Rechecked {
+		t.Fatal("initial batch", first, err)
+	}
 	assertReserve := func(compacted int) {
 		t.Helper()
 		var flag, entries int
