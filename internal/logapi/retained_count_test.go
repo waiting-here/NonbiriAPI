@@ -32,6 +32,7 @@ func TestManagementLogRetentionCountBoundaries(t *testing.T) {
 	insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7001), owner, nil, nil, nil, cutoff-80, nil, 0, 0)
 	insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7002), owner, "success", 200, nil, cutoff-50, cutoff+1, 51, 0, RouteCharityChat)
 	insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7003), other, "success", 200, nil, cutoff, cutoff+1, 1, 0, RouteOpenAIEmbeddings)
+	insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7004), owner, "cancelled", nil, nil, cutoff-1, cutoff+1, 2, 0, RouteCharityEmbeddings)
 	for i := range 10 {
 		if i%2 == 0 {
 			insertLifecycleRequestLog(t, db, logOpaqueID("req_", uint64(7010+i)), other, "failed", 502, "upstream", cutoff+1, cutoff+2, 1, 0, RouteCharityChat)
@@ -48,9 +49,9 @@ func TestManagementLogRetentionCountBoundaries(t *testing.T) {
 			filter      ListFilter
 			total, self int64
 		}{
-			{ListFilter{}, 13, 2},
+			{ListFilter{}, 14, 3},
 			{ListFilter{Operation: "chat_completions"}, 12, 2},
-			{ListFilter{Operation: "embeddings"}, 1, 0},
+			{ListFilter{Operation: "embeddings"}, 2, 1},
 			{ListFilter{Operation: "responses"}, 0, 0},
 			{ListFilter{Operation: "chat_completions", From: &from}, 10, 0},
 			{ListFilter{Operation: "chat_completions", Outcome: "success"}, 6, 1},
@@ -58,6 +59,9 @@ func TestManagementLogRetentionCountBoundaries(t *testing.T) {
 			{ListFilter{Operation: "chat_completions", Outcome: "success", From: &from}, 5, 0},
 			{ListFilter{Operation: "embeddings", Outcome: "success"}, 1, 0},
 			{ListFilter{Operation: "embeddings", Outcome: "failed"}, 0, 0},
+			{ListFilter{Operation: "embeddings", Outcome: "cancelled"}, 1, 1},
+			{ListFilter{Operation: "embeddings", Outcome: "cancelled", From: &from}, 0, 0},
+			{ListFilter{Operation: "chat_completions", Outcome: "cancelled"}, 0, 0},
 		} {
 			filter := tc.filter
 			filter.Page = last
@@ -111,7 +115,7 @@ func TestManagementLogCountUsesOrderedRanges(t *testing.T) {
 func TestOperationResultCountUsesBothCoveringIndexes(t *testing.T) {
 	f := newLifecycleLogDatabase(t)
 	db := f.store.ReadDB()
-	for _, outcome := range []string{"failed", "success"} {
+	for _, outcome := range []string{"failed", "success", "cancelled"} {
 		filter := ListFilter{Operation: "embeddings", Outcome: outcome}
 		where, args, err := listPredicates(t.Context(), db, logSearchScope{role: "admin"}, 1800000000, filter, listCursor{})
 		if err != nil {

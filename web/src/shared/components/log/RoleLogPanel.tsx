@@ -767,6 +767,7 @@ function ScopedRoleLogPanel({
           { value: '', label: t('common.all') },
           { value: 'failed', label: t('logs.finalFailure') },
           { value: 'success', label: t('logs.finalSuccess') },
+          { value: 'cancelled', label: t(RESULT_LABEL_KEYS.cancelled) },
           ...(role === 'user'
             ? []
             : [

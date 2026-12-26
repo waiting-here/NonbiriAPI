@@ -109,6 +109,9 @@ func insertLifecycleRequestLog(
 	statusCode := int64(0)
 	errorSource := "platform"
 	errorCode := ""
+	if class == string(ResultCancelled) {
+		requestState = "terminal"
+	}
 	if class == string(ResultSuccess) {
 		requestState = "terminal"
 		statusCode = 200

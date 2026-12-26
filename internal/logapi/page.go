@@ -93,6 +93,8 @@ func logListCountSQL(where string) string {
 		return logOperationResultCountSQL("r.caller_result_class='failed'")
 	case managementLogs + logOperationClause + outcomeFilter("success"):
 		return logOperationResultCountSQL("r.caller_result_class='success'")
+	case managementLogs + logOperationClause + outcomeFilter("cancelled"):
+		return logOperationResultCountSQL("r.caller_result_class='cancelled'")
 	case managementLogs + logOperationClause:
 		// The schema enforces completed_at >= started_at for terminal
 		// requests. Only the older range needs a retention check, including

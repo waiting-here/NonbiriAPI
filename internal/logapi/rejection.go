@@ -115,7 +115,7 @@ const actualBackoffFilter = ` AND l.id IN (SELECT request_log_id FROM request_at
 
 func validOutcome(role, value string) bool {
 	switch value {
-	case "", "failed", "success":
+	case "", "failed", "success", "cancelled":
 		return true
 	case "before_dispatch", "actual_backoff":
 		return role == "admin" || role == "steward"
@@ -129,6 +129,8 @@ func outcomeFilter(outcome string) string {
 		return ` AND l.caller_result_class='failed'`
 	case "success":
 		return ` AND l.caller_result_class='success'`
+	case "cancelled":
+		return ` AND l.caller_result_class='cancelled'`
 	case "before_dispatch":
 		return ` AND (l.rejection_stage IS NOT NULL OR (l.caller_result_class='failed' AND l.attempt_count=0 AND l.error_source='platform'))`
 	case "actual_backoff":

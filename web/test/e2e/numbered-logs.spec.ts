@@ -177,6 +177,66 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
 
 for (const role of ['user', 'admin', 'steward'] as const) {
   test(
+    role + ' filters cancelled requests by service and keeps the selection in exports',
+    async ({ page }) => {
+      const locale = role === 'admin' ? 'zh' : 'en';
+      const { origin, guard } = await prepare(page, role, locale, 320);
+      const path =
+        role === 'user' ? '/api/logs' : role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
+      const screen = role === 'steward' ? '/steward?tab=logs&' : '/logs?';
+      const queries: URLSearchParams[] = [];
+      await page.route(origin + path + '?*', async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        queries.push(query);
+        const data = [
+          { ...row(role, 1), caller_result_class: 'cancelled', caller_status: null },
+          row(role, 3),
+        ].filter((r) => !query.has('outcome') || r.caller_result_class === query.get('outcome'));
+        await route.fulfill({
+          json: { data, next_cursor: null, pagination: windowFor(data.length, 1, 10) },
+        });
+      });
+      const expected: Record<string, string> = {
+        operation: 'embeddings',
+        ...(role === 'user' ? {} : { error_phase: 'wait_headers' }),
+      };
+      await page.goto(origin + screen + new URLSearchParams({ ...expected, page_size: '10' }));
+      const outcome = page.getByTestId('log-filters').locator('select[name=outcome]');
+      await expect(outcome).toHaveValue('');
+      await expect(page.locator('[data-log-search-state=complete]')).toBeVisible();
+      await outcome.selectOption('cancelled');
+      const label = locale === 'zh' ? '已取消' : 'Cancelled';
+      await expect(outcome.locator('option:checked')).toHaveText(label);
+      await expect(page.locator('.log-table [data-inspect-id]')).toHaveCount(1);
+      await expect(page.locator('.log-table')).toContainText(label);
+      expect(Object.fromEntries(queries.at(-1)!)).toMatchObject({
+        ...expected,
+        page: '1',
+        outcome: 'cancelled',
+      });
+      await expectPageToFit(page);
+      await page.locator('.log-export summary').click();
+      for (const format of ['csv', 'json']) {
+        const href = await page
+          .locator('.log-export a[download][href*="export.' + format + '"]')
+          .getAttribute('href');
+        const query = new URL(href!, origin).searchParams;
+        expect(Object.fromEntries(query)).toMatchObject({ ...expected, outcome: 'cancelled' });
+        expect(query.has('page')).toBe(false);
+      }
+      await page.reload();
+      await expect(outcome).toHaveValue('cancelled');
+      await expect(page.locator('.log-table')).toContainText(label);
+      await outcome.selectOption('failed');
+      await expect(page.locator('.log-table [data-inspect-id]')).toHaveCount(0);
+      await outcome.selectOption('');
+      await expect(page.locator('.log-table [data-inspect-id]')).toHaveCount(2);
+      expect(queries.at(-1)?.has('outcome')).toBe(false);
+      guard.assertNone();
+    },
+  );
+
+  test(
     role + ' preserves rejected filters and drafts while filtering from a request',
     async ({ page }) => {
       const { origin, guard } = await prepare(page, role, 'en', role === 'admin' ? 1440 : 390);
