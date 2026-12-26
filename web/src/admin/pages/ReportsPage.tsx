@@ -8,7 +8,8 @@ import { useSearchState } from '@shared/operations/useSearchState';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Button, DataTable, Field, FilterBar, Fold, Panel, PanelBody } from '@shared/components/ui';
+import { DataTable, Field, FilterBar, Fold, Panel, PanelBody } from '@shared/components/ui';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { formatCount } from '@shared/utils/formatNumber';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useUrlPagePager } from '@shared/operations/useUrlPagePager';
@@ -189,6 +190,16 @@ export function ReportsPage() {
             <FilterBar
               activeCount={Number(Boolean(status || pending)) + Number(Boolean(search))}
               onSubmit={() => applySearch()}
+              onReset={
+                status || pending || search
+                  ? () =>
+                      applySearch('', (params) => {
+                        params.delete('status');
+                        params.delete('pending');
+                        params.set('page_size', String(pager.pageSize));
+                      })
+                  : undefined
+              }
               search={
                 <>
                   <Field label={t('admin.audit.searchReports')}>
@@ -204,35 +215,21 @@ export function ReportsPage() {
                   </Field>
                   <Field size="short" label={t('admin.reports.filter.status')}>
                     {(field) => (
-                      <select
+                      <WrappingSelect
                         {...field}
                         value={pending ? 'pending' : status}
                         onChange={(event) => updateStatus(event.target.value)}
-                      >
-                        <option value="">{t('admin.reports.filter.all')}</option>
-                        <option value="pending">{t('admin.reports.badge.title')}</option>
-                        {REPORT_STATUSES.map((item) => (
-                          <option key={item} value={item}>
-                            {statusLabels[item]}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: '', label: t('admin.reports.filter.all') },
+                          { value: 'pending', label: t('admin.reports.badge.title') },
+                          ...REPORT_STATUSES.map((value) => ({
+                            value,
+                            label: statusLabels[value],
+                          })),
+                        ]}
+                      />
                     )}
                   </Field>
-                  {status || pending || search ? (
-                    <Button
-                      variant="ghost"
-                      onClick={() =>
-                        applySearch('', (params) => {
-                          params.delete('status');
-                          params.delete('pending');
-                          params.set('page_size', String(pager.pageSize));
-                        })
-                      }
-                    >
-                      {t('common.resetFilter')}
-                    </Button>
-                  ) : null}
                 </>
               }
             />

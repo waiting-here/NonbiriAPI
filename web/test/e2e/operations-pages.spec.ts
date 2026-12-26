@@ -1,6 +1,7 @@
 import { creditFund } from '../fixtures/creditFund';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
+  assertReadableSelection,
   assertResponsiveOperationTables,
   assertNoSensitiveBrowserPersistence,
   collectConsoleViolations,
@@ -11,6 +12,7 @@ import {
   useNarrowReducedMotion as configureNarrowReducedMotion,
 } from './support';
 import { expect, test } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 
 type BrowserContext = Parameters<typeof installURLPersistenceObserver>[0];
 type Page = Parameters<typeof collectConsoleViolations>[0];
@@ -317,6 +319,14 @@ test('anonymous credential report keeps its secret request-only and accepts the 
   await page.waitForTimeout(50);
   setup.consoleGuard = collectConsoleViolations(page);
   const serviceURL = page.getByLabel('Service address (URL)');
+  const connector = page.locator('form select');
+  await withEnlargedView(page, 320, 'text', async () => {
+    await connector.selectOption('openai-chat-completions');
+    await assertReadableSelection(connector);
+    await expect(serviceURL).toHaveAccessibleDescription(/https:\/\/api\.example\.com\/v1/);
+    await connector.press('Home');
+    await expect(connector).toHaveValue('openai-compatible');
+  });
   await serviceURL.fill('ftp://reported.example.test/v1');
   await page.getByLabel('Suspected leaked key or credential').fill(REPORT_SECRET);
   await page
@@ -330,6 +340,11 @@ test('anonymous credential report keeps its secret request-only and accepts the 
   await page.getByRole('button', { name: 'Submit report' }).click();
 
   await expect(page.getByRole('heading', { name: 'Report accepted' })).toBeVisible();
+  await withEnlargedView(page, 320, 'text', async () => {
+    const next = page.getByRole('button', { name: 'Submit another report' });
+    await expectControlsInFrame(next, '[role="status"]');
+    await expectWholeWords(next);
+  });
   await expect(page.locator('body')).not.toContainText(REPORT_SECRET);
   expect(observation).toEqual({
     count: 1,
@@ -851,6 +866,12 @@ test('administrator report inbox opens an authoritative empty case detail', asyn
   });
 
   await page.goto(`${ADMIN_ORIGIN}/reports`);
+  await withEnlargedView(page, 320, 'text', async () => {
+    const stats = page.locator('.reports-stats button');
+    await expect(stats).toHaveCount(4);
+    await expectWholeWords(stats);
+    await expectControlsInFrame(stats, '.reports-stats');
+  });
   const filter = page.getByRole('searchbox', {
     name: 'Search report ID, connector or service URL',
   });

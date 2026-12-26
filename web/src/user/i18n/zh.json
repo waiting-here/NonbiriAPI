@@ -2013,6 +2013,7 @@
         "anthropicCompatible": "Anthropic-Compatible"
       },
       "baseUrlLabel": "服务地址（URL）",
+      "baseUrlExample": "例如",
       "secretLabel": "疑似泄露的密钥或凭据",
       "noteLabel": "补充说明（可选）",
       "noteWarning": "只在上方密钥框填写凭据。这里可以简述在哪里发现了泄露，限一段、2,048 个字符以内。",

@@ -2013,6 +2013,7 @@
         "anthropicCompatible": "Anthropic-Compatible"
       },
       "baseUrlLabel": "Service address (URL)",
+      "baseUrlExample": "For example,",
       "secretLabel": "Suspected leaked key or credential",
       "noteLabel": "Additional note (optional)",
       "noteWarning": "Enter the credential only in the key field above. Here you can describe where you found it in one paragraph of up to 2,048 characters.",

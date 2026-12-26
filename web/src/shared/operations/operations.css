@@ -50,6 +50,15 @@ form.nb-toolbar > label {
   margin-bottom: 0;
 }
 
+.credential-report-another {
+  min-width: 0;
+  padding-inline: min(1rem, 4%);
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
 .nb-page-stack .card > .nb-btn,
 .nb-subcard > .nb-btn {
   justify-self: start;
