@@ -67,6 +67,17 @@ export function Fold({
       <summary
         aria-label={summaryLabel}
         title={summaryLabel}
+        onFocus={(event) => {
+          const item = event.currentTarget;
+          if (event.target !== item || !item.matches(':focus-visible:not(:active)')) return;
+          // Reverse tab navigation can reveal only the tail of a description
+          // that is taller than the viewport. Reveal the name as well.
+          item.querySelector('.nb-fold__title > strong')?.scrollIntoView?.({
+            block: 'nearest',
+            inline: 'nearest',
+            behavior: 'instant',
+          });
+        }}
         onClick={(event) => {
           event.preventDefault();
           update(!open);

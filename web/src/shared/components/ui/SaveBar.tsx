@@ -15,17 +15,7 @@ function keepFocusVisible(bar: HTMLElement, scroller: HTMLElement | null) {
     !field.matches('input,textarea,select,[contenteditable="true"],button,a[href],summary')
   )
     return;
-  const target = field.closest<HTMLElement>('.nb-toggle,.nb-seg') ?? field;
-  const area = target.getBoundingClientRect();
   const actions = bar.getBoundingClientRect();
-  const covered =
-    !bar.contains(field) &&
-    area.bottom > actions.top &&
-    area.top < actions.bottom &&
-    area.left < actions.right &&
-    area.right > actions.left;
-  // A switch's native input can fit while its visible indicator is on a
-  // different line. Check the whole control, including after a resize.
   const bounds = scroller?.getBoundingClientRect();
   const header =
     !scroller && !field.closest('dialog')
@@ -39,6 +29,24 @@ function keepFocusVisible(bar: HTMLElement, scroller: HTMLElement | null) {
     window.innerHeight,
     start + (viewport?.height || Infinity),
   );
+  // A switch's input can fit while its visible indicator is on another line.
+  // For a disclosure taller than the available space, center the title instead
+  // of scrolling it away again on activation or resize.
+  let target = field.closest<HTMLElement>('.nb-toggle,.nb-seg') ?? field;
+  let area = target.getBoundingClientRect();
+  if (field.matches('summary:focus-visible') && area.height > bottom - top) {
+    const title = field.querySelector<HTMLElement>('.nb-fold__title > strong');
+    if (title) {
+      target = title;
+      area = title.getBoundingClientRect();
+    }
+  }
+  const covered =
+    !bar.contains(field) &&
+    area.bottom > actions.top &&
+    area.top < actions.bottom &&
+    area.left < actions.right &&
+    area.right > actions.left;
   const center = area.top + area.height / 2;
   const clipped =
     area.height > 0 &&
