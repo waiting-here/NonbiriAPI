@@ -12,6 +12,47 @@ const ALLOWED_WEBSOCKET_ORIGINS = new Set(
 );
 const URL_OBSERVER_BINDING = '__NONBIRI_REPORT_URL_HIT__';
 
+export async function assertVisibleTabRoundTrip(start: Locator, steps: number) {
+  const page = start.page();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo(0, 0);
+  });
+  await start.focus();
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let step = 1; step <= steps; step++) {
+      await page.keyboard.press(key);
+      const result = await page.evaluate(async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        const active = document.activeElement!;
+        const target =
+          active.closest('.nb-toggle')?.querySelector('.nb-toggle__indicator') ??
+          active.closest('.nb-wrapping-select') ??
+          active;
+        const box = target.getBoundingClientRect();
+        const label = active.closest('.nb-field')?.querySelector('.nb-field__label');
+        const header = document.querySelector('.site-header')!.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return {
+          top: box.top,
+          bottom: box.bottom,
+          header: header.bottom,
+          height: innerHeight,
+          labelTop: label?.getBoundingClientRect().top,
+          visible: target.contains(hit) || active.closest('.nb-toggle')?.contains(hit) === true,
+        };
+      });
+      const note = key + ' step ' + step;
+      expect(result.top, note).toBeGreaterThanOrEqual(result.header + 3);
+      if (result.labelTop !== undefined)
+        expect(result.labelTop, note).toBeGreaterThanOrEqual(result.header);
+      expect(result.bottom, note).toBeLessThanOrEqual(result.height - 3);
+      expect(result.visible, note).toBe(true);
+    }
+  }
+  await expect(start).toBeFocused();
+}
+
 export async function assertReadablePlaceholder(control: Locator) {
   await expect(control).toBeVisible();
   const hint = await control.evaluate(async (input: HTMLInputElement) => {

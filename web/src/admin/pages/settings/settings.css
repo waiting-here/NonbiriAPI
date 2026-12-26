@@ -45,8 +45,8 @@
 }
 .nb-settings__nav {
   position: sticky;
-  top: calc(var(--nb-admin-header-height, 4.25rem) + var(--nb-space-3));
-  max-height: calc(100dvh - var(--nb-admin-header-height, 4.25rem) - 2 * var(--nb-space-3));
+  top: calc(var(--nb-header-height, 4.25rem) + var(--nb-space-3));
+  max-height: calc(100dvh - var(--nb-header-height, 4.25rem) - 2 * var(--nb-space-3));
   overflow-y: auto;
   display: grid;
   gap: var(--nb-space-4);
@@ -332,7 +332,7 @@
   word-break: break-word;
 }
 .settings-page .nb-setting {
-  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
 }
 .settings-conflict {
   display: grid;

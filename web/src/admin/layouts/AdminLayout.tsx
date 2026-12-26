@@ -21,6 +21,7 @@ import { ThemeToggle, DisplayPreferences } from '@shared/theme/ThemeToggle';
 import { SHELL_DRAWER_MEDIA_QUERY } from '@shared/styles/tokens';
 import { useAdminSession } from '../data';
 import { useAdminBranding } from '../branding';
+import { observeStationHeader } from '@shared/components/stationHeader';
 import { useStationTitle } from '@shared/routing/useStationTitle';
 import { clearManagementSession } from '@shared/charityManagement';
 import { AdminNavigation } from './AdminNavigation';
@@ -175,7 +176,6 @@ export function AdminLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
-  const headerRef = useRef<HTMLElement>(null);
   const [logoutError, setLogoutError] = useState<unknown>(null);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const toastIdentity = logoutRequested
@@ -202,20 +202,6 @@ export function AdminLayout() {
   }, [restoreMenuFocus]);
 
   useStationTitle('admin', siteName, Boolean(session.data) && !logoutRequested);
-  const shellReady = Boolean(session.data && config.data) && !logoutRequested;
-  useEffect(() => {
-    const header = headerRef.current;
-    if (!shellReady || !header || typeof ResizeObserver === 'undefined') return;
-    const root = document.documentElement.style;
-    const measure = () => root.setProperty('--nb-admin-header-height', `${header.offsetHeight}px`);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(header);
-    return () => {
-      observer.disconnect();
-      root.removeProperty('--nb-admin-header-height');
-    };
-  }, [shellReady]);
 
   useEffect(() => {
     if (previousToastIdentityRef.current && previousToastIdentityRef.current !== toastIdentity)
@@ -324,7 +310,7 @@ export function AdminLayout() {
       <a className="skip-link" href="#main">
         {t('shell.skipToContent')}
       </a>
-      <header className="site-header nb-admin-header" ref={headerRef}>
+      <header className="site-header nb-admin-header" ref={observeStationHeader}>
         <AdminBrand siteName={siteName} siteLogoURL={siteLogoURL} />
         <button
           type="button"

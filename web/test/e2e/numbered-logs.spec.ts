@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
+  assertVisibleTabRoundTrip,
   collectConsoleViolations,
   mockJson,
   mockPublicConfig,
@@ -1057,6 +1058,17 @@ for (const role of ['admin', 'steward', 'user'] as const)
       await expect(
         page.locator('.log-table .nb-badge').filter({ hasText: 'Provider error 503' }),
       ).toHaveCount(1);
+      if (theme === 'light') {
+        await page.setViewportSize({ width: 320, height: 720 });
+        const requestID = page.locator('.log-lookup').getByRole('textbox', { name: 'Request ID' });
+        await assertVisibleTabRoundTrip(requestID, 10);
+        if (role === 'user') {
+          await page.evaluate(() => (document.documentElement.style.zoom = '2'));
+          await assertVisibleTabRoundTrip(requestID, 10);
+          await page.evaluate(() => document.documentElement.style.removeProperty('zoom'));
+        }
+        await page.evaluate(() => window.scrollTo(0, 0));
+      }
       for (const width of [1440, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await expectPageToFit(page);

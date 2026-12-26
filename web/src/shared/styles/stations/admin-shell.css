@@ -10,7 +10,7 @@
 .nb-admin-shell {
   display: grid;
   grid-template-columns: 15rem minmax(0, 1fr);
-  min-height: calc(100dvh - var(--nb-admin-header-height, 3.85rem));
+  min-height: calc(100dvh - var(--nb-header-height, 3.85rem));
   background-color: var(--nb-color-bg);
   background-image: var(--nb-portal-glow);
   background-attachment: fixed;
@@ -100,9 +100,9 @@
 
 .nb-admin-sidebar {
   position: sticky;
-  top: var(--nb-admin-header-height, 3.85rem);
+  top: var(--nb-header-height, 3.85rem);
   align-self: start;
-  height: calc(100dvh - var(--nb-admin-header-height, 3.85rem));
+  height: calc(100dvh - var(--nb-header-height, 3.85rem));
   scroll-padding-block-start: calc(
     var(--nb-drawer-heading-height, 0px) + var(--nb-lookup-space, 6rem)
   );

@@ -177,7 +177,7 @@
   margin: 0;
 }
 .policy-preview-loading {
-  min-block-size: calc(100dvh - var(--nb-admin-header-height, 3.85rem));
+  min-block-size: calc(100dvh - var(--nb-header-height, 3.85rem));
   align-content: start;
 }
 .policy-preview-head {

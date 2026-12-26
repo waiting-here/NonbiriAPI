@@ -123,7 +123,7 @@
 }
 
 .user-resource-editor {
-  scroll-margin-block-start: calc(var(--nb-admin-header-height, 4rem) + var(--nb-space-4));
+  scroll-margin-block-start: calc(var(--nb-header-height, 4rem) + var(--nb-space-4));
 }
 
 .user-resource-amount {

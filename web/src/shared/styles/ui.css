@@ -655,6 +655,13 @@
     outline: 2px solid Highlight;
   }
 }
+/* When moving back up a form, keep the field name above the control in view.
+ * Limit the extra space on short screens. */
+:where(#main)
+  .nb-field
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible {
+  scroll-margin-block-start: min(3rem, 16vh);
+}
 .nb-field__label {
   display: flex;
   align-items: baseline;
@@ -778,6 +785,11 @@
   gap: var(--nb-space-3);
   padding: var(--nb-space-3) 0;
   cursor: pointer;
+}
+/* The native input is visually hidden. Scroll its visible switch and ring
+ * into view when the browser moves keyboard focus to the input. */
+.nb-toggle input {
+  scroll-margin-block: 1rem;
 }
 .nb-toggle + .nb-toggle {
   border-top: 1px solid var(--nb-color-border);
@@ -1992,11 +2004,11 @@ button.nb-row:hover {
 }
 
 [data-page-results] {
-  scroll-margin-block-start: calc(var(--nb-admin-header-height, 3.85rem) + var(--nb-space-3));
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
 }
 /* Keep a page turn from dropping the list below the viewport while loading. */
 [data-page-results]:focus:has(> .nb-state[role='status']:only-child):not(.nb-sheet__body *) {
-  min-block-size: calc(100dvh - var(--nb-admin-header-height, 3.85rem));
+  min-block-size: calc(100dvh - var(--nb-header-height, 3.85rem));
   align-content: start;
 }
 .nb-sheet__body [data-page-results] {

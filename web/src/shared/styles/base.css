@@ -43,6 +43,12 @@ html {
   overflow-x: hidden;
 }
 
+/* Tab navigation must clear the sticky header. Explicit detail jumps and the
+ * skip link already position their own non-tabbable targets. */
+:root:has(#main :focus-visible:not([tabindex='-1'])) {
+  scroll-padding-block: min(45vh, calc(var(--nb-header-height, 3.85rem) + 8px)) 8px;
+}
+
 body {
   font-family: var(--nb-font-sans);
   font-size: calc(var(--nb-font-size-md) * var(--nb-font-scale));

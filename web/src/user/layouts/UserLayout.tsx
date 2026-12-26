@@ -25,6 +25,7 @@ import {
 import { ThemeToggle } from '@shared/theme/ThemeToggle';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { routePath } from '@shared/routing/routeRegistry';
+import { observeStationHeader } from '@shared/components/stationHeader';
 import { useStationTitle } from '@shared/routing/useStationTitle';
 
 import { useUserSession } from '../data';
@@ -369,7 +370,7 @@ export function UserLayout() {
         <a className="skip-link" href="#main">
           {t('shell.skipToContent')}
         </a>
-        <header className="site-header user-header nb-user-header">
+        <header className="site-header user-header nb-user-header" ref={observeStationHeader}>
           <Brand
             href={routePath('user', 'home')}
             siteName={siteName}
