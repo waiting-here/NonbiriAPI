@@ -578,6 +578,39 @@ button .game-money__unit {
   margin: 0;
   max-width: 30rem;
 }
+:is(.game-onboarding > .nb-fold, .nb-fold.random-proof) {
+  container: game-details / inline-size;
+}
+.game-onboarding :is(.nb-fold__title, li > span:last-child),
+.random-proof :is(.nb-fold__heading, .nb-btn) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.game-onboarding :is(.nb-fold__title, li > span:last-child) .credit-number {
+  display: inline-block;
+  max-width: 100%;
+}
+.game-onboarding li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+@container game-details (width < 22rem) {
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > :is(summary, .nb-fold__body) {
+    padding-inline: min(var(--nb-space-3), 3%);
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > summary {
+    gap: 0.25rem;
+    flex-wrap: wrap;
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > summary > span {
+    min-width: min(100%, 6.25rem);
+  }
+  .random-proof .nb-fold__meta {
+    text-wrap: balance;
+  }
+}
 .game-onboarding .nb-fold > summary {
   min-height: 2.5rem;
   padding-block: var(--nb-space-3);

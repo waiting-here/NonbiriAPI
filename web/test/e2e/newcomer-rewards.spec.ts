@@ -53,6 +53,23 @@ for (const game of ['bidding', 'likes', 'blackjack'] as const) {
       await heading.click();
       await page.setViewportSize({ width, height: 900 });
       await card.screenshot({ path: `../tmp/newcomer-${game}-${width}.png` });
+      if (width === 390) {
+        await page.setViewportSize({ width: 320, height: 810 });
+        await page.evaluate(() => {
+          document.documentElement.style.zoom = '2';
+        });
+        await expect(heading).toBeVisible();
+        const lines = await heading.locator('.nb-fold__title strong').evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+        });
+        expect(lines).toBeLessThanOrEqual(2);
+        expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await heading.press('Space');
+        await expect(heading).toBeFocused();
+        await expect(card.getByRole('list')).not.toBeVisible();
+      }
       for (const item of snapshot.onboarding[game].items) item.completed = true;
       snapshot.onboarding[game].all_completed = true;
       await page.reload();

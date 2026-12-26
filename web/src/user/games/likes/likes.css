@@ -198,13 +198,10 @@
 
 @container likes-lobby (width < 22rem) {
   .likes-game .likes-loadout-step > .nb-fold__body,
-  .likes-game .likes-loadout-step > summary,
-  .likes-game .game-onboarding .nb-fold > summary,
-  .likes-game .game-onboarding .nb-fold__body {
+  .likes-game .likes-loadout-step > summary {
     padding-inline: min(3%, 0.75rem);
   }
-  .likes-game .likes-loadout-step > summary,
-  .likes-game .game-onboarding .nb-fold > summary {
+  .likes-game .likes-loadout-step > summary {
     flex-wrap: wrap;
     gap: 0.25rem;
   }
