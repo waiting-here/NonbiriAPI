@@ -65,10 +65,23 @@
   min-width: 0;
 }
 
+/* Keep the single action intact while long model and template names wrap. */
+@container price-reference (width >= 24rem) {
+  .nb-workflow-price-reference .nb-table td.is-action > .nb-btn {
+    white-space: nowrap;
+  }
+}
+
 /* The price picker is a narrow second pane even on a large desktop. */
 @container price-reference (width < 24rem) {
   .nb-table-wrap {
     container: nb-card-table / inline-size;
+  }
+}
+
+@container price-reference (width < 16rem) {
+  .nb-workflow-price-tools > .nb-fold:not(.nb-fold--plain) > :is(summary, .nb-fold__body) {
+    padding-inline: min(var(--nb-space-2), 4%);
   }
 }
 

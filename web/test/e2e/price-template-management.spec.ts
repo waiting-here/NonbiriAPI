@@ -120,6 +120,17 @@ for (const width of [1440, 390])
         .getByRole('row')
         .filter({ hasText: prefix + 'edit' })
         .getByRole('button', { name: 'View full prices', exact: true });
+      if (width === 390) {
+        const actions = page
+          .locator('.nb-workflow-price-reference')
+          .getByRole('button', { name: 'View full prices', exact: true });
+        for (const intermediate of [768, 959]) {
+          await page.setViewportSize({ width: intermediate, height: 900 });
+          await expectSingleLineActions(actions, 20);
+          await checkNames('.nb-workflow-price-reference');
+        }
+        await page.setViewportSize({ width, height: 900 });
+      }
       await expectSingleLineActions(view);
       await view.click();
       await expect(
