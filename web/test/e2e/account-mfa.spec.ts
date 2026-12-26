@@ -1,10 +1,18 @@
-import { setControlChecked } from '../controls';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  setControlChecked,
+  withEnlargedView,
+} from '../controls';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
+  assertReadableSelection,
+  assertReadablePlaceholder,
   installURLPersistenceObserver,
   mockPublicConfig,
   mockRoleSession,
@@ -48,6 +56,13 @@ for (const width of [1440, 390])
       await expect(
         page.getByRole('button', { name: copy.confirmSetup, exact: true }),
       ).toBeInViewport({ ratio: 1 });
+      if (language === 'zh' && width === 390) {
+        await withEnlargedView(page, 320, 'text', async () => {
+          const summary = page.locator('.mfa-setup summary');
+          await expectControlsInFrame(summary, '.mfa-setup');
+          await expectSingleLineActions(summary.locator('strong'));
+        });
+      }
       await page.getByText(copy.manualKey, { exact: true }).click();
       await expect(page.getByLabel(copy.setupKey, { exact: true })).toHaveValue(MFA_FIXTURE_SECRET);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -108,6 +123,9 @@ for (const required of [false, true]) {
             .map((el) => [el.className, el.clientWidth, el.scrollWidth]),
         );
       expect.soft(overflow).toEqual([]);
+      await withEnlargedView(page, 390, 'page', async () => {
+        await expectWholeWords(enable);
+      });
       await enable.click();
     }
     const qr = page.getByRole('img', { name: en.mfa.qrLabel });
@@ -362,6 +380,24 @@ test('administrator level requirements default off and save independently', asyn
     page.getByRole('switch', { name: 'Require authenticator for L6', exact: true }),
     true,
   );
+  for (const [width, mode] of [
+    [320, 'text'],
+    [1152, 'text'],
+    [1140, 'page'],
+  ] as const) {
+    await withEnlargedView(page, width, mode, async () => {
+      const item = page.locator('.nb-setting.is-dirty');
+      await expectControlsInFrame(
+        item.locator('.nb-toggle, .nb-setting__metadata, .nb-badge, summary, button'),
+        '.nb-setting',
+      );
+      await expectWholeWords(item.locator('.nb-toggle, .nb-setting__metadata'));
+      const group = page.getByRole('combobox', { name: 'Setting groups', exact: true });
+      await expect(group).toHaveValue('access');
+      await assertReadableSelection(group);
+      await assertReadablePlaceholder(page.locator('input.settings-search'));
+    });
+  }
   await page.getByRole('button', { name: 'Save all changes', exact: true }).click();
   expect(saved).toBeUndefined();
   await page

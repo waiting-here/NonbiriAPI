@@ -1,5 +1,34 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+/** Exercise text and page zoom without losing the current form or selection. */
+export async function withEnlargedView(
+  page: Page,
+  width: number,
+  mode: 'text' | 'page',
+  check: () => Promise<void>,
+) {
+  const viewport = page.viewportSize()!;
+  const previous = await page.evaluate(() => {
+    const style = document.documentElement.style;
+    return { fontSize: style.fontSize, zoom: style.zoom };
+  });
+  try {
+    await page.setViewportSize({ width, height: 840 });
+    await page.evaluate(async (mode) => {
+      const style = document.documentElement.style;
+      style.fontSize = mode === 'page' ? '16px' : '32px';
+      style.zoom = mode === 'page' ? '2' : '1';
+      await document.fonts.ready;
+    }, mode);
+    await check();
+  } finally {
+    await page.evaluate((values) => {
+      Object.assign(document.documentElement.style, values);
+    }, previous);
+    await page.setViewportSize(viewport);
+  }
+}
+
 /** Detect mid-word breaks, including words in children of tabs and buttons. */
 export async function expectWholeWords(controls: Locator) {
   await expect(controls.last()).toBeVisible();

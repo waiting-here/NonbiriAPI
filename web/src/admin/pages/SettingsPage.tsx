@@ -5,6 +5,7 @@ import { ApiError } from '@shared/query/http';
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import {
@@ -670,7 +671,7 @@ export function SettingsPage() {
             onSubmit={() => setSearch(searchDraft.trim())}
             onReset={() => setSearch('')}
             search={
-              <Field label={t('common.search')}>
+              <Field label={t('admin.settings.searchHelp')}>
                 {(props) => (
                   <input
                     {...props}
@@ -679,7 +680,7 @@ export function SettingsPage() {
                     className="settings-search"
                     type="search"
                     value={searchDraft}
-                    placeholder={t('admin.settings.searchHelp')}
+                    placeholder={t('common.search')}
                     onChange={(event) => setSearch(event.target.value)}
                   />
                 )}
@@ -720,39 +721,36 @@ export function SettingsPage() {
               <div className="settings-mobile-selector">
                 <Field label={t('admin.settings.navigation')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={search.trim() ? '' : activeGroup}
                       onChange={(event) => selectGroup(event.target.value)}
-                    >
-                      {search.trim() ? (
-                        <option value="">{t('admin.settings.searchResults')}</option>
-                      ) : null}
-                      {[false, true].map((dangerous) => (
-                        <optgroup
-                          key={String(dangerous)}
-                          label={t(
+                      options={[
+                        ...(search.trim()
+                          ? [{ value: '', label: t('admin.settings.searchResults') }]
+                          : []),
+                        ...[false, true].map((dangerous) => ({
+                          label: t(
                             dangerous ? 'admin.settings.cautious' : 'admin.settings.regular',
-                          )}
-                        >
-                          {navigationGroups
+                          ),
+                          options: navigationGroups
                             .filter(
                               (name) =>
                                 (DANGEROUS_GROUPS.has(name) ||
                                   name === 'legal-hold' ||
                                   name === 'maintenance') === dangerous,
                             )
-                            .map((name) => (
-                              <option key={name} value={name}>
-                                {navigationLabel(t, name)}
-                                {editedGroups.includes(name)
-                                  ? ` · ${t('admin.settings.unsaved')}`
-                                  : ''}
-                              </option>
-                            ))}
-                        </optgroup>
-                      ))}
-                    </select>
+                            .map((name) => ({
+                              value: name,
+                              label:
+                                navigationLabel(t, name) +
+                                (editedGroups.includes(name)
+                                  ? ' · ' + t('admin.settings.unsaved')
+                                  : ''),
+                            })),
+                        })),
+                      ]}
+                    />
                   )}
                 </Field>
               </div>

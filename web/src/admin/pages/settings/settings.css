@@ -1,3 +1,6 @@
+.settings-page {
+  container: settings-workspace / inline-size;
+}
 .settings-top-row {
   display: flex;
   flex-wrap: wrap;
@@ -115,6 +118,7 @@
   padding: var(--nb-space-4);
 }
 .settings-content .nb-setting {
+  container: setting / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-2);
@@ -151,6 +155,17 @@
 .settings-content .nb-setting > .nb-toggle {
   align-items: flex-start;
   padding: 0;
+}
+@container setting (width < 13rem) {
+  .nb-toggle {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--nb-space-1);
+    overflow-wrap: anywhere;
+  }
+  .nb-setting__metadata > .nb-btn {
+    padding-inline: min(var(--nb-space-2), 4%);
+  }
 }
 .settings-content .nb-setting .nb-seg {
   flex-wrap: wrap;
@@ -399,7 +414,7 @@
 .settings-feedback:empty {
   display: none;
 }
-@media (width < 64rem) {
+@container settings-workspace (width < 48rem) {
   .settings-search-bar {
     max-width: none;
   }
