@@ -180,6 +180,11 @@ func TestMaintenanceSlowAtomicBatchesKeepTheirOwnLimit(t *testing.T) {
 					if more, err := slow.next(t.Context(), 123); err != nil || more != (i < 2) {
 						t.Fatalf("turn %d: more=%t err=%v", i, more, err)
 					}
+					s := slow.sample
+					if s.Limit != limits[i] || s.BudgetMiss != (i == 0) || s.BudgetCut != (i == 0) ||
+						s.Accepted != (i > 0) || s.Processed != min(i, 1) {
+						t.Fatalf("turn %d: %+v", i, s)
+					}
 				}
 				if !slices.Equal(limits, []int{100, 1, 2}) {
 					t.Fatal(limits)

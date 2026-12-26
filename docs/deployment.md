@@ -316,6 +316,22 @@ adds up the domain's own batches and pool waits. It excludes other domains'
 turns. Worker checkpoints and legal-hold batches separately measure connection
 acquisition and holding time.
 
+From v1.6.3, each retention domain's `retention` object reports calls in
+the minute in which each batch finished. Divide `limit_sum` by `batches`
+for the average requested batch size. Only valid results contribute to
+`accepted` and `processed`. Processed units can include protected items
+and scans without a deletion. The ledger splits them into newly eligible
+operations (`ledger_due`), earlier operations revisited (`ledger_rechecked`)
+and terminal request rows scanned (`terminal_scanned`).
+
+`budget_misses` includes exhausted retries. `budget_cuts`, `wait_caps`
+and `growth_caps` count actual reductions of the proposed next limit
+after a missed budget, new writer contention or restrained regrowth.
+A cap can limit growth without reducing the size below the previous
+batch. A final batch can complete the domain after earlier batches were
+counted in other minutes. Pool waits and transaction counts have separate
+denominators.
+
 During a backlog, cleanup takes turns across domains and checks for due
 recovery work every 30 seconds between batches. All batches in one cleanup
 pass use the same cutoff. A successful pass schedules the next one six hours

@@ -104,19 +104,19 @@ func lifecycleDomain(domain string) bool {
 // with gaps for other domains and recovery work.
 type RetentionTimer struct{ elapsed time.Duration }
 
-func (timer *RetentionTimer) Begin(ctx context.Context, domain string) func(more bool, err error) {
+func (timer *RetentionTimer) Begin(ctx context.Context, domain string) func(batch RetentionBatch, more bool, err error) {
 	if ctx == nil || !lifecycleDomain(domain) {
-		return func(bool, error) {}
+		return func(RetentionBatch, bool, error) {}
 	}
 	p, _ := ctx.Value(performanceContextKey{}).(*Performance)
 	if p == nil {
-		return func(bool, error) {}
+		return func(RetentionBatch, bool, error) {}
 	}
 	key := performanceKey{"operation.lifecycle_retention." + domain, ""}
 	started := time.Now()
-	finish := p.begin(key)
+	finish := p.beginSample(key)
 	var once sync.Once
-	return func(more bool, err error) {
+	return func(batch RetentionBatch, more bool, err error) {
 		once.Do(func() {
 			timer.elapsed += time.Since(started)
 			if more && err == nil {
@@ -126,11 +126,14 @@ func (timer *RetentionTimer) Begin(ctx context.Context, domain string) func(more
 				s := p.series[key]
 				s.accrue(time.Now())
 				s.active--
+				s.addRetention(batch)
 				p.mu.Unlock()
 				return
 			}
 			canceled := ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-			finish(timer.elapsed, 0, err != nil && !canceled, canceled)
+			finish(timer.elapsed, 0, performanceResult{
+				retention: &batch, failed: err != nil && !canceled, canceled: canceled,
+			})
 			timer.elapsed = 0
 		})
 	}

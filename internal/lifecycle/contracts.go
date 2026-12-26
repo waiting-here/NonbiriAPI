@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/adminalerts"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 const (
@@ -108,8 +109,9 @@ type LedgerDeleteAdapter interface {
 }
 
 type WorkResult struct {
-	Processed int
-	More      bool
+	Processed  int
+	More       bool
+	LedgerWork observability.LedgerWork // Only set by the ledger retention adapter.
 }
 
 // RecoveryAdapter owns its bounded domain transaction. The coordinator calls

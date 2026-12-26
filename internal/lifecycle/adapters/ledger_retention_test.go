@@ -68,7 +68,7 @@ func TestLedgerRetentionPagesPastUnsettledRequestsAndRetriesTheSameBatch(t *test
 	f.store.SetConnectionObserver(metrics)
 	r, err := step(adapterTestNow)
 	f.store.SetConnectionObserver(nil)
-	if err != nil || r.Processed != 2 || !r.More {
+	if err != nil || r.Processed != 2 || !r.More || r.LedgerWork != observability.TerminalRequestScan {
 		t.Fatal(r, err)
 	}
 	var observedSweep bool

@@ -28,6 +28,7 @@ type performanceSeries struct {
 	slowShape                                        *LogReadShape
 	lake                                             *LakeCheckpointPerformance
 	chat                                             *ChatPerformance
+	retention                                        *RetentionPerformance
 	total, first                                     latencyHistogram
 	activeSince                                      time.Time
 	activeTime                                       time.Duration
@@ -92,6 +93,7 @@ type PerformanceRow struct {
 	SlowCount       int64                      `json:"slow_count,omitempty"`
 	SlowMaxMS       int64                      `json:"slow_max_ms,omitempty"`
 	Chat            *ChatPerformance           `json:"chat,omitempty"`
+	Retention       *RetentionPerformance      `json:"retention,omitempty"`
 	LakeCheckpoints *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
 	SlowestShape    *LogReadShape              `json:"slowest_shape,omitempty"`
 	Active          int64                      `json:"active"`
@@ -145,6 +147,7 @@ type performanceResult struct {
 	origin                     *chatOrigin
 	status                     int
 	checkpoint                 *checkpointSample
+	retention                  *RetentionBatch
 	failed, canceled, deadline bool
 	shape                      *LogReadShape
 }
@@ -179,6 +182,9 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 		if key.method != "" {
 			p.http.Active--
 			p.http.Completed++
+		}
+		if result.retention != nil {
+			s.addRetention(*result.retention)
 		}
 		if result.chat != nil {
 			s.addChat(result)
@@ -291,6 +297,7 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 			P50MS:    s.total.percentile(s.count, 50), P95MS: s.total.percentile(s.count, 95),
 			P99MS: s.total.percentile(s.count, 99), MaxMS: s.total.max.Milliseconds(),
 			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake, Chat: s.chat,
+			Retention: s.retention,
 		}
 		if key.method == "" {
 			row.Failures, row.ServerErrors = s.failed, 0

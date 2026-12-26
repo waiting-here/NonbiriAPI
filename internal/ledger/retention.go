@@ -14,6 +14,7 @@ const DetailRetentionSeconds int64 = 30 * 24 * 60 * 60
 type RetentionResult struct {
 	Processed int
 	More      bool
+	Rechecked bool // Processed counts a revisit of already projected operations.
 }
 
 type retentionOperation struct {
@@ -132,7 +133,7 @@ func retainDetails(ctx context.Context, write, read *sql.DB, now int64, limit in
 	if err := tx.Commit(); err != nil {
 		return RetentionResult{}, err
 	}
-	return RetentionResult{Processed: len(batch), More: len(batch) == limit}, nil
+	return RetentionResult{Processed: len(batch), More: len(batch) == limit, Rechecked: len(batch) > 0}, nil
 }
 
 // Read one contiguous prefix. A later operation may carry an older timestamp,

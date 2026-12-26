@@ -42,7 +42,7 @@ func TestDatabasePhasesRejectUnregisteredLabels(t *testing.T) {
 	LifecycleStage(ctx, "private-phase", "claims")(nil)
 	LifecycleStage(ctx, "recovery", "private-user")(nil)
 	var timer RetentionTimer
-	timer.Begin(ctx, "private-user")(false, nil)
+	timer.Begin(ctx, "private-user")(RetentionBatch{Limit: 1}, false, nil)
 	CompletionStage(ctx, "private-user")(nil)
 	LogReadPhase(ctx, "private-user", "count")(nil)
 	LogReadPhase(ctx, "admin", "private-model")(nil)
@@ -72,8 +72,8 @@ func TestRetentionTimerExcludesOtherTurnsAcrossWindows(t *testing.T) {
 		var lake, other RetentionTimer
 		first := lake.Begin(ctx, "lake_notes")
 		time.Sleep(25 * time.Millisecond)
-		first(true, nil)
-		first(false, nil)
+		first(RetentionBatch{Limit: 100, Processed: 73, Accepted: true, WaitCap: true}, true, nil)
+		first(RetentionBatch{Limit: 50}, false, nil)
 		next := other.Begin(ctx, "fishing")
 		time.Sleep(time.Second)
 		rows := p.Drain()
@@ -81,21 +81,31 @@ func TestRetentionTimerExcludesOtherTurnsAcrossWindows(t *testing.T) {
 			rows[1].Active != 0 || rows[1].ActiveMS != 25 || rows[1].Completed != 0 {
 			t.Fatalf("first window: %+v", rows)
 		}
+		want := RetentionPerformance{Batches: 1, LimitSum: 100, Accepted: 1, Processed: 73, WaitCaps: 1}
+		saved := rows[1].Retention
+		if rows[0].Retention != nil || saved == nil || *saved != want {
+			t.Fatalf("unfinished or repeated batch counted: %+v, %+v", rows[0].Retention, saved)
+		}
 		time.Sleep(2 * time.Second)
-		next(false, context.DeadlineExceeded)
+		next(RetentionBatch{Limit: 100}, false, context.DeadlineExceeded)
 		recovered := LifecycleStage(ctx, "recovery", "idempotency")
 		time.Sleep(3 * time.Second)
 		recovered(nil)
 		last := lake.Begin(ctx, "lake_notes")
 		time.Sleep(15 * time.Millisecond)
-		last(false, errors.New("write failed"))
-		last(false, nil)
+		last(RetentionBatch{Limit: 25}, false, errors.New("write failed"))
+		last(RetentionBatch{Limit: 100}, false, nil)
 		rows = p.Drain()
 		if len(rows) != 3 || rows[0].MaxMS != 3000 ||
 			rows[1].Completed != 1 || rows[1].Canceled != 1 || rows[1].Failures != 0 || rows[1].MaxMS != 3000 ||
 			rows[2].Route != "operation.lifecycle_retention.lake_notes" || rows[2].Active != 0 || rows[2].ActiveMS != 15 ||
 			rows[2].Completed != 1 || rows[2].MaxMS != 40 || rows[2].Failures != 1 || rows[2].Canceled != 0 {
 			t.Fatalf("final window: %+v", rows)
+		}
+		if *saved != want || rows[0].Retention != nil ||
+			rows[1].Retention == nil || *rows[1].Retention != (RetentionPerformance{Batches: 1, LimitSum: 100}) ||
+			rows[2].Retention == nil || *rows[2].Retention != (RetentionPerformance{Batches: 1, LimitSum: 25}) {
+			t.Fatalf("batch counts crossed windows: %+v %+v %+v", saved, rows[1].Retention, rows[2].Retention)
 		}
 	})
 }

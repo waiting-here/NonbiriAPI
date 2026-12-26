@@ -103,6 +103,47 @@ func TestRetentionWritesAreAttributedToTheirDomain(t *testing.T) {
 	}
 }
 
+func TestRetentionCountsAcceptedWorkAfterEachTurn(t *testing.T) {
+	f := newLifecycleTestFixture(t, 100)
+	config := f.config
+	config.Retention = retentionAdaptersWithRecorder(func(string) {})
+	turns := []WorkResult{
+		{Processed: 73, More: true, LedgerWork: observability.LedgerDue},
+		{Processed: 12, More: true, LedgerWork: observability.LedgerRecheck},
+		{Processed: 2, LedgerWork: observability.TerminalRequestScan},
+	}
+	config.Retention.Ledger = testRetentionAdapter{name: "ledger", run: func(context.Context, int64, int, time.Time) (WorkResult, error) {
+		result := turns[0]
+		turns = turns[1:]
+		return result, nil
+	}}
+	config.Retention.RequestLogs = testRetentionAdapter{name: "request_logs", run: func(_ context.Context, _ int64, limit int, _ time.Time) (WorkResult, error) {
+		return WorkResult{Processed: limit + 1, More: true}, nil
+	}}
+	p := observability.NewPerformance()
+	c := mustNewLifecycleCoordinator(t, config)
+	if err := c.runRetention(p.Context(t.Context()), 100, nil, func() {}); !errors.Is(err, ErrInvariant) {
+		t.Fatal(err)
+	}
+	want := map[string]observability.RetentionPerformance{
+		"operation.lifecycle_retention.ledger":       {Batches: 3, LimitSum: 300, Accepted: 3, Processed: 87, Due: 73, Rechecked: 12, Scanned: 2},
+		"operation.lifecycle_retention.request_logs": {Batches: 1, LimitSum: 100},
+	}
+	for _, row := range p.Drain() {
+		if expected, ok := want[row.Route]; ok {
+			if row.Completed != 1 || row.Retention == nil || *row.Retention != expected {
+				t.Fatalf("%s: got %+v, want %+v", row.Route, row.Retention, expected)
+			}
+			delete(want, row.Route)
+		} else if row.Retention != nil && !strings.HasPrefix(row.Route, "operation.lifecycle_retention.") {
+			t.Fatalf("unexpected batch attribution %+v", row)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatal("missing summaries", want)
+	}
+}
+
 func TestMaintenanceRunsFrozenRecoveryThenRetentionOrder(t *testing.T) {
 	fixture := newLifecycleTestFixture(t, 100)
 	var calls []string
@@ -578,6 +619,11 @@ func TestRetentionSharesWriterAndRegrowsOnQuietBatches(t *testing.T) {
 				start := time.Now()
 				for {
 					more, err := batch.nextRetention(ctx, 123, pool)
+					s := batch.sample
+					if !s.Accepted || s.Limit != limits[len(limits)-1] || s.Processed != s.Limit ||
+						s.WaitCap != (batch.limit == 25) || s.GrowthCap != (batch.limit == 40) {
+						t.Fatalf("limits %v, next %d, got %+v", limits, batch.limit, s)
+					}
 					if tt.cancel {
 						if more || !errors.Is(err, context.DeadlineExceeded) {
 							t.Fatal(more, err)

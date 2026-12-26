@@ -42,7 +42,7 @@ func TestRetentionStopsAtFirstUnexpiredOperation(t *testing.T) {
 	check := func(age int64, want int, through int64) {
 		t.Helper()
 		got, err := RetainDetails(ctx, store, ledgerTestNow+DetailRetentionSeconds+age, 100)
-		if err != nil || got.Processed != want || got.More != (want > 0) {
+		if err != nil || got.Processed != want || got.More != (want > 0) || got.Rechecked {
 			t.Fatal(got, err)
 		}
 		verify := beginLedgerTestTx(t, store.DB())
@@ -143,6 +143,9 @@ func TestRetentionRevisitsOnlyChangedReceipts(t *testing.T) {
 			r, err := retainDetails(ctx, db, read, now, 100)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if r.Rechecked != (r.Processed > 0) {
+				t.Fatalf("recheck classification: %+v", r)
 			}
 			n += r.Processed
 			if !r.More {
