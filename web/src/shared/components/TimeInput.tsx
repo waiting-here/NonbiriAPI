@@ -1,3 +1,4 @@
+import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
 import { Button } from '@shared/components/ui/Button';
 import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -209,7 +210,7 @@ export function TimeInput({
   return (
     <span className="time-input-field">
       {label && <label htmlFor={inputId}>{label}</label>}
-      <input
+      <DateTimeControl
         {...inputProps}
         id={inputId}
         type="datetime-local"

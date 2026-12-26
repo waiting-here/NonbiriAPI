@@ -1,3 +1,4 @@
+import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { clearStationSession } from '@shared/charityManagement';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
@@ -374,7 +375,7 @@ function AttendanceEditor({
             <Fields columns={2}>
               <Field label={t('admin.attendance.start')}>
                 {(props) => (
-                  <input
+                  <DateTimeControl
                     {...props}
                     required
                     type="date"
@@ -386,7 +387,7 @@ function AttendanceEditor({
               </Field>
               <Field label={t('admin.attendance.end')} error={rangeError}>
                 {(props) => (
-                  <input
+                  <DateTimeControl
                     {...props}
                     required
                     type="date"

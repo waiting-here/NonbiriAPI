@@ -1116,7 +1116,7 @@
     font-size: var(--nb-font-size-sm);
     font-weight: var(--nb-font-weight-semibold);
   }
-  .nb-filter__fields > .time-input-field > input {
+  .nb-filter__fields > .time-input-field > .nb-date-control {
     grid-row: 2;
   }
   .nb-filter__fields > .time-input-field > .time-input-hint {

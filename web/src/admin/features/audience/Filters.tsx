@@ -1,3 +1,4 @@
+import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
 import { ReportPeriod } from '../ReportPeriod';
 import { useState } from 'react';
 import { Icon } from '@shared/components/Icon';
@@ -115,7 +116,7 @@ export function Filters({
         >
           <label>
             {tr('from')}
-            <input
+            <DateTimeControl
               type="date"
               value={start}
               onChange={(e) => setStart(e.target.value)}
@@ -126,7 +127,7 @@ export function Filters({
           </label>
           <label>
             {tr('through')}
-            <input
+            <DateTimeControl
               type="date"
               value={end}
               onChange={(e) => setEnd(e.target.value)}

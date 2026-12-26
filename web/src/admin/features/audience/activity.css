@@ -118,6 +118,8 @@
 }
 .activity-dates label {
   display: grid;
+  width: 13rem;
+  text-wrap: balance;
   min-width: 0;
   max-width: 100%;
   gap: 0.35rem;
@@ -127,8 +129,8 @@
 .activity-dates input {
   min-width: 0;
   max-width: 100%;
-  width: 13rem;
-  padding: 0.5rem 0.7rem;
+  width: 100%;
+  padding: 0.5rem min(5%, 0.7rem);
   background: var(--nb-color-surface-raised);
   border: 1px solid var(--nb-color-border-strong);
   border-radius: var(--nb-radius-control);
@@ -674,8 +676,10 @@
   .activity-ticks > span:nth-child(even):not(:last-child) {
     display: none;
   }
-  .activity-dates label,
-  .activity-dates input {
+  .activity-dates {
+    padding-inline: min(5%, 0.75rem);
+  }
+  .activity-dates label {
     width: 100%;
   }
   .activity-graph {
@@ -714,6 +718,17 @@
     padding: 0;
   }
 }
+@container audience (width < 12rem) {
+  .activity-dates {
+    padding-inline: 0;
+    background: transparent;
+  }
+  .activity-dates .nb-date-control[data-compact] > time {
+    padding-inline-end: 1.54rem;
+    font-size: 0.8125rem;
+  }
+}
+
 @container rules (max-width:24rem) {
   .activity-clause {
     grid-template-columns: 1fr auto;

@@ -1,3 +1,4 @@
+import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
 import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { FormActions } from '@shared/components/ui/Fields';
@@ -674,28 +675,21 @@ function RuleCard({
                   help={t('recurringLimits.exact.help', { zone: draft.time_zone })}
                 >
                   {(field) => (
-                    <div className="recurring-limits__anchor">
-                      <input
-                        {...field}
-                        type="datetime-local"
-                        step="1"
-                        value={draft.anchor_local ?? ''}
-                        disabled={disabled}
-                        onChange={(event) =>
-                          onChange({
-                            anchor_local:
-                              event.target.value.length === 16
-                                ? `${event.target.value}:00`
-                                : event.target.value.slice(0, 19),
-                          })
-                        }
-                      />
-                      {draft.anchor_local && (
-                        <time dateTime={draft.anchor_local}>
-                          {draft.anchor_local.replace('T', ' ')}
-                        </time>
-                      )}
-                    </div>
+                    <DateTimeControl
+                      {...field}
+                      type="datetime-local"
+                      step="1"
+                      value={draft.anchor_local ?? ''}
+                      disabled={disabled}
+                      onChange={(event) =>
+                        onChange({
+                          anchor_local:
+                            event.target.value.length === 16
+                              ? `${event.target.value}:00`
+                              : event.target.value.slice(0, 19),
+                        })
+                      }
+                    />
                   )}
                 </Field>
               ) : null}

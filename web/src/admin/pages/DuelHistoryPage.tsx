@@ -1,3 +1,4 @@
+import { DateTimeControl } from '@shared/components/ui/DateTimeControl';
 import { retainQueryScope } from '@shared/query/retain';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { CreditNumber } from '@shared/components/CreditNumber';
@@ -394,7 +395,7 @@ export function DuelHistoryPage() {
                 </Field>
                 <Field label={t('结束时间从', 'Ended from')}>
                   {(props) => (
-                    <input
+                    <DateTimeControl
                       {...props}
                       type="datetime-local"
                       disabled={siteOffset === null}
@@ -405,7 +406,7 @@ export function DuelHistoryPage() {
                 </Field>
                 <Field label={t('结束时间至', 'Ended through')}>
                   {(props) => (
-                    <input
+                    <DateTimeControl
                       {...props}
                       type="datetime-local"
                       disabled={siteOffset === null}

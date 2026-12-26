@@ -223,6 +223,35 @@ test('date filters fit their fields across desktop and narrow containers', async
           }
         }
       }
+      await withEnlargedView(page, 320, 'text', async () => {
+        const date = dates.first();
+        const value =
+          (await date.getAttribute('step')) === '1' ? '2026-08-10T19:42:37' : '2026-08-10T19:42';
+        await date.fill(value);
+        await date.blur();
+        const preview = date.locator('..').locator('time');
+        await expect(preview).toBeVisible();
+        await expect(preview).toHaveText(value.replace('T', ' '));
+        await expectControlsInFrame(preview, '.nb-date-control');
+        await expect(preview).toHaveCSS('opacity', '1');
+        const next = await dates.last().boundingBox();
+        await date.focus();
+        expect(await dates.last().boundingBox()).toEqual(next);
+        await dates.last().click();
+        await expect(dates.last()).toBeFocused();
+        await date.focus();
+        await date.press('ArrowRight');
+        await date.press('ArrowUp');
+        const edited = await date.inputValue();
+        expect(edited).not.toBe(value);
+        await expect(preview).toHaveText(edited.replace('T', ' '));
+        await date.press('Backspace');
+        await expect(date).toHaveValue('');
+        await expect(preview).toHaveCount(0);
+        await date.fill(value);
+        await date.clear();
+        await expect(preview).toHaveCount(0);
+      });
     }
   } finally {
     await context.close();

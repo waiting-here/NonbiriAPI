@@ -102,6 +102,16 @@ function wallSeconds(local: string): number | undefined {
   return millis / 1000;
 }
 
+/** Format complete native input values without interpreting them in the browser's time zone. */
+export function calendarInputLabel(
+  type: 'date' | 'datetime-local',
+  value: string,
+): string | undefined {
+  if (!value) return undefined;
+  const local = type === 'date' ? value + 'T00:00:00' : canonicalText(value, 'second');
+  return wallSeconds(local) === undefined ? undefined : value.replace('T', ' ');
+}
+
 export async function fetchTimeZones(
   station: TimeStation,
   signal?: AbortSignal,

@@ -187,29 +187,6 @@
   padding: 0.9rem;
 }
 
-/* Native date pickers may hide their time segments at large text sizes. */
-.recurring-limits__anchor {
-  min-inline-size: 0;
-  container: reset-anchor / inline-size;
-}
-
-.recurring-limits__anchor time {
-  display: none;
-}
-
-@container reset-anchor (width < 15rem) {
-  .recurring-limits__anchor time {
-    display: block;
-    margin-block-start: 0.25rem;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
-}
-
-.recurring-limits__rule-body input[type='datetime-local'] {
-  min-inline-size: 0;
-}
-
 .recurring-limits__metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
