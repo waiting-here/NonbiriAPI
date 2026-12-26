@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { createRef, useState } from 'react';
+import { NumberEntry } from './NumberEntry';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -156,6 +157,45 @@ describe('shared UI patterns', () => {
     await user.click(screen.getByText('Advanced'));
     await waitFor(() => expect(sessionStorage.getItem('nb.fold.advanced')).toBe('0'));
     expect(screen.getByRole('textbox', { name: 'Retry' })).not.toBeVisible();
+  });
+
+  it('keeps the editable price, input ref and grouped reading separate', () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    try {
+      const ref = createRef<HTMLInputElement>();
+      const field = (value: string, grouped = false, unit: string | null = 'credits') => (
+        <NumberEntry
+          ref={ref}
+          value={value}
+          grouped={grouped}
+          unit={unit}
+          aria-label="Price"
+          readOnly
+        />
+      );
+      const { container, rerender, unmount } = render(field('8,999,999,999,999.090', true));
+      const input = screen.getByRole('textbox', { name: 'Price' });
+      expect(ref.current).toBe(input);
+      expect(input).toHaveAccessibleDescription('credits');
+      const reading = () => container.querySelector('.nb-number-groups');
+      expect(reading()).toHaveTextContent('8,999,999,999,999.090');
+      rerender(field('8999999999999.090'));
+      expect(ref.current).toBe(input);
+      expect(input).toHaveValue('8999999999999.090');
+      expect(reading()).toHaveTextContent('8,999,999,999,999.090');
+      for (const draft of ['', '0.', '1,230', '8z', '2'.repeat(41)]) {
+        rerender(field(draft));
+        expect(input).toHaveValue(draft);
+        expect(reading()).toBeNull();
+      }
+      rerender(field('45', false, null));
+      expect(ref.current).toBe(screen.getByRole('textbox', { name: 'Price' }));
+      expect(ref.current).not.toBe(input);
+      unmount();
+      expect(ref.current).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('links labels, help, errors and input units', () => {

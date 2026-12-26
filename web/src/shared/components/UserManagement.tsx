@@ -1,4 +1,5 @@
 import { TableCheckbox } from './ui/TableCheckbox';
+import { NumberEntry } from './ui/NumberEntry';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { DirectoryFilterBar } from '@shared/components/DirectoryFilterBar';
 import { useDirectoryChoice, useDirectoryFilters } from '@shared/operations/useDirectoryFilters';
@@ -38,7 +39,6 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { routePath } from '@shared/routing/routeRegistry';
 import {
-  Affix,
   DataTable,
   Field,
   Fold,
@@ -989,7 +989,7 @@ function UserAuthority({
                     }
                   >
                     {(field) => (
-                      <Affix
+                      <NumberEntry
                         {...field}
                         aria-label={t('management.users.economyPositiveAmount')}
                         unit={t(economyTargetLabels[target ?? 'balance'])}

@@ -1,5 +1,12 @@
 import { formatCredits } from '@shared/utils/formatNumber';
-import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ComponentPropsWithRef,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Affix } from './Affix';
 
@@ -19,13 +26,25 @@ export function NumberGroups({ value }: { value: string }) {
   );
 }
 
-type Props = ComponentPropsWithoutRef<'input'> & { value: string; unit?: ReactNode };
+type Props = ComponentPropsWithRef<'input'> & {
+  value: string;
+  unit?: ReactNode;
+  grouped?: boolean;
+};
 
 // Keep a clipped value readable without changing the native field or its submitted text.
-export function NumberEntry({ value, unit, ...props }: Props) {
+export function NumberEntry({ value, unit, ref, grouped = false, ...props }: Props) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
+  const withUnit = unit != null;
+  useImperativeHandle(ref, () => input.current!);
   const [compact, setCompact] = useState(() => typeof ResizeObserver === 'undefined');
+  // A store price is displayed with separators after blur. Other editors
+  // keep their original draft, including incomplete or invalid punctuation.
+  const digits =
+    grouped && value.length <= 52 && /^\d{1,3}(?:,\d{3})+(?:\.\d{1,3})?$/.test(value)
+      ? value.replaceAll(',', '')
+      : value;
   // Some number pickers reserve space for their stepper without reporting text overflow.
   useEffect(() => {
     const node = input.current;
@@ -39,20 +58,20 @@ export function NumberEntry({ value, unit, ...props }: Props) {
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [value]);
+  }, [value, withUnit]);
   return (
-    <div className="nb-number-entry">
-      {unit == null ? (
+    <span className="nb-number-entry">
+      {!withUnit ? (
         <input {...props} ref={input} value={value} />
       ) : (
         <Affix {...props} ref={input} value={value} unit={unit} />
       )}
       {/* The longest canonical credit value has 36 digits, a point and three decimals. */}
-      {compact && value.length <= 40 && /^-?\d+(?:\.\d+)?$/.test(value) && (
+      {compact && digits.length <= 40 && /^-?\d+(?:\.\d+)?$/.test(digits) && (
         <span className="nb-number-entry__reading" aria-hidden="true">
-          {t('common.inputValue')} <NumberGroups value={value} />
+          {t('common.inputValue')} <NumberGroups value={digits} />
         </span>
       )}
-    </div>
+    </span>
   );
 }

@@ -11,7 +11,7 @@ import {
 } from '@playwright/test';
 import common from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import type { ModelLimitView } from '../../src/shared/operations/modelLimits';
-import { expectSingleLineActions } from '../controls';
+import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
 
 interface Cookie {
   Name: string;
@@ -196,6 +196,24 @@ test('model quotas preserve another upstream and show the owner read-only amount
       const editor = await choose(index === 0 ? fold : stewardFold, model, true);
       const total = editor.getByLabel(copy.tokens, { exact: true });
       await expect(total).toBeEnabled();
+      await withEnlargedView(managerPage, 320, 'text', async () => {
+        const credits = editor.getByLabel(copy.credits, { exact: true });
+        const before = await credits.inputValue();
+        await total.fill('340282366920938463463374607431768211455');
+        await credits.fill('340282366920938463463374607431768211.455');
+        const readings = editor.locator('.nb-number-entry__reading');
+        await expect(readings).toHaveCount(2);
+        await expectControlsInFrame(readings, '.model-limits__editor');
+        await expect(total.locator('..')).toContainText(
+          '340,282,366,920,938,463,463,374,607,431,768,211,455',
+        );
+        await expect(credits.locator('..')).toContainText(
+          '340,282,366,920,938,463,463,374,607,431,768,211.455',
+        );
+        await credits.fill(before);
+        await total.fill('0');
+        await expect(readings).toHaveCount(0);
+      });
       await total.fill(index === 0 ? '5' : '10');
       if (index === 0) {
         const credits = editor.getByLabel(copy.credits, { exact: true });

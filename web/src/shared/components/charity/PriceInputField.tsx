@@ -1,6 +1,7 @@
 import type { Ref, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field, Button } from '../ui';
+import { NumberEntry } from '../ui/NumberEntry';
 import { validTokenReserveCredits, focusPriceInput } from './managementFields';
 import { validContextThreshold, validPriceInput } from './priceDraft';
 
@@ -50,7 +51,7 @@ export function PriceInputField({
   return (
     <Field size={size} label={label} help={help} error={error()}>
       {(props) => (
-        <input
+        <NumberEntry
           {...props}
           ref={inputRef}
           data-price-field=""

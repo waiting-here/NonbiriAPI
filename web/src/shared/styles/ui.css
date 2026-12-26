@@ -755,6 +755,7 @@
 }
 
 .nb-number-entry {
+  display: block;
   min-width: 0;
 }
 .nb-number-entry__reading {
