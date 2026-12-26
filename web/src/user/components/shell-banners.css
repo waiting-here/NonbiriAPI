@@ -26,3 +26,16 @@
   justify-content: space-between;
   gap: var(--nb-space-3);
 }
+:is(.user-debug-active-banner__inner, .user-own-issues-banner__inner) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+:is(.user-debug-active-banner__inner, .user-own-issues-banner__inner) .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  padding-inline: min(0.75rem, 4%);
+}
