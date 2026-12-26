@@ -221,6 +221,30 @@ it('shows the last confirmation only for the clean revision that was saved here'
   expect(screen.queryByText(/^Saved “/)).not.toBeInTheDocument();
 });
 
+it.each([{ passed: 'ffn_other' }, { stars: { node: 'ffn_other', min: 2 } }])(
+  'does not substitute the first listed node for an unavailable prerequisite %o',
+  async (condition) => {
+    const view = await setup(true);
+    view.queryClient.setQueryData(['fatfish', 'node', season.id, source.id], {
+      ...source,
+      revision: '4',
+      condition: { any: [{}, condition] },
+    });
+    const choice = await screen.findByRole('combobox', { name: 'Node' });
+    const save = screen.getByRole('button', { name: 'Save node' });
+    expect(save).toBeDisabled();
+    expect(choice).toHaveDisplayValue('Node unavailable');
+    expect(choice).toHaveValue('ffn_other');
+    expect(screen.getByRole('option', { name: 'Node unavailable' })).toBeDisabled();
+    await view.user.selectOptions(choice, source.id);
+    expect(choice).toHaveValue(source.id);
+    expect(screen.getByRole('option', { name: /Harbor.*this node/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Node unavailable' })).not.toBeInTheDocument();
+    expect(save).toBeEnabled();
+    expect(api.saveNode).not.toHaveBeenCalled();
+  },
+);
+
 it('retains the active draft after a background update, then merges individual rewards and uses the reviewed revision', async () => {
   const view = await setup(true);
   await view.user.type(screen.getByLabelText('Title'), ' local');

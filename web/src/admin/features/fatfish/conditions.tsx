@@ -1,5 +1,5 @@
 import { useFatFishText } from './copy';
-import { Button, Field, Fields, FormActions } from '@shared/components/ui';
+import { Button, Field, Fields, FormActions, WrappingSelect } from '@shared/components/ui';
 import type { Condition, NodeRecord } from './api';
 
 type Kind = 'none' | 'all' | 'any' | 'passed' | 'stars' | 'passed_count' | 'total_stars';
@@ -48,44 +48,36 @@ export function ConditionEditor({
   const tooHigh =
     ('passed_count' in value && value.passed_count > nodes.length) ||
     ('total_stars' in value && value.total_stars > nodes.length * 3);
-  const nodeOptions = (
-    <>
-      {choices.map((node, index) => (
-        <option key={node.id} value={node.id}>
-          {index + 1}. {node.title}
-          {node.id === currentID ? text('this_node') : ''}
-        </option>
-      ))}
-    </>
-  );
+  const nodeOptions = (selected: string) => {
+    const options = choices.map((node, index) => ({
+      value: node.id,
+      label: index + 1 + '. ' + node.title + (node.id === currentID ? text('this_node') : ''),
+    }));
+    // Node details and the period directory may refresh at different times.
+    if (options.some((option) => option.value === selected)) return options;
+    return [{ value: selected, label: text('unknown_node'), disabled: true }, ...options];
+  };
   return (
     <div className="fatfish-condition">
       <Fields>
         <Field label={text('condition')}>
           {(props) => (
-            <select
+            <WrappingSelect
               {...props}
               value={kind}
               onChange={(event) =>
                 onChange(create(event.target.value as Kind, recommended ? [recommended] : []))
               }
-            >
-              <option value="none">{text('always')}</option>
-              <option value="all" disabled={depth >= 8}>
-                {text('all_of')}
-              </option>
-              <option value="any" disabled={depth >= 8}>
-                {text('any_of')}
-              </option>
-              <option value="passed" disabled={!choices.length}>
-                {text('passed_node')}
-              </option>
-              <option value="stars" disabled={!choices.length}>
-                {text('node_stars')}
-              </option>
-              <option value="passed_count">{text('passed_count')}</option>
-              <option value="total_stars">{text('total_stars')}</option>
-            </select>
+              options={[
+                { value: 'none', label: text('always') },
+                { value: 'all', label: text('all_of'), disabled: depth >= 8 },
+                { value: 'any', label: text('any_of'), disabled: depth >= 8 },
+                { value: 'passed', label: text('passed_node'), disabled: !choices.length },
+                { value: 'stars', label: text('node_stars'), disabled: !choices.length },
+                { value: 'passed_count', label: text('passed_count') },
+                { value: 'total_stars', label: text('total_stars') },
+              ]}
+            />
           )}
         </Field>
         {'all' in value || 'any' in value ? (
@@ -145,13 +137,12 @@ export function ConditionEditor({
         {'passed' in value ? (
           <Field label={text('node')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
                 value={value.passed}
                 onChange={(event) => onChange({ passed: event.target.value })}
-              >
-                {nodeOptions}
-              </select>
+                options={nodeOptions(value.passed)}
+              />
             )}
           </Field>
         ) : null}
@@ -159,15 +150,14 @@ export function ConditionEditor({
           <>
             <Field label={text('node')}>
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={value.stars.node}
                   onChange={(event) =>
                     onChange({ stars: { ...value.stars, node: event.target.value } })
                   }
-                >
-                  {nodeOptions}
-                </select>
+                  options={nodeOptions(value.stars.node)}
+                />
               )}
             </Field>
             <Field size="short" label={text('minimum_stars')}>
