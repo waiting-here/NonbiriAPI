@@ -94,11 +94,6 @@
   gap: var(--nb-space-2);
   min-width: 0;
 }
-/* Keep each remove button beside its condition. A server selector and a role
-   pair use the same two columns even when a nested group is narrower. */
-.dc-child {
-  container: dc-rule / inline-size;
-}
 .dc-leaf {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -185,7 +180,37 @@
     padding-inline-start: var(--nb-space-1);
   }
 }
-@container dc-rule (min-width: 40rem) {
+.dc-remove > span {
+  display: none;
+}
+@container discord (width < 18rem) {
+  .dc-branch,
+  .dc-branch .dc-branch {
+    padding-inline-start: min(var(--nb-space-1), 1%);
+  }
+  .dc-editor .nb-btn {
+    padding-inline: var(--nb-space-1);
+    gap: var(--nb-space-1);
+    text-wrap: balance;
+  }
+  .dc-editor input:not([type='checkbox']) {
+    padding-inline: min(var(--nb-space-3), 4%);
+  }
+}
+/* Only the editor measures width. Nested containers can collapse on a rule change. */
+@container discord (width < 20rem) {
+  .dc-leaf:has(.dc-remove) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dc-leaf .dc-remove {
+    grid-area: auto / 1;
+  }
+  .dc-remove > span {
+    display: inline;
+  }
+}
+/* Allow for the branch indent at all seven levels. */
+@container discord (min-width: 52rem) {
   .dc-leaf:has(.dc-test > :only-child):has(.dc-id-pair) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }

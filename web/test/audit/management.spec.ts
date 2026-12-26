@@ -9,6 +9,13 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
+import { assertReadablePlaceholder, assertReadableSelection } from '../e2e/support';
 
 import en from '../../src/user/i18n/en.json' with { type: 'json' };
 import zh from '../../src/user/i18n/zh.json' with { type: 'json' };
@@ -872,6 +879,92 @@ test('verified denial grants show current-language automatic labels and preserve
     } finally {
       await context.close();
     }
+  }
+});
+
+test('administrator can distinguish and change servers in the last nested rule at double text size', async ({
+  browser,
+}) => {
+  const context = await session(browser, 'admin', true, 'zh');
+  const copy = adminZh.admin.discord;
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture().admin_url + '/settings?group=access');
+    const panel = page.locator('.dc-editor');
+    const action = (name: string) => panel.getByRole('button', { name, exact: true });
+    const names = panel.getByLabel(copy.serverName, { exact: true });
+    await expect(names).toHaveCount(1);
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectSingleLineActions(action(copy.addServer));
+      await expectSingleLineActions(action(copy.addGroup));
+      await action(copy.addServer).click();
+      const prefix = 'CommunityWithALongSharedName_';
+      await names.first().fill(prefix + 'A');
+      await names.last().fill(prefix + 'B');
+      const mode = panel.getByLabel(copy.mode, { exact: true }).last();
+      await mode.selectOption('events');
+      await assertReadableSelection(mode);
+      for (let depth = 2; depth <= 7; depth++) {
+        await panel
+          .locator('.dc-group')
+          .last()
+          .getByRole('button', { name: copy.addGroup, exact: true })
+          .click();
+        await expect(panel.locator('.dc-group')).toHaveCount(depth);
+      }
+      const branch = panel.locator('.dc-group').last();
+      const add = branch.getByRole('button', { name: copy.addCondition, exact: true });
+      await expect(branch.getByRole('button', { name: copy.addGroup, exact: true })).toHaveCount(0);
+      await expectSingleLineActions(add);
+      await add.click();
+      const condition = branch.locator('.dc-leaf').last();
+      const guild = condition.getByLabel(copy.server, { exact: true });
+      const rule = condition.getByLabel(copy.requirement, { exact: true });
+      await guild.selectOption({ label: prefix + 'B' });
+      await assertReadableSelection(guild);
+      await rule.selectOption('excluded');
+      await assertReadableSelection(rule);
+      await assertReadablePlaceholder(condition.getByLabel(copy.roleId, { exact: true }));
+      await expectControlsInFrame(condition.locator('input, select, button'), '.dc-leaf');
+      await condition.getByRole('button', { name: copy.removeCondition, exact: true }).click();
+      await expect(branch.locator('.dc-leaf')).toHaveCount(1);
+      await branch.getByRole('button', { name: copy.removeGroup, exact: true }).click();
+      await expect(panel.locator('.dc-group')).toHaveCount(6);
+      await expect(names.last()).toHaveValue(prefix + 'B');
+      await expect(mode).toHaveValue('events');
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test('maintenance and legal hold choices remain legible in narrow settings', async ({
+  browser,
+}) => {
+  const context = await session(browser, 'admin', true);
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture().admin_url + '/settings?group=maintenance');
+    const enable = page.getByRole('button', {
+      name: commonEn.common.operations.maintenance.enableAction,
+      exact: true,
+    });
+    await expect(enable).toBeVisible();
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectWholeWords(enable);
+    });
+    await page.goto(fixture().admin_url + '/settings?group=legal-hold');
+    const create = page.locator('.legal-hold-card--danger').last().getByRole('combobox');
+    await create.selectOption('announcement_audit');
+    await withEnlargedView(page, 320, 'text', async () => {
+      await assertReadableSelection(create);
+      await expectWholeWords(create.locator('..'));
+      await create.selectOption('maintenance_event');
+      await assertReadableSelection(create);
+    });
+    await expect(create).toHaveValue('maintenance_event');
+  } finally {
+    await context.close();
   }
 });
 

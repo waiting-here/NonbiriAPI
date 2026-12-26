@@ -61,12 +61,18 @@ export async function expectSingleLineActions(actions: Locator, count = 1) {
       actions.evaluateAll((buttons) =>
         buttons.map((button) => {
           const label = document.createRange();
-          label.selectNodeContents(button);
+          const lines = new Set<number>();
+          const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+          for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+            if (!text.textContent?.trim()) continue;
+            label.selectNodeContents(text);
+            for (const rect of label.getClientRects()) lines.add(Math.round(rect.top));
+          }
           const frame = button.closest('.nb-table-wrap') ?? button.parentElement!;
           const bounds = frame.getBoundingClientRect();
           const box = button.getBoundingClientRect();
           return {
-            lines: new Set(Array.from(label.getClientRects(), (rect) => Math.round(rect.top))).size,
+            lines: lines.size,
             clipped:
               button.scrollWidth > button.clientWidth + 1 ||
               frame.scrollWidth > frame.clientWidth + 1,

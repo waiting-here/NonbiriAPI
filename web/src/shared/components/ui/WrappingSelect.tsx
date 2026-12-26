@@ -1,7 +1,7 @@
 import type { ComponentPropsWithRef } from 'react';
 import { Icon } from '../Icon';
 
-type Choice = { value: string; label: string; disabled?: boolean };
+type Choice = { value: string; label: string; disabled?: boolean; title?: string };
 type Group = { label: string; options: readonly Choice[] };
 type Props = Omit<
   ComponentPropsWithRef<'select'>,
@@ -13,7 +13,7 @@ type Props = Omit<
 
 function option(item: Choice) {
   return (
-    <option key={item.value} value={item.value} disabled={item.disabled}>
+    <option key={item.value} value={item.value} disabled={item.disabled} title={item.title}>
       {item.label}
     </option>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { usePageResults, revealPageResults } from '@shared/operations/usePageResults';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -589,6 +590,8 @@ function LegalHoldSessionPanel({
     elevationError,
   ].find(isFinalAuthorityLoss);
   if (finalAuthorityError) return <ErrorState error={finalAuthorityError} />;
+  const all = { value: '', label: t('admin.legalHolds.filters.all') };
+  const kinds = KINDS.map((value) => ({ value, label: t(KIND_LABEL_KEYS[value]) }));
   return (
     <div className="nb-stack">
       <Card className="legal-hold-card--danger">
@@ -601,32 +604,24 @@ function LegalHoldSessionPanel({
             <>
               <Field size="short" label={t('admin.legalHolds.filters.state')}>
                 {(props) => (
-                  <select
+                  <WrappingSelect
                     {...props}
                     value={state}
                     onChange={(event) => setFilter(STATE_PARAM, event.target.value)}
-                  >
-                    <option value="">{t('admin.legalHolds.filters.all')}</option>
-                    <option value="active">{t(STATE_LABEL_KEYS.active)}</option>
-                    <option value="released">{t(STATE_LABEL_KEYS.released)}</option>
-                    <option value="expired">{t(STATE_LABEL_KEYS.expired)}</option>
-                  </select>
+                    options={STATES.map((value) =>
+                      value ? { value, label: t(STATE_LABEL_KEYS[value]) } : all,
+                    )}
+                  />
                 )}
               </Field>
               <Field label={t('admin.legalHolds.filters.objectKind')}>
                 {(props) => (
-                  <select
+                  <WrappingSelect
                     {...props}
                     value={kind}
                     onChange={(event) => setFilter(KIND_PARAM, event.target.value)}
-                  >
-                    <option value="">{t('admin.legalHolds.filters.all')}</option>
-                    {KINDS.map((value) => (
-                      <option key={value} value={value}>
-                        {t(KIND_LABEL_KEYS[value])}
-                      </option>
-                    ))}
-                  </select>
+                    options={[all, ...kinds]}
+                  />
                 )}
               </Field>
             </>
@@ -829,7 +824,7 @@ function LegalHoldSessionPanel({
         <Fields>
           <Field label={t('admin.legalHolds.create.objectKind')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
                 value={createDraft.object_kind}
                 onChange={(event) => {
@@ -839,13 +834,8 @@ function LegalHoldSessionPanel({
                     object_kind: event.target.value as HeldObjectKind,
                   });
                 }}
-              >
-                {KINDS.map((value) => (
-                  <option key={value} value={value}>
-                    {t(KIND_LABEL_KEYS[value])}
-                  </option>
-                ))}
-              </select>
+                options={kinds}
+              />
             )}
           </Field>
           <Field label={t('admin.legalHolds.create.objectReference')}>

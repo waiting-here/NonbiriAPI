@@ -115,7 +115,7 @@
   margin-block-start: var(--nb-space-5);
 }
 .settings-content .nb-panel__body {
-  padding: var(--nb-space-4);
+  padding: var(--nb-space-4) min(var(--nb-space-4), 5%);
 }
 .settings-content .nb-setting {
   container: setting / inline-size;
