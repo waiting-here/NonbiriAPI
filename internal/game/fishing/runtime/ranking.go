@@ -291,14 +291,57 @@ FROM ranked r CROSS JOIN users u ON u.id=r.user_id LEFT JOIN game_user_preferenc
 WHERE r.rank<=20 OR r.user_id=? ORDER BY r.rank`
 
 func querySingleLeaderboard(ctx context.Context, tx *sql.Tx, userID, queryNow int64) (FishingLeaderboard, error) {
-	rows, err := tx.QueryContext(ctx, `WITH ranked AS (
-SELECT b.user_id,b.species_key,b.size_cm,CASE WHEN l.kind='blue' THEN l.length_cm END AS blue_length,CASE WHEN l.kind='milk' THEN l.length_cm END AS milk_length,ROW_NUMBER() OVER(
-ORDER BY length(COALESCE(l.length_cm,CAST(b.size_cm AS TEXT))) DESC,
-COALESCE(l.length_cm,CAST(b.size_cm AS TEXT)) COLLATE BINARY DESC,b.caught_at ASC,b.public_tie_key ASC) AS rank
-FROM game_fishing_best b LEFT JOIN game_fishing_best_lengths l ON l.user_id=b.user_id
-WHERE b.user_id NOT IN (SELECT id FROM users WHERE is_admin=1))`+projectRankedAnglers, queryNow, userID)
+	rows, err := tx.QueryContext(ctx, singleLeaderboardSQL, userID, queryNow, userID)
 	return scanLengthLeaderboard(rows, err, userID, "single", nil)
 }
+
+// The schema bounds ordinary lengths at 200 cm and extended lengths at
+// 201 cm or more. Read each index in order, filling only the remaining slots
+// with ordinary catches. An extended catch also has an ordinary base row.
+// Only a participant outside the page needs an exact count of longer catches
+// and their place among equal lengths. Keep all 128 digits for comparisons.
+const singleLeaderboardSQL = `WITH admins AS (SELECT id FROM users WHERE is_admin=1),
+ordinary AS NOT MATERIALIZED (
+ SELECT b.user_id,b.size_cm,b.caught_at,b.public_tie_key FROM game_fishing_best b
+ WHERE b.user_id NOT IN admins
+ AND NOT EXISTS (SELECT 1 FROM game_fishing_best_lengths l WHERE l.user_id=b.user_id)
+), extended AS NOT MATERIALIZED (
+ SELECT l.user_id,l.length_cm,b.caught_at,b.public_tie_key
+ FROM game_fishing_best_lengths l CROSS JOIN game_fishing_best b ON b.user_id=l.user_id
+ WHERE l.user_id NOT IN admins
+), longest AS MATERIALIZED (
+ SELECT * FROM extended
+ ORDER BY length(length_cm) DESC,length_cm DESC,caught_at,public_tie_key LIMIT 20
+), remaining AS (
+ SELECT user_id,CAST(size_cm AS TEXT),caught_at,public_tie_key FROM ordinary
+ ORDER BY size_cm DESC,caught_at,public_tie_key LIMIT 20-(SELECT COUNT(*) FROM longest)
+), top AS MATERIALIZED (SELECT * FROM longest UNION ALL SELECT * FROM remaining),
+places AS (
+ SELECT user_id,ROW_NUMBER() OVER(
+  ORDER BY length(length_cm) DESC,length_cm DESC,caught_at,public_tie_key) AS rank FROM top
+ UNION ALL
+ SELECT me.user_id,CASE WHEN mine.user_id IS NOT NULL THEN
+   (SELECT COUNT(*) FROM game_fishing_best_lengths l
+    WHERE length(l.length_cm)>=length(mine.length_cm) AND l.user_id NOT IN admins
+    AND (length(l.length_cm),l.length_cm)>(length(mine.length_cm),mine.length_cm))+
+   (SELECT place FROM (
+     SELECT user_id,ROW_NUMBER() OVER(ORDER BY caught_at,public_tie_key) AS place FROM extended
+     WHERE length(length_cm)=length(mine.length_cm) AND length_cm=mine.length_cm
+   ) WHERE user_id=me.user_id)
+ ELSE
+   (SELECT COUNT(*) FROM game_fishing_best_lengths WHERE user_id NOT IN admins)+
+   (SELECT COUNT(*) FROM ordinary WHERE size_cm>me.size_cm)+
+   (SELECT place FROM (
+     SELECT user_id,ROW_NUMBER() OVER(ORDER BY caught_at,public_tie_key) AS place FROM ordinary
+     WHERE size_cm=me.size_cm
+   ) WHERE user_id=me.user_id)
+ END
+ FROM game_fishing_best me LEFT JOIN game_fishing_best_lengths mine ON mine.user_id=me.user_id
+ WHERE me.user_id=? AND me.user_id NOT IN admins AND NOT EXISTS(SELECT 1 FROM top WHERE user_id=me.user_id)
+), ranked AS (
+ SELECT p.user_id,b.species_key,b.size_cm,CASE WHEN l.kind='blue' THEN l.length_cm END AS blue_length,
+ CASE WHEN l.kind='milk' THEN l.length_cm END AS milk_length,p.rank
+ FROM places p CROSS JOIN game_fishing_best b ON b.user_id=p.user_id LEFT JOIN game_fishing_best_lengths l ON l.user_id=b.user_id)` + projectRankedAnglers
 
 func queryRecentSingleLeaderboard(ctx context.Context, tx *sql.Tx, userID, queryNow int64) (FishingLeaderboard, error) {
 	window := queryNow - int64(rankWindow/time.Second)
@@ -306,20 +349,19 @@ func queryRecentSingleLeaderboard(ctx context.Context, tx *sql.Tx, userID, query
 	return scanLengthLeaderboard(rows, err, userID, "recent_single", &window)
 }
 
-// Select the first unexpired catch from each user's persisted length order.
-// Drive the ranking from anglers with catches so registered nonplayers add no work.
-const recentSingleLeaderboardSQL = `WITH candidates AS (
-SELECT b.user_id,l.species_key,l.size_cm,l.blue_fat_fish_length_cm AS blue_length,l.milk_crab_length_cm AS milk_length,l.caught_at,b.public_tie_key
-FROM game_fishing_best b
-CROSS JOIN game_fishing_length_facts l ON l.batch_id_text=(
- SELECT candidate.batch_id_text FROM game_fishing_recent_order candidate
+// The immutable order projection already contains the length and catch time.
+// Use its rowid only within this statement to read each angler's best live
+// catch. Look up presentation fields by batch ID after ranking.
+const recentSingleLeaderboardSQL = `WITH positions AS (
+ SELECT b.user_id,x.batch_id_text,ROW_NUMBER() OVER(ORDER BY length(x.length_cm) DESC,x.length_cm COLLATE BINARY DESC,x.caught_at,b.public_tie_key) AS rank
+ FROM game_fishing_best b CROSS JOIN game_fishing_recent_order x ON x.rowid=(SELECT candidate.rowid FROM game_fishing_recent_order candidate
  WHERE candidate.user_id=b.user_id AND candidate.expires_at>?
  ORDER BY length(candidate.length_cm) DESC,candidate.length_cm COLLATE BINARY DESC,
- candidate.caught_at ASC,candidate.batch_id_text ASC,candidate.ordinal ASC LIMIT 1)), ranked AS (
-SELECT c.user_id,c.species_key,c.size_cm,c.blue_length,c.milk_length,ROW_NUMBER() OVER(ORDER BY
-length(COALESCE(c.blue_length,c.milk_length,CAST(c.size_cm AS TEXT))) DESC,
-COALESCE(c.blue_length,c.milk_length,CAST(c.size_cm AS TEXT)) COLLATE BINARY DESC,c.caught_at ASC,c.public_tie_key ASC) AS rank
-FROM candidates c WHERE c.user_id NOT IN (SELECT id FROM users WHERE is_admin=1))` + projectRankedAnglers
+ candidate.caught_at ASC,candidate.batch_id_text ASC,candidate.ordinal ASC LIMIT 1)
+ WHERE b.user_id NOT IN (SELECT id FROM users WHERE is_admin=1)
+), ranked AS (
+ SELECT r.user_id,l.species_key,l.size_cm,l.blue_fat_fish_length_cm AS blue_length,l.milk_crab_length_cm AS milk_length,r.rank
+ FROM positions r CROSS JOIN game_fishing_length_facts l ON l.batch_id_text=r.batch_id_text)` + projectRankedAnglers
 
 func scanLengthLeaderboard(rows *sql.Rows, err error, userID int64, board string, window *int64) (FishingLeaderboard, error) {
 	if err != nil {
