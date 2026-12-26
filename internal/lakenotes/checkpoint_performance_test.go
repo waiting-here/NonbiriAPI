@@ -110,6 +110,9 @@ func TestCheckpointDecisionsMatchFinalHTTPConflicts(t *testing.T) {
 	if got == nil || got.Completed != requests || got.Conflicts != conflicts || conflicts != 7 || !reflect.DeepEqual(got.Reasons, reasons) || got.Stopped != 1 || got.ReadOnlyReplays != 2 {
 		t.Fatalf("unexpected classification for %d requests, %d conflicts: %+v", requests, conflicts, got)
 	}
+	if !reflect.DeepEqual(got.ClockLeadTicks, map[string]int64{"one_to_six": 1}) {
+		t.Fatalf("one step beyond the allowance: %+v", got.ClockLeadTicks)
+	}
 	data, err := json.Marshal(rows)
 	if err != nil || strings.Contains(string(data), c.ID) || strings.Contains(string(data), "lake-operation-") || strings.Contains(string(data), "initial_held") {
 		t.Fatal("unbounded data in performance rows", err)

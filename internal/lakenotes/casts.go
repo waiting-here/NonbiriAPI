@@ -549,7 +549,7 @@ func (s *Service) Checkpoint(ctx context.Context, user int64, id, key string, in
 		}
 		budget := uint64(c.elapsed/int64(time.Second))*60 + uint64(c.elapsed%int64(time.Second))*60/uint64(time.Second) + 120
 		if in.ToTick > budget {
-			observability.MarkLakeDecision(ctx, observability.LakeAheadOfClock)
+			observability.MarkLakeClockLead(ctx, in.ToTick-budget)
 			return CastResult{}, ErrConflict
 		}
 		row, e := profileTx(ctx, tx, user, false, now.Unix())
