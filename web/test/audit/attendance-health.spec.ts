@@ -19,7 +19,11 @@ type Fixture = {
 const fixture = () =>
   JSON.parse(readFileSync(process.env.NONBIRI_AUDIT_BROWSER_STATE!, 'utf8')) as Fixture;
 
-async function session(browser: Browser, role: 'owner' | 'admin' | 'steward') {
+async function session(
+  browser: Browser,
+  role: 'owner' | 'admin' | 'steward',
+  language: 'zh' | 'en' = 'en',
+) {
   const f = fixture();
   const origin = role === 'admin' ? f.admin_url : f.user_url;
   const cookie =
@@ -41,10 +45,10 @@ async function session(browser: Browser, role: 'owner' | 'admin' | 'steward') {
       sameSite: 'Lax',
     },
   ]);
-  await context.addInitScript(() => {
-    localStorage.setItem('nb.lang', 'en');
+  await context.addInitScript((lang) => {
+    localStorage.setItem('nb.lang', lang);
     localStorage.setItem('nb.theme', 'light');
-  });
+  }, language);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -131,6 +135,30 @@ test('owner, admin and steward release cooldowns and show consistent station tim
     } finally {
       await context.close();
     }
+  }
+});
+
+test('Chinese activity switches keep the last two characters together at large text sizes', async ({
+  browser,
+}) => {
+  const { page, context, origin } = await session(browser, 'admin', 'zh');
+  try {
+    await page.goto(origin + '/activities');
+    const heading = page.locator('.nb-toggle__text strong').filter({ hasText: /^启用低保活动$/ });
+    await expect(heading).toBeVisible();
+    await withEnlargedView(page, 320, 'text', async () => {
+      const lines = await heading.evaluate((el) => {
+        const text = el.firstChild!;
+        const range = document.createRange();
+        range.setStart(text, text.textContent!.length - 2);
+        range.setEnd(text, text.textContent!.length);
+        return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+      });
+      expect(lines).toBe(1);
+      await expectControlsInFrame(heading, '.nb-toggle');
+    });
+  } finally {
+    await context.close();
   }
 });
 

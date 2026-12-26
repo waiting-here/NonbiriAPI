@@ -806,6 +806,7 @@
 }
 .nb-toggle__text strong {
   font-weight: 600;
+  text-wrap: balance;
 }
 .nb-toggle__text span {
   font-size: var(--nb-font-size-sm);
