@@ -754,6 +754,20 @@
   font-size: var(--nb-font-size-sm);
 }
 
+.nb-number-entry {
+  min-width: 0;
+}
+.nb-number-entry__reading {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: var(--nb-space-1);
+  font-size: var(--nb-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.nb-number-groups > span {
+  display: inline-block;
+  max-width: 100%;
+}
 .nb-affix {
   display: flex;
   align-items: stretch;

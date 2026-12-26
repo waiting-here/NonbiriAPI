@@ -311,20 +311,10 @@
 .perm-value {
   align-items: flex-start;
 }
-.perm-input {
+.perm-value .nb-number-entry {
   flex: 1 1 10rem;
 }
-.perm-reading {
-  display: block;
-  margin-top: var(--nb-space-1);
-  font-size: var(--nb-font-size-sm);
-  font-variant-numeric: tabular-nums;
-}
-.perm-reading span {
-  display: inline-block;
-  max-width: 100%;
-}
-.perm-input input {
+.perm-value .nb-number-entry input {
   padding-inline: min(0.75rem, 3%);
   width: 100%;
   max-width: 100%;
@@ -533,7 +523,7 @@
   }
 }
 @container permissions (max-width:22rem) {
-  .perm-input {
+  .perm-value .nb-number-entry {
     flex-basis: 100%;
   }
 }

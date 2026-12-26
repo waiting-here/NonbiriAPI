@@ -16,6 +16,7 @@
     "accountMenu": "Account actions"
   },
   "common": {
+    "inputValue": "Entered",
     "deviceDisplay": {
       "density": "Display density",
       "compact": "Compact",
@@ -4710,7 +4711,6 @@
       "searchPlaceholder": "Search a page or action",
       "noMatches": "No matching permissions. Try a different search.",
       "invalidLimit": "Enter a non-negative value within the range; points allow up to three decimal places.",
-      "inputValue": "Entered",
       "combinedActions": "Read and action switches are separate. Adding an unregistered Discord account to the blacklist needs the add permission. For a registered account, ban and permanent ban permissions are also required. Replacing an existing ban also requires unban permission. Automation respects the same permissions and source scope.",
       "allowed": "Allowed",
       "notAllowed": "Not granted",

@@ -517,7 +517,7 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
       await amount.blur();
       await expect(label).toHaveText(await categories.locator('option:checked').innerText());
       await expectWholeWords(label);
-      const full = amount.locator('..').locator('.perm-reading');
+      const full = amount.locator('..').locator('.nb-number-entry__reading');
       await expect(full).toContainText('8,999,999,999,999.999');
       await expectControlsInFrame(full, '.perm-limit');
       await expect(amount).toHaveValue('8999999999999.999');

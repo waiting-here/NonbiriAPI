@@ -16,7 +16,8 @@ import { PolicyAuditHistory } from './PolicyAuditHistory';
 import { PolicyRunHistory } from './PolicyRunHistory';
 import './inactivity.css';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
-import { Affix, Button, Fold, Toggle } from '@shared/components/ui';
+import { Button, Fold, Toggle } from '@shared/components/ui';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import { AmountInput } from './AmountInput';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { useSiteTimeOffset } from '@shared/components/timeContextValue';
@@ -110,7 +111,7 @@ function Days({
       }
     >
       {(field) => (
-        <Affix
+        <NumberEntry
           {...field}
           aria-label={name}
           unit={zh ? '天' : 'days'}

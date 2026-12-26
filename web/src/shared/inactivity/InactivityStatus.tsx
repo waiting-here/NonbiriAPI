@@ -1,4 +1,5 @@
 import { Fold, StatusBadge } from '@shared/components/ui';
+import { NumberGroups } from '@shared/components/ui/NumberEntry';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { credits, getStatus, type Policy } from './api';
@@ -28,7 +29,7 @@ export function PolicySummary({
         <p>
           {zh
             ? `连续 ${policy.decay.inactive_days} 天未活跃后，每 ${policy.decay.interval_days} 天衰减一次。`
-            : `After ${policy.decay.inactive_days} inactive days, decay runs every ${policy.decay.interval_days} days.`}
+            : `After ${policy.decay.inactive_days} inactive ${policy.decay.inactive_days === 1 ? 'day' : 'days'}, decay runs ${policy.decay.interval_days === 1 ? 'daily' : `every ${policy.decay.interval_days} days`}.`}
         </p>
       )}
       {policy.decay.enabled &&
@@ -44,10 +45,15 @@ export function PolicySummary({
                 ? '游戏积分'
                 : 'Game credits';
           const amount =
-            rule.mode === 'percent' ? `${Number(rule.value) / 100}%` : credits(rule.value);
+            rule.mode === 'percent' ? (
+              `${Number(rule.value) / 100}%`
+            ) : (
+              <NumberGroups value={credits(rule.value)} />
+            );
           return (
             <p key={asset}>
-              {name}: {amount} · {zh ? '保留余额' : 'Balance floor'} {credits(rule.floor)}
+              {name}: {amount} · {zh ? '保留余额' : 'Balance floor'}{' '}
+              <NumberGroups value={credits(rule.floor)} />
             </p>
           );
         })}
@@ -55,7 +61,7 @@ export function PolicySummary({
         <p>
           {zh
             ? `连续 ${policy.protection.inactive_days} 天未活跃后，账号将被保护性永久封禁，可联系管理员解封。`
-            : `After ${policy.protection.inactive_days} inactive days, the account receives a permanent protective ban. An administrator can restore access.`}
+            : `After ${policy.protection.inactive_days} inactive ${policy.protection.inactive_days === 1 ? 'day' : 'days'}, the account receives a permanent protective ban. An administrator can restore access.`}
         </p>
       )}
     </div>
@@ -95,9 +101,7 @@ export function InactivityStatus({ accountId }: { readonly accountId: string }) 
     >
       <div className="account-activity__heading">
         <h2>{zh ? '账号活跃与保护' : 'Account activity and protection'}</h2>
-        <StatusBadge
-          tone={value.configuration.enabled && !value.exempt_reason ? 'ok' : 'neutral'}
-        >
+        <StatusBadge tone={value.configuration.enabled && !value.exempt_reason ? 'ok' : 'neutral'}>
           {value.exempt_reason
             ? (reasons[value.exempt_reason] ?? value.exempt_reason)
             : value.configuration.enabled

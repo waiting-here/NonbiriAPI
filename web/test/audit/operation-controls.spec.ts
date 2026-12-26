@@ -47,6 +47,70 @@ async function read(context: BrowserContext, path: string) {
   return response.json();
 }
 
+test('an administrator can check the entire credit amount while previewing a narrow policy form', async ({
+  browser,
+}) => {
+  const context = await administrator(browser);
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture().admin_url + '/inactivity-policy');
+    await setControlChecked(page.getByRole('switch', { name: 'Enable inactivity policy' }), true);
+    await setControlChecked(page.getByRole('switch', { name: 'Enable credit decay' }), true);
+    const form = page.locator('.inactivity-workspace form');
+    const days = form.getByLabel('Inactive days', { exact: true });
+    await days.fill('1');
+    await form.getByLabel('Interval', { exact: true }).fill('1');
+    const section = form.getByRole('region', { name: 'General credits' });
+    await setControlChecked(section.getByRole('switch'), true);
+    await section.getByLabel('Calculation').selectOption('fixed');
+    const input = section.getByLabel('Decay per period', { exact: true });
+    const exact = '170141183460469231731687303715884105.727';
+    await input.fill(exact);
+    await section.getByLabel('Balance floor').fill('0');
+    await withEnlargedView(page, 320, 'text', async () => {
+      const reading = section.locator('.nb-number-entry__reading').filter({ hasText: '105.727' });
+      await expect(reading).toBeVisible();
+      await expect(reading).toHaveText(
+        'Entered 170,141,183,460,469,231,731,687,303,715,884,105.727',
+      );
+      await expect(reading).toHaveAttribute('aria-hidden', 'true');
+      const valueInSummary = page
+        .locator('.inactivity-summary .nb-number-groups')
+        .filter({ hasText: '105.727' });
+      await expect(valueInSummary).toHaveText(
+        '170,141,183,460,469,231,731,687,303,715,884,105.727',
+      );
+      await expect(valueInSummary.locator('span').last()).toHaveText('105.727');
+      await expect(input).toHaveValue(exact);
+      await expect
+        .poll(() =>
+          page.locator('.inactivity-sidebar').evaluate((el) => el.scrollWidth - el.clientWidth),
+        )
+        .toBeLessThanOrEqual(1);
+    });
+    const [result] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === '/admin/api/inactivity-policy/preview' &&
+          r.request().method() === 'POST',
+      ),
+      page.getByRole('button', { name: 'Preview accounts', exact: true }).click(),
+    ]);
+    expect(result.ok()).toBe(true);
+    expect(result.request().postDataJSON().policy.decay.assets.general.value).toBe(
+      exact.replace('.', ''),
+    );
+    await expect(input).toHaveValue(exact);
+    await section.getByLabel('Calculation').selectOption('percent');
+    await expect(input).toHaveValue('');
+    await expect(
+      section.locator('.nb-number-entry__reading').filter({ hasText: '105.727' }),
+    ).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('administrator loads inactivity execution records and opens the persisted configuration audit', async ({
   browser,
 }, info) => {
