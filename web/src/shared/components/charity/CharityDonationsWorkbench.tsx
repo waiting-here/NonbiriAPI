@@ -707,6 +707,26 @@ function DonationKeyPages({
   const bindingItem =
     keys.data?.data.find((key) => key.key_id === bindingKey) ??
     (bindingSnapshot?.key_id === bindingKey ? bindingSnapshot : null);
+  // Model creation hides the binding form to preserve its draft. When it
+  // reappears, navigate to it again even though the key did not change.
+  const bindingHidden = oneParam(params, 'charity_section') === 'models';
+  // A direct link or browser history can select a key without clicking
+  // a launcher here. Keep the last binding distinct from the list filter.
+  const returnKey = useRef(bindingKey);
+  useEffect(() => {
+    if (bindingKey) returnKey.current = bindingKey;
+  }, [bindingKey]);
+  const bindingReady =
+    !bindingHidden &&
+    navigationReady &&
+    !keys.isPending &&
+    !keys.isFetching &&
+    !keys.isPlaceholderData;
+  const { listRef: bindingButton, detailRef: bindingPanel } =
+    useDetailNavigation<HTMLButtonElement>(
+      bindingHidden ? '' : bindingKey,
+      bindingReady && 'after-layout',
+    );
   if (capabilityLost)
     return (
       <p className="field-error" role="alert">
@@ -721,35 +741,37 @@ function DonationKeyPages({
     );
   if (bindingItem && canMaintainDonationKey(item, bindingItem))
     return (
-      <DonationBindingWorkflow
-        key={`${item.id}:${bindingItem.key_id}`}
-        role={role}
-        accountId={accountId}
-        item={bindingItem}
-        initialTarget={selectedID(params, 'binding_target')}
-        onCapabilityLoss={onCapabilityLoss}
-        onBack={() =>
-          setParams((current) => {
-            const next = new URLSearchParams(current);
-            next.delete('binding_key');
-            next.delete('binding_target');
-            next.delete('binding_use');
-            next.delete('binding_service');
-            return next;
-          })
-        }
-        onCreate={() =>
-          setParams((current) => {
-            const next = new URLSearchParams(current);
-            next.set('charity_section', 'models');
-            next.set('model_workspace', 'new');
-            next.set('binding_donation', item.id);
-            next.set('binding_key', bindingItem.key_id);
-            next.delete('charity_model');
-            return next;
-          })
-        }
-      />
+      <div className="nb-detail-target" ref={bindingPanel} tabIndex={-1}>
+        <DonationBindingWorkflow
+          key={`${item.id}:${bindingItem.key_id}`}
+          role={role}
+          accountId={accountId}
+          item={bindingItem}
+          initialTarget={selectedID(params, 'binding_target')}
+          onCapabilityLoss={onCapabilityLoss}
+          onBack={() =>
+            setParams((current) => {
+              const next = new URLSearchParams(current);
+              next.delete('binding_key');
+              next.delete('binding_target');
+              next.delete('binding_use');
+              next.delete('binding_service');
+              return next;
+            })
+          }
+          onCreate={() =>
+            setParams((current) => {
+              const next = new URLSearchParams(current);
+              next.set('charity_section', 'models');
+              next.set('model_workspace', 'new');
+              next.set('binding_donation', item.id);
+              next.set('binding_key', bindingItem.key_id);
+              next.delete('charity_model');
+              return next;
+            })
+          }
+        />
+      </div>
     );
   return (
     <Card>
@@ -843,6 +865,9 @@ function DonationKeyPages({
                         <Button
                           type="button"
                           variant="primary"
+                          ref={(button) => {
+                            if (key.key_id === returnKey.current) bindingButton(button);
+                          }}
                           onClick={() => {
                             setBindingSnapshot(key);
                             setParams((current) => {
@@ -1051,7 +1076,8 @@ export function DonationsPanel({
   const discordValid = rawDiscord !== null && validDonorDiscord(discordID);
   const filtersValid = !invalidChoice && userValid && discordValid && queryValid;
   const selected = selectedID(searchParams, 'donation_id');
-  const binding = Boolean(selected && selectedID(searchParams, 'binding_key'));
+  const requestedBinding = selectedID(searchParams, 'binding_key');
+  const binding = Boolean(selected && requestedBinding);
   const [queryDraft, setQueryDraft] = useSearchDraft(rawQuery);
   const [userDraft, setUserDraft] = useSearchDraft(rawUser, 'donor_user_id');
   const [discordDraft, setDiscordDraft] = useSearchDraft(rawDiscord, 'donor_discord_id');
@@ -1197,12 +1223,15 @@ export function DonationsPanel({
   const listReady = !filtersValid || (!list.isPending && !list.isFetching);
   const navigationReady = listReady && (!selected || (!detail.isPending && !detail.isFetching));
   const requestedKey = selectedID(searchParams, 'donation_key');
+  const donation = detail.data;
   const keyDestination =
-    !binding &&
     !detail.error &&
-    detail.data &&
-    detail.data.keys.length > 1 &&
-    detail.data.keys.some((key) => key.id === requestedKey);
+    donation &&
+    (binding
+      ? donation.keys.some(
+          (key) => key.id === requestedBinding && canMaintainDonationKey(donation, key),
+        )
+      : donation.keys.length > 1 && donation.keys.some((key) => key.id === requestedKey));
   const { listRef, detailRef, remember } = useDetailNavigation(
     selected,
     navigationReady && keyDestination ? 'nested' : navigationReady,

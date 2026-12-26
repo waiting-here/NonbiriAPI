@@ -154,6 +154,7 @@ function install(pending = false, role: 'admin' | 'steward' = 'admin', keyCount 
     if (url.pathname === `${root}/time-context`) return json({ mode: 'site', offset_minutes: 0 });
     if (url.pathname === `${root}/donations/7/uses` && method === 'GET') return json(page([], url));
     if (url.pathname === `${root}/donations/7`) return json(current);
+    if (url.pathname.endsWith('/binding-options') && method === 'GET') return json(page([], url));
     if (
       url.pathname === `${root}/donations/7/keys` ||
       url.pathname === `${root}/donation-sources/${sourceKey(0)}/keys`
@@ -520,6 +521,86 @@ function installBindingNavigation(
 afterEach(() => vi.unstubAllGlobals());
 
 describe('managed donation page integration', () => {
+  it('returns a direct binding link to its key even without a separate key selection', async () => {
+    install(false, 'steward', 2);
+    const view = await renderWithProviders(
+      <CharityManagement frame="steward" accountId="review-account" />,
+      {
+        station: 'user',
+        role: 'level6',
+        route: '/charity?charity_section=donations&donation_id=7&binding_key=12',
+      },
+    );
+    const title = await screen.findByRole('heading', { name: 'Add service connections' });
+    await waitFor(() => expect(title.closest('.nb-detail-target')).toHaveFocus());
+    await view.user.click(screen.getByRole('button', { name: 'Return to donation settings' }));
+    const buttons = await screen.findAllByRole('button', {
+      name: 'Bind this key to a charity model',
+    });
+    expect(buttons).toHaveLength(2);
+    await waitFor(() => expect(buttons[1]).toHaveFocus());
+  });
+
+  it('focuses the review instead of a binding form for a key awaiting approval', async () => {
+    const { requests } = install(true, 'admin', 1);
+    await renderWithProviders(<CharityManagement frame="admin" accountId="review-account" />, {
+      station: 'admin',
+      role: 'admin',
+      route: '/charity?charity_section=donations&donation_id=7&binding_key=11',
+    });
+    const back = await screen.findByRole('button', { name: 'Return to list' });
+    await waitFor(() => expect(back.closest('.nb-detail-target')).toHaveFocus());
+    expect(screen.queryByRole('heading', { name: 'Add service connections' })).toBeNull();
+    expect(requests.some((url) => url.pathname.endsWith('/binding-options'))).toBe(false);
+  });
+
+  it.each([
+    ['admin', 1, '11'],
+    ['steward', 12, '22'],
+  ] as const)('returns from binding to the exact %s donation key', async (role, size, id) => {
+    install(false, role, size);
+    const view = await renderWithProviders(
+      <>
+        <CharityManagement frame={role} accountId="review-account" />
+        <Probe />
+      </>,
+      {
+        station: role === 'admin' ? 'admin' : 'user',
+        role: role === 'admin' ? 'admin' : 'level6',
+        route:
+          '/charity?charity_section=donations&donation_id=7&donation_keys_page_size=10' +
+          (size > 1 ? '&donation_keys_page=2&donation_key=21' : ''),
+      },
+    );
+    const bind = async () => {
+      const buttons = await screen.findAllByRole('button', {
+        name: 'Bind this key to a charity model',
+      });
+      return buttons[buttons.length - 1];
+    };
+    const trigger = await bind();
+    trigger.focus();
+    await view.user.keyboard('{Enter}');
+    const title = await screen.findByRole('heading', { name: 'Add service connections' });
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(document.activeElement).toContainElement(title);
+    expect(screen.getByTestId('url')).toHaveTextContent('binding_key=' + id);
+    await view.user.click(
+      screen.getByRole('button', { name: 'Create a model and continue binding' }),
+    );
+    const form = await screen.findByRole('heading', { name: 'Create charity model' });
+    await waitFor(() => expect(form.closest('.nb-detail-target')).toHaveFocus());
+    await view.user.click(screen.getByRole('button', { name: 'Return to donation settings' }));
+    expect(await screen.findByRole('heading', { name: 'Add service connections' })).toBe(title);
+    await waitFor(() => expect(title.closest('.nb-detail-target')).toHaveFocus());
+    await view.user.click(screen.getByRole('button', { name: 'Return to donation settings' }));
+    const restored = await bind();
+    await waitFor(() => expect(restored).toHaveFocus());
+    expect(screen.getByTestId('url')).toHaveTextContent('donation_key=' + id);
+    expect(screen.getByTestId('url')).not.toHaveTextContent('binding_key=');
+    if (size > 1) expect(screen.getByTestId('url')).toHaveTextContent('donation_keys_page=2');
+  });
+
   it.each(['admin', 'steward'] as const)(
     'returns from a key binding to a fresh %s review while retaining the donation queue',
     async (role) => {
