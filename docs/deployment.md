@@ -303,9 +303,18 @@ operations include `session`, `personal_models`, `charity_models`,
 `legal_hold_retention`. Transaction timing includes `BeginTx` after pool
 acquisition. Fishing settlement returns its connection before publishing events.
 Database phases count non-cancellation errors in `failures` and interrupted work
-in `canceled`. HTTP groups retain `server_errors` for server failures. Game-state
-transaction timing retains its existing start after the writer lock and decision
-clock. Background workers use the same observer as requests.
+in `canceled`. Game-state transaction timing starts after the writer lock and
+decision clock. Background workers use the same observer as requests.
+
+HTTP groups count statuses of 500 or higher and handlers that did not return
+normally in `server_errors`. At handler exit, `canceled` counts incoming request
+contexts with an error. It includes the `deadlines` subset whose incoming
+context expired. Child operations can time out independently. When either
+`server_errors` or `canceled` is positive, `canceled_server_errors` counts
+requests in both groups. Its presence, even as zero, indicates that both
+the overlap and incoming deadlines were measured. Overlap alone cannot
+establish which event came first or which status reached the caller. Earlier
+versions did not measure the overlap or incoming HTTP deadlines.
 
 `operation.activities_publish`, `operation.lifecycle_recovery` and
 `operation.lifecycle_retention` cover the complete operation, including waits

@@ -23,6 +23,7 @@ type Performance struct {
 type performanceKey struct{ route, method string }
 type performanceSeries struct {
 	count, failed, canceled, deadlines, active, peak int64
+	canceledServerErrors                             int64
 	slowCount                                        int64
 	slowMax                                          time.Duration
 	slowShape                                        *LogReadShape
@@ -83,27 +84,28 @@ func (h latencyHistogram) percentile(count, percent int64) int64 {
 }
 
 type PerformanceRow struct {
-	Route           string                     `json:"route"`
-	Method          string                     `json:"method,omitempty"`
-	Completed       int64                      `json:"completed"`
-	ServerErrors    int64                      `json:"server_errors,omitempty"`
-	Failures        int64                      `json:"failures,omitempty"`
-	Canceled        int64                      `json:"canceled,omitempty"`
-	Deadlines       int64                      `json:"deadlines,omitempty"`
-	SlowCount       int64                      `json:"slow_count,omitempty"`
-	SlowMaxMS       int64                      `json:"slow_max_ms,omitempty"`
-	Chat            *ChatPerformance           `json:"chat,omitempty"`
-	Retention       *RetentionPerformance      `json:"retention,omitempty"`
-	LakeCheckpoints *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
-	SlowestShape    *LogReadShape              `json:"slowest_shape,omitempty"`
-	Active          int64                      `json:"active"`
-	Peak            int64                      `json:"peak"`
-	ActiveMS        int64                      `json:"active_ms"`
-	P50MS           int64                      `json:"p50_ms"`
-	P95MS           int64                      `json:"p95_ms"`
-	P99MS           int64                      `json:"p99_ms"`
-	MaxMS           int64                      `json:"max_ms"`
-	FirstP95MS      int64                      `json:"first_response_p95_ms,omitempty"`
+	Route                string                     `json:"route"`
+	Method               string                     `json:"method,omitempty"`
+	Completed            int64                      `json:"completed"`
+	ServerErrors         int64                      `json:"server_errors,omitempty"`
+	CanceledServerErrors *int64                     `json:"canceled_server_errors,omitempty"`
+	Failures             int64                      `json:"failures,omitempty"`
+	Canceled             int64                      `json:"canceled,omitempty"`
+	Deadlines            int64                      `json:"deadlines,omitempty"`
+	SlowCount            int64                      `json:"slow_count,omitempty"`
+	SlowMaxMS            int64                      `json:"slow_max_ms,omitempty"`
+	Chat                 *ChatPerformance           `json:"chat,omitempty"`
+	Retention            *RetentionPerformance      `json:"retention,omitempty"`
+	LakeCheckpoints      *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
+	SlowestShape         *LogReadShape              `json:"slowest_shape,omitempty"`
+	Active               int64                      `json:"active"`
+	Peak                 int64                      `json:"peak"`
+	ActiveMS             int64                      `json:"active_ms"`
+	P50MS                int64                      `json:"p50_ms"`
+	P95MS                int64                      `json:"p95_ms"`
+	P99MS                int64                      `json:"p99_ms"`
+	MaxMS                int64                      `json:"max_ms"`
+	FirstP95MS           int64                      `json:"first_response_p95_ms,omitempty"`
 }
 
 type HTTPPerformance struct {
@@ -194,6 +196,9 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 		}
 		if result.failed {
 			s.failed++
+			if key.method != "" && result.canceled {
+				s.canceledServerErrors++
+			}
 		}
 		if result.canceled {
 			s.canceled++
@@ -230,9 +235,13 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 			if !writer.responded {
 				first = elapsed
 			}
+			// Preserve canceled as the inclusive count for the incoming request.
+			// A timeout on a child context does not expire the request itself.
+			ctxErr := r.Context().Err()
 			finish(elapsed, first, performanceResult{
 				failed:   !returned || writer.status >= 500,
-				canceled: r.Context().Err() != nil,
+				canceled: ctxErr != nil,
+				deadline: ctxErr == context.DeadlineExceeded,
 				status:   writer.status, checkpoint: checkpoint,
 				chat: writer.chat, origin: writer.origin,
 			})
@@ -301,6 +310,11 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 		}
 		if key.method == "" {
 			row.Failures, row.ServerErrors = s.failed, 0
+		} else if s.failed > 0 || s.canceled > 0 {
+			// An explicit zero distinguishes disjoint counts and signals that
+			// incoming deadlines are measured even in cancellation-only rows.
+			overlap := s.canceledServerErrors
+			row.CanceledServerErrors = &overlap
 		}
 		rows = append(rows, row)
 		*s = performanceSeries{active: s.active, peak: s.active, activeSince: now}

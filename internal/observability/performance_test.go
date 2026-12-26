@@ -95,6 +95,69 @@ func TestPerformanceConcurrentDrain(t *testing.T) {
 	}
 }
 
+func TestHTTPPerformancePairsServerErrorsWithTheSameRequest(t *testing.T) {
+	p := NewPerformance()
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	expired, stop := context.WithDeadline(t.Context(), time.Unix(0, 0))
+	defer stop()
+	serve := func(ctx context.Context, status int) {
+		h := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+		}))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, "GET", "/api/me", nil))
+		if rec.Code != status {
+			t.Fatalf("changed response to %d", rec.Code)
+		}
+	}
+	check := func(overlap, deadlines int64) {
+		t.Helper()
+		rows := p.Drain()
+		if len(rows) != 1 || rows[0].Completed != 2 || rows[0].ServerErrors != 1 || rows[0].Canceled != 1 || rows[0].Deadlines != deadlines {
+			t.Fatalf("unexpected HTTP totals: %+v", rows)
+		}
+		raw, err := json.Marshal(rows[0])
+		var wire struct {
+			Overlap *int64 `json:"canceled_server_errors"`
+		}
+		if err != nil || json.Unmarshal(raw, &wire) != nil || wire.Overlap == nil || *wire.Overlap != overlap {
+			t.Fatalf("expected an explicit overlap of %d: %s", overlap, raw)
+		}
+	}
+	// Identical totals can describe different requests.
+	serve(t.Context(), http.StatusServiceUnavailable)
+	serve(canceled, http.StatusOK)
+	check(0, 0)
+	serve(canceled, http.StatusServiceUnavailable)
+	serve(t.Context(), http.StatusOK)
+	check(1, 0)
+	serve(expired, http.StatusServiceUnavailable)
+	serve(t.Context(), http.StatusOK)
+	check(1, 1)
+	serve(expired, http.StatusOK)
+	serve(t.Context(), http.StatusServiceUnavailable)
+	check(0, 1)
+
+	for _, response := range []struct {
+		ctx    context.Context
+		status int
+	}{{canceled, http.StatusOK}, {t.Context(), http.StatusServiceUnavailable}} {
+		serve(response.ctx, response.status)
+		row := p.Drain()[0]
+		if row.CanceledServerErrors == nil || *row.CanceledServerErrors != 0 || row.Deadlines != 0 {
+			t.Fatalf("missing measurement for a single nonempty group: %+v", row)
+		}
+	}
+
+	serve(t.Context(), http.StatusOK)
+	p.begin(performanceKey{route: "operation.test"})(0, 0, true, true)
+	raw, err := json.Marshal(p.Drain())
+	if err != nil || strings.Contains(string(raw), "canceled_server_errors") || strings.Contains(string(raw), "deadlines") {
+		t.Fatalf("unexpected HTTP fields on successful requests or non-HTTP operations: %s", raw)
+	}
+}
+
 func TestPerformancePreservesStreamingCancellationAndPanic(t *testing.T) {
 	p := NewPerformance()
 	ctx, cancel := context.WithCancel(context.Background())
