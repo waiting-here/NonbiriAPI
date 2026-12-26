@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Field, FormActions, StatusBadge } from '@shared/components/ui';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
@@ -41,6 +41,8 @@ export function LoanCard({
   const [conflict, setConflict] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  // Requesting a quote disables the opener before the dialog can remember it.
+  const returnFocus = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!quote) return;
     const timer = window.setTimeout(
@@ -172,6 +174,7 @@ export function LoanCard({
           <FormActions>
             {available ? (
               <button
+                ref={uncertain ? undefined : returnFocus}
                 className="nb-btn nb-btn--primary"
                 disabled={!available || busy || quote !== null}
                 onClick={() => {
@@ -185,7 +188,11 @@ export function LoanCard({
               </button>
             ) : null}
             {uncertain && !dialogOpen ? (
-              <button className="nb-btn nb-btn--primary" onClick={() => setDialogOpen(true)}>
+              <button
+                ref={returnFocus}
+                className="nb-btn nb-btn--primary"
+                onClick={() => setDialogOpen(true)}
+              >
                 {text('核对这笔借款', 'Check this loan')}
               </button>
             ) : null}
@@ -202,6 +209,7 @@ export function LoanCard({
       ) : null}
       <ConfirmDialog
         open={dialogOpen && quote !== null}
+        returnFocusRef={returnFocus}
         title={text('确认借款', 'Confirm loan')}
         description={
           <>

@@ -120,7 +120,9 @@ describe('loan confirmation', () => {
     });
     await r.user.click(screen.getByRole('button', { name: 'Check later' }));
     expect(screen.getByRole('button', { name: 'Get a loan' })).toBeDisabled();
-    await r.user.click(screen.getByRole('button', { name: 'Check this loan' }));
+    const review = screen.getByRole('button', { name: 'Check this loan' });
+    await waitFor(() => expect(review).toHaveFocus());
+    await r.user.click(review);
     await r.user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Check this loan' }),
     );

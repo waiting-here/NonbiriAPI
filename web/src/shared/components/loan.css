@@ -3,13 +3,18 @@
   background: var(--nb-color-surface);
   border: 1px solid var(--nb-color-border);
   border-radius: 1rem;
-  padding: 1.25rem;
-  width: min(44rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
+  padding: min(1.25rem, 4vw);
+  width: min(44rem, calc(100% - min(2rem, 6vw)));
+  max-width: 100%;
+  max-height: calc(100% - min(2rem, 6vh));
+  overflow-wrap: anywhere;
   overflow: auto;
 }
 .loan-dialog::backdrop {
   background: var(--nb-color-scrim);
+}
+.loan-dialog header {
+  margin-block-end: 1rem;
 }
 .loan-dialog header,
 .loan-actions {

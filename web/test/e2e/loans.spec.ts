@@ -24,6 +24,10 @@ for (const scenario of [
     const activity = loanActivity(),
       writes: string[] = [],
       pages: string[] = [];
+    let release!: () => void;
+    const pendingQuote = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await page.route('**/api/events', (route) =>
       route.fulfill({ contentType: 'text/event-stream', body: ': connected\n\n' }),
     );
@@ -33,6 +37,7 @@ for (const scenario of [
       if (url.pathname === '/api/activities') return route.fulfill({ json: activity });
       if (url.pathname === '/api/activities/loan/quote') {
         expect(request.postDataJSON()).toEqual({ tier: '1' });
+        await pendingQuote;
         return route.fulfill({ json: loanQuote() });
       }
       if (url.pathname === '/api/activities/loan') {
@@ -91,10 +96,22 @@ for (const scenario of [
       }
     }
     await page.setViewportSize({ width: scenario.width, height: 900 });
-    await page.getByRole('button', { name: zh ? '我要借款' : 'Get a loan', exact: true }).click();
+    const trigger = page.getByRole('button', { name: zh ? '我要借款' : 'Get a loan', exact: true });
+    await trigger.focus();
+    await trigger.press('Enter');
+    await expect(trigger).toBeDisabled();
+    release();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('.loan-nominal')).toContainText('10,000');
+    if (scenario.width === 1440) {
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+      expect(writes).toEqual([]);
+      await trigger.press('Enter');
+      await expect(dialog).toBeVisible();
+    }
     await expect(dialog.locator('.loan-facts')).toHaveCount(0);
     const star = dialog.getByRole('button', {
       name: zh ? '查看借款明细' : 'View loan breakdown',
@@ -130,11 +147,22 @@ for (const scenario of [
     await expect(dialog.locator('.loan-details > p').last()).toBeInViewport({ ratio: 0.99 });
     await expect(dialog.locator('.loan-facts')).not.toContainText(/系数|coefficient/);
     await dialog.screenshot({ path: `../tmp/loan-details-${scenario.width}.png` });
+    const confirm = dialog.getByRole('button', {
+      name: zh ? '确认借款' : 'Confirm loan',
+      exact: true,
+    });
+    if (scenario.width === 390) {
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = '2';
+      });
+      await expect(confirm).toBeInViewport({ ratio: 0.99 });
+      const terms = dialog.locator('.loan-details > p').last();
+      await terms.evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+      await expect(terms).toBeInViewport({ ratio: 0.99 });
+    }
     await star.click();
     await expect(dialog.locator('.loan-facts')).toHaveCount(0);
-    await dialog
-      .getByRole('button', { name: zh ? '确认借款' : 'Confirm loan', exact: true })
-      .click();
+    await confirm.click();
     await expect(
       page.getByText(zh ? '借款已到账' : 'Loan received', { exact: true }),
     ).toBeVisible();
@@ -142,7 +170,11 @@ for (const scenario of [
     await expect(
       page.getByRole('button', { name: zh ? '我要借款' : 'Get a loan', exact: true }),
     ).toHaveCount(0);
-    await page.getByRole('button', { name: zh ? '借款明细' : 'Loan history', exact: true }).click();
+    const historyTrigger = page.getByRole('button', {
+      name: zh ? '借款明细' : 'Loan history',
+      exact: true,
+    });
+    await historyTrigger.click();
     const history = page.getByRole('dialog');
     await expect(history.locator('.loan-facts dd')).toHaveText([
       '10,000',
@@ -156,7 +188,17 @@ for (const scenario of [
     await expect(history.getByText(zh ? '共 1 项' : '1 item', { exact: true })).toBeVisible();
     expect(pages).toEqual(['?page=1&page_size=20']);
     expect(await history.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-    await history.getByRole('button', { name: zh ? '关闭' : 'Close', exact: true }).click();
+    const close = history.getByRole('button', { name: zh ? '关闭' : 'Close', exact: true });
+    const bottom = history.getByText(zh ? '共 1 项' : '1 item', { exact: true });
+    for (const control of [bottom, close]) {
+      await control.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expect(control).toBeInViewport({ ratio: 0.99 });
+    }
+    await close.click();
+    await expect(historyTrigger).toBeFocused();
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '';
+    });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
