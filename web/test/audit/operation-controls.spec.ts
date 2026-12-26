@@ -1,4 +1,4 @@
-import { setControlChecked } from '../controls';
+import { setControlChecked, withEnlargedView } from '../controls';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext } from '@playwright/test';
@@ -67,6 +67,31 @@ test('administrator loads inactivity execution records and opens the persisted c
     const page = await context.newPage();
     await page.goto(origin + '/inactivity-policy');
     await page.getByLabel('Execution time (optional)', { exact: true }).fill('12:00');
+    const form = page.locator('.inactivity-workspace form');
+    const summary = page.locator('.inactivity-sidebar');
+    for (const [width, zoom] of [
+      [1140, 'page'],
+      [1440, 'text'],
+      [320, 'text'],
+    ] as const) {
+      await withEnlargedView(page, width, zoom, async () => {
+        const main = (await form.boundingBox())!;
+        const aside = (await summary.boundingBox())!;
+        expect(main.width).toBeGreaterThan(240);
+        expect(aside.y).toBeGreaterThanOrEqual(main.y + main.height - 1);
+        await expect(page.getByLabel('Execution time (optional)', { exact: true })).toHaveValue(
+          '12:00',
+        );
+        expect(
+          await form
+            .locator('input[type="time"]')
+            .evaluate(
+              (e) => e.closest('.nb-field')!.scrollWidth - e.closest('.nb-field')!.clientWidth,
+            ),
+        ).toBeLessThanOrEqual(1);
+      });
+    }
+    await form.scrollIntoViewIfNeeded();
     await page.getByRole('button', { name: 'Preview accounts', exact: true }).click();
     await expect(
       page.getByRole('table', { name: 'Candidate policy preview', exact: true }),

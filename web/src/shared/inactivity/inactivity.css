@@ -1,3 +1,6 @@
+.inactivity-editor {
+  container: inactivity / inline-size;
+}
 .inactivity-panel {
   display: grid;
   gap: var(--nb-space-4);
@@ -66,14 +69,17 @@
   gap: var(--nb-space-4);
   min-width: 0;
 }
-@media (width >= 64rem) {
+.inactivity-workspace {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container inactivity (width >= 48rem) {
   .inactivity-workspace {
     grid-template-columns: minmax(0, 1.65fr) minmax(18rem, 22rem);
     align-items: start;
   }
   .inactivity-sidebar {
     position: sticky;
-    top: var(--nb-space-5);
+    top: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
   }
 }
 .inactivity-panel .nb-affix input {
@@ -95,6 +101,7 @@
 }
 .inactivity-summary p {
   margin-block: var(--nb-space-2);
+  overflow-wrap: anywhere;
 }
 .inactivity-panel pre {
   white-space: pre-wrap;
@@ -119,9 +126,9 @@
 .inactivity-panel label.nb-pager__size {
   display: flex;
 }
-@media (width < 40rem) {
+@container inactivity (width < 40rem) {
   .inactivity-panel fieldset {
-    padding: var(--nb-space-3);
+    padding: var(--nb-space-3) min(var(--nb-space-3), 4%);
   }
   .inactivity-panel dl {
     grid-template-columns: minmax(0, 1fr);
