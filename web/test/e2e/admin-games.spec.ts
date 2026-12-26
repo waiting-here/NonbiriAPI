@@ -1,4 +1,5 @@
 import { expect, test } from './test';
+import { expectReadableNumbers, withEnlargedView } from '../controls';
 import {
   assertNoSensitiveBrowserPersistence,
   assertVisibleTabRoundTrip,
@@ -480,6 +481,11 @@ test('keeps incomplete game numbers across panels and rejects a filtered price',
   const save = button('Save all changes');
   await open.click();
   const worm = page.getByLabel('Worm bait', { exact: true });
+  await withEnlargedView(page, 320, 'text', async () => {
+    await worm.fill('1234.567');
+    await expectReadableNumbers(worm, '.nb-expandable-panel');
+    await expect(worm).toHaveValue('1234.567');
+  });
   await worm.selectText();
   await worm.pressSequentially('8g00');
   expect(await worm.inputValue()).toBe('8g00');

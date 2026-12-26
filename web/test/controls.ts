@@ -109,6 +109,50 @@ export async function expectControlsInFrame(controls: Locator, frame: string) {
   expect(overflow).toEqual([]);
 }
 
+/** Check the editable space after subtracting padding, including the unit and the panel edge. */
+export async function expectReadableNumbers(inputs: Locator, container: string) {
+  await expect(inputs.first()).toBeVisible();
+  await inputs.page().evaluate(() => document.fonts.ready);
+  await expect
+    .poll(() =>
+      inputs.evaluateAll((nodes, selector) => {
+        const canvas = document.createElement('canvas').getContext('2d')!;
+        const errors: string[] = [];
+        for (const field of nodes) {
+          const el = field as HTMLInputElement;
+          const bounds = el.closest(selector)?.getBoundingClientRect();
+          const affix = el.closest('.nb-affix');
+          const box = (affix ?? el).getBoundingClientRect();
+          const style = getComputedStyle(el);
+          const room =
+            el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          const unit = affix?.querySelector('.nb-affix__unit')?.getBoundingClientRect();
+          canvas.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(
+            ' ',
+          );
+          if (
+            !bounds ||
+            box.left < Math.max(0, bounds.left) - 1 ||
+            box.right > Math.min(innerWidth, bounds.right) + 1 ||
+            box.height < 1 ||
+            room < canvas.measureText('000').width - 1 ||
+            canvas.measureText(el.value).width > room + 2 ||
+            el.scrollWidth > el.clientWidth + 1 ||
+            (unit &&
+              (unit.width < 1 ||
+                unit.left < box.left - 1 ||
+                unit.right > box.right + 1 ||
+                unit.bottom > box.bottom + 1))
+          ) {
+            errors.push(el.name || el.labels?.[0]?.textContent || el.type);
+          }
+        }
+        return errors;
+      }, container),
+    )
+    .toEqual([]);
+}
+
 export async function setControlChecked(control: Locator, checked: boolean) {
   if ((await control.isChecked()) !== checked) {
     await expect(control).toBeEnabled();

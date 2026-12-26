@@ -770,6 +770,8 @@
 }
 .nb-affix {
   display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
   align-items: stretch;
   border: 1px solid var(--nb-color-control-border);
   border-radius: var(--nb-radius-control);
@@ -781,6 +783,11 @@
   box-shadow: var(--nb-focus-ring);
 }
 .nb-affix .nb-input {
+  /* Reserve enough room for a short amount before wrapping the unit. The
+   * input takes spare space when adjacent, the unit fills its own line. */
+  flex: 1000 1 min(100%, 6rem);
+  max-inline-size: 100%;
+  padding-inline: min(0.75rem, 4%);
   border: 0;
   box-shadow: none;
   border-radius: 0;
@@ -789,11 +796,16 @@
 .nb-affix__unit {
   display: grid;
   place-items: center;
-  padding: 0 0.7rem;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 1.8rem;
+  padding: 0 min(0.7rem, 4%);
   background: var(--nb-color-surface-alt);
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   border-left: 1px solid var(--nb-color-border);
 }
 
