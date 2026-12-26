@@ -1251,7 +1251,7 @@
       "roleAction": "处理动作",
       "nameHelp": "角色名区分大小写，最多 64 个字符。",
       "addRule": "添加角色规则",
-      "removeRule": "移除第{{number}}条规则",
+      "removeRule": "移除规则 {{number}}",
       "nativeHelp": "按协议默认处理时，OpenAI 保留原角色，Anthropic 将 developer 文本合入系统消息，Gateway 拒绝 developer。",
       "conversionHelp": "转换角色会影响模型对消息的理解；服务商无法处理时，请求会失败。",
       "toolsHelp": "工具消息和结果由工具处理设置控制。",

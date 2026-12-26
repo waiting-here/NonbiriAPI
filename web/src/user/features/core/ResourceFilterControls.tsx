@@ -1,11 +1,11 @@
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
-import { Button, Field, FilterBar } from '@shared/components/ui';
+import { Button, Field, FilterBar, WrappingSelect } from '@shared/components/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchError } from '@shared/operations/useSearchError';
 import { personalNameError } from './catalogInput';
-import { useCoreCopy } from './copy';
-import { CoreEmpty, ConnectorLabel } from './components';
+import { CONNECTOR_COPY_KEYS, useCoreCopy } from './copy';
+import { CoreEmpty } from './components';
 import { useEndpointCreateOptions } from './queries';
 import type { ResourceFilters } from './resourceFilters';
 import type { ResourceFilterControl } from './useResourceFilters';
@@ -34,23 +34,18 @@ function ConnectorFilter({ control }: { control: ResourceFilterControl }) {
       error={invalid ? copy('common.invalidFilterChoice') : undefined}
     >
       {(props) => (
-        <select
+        <WrappingSelect
           {...props}
           value={invalid ? 'invalid' : (control.filters.connector_type ?? '')}
           onChange={(event) => control.update({ connector_type: event.target.value })}
-        >
-          {invalid ? (
-            <option value="invalid" disabled>
-              {copy('common.chooseFilter')}
-            </option>
-          ) : null}
-          <option value="">{t('filters.all')}</option>
-          {values.map((value) => (
-            <option key={value} value={value}>
-              <ConnectorLabel value={value} />
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(invalid
+              ? [{ value: 'invalid', label: copy('common.chooseFilter'), disabled: true }]
+              : []),
+            { value: '', label: t('filters.all') },
+            ...values.map((value) => ({ value, label: t(CONNECTOR_COPY_KEYS[value]) })),
+          ]}
+        />
       )}
     </Field>
   );
@@ -110,23 +105,18 @@ function ResourceFilterForm({ control }: { control: ResourceFilterControl }) {
       error={control.errors[field] ? copy('common.invalidFilterChoice') : undefined}
     >
       {(props) => (
-        <select
+        <WrappingSelect
           {...props}
           value={control.errors[field] ? 'invalid' : (control.filters[field] ?? '')}
           onChange={(event) => control.update({ [field]: event.target.value })}
-        >
-          {control.errors[field] ? (
-            <option value="invalid" disabled>
-              {copy('common.chooseFilter')}
-            </option>
-          ) : null}
-          <option value="">{t('filters.all')}</option>
-          {values.map(([value, text]) => (
-            <option key={value} value={value}>
-              {text}
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(control.errors[field]
+              ? [{ value: 'invalid', label: copy('common.chooseFilter'), disabled: true }]
+              : []),
+            { value: '', label: t('filters.all') },
+            ...values.map(([value, label]) => ({ value, label })),
+          ]}
+        />
       )}
     </Field>
   );

@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { USER_ORIGIN } from './ports';
 import { numberedPage } from './numbered-fixtures';
-import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
+import {
+  assertReadableSelection,
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+} from './support';
 import { expect, test } from './test';
 
 const original = JSON.parse(
@@ -82,7 +87,9 @@ for (const locale of ['en', 'zh'] as const) {
         const roleName = editor.getByRole('textbox', { name: roles.roleName });
         await expect(roleName).toBeFocused();
         await roleName.fill('developer');
-        await editor.getByRole('combobox', { name: roles.roleAction }).selectOption('system');
+        const action = editor.getByRole('combobox', { name: roles.roleAction });
+        await action.selectOption('system');
+        await assertReadableSelection(action);
         await page.getByRole('button', { name: copy.core['common.save'], exact: true }).click();
         await expect.poll(() => writes.length).toBe(1);
         await expect(editor).toHaveCount(0);

@@ -1,7 +1,12 @@
 import { credentialGrant, endpointScope } from '../fixtures/resourceScopes';
 import { numberedPage } from './numbered-fixtures';
 import { USER_ORIGIN } from './ports';
-import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
+import {
+  assertReadableSelection,
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+} from './support';
 import { expect, test } from './test';
 
 const endpoints = Array.from({ length: 23 }, (_, index) => ({
@@ -430,7 +435,9 @@ test('personal models send all filters before pagination and preserve them throu
   await form.getByRole('textbox', { name: 'Prefix', exact: true }).fill('Vendor');
   await form.getByRole('button', { name: 'Search', exact: true }).click();
   await form.getByRole('combobox', { name: 'Order' }).selectOption('ordered');
-  await form.getByRole('combobox', { name: 'Sources', exact: true }).selectOption('unconfigured');
+  const sources = form.getByRole('combobox', { name: 'Sources', exact: true });
+  await sources.selectOption('unconfigured');
+  await assertReadableSelection(sources);
   await expect
     .poll(() =>
       requests.some(

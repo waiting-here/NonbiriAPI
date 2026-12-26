@@ -1,5 +1,5 @@
 import { Button } from '@shared/components/ui/Button';
-import { Field, Fields, Fold, FormActions } from '@shared/components/ui';
+import { Field, Fields, Fold, FormActions, WrappingSelect } from '@shared/components/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@shared/operations/operations.css';
@@ -48,6 +48,7 @@ export function RolePolicyEditor({ value, onChange, disabled, idPrefix }: RolePo
   const error = buildRolePolicy(value).error;
   const hasError = Boolean(error);
   const effectiveOpen = open || hasError;
+  const actions = roleActions.map((value) => ({ value, label: t(actionKeys[value]) }));
   const updateRow = (index: number, patch: Partial<RolePolicyDraft['rules'][number]>) =>
     onChange({
       ...value,
@@ -76,19 +77,14 @@ export function RolePolicyEditor({ value, onChange, disabled, idPrefix }: RolePo
           help={t('common.rolePolicy.nativeHelp')}
         >
           {(props) => (
-            <select
+            <WrappingSelect
               {...props}
               value={value.defaultAction}
               onChange={(event) =>
                 onChange({ ...value, defaultAction: event.target.value as RoleAction })
               }
-            >
-              {roleActions.map((action) => (
-                <option key={action} value={action}>
-                  {t(actionKeys[action])}
-                </option>
-              ))}
-            </select>
+              options={actions}
+            />
           )}
         </Field>
         <div className="nb-stack">
@@ -112,19 +108,14 @@ export function RolePolicyEditor({ value, onChange, disabled, idPrefix }: RolePo
                 </Field>
                 <Field label={t('common.rolePolicy.roleAction')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={row.action}
                       onChange={(event) =>
                         updateRow(index, { action: event.target.value as RoleAction })
                       }
-                    >
-                      {roleActions.map((action) => (
-                        <option key={action} value={action}>
-                          {t(actionKeys[action])}
-                        </option>
-                      ))}
-                    </select>
+                      options={actions}
+                    />
                   )}
                 </Field>
               </Fields>
