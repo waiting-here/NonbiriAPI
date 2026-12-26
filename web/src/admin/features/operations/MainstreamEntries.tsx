@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { RERANK_FORMAT_LABEL_KEYS } from '@shared/nativeServices';
 import { Button, Field, Fold, Note, Toggle } from '@shared/components/ui';
+import { DiscoveryFormatField } from '@shared/components/DiscoveryFormatField';
 import { NativeServicesField } from '@shared/components/NativeServicesField';
 import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import {
@@ -266,30 +267,16 @@ export function MainstreamEntries({
                 />
               )}
             </Field>
-            <Field label={t('common.connections.listFormat')}>
-              {(props) => (
-                <select
-                  {...props}
-                  value={value.discovery_source!.list_format}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    onChange({
-                      ...value,
-                      discovery_source: {
-                        ...value.discovery_source!,
-                        list_format: event.target.value as DiscoveryPreset['list_format'],
-                      },
-                    })
-                  }
-                >
-                  {DISCOVERY_FORMATS.map((format) => (
-                    <option key={format} value={format}>
-                      {t(`common.connections.discoveryFormats.${format}`)}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
+            <DiscoveryFormatField
+              value={value.discovery_source!.list_format}
+              disabled={disabled}
+              onChange={(list_format) =>
+                onChange({
+                  ...value,
+                  discovery_source: { ...value.discovery_source!, list_format },
+                })
+              }
+            />
           </>
         ) : null}
       </Fold>

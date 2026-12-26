@@ -10,6 +10,7 @@ import {
   mockRoleSession,
 } from './support';
 import { expect, test } from './test';
+import { expectSingleLineActions } from '../controls';
 import { createOptions, mockConnectionResources } from './connection-fixtures';
 import enCommon from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import zhCommon from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
@@ -778,12 +779,50 @@ for (const locale of ['en', 'zh'] as const) {
     });
     await expect(modelPanel).toBeVisible();
     await shot('models-panel');
+    const previousSize = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const settings = modelPanel.getByRole('button', {
+      name: serviceUI.modelListSettings,
+      exact: true,
+    });
+    if (locale === 'zh') await expectSingleLineActions(settings);
+    await settings.click();
+    const settingsSheet = page.getByRole('dialog', { name: serviceUI.modelListSettings });
+    const format = settingsSheet.getByRole('combobox');
+    const currentLabel = settingsSheet.locator('.nb-wrapping-select__label');
+    const selected = format.locator('option:checked');
+    await expect(format).toBeVisible();
+    await expect(currentLabel).toHaveText(await selected.innerText());
+    const previousFormat = await format.inputValue();
+    await format.press('End');
+    await expect(format).not.toHaveValue(previousFormat);
+    await expect(currentLabel).toHaveText(await selected.innerText());
+    expect(
+      await currentLabel.evaluate((label) => label.scrollWidth - label.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    if (locale === 'zh')
+      await expectSingleLineActions(
+        settingsSheet.getByRole('button', { name: serviceUI.saveListSettings }),
+      );
+    await page.keyboard.press('Escape');
+    await expect(settingsSheet).toBeHidden();
     await modelPanel.getByRole('tab', { name: serviceUI.manualModels }).click();
     const manual = modelPanel.getByLabel(core['endpoints.manualModel'], {
       exact: true,
     });
     const closeModels = modelPanel.getByRole('button', { name: core['common.close'], exact: true });
     await manual.fill('draft-model');
+    if (locale === 'zh')
+      await expectSingleLineActions(
+        modelPanel.getByRole('button', { name: core['endpoints.manualAdd'], exact: true }),
+      );
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('font-size');
+    });
+    await page.setViewportSize(previousSize);
     await modelPanel.getByRole('button', { name: serviceUI.chooseManualModels }).click();
     await expect(manual).toBeHidden();
     await expect(modelPanel.getByText(serviceUI.manualListEmpty)).toBeVisible();
@@ -892,9 +931,27 @@ for (const locale of ['en', 'zh'] as const) {
     await expectUpstreamArrow(firstRoute);
     if (locale === 'zh') await page.setViewportSize({ width: 390, height: 844 });
     await shot('partial');
-    await page
-      .getByRole('button', { name: c.retryUnfinishedModels.replace('{{count}}', '1'), exact: true })
-      .click();
+    const retry = page.getByRole('button', {
+      name: c.retryUnfinishedModels.replace('{{count}}', '1'),
+      exact: true,
+    });
+    const partialSize = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    expect(
+      await retry.evaluate((button) => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        return range.getClientRects().length;
+      }),
+    ).toBeLessThanOrEqual(2);
+    await retry.click();
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('font-size');
+    });
+    await page.setViewportSize(partialSize);
     await expect(page.getByText(c.mappingSaved, { exact: true })).toHaveCount(2);
     await expect(
       entryPanel.getByRole('link', { name: serviceUI.viewModels, exact: true }),

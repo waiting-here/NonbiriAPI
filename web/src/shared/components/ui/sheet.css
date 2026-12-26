@@ -115,7 +115,7 @@
   .nb-sheet__head,
   .nb-sheet__body,
   .nb-sheet__foot {
-    padding-inline: var(--nb-space-4);
+    padding-inline: min(var(--nb-space-4), 5dvw);
   }
 
   .nb-sheet__foot {

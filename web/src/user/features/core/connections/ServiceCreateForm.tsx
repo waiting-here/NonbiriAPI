@@ -6,7 +6,7 @@ import { Field, Fold, Note, Segmented } from '@shared/components/ui';
 import { OptionCards } from '@shared/components/ui/OptionCards';
 import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import type { NativeService, RerankFormat } from '@shared/nativeServices';
-import { configurationOptions, DISCOVERY_FORMATS, type DiscoveryPreset } from '@shared/connections';
+import { configurationOptions, type DiscoveryPreset } from '@shared/connections';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   coreKeys,
@@ -20,6 +20,7 @@ import type { ConnectorType, Endpoint, EndpointCreateInput, EndpointKey } from '
 import type { Connection, Credential, DiscoverySource } from './types';
 import type { ConnectionIntent, ConnectionResult } from './resourceOperation';
 import { CredentialPicker, credentialLabel } from './CredentialPicker';
+import { DiscoveryFormatField } from '@shared/components/DiscoveryFormatField';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { useConnectionOperation } from './useConnectionOperation';
 import { PresetModels } from './PresetModels';
@@ -824,27 +825,13 @@ export function ServiceCreateForm({
                       />
                     )}
                   </Field>
-                  <Field label={t('common.connections.listFormat')}>
-                    {(props) => (
-                      <select
-                        {...props}
-                        value={customDiscovery.list_format}
-                        disabled={locked || started}
-                        onChange={(event) =>
-                          setDiscoveryOverride({
-                            ...customDiscovery,
-                            list_format: event.target.value as DiscoveryPreset['list_format'],
-                          })
-                        }
-                      >
-                        {DISCOVERY_FORMATS.map((value) => (
-                          <option key={value} value={value}>
-                            {t(`common.connections.discoveryFormats.${value}`)}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </Field>
+                  <DiscoveryFormatField
+                    value={customDiscovery.list_format}
+                    disabled={locked || started}
+                    onChange={(list_format) =>
+                      setDiscoveryOverride({ ...customDiscovery, list_format })
+                    }
+                  />
                 </>
               ) : null}
             </Fold>

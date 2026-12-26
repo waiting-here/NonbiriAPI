@@ -107,8 +107,8 @@ const dynamicCopyKeys = [
     entry(
       'common',
       `common.connections.discoveryFormats.${format}`,
-      'src/user/features/core/connections/SourceForm.tsx',
-      't(`common.connections.discoveryFormats.${value}`)',
+      'src/shared/components/DiscoveryFormatField.tsx',
+      't(`common.connections.discoveryFormats.${format}`)',
       'The directory format selector uses the explicit supported formats.',
     ),
   ),

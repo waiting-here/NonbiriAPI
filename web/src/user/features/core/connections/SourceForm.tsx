@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { DISCOVERY_FORMATS, type DiscoveryPreset } from '@shared/connections';
 import { Field, Fields, FormActions, Note } from '@shared/components/ui';
 import { credentialLabel, CredentialPicker } from './CredentialPicker';
+import { DiscoveryFormatField } from '@shared/components/DiscoveryFormatField';
 import { ConnectionOperationNotice } from './OperationNotice';
 import { connectionAPI, normalizeDiscoverySource, resourcePath } from './api';
 import { useConnectionOperation } from './useConnectionOperation';
@@ -117,22 +118,7 @@ export function SourceForm({
             />
           )}
         </Field>
-        <Field label={t('common.connections.listFormat')}>
-          {(props) => (
-            <select
-              {...props}
-              value={format}
-              disabled={locked}
-              onChange={(event) => setFormat(event.target.value as typeof format)}
-            >
-              {DISCOVERY_FORMATS.map((value) => (
-                <option key={value} value={value}>
-                  {t(`common.connections.discoveryFormats.${value}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        <DiscoveryFormatField value={format} disabled={locked} onChange={setFormat} />
       </Fields>
       {!pairSettings && credential ? (
         <Note>
