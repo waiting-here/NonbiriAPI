@@ -103,6 +103,12 @@ for (const scenario of [
     }
     await page.setViewportSize({ width: scenario.width, height: 900 });
     if (scenario.width === 390) {
+      const header = page.locator('.economy-activities-page > .nb-page-header');
+      await withEnlargedView(page, zh ? 320 : 390, 'page', async () => {
+        await expectSingleLineActions(header.locator('h1'));
+        await expectSingleLineActions(header.getByRole('link'));
+        await expectControlsInFrame(header.locator('h1, a'), '.nb-page-header');
+      });
       const choice = page.locator('.loan-promo__offer select');
       await choice.selectOption('3');
       await withEnlargedView(page, 320, 'page', async () => {
