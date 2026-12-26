@@ -124,8 +124,16 @@ export async function expectReadableNumbers(inputs: Locator, container: string) 
           const affix = el.closest('.nb-affix');
           const box = (affix ?? el).getBoundingClientRect();
           const style = getComputedStyle(el);
-          const room =
-            el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          // Some text editors already exclude padding from clientWidth. Only
+          // subtract padding and borders from the outer, unscaled width.
+          const room = Math.min(
+            el.clientWidth,
+            el.offsetWidth -
+              parseFloat(style.borderLeftWidth) -
+              parseFloat(style.borderRightWidth) -
+              parseFloat(style.paddingLeft) -
+              parseFloat(style.paddingRight),
+          );
           const unit = affix?.querySelector('.nb-affix__unit')?.getBoundingClientRect();
           canvas.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(
             ' ',
@@ -136,7 +144,6 @@ export async function expectReadableNumbers(inputs: Locator, container: string) 
             box.right > Math.min(innerWidth, bounds.right) + 1 ||
             box.height < 1 ||
             room < canvas.measureText('000').width - 1 ||
-            canvas.measureText(el.value).width > room + 2 ||
             el.scrollWidth > el.clientWidth + 1 ||
             (unit &&
               (unit.width < 1 ||

@@ -1,6 +1,7 @@
 import { formatCount } from '@shared/utils/formatNumber';
 import { Money } from '../games/Review';
 import { Field, Fields, Toggle } from '@shared/components/ui';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import type { GamesConfig } from '../operations/economy';
 import { ButtonLink } from '../operations/ButtonLink';
 import {
@@ -80,7 +81,7 @@ export function LakeFields({
                     }
                   >
                     {(props) => (
-                      <input
+                      <NumberEntry
                         {...props}
                         inputMode={pair[i] === 'coins' ? 'numeric' : 'decimal'}
                         name={'lakenotes.' + d + '.' + field}
@@ -101,7 +102,7 @@ export function LakeFields({
                   }
                 >
                   {(props) => (
-                    <input
+                    <NumberEntry
                       {...props}
                       inputMode={pair[0] === 'coins' ? 'numeric' : 'decimal'}
                       placeholder={lakeText('unlimited')}

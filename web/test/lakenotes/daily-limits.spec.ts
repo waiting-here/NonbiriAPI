@@ -1,6 +1,12 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test, expect, type BrowserContext } from '@playwright/test';
+import {
+  expectControlsInFrame,
+  expectReadableNumbers,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { directions } from '../../src/shared/lakenotes/api';
 import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import commonEn from '../../src/shared/i18n/common/en.json' with { type: 'json' };
@@ -91,6 +97,44 @@ test('daily exchange spending, configuration and remaining allowance in both scr
           .click();
         const fields = management.locator('.lake-period-form');
         await expect(fields.getByPlaceholder('Unlimited')).toHaveCount(4);
+        if (width === 390 && theme === 'light') {
+          await withEnlargedView(management, 320, 'text', async () => {
+            const amounts = fields.locator('input[inputmode]');
+            await expect(amounts).toHaveCount(12);
+            await expectReadableNumbers(amounts, '.lake-exchange-setting');
+            const history = fields.getByRole('link', { name: 'View past activity periods' });
+            await expectWholeWords(history);
+            await expectControlsInFrame(history, '.nb-expandable-panel');
+            const coins = fields.locator('[name="lakenotes.coins_to_general.daily_source_limit"]');
+            const credits = fields.locator('[name="lakenotes.coins_to_general.target_amount"]');
+            await expect(coins).toHaveValue('1000000');
+            await expect(credits).toHaveValue('0.125');
+            for (const [input, raw, formatted] of [
+              [
+                coins,
+                '340282366920938463463374607431768211455',
+                '340,282,366,920,938,463,463,374,607,431,768,211,455',
+              ],
+              [
+                credits,
+                '340282366920938463463374607431768211.455',
+                '340,282,366,920,938,463,463,374,607,431,768,211.455',
+              ],
+            ] as const) {
+              const initial = await input.inputValue();
+              await input.fill(raw);
+              const reading = input.locator('..').locator('.nb-number-entry__reading');
+              await expect(reading).toContainText(formatted);
+              await expectControlsInFrame(reading, '.lake-exchange-setting');
+              await expect(input).toHaveValue(raw);
+              await input.clear();
+              await expect(reading).toHaveCount(0);
+              await input.fill(initial);
+              await expect(input).toHaveValue(initial);
+              await expect(reading).toHaveCount(0);
+            }
+          });
+        }
         await fields.scrollIntoViewIfNeeded();
         expect(
           await management.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
