@@ -264,6 +264,24 @@ for (const [width, locale, theme] of [
     }));
     expect(layout.scroll, JSON.stringify(layout.overflow)).toBeLessThanOrEqual(layout.width);
     if (width < 640) {
+      const previous = keys.getByRole('button', { name: common.previous, exact: true });
+      const next = keys.getByRole('button', { name: common.next, exact: true });
+      const root = page.locator('html');
+      const oldSize = await root.evaluate((node) => {
+        const size = node.style.fontSize;
+        node.style.fontSize = '24px';
+        return size;
+      });
+      await expect(previous).toBeVisible();
+      await expect(next).toBeVisible();
+      const left = (await previous.boundingBox())!;
+      const right = (await next.boundingBox())!;
+      expect(Math.abs(left.y - right.y)).toBeLessThanOrEqual(1);
+      expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+      expect(right.x + right.width).toBeLessThanOrEqual(width);
+      await root.evaluate((node, size) => {
+        node.style.fontSize = size;
+      }, oldSize);
       for (const navigation of await keys
         .getByRole('navigation', { name: common.pagination })
         .all()) {

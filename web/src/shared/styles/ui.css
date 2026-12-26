@@ -2156,11 +2156,15 @@ button.nb-row:hover {
   min-width: 0;
   max-width: 100%;
 }
+.nb-pager__target > .nb-number-entry {
+  max-width: 100%;
+  margin-inline-start: var(--nb-space-2);
+}
 .nb-pager__jump {
   min-width: 0;
+  max-width: 100%;
   width: 4.5rem;
   min-height: 2.1rem;
-  margin-inline-start: var(--nb-space-2);
   padding: var(--nb-space-1) var(--nb-space-2);
 }
 .nb-pager__jump[data-long] {
@@ -2200,6 +2204,77 @@ button.nb-row:hover {
   }
   .nb-pager__pages button {
     min-width: 2.5rem;
+  }
+}
+/* The two arrows belong together even if a long range or a jump field wraps. */
+.page-pagination.nb-pager:has(.nb-pager__pages) {
+  container: numbered-pager / inline-size;
+  width: 100%;
+  padding-inline: min(var(--nb-space-4), 4%);
+}
+.nb-pager__stepper {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--nb-space-1);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.nb-pager__indices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nb-space-1);
+}
+.nb-pager__indices button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (width < 40rem) {
+  .nb-pager__indices {
+    display: none;
+  }
+}
+@container numbered-pager (width < 16rem) {
+  .nb-pager__pages,
+  .nb-pager__stepper {
+    width: 100%;
+    justify-content: center;
+  }
+  .nb-pager__stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .nb-pager__stepper > button {
+    min-width: min(2.5rem, 100%);
+  }
+  .nb-pager__mobile,
+  .nb-pager__indices {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    text-wrap: balance;
+  }
+  .nb-pager__size,
+  .nb-pager__target {
+    justify-content: center;
+  }
+  .nb-pager__notice {
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+}
+@container numbered-pager (width < 26rem) {
+  .nb-pager__target > .nb-number-entry {
+    margin-inline-start: 0;
+  }
+  .nb-pager__jump {
+    padding-inline: min(3%, var(--nb-space-2));
+  }
+  .nb-pager__jump[data-long] {
+    width: 13ch;
+  }
+  .nb-pager__jump[data-wide] {
+    width: 23ch;
   }
 }
 /* Inside a padded PanelBody, align pagination edges with the panel content. */
