@@ -89,6 +89,10 @@ func logListCountSQL(where string) string {
 			(SELECT COUNT(*) FROM request_logs) -
 			(SELECT COUNT(*) FROM request_logs WHERE completed_at<=?1)
 		END`
+	case managementLogs + logOperationClause + outcomeFilter("failed"):
+		return logOperationResultCountSQL("r.caller_result_class='failed'")
+	case managementLogs + logOperationClause + outcomeFilter("success"):
+		return logOperationResultCountSQL("r.caller_result_class='success'")
 	case managementLogs + logOperationClause:
 		// The schema enforces completed_at >= started_at for terminal
 		// requests. Only the older range needs a retention check, including
@@ -100,6 +104,19 @@ func logListCountSQL(where string) string {
 	default:
 		return "SELECT COUNT(*) FROM request_logs l " + where
 	}
+}
+
+// The operation index has retention and ordering, but not the result.
+// Look up the same row by (started_at, id) in the covering time index.
+// This avoids reading diagnostics for every matching operation or scanning
+// unrelated operations for a rare or absent service.
+func logOperationResultCountSQL(resultPredicate string) string {
+	return `SELECT COUNT(*) FROM request_logs l INDEXED BY idx_request_logs_operation_started
+		WHERE ` + logOperationSQL + `=?2 AND (l.completed_at<=?1) IS NOT TRUE
+		AND EXISTS (
+			SELECT 1 FROM request_logs r INDEXED BY idx_request_logs_started
+			WHERE r.started_at=l.started_at AND r.id=l.id AND ` + resultPredicate + `
+		)`
 }
 
 func logIDPageQuery(ctx context.Context, reader logReadQueryer, where string, args []any, requested *pagination.Request, limit int) (string, []any, *pagination.Metadata, error) {

@@ -33,12 +33,16 @@ func TestManagementLogRetentionCountBoundaries(t *testing.T) {
 	insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7002), owner, "success", 200, nil, cutoff-50, cutoff+1, 51, 0, RouteCharityChat)
 	insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7003), other, "success", 200, nil, cutoff, cutoff+1, 1, 0, RouteOpenAIEmbeddings)
 	for i := range 10 {
+		if i%2 == 0 {
+			insertLifecycleRequestLog(t, db, logOpaqueID("req_", uint64(7010+i)), other, "failed", 502, "upstream", cutoff+1, cutoff+2, 1, 0, RouteCharityChat)
+			continue
+		}
 		insertLifecycleRequestLog(t, db, logOpaqueID("req_", uint64(7010+i)), other, "success", 200, nil, cutoff+1, cutoff+2, 1, 0)
 	}
 	from := cutoff + 1
 	for _, expired := range []int{1023, 1024} {
 		if expired == 1024 {
-			insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7020), owner, "success", 200, nil, cutoff, cutoff, 0, 0)
+			insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7020), owner, "failed", 502, "upstream", cutoff, cutoff, 0, 0)
 		}
 		for _, tc := range []struct {
 			filter      ListFilter
@@ -49,6 +53,11 @@ func TestManagementLogRetentionCountBoundaries(t *testing.T) {
 			{ListFilter{Operation: "embeddings"}, 1, 0},
 			{ListFilter{Operation: "responses"}, 0, 0},
 			{ListFilter{Operation: "chat_completions", From: &from}, 10, 0},
+			{ListFilter{Operation: "chat_completions", Outcome: "success"}, 6, 1},
+			{ListFilter{Operation: "chat_completions", Outcome: "failed"}, 5, 0},
+			{ListFilter{Operation: "chat_completions", Outcome: "success", From: &from}, 5, 0},
+			{ListFilter{Operation: "embeddings", Outcome: "success"}, 1, 0},
+			{ListFilter{Operation: "embeddings", Outcome: "failed"}, 0, 0},
 		} {
 			filter := tc.filter
 			filter.Page = last
@@ -99,6 +108,25 @@ func TestManagementLogCountUsesOrderedRanges(t *testing.T) {
 	}
 }
 
+func TestOperationResultCountUsesBothCoveringIndexes(t *testing.T) {
+	f := newLifecycleLogDatabase(t)
+	db := f.store.ReadDB()
+	for _, outcome := range []string{"failed", "success"} {
+		filter := ListFilter{Operation: "embeddings", Outcome: outcome}
+		where, args, err := listPredicates(t.Context(), db, logSearchScope{role: "admin"}, 1800000000, filter, listCursor{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		query := logListCountSQL(where)
+		plan := charityQueryPlan(t, db, query, args)
+		if !strings.Contains(plan, "idx_request_logs_operation_started") || !strings.Contains(plan, "idx_request_logs_started") ||
+			strings.Contains(plan, "SCAN ") || strings.Contains(plan, "TEMP B-TREE") {
+			t.Fatal(plan)
+		}
+		assertOperationQueryDoesNotReadTable(t, db, query, args)
+	}
+}
+
 func TestManagementLogCountAndIDsShareSnapshot(t *testing.T) {
 	f := newLifecycleLogDatabase(t)
 	f.addAdminReader(t)
@@ -106,7 +134,7 @@ func TestManagementLogCountAndIDsShareSnapshot(t *testing.T) {
 	owner := seedLifecycleLogUser(t, db, "retained-snapshot", false)
 	const now = int64(1_800_000_000)
 	ctx := t.Context()
-	for i, filter := range []ListFilter{{}, {Operation: "chat_completions"}} {
+	for i, filter := range []ListFilter{{}, {Operation: "chat_completions"}, {Operation: "chat_completions", Outcome: "success"}} {
 		id := insertLifecycleRequestLog(t, db, logOpaqueID("req_", uint64(8100+i)), owner, "success", 200, nil, now-2, now-1, 1, 0)
 		scope := logSearchScope{role: "admin"}
 		tx, err := f.repo.beginSearchRead(ctx, scope)
