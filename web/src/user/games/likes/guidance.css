@@ -87,18 +87,12 @@
 .likes-reader-related section + section {
   margin-top: 1.5rem;
 }
-.likes-term {
-  display: inline;
-  border: 0;
-  border-bottom: 1px dotted currentColor;
-  border-radius: 0;
-  padding: 0 0.12em;
+.likes-glossary button.likes-term,
+.likes-game button.likes-term {
   color: var(--nb-color-accent);
-  background: transparent;
-  font: inherit;
-  font-weight: 700;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
   text-align: inherit;
-  cursor: pointer;
 }
 .likes-reader-levels {
   display: flex;

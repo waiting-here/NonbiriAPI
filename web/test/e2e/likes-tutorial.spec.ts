@@ -171,7 +171,14 @@ test('Chinese rules support related reading and versions on a narrow dark screen
   const reader = page.locator('.likes-reader');
   await expect(reader).toBeVisible();
   await reader.getByRole('button', { name: '蒸馏 II', exact: true }).click();
-  await reader.locator('.likes-reader-main .likes-term').first().click();
+  const term = reader.locator('.likes-reader-main .likes-term').first();
+  await expect(term).toHaveCSS('text-decoration-line', 'underline');
+  expect(
+    await term.evaluate(
+      (el) => getComputedStyle(el).color !== getComputedStyle(el.parentElement!).color,
+    ),
+  ).toBe(true);
+  await term.click();
   await reader.getByRole('button', { name: '← 返回上一词条' }).click();
   await expect(reader.getByRole('button', { name: '蒸馏 II', exact: true })).toHaveAttribute(
     'aria-pressed',
