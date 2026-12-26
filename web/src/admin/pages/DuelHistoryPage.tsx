@@ -2,6 +2,7 @@ import { retainQueryScope } from '@shared/query/retain';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { SimplePager } from '@shared/operations/SimplePager';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { useState } from 'react';
 import {
   Button,
@@ -314,59 +315,59 @@ export function DuelHistoryPage() {
               <>
                 <Field size="short" label={t('游戏', 'Game')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={draft.game}
                       onChange={(e) => edit({ game: e.target.value as GameID, mode: '' })}
-                    >
-                      {(['bidding', 'likes', 'gwent'] as const).map((game) => (
-                        <option key={game} value={game}>
-                          {gameLabel(game, t)}
-                        </option>
-                      ))}
-                    </select>
+                      options={(['bidding', 'likes', 'gwent'] as const).map((value) => ({
+                        value,
+                        label: gameLabel(value, t),
+                      }))}
+                    />
                   )}
                 </Field>
                 <Field size="short" label={t('数据集', 'Dataset')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={draft.dataset}
                       onChange={(e) => edit({ dataset: e.target.value as Dataset })}
-                    >
-                      <option value="recent">{t('近30天完整历史', 'Recent 30 days')}</option>
-                      <option value="anonymous">{t('长期匿名资料', 'Anonymous archive')}</option>
-                    </select>
+                      options={[
+                        { value: 'recent', label: t('近30天完整历史', 'Recent 30 days') },
+                        { value: 'anonymous', label: t('长期匿名资料', 'Anonymous archive') },
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field size="short" label={t('模式', 'Mode')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={draft.mode}
                       onChange={(e) => edit({ mode: e.target.value })}
-                    >
-                      <option value="">{t('全部模式', 'All modes')}</option>
-                      {historyModesFor(draft.game).map((mode) => (
-                        <option key={mode} value={mode}>
-                          {modeLabel(mode, t)}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: t('全部模式', 'All modes') },
+                        ...historyModesFor(draft.game).map((value) => ({
+                          value,
+                          label: modeLabel(value, t),
+                        })),
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field size="short" label={t('结果', 'Outcome')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={draft.outcome}
                       onChange={(e) => edit({ outcome: e.target.value })}
-                    >
-                      <option value="">{t('全部结果', 'All outcomes')}</option>
-                      <option value="normal">{t('分出胜负', 'Decided')}</option>
-                      <option value="draw">{t('平局', 'Draw')}</option>
-                      <option value="system_cancelled">{t('系统取消', 'System cancelled')}</option>
-                    </select>
+                      options={[
+                        { value: '', label: t('全部结果', 'All outcomes') },
+                        { value: 'normal', label: t('分出胜负', 'Decided') },
+                        { value: 'draw', label: t('平局', 'Draw') },
+                        { value: 'system_cancelled', label: t('系统取消', 'System cancelled') },
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field
@@ -387,7 +388,6 @@ export function DuelHistoryPage() {
                       type="text"
                       inputMode="numeric"
                       value={draft.version}
-                      placeholder={t('全部版本', 'All versions')}
                       onChange={(e) => edit({ version: e.target.value })}
                     />
                   )}

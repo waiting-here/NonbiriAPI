@@ -109,6 +109,73 @@ async function write(context: BrowserContext, origin: string, path: string, data
   return response.json();
 }
 
+test('game history keeps the selected game, dataset and outcome readable', async ({ browser }) => {
+  const state = fixture();
+  const context = await session(browser, 'admin', false, 'en');
+  try {
+    const page = await context.newPage();
+    for (const route of ['/games/history', '/games/blackjack/history']) {
+      await page.goto(state.admin_url + route);
+      const filters = page.locator('.nb-filter');
+      const dataset = filters.getByRole('combobox', { name: 'Dataset' });
+      await expect(dataset).toBeVisible();
+      await withEnlargedView(page, 320, 'text', async () => {
+        if (route === '/games/history') {
+          const game = filters.getByRole('combobox', { name: 'Game' });
+          await game.selectOption('gwent');
+          await assertReadableSelection(game);
+          const outcome = filters.getByRole('combobox', { name: 'Outcome' });
+          await outcome.selectOption('system_cancelled');
+          await assertReadableSelection(outcome);
+          await outcome.press('Shift+Tab');
+          await page.keyboard.press('Shift+Tab');
+          await expect(dataset).toBeFocused();
+        }
+        await dataset.press('End');
+        await expect(dataset).toHaveValue('anonymous');
+        await assertReadableSelection(dataset);
+        await dataset.press('Home');
+        await expect(dataset).toHaveValue('recent');
+      });
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('operation history keeps status labels and the cleanup scope inside its panels', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const context = await session(browser, 'admin');
+  try {
+    const page = await context.newPage();
+    await page.goto(state.admin_url + '/management-operations');
+    const records = page.locator('.management-history');
+    const clear = records.getByRole('button', { name: 'Clear all retained records' });
+    await expect(clear).toBeVisible();
+    await withEnlargedView(page, 768, 'text', async () => {
+      await expectControlsInFrame(records.getByRole('tab'), '.nb-panel');
+      await expectControlsInFrame(records.locator('td .nb-badge:visible'), '.nb-panel');
+    });
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectControlsInFrame(clear, '.nb-panel');
+      await expectWholeWords(clear);
+      const source = records.getByRole('combobox', { name: 'Source', exact: true });
+      await source.selectOption('mainstream_rule');
+      await expect(page).toHaveURL(/mh_source=mainstream_rule/);
+      await assertReadableSelection(source);
+      const outcome = records.getByRole('combobox', { name: 'Outcome', exact: true });
+      await outcome.selectOption('partial');
+      await expect(page).toHaveURL(/mh_outcome=partial/);
+      await assertReadableSelection(outcome);
+      await expect(source).toHaveValue('mainstream_rule');
+    });
+  } finally {
+    await context.close();
+  }
+});
+
 test('date filters fit their fields across desktop and narrow containers', async ({ browser }) => {
   const state = fixture();
   const context = await session(browser, 'admin');

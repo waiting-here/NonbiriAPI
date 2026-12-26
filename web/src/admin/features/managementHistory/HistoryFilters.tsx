@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Field, FilterBar, Note } from '@shared/components/ui';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { AgentTime } from '@shared/agent/AgentParts';
 import actionTitles from '../../../../../internal/managementlog/action_titles.json';
 import { historyFilterFields as filterFields, type Filter } from './api';
@@ -177,21 +178,21 @@ export function HistoryFilters({
   const select = (name: SelectName, values: string[], labelGroup: string) => (
     <Field label={t(`admin.managementHistory.fields.${name}`)} key={name}>
       {(props) => (
-        <select
+        <WrappingSelect
           {...props}
           value={filter[name] ?? ''}
           onChange={(event) => onSelect(name, event.target.value)}
-        >
-          <option value="">{t('admin.managementHistory.all')}</option>
-          {filter[name] && !values.includes(filter[name]) && (
-            <option value={filter[name]}>{filter[name]}</option>
-          )}
-          {values.map((value) => (
-            <option key={value} value={value}>
-              {t(`admin.managementHistory.${labelGroup}.${value}`, { defaultValue: value })}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: t('admin.managementHistory.all') },
+            ...(filter[name] && !values.includes(filter[name])
+              ? [{ value: filter[name], label: filter[name] }]
+              : []),
+            ...values.map((value) => ({
+              value,
+              label: t(`admin.managementHistory.${labelGroup}.${value}`, { defaultValue: value }),
+            })),
+          ]}
+        />
       )}
     </Field>
   );
@@ -255,14 +256,13 @@ export function HistoryFilters({
           <>
             <Field
               label={t('admin.managementHistory.fields.search')}
+              help={t('admin.managementHistory.searchHelp')}
               error={check ? fieldError('search') : undefined}
             >
               {(props) => (
                 <input
                   {...props}
                   type="search"
-                  placeholder={t('admin.managementHistory.example')}
-                  title={t('admin.managementHistory.searchHelp')}
                   value={draft.search ?? ''}
                   onChange={(event) => setDraft((old) => ({ ...old, search: event.target.value }))}
                 />
@@ -281,9 +281,6 @@ export function HistoryFilters({
                 <span className="nb-muted nb-small">{t('admin.managementHistory.advanced')}</span>
               </summary>
               <div className="management-history__extra">
-                <p className="management-history__filter-help nb-small nb-muted">
-                  {t('admin.managementHistory.searchHelp')}
-                </p>
                 <div className="management-history__dates">
                   <TimeInput
                     label={t('admin.managementHistory.fields.time_from')}

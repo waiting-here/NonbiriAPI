@@ -1,3 +1,16 @@
+.management-history .nb-panel__body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.management-history .nb-actions > .nb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.management-history .nb-filter__row {
+  align-items: start;
+}
 .management-history .nb-filter__row,
 .management-history__dates,
 .management-history__ids {
@@ -33,6 +46,9 @@
   padding-block: var(--nb-space-2);
 }
 .management-history__refine summary span {
+  display: inline-block;
+  max-inline-size: calc(100% - var(--nb-space-2));
+  text-wrap: balance;
   font-weight: normal;
   margin-inline-start: var(--nb-space-2);
 }
@@ -119,6 +135,7 @@
   }
   .management-history .nb-filter__actions {
     grid-column: auto;
+    margin-block-start: calc(var(--nb-font-size-sm) * 1.4 + var(--nb-space-1));
   }
 }
 @container nb-filter (width >= 45rem) {
@@ -136,6 +153,14 @@
   }
   .management-history .nb-filter__actions > button {
     flex: 1;
+  }
+}
+@container nb-filter (width < 20rem) {
+  .management-history .nb-filter__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .management-history .nb-filter__actions > button {
+    flex: 1 1 auto;
   }
 }
 @media (width < 48rem) {

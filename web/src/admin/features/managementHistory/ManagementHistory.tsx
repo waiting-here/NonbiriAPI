@@ -435,6 +435,7 @@ export function ManagementHistory({ account }: { account: string }) {
               aria-label={t('admin.managementHistory.records')}
             >
               <Tabs
+                className="nb-tabs nb-tabs--wrap"
                 label={t('admin.managementHistory.view')}
                 value={query.data?.view ?? view}
                 onChange={changeView}

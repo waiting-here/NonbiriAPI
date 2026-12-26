@@ -187,7 +187,6 @@
       "groups": "Grouped overview",
       "individual": "Individual operations",
       "all": "All",
-      "example": "Name, field or ID",
       "advanced": "Time and IDs",
       "needKind": "Include the target type when looking up a target ID.",
       "searchHelp": "Match a current or previous name, changed field, operator or record ID exactly.",
