@@ -2560,7 +2560,7 @@
       "save": "保存活动",
       "saving": "正在保存…",
       "retryHelp": "还没收到保存结果。已填内容都在，重试会核对原来的保存请求。",
-      "siteDate": "站点日期：{{date}}（UTC{{zone}}）",
+      "siteDate": "站点日期：<day>{{date}}</day><offset>（UTC{{zone}}）</offset>",
       "empty": "暂无签到活动",
       "emptyBody": "新建活动，设置日期、签到方式和奖励。",
       "tierDays": "第 {{amount}} 天",

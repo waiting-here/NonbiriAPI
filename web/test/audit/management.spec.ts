@@ -207,6 +207,30 @@ test('activity rules fit their sheet and can be abandoned without changing the f
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(login).toBeChecked({ checked: included });
     await expect(filters.locator('.activity-summary')).toHaveCount(0);
+    const intervals = page.locator('.activity-intervals');
+    await intervals.locator('summary').click();
+    const frame = intervals.getByRole('region', { name: tr.showTable, exact: true });
+    const rows = frame.locator('tbody tr');
+    await expect(rows.first()).toBeVisible();
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectWholeWords(rows.first().locator('td'));
+      const dates = rows.locator('th time');
+      expect(await dates.count()).toBeGreaterThan(0);
+      expect(
+        await dates.evaluateAll((items) =>
+          items.every((el) => {
+            const range = new Range();
+            range.selectNodeContents(el);
+            return new Set(Array.from(range.getClientRects(), (b) => Math.round(b.top))).size === 1;
+          }),
+        ),
+      ).toBe(true);
+      await frame.focus();
+      await frame.press('End');
+      await expect(rows.last().locator('td').last()).toBeInViewport();
+      await frame.press('Home');
+      await expect(dates.first()).toBeInViewport();
+    });
   } finally {
     await context.close();
   }

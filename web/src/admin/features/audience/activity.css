@@ -113,6 +113,10 @@
 .activity-asof {
   font-size: 0.8rem;
 }
+.activity-asof span {
+  display: inline-block;
+  max-width: 100%;
+}
 .activity-dates {
   align-items: end;
 }
@@ -364,7 +368,7 @@
   color: var(--act-ink);
 }
 .activity-intervals > div {
-  max-height: 20rem;
+  max-height: min(20rem, 65dvh);
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -670,6 +674,65 @@
   .activity-intervals :is(th, td) {
     font-size: 0.8rem;
     padding: 0.35rem;
+  }
+}
+.activity-intervals .activity-interval-label {
+  display: none;
+}
+.activity-intervals table {
+  overflow-wrap: normal;
+}
+.activity-intervals [scope='row'] time {
+  white-space: nowrap;
+}
+@container audience (width < 31rem) {
+  .activity-intervals table,
+  .activity-intervals tbody {
+    display: block;
+  }
+  .activity-intervals thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .activity-intervals tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--nb-space-3);
+    gap: var(--nb-space-2);
+    border-bottom: var(--act-edge);
+  }
+  .activity-intervals tbody tr > :is(th, td) {
+    min-width: 0;
+    padding: 0;
+    text-align: start;
+    border: none;
+    overflow-wrap: anywhere;
+    font-size: var(--nb-font-size-sm);
+  }
+  .activity-intervals [scope='row'] time {
+    white-space: normal;
+  }
+  .activity-intervals tbody th {
+    display: block;
+  }
+  .activity-intervals tbody td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.15rem 0.5rem;
+  }
+  .activity-intervals .activity-interval-label {
+    display: block;
+    color: var(--act-muted);
+    text-wrap: balance;
+  }
+  .activity-intervals td > span:last-child {
+    text-align: end;
+    margin-inline-start: auto;
   }
 }
 @container audience (max-width:31rem) {

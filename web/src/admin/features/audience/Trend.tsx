@@ -207,16 +207,16 @@ export function Trend({
         <summary>
           {tr('showTable')} · {trend.length}
         </summary>
-        <div>
+        <div role="region" aria-label={tr('showTable')} tabIndex={0}>
           <table>
             <thead>
               <tr>
-                <th>{tr('time')}</th>
-                <th>{tr('people')}</th>
+                <th scope="col">{tr('time')}</th>
+                <th scope="col">{tr('people')}</th>
                 {cleanup && (
                   <>
-                    <th>{tr('decayed')}</th>
-                    <th>{tr('protected')}</th>
+                    <th scope="col">{tr('decayed')}</th>
+                    <th scope="col">{tr('protected')}</th>
                   </>
                 )}
               </tr>
@@ -227,14 +227,18 @@ export function Trend({
                   <th scope="row">
                     <ReportPeriod dates={periodDates(w)} />
                   </th>
-                  <td>
-                    {format(dataForPeriod(w))}
-                    {note(w) && <small>{note(w)}</small>}
-                  </td>
+                  <IntervalValue
+                    label={tr('people')}
+                    value={format(dataForPeriod(w))}
+                    note={note(w)}
+                  />
                   {cleanup && (
                     <>
-                      <td>{format(cleanup.trend[i].decay)}</td>
-                      <td>{format(cleanup.trend[i].protection)}</td>
+                      <IntervalValue label={tr('decayed')} value={format(cleanup.trend[i].decay)} />
+                      <IntervalValue
+                        label={tr('protected')}
+                        value={format(cleanup.trend[i].protection)}
+                      />
                     </>
                   )}
                 </tr>
@@ -244,6 +248,20 @@ export function Trend({
         </div>
       </details>
     </div>
+  );
+}
+
+function IntervalValue({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <td>
+      <span className="activity-interval-label" aria-hidden="true">
+        {label}
+      </span>
+      <span>
+        {value}
+        {note && <small>{note}</small>}
+      </span>
+    </td>
   );
 }
 

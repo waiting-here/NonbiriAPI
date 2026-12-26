@@ -2560,7 +2560,7 @@
       "save": "Save activity",
       "saving": "Saving…",
       "retryHelp": "No save confirmation yet. Your entries are intact. Retry to check the same save.",
-      "siteDate": "Site date: {{date}} (UTC{{zone}})",
+      "siteDate": "Site date: <day>{{date}}</day> <offset>(UTC{{zone}})</offset>",
       "empty": "No sign-in activities",
       "emptyBody": "Create an activity to set its dates, counting method and rewards.",
       "tierDays": "Day {{amount}}",

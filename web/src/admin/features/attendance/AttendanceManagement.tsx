@@ -4,7 +4,7 @@ import { clearStationSession } from '@shared/charityManagement';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EmptyState, ErrorState, LoadingState, SectionHead } from '@shared/components/States';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
@@ -253,10 +253,16 @@ function AttendanceEditor({
           else close();
         }}
         busy={busy}
-        description={t('admin.attendance.siteDate', {
-          date: siteDate,
-          zone: formatOffset(zone * 60),
-        })}
+        description={
+          <Trans
+            i18nKey="admin.attendance.siteDate"
+            values={{ date: siteDate, zone: formatOffset(zone * 60) }}
+            components={{
+              day: <time className="attendance-date" dateTime={siteDate} />,
+              offset: <span className="attendance-zone" />,
+            }}
+          />
+        }
         footer={
           <div className="attendance-editor__save">
             <div>
@@ -650,8 +656,13 @@ export function AttendanceManagement({
       cell: 'meta',
       render: (period) => (
         <span>
-          <time dateTime={period.start_date}>{period.start_date}</time> —{' '}
-          <time dateTime={period.end_date}>{period.end_date}</time>
+          <time className="attendance-date" dateTime={period.start_date}>
+            {period.start_date}
+          </time>{' '}
+          —{' '}
+          <time className="attendance-date" dateTime={period.end_date}>
+            {period.end_date}
+          </time>
         </span>
       ),
     },

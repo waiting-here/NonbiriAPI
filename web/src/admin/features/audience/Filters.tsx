@@ -30,6 +30,7 @@ export function Filters({
   const copy = useStatsCopy();
   const { tr } = copy;
   const { period, today, filter, offset_minutes } = report;
+  const stamp = offset_minutes == null ? undefined : siteStamp(report.now, offset_minutes);
   const [builder, setBuilder] = useState(false);
   const [dates, setDates] = useState(false);
   const [start, setStart] = useState(period.from);
@@ -97,9 +98,13 @@ export function Filters({
             {selected < 0 ? <ReportPeriod dates={periodDates(period)} /> : tr('dateRange')}
           </Button>
         </div>
-        {offset_minutes != null && (
+        {stamp && offset_minutes != null && (
           <span className="activity-asof">
-            {tr('site')} · {siteStamp(report.now, offset_minutes)} {utcLabel(offset_minutes)}
+            {tr('site')} ·{' '}
+            <time dateTime={stamp.replace(' ', 'T')}>
+              <span>{stamp.slice(0, 10)}</span> {stamp.slice(11)}
+            </time>{' '}
+            <span>{utcLabel(offset_minutes)}</span>
           </span>
         )}
       </div>

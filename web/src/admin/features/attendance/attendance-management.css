@@ -4,6 +4,13 @@
   gap: var(--nb-space-4);
   min-width: 0;
 }
+.attendance-date,
+.attendance-zone {
+  display: inline-block;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 .attendance-management__list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
