@@ -945,6 +945,15 @@ test('long log filter selections remain readable and keyboard changes retain oth
         }),
       ).toBe(true);
     }
+    if (width === 390) {
+      const outcome = filters.locator('select[name="outcome"]');
+      await outcome.selectOption('failed');
+      const short = (await outcome.boundingBox())!;
+      const long = (await operation.boundingBox())!;
+      expect(Math.abs(short.y - long.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(short.height - long.height)).toBeLessThanOrEqual(1);
+      await outcome.selectOption(values.outcome);
+    }
     await expectPageToFit(page);
   }
   await operation.focus();
@@ -1074,6 +1083,12 @@ for (const role of ['admin', 'steward', 'user'] as const)
         await expectPageToFit(page);
         await expect(page.locator('.log-filters .nb-filter__more > summary')).toBeVisible();
         await expect(page.locator('.log-filters .nb-filter__fields')).toBeHidden();
+        if (width === 390) {
+          const outcome = await page.locator('.log-filters select[name=outcome]').boundingBox();
+          const operation = await page.locator('.log-filters select[name=operation]').boundingBox();
+          expect(Math.abs(outcome!.y - operation!.y)).toBeLessThanOrEqual(1);
+          expect(outcome!.x + outcome!.width).toBeLessThan(operation!.x);
+        }
         if (role !== 'user') {
           const filters = page.getByTestId('log-filters');
           const discord = filters.getByRole('textbox', { name: 'Discord ID', exact: true });

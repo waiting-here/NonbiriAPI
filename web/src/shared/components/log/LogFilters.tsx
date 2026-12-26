@@ -276,12 +276,18 @@ export function LogFilters({
       ? [{ value, label: value }, ...options]
       : options;
   }
+  const code = drafts.error_code?.trim() ?? '';
+  const codeHint =
+    /^[1-5][0-9]{2}$/.test(code) && !drafts.status?.trim()
+      ? t('logs.numericErrorCodeHint', { code, field: t('logs.httpStatus') })
+      : undefined;
   const renderFields = (values: readonly LogFilterField[]) =>
     values.map((field) => (
       <Field
         key={field.name}
         label={field.label}
         size={field.options || field.inputMode === 'numeric' ? 'short' : undefined}
+        help={field.name === 'error_code' ? codeHint : undefined}
         error={errors[field.name]}
       >
         {(props) => (

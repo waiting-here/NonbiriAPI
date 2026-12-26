@@ -877,6 +877,7 @@ function ScopedRoleLogPanel({
       name: 'error_code',
       label: t('logs.errorCode'),
       ariaLabel: t('logs.errorCode'),
+      placeholder: t('logs.errorCodeExample'),
     });
     values.push({
       name: 'status',

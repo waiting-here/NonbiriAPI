@@ -105,7 +105,8 @@
   }
 }
 @container nb-filter (width >= 82rem) {
-  .log-filter-dates {
+  /* Keep multi-line time zone warnings out of the other fields' control row. */
+  .log-filter-dates:not(:has(.time-input-hint)) {
     grid-column: span 2;
   }
 }
@@ -190,6 +191,17 @@
     padding-inline: var(--nb-space-2);
     min-height: 2.5rem;
     font-size: var(--nb-font-size-sm);
+  }
+}
+/* On phones, share a row when each select can still fit its label and arrow. */
+@container nb-filter (18rem <= width < 60rem) {
+  .log-filters
+    .nb-filter__row
+    .nb-filter__search
+    > .nb-field.nb-field--filter:has(.nb-wrapping-select) {
+    flex-basis: calc(50% - var(--nb-space-2));
+    align-self: stretch;
+    grid-template-rows: auto 1fr;
   }
 }
 @container inspection-list (width < 18rem) {

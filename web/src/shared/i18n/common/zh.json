@@ -4405,6 +4405,8 @@
     "httpStatus": "本站最终状态码",
     "statusDifference": "本站发出了 HTTP {{sent}}，最终记录的状态码为 {{final}}。",
     "statusExample": "例如 429",
+    "errorCodeExample": "例如 upstream",
+    "numericErrorCodeHint": "查状态时，请把 {{code}} 移到「{{field}}」。",
     "invalidStatus": "请输入 100 至 599 之间的三位 HTTP 状态码。",
     "invalidNumericID": "请核对数字编号，最多 19 位，不能以 0 开头。",
     "invalidCode": "请只用小写英文字母、数字或下划线，最多 64 个字符。",

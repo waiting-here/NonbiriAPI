@@ -4405,6 +4405,8 @@
     "httpStatus": "Final status code",
     "statusDifference": "This site sent HTTP {{sent}}. The final status recorded here was {{final}}.",
     "statusExample": "e.g. 429",
+    "errorCodeExample": "e.g. upstream",
+    "numericErrorCodeHint": "To filter by status {{code}}, move this number to “{{field}}”.",
     "invalidStatus": "Enter a three-digit HTTP status code from 100 to 599.",
     "invalidNumericID": "Check the numeric ID. Use up to 19 digits with no leading zero.",
     "invalidCode": "Use up to 64 lowercase letters, digits or underscores.",

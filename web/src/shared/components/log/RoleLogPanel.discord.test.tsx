@@ -124,6 +124,48 @@ it.each(scenarios)(
   },
 );
 
+it.each([
+  ...scenarios,
+  { role: 'user', station: 'user', accountRole: 'user', root: '/api/logs' } as const,
+])(
+  'distinguishes numeric error codes from final statuses for $accountRole',
+  async ({ role, station, accountRole, root }) => {
+    const fetchMock = installEmptyLogs();
+    await renderWithProviders(<RoleLogPanel accountId="viewer" role={role} />, {
+      station,
+      role: accountRole,
+      route: '/logs?error_code=503',
+    });
+    const form = screen.getByTestId('log-filters');
+    const code = within(form).getByLabelText('Error code');
+    const status = within(form).getByLabelText('Final status code');
+    expect(code).toHaveValue('503');
+    expect(code).toHaveAccessibleDescription(/503.*Final status code/);
+    expect(code).not.toHaveAttribute('aria-invalid', 'true');
+    expect(code).toHaveAttribute('placeholder', 'e.g. upstream');
+    expect(status).toHaveValue('');
+    const queries = () =>
+      fetchMock.mock.calls
+        .map(([input]) => new URL(String(input), window.location.origin))
+        .filter((url) => url.pathname === root)
+        .map((url) => url.searchParams);
+    await waitFor(() => expect(queries()).toHaveLength(1));
+    expect(queries()[0].get('error_code')).toBe('503');
+    expect(queries()[0].has('status')).toBe(false);
+    fireEvent.change(code, { target: { value: '600' } });
+    expect(code).not.toHaveAccessibleDescription();
+    fireEvent.change(code, { target: { value: '429' } });
+    expect(code).toHaveAccessibleDescription(/429.*Final status code/);
+    fireEvent.change(status, { target: { value: '502' } });
+    expect(code).not.toHaveAccessibleDescription();
+    expect(queries()).toHaveLength(1);
+    fireEvent.submit(form);
+    await waitFor(() => expect(queries()).toHaveLength(2));
+    expect(queries()[1].get('error_code')).toBe('429');
+    expect(queries()[1].get('status')).toBe('502');
+  },
+);
+
 it('does not broaden a reversed time on unrelated edits and repairs it with a quick range', async () => {
   const fetchMock = installEmptyLogs();
   const view = await renderWithProviders(
