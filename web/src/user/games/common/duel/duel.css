@@ -183,6 +183,15 @@
   min-height: 44px;
   min-width: 44px;
 }
+.duel-dialog .duel-actions > button {
+  max-width: 100%;
+  min-width: min(100%, 44px);
+  padding-inline: min(3%, 0.85rem);
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .duel-round {
   padding: var(--nb-space-3) 0;
   border-bottom: 1px solid var(--nb-color-border);

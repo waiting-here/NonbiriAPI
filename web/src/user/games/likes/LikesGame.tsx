@@ -724,12 +724,14 @@ export function LikesGame(context: DuelLobbyContext) {
         />
       )}
       {log && logSession && c && (
-        <DuelDialog title={text('likes.roundLog')} onClose={closeLog} className="likes-glossary">
+        <DuelDialog
+          title={text('likes.roundLog')}
+          onClose={closeLog}
+          className="likes-glossary likes-log-dialog"
+        >
           <div className="likes-log-return">
-            <span>
-              {current ? text('likes.theGameClockContinues') : text('likes.completed')}{' '}
-              {current ? `${remaining ?? '—'}s` : ''}
-            </span>
+            <span>{current ? text('likes.theGameClockContinues') : text('likes.completed')}</span>
+            {current && <strong>{remaining ?? '—'}s</strong>}
             <button type="button" onClick={closeLog}>
               {text('likes.returnToBattle')}
             </button>
