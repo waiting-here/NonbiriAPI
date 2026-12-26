@@ -1,0 +1,147 @@
+package logapi
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/pagination"
+)
+
+func TestManagementLogRetentionCountBoundaries(t *testing.T) {
+	f := newLifecycleLogDatabase(t)
+	f.addAdminReader(t)
+	db := f.store.DB()
+	owner := seedLifecycleLogUser(t, db, "retained-owner", false)
+	other := seedLifecycleLogUser(t, db, "retained-other", false)
+	const cutoff = int64(1_800_000_200)
+	f.repo.now = func() time.Time { return time.Unix(cutoff+requestLogRetentionSeconds, 0) }
+	last := &pagination.Request{Page: 99, Size: 10}
+	ctx := t.Context()
+	empty, err := f.repo.ListAdmin(ctx, ListFilter{Page: last})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLogPagination(t, empty.Pagination, 1, 10, 0)
+
+	// The seed completes by cutoff-97. Exercise both sides of the
+	// bounded expiry probe without advancing the clock.
+	seedOperationScale(t, db, 1, 1023, owner, false)
+	insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7001), owner, nil, nil, nil, cutoff-80, nil, 0, 0)
+	insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7002), owner, "success", 200, nil, cutoff-50, cutoff+1, 51, 0, RouteCharityChat)
+	insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7003), other, "success", 200, nil, cutoff, cutoff+1, 1, 0, RouteOpenAIEmbeddings)
+	for i := range 10 {
+		insertLifecycleRequestLog(t, db, logOpaqueID("req_", uint64(7010+i)), other, "success", 200, nil, cutoff+1, cutoff+2, 1, 0)
+	}
+	from := cutoff + 1
+	for _, expired := range []int{1023, 1024} {
+		if expired == 1024 {
+			insertLifecycleRequestLog(t, db, logOpaqueID("req_", 7020), owner, "success", 200, nil, cutoff, cutoff, 0, 0)
+		}
+		for _, tc := range []struct {
+			filter      ListFilter
+			total, self int64
+		}{
+			{ListFilter{}, 13, 2},
+			{ListFilter{Operation: "chat_completions"}, 12, 2},
+			{ListFilter{Operation: "embeddings"}, 1, 0},
+			{ListFilter{Operation: "responses"}, 0, 0},
+			{ListFilter{Operation: "chat_completions", From: &from}, 10, 0},
+		} {
+			filter := tc.filter
+			filter.Page = last
+			admin, err := f.repo.ListAdmin(ctx, filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			steward, err := f.repo.ListSteward(ctx, owner, filter, allowLogStewardRead{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			user, err := f.repo.ListUser(ctx, owner, filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			page := max(1, (tc.total+9)/10)
+			requireLogPagination(t, admin.Pagination, page, 10, tc.total)
+			requireLogPagination(t, steward.Pagination, page, 10, tc.total)
+			requireLogPagination(t, user.Pagination, 1, 10, tc.self)
+			want := int(tc.total - 10*(page-1))
+			if len(admin.Data) != want || len(steward.Data) != want || len(user.Data) != int(tc.self) {
+				t.Fatalf("expired=%d filter=%+v lengths=%d/%d/%d", expired, filter, len(admin.Data), len(steward.Data), len(user.Data))
+			}
+		}
+	}
+}
+
+func TestManagementLogCountUsesOrderedRanges(t *testing.T) {
+	f := newLifecycleLogDatabase(t)
+	db := f.store.ReadDB()
+	for _, tc := range []struct {
+		filter ListFilter
+		index  string
+	}{
+		{ListFilter{}, "idx_request_logs_retention"},
+		{ListFilter{Operation: "chat_completions"}, "idx_request_logs_operation_started"},
+	} {
+		where, args, err := listPredicates(t.Context(), db, logSearchScope{role: "admin"}, 1800000000, tc.filter, listCursor{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		query := logListCountSQL(where)
+		plan := charityQueryPlan(t, db, query, args)
+		if strings.Count(plan, "SEARCH") < 2 || strings.Count(plan, tc.index) < 2 || strings.Contains(plan, "TEMP B-TREE") {
+			t.Fatal(plan)
+		}
+		assertOperationQueryDoesNotReadTable(t, db, query, args)
+	}
+}
+
+func TestManagementLogCountAndIDsShareSnapshot(t *testing.T) {
+	f := newLifecycleLogDatabase(t)
+	f.addAdminReader(t)
+	db := f.store.DB()
+	owner := seedLifecycleLogUser(t, db, "retained-snapshot", false)
+	const now = int64(1_800_000_000)
+	ctx := t.Context()
+	for i, filter := range []ListFilter{{}, {Operation: "chat_completions"}} {
+		id := insertLifecycleRequestLog(t, db, logOpaqueID("req_", uint64(8100+i)), owner, "success", 200, nil, now-2, now-1, 1, 0)
+		scope := logSearchScope{role: "admin"}
+		tx, err := f.repo.beginSearchRead(ctx, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		where, args, err := listPredicates(ctx, tx, scope, now, filter, listCursor{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		requested := &pagination.Request{Page: 1, Size: 10}
+		query, values, meta, err := logIDPageQuery(ctx, tx, where, args, requested, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireLogPagination(t, meta, 1, 10, 1)
+		if _, err = db.Exec("DELETE FROM request_logs WHERE id=?", id); err != nil {
+			t.Fatal(err)
+		}
+		newer := insertLifecycleRequestLog(t, db, logOpaqueID("req_", uint64(8200+i)), owner, "success", 200, nil, now-1, now, 1, 0)
+		var got, started int64
+		if err = tx.QueryRowContext(ctx, query, values...).Scan(&got, &started); err != nil || got != id || started != now-2 {
+			t.Fatalf("count/ID snapshot changed: %d %d %v", got, started, err)
+		}
+		if err = tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Exec("DELETE FROM request_logs WHERE id=?", newer); err != nil {
+			t.Fatal(err)
+		}
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, _, _, err := logIDPageQuery(canceled, f.store.ReadDB(), where, args, requested, 0); !errors.Is(err, context.Canceled) {
+			t.Fatalf("count cancellation = %v", err)
+		}
+	}
+}

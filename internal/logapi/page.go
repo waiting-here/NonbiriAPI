@@ -72,8 +72,38 @@ func logPageQuery(ctx context.Context, reader logReadQueryer, selection, countSe
 
 const logListOrder = ` ORDER BY l.started_at DESC,l.id DESC`
 
+// Use only exact management predicates. Owner, cursor and other filter
+// conditions always stay on the same WHERE clause as their page of IDs.
+func logListCountSQL(where string) string {
+	switch where {
+	case managementLogs:
+		// If the expiry backlog is small, SQLite can count the whole tree
+		// and subtract the expired prefix. Bound that shortcut to 1023 rows.
+		// Either branch includes pending rows and excludes the cutoff itself.
+		return `SELECT CASE WHEN EXISTS(
+			SELECT 1 FROM request_logs WHERE completed_at<=?1 LIMIT 1 OFFSET 1023
+		) THEN
+			(SELECT COUNT(*) FROM request_logs WHERE completed_at IS NULL) +
+			(SELECT COUNT(*) FROM request_logs WHERE completed_at>?1)
+		ELSE
+			(SELECT COUNT(*) FROM request_logs) -
+			(SELECT COUNT(*) FROM request_logs WHERE completed_at<=?1)
+		END`
+	case managementLogs + logOperationClause:
+		// The schema enforces completed_at >= started_at for terminal
+		// requests. Only the older range needs a retention check, including
+		// requests still running and ones that finished after the cutoff.
+		return `SELECT
+			(SELECT COUNT(*) FROM request_logs l WHERE ` + logOperationSQL + `=?2 AND l.started_at>?1) +
+			(SELECT COUNT(*) FROM request_logs l WHERE ` + logOperationSQL + `=?2 AND l.started_at<=?1
+			 AND (l.completed_at<=?1) IS NOT TRUE)`
+	default:
+		return "SELECT COUNT(*) FROM request_logs l " + where
+	}
+}
+
 func logIDPageQuery(ctx context.Context, reader logReadQueryer, where string, args []any, requested *pagination.Request, limit int) (string, []any, *pagination.Metadata, error) {
-	return logPageQuery(ctx, reader, `SELECT l.id,l.started_at FROM request_logs l `+where, `SELECT COUNT(*) FROM request_logs l `+where, logListOrder, args, requested, limit)
+	return logPageQuery(ctx, reader, `SELECT l.id,l.started_at FROM request_logs l `+where, logListCountSQL(where), logListOrder, args, requested, limit)
 }
 
 // Export selection has the same narrow-page boundary as interactive lists.

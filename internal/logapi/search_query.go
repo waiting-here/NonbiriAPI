@@ -29,14 +29,18 @@ func (s logSearchScope) valid() bool {
 	}
 }
 
+// A single predicate keeps paged IDs on their ordered index, even for a
+// short time range. Requests without a completion time are always visible.
+const retainedLog = "COALESCE(l.completed_at>?,1)"
+const managementLogs = "WHERE " + retainedLog
+
+var logOperationClause = " AND " + logOperationSQL + "=?"
+
 func (s logSearchScope) visibleLogs(now int64) (string, []any) {
-	// Incomplete requests stay visible. A single expression avoids a
-	// multi-index OR scan of the retention index for every short time range.
-	const retained = "COALESCE(l.completed_at>?,1)"
 	if s.role == "user" {
-		return "WHERE l.user_id=? AND " + retained, []any{s.actorID, now - requestLogRetentionSeconds}
+		return "WHERE l.user_id=? AND " + retainedLog, []any{s.actorID, now - requestLogRetentionSeconds}
 	}
-	return "WHERE " + retained, []any{now - requestLogRetentionSeconds}
+	return managementLogs, []any{now - requestLogRetentionSeconds}
 }
 
 // Count, ID discovery and synchronous cursor reads use the same normalized
@@ -44,7 +48,7 @@ func (s logSearchScope) visibleLogs(now int64) (string, []any) {
 func listPredicates(ctx context.Context, reader logReadQueryer, scope logSearchScope, now int64, filter ListFilter, cursor listCursor) (string, []any, error) {
 	query, args := scope.visibleLogs(now)
 	if useOperationRange(filter) {
-		query += " AND " + logOperationSQL + "=?"
+		query += logOperationClause
 		args = append(args, filter.Operation)
 	}
 	query += phaseFilter(filter.Phase) + outcomeFilter(filter.Outcome)
