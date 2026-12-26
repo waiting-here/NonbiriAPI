@@ -10,6 +10,7 @@ import {
   type Page,
   type TestInfo,
 } from '@playwright/test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import common from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import type { CharityModel } from '../../src/shared/operations/charity';
 import type { CharityPriceTemplate } from '../../src/shared/operations/charityPriceTemplates';
@@ -196,6 +197,38 @@ test('administrator saves timezone, overnight and full-day periods through norma
     await first.getByLabel(copy.end, { exact: true }).fill('02:00');
     await first.getByLabel(copy.percent, { exact: true }).fill('0');
     await expect(first.getByText(copy.overnight, { exact: true })).toBeVisible();
+    await withEnlargedView(page, 320, 'text', async () => {
+      const clocks = first.locator('input[type="time"]');
+      await expect(clocks).toHaveCount(2);
+      await expectControlsInFrame(
+        page.locator('.charity-model-access-routing .nb-toggle'),
+        '.nb-fields__grid',
+      );
+      await expectWholeWords(first.locator('button, label'));
+      await expectControlsInFrame(clocks, '.nb-field');
+      // scrollWidth does not reveal clipped AM/PM segments inside the native picker.
+      const clipped = await clocks.evaluateAll(
+        (inputs) =>
+          inputs.filter((input) => {
+            const sample = input.cloneNode() as HTMLInputElement;
+            sample.removeAttribute('id');
+            sample.removeAttribute('name');
+            Object.assign(sample.style, {
+              position: 'fixed',
+              visibility: 'hidden',
+              width: 'max-content',
+              paddingInline: getComputedStyle(input).paddingInline,
+              minWidth: '0',
+              maxWidth: 'none',
+            });
+            input.after(sample);
+            const natural = sample.getBoundingClientRect().width;
+            sample.remove();
+            return input.getBoundingClientRect().width + 1 < natural;
+          }).length,
+      );
+      expect(clipped).toBe(0);
+    });
     await first.getByRole('checkbox', { name: copy.allDay, exact: true }).check();
     await expect(first.getByRole('checkbox', { name: copy.endOfDay, exact: true })).toBeChecked();
     await first.getByRole('checkbox', { name: copy.allDay, exact: true }).uncheck();

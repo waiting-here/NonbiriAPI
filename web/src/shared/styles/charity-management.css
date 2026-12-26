@@ -91,15 +91,13 @@
 .charity-management .charity-settings input {
   max-width: none;
 }
-.charity-model-access-routing {
-  container: model-access / inline-size;
+.charity-model-access-routing .nb-toggle {
+  flex-wrap: wrap;
+  row-gap: var(--nb-space-2);
 }
-@container model-access (width < 10rem) {
-  .charity-model-access-routing .nb-toggle {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--nb-space-2);
-  }
+.charity-model-access-routing .nb-toggle__text {
+  flex: 1 1 6.5rem;
+  overflow-wrap: anywhere;
 }
 .charity-management .charity-model-levels {
   min-width: 0;

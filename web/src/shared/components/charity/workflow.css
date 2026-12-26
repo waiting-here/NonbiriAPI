@@ -230,7 +230,7 @@
   gap: var(--nb-space-3);
   min-width: 0;
   margin: 0;
-  padding: var(--nb-space-3);
+  padding: var(--nb-space-3) clamp(1%, (100% - 10rem) / 2, var(--nb-space-3));
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-md);
 }
@@ -255,6 +255,57 @@
 .nb-recurring-discount input {
   min-width: 0;
   max-width: 100%;
+}
+
+.nb-recurring-discount__weekdays > .nb-actions {
+  grid-column: 1 / -1;
+}
+.nb-recurring-discount__weekdays > .nb-actions > .nb-btn {
+  padding-inline: var(--nb-space-2);
+}
+.nb-recurring-discount .nb-choice-row__content > strong {
+  text-wrap: balance;
+}
+
+/* Leave room for the native picker, including its AM/PM field, before adding insets. */
+.nb-price-config-fields .nb-fold:not(.nb-fold--plain) > .nb-fold__body:has(.nb-recurring-discount) {
+  padding-inline: clamp(1.5%, (100% - 12rem)/2, min(var(--nb-space-5), 6vw));
+}
+
+.nb-recurring-discount input[type='time'] {
+  padding-inline: clamp(0.125rem, (100% - 9rem)/2, var(--nb-space-3));
+}
+.nb-recurring-discount .nb-choice-row {
+  padding-inline: min(0.4rem, 4%);
+  gap: var(--nb-space-2);
+}
+.nb-recurring-discount__period > .nb-choice-row,
+.nb-recurring-discount__period .nb-form > .nb-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: var(--nb-space-1);
+}
+.nb-recurring-discount__period > .nb-choice-row .nb-choice-row__content,
+.nb-recurring-discount__period .nb-form > .nb-choice-row .nb-choice-row__content {
+  flex: 1 1 9.5rem;
+}
+.nb-price-fields-section > .nb-toggle,
+.nb-price-config-fields .nb-toggle {
+  flex-wrap: wrap;
+  row-gap: var(--nb-space-2);
+}
+.nb-price-fields-section > .nb-toggle .nb-toggle__text,
+.nb-price-config-fields .nb-toggle__text {
+  flex: 1 1 12.5rem;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.nb-price-config-fields .nb-fold:not(.nb-fold--plain) > summary {
+  padding-inline: min(var(--nb-space-5), 3.5%);
+  gap: min(var(--nb-space-3), 3%);
+}
+.nb-price-config-fields .nb-fold__title strong {
+  text-wrap: balance;
 }
 
 .nb-price-review {
