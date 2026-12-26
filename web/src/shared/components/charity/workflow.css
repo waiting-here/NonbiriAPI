@@ -1,3 +1,31 @@
+.nb-channel-presets .nb-panel__body {
+  container: binding-presets / inline-size;
+}
+
+@container binding-presets (width < 38rem) {
+  .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
+}
+
+.nb-channel-presets .nb-form > .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.nb-channel-presets .nb-field__label {
+  text-wrap: balance;
+}
+
+@container binding-presets (width < 16rem) {
+  .nb-form > .nb-btn {
+    padding-inline: min(var(--nb-space-2), 4%);
+  }
+}
+
 .nb-workflow-id,
 .charity-binding-picker .charity-binding-selection strong {
   min-width: 0;

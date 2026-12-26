@@ -586,6 +586,38 @@ test('administrator and level 6 configure channel presets and apply missing or r
           .getByRole('textbox', { name: presets.upstreamLabel.replace('{{number}}', '1') })
           .fill('binding-up-1');
       }
+      const second = page.getByRole('textbox', {
+        name: presets.upstreamLabel.replace('{{number}}', '2'),
+      });
+      const save = page.getByRole('button', { name: common.common.save, exact: true });
+      const fullID = 'm'.repeat(510) + '🐟尾';
+      await second.clear();
+      await page.keyboard.insertText(fullID);
+      await expect(second).toHaveValue(fullID);
+      await expect(save).toBeEnabled();
+      await page.keyboard.insertText('x');
+      await expect(second).toHaveValue(fullID + 'x');
+      await expect(second).toHaveAccessibleDescription(presets.longID);
+      await expect(save).toBeDisabled();
+      await page.setViewportSize({ width: 768, height: 930 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      const table = page.getByRole('table', { name: presets.mappings });
+      expect(
+        await table.evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      for (const button of await table.getByRole('button').all()) {
+        expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+          1,
+        );
+        await button.click({ trial: true });
+      }
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await second.fill('binding-up-3');
       // Returning within the page retains the unsaved editor and exact IDs.
       await page.getByRole('button', { name: presets.backChannels }).click();
       await page

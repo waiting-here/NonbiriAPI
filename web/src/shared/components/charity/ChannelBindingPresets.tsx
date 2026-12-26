@@ -25,6 +25,7 @@ import { usePagePager } from '@shared/operations/usePagePager';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { listReturnPath } from '@shared/operations/listReturn';
 import { isManagementForbidden, isUnauthorized } from '@shared/query/http';
+import { exactTextIssue } from '@shared/utils/textLimits';
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '../States';
 import {
   Button,
@@ -119,7 +120,7 @@ export function ChannelBindingPresets({
   if (lost) return <p role="alert">{t('common.operations.charity.accessLost')}</p>;
   return (
     <DraftLeaveScope>
-      <div className="page nb-page-stack nb-form">
+      <div className="page nb-page-stack nb-form nb-channel-presets">
         <PageHeader
           title={t('common.bindingPresets.title')}
           description={t('common.bindingPresets.help')}
@@ -414,14 +415,22 @@ function PresetEditor({
   const locked =
     save.isPending || save.outcome === 'unknown' || save.outcome === 'refresh-failed' || reading;
   const readOnly = channel.state === 'retired';
-  const valid =
-    draft.every(
-      (row) =>
-        validManagementSearch(row.upstream_model_id, 512) &&
-        row.upstream_model_id.trim().length > 0,
-    ) &&
-    new Set(draft.map((row) => `${row.charity_model_id}:${row.upstream_model_id}`)).size ===
-      draft.length;
+  const errors = draft.map(({ upstream_model_id: id, charity_model_id: target }, index) => {
+    if (!id) return t('common.bindingPresets.missingID');
+    switch (exactTextIssue(id, 512)) {
+      case 'length':
+        return t('common.bindingPresets.longID');
+      case 'space':
+        return t('common.bindingPresets.spacedID');
+      case 'characters':
+        return t('common.bindingPresets.invalidCharacters');
+    }
+    const duplicate = draft.some(
+      (row, i) => i < index && row.charity_model_id === target && row.upstream_model_id === id,
+    );
+    if (duplicate) return t('common.bindingPresets.duplicateID');
+  });
+  const firstError = errors.findIndex(Boolean);
   const reread = async () => {
     setReading(true);
     setReadError(null);
@@ -474,13 +483,17 @@ function PresetEditor({
                   render: (row) => (
                     <Field
                       label={t('common.bindingPresets.upstreamLabel', { number: row.index + 1 })}
+                      error={readOnly ? undefined : errors[row.index]}
                     >
                       {(props) => (
-                        <input
+                        <textarea
                           {...props}
                           value={row.upstream_model_id}
                           className="mono"
-                          maxLength={512}
+                          rows={2}
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           disabled={
                             locked || choosing !== null || readOnly || save.outcome === 'conflict'
                           }
@@ -586,7 +599,11 @@ function PresetEditor({
               }}
             />
           ) : null}
-          {!valid ? <Note tone="warn">{t('common.bindingPresets.invalid')}</Note> : null}
+          {!readOnly && firstError >= 0 && draft.length > 1 ? (
+            <Note tone="warn">
+              {t('common.bindingPresets.invalid', { number: firstError + 1 })}
+            </Note>
+          ) : null}
           {save.error && save.outcome !== 'conflict' ? <ErrorState error={save.error} /> : null}
           {readError ? <ErrorState error={readError} onRetry={() => void reread()} /> : null}
           <OutcomeNote
@@ -612,7 +629,7 @@ function PresetEditor({
             <SaveBar
               dirtyCount={dirty ? 1 : 0}
               busy={locked || save.outcome === 'conflict'}
-              saveDisabled={!valid || choosing !== null}
+              saveDisabled={firstError >= 0 || choosing !== null}
               saveLabel={t('common.save')}
               discardLabel={t('common.cancel')}
               dirtyLabel={() => t('common.bindingPresets.unsaved')}
