@@ -7,14 +7,20 @@ import {
   beginManagementSessionRequest,
   noteManagementSessionSuccess,
 } from '@shared/charityManagement';
-import { economyKeys, useCreateDonation } from './queries';
+import { economyKeys, useCreateDonation, useHasUsableCharityModel } from './queries';
 import type { Donation } from './types';
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), capability: vi.fn(), donations: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  create: vi.fn(),
+  capability: vi.fn(),
+  donations: vi.fn(),
+  usable: vi.fn(),
+}));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   createDonation: mocks.create,
   getDonationIntake: mocks.capability,
+  hasUsableCharityModel: mocks.usable,
   getDonations: mocks.donations,
 }));
 function deferred<T>() {
@@ -52,6 +58,36 @@ beforeEach(() => {
   login('7');
 });
 afterEach(() => client.clear());
+
+describe('onboarding model availability', () => {
+  it.each([200, 401])('discards a late %s answer after an account change', async (status) => {
+    const pending = deferred<boolean>();
+    mocks.usable.mockReturnValueOnce(pending.promise).mockResolvedValue(false);
+    const view = renderHook((id: string) => useHasUsableCharityModel(id, true), {
+      wrapper: Wrapper,
+      initialProps: '7',
+    });
+    await waitFor(() => expect(mocks.usable).toHaveBeenCalledOnce());
+    await act(async () => {
+      login('8');
+      if (status === 200) pending.resolve(true);
+      else pending.reject(new ApiError('unauthorized', 'expired', 401));
+    });
+    await waitFor(() =>
+      expect(view.result.current.error).toMatchObject({ stationSessionChanged: true }),
+    );
+    expect(view.result.current.data).toBeUndefined();
+    expect(client.getQueryData(['user', 'session'])).toMatchObject({ user: { id: '8' } });
+    view.rerender('8');
+    await waitFor(() => expect(view.result.current.data).toBe(false));
+    mocks.usable.mockResolvedValue(true);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: economyKeys.catalog('8') });
+    });
+    await waitFor(() => expect(view.result.current.data).toBe(true));
+    expect(mocks.usable).toHaveBeenCalledTimes(3);
+  });
+});
 
 describe('donation commands bind the initiating account', () => {
   it('does not dispatch a queued command after another account logs in', async () => {

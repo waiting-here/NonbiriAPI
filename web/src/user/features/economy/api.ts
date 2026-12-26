@@ -1,5 +1,5 @@
 import { exceedsCodePointLimit } from '@shared/utils/textLimits';
-import { oneOf, record } from '@shared/operations/wire';
+import { boolean, oneOf, record } from '@shared/operations/wire';
 import { ApiError, apiFetch, isApiError } from '@shared/query/http';
 import { readSnapshot, type Snapshot } from '@shared/query/readSnapshot';
 import { validFailureThreshold } from '@shared/operations/failurePolicy';
@@ -72,6 +72,15 @@ function createMutationIdentity(): string {
   const bytes = new Uint8Array(24);
   cryptoValue.getRandomValues(bytes);
   return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+}
+
+export async function hasUsableCharityModel(signal?: AbortSignal): Promise<boolean> {
+  const result = record(
+    await apiFetch<unknown>('/api/charity/models?view=has_usable_model', { signal }),
+    ['has_usable_model'],
+    'model availability',
+  );
+  return boolean(result.has_usable_model, 'model availability');
 }
 
 export async function getDonationIntake(signal?: AbortSignal): Promise<DonationIntakeState> {

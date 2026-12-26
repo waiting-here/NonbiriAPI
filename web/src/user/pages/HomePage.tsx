@@ -12,7 +12,7 @@ import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { usePublicConfig } from '@shared/query/publicConfig';
 import { ApiAddressCopy, markOnboarding, useOnboardingFlag } from '../features/core/onboarding';
 import { useNumberedModels } from '../features/core/modelNumberedQueries';
-import { USABLE_CHARITY_FILTERS, useCharityCatalog } from '../features/economy/catalog';
+import { useHasUsableCharityModel } from '../features/economy/queries';
 import { Icon } from '@shared/components/Icon';
 import { useWhaleHavenAvailability, type WhaleHomeStatus } from '../games/common/useWhaleHavenOpen';
 import { gachaEntryKey, type GachaEntryState } from '../activities/gacha/entry';
@@ -461,16 +461,12 @@ function useHomeOnboarding(accountId: string, sessionReady: boolean) {
   const models = useNumberedModels(accountId, firstPage, enabled, {
     connection_state: 'available',
   });
-  const charity = useCharityCatalog(
+  const charity = useHasUsableCharityModel(
     accountId,
-    {
-      ...USABLE_CHARITY_FILTERS,
-      ...firstPage,
-    },
     enabled && (models.isError || (models.isSuccess && models.data.data.length === 0)),
   );
   const keyDone = Boolean(key.data?.metadata);
-  const modelDone = Boolean(models.data?.data.length || charity.data?.models.length);
+  const modelDone = Boolean(models.data?.data.length || charity.data);
   const complete = keyDone && modelDone && clientDone;
   return { accountId, hidden, keyDone, modelDone, clientDone, complete };
 }

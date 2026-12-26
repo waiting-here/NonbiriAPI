@@ -23,9 +23,10 @@ const unavailable: HomeAdapters = {
 
 describe('home onboarding requests', () => {
   it.each(['existing', 'empty', 'failed'] as const)(
-    'reads charity models only when the personal model result is %s',
+    'checks for a usable charity model only when the personal model result is %s',
     async (result) => {
       const calls: string[] = [];
+      const charityQueries: string[] = [];
       const model = {
         id: '31',
         provider: 'fixture',
@@ -47,7 +48,7 @@ describe('home onboarding requests', () => {
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: unknown) => {
-          const path = new URL(String(input), 'http://user.test').pathname;
+          const { pathname: path, search } = new URL(String(input), 'http://user.test');
           calls.push(path);
           let body: unknown;
           let status = 200;
@@ -77,14 +78,10 @@ describe('home onboarding requests', () => {
               site_date: '2026-11-03',
               timezone_offset_minutes: 480,
             };
-          else if (path === '/api/charity/models')
-            body = {
-              models: [],
-              donation_intake: 'closed',
-              server_now: 1_800_000_000,
-              pagination: { page: '1', page_size: 10, total_items: '0', total_pages: '1' },
-            };
-          else throw new Error('Unexpected request: ' + path);
+          else if (path === '/api/charity/models') {
+            charityQueries.push(search);
+            body = { has_usable_model: result === 'empty' };
+          } else throw new Error('Unexpected request: ' + path);
           return new Response(JSON.stringify(body), {
             status,
             headers: { 'Content-Type': 'application/json', 'X-Caller-Key-Generation': '0' },
@@ -101,18 +98,14 @@ describe('home onboarding requests', () => {
       );
       await screen.findByRole('heading', { name: 'Get started' });
       await waitFor(() => expect(calls.filter((path) => path === '/api/models')).toHaveLength(1));
-      if (result !== 'existing')
-        await waitFor(() => expect(calls).toContain('/api/charity/models'));
-      else
-        await waitFor(() =>
-          expect(document.querySelectorAll('.home-checklist li')[1]).toHaveAttribute(
-            'data-state',
-            'done',
-          ),
-        );
-      expect(calls.filter((path) => path === '/api/charity/models')).toHaveLength(
-        result === 'existing' ? 0 : 1,
+      if (result !== 'existing') await waitFor(() => expect(charityQueries).toHaveLength(1));
+      await waitFor(() =>
+        expect(document.querySelectorAll('.home-checklist li')[1]).toHaveAttribute(
+          'data-state',
+          result === 'failed' ? 'todo' : 'done',
+        ),
       );
+      expect(charityQueries).toEqual(result === 'existing' ? [] : ['?view=has_usable_model']);
       expect(calls).not.toContain('/api/me');
       rendered.unmount();
       client.clear();

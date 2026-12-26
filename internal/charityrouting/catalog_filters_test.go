@@ -113,6 +113,9 @@ func TestCatalogFilteredCountAndProjectionFollowResourceChangesWithoutWrites(t *
 		if err := env.store.DB().QueryRow(`SELECT total_changes()`).Scan(&before); err != nil {
 			t.Fatal(err)
 		}
+		if usable, err := env.service.hasUsableModel(ctx, env.caller); err != nil || usable != want {
+			t.Fatalf("onboarding: got %v want %v err=%v", usable, want, err)
+		}
 		for _, available := range []bool{false, true} {
 			page, err := env.service.Catalog(ctx, env.caller, CatalogFilter{CurrentlyAvailable: &available}, pagination.Default())
 			if err != nil {
@@ -465,6 +468,11 @@ func TestCatalogResourceAvailabilityHonorsCandidateCeiling(t *testing.T) {
 	page, err := env.service.Catalog(context.Background(), env.caller, CatalogFilter{CurrentlyAvailable: &yes}, pagination.Default())
 	if err != nil || page.Pagination.TotalItems != "0" {
 		t.Fatalf("oversized candidate set counted as available: %+v %v", page, err)
+	}
+	for userID, want := range map[int64]bool{env.caller: false, firstOwner: true} {
+		if got, err := env.service.hasUsableModel(t.Context(), userID); err != nil || got != want {
+			t.Fatalf("model usability at the candidate cap: got %v want %v err=%v", got, want, err)
+		}
 	}
 	// Removing just the reader's own binding puts the same operation back
 	// under the cap. A site-wide negative does not prove a personal negative.

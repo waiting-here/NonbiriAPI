@@ -20,6 +20,7 @@ import {
   editDonation,
   getActivities,
   getDonationIntake,
+  hasUsableCharityModel,
   getDonation,
   checkWelfareClaim,
   checkThursdayContribution,
@@ -63,6 +64,18 @@ export async function economySessionRequest<T>(
     }
     throw error;
   }
+}
+
+export function useHasUsableCharityModel(accountID: string, enabled: boolean) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: [...economyKeys.catalog(accountID), 'has-usable-model'],
+    queryFn: ({ signal }) =>
+      economySessionRequest(queryClient, () => hasUsableCharityModel(signal), accountID),
+    enabled: enabled && Boolean(accountID),
+    retry: false,
+    staleTime: 15_000,
+  });
 }
 
 export function useDonationIntake(enabled = true) {

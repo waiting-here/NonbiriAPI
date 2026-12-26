@@ -151,6 +151,10 @@ async function mockHome(page: Page, state: State, locale: 'en' | 'zh') {
       });
     }
     if (url.pathname === '/api/charity/models') {
+      if (url.searchParams.get('view') === 'has_usable_model') {
+        expect(url.search).toBe('?view=has_usable_model');
+        return route.fulfill({ json: { has_usable_model: state.charity } });
+      }
       expect(url.searchParams.get('view')).toBe('catalog');
       expect(url.searchParams.get('page_size')).toBe('10');
       expect(url.searchParams.get('allowed_for_me')).toBe('true');
@@ -375,6 +379,9 @@ for (const locale of ['en', 'zh'] as const) {
         .filter((path) => path.startsWith('/api/models?'))
         .every((path) => path.includes('page=1') && path.includes('page_size=10')),
     ).toBe(true);
+    await expect
+      .poll(() => state.reads.filter((path) => path.startsWith('/api/charity/models')))
+      .toEqual(['/api/charity/models?view=has_usable_model']);
     await capture(page, 'home-new', locale, metrics);
     await page.evaluate(() => {
       (window as unknown as { failCopy: boolean }).failCopy = true;
