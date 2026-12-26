@@ -34,6 +34,41 @@ function NavigationProbe({
 }
 
 describe('useDetailNavigation', () => {
+  it('leaves a later focus change alone before revealing a tall row', async () => {
+    const view = render(<NavigationProbe selection="" ready />);
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    const scroll = vi.fn();
+    trigger.scrollIntoView = scroll;
+    trigger.getBoundingClientRect = () => new DOMRect(0, -60, 200, window.innerHeight + 20);
+    fireEvent.click(trigger);
+    view.rerender(<NavigationProbe selection="selected" ready />);
+    await waitFor(() => expect(screen.getByTestId('detail')).toHaveFocus());
+    view.rerender(<NavigationProbe selection="" ready />);
+    expect(trigger).toHaveFocus();
+    const other = screen.getByTestId('other');
+    other.focus();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(other).toHaveFocus();
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [40, 'nearest'],
+    [window.innerHeight + 20, 'start'],
+  ] as const)('reveals the right part of a %i px list action on return', async (height, block) => {
+    const view = render(<NavigationProbe selection="" ready />);
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    const scroll = vi.fn();
+    trigger.scrollIntoView = scroll;
+    trigger.getBoundingClientRect = () => new DOMRect(0, -60, 200, height);
+    fireEvent.click(trigger);
+    view.rerender(<NavigationProbe selection="selected" ready />);
+    await waitFor(() => expect(screen.getByTestId('detail')).toHaveFocus());
+    view.rerender(<NavigationProbe selection="" ready />);
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block })));
+  });
+
   it('returns to the list when the original action is disabled', async () => {
     const view = render(<NavigationProbe selection="" ready />);
     const trigger = screen.getByRole('button', { name: 'Open' });

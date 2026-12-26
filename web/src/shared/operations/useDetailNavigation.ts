@@ -92,7 +92,21 @@ export function useDetailNavigation<
           : list;
       if (!target) return;
       target.focus({ preventScroll: true });
-      target.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+      // A source card can span the entire visible area. Nearest would keep
+      // its title offscreen. The station header can occupy up to a third.
+      const viewport = Math.min(window.innerHeight, window.visualViewport?.height ?? Infinity);
+      const tall = target.getBoundingClientRect().height > (2 * viewport) / 3;
+      if (tall) {
+        // Browser Back can restore an older scroll offset after this effect.
+        // Defer the jump to the next frame, but never pull focus back.
+        requestAnimationFrame(() => {
+          if (target.isConnected && target.ownerDocument.activeElement === target) {
+            target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+          }
+        });
+      } else {
+        target.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+      }
       returnTarget.current = null;
     }
     pendingNavigation.current = null;
