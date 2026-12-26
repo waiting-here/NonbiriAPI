@@ -158,6 +158,7 @@
   min-height: 80px;
   padding: 0.4rem 0.9rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -547,4 +548,24 @@
   display: block;
   color: var(--l-muted, var(--nb-color-text-muted));
   line-height: 1.5;
+}
+
+@container likes-player (width < 15rem) {
+  .likes-player .likes-hit {
+    flex-direction: column;
+    justify-content: center;
+    padding: 0.45rem min(3%, 0.5rem);
+    gap: 0.3rem;
+  }
+  .likes-player .likes-hit-label {
+    align-items: center;
+    text-align: center;
+    max-width: 100%;
+    text-wrap: balance;
+    letter-spacing: 0.01em;
+  }
+  .likes-hit .likes-hit-value {
+    justify-content: center;
+    font-size: 1.25rem;
+  }
 }

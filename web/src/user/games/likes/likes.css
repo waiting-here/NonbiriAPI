@@ -380,7 +380,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.7rem;
 }
-.likes-loadout .likes-info {
+.likes-loadout .likes-info,
+.likes-plan-editor .likes-skill-option > .likes-info {
   display: grid;
   place-items: center;
   width: max(44px, 1.5rem);
@@ -390,10 +391,8 @@
 .likes-loadout .likes-skill-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, clamp(8.25rem, 47%, 16rem)), 1fr));
 }
-.likes-loadout .likes-skill-option {
-  container: likes-skill / inline-size;
-}
 .likes-skill-option {
+  container: likes-skill / inline-size;
   position: relative;
   display: flex;
   border: 1px solid var(--l-line);
@@ -579,7 +578,8 @@
   align-items: center;
   justify-content: center;
   gap: 0.75rem;
-  padding: 0.5rem 0.85rem;
+  flex-wrap: wrap;
+  padding: 0.5rem min(3%, 0.85rem);
   margin-bottom: 0.6rem;
   border: 1px solid var(--l-line);
   border-radius: var(--nb-radius-md);
@@ -596,6 +596,8 @@
   gap: 0.15rem;
   font-size: 0.85rem;
   font-weight: 700;
+  min-width: 0;
+  text-align: center;
 }
 .likes-matched small {
   font-size: 0.72rem;
@@ -607,6 +609,7 @@
   border-radius: var(--nb-radius-card);
   overflow: hidden;
   background: var(--l-panel);
+  container: likes-arena / inline-size;
 }
 .likes-battery {
   padding: 0.7rem 1rem;
@@ -623,6 +626,7 @@
   font-size: 0.78rem;
   font-weight: var(--nb-font-weight-bold);
   letter-spacing: 0.05em;
+  flex-wrap: wrap;
 }
 .likes-battery-heading > strong {
   color: var(--l-pink);
@@ -636,6 +640,7 @@
   min-width: 0;
   padding: 0.85rem 1rem;
   position: relative;
+  container: likes-player / inline-size;
 }
 .likes-player + article {
   border-left: 1px solid var(--l-line);
@@ -647,6 +652,8 @@
   gap: 0.5rem;
   font-size: 0.82rem;
   min-height: 2.1rem;
+  flex-wrap: wrap;
+  row-gap: 0.3rem;
 }
 .likes-player .duel-profile {
   min-width: 0;
@@ -661,7 +668,8 @@
   color: var(--l-muted);
   font-size: 0.7rem;
   font-weight: var(--nb-font-weight-semibold);
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
 }
 .likes-lock.is-locked {
   border-color: var(--l-cyan);
@@ -699,6 +707,8 @@
   width: 110px;
   flex-shrink: 0;
   background: none;
+  max-width: 100%;
+  max-height: 100%;
 }
 .likes-chibi img {
   object-fit: contain;
@@ -711,21 +721,26 @@
   align-items: flex-start;
   position: relative;
   z-index: 1;
+  max-width: 100%;
+  min-width: 0;
 }
 .likes-character-label > strong {
   letter-spacing: 0.02em;
   font-size: 1rem;
+  text-wrap: balance;
 }
 .likes-game .likes-harness-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.16rem 0.45rem;
+  padding: 0.16rem 0.35rem;
   border: 1px solid var(--l-line);
   border-radius: var(--nb-radius-pill);
   background: var(--l-panel);
   font-size: 0.7rem;
-  min-height: 32px;
+  min-height: 36px;
+  max-width: 100%;
+  justify-content: center;
 }
 .likes-harness-badge .likes-art {
   width: 1.35rem;
@@ -754,6 +769,7 @@
 .likes-cast .likes-art {
   height: 80%;
   border: 1px solid var(--l-cyan);
+  width: 100%;
 }
 .likes-cast > strong,
 .likes-cast > small {
@@ -827,15 +843,19 @@
   align-items: baseline;
   font-size: 0.75rem;
   margin-bottom: 0.22rem;
+  flex-wrap: wrap;
 }
 .likes-meter-label > span {
   color: var(--l-muted, var(--nb-color-text-muted));
   font-weight: var(--nb-font-weight-medium);
+  word-break: keep-all;
+  text-wrap: balance;
 }
 .likes-meter-label > strong {
   font-size: 1.02rem;
   white-space: normal;
   text-align: right;
+  margin-inline-start: auto;
 }
 .likes-meter--likes .likes-meter-label > strong {
   font-size: 1.2rem;
@@ -877,6 +897,7 @@
   font-size: 0.66rem;
   margin-top: 0.2rem;
   color: var(--l-muted, var(--nb-color-text-muted));
+  flex-wrap: wrap;
 }
 .likes-meter-change > strong {
   color: var(--meter);
@@ -998,12 +1019,15 @@
   border: 1px solid var(--l-line-strong);
   border-radius: var(--nb-radius-card);
   background: var(--l-panel);
-  padding: 1rem;
+  container: likes-plan / inline-size;
+  min-width: 0;
+  padding: 1rem min(4%, 1rem);
 }
 .likes-tabs {
   display: flex;
   gap: 0.5rem;
   margin-block: 0.75rem 1rem;
+  flex-wrap: wrap;
 }
 .likes-tabs > button {
   border-radius: var(--nb-radius-pill);
@@ -1066,7 +1090,7 @@
 }
 .likes-plan-confirm .likes-plan-summary {
   flex: 1;
-  min-width: 130px;
+  min-width: min(100%, 130px);
 }
 .likes-choice-options {
   display: grid;
@@ -1098,7 +1122,7 @@
 }
 .likes-shop-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: 0.7rem;
 }
 .likes-shop-grid > div {
@@ -1377,39 +1401,8 @@
     align-content: flex-start;
     gap: 0.2rem;
   }
-  .likes-character {
-    height: 135px;
-    flex-direction: column;
-    gap: 0.1rem;
-    justify-content: flex-start;
-  }
-  .likes-chibi {
-    width: 80px;
-  }
-  .likes-character-label {
-    gap: 0;
-    align-items: center;
-    text-align: center;
-  }
-  .likes-character-label > strong {
-    font-size: 0.85rem;
-  }
   .likes-lock {
     display: none;
-  }
-  .likes-cast {
-    width: 100%;
-    height: 86px;
-    top: 0;
-  }
-  .likes-cast .likes-art {
-    width: 100%;
-    height: 100%;
-    aspect-ratio: 3 / 2;
-  }
-  .likes-cast > strong {
-    bottom: 0;
-    font-size: 0.65rem;
   }
   .likes-resource-grid {
     gap: 0.6rem;
@@ -1425,9 +1418,6 @@
   .likes-meter-label small {
     font-size: 0.6rem;
   }
-  .likes-battery .likes-meter-label {
-    flex-wrap: nowrap;
-  }
   .likes-battery {
     padding: 0.6rem;
   }
@@ -1439,7 +1429,7 @@
     min-height: 44px;
   }
   .likes-plan-editor {
-    padding: 0.75rem;
+    padding-block: 0.75rem;
   }
   .likes-skill-grid {
     grid-template-columns: 1fr;
@@ -1498,11 +1488,8 @@
   .likes-player {
     padding: 0.45rem;
   }
-  .likes-harness-badge {
-    font-size: 0.6rem !important;
-  }
   .likes-plan-confirm {
-    padding: 0.6rem;
+    padding-block: 0.6rem;
     gap: 0.5rem;
   }
   .likes-plan-confirm .likes-primary {
@@ -1608,5 +1595,202 @@
   }
   .likes-loadout .likes-skill-option label > span {
     flex-basis: 100%;
+  }
+}
+
+/* The same board can sit in a wide match, a narrow practice dialog, or a companion panel. */
+.likes-player :is(.likes-passives, .likes-loadout-detail) > summary {
+  min-height: 44px;
+  align-content: center;
+  text-wrap: balance;
+  cursor: pointer;
+}
+.likes-game .likes-player .likes-tag {
+  min-height: 44px;
+  max-width: 100%;
+  text-wrap: balance;
+}
+@container likes-arena (width < 14.75rem) {
+  .likes-combatants {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .likes-combatants .likes-player {
+    padding-inline: min(4%, 0.65rem);
+  }
+  .likes-combatants .likes-player + article {
+    border-inline-start: 0;
+    border-top: 1px solid var(--l-line);
+  }
+  .likes-arena .likes-battery {
+    padding-inline: min(4%, 0.65rem);
+  }
+}
+@container likes-arena (14.75rem <= width < 28rem) {
+  .likes-combatants .likes-player {
+    padding-inline: min(4%, 0.45rem);
+  }
+}
+@container likes-player (width < 24rem) {
+  .likes-player .likes-resource-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .likes-player .likes-subscription > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container likes-player (width < 22rem) {
+  .likes-player .likes-character {
+    height: auto;
+    min-height: 8.5rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    justify-items: center;
+    gap: 0.2rem;
+  }
+  .likes-character .likes-chibi,
+  .likes-character > .likes-cast {
+    grid-area: 1/1;
+  }
+  .likes-arena .likes-player .likes-character .likes-chibi {
+    height: 5.5rem;
+    width: min(100%, 5.5rem);
+  }
+  .likes-player--casting .likes-character .likes-chibi {
+    visibility: hidden;
+  }
+  .likes-character > .likes-cast {
+    position: relative;
+    inset: auto;
+    padding: 0;
+    width: 100%;
+    height: auto;
+    min-height: 5.5rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+  .likes-character > .likes-cast .likes-art {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .likes-character > .likes-cast > :is(strong, small) {
+    position: relative;
+    inset: auto;
+    max-width: 100%;
+    padding: 0.12rem min(3%, 0.45rem);
+    text-align: center;
+    font-size: 0.72rem;
+    letter-spacing: normal;
+    text-wrap: balance;
+  }
+  .likes-player .likes-character .likes-character-label {
+    grid-area: 2/1;
+    gap: 0;
+    text-align: center;
+    position: relative;
+    inset: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    align-items: center;
+  }
+  .likes-player .likes-character .likes-character-label > strong {
+    font-size: 0.85rem;
+  }
+}
+@container likes-player (width >= 22rem) {
+  .likes-player--casting .likes-character-label {
+    position: absolute;
+    right: 0.35rem;
+    top: 0.35rem;
+    align-items: flex-end;
+    z-index: 3;
+  }
+}
+@container likes-player (width < 12rem) {
+  .likes-player .likes-tag,
+  .likes-player .likes-counter,
+  .likes-player .likes-subscription,
+  .likes-player .likes-character-passive,
+  .likes-player .likes-resource-grid > .likes-meter:first-child {
+    padding-inline: min(3%, 0.45rem);
+  }
+  .likes-player .likes-term {
+    padding-inline: 0.2rem;
+    max-width: 100%;
+  }
+  .likes-player .likes-subscription > legend {
+    letter-spacing: normal;
+    padding-inline: 0;
+    max-width: 100%;
+  }
+  .likes-player .likes-meter-label {
+    column-gap: 0.2rem;
+  }
+}
+@container likes-player (width < 8rem) {
+  .likes-player .likes-harness-badge {
+    flex-wrap: wrap;
+  }
+}
+.likes-plan-editor .likes-plan-confirm > *,
+.likes-plan-editor .likes-plan-summary > span,
+.likes-plan-editor .likes-tabs > button {
+  max-width: 100%;
+  text-wrap: balance;
+}
+.likes-plan-editor .likes-skill-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+@container likes-plan (width < 21rem) {
+  .likes-plan-editor .likes-plan-confirm,
+  .likes-plan-editor .likes-shop-grid > div,
+  .likes-plan-editor .likes-extra,
+  .likes-plan-editor .likes-plan-summary > span,
+  .likes-plan-editor .likes-tabs > button,
+  .likes-plan-editor .likes-plan-confirm .likes-primary,
+  .likes-plan-editor .likes-shop-grid > div > button {
+    padding-inline: min(4%, 0.65rem);
+  }
+  .likes-plan-editor .likes-shop-grid > div > button {
+    text-wrap: balance;
+  }
+  .likes-plan-editor .likes-plan-confirm .likes-primary {
+    width: 100%;
+  }
+}
+@container likes-skill (width < 12rem) {
+  .likes-plan-editor .likes-skill-option > button:first-child {
+    padding: max(44px, 1.5rem) min(4%, 0.65rem) 0.75rem;
+  }
+  .likes-plan-editor .likes-skill-option > button:first-child small {
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+}
+@container user-shell (width < 25rem) {
+  .likes-game:has(> .likes-arena) {
+    padding-inline: min(3%, 0.75rem);
+  }
+  .likes-game > .duel-actions button {
+    max-width: 100%;
+    padding-inline: min(4%, 0.65rem);
+  }
+}
+@container user-shell (width < 14rem) {
+  .likes-game:has(> .likes-arena),
+  .likes-game:has(> .likes-arena) .likes-plan-editor {
+    padding-inline: 2%;
+  }
+}
+@container likes-plan (width < 10rem) {
+  .likes-plan-editor .likes-shop-grid > div {
+    padding-inline: 1%;
+    align-items: center;
+    text-align: center;
+    text-wrap: balance;
   }
 }
