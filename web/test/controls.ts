@@ -1,5 +1,28 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+/** Detect mid-word breaks, including words in children of tabs and buttons. */
+export async function expectWholeWords(controls: Locator) {
+  await expect(controls.last()).toBeVisible();
+  await controls.page().evaluate(() => document.fonts.ready);
+  const broken = await controls.evaluateAll((labels) =>
+    labels.flatMap((label) => {
+      const fragments: string[] = [];
+      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        for (const match of (text.textContent ?? '').matchAll(/[A-Za-z]{3,}/g)) {
+          range.setStart(text, match.index);
+          range.setEnd(text, match.index + match[0].length);
+          const lines = new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top)));
+          if (lines.size > 1) fragments.push(match[0]);
+        }
+      }
+      return fragments;
+    }),
+  );
+  expect(broken).toEqual([]);
+}
+
 /** Check the rendered label and its containing column, including side panes. */
 export async function expectSingleLineActions(actions: Locator, count = 1) {
   await expect(actions).toHaveCount(count);

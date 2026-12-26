@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { FormActions, Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { FilterBar } from '@shared/components/ui/FilterBar';
 import { Fold } from '@shared/components/ui';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
@@ -223,7 +224,7 @@ function RuleEditor({
         >
           <Field label={c.field} size="short">
             {(field) => (
-              <select
+              <WrappingSelect
                 {...field}
                 value={item.field}
                 onChange={(e) => {
@@ -240,18 +241,16 @@ function RuleEditor({
                       : {}),
                   });
                 }}
-              >
-                {sourceFields.map((f) => (
-                  <option key={f} value={f}>
-                    {fieldLabel(f, c)}
-                  </option>
-                ))}
-              </select>
+                options={sourceFields.map((field) => ({
+                  value: field,
+                  label: fieldLabel(field, c),
+                }))}
+              />
             )}
           </Field>
           <Field label={c.operator} size="short">
             {(field) => (
-              <select
+              <WrappingSelect
                 {...field}
                 value={item.operator}
                 onChange={(e) =>
@@ -261,14 +260,14 @@ function RuleEditor({
                     ...(e.target.value === 'ip_in' ? { case_sensitive: false } : {}),
                   })
                 }
-              >
-                {(['equals', 'contains', 'prefix'] as const).map((o) => (
-                  <option key={o} value={o}>
-                    {c[o]}
-                  </option>
-                ))}
-                {item.field === 'effective_ip' && <option value="ip_in">{c.ip_in}</option>}
-              </select>
+                options={[
+                  ...(['equals', 'contains', 'prefix'] as const).map((operator) => ({
+                    value: operator,
+                    label: c[operator],
+                  })),
+                  ...(item.field === 'effective_ip' ? [{ value: 'ip_in', label: c.ip_in }] : []),
+                ]}
+              />
             )}
           </Field>
           {item.operator === 'ip_in' ? (
@@ -337,19 +336,22 @@ function RuleEditor({
           <Fields legend={c.autoBan}>
             <Field label={c.autoBanDuration} size="short">
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={banMode}
                   onChange={(e) => setBanMode(e.target.value as typeof banMode)}
-                >
-                  <option value="none">{c.noAutoBan}</option>
-                  <option value="hours">{c.autoBanHours}</option>
-                  <option value="days">{c.autoBanDays}</option>
-                  <option value="seconds">{c.autoBanSeconds}</option>
-                  <option value="permanent" disabled={!rights.permanent && banEnabled}>
-                    {c.autoBanPermanent}
-                  </option>
-                </select>
+                  options={[
+                    { value: 'none', label: c.noAutoBan },
+                    { value: 'hours', label: c.autoBanHours },
+                    { value: 'days', label: c.autoBanDays },
+                    { value: 'seconds', label: c.autoBanSeconds },
+                    {
+                      value: 'permanent',
+                      label: c.autoBanPermanent,
+                      disabled: !rights.permanent && banEnabled,
+                    },
+                  ]}
+                />
               )}
             </Field>
             {banMode !== 'none' && (
@@ -406,20 +408,21 @@ function RuleEditor({
           </Fields>
         </>
       )}
-      <Fold title={c.advanced}>
+      <Fold title={c.advanced} className="audit-rule-details">
         <Fields>
           <Field label={c.status} size="short">
             {(field) => (
-              <select
+              <WrappingSelect
                 {...field}
                 value={value.status}
                 onChange={(e) =>
                   setValue((v) => ({ ...v, status: e.target.value as RuleInput['status'] }))
                 }
-              >
-                <option value="suspected">{c.suspected}</option>
-                <option value="confirmed">{c.confirmed}</option>
-              </select>
+                options={[
+                  { value: 'suspected', label: c.suspected },
+                  { value: 'confirmed', label: c.confirmed },
+                ]}
+              />
             )}
           </Field>
           <Field label={c.evidence} size="long">
@@ -517,12 +520,17 @@ function RuleSearch({
           </Field>
           <Field label={t('common.auditReview.state')} size="short">
             {(field) => (
-              <select {...field} value={state} onChange={(e) => setState(e.target.value)}>
-                <option value="">{c.all}</option>
-                <option value="enabled">{c.enabled}</option>
-                <option value="auto_ban">{c.autoBanEnabled}</option>
-                <option value="disabled">{t('common.auditReview.disabled')}</option>
-              </select>
+              <WrappingSelect
+                {...field}
+                value={state}
+                onChange={(e) => setState(e.target.value)}
+                options={[
+                  { value: '', label: c.all },
+                  { value: 'enabled', label: c.enabled },
+                  { value: 'auto_ban', label: c.autoBanEnabled },
+                  { value: 'disabled', label: t('common.auditReview.disabled') },
+                ]}
+              />
             )}
           </Field>
         </>

@@ -1,6 +1,12 @@
 import { expect, test } from './test';
 import { USER_ORIGIN } from './ports';
-import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
+import { expectWholeWords } from '../controls';
+import {
+  assertReadableSelection,
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+} from './support';
 import type { Rule, RuleInput } from '../../src/shared/riskAudit/api';
 
 for (const width of [1440, 390]) {
@@ -55,6 +61,29 @@ for (const width of [1440, 390]) {
       await page.goto(USER_ORIGIN + '/steward?tab=risk&audit_tab=rules');
       await page.getByRole('button', { name: 'New rule', exact: true }).click();
       await page.getByRole('button', { name: 'Tavo', exact: true }).click();
+      if (width === 390) {
+        await page.setViewportSize({ width: 320, height: 750 });
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '32px';
+        });
+        await expectWholeWords(page.locator('.review-tabs [role=tab]'));
+        for (const name of ['Field', 'Operator', 'Ban duration']) {
+          await assertReadableSelection(page.getByRole('combobox', { name, exact: true }));
+        }
+        const advanced = page
+          .locator('summary')
+          .filter({ hasText: 'Risk classification and supporting evidence' });
+        await expectWholeWords(advanced);
+        await advanced.click();
+        await assertReadableSelection(
+          page.getByRole('combobox', { name: 'Status', exact: true }).last(),
+        );
+        await advanced.click();
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '';
+        });
+        await page.setViewportSize({ width, height: 1000 });
+      }
       await page.getByRole('combobox', { name: 'Ban duration', exact: true }).selectOption('hours');
       await page.getByRole('spinbutton', { name: 'Ban duration (Hours)' }).fill('24');
       await page.getByRole('checkbox', { name: 'Automatic ban enabled' }).check();

@@ -1,6 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expectControlsInFrame } from '../controls';
+import { expectControlsInFrame, expectWholeWords } from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -702,22 +702,7 @@ for (const width of [390, 1440] as const) {
         await types.locator('details:not([open]) > summary').click();
         const choices = types.locator('.nb-choice-row');
         await expectControlsInFrame(choices, '.model-types-field');
-        const names = choices.locator('strong');
-        await expect(names.last()).toBeVisible();
-        const broken = await names.evaluateAll((labels) =>
-          labels.flatMap((label) => {
-            const text = label.firstChild!;
-            const range = document.createRange();
-            return Array.from((text.textContent ?? '').matchAll(/[A-Za-z]{3,}/g))
-              .filter((match) => {
-                range.setStart(text, match.index);
-                range.setEnd(text, match.index + match[0].length);
-                return range.getClientRects().length > 1;
-              })
-              .map((match) => match[0]);
-          }),
-        );
-        expect(broken).toEqual([]);
+        await expectWholeWords(choices.locator('strong'));
         const chatPath = choices.first().locator('code');
         await expect(chatPath).toHaveText('/v1/chat/completions');
         expect(

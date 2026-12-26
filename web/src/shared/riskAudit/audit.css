@@ -555,6 +555,26 @@
     flex-basis: 40%;
   }
 }
+@container review-panel (width < 15rem) {
+  .review-tabs.nb-tabs [role='tab']:not(:lang(zh)) {
+    flex-basis: 100%;
+  }
+  .audit-condition,
+  .audit-patterns,
+  .audit-rule-details > summary,
+  .audit-rule-details > .nb-fold__body {
+    padding-inline: min(var(--nb-space-2), 3%);
+  }
+  .audit-rule-details > summary {
+    gap: var(--nb-space-1);
+  }
+}
+@container review-panel (width < 11rem) {
+  .audit-rule-details > summary:not(:lang(zh)) {
+    flex-direction: column;
+    align-items: start;
+  }
+}
 @container audit-results (width < 38rem) {
   .review-controls:has(.review-options-toggle) {
     padding: var(--nb-space-3);
