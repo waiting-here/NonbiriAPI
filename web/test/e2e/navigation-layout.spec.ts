@@ -2,6 +2,7 @@ import { numberedResponse } from './numbered-fixtures';
 import { mockConnectionResources } from './connection-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
+  assertReadablePlaceholder,
   collectConsoleViolations,
   mockJson,
   mockPublicConfig,
@@ -9,6 +10,42 @@ import {
   userSession,
 } from './support';
 import { expect, test, type Page } from './test';
+
+test('the longest navigation word fits the narrow admin drawer with enlarged text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 305, height: 820 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'admin');
+  await mockRoleSession(page, 'admin', 'admin');
+  await page.goto(ADMIN_ORIGIN + '/alerts');
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '32px';
+    await document.fonts.ready;
+  });
+  const menu = page.locator('.nb-menu-button');
+  const sidebar = page.locator('.nb-admin-sidebar');
+  await menu.click();
+  const announcements = sidebar.getByRole('link', { name: 'Announcements', exact: true });
+  const text = announcements.locator('.nb-admin-sidebar__label');
+  await expect(text).toBeVisible();
+  const lines = () =>
+    text.evaluate((node) => {
+      const r = document.createRange();
+      r.selectNodeContents(node);
+      return r.getClientRects().length;
+    });
+  expect(await lines()).toBe(1);
+  const search = sidebar.getByRole('textbox', { name: 'Find a page', exact: true });
+  await assertReadablePlaceholder(search);
+  await search.fill('Announcements');
+  await expect(announcements.locator('.nb-nav-return')).toBeVisible();
+  expect(await lines()).toBe(1);
+  expect(await sidebar.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await search.press('Enter');
+  await expect(page).toHaveURL(/\/announcements$/);
+  await expect(sidebar).toBeHidden();
+});
 
 async function expectHeaderControls(page: Page) {
   const overlaps = await page.locator('.nb-user-header, .nb-admin-header').evaluate((el) => {

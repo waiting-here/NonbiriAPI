@@ -417,6 +417,7 @@
   }
 
   .nb-admin-sidebar__nav {
+    container: admin-nav / inline-size;
     flex: none;
     padding-block-start: var(--nb-space-2);
     padding-inline: min(var(--nb-space-3), 2.5vw);
@@ -430,6 +431,24 @@
   .nb-admin-sidebar__link,
   .nb-admin-sidebar__group-title > button {
     min-height: 2.5rem;
+  }
+}
+
+/* Prefer a full navigation label to a decorative icon on narrow drawers. */
+@container admin-nav (width < 9.25rem) {
+  .nb-nav-lookup__input > svg,
+  .nb-admin-sidebar__link > svg {
+    display: none;
+  }
+
+  .nb-admin-sidebar__link[data-first-match] {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .nb-admin-sidebar__group-title > button {
+    gap: 4px;
+    padding-inline: min(0.75rem, 2vw);
   }
 }
 

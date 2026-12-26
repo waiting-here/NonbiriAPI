@@ -12,6 +12,24 @@ const ALLOWED_WEBSOCKET_ORIGINS = new Set(
 );
 const URL_OBSERVER_BINDING = '__NONBIRI_REPORT_URL_HIT__';
 
+export async function assertReadablePlaceholder(control: Locator) {
+  await expect(control).toBeVisible();
+  const hint = await control.evaluate(async (input: HTMLInputElement) => {
+    await document.fonts.ready;
+    const style = getComputedStyle(input, '::placeholder');
+    const box = getComputedStyle(input);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+    return {
+      text: input.placeholder,
+      width: context.measureText(input.placeholder).width,
+      available: input.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight),
+    };
+  });
+  expect(hint.text).not.toBe('');
+  expect(hint.width, hint.text).toBeLessThanOrEqual(hint.available + 1);
+}
+
 /** Compare the visible text with the browser's actual form selection, including its suffix. */
 export async function assertReadableSelection(control: Locator) {
   await control.scrollIntoViewIfNeeded();
