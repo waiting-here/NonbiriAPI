@@ -1,3 +1,4 @@
+import { BreakableIdentifier } from '@shared/components/MessagesView';
 import type { DuelRound, Seat } from '../common/duel/types';
 import { useDuelText } from '../common/duel/copy';
 import type { ModeCatalog } from './catalog';
@@ -19,7 +20,9 @@ function EventData({
   data,
   catalog,
   kind,
+  you,
 }: {
+  readonly you: Seat;
   readonly data: Record<string, JSONValue>;
   readonly kind: string;
   readonly catalog: ModeCatalog;
@@ -78,6 +81,12 @@ function EventData({
     status: text('likes.status2'),
     result: text('likes.result'),
     plans: text('likes.bothPlans'),
+    purchases: text('likes.purchase'),
+    extra: text('likes.extraSkill'),
+    pay: text('likes.payment'),
+    targets: text('likes.target'),
+    cleanseMode: text('likes.targetSide'),
+    activeFrom: text('likes.activeFromRound'),
     shortage: text('likes.overloadCause'),
     payment: text('likes.payment'),
     resources: text('likes.affectedResources'),
@@ -98,8 +107,17 @@ function EventData({
     denominator: text('likes.candidateCount'),
     draw: text('likes.drawOrdinalEmptyMeansGuaranteed'),
   };
-  const render = (value: JSONValue, key: string): string => {
-    if (value === null) return '—';
+  const field = (key: string) => (Object.hasOwn(labels, key) ? labels[key] : key);
+  const render = (value: JSONValue, key: string, parent = ''): string => {
+    if (value === null) return parent === 'plans' && key === 'main' ? text('likes.skip') : '—';
+    if (kind === 'reveal' && key === 'pay') {
+      if (value === 'api') return text('likes.aPIPayment');
+      if (value === 'auto') return text('likes.automaticPayment');
+    }
+    if (kind === 'reveal' && key === 'cleanseMode') {
+      if (value === 'self') return text('likes.cleanseSelf');
+      if (value === 'opponent') return text('likes.dispelOpponent');
+    }
     if (typeof value === 'boolean') return value ? text('likes.yes') : text('likes.no');
     if (typeof value === 'number') return String(value);
     if (typeof value === 'string')
@@ -141,17 +159,52 @@ function EventData({
                           image: text('likes.imageQuotaShortage'),
                         }[value] ?? value)
                       : value;
-    if (Array.isArray(value)) return value.map((v) => render(v, key)).join(' / ');
-    return Object.entries(value)
-      .map(([k, v]) => `${labels[k] ?? k}: ${render(v, k)}`)
+    if (Array.isArray(value)) {
+      if (!value.length) {
+        return parent === 'plans' && (key === 'purchases' || key === 'extra')
+          ? text('likes.none')
+          : '[]';
+      }
+      return value.map((v) => render(v, key)).join(' / ');
+    }
+    const entries = Object.entries(value);
+    if (!entries.length) return key === 'resourceCosts' ? text('likes.none') : '{}';
+    return entries
+      .map(([k, v]) => {
+        const rendered = render(v, k, key);
+        // The surrounding plan already labels a purchase, main skill or extra skill.
+        if (kind === 'reveal') {
+          if (key === 'purchases' && k === 'item') return rendered;
+          if (key === 'main' || key === 'extra') {
+            if (k === 'skillId' || (k === 'pay' && (v === 'api' || v === 'auto'))) return rendered;
+          }
+        }
+        return `${field(k)}: ${rendered}`;
+      })
       .join(' · ');
   };
   return (
     <dl className="likes-event-data">
       {Object.entries(data).map(([key, value]) => (
         <div key={key}>
-          <dt>{labels[key] ?? key}</dt>
-          <dd>{render(value, key)}</dd>
+          <dt>
+            <BreakableIdentifier value={field(key)} />
+          </dt>
+          <dd>
+            {kind === 'reveal' && key === 'plans' && Array.isArray(value) && value.length === 2 ? (
+              value.map((plan, seat) => (
+                <p key={seat}>
+                  <strong>
+                    {seat === you ? text('likes.yourPlan') : text('likes.opponentSPlan')}
+                  </strong>
+                  <br />
+                  <BreakableIdentifier value={render(plan, key)} />
+                </p>
+              ))
+            ) : (
+              <BreakableIdentifier value={render(value, key)} />
+            )}
+          </dd>
         </div>
       ))}
     </dl>
@@ -216,7 +269,7 @@ function EventLine({
         · {names[event.kind] ?? event.kind}
         {event.cast ? ` · ${skillName(catalog, event.cast.skillId)} +${event.cast.likes} ♥` : ''}
       </summary>
-      <EventData data={event.data} catalog={catalog} kind={event.kind} />
+      <EventData data={event.data} catalog={catalog} kind={event.kind} you={you} />
       {event.score && (
         <>
           <p>
