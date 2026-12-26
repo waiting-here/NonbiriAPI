@@ -58,9 +58,37 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 			// connector attempt it cannot be attributed to a provider.
 			want = ChatResponses{Total: 5, Upstream: 2, Unclassified: 3}
 		}
-		if got.Attempts != 4 || got.AttemptedRequests != 3 || len(got.Responses) != 1 || got.Responses[status] == nil || *got.Responses[status] != want {
+		if got.Other5xxResponses != nil || got.Other5xxFailures != nil || got.Attempts != 4 || got.AttemptedRequests != 3 || len(got.Responses) != 1 || got.Responses[status] == nil || *got.Responses[status] != want {
 			t.Fatalf("status %d: %+v, buckets %+v", status, got, got.Responses[status])
 		}
+	}
+}
+
+func TestChatOtherServerErrorsCompareExactStatusBeforeGrouping(t *testing.T) {
+	p := NewPerformance()
+	for _, pair := range [][2]int{{522, 522}, {522, 524}, {200, 522}, {0, 504}, {501, 501}, {599, 599}, {499, 499}, {600, 600}} {
+		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			MarkChatIdentity(r.Context())
+			MarkChatAttempt(r.Context())
+			sent, recorded := pair[0], pair[1]
+			if sent == 522 {
+				httperr.WriteUpstreamError(w, httperr.New(httperr.CodeUpstream, "stub"), sent)
+			} else if sent != 0 {
+				w.WriteHeader(sent)
+			}
+			MarkChatFailure(r.Context(), recorded)
+		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatEndpoint, nil))
+	}
+	rows := p.Drain()
+	if len(rows) != 1 || rows[0].Completed != 8 || rows[0].Chat == nil {
+		t.Fatal(rows)
+	}
+	got := rows[0].Chat
+	wantSent := ChatResponses{Total: 4, Upstream: 2, Unclassified: 2}
+	wantRecorded := ChatFailureDelivery{Total: 6, SameStatus: 3, OtherStatus: 1, AfterOK: 1, NoStatus: 1}
+	if len(got.Responses) != 0 || got.Other5xxResponses == nil || *got.Other5xxResponses != wantSent ||
+		len(got.RecordedFailures) != 0 || got.Other5xxFailures == nil || *got.Other5xxFailures != wantRecorded {
+		t.Fatalf("sent=%+v recorded=%+v individual=%+v", got.Other5xxResponses, got.Other5xxFailures, got)
 	}
 }
 

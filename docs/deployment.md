@@ -256,6 +256,12 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   this site. Requests rejected before admission, intermediate attempts and
   pending recovery are excluded. A confirmed 502 sent as HTTP 502 contributes
   to both breakdowns. Never add their totals.
+  All remaining 5xx codes share two optional counters in v1.6.3.
+  `chat.other_5xx_responses` uses the same source breakdown as `responses`.
+  `chat.other_5xx_recorded_failures` uses the delivery breakdown from
+  `recorded_failures`. The two status codes must match exactly to count as
+  `same_status`. For example, a recorded 524 with a 522 response counts as
+  `other_status`. Include these counters when calculating 5xx totals.
 - For POST `game.lake-notes`, divide `lake_checkpoints.conflicts` by
   `lake_checkpoints.completed` to measure 409s among saves. Exclude empty
   windows and sum counts before dividing. Each conflict has one entry in

@@ -17,6 +17,8 @@ type ChatPerformance struct {
 	NoStatus          int64                        `json:"no_status,omitempty"`
 	Responses         map[int]*ChatResponses       `json:"responses,omitempty"`
 	RecordedFailures  map[int]*ChatFailureDelivery `json:"recorded_failures,omitempty"`
+	Other5xxResponses *ChatResponses               `json:"other_5xx_responses,omitempty"`
+	Other5xxFailures  *ChatFailureDelivery         `json:"other_5xx_recorded_failures,omitempty"`
 }
 
 // The five origin buckets partition Total, including errors without a trusted
@@ -66,10 +68,32 @@ func MarkChatAttempt(ctx context.Context) {
 	}
 }
 
-func trackedChatStatus(status int) bool {
+func individualChatStatus(status int) bool {
 	return status == http.StatusUnauthorized || status == http.StatusTooManyRequests ||
 		status == http.StatusInternalServerError || status == http.StatusBadGateway ||
 		status == http.StatusServiceUnavailable
+}
+
+func trackedChatStatus(status int) bool {
+	return individualChatStatus(status) || status >= 500 && status < 600
+}
+
+// Bound both sets of counters even if a provider supplies many different 5xx
+// statuses. Keep the actual integers until after comparing the two statuses.
+func chatBucket[T any](status int, individual *map[int]*T, other **T) *T {
+	if !individualChatStatus(status) {
+		if *other == nil {
+			*other = new(T)
+		}
+		return *other
+	}
+	if *individual == nil {
+		*individual = make(map[int]*T)
+	}
+	if (*individual)[status] == nil {
+		(*individual)[status] = new(T)
+	}
+	return (*individual)[status]
 }
 
 // MarkChatFailure runs only after successful completion of a logical request.
@@ -81,14 +105,7 @@ func MarkChatFailure(ctx context.Context, status int) {
 }
 
 func (window *ChatPerformance) addFailure(recorded, sent int) {
-	if window.RecordedFailures == nil {
-		window.RecordedFailures = make(map[int]*ChatFailureDelivery)
-	}
-	counts := window.RecordedFailures[recorded]
-	if counts == nil {
-		counts = &ChatFailureDelivery{}
-		window.RecordedFailures[recorded] = counts
-	}
+	counts := chatBucket(recorded, &window.RecordedFailures, &window.Other5xxFailures)
 	counts.Total++
 	switch sent {
 	case recorded:
@@ -131,14 +148,7 @@ func (s *performanceSeries) addChat(result performanceResult) {
 	if !trackedChatStatus(result.status) {
 		return
 	}
-	if window.Responses == nil {
-		window.Responses = make(map[int]*ChatResponses)
-	}
-	counts := window.Responses[result.status]
-	if counts == nil {
-		counts = &ChatResponses{}
-		window.Responses[result.status] = counts
-	}
+	counts := chatBucket(result.status, &window.Responses, &window.Other5xxResponses)
 	counts.Total++
 	authenticated := result.chat.authenticated.Load()
 	switch origin := result.origin; {

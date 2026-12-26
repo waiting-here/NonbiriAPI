@@ -126,7 +126,7 @@ func TestJSONKeepaliveEarlyAndLateFailures(t *testing.T) {
 }
 
 func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
-	for _, lastStatus := range []int{503, 500, 200} {
+	for _, lastStatus := range []int{503, 500, 522, 200} {
 		t.Run(fmt.Sprint(lastStatus), func(t *testing.T) {
 			finalSuccess := lastStatus == 200
 			f := newServiceFixture(t, nil)
@@ -175,15 +175,23 @@ func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
 					summary = row.Chat
 				}
 			}
-			if summary == nil || summary.Attempts != 2 || summary.AttemptedRequests != 1 || len(summary.Responses) != 0 {
+			if summary == nil || summary.Attempts != 2 || summary.AttemptedRequests != 1 || len(summary.Responses) != 0 || summary.Other5xxResponses != nil {
 				t.Fatalf("late failures must not replace the heartbeat status: %+v", summary)
 			}
-			if finalSuccess {
-				if len(summary.RecordedFailures) != 0 {
+			wantFailure := observability.ChatFailureDelivery{Total: 1, AfterOK: 1}
+			switch {
+			case finalSuccess:
+				if len(summary.RecordedFailures) != 0 || summary.Other5xxFailures != nil {
 					t.Fatalf("an intermediate 503 is not a final failure: %+v", summary)
 				}
-			} else if got := summary.RecordedFailures[lastStatus]; len(summary.RecordedFailures) != 1 || got == nil || *got != (observability.ChatFailureDelivery{Total: 1, AfterOK: 1}) {
-				t.Fatalf("expected one confirmed %d after HTTP 200, got %+v", lastStatus, summary.RecordedFailures)
+			case lastStatus == 522:
+				if got := summary.Other5xxFailures; len(summary.RecordedFailures) != 0 || got == nil || *got != wantFailure {
+					t.Fatalf("expected a confirmed 522 after HTTP 200, got %+v", summary)
+				}
+			default:
+				if got := summary.RecordedFailures[lastStatus]; len(summary.RecordedFailures) != 1 || got == nil || *got != wantFailure || summary.Other5xxFailures != nil {
+					t.Fatalf("expected one confirmed %d after HTTP 200, got %+v", lastStatus, summary)
+				}
 			}
 			if calls != 2 || snapshots != 1 || w.Code != 200 || !json.Valid(w.Body.Bytes()) || len(f.claims.outcomes) != 2 {
 				t.Fatalf("calls=%d snapshots=%d status=%d body=%q outcomes=%+v", calls, snapshots, w.Code, w.Body.String(), f.claims.outcomes)
