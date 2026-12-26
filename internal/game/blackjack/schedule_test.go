@@ -12,6 +12,38 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
+func TestStoredSettingsRequireAllBlackjackKeys(t *testing.T) {
+	f := newFixture(t, 1)
+	seat := f.join(0)
+	before := f.read(0)
+	reserved := f.balance(0, ledger.Game)
+	// Other modules' keys are not part of this game's configuration.
+	f.exec("INSERT INTO site_config(key,value) VALUES('game_blackjackstats_enabled','1')")
+	checkSeat := func() {
+		t.Helper()
+		home := f.read(0)
+		if home.ConfigHash != before.ConfigHash || home.You == nil || home.You.ID != seat.ID || f.balance(0, ledger.Game) != reserved {
+			t.Fatal("configuration check changed the reserved seat or the terms")
+		}
+	}
+	checkSeat()
+	for _, key := range []string{"games_enabled", "game_blackjack_enabled", "game_blackjack_quick_stakes", "game_blackjack_default_stake_milli", "game_blackjack_rake_platform_bp"} {
+		f.exec("UPDATE site_config SET key='game_blackjack_unrecognized' WHERE key=?", key)
+		if _, err := f.s.Read(f.ctx, f.users[0]); !errors.Is(err, blackjack.ErrInvariant) {
+			t.Fatalf("substitute for %q: %v", key, err)
+		}
+		f.exec("UPDATE site_config SET key=? WHERE key='game_blackjack_unrecognized'", key)
+		checkSeat()
+	}
+	f.exec("INSERT INTO site_config(key,value) VALUES('game_blackjack_unrecognized','1')")
+	if _, err := f.s.Read(f.ctx, f.users[0]); !errors.Is(err, blackjack.ErrInvariant) {
+		t.Fatalf("extra setting: %v", err)
+	}
+	f.exec("DELETE FROM site_config WHERE key='game_blackjack_unrecognized'")
+	checkSeat()
+	f.recovery()
+}
+
 func TestStateReloadsRulesAndAccessWithinOneSecond(t *testing.T) {
 	f := newFixture(t, 1)
 	initial := f.read(0)

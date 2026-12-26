@@ -209,7 +209,7 @@ func hashBytes(body []byte) string {
 	return hex.EncodeToString(hash[:])
 }
 func (s *Service) config(ctx context.Context, tx *sql.Tx) (config.Snapshot, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT key,value FROM site_config WHERE key='games_enabled' OR key LIKE 'game_blackjack_%'`)
+	rows, err := tx.QueryContext(ctx, `SELECT key,value FROM site_config WHERE key='games_enabled' OR key GLOB 'game_blackjack_*'`)
 	if err != nil {
 		return config.Snapshot{}, err
 	}
@@ -225,8 +225,16 @@ func (s *Service) config(ctx context.Context, tx *sql.Tx) (config.Snapshot, erro
 	if err := rows.Err(); err != nil {
 		return config.Snapshot{}, err
 	}
-	if len(raw) != len((config.Codec{}).Keys())+1 {
+	// The runtime requires the complete stored configuration. A stray key
+	// cannot stand in for a missing stake, fee or switch.
+	keys := (config.Codec{}).Keys()
+	if _, ok := raw[game.GamesEnabledKey]; !ok || len(raw) != len(keys)+1 {
 		return config.Snapshot{}, ErrInvariant
+	}
+	for _, key := range keys {
+		if _, ok := raw[key]; !ok {
+			return config.Snapshot{}, ErrInvariant
+		}
 	}
 	return config.CompileConfig(raw)
 }
