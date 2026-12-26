@@ -131,6 +131,11 @@ describe('steward permission editor', () => {
       name: copy.limits.users_balance_adjustment_max_milli,
     });
     fireEvent.change(amount, { target: { value: '12.345' } });
+    const game = screen.getByRole('spinbutton', {
+      name: copy.limits.users_game_balance_adjustment_max_milli,
+    });
+    fireEvent.change(game, { target: { value: '8999999999999.999' } });
+    expect(screen.getByRole('button', { name: en.management.users.banOneDay })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: copy.save }));
     await user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: copy.save }),
@@ -141,7 +146,10 @@ describe('steward permission editor', () => {
       expected_revision: '0',
       donation_scope: 'full',
       permissions: { 'users.balance': true },
-      limits: { 'users.balance_adjustment_max_milli': '12345' },
+      limits: {
+        'users.balance_adjustment_max_milli': '12345',
+        'users.game_balance_adjustment_max_milli': '8999999999999999',
+      },
     });
     await screen.findByText(en.common.outcome.saved);
   });

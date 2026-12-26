@@ -1,7 +1,7 @@
 .perm-editor {
   --perm-ink: var(--nb-color-accent);
   --perm-border: 1px solid var(--nb-color-border);
-  --perm-inset: clamp(0.8rem, 1.7vw, 1.25rem);
+  --perm-inset: min(clamp(0.8rem, 1.7vw, 1.25rem), 4%);
   display: flex;
   flex-direction: column;
   container: permissions/inline-size;
@@ -69,6 +69,10 @@
   margin-top: 0.4rem;
   gap: 0.25rem 1.1rem;
 }
+.perm-tools details {
+  min-width: 0;
+  max-width: 100%;
+}
 .perm-tools details[open] {
   flex-basis: 100%;
 }
@@ -99,7 +103,7 @@
   border: var(--perm-border);
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-surface-raised);
-  padding: 0.9rem;
+  padding: 0.9rem min(0.9rem, 4%);
   min-width: 0;
   cursor: pointer;
   font: inherit;
@@ -163,11 +167,11 @@
   max-height: calc(100dvh - 11rem);
   overflow: auto;
 }
-.permission-categories select {
+.permission-categories .nb-wrapping-select {
   display: none;
+}
+.permission-categories select {
   width: 100%;
-  min-width: 0;
-  text-overflow: ellipsis;
 }
 .permission-categories button {
   display: flex;
@@ -255,13 +259,20 @@
   width: 100%;
   align-items: center;
   justify-content: space-between;
-  gap: 0.7rem;
+  gap: 0.25rem 0.7rem;
+  flex-wrap: wrap;
 }
 .perm-grant > .nb-toggle .nb-toggle__indicator {
   order: 0;
 }
 .perm-grant .nb-toggle__text {
   min-width: 0;
+  flex: 1 1 13rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.perm-editor :is(strong, .perm-jump, .nb-field__label, summary),
+.perm-review strong {
+  text-wrap: balance;
 }
 .perm-editor .nb-toggle__text strong {
   line-height: 1.45;
@@ -288,7 +299,7 @@
   margin-top: 0.5rem;
 }
 .perm-pair .perm-grant {
-  padding: 0.7rem;
+  padding: 0.7rem min(0.7rem, 3.5%);
 }
 .perm-pair .perm-grant + .perm-grant {
   border-top: var(--perm-border);
@@ -296,8 +307,26 @@
 .perm-grant > .nb-btn {
   display: block;
 }
-.perm-value input {
+/* The long value must not move the maximum button to a new row and resize its own input. */
+.perm-value {
+  align-items: flex-start;
+}
+.perm-input {
   flex: 1 1 10rem;
+}
+.perm-reading {
+  display: block;
+  margin-top: var(--nb-space-1);
+  font-size: var(--nb-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.perm-reading span {
+  display: inline-block;
+  max-width: 100%;
+}
+.perm-input input {
+  padding-inline: min(0.75rem, 3%);
+  width: 100%;
   max-width: 100%;
   min-width: 0;
 }
@@ -329,6 +358,17 @@
 }
 .perm-editor button.perm-jump:hover {
   text-decoration-color: currentColor;
+}
+.permission-group > .perm-warn {
+  padding: 0.7rem var(--perm-inset);
+}
+.perm-warn .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  padding-inline: min(0.65rem, 4%);
 }
 .perm-editor .perm-warn {
   color: var(--nb-color-warning);
@@ -449,8 +489,8 @@
     border: 0;
     padding: 0;
   }
-  .permission-categories select {
-    display: block;
+  .permission-categories .nb-wrapping-select {
+    display: grid;
   }
   .permission-categories button {
     display: none;
@@ -487,8 +527,13 @@
     flex: 1 1 auto;
   }
 }
+@container permissions (width < 16rem) {
+  .perm-scopes label span {
+    grid-column: 1 / -1;
+  }
+}
 @container permissions (max-width:22rem) {
-  .perm-value input {
+  .perm-input {
     flex-basis: 100%;
   }
 }

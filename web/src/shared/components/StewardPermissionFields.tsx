@@ -1,6 +1,6 @@
 import { humanReadableSeconds } from '@shared/utils/humanReadableSeconds';
-import { formatCount } from '@shared/utils/formatNumber';
-import { useId } from 'react';
+import { formatCredits } from '@shared/utils/formatNumber';
+import { useEffect, useId, useRef, useState, type ComponentPropsWithoutRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Field, Fold, Segmented, Toggle } from './ui';
 import { permissionPresentationCopy } from './permissionPresentationCopy';
@@ -33,9 +33,45 @@ function limitSummary(key: StewardLimit, input: string, language: string) {
   if (value === null) return input || '—';
   if (key === 'users.ban_duration_max_seconds')
     return humanReadableSeconds(Number(value), language);
-  const [whole, fraction] = displayLimit(key, value).split('.');
-  const grouped = formatCount(whole).display;
-  return fraction ? grouped + '.' + fraction : grouped;
+  return formatCredits(displayLimit(key, value));
+}
+
+function LimitInput({ value, ...props }: ComponentPropsWithoutRef<'input'> & { value: string }) {
+  const { t } = useTranslation();
+  const input = useRef<HTMLInputElement>(null);
+  const [compact, setCompact] = useState(() => typeof ResizeObserver === 'undefined');
+  // Some number pickers reserve space for their stepper without reporting text overflow.
+  useEffect(() => {
+    const node = input.current;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const font = parseFloat(getComputedStyle(node).fontSize);
+      setCompact(
+        node.scrollWidth > node.clientWidth + 1 ||
+          node.clientWidth < (value.length * 0.65 + 2) * font,
+      );
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [value]);
+  return (
+    <div className="perm-input">
+      <input {...props} ref={input} type="number" value={value} />
+      {compact && value.length <= 32 && /^-?\d+(?:\.\d+)?$/.test(value) && (
+        <span className="perm-reading" aria-hidden="true">
+          {t('management.permissions.inputValue')}{' '}
+          {formatCredits(value)
+            .split(',')
+            .map((part, index, parts) => (
+              <span key={index}>
+                {part}
+                {index < parts.length - 1 ? ',' : ''}
+              </span>
+            ))}
+        </span>
+      )}
+    </div>
+  );
 }
 
 type Actions = {
@@ -318,9 +354,8 @@ export function PermissionLimits({
               >
                 {(field) => (
                   <div className="perm-value">
-                    <input
+                    <LimitInput
                       {...field}
-                      type="number"
                       inputMode={isMoney(key) ? 'decimal' : 'numeric'}
                       min="0"
                       max={max}
@@ -350,7 +385,9 @@ export function PermissionLimits({
                       aria-pressed={days === n}
                       onClick={() => update(String(n * 86400))}
                     >
-                      {t('management.users.banPresetLabel', { days: n })}
+                      {n === 1
+                        ? t('management.users.banOneDay')
+                        : t('management.users.banPresetLabel', { days: n })}
                     </Button>
                   ))}
                   {value !== null && Number(value) > 0 && (

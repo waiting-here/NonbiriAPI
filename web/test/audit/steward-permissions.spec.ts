@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import copy from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import type { ManagedResource } from '../../src/shared/operations/managedResources';
 
@@ -350,6 +351,21 @@ test('a steward can check a lost grant reply without reinstating a change an adm
   try {
     await page.goto(state.user_url + `/steward?tab=users&user=${target.id}&panel=permissions`);
     await expect(limit).toHaveValue(original.limits[rpm]);
+    const bar = page.locator('.nb-savebar');
+    await limit.fill('470');
+    const filter = page.locator('.perm-find input[type="search"]');
+    await filter.fill('no-matching-permission');
+    const reveal = bar.locator('.nb-savebar__state button');
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expect(reveal).toBeVisible();
+      await expectControlsInFrame(bar.getByRole('button'), '.nb-savebar');
+      await expectWholeWords(reveal);
+      await reveal.click();
+      await expect(limit).toHaveValue('470');
+    });
+    await button(t.discard).click();
+    await expect(limit).toHaveValue(original.limits[rpm]);
+    expect(puts).toBe(0);
     await change('470');
     await expect(button(t.reviewRetry)).toBeEnabled();
     await button(copy.common.outcome.recheck).click();
@@ -480,6 +496,66 @@ test('admin and level 6 configure actual level-5 permissions while the shared UI
     ).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => new URL(page.url()).searchParams.get('panel')).toBe('permissions');
     const categories = page.getByRole('combobox', { name: copy.management.permissions.categories });
+    await withEnlargedView(page, 320, 'text', async () => {
+      const viewUsers = page.locator('[id="grant-users.read"] .nb-toggle');
+      await viewUsers.click();
+      const required = page.locator('.permission-group > .perm-warn button').first();
+      await expectControlsInFrame(required, '.permission-group');
+      await expectWholeWords(required);
+      await required.click();
+      await expect(viewUsers).toBeInViewport();
+      await page
+        .getByRole('button', { name: copy.management.permissions.discard, exact: true })
+        .click();
+
+      await categories.selectOption('limits');
+      const label = page.locator('.permission-categories .nb-wrapping-select__label');
+      const amount = page.getByRole('spinbutton', {
+        name: copy.management.permissions.limits.users_balance_adjustment_max_milli,
+      });
+      await amount.fill('8999999999999.999');
+      await amount.blur();
+      await expect(label).toHaveText(await categories.locator('option:checked').innerText());
+      await expectWholeWords(label);
+      const full = amount.locator('..').locator('.perm-reading');
+      await expect(full).toContainText('8,999,999,999,999.999');
+      await expectControlsInFrame(full, '.perm-limit');
+      await expect(amount).toHaveValue('8999999999999.999');
+      await amount.fill('9000000000000.001');
+      await expect(amount).toHaveAttribute('aria-invalid', 'true');
+      await expect(
+        page.getByRole('button', { name: copy.management.permissions.save, exact: true }),
+      ).toBeDisabled();
+      await page
+        .getByRole('button', { name: copy.management.permissions.discard, exact: true })
+        .click();
+    });
+    await categories.selectOption('limits');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const padded = page.getByRole('spinbutton', {
+      name: copy.management.permissions.limits.users_balance_adjustment_max_milli,
+    });
+    const raw = '0000000000000000000000000000.001';
+    await padded.fill(raw);
+    await padded.blur();
+    // A preview that displaces the maximum button can alternate between widths every frame.
+    await expect
+      .poll(() =>
+        padded.evaluate(async (input) => {
+          const samples = new Set<number>();
+          for (let i = 0; i < 6; i++) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            samples.add(input.clientWidth);
+          }
+          return samples.size;
+        }),
+      )
+      .toBe(1);
+    await expect(padded).toHaveValue(raw);
+    await page
+      .getByRole('button', { name: copy.management.permissions.discard, exact: true })
+      .click();
+    await page.setViewportSize({ width: 390, height: 844 });
     await categories.selectOption('safety');
     await expect(
       page.getByRole('region', { name: copy.management.permissions.groups.safety.title }),

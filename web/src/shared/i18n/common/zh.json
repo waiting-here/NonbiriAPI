@@ -4710,6 +4710,7 @@
       "searchPlaceholder": "搜索页面或操作名称",
       "noMatches": "没有匹配的授权项，请调整搜索词。",
       "invalidLimit": "请输入范围内的非负数；积分最多保留三位小数。",
+      "inputValue": "已填",
       "combinedActions": "查看和操作可以分开设置。添加未注册的 Discord 账号只需要添加黑名单权限。若对方已注册，还需要封禁和永久封禁权限。替换现有封禁还要有解封权限。自动化调用也要满足操作权限和来源范围要求。",
       "allowed": "允许",
       "notAllowed": "未授权",
