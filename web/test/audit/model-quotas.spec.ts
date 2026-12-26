@@ -170,6 +170,58 @@ async function visuals(page: Page, focus: Locator, info: TestInfo, name: string)
     }
 }
 
+test('zoomed model quotas keep the model name and return button clear of the station header', async ({
+  browser,
+}) => {
+  for (const role of ['steward', 'owner'] as const) {
+    const context = await session(browser, role);
+    try {
+      const page = await context.newPage();
+      const fold = await open(page, role);
+      const table = fold.getByRole('table', { name: copy.title, exact: true });
+      const launch = table
+        .getByRole('button', {
+          name: role === 'owner' ? copy.view : copy.edit,
+          exact: true,
+        })
+        .last();
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = '2';
+      });
+      for (const size of [
+        { width: 568, height: 320 },
+        { width: 320, height: 820 },
+      ]) {
+        await page.setViewportSize(size);
+        const header = page.locator('.site-header');
+        await expect
+          .poll(() => header.evaluate((el) => el.hasAttribute('data-inline')))
+          .toBe(size.height === 320);
+        await launch.press('Enter');
+        const title = fold.getByRole('heading', { level: 3 });
+        const back = fold.getByRole('button', { name: copy.back, exact: true });
+        await expect(title).toBeFocused();
+        await expect(title).toBeInViewport({ ratio: 0.95 });
+        await expect(back).toBeInViewport({ ratio: 0.95 });
+        await expect
+          .poll(() =>
+            back.evaluate((button) => {
+              const box = button.getBoundingClientRect();
+              return button.contains(
+                document.elementFromPoint(box.left + box.width / 2, box.top + 3),
+              );
+            }),
+          )
+          .toBe(true);
+        await back.press('Enter');
+        await expect(launch).toBeFocused();
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test('model quotas preserve another upstream and show the owner read-only amounts', async ({
   browser,
 }, info) => {

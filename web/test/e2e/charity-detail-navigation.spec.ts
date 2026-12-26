@@ -988,8 +988,7 @@ function initialState(overrides: Partial<FixtureState> = {}): FixtureState {
   };
 }
 
-test('the charity model editor stays readable over account artwork', async ({ context, page }) => {
-  const setup = await prepareStation(context, page, 'user', 390, 'zh');
+async function useAccountArtwork(page: Page) {
   await page.route('**/api/appearance', (route) =>
     fulfillJSON(route, {
       selected: 'wandering',
@@ -998,6 +997,48 @@ test('the charity model editor stays readable over account artwork', async ({ co
       updated_at: null,
     }),
   );
+}
+
+test('short landscape screens show the binding and new model headings on navigation', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 568);
+  await useAccountArtwork(page);
+  await installManagementRoutes(page, 'user', initialState());
+  await page.route('**/keys/*/binding-options*', (route) =>
+    fulfillJSON(route, numberedPage([], new URL(route.request().url()).searchParams)),
+  );
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
+  );
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '2';
+  });
+  const launch = page.getByRole('button', {
+    name: 'Bind this key to a charity model',
+    exact: true,
+  });
+  const binding = page.getByRole('heading', { name: 'Add service connections' });
+  const form = page.getByRole('heading', { name: 'Create charity model' });
+  await expect(page.locator('.site-header[data-inline]')).toBeVisible();
+  await launch.click();
+  await expect(binding).toBeInViewport({ ratio: 0.95 });
+  await page.getByRole('button', { name: 'Create a model and continue binding' }).click();
+  await expect(form).toBeInViewport({ ratio: 0.95 });
+  await page.goBack();
+  await expect(binding).toBeInViewport({ ratio: 0.95 });
+  await page.getByRole('button', { name: 'Return to donation settings' }).click();
+  await expect(launch).toBeFocused();
+  await expect(launch).toBeInViewport({ ratio: 0.95 });
+  setup.consoleGuard.assertNone();
+});
+
+test('the charity model editor stays readable over account artwork', async ({ context, page }) => {
+  const setup = await prepareStation(context, page, 'user', 390, 'zh');
+  await useAccountArtwork(page);
   await installManagementRoutes(page, 'user', initialState());
   await page.goto(setup.origin + '/steward?tab=charity&charity_section=models&charity_model=20');
   await expect(page.locator('html')).toHaveAttribute('data-appearance', 'wandering');
@@ -1277,14 +1318,7 @@ for (const locale of ['zh', 'en'] as const) {
   }) => {
     const setup = await prepareStation(context, page, 'user', 1637, locale);
     await installManagementRoutes(page, 'user', initialState());
-    await page.route('**/api/appearance', (route) =>
-      fulfillJSON(route, {
-        selected: 'wandering',
-        unlocked: ['default', 'wandering'],
-        visible: ['default', 'wandering'],
-        updated_at: null,
-      }),
-    );
+    await useAccountArtwork(page);
     const rows = [true, false].map((pending, index) => {
       const row = donationSummary(index);
       return {
