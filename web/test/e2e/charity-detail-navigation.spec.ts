@@ -1,6 +1,7 @@
 import { chatProjection } from '../fixtures/resourceScopes';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { pixelContrastSamples } from './appearance-contrast';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -986,6 +987,36 @@ function initialState(overrides: Partial<FixtureState> = {}): FixtureState {
     ...overrides,
   };
 }
+
+test('the charity model editor stays readable over account artwork', async ({ context, page }) => {
+  const setup = await prepareStation(context, page, 'user', 390, 'zh');
+  await page.route('**/api/appearance', (route) =>
+    fulfillJSON(route, {
+      selected: 'wandering',
+      unlocked: ['default', 'wandering'],
+      visible: ['default', 'wandering'],
+      updated_at: null,
+    }),
+  );
+  await installManagementRoutes(page, 'user', initialState());
+  await page.goto(setup.origin + '/steward?tab=charity&charity_section=models&charity_model=20');
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'wandering');
+  const stage = page.locator('.nb-user-shell > .nb-art-stage');
+  await expect(stage.locator(':scope > *').first()).toBeAttached();
+  await stage
+    .locator('img')
+    .evaluateAll((images) => Promise.all(images.map((img) => (img as HTMLImageElement).decode())));
+  const heading = page.getByRole('heading', { name: '编辑公益模型 #20' });
+  await expect(heading).toBeVisible();
+  await expect(page.locator('.charity-model-summary-bar')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await heading.evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const samples = await pixelContrastSamples(page);
+  expect(samples.some((sample) => sample.text.includes('编辑公益模型'))).toBe(true);
+  expect(samples.some((sample) => sample.text.includes('detail-model-20'))).toBe(true);
+  expect(samples.filter((sample) => sample.ratio < sample.required)).toEqual([]);
+  setup.consoleGuard.assertNone();
+});
 
 for (const station of ['admin', 'user'] as const) {
   test(station + ' fetches donation models through all three scopes', async ({ context, page }) => {

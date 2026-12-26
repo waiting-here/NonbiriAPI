@@ -325,6 +325,22 @@ html[data-appearance]:where(:not([data-appearance='default']))
   backdrop-filter: blur(16px);
 }
 
+/* The steward workbench also renders headings several levels below the page. */
+html[data-appearance]:where(:not([data-appearance='default']))
+  :where(.charity-management)
+  :is(.nb-section-head, .charity-model-summary-bar):not(
+    :where(.card *, .nb-panel *, .nb-subcard *, .nb-fold *)
+  ) {
+  padding: var(--nb-space-2);
+  background-color: var(--nb-color-surface);
+  border-radius: var(--nb-radius-control);
+}
+html[data-appearance]:where(:not([data-appearance='default']))
+  :where(.charity-donations__panes > .nb-detail-target)
+  > .nb-btn--ghost {
+  background-color: var(--nb-color-surface);
+}
+
 html[data-appearance]:where(:not([data-appearance='default'])) :is(.page, .nb-page) > .nb-note {
   backdrop-filter: blur(12px);
 }
