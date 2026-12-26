@@ -91,7 +91,10 @@
 .charity-management .charity-settings input {
   max-width: none;
 }
-@container nb-fields (width < 10rem) {
+.charity-model-access-routing {
+  container: model-access / inline-size;
+}
+@container model-access (width < 10rem) {
   .charity-model-access-routing .nb-toggle {
     flex-direction: column;
     align-items: flex-start;

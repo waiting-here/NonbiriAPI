@@ -119,10 +119,8 @@ form.nb-toolbar > label {
 
 /* Keep each title with its body. Focusing the second language must not
    shrink the first and move the active line under the pointer. */
-@container nb-fields (width < 64rem) {
-  .announcement-body-editors.nb-fields--columns-2 > .nb-fields__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.announcement-body-editors {
+  --nb-fields-pair-width: 64rem;
 }
 
 .announcement-body-editors .announcement-body-textarea {

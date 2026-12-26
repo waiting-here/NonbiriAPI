@@ -160,6 +160,25 @@ test('admin configures sparse periods and the seventh independent sign-in automa
     await dialog
       .getByRole('textbox', { name: 'Description', exact: true })
       .fill('A daily moment with our five companions. **Rewards arrive with your sign-in.**');
+    const starts = dialog.getByLabel('Start date', { exact: true });
+    const ends = dialog.getByLabel('End date', { exact: true });
+    const firstDay = await starts.inputValue();
+    const lastDay = await ends.inputValue();
+    const extend = dialog.getByRole('button', { name: 'Extend to ' + lastDay });
+    // Inserting the extension action must not collapse the controls needed to fix the dates.
+    for (const automatic of [false, true]) {
+      await ends.fill(firstDay);
+      await expect(extend).toBeVisible();
+      await expect(starts).toBeVisible();
+      await expect(ends).toBeVisible();
+      if (automatic) await extend.click();
+      else await ends.fill(lastDay);
+      await expect(extend).toHaveCount(0);
+      await expect(starts).toBeVisible();
+      await expect(starts).toHaveValue(firstDay);
+      await expect(ends).toBeVisible();
+      await expect(ends).toHaveValue(lastDay);
+    }
     await dialog.getByRole('spinbutton', { name: 'Required days' }).fill('8');
     await dialog.getByRole('button', { name: 'Save activity' }).click();
     await expect(dialog).toContainText('the date range must cover the highest reward day');

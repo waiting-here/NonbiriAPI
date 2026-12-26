@@ -513,27 +513,25 @@
   flex-basis: 100%;
   max-inline-size: none;
 }
-.nb-fields--columns-2 {
-  container: nb-fields / inline-size;
-}
 .nb-fields--columns-1 > .nb-fields__grid,
 .nb-fields--columns-2 > .nb-fields__grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
 .nb-fields--columns-2 > .nb-fields__grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* A nested size container can collapse when validation adds a sibling in a fieldset.
+   * Let the grid keep two equal columns, including a vacant one, at 40rem and up. */
+  --nb-fields-column-min: min(
+    100%,
+    (max(100%, var(--nb-fields-pair-width, 40rem)) - var(--nb-space-5)) / 2
+  );
+  grid-template-columns: repeat(auto-fill, minmax(var(--nb-fields-column-min), 1fr));
 }
 :is(.nb-fields--columns-1, .nb-fields--columns-2) > .nb-fields__grid > * {
   max-inline-size: none;
 }
 :is(.nb-fields--columns-1, .nb-fields--columns-2) > .nb-fields__grid > .nb-field--span {
   grid-column: 1 / -1;
-}
-@container nb-fields (width < 40rem) {
-  .nb-fields--columns-2 > .nb-fields__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* Fields outside a grid keep a readable control width. */
