@@ -43,10 +43,10 @@ html {
   overflow-x: hidden;
 }
 
-/* Tab navigation must clear the sticky header. Explicit detail jumps and the
- * skip link already position their own non-tabbable targets. Let page-specific
- * scroll padding take precedence for measured, fixed action bars. */
-html:where(:has(#main :focus-visible:not([tabindex='-1']))) {
+/* A return to the list may focus a button without matching :focus-visible.
+ * Explicit detail jumps and the skip link position their own non-tabbable
+ * targets. Keep measured action bar overrides more specific. */
+html:where(:has(#main :focus:not([tabindex='-1']))) {
   scroll-padding-block: min(45vh, calc(var(--nb-header-height, 3.85rem) + 8px)) 8px;
 }
 
