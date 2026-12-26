@@ -100,10 +100,12 @@ form.nb-toolbar > label {
 }
 
 .announcement-editor-head > .nb-fold {
+  --nb-fold-inset: 0px;
   margin-inline-start: auto;
-}
-.announcement-editor-head .nb-fold__title {
-  white-space: nowrap;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 /* Keep each title with its body. Focusing the second language must not

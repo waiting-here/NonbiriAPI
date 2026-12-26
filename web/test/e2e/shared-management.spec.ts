@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { expectControlsInFrame } from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession, userSession } from './support';
@@ -213,6 +214,20 @@ for (const scenario of [
     );
     await checkDraft();
     expect(writes[1].path).toBe(api + '/announcements');
+    await page.setViewportSize({ width: 320, height: 750 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const details = page.locator('.announcement-editor-head summary');
+    await expectControlsInFrame(details, '.announcement-editor-head');
+    await details.click();
+    await expect(details.locator('..').locator('.nb-fold__body')).toBeVisible();
+    await expectControlsInFrame(details, '.announcement-editor-head');
+    await details.click();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '';
+    });
+    await page.setViewportSize({ width: scenario.width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );

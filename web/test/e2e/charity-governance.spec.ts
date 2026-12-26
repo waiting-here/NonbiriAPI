@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { expectControlsInFrame } from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -849,6 +850,15 @@ test('level-six stewardship shows the shared owner projection and caller identit
   await expect(dialog.getByText(CALLER_NICKNAME, { exact: true })).toBeVisible();
   await expect(dialog.getByText(DISCORD_ID, { exact: true })).toBeVisible();
   expect(logDetailReads).toContain('?attempt_page=1&attempt_page_size=20');
+  await page.setViewportSize({ width: 320, height: 750 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  await expectControlsInFrame(dialog.locator('.log-detail-content summary:visible'), '.nb-sheet');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+  });
+  await page.setViewportSize({ width: 320, height: 900 });
   await saveScreenshot(page, 'steward-caller-detail-320-dark-en');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await assertResponsiveOperationTables(page);
