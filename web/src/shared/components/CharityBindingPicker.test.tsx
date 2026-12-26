@@ -885,20 +885,20 @@ describe('CharityBindingPicker key shortcuts', () => {
   });
 
   it('keeps a failed upstream check recoverable and starts a new check on retry', async () => {
-    let attempts = 0;
+    const submissions: (string | null)[] = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn<typeof fetch>(async (input) => {
+      vi.fn<typeof fetch>(async (input, init) => {
         const url = new URL(String(input), 'https://example.test');
         if (url.pathname.endsWith('/models/refresh')) {
-          attempts++;
+          submissions.push(new Headers(init?.headers).get('Idempotency-Key'));
           return jsonResponse({
             operation_id: 'op_' + 'A'.repeat(22),
             evidence: discoveryEvidence('checking'),
           });
         }
         if (url.pathname.endsWith('/models/discovery'))
-          return jsonResponse(discoveryEvidence(attempts === 1 ? 'failed' : 'succeeded'));
+          return jsonResponse(discoveryEvidence(submissions.length === 1 ? 'failed' : 'succeeded'));
         if (url.pathname === '/admin/api/donation-sources')
           return jsonResponse(sourcePage([source()]));
         if (url.pathname.endsWith('/keys')) return jsonResponse(sourcePage([key()]));
@@ -914,11 +914,15 @@ describe('CharityBindingPicker key shortcuts', () => {
     await screen.findByRole('checkbox', { name: /model-a/ });
     const refresh = screen.getByRole('button', { name: 'Fetch model list again' });
     await view.user.click(refresh);
-    await screen.findByText('0 succeeded · 1 failed · 0 skipped');
+    expect(await screen.findByText(/permission to list models/i)).toBeVisible();
+    expect(submissions).toHaveLength(1);
     await waitFor(() => expect(refresh).toBeEnabled());
     await view.user.click(refresh);
-    await screen.findByText('1 succeeded · 0 failed · 0 skipped');
-    expect(attempts).toBe(2);
+    expect(await screen.findByText(/Models fetched \(1\)/)).toBeVisible();
+    expect(screen.queryByText(/permission to list models/i)).toBeNull();
+    expect(submissions).toHaveLength(2);
+    for (const id of submissions) expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(submissions[1]).not.toBe(submissions[0]);
   });
 
   it('stops the previous control when switching keys and ignores its late forbidden response', async () => {
