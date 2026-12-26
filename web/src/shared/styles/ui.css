@@ -1223,6 +1223,7 @@
     padding-inline: 0.3rem;
     white-space: normal;
     overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 }
 @media (width < 48rem) {
@@ -1585,6 +1586,14 @@
 
 /* When even the status or a field label needs its own line, keep the reading order. */
 @container nb-card-table (width < 22rem) {
+  .nb-table:has(th.is-select) thead th.is-select {
+    padding-inline: min(var(--nb-space-4), 4%);
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  .nb-table th.is-select .nb-table-check {
+    gap: var(--nb-space-1);
+  }
   .nb-table tbody tr {
     padding-inline: min(var(--nb-space-4), 4%);
     grid-template-columns: minmax(0, 1fr);

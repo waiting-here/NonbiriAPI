@@ -1755,7 +1755,7 @@
       "actorUnknown": "Unknown",
       "all": "All",
       "close": "Close",
-      "searchPlaceholder": "Discord ID or first note"
+      "searchPlaceholder": "ID or note"
     },
     "diagnostics": {
       "sourceDetailsAreUnavailable": "Source details are unavailable.",
@@ -4441,8 +4441,7 @@
       "active": "Active",
       "banned": "Banned",
       "filterStatus": "Ban status",
-      "searchPlaceholder": "Search by username or Discord ID",
-      "searchAria": "Search users",
+      "searchAria": "Search by username or Discord ID",
       "ban": "Ban",
       "unban": "Unban",
       "delete": "Delete",

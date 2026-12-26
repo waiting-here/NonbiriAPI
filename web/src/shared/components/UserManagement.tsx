@@ -1485,7 +1485,7 @@ export function UserManagement({
               filters={filters}
               query={users}
               label={t('management.users.searchAria')}
-              placeholder={t('management.users.searchPlaceholder')}
+              placeholder={t('common.search')}
             />
             {invalidSelection ? (
               <Note tone="warn">

@@ -1755,7 +1755,7 @@
       "actorUnknown": "未知",
       "all": "全部",
       "close": "关闭",
-      "searchPlaceholder": "Discord ID 或首次说明"
+      "searchPlaceholder": "ID 或说明"
     },
     "diagnostics": {
       "sourceDetailsAreUnavailable": "来源详情暂不可用。",
@@ -4441,8 +4441,7 @@
       "active": "正常",
       "banned": "已封禁",
       "filterStatus": "封禁状态",
-      "searchPlaceholder": "按用户名或 Discord ID 搜索",
-      "searchAria": "搜索用户",
+      "searchAria": "按用户名或 Discord ID 搜索",
       "ban": "封禁",
       "unban": "解封",
       "delete": "删除",

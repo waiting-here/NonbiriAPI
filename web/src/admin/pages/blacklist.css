@@ -38,6 +38,10 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.blacklist-events ul {
+  padding-inline-start: min(1.5rem, 14%);
+  overflow-wrap: anywhere;
+}
 .blacklist-events,
 .blacklist-results .nb-more > button {
   scroll-margin-block: 6rem 2rem;
@@ -78,14 +82,16 @@
     grid-template-columns: 5.5rem minmax(0, 1fr);
     align-items: baseline;
   }
+  .blacklist-identity code {
+    font-size: var(--nb-font-size-sm);
+  }
+}
+@container nb-card-table (width >= 22rem) {
   .blacklist-results .nb-table td[data-cell='action'] {
     grid-column: 2;
     grid-row: 1;
     align-self: start;
     padding: 0;
-  }
-  .blacklist-identity code {
-    font-size: var(--nb-font-size-sm);
   }
 }
 @container nb-card-table (width < 17rem) {

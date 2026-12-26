@@ -1,6 +1,13 @@
 import { expect, test } from './test';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
+  assertReadablePlaceholder,
   assertReadableSelection,
   assertResponsiveOperationTables,
   collectConsoleViolations,
@@ -141,6 +148,10 @@ test('deletion alerts can be filtered and resolved in a selected batch', async (
   await expect(page.getByText('123456789012345678')).toBeVisible();
   await expect(page.getByText('-2500.125')).toBeVisible();
   await layout(page, 'deletion-alert');
+  await withEnlargedView(page, 320, 'text', async () => {
+    await expectSingleLineActions(page.locator('.alert-actions button'), 2);
+    await expectWholeWords(page.locator('th.is-select .nb-table-check'));
+  });
   const kind = page.getByLabel('Alert type');
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -395,6 +406,9 @@ test('blacklist searches keep complete filters and follow a full Discord ID into
   await expect(link).toBeVisible();
   const bar = page.locator('.blacklist-management .nb-filter');
   const search = bar.getByLabel('Search Discord ID or first note');
+  await withEnlargedView(page, 320, 'text', async () => {
+    await assertReadablePlaceholder(search);
+  });
   const submit = bar.getByRole('button', { name: 'Search', exact: true });
   const limit = '查'.repeat(170) + 'ab';
   const initial = reads.length;
@@ -433,6 +447,14 @@ test('blacklist searches keep complete filters and follow a full Discord ID into
   const exact = list.getByLabel('Discord ID', { exact: true });
   if (!(await exact.isVisible())) await list.locator('summary').click();
   await expect(exact).toHaveValue(fullID);
+  await withEnlargedView(page, 320, 'text', async () => {
+    await assertReadablePlaceholder(
+      list.getByRole('searchbox', { name: 'Search by username or Discord ID' }),
+    );
+    const more = list.locator('.nb-filter__more > summary');
+    await expect(more).toContainText('More filters · 1');
+    await expectWholeWords(more);
+  });
   await exact.focus();
   await page.keyboard.insertText('0');
   await expect(exact).toHaveValue(fullID + '0');
@@ -537,6 +559,10 @@ test('blacklist add and remove work on desktop and narrow screens', async ({ pag
   await expect(details).toBeFocused();
   await expect(details.getByRole('heading')).toBeInViewport();
   await layout(page, 'blacklist', reasonNote);
+  await withEnlargedView(page, 320, 'text', async () => {
+    await expectWholeWords(page.locator('.blacklist-results td summary'));
+    await expectControlsInFrame(details.getByRole('heading'), '.blacklist-events');
+  });
   await details.getByRole('button', { name: 'Close' }).click();
   const trigger = page.getByRole('button', { name: 'Action: 123456789012345678', exact: true });
   await expect(trigger).toBeFocused();
@@ -704,6 +730,15 @@ test('level six can read administrator-origin blacklist events without a removal
   await expect(eventNote.locator('img')).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await expect(details).toHaveAttribute('aria-busy', 'false');
+  await withEnlargedView(page, 320, 'text', async () => {
+    await expectControlsInFrame(details.getByRole('heading'), '.blacklist-events');
+    await expectWholeWords(page.locator('.blacklist-results td summary'));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+  await withEnlargedView(page, 390, 'page', async () => {
+    await expectControlsInFrame(event, '.blacklist-events');
+    await expect(eventNote).toHaveText(note);
+  });
   await trigger.press('Enter');
   await page.getByRole('menuitem', { name: 'Events', exact: true }).press('Enter');
   await expect(details).toBeFocused();

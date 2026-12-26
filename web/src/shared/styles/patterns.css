@@ -48,6 +48,7 @@
   min-width: 0;
 }
 .nb-section-head h2 {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--nb-font-size-lg);
 }

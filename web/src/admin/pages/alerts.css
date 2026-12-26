@@ -118,7 +118,7 @@
     max-width: none;
   }
   .alerts-page .alert-actions > button {
-    flex: 1;
+    flex: 1 1 auto;
   }
   .alerts-page .nb-table td[data-cell='status'] {
     max-width: 9rem;
