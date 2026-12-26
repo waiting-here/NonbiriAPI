@@ -341,6 +341,7 @@ html:has(.gacha-admin-dialog[open]) {
 /* Keep labels aligned when a percentage or help message runs to two lines. */
 .gacha-rate-fields {
   display: grid;
+  container: gacha-rates / inline-size;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--nb-space-3);
 }
@@ -355,6 +356,16 @@ html:has(.gacha-admin-dialog[open]) {
   }
   .gacha-admin-fieldset .nb-fields--columns-2 > .nb-fields__grid:has(.nb-field__error) > .nb-field {
     grid-row: span 4;
+  }
+}
+@container gacha-rates (width < 36rem) {
+  .gacha-rate-fields > .nb-field {
+    grid-column: span 2;
+  }
+}
+@container gacha-rates (width < 18rem) {
+  .gacha-rate-fields > .nb-field {
+    grid-column: 1 / -1;
   }
 }
 .gacha-rate-total {
@@ -564,9 +575,6 @@ html:has(.gacha-admin-dialog[open]) {
   display: block;
 }
 @media (width < 52rem) {
-  .gacha-rate-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .gacha-admin-pools article {
     grid-template-columns: minmax(6rem, 26%) minmax(0, 1fr);
   }

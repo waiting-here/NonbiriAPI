@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
+import { expectReadableNumbers, withEnlargedView } from '../controls';
 import {
   assertReadableSelection,
   collectConsoleViolations,
@@ -591,6 +592,12 @@ test('narrow English editor keeps filtered selections and corrects a rate total 
   await navigation.getByRole('button', { name: 'Rates', exact: true }).click();
   const n = dialog.getByLabel('N base rate (%)', { exact: true });
   await n.fill('54.99');
+  await withEnlargedView(page, 320, 'text', async () => {
+    const rates = dialog.locator('.gacha-rate-fields input');
+    await expect(rates).toHaveCount(4);
+    await expectReadableNumbers(rates, '.gacha-rate-fields');
+    await expect(n).toHaveValue('54.99');
+  });
   await expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled();
   await capture(page, 'gacha-rates-en-mobile');
   await dialog.getByRole('button', { name: 'Set N to 55%' }).click();
