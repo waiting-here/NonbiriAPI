@@ -30,24 +30,28 @@ export async function withEnlargedView(
 }
 
 /** Detect mid-word breaks, including words in children of tabs and buttons. */
-export async function expectWholeWords(controls: Locator) {
+export async function expectWholeWords(controls: Locator, wordPattern = '[A-Za-z]{3,}') {
   await expect(controls.last()).toBeVisible();
   await controls.page().evaluate(() => document.fonts.ready);
-  const broken = await controls.evaluateAll((labels) =>
-    labels.flatMap((label) => {
-      const fragments: string[] = [];
-      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-        for (const match of (text.textContent ?? '').matchAll(/[A-Za-z]{3,}/g)) {
-          range.setStart(text, match.index);
-          range.setEnd(text, match.index + match[0].length);
-          const lines = new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top)));
-          if (lines.size > 1) fragments.push(match[0]);
+  const broken = await controls.evaluateAll(
+    (labels, pattern) =>
+      labels.flatMap((label) => {
+        const fragments: string[] = [];
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+          for (const match of (text.textContent ?? '').matchAll(new RegExp(pattern, 'gu'))) {
+            range.setStart(text, match.index);
+            range.setEnd(text, match.index + match[0].length);
+            const lines = new Set(
+              Array.from(range.getClientRects(), (rect) => Math.round(rect.top)),
+            );
+            if (lines.size > 1) fragments.push(match[0]);
+          }
         }
-      }
-      return fragments;
-    }),
+        return fragments;
+      }),
+    wordPattern,
   );
   expect(broken).toEqual([]);
 }

@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
@@ -383,6 +384,14 @@ for (const locale of ['en', 'zh'] as const) {
       .poll(() => state.reads.filter((path) => path.startsWith('/api/charity/models')))
       .toEqual(['/api/charity/models?view=has_usable_model']);
     await capture(page, 'home-new', locale, metrics);
+    await withEnlargedView(page, 305, 'page', async () => {
+      const checklist = page.locator('.home-checklist a.nb-btn');
+      await expectWholeWords(checklist, '[A-Za-z]{3,}|接入我的服务|查看填写方法');
+      await expectWholeWords(page.locator('.home-announcements__archive'));
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+        .toBeLessThanOrEqual(1);
+    });
     await page.evaluate(() => {
       (window as unknown as { failCopy: boolean }).failCopy = true;
     });
@@ -600,6 +609,11 @@ for (const locale of ['en', 'zh'] as const) {
       }),
     ).toBeVisible();
     await expect(page.locator('.home-intro-points > div')).toHaveCount(3);
+    await withEnlargedView(page, 320, 'text', async () => {
+      const login = page.locator('.home-intro > .nb-btn');
+      await expectWholeWords(login, '[A-Za-z]{3,}|登录');
+      await expect(login).toHaveAttribute('href', '/api/auth/discord/start');
+    });
     const metrics: unknown[] = [];
     await capture(page, 'home-logged-out', locale, metrics);
     const brand = page.getByRole('link', { name, exact: true });

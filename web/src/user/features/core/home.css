@@ -404,8 +404,13 @@
 }
 .home-intro > .nb-btn {
   justify-self: center;
+  word-break: keep-all;
+  text-wrap: balance;
 }
 @container home-notices (width < 40rem) {
+  .home-page .home-announcements .home-announcement-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .home-page .home-announcement-card__actions {
     grid-column: 1 / -1;
     grid-row: auto;
@@ -487,6 +492,7 @@
 }
 .home-wallet .nb-between > a {
   display: inline-flex;
+  text-wrap: balance;
   align-items: center;
   min-height: 2.5rem;
   text-decoration: none;
@@ -535,6 +541,34 @@
   .home-wallet .nb-stats,
   .home-checklist .nb-stepper__step {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* At high zoom use the side gutters for the longest words in the setup
+ * guide and the announcements heading. Leave room for the focus ring. */
+@container user-shell (width < 12rem) {
+  .user-main:has(> .home-page) {
+    padding-inline: clamp(2.5%, 50% - 4.55rem, 5%);
+  }
+}
+@container home-dashboard (width < 12rem) {
+  .home-intro {
+    padding-inline: var(--nb-space-2);
+  }
+  .home-page .home-announcements__archive {
+    padding-inline: 0.2rem;
+  }
+}
+@container home-notices (width < 12rem) {
+  .home-page .home-announcements .nb-panel__head,
+  .home-page .home-announcements .home-announcement-card {
+    padding-inline: clamp(2%, 50% - 4.3rem, var(--nb-space-4));
+  }
+  .home-page .home-announcements .nb-panel__head h2 {
+    letter-spacing: -0.03em;
+  }
+  .home-page .home-announcement-card__actions .nb-btn {
+    padding-inline: min(0.5rem, 3%);
   }
 }
 
