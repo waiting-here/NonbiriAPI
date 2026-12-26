@@ -131,6 +131,39 @@ test('admin level and period editors remain usable at desktop and mobile widths'
   await expect(page.getByRole('heading', { name: 'Level directory' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Fish' })).toBeVisible();
   await expect(page.getByLabel('Level canvas')).toBeVisible();
+  const original = page.viewportSize();
+  for (const [width, font] of [
+    [1280, 16],
+    [320, 32],
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(async (size) => {
+      document.documentElement.style.fontSize = size + 'px';
+      await document.fonts.ready;
+    }, font);
+    const fields = page.locator('.ff-rules .nb-field__label,.ff-targets .nb-field__label');
+    await expect(fields).toHaveCount(5);
+    const split = await fields.evaluateAll((labels) =>
+      labels.flatMap((label) => {
+        const parts: string[] = [];
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (const word of (node.textContent ?? '').matchAll(/[a-z]+/gi)) {
+            const range = document.createRange();
+            range.setStart(node, word.index);
+            range.setEnd(node, word.index + word[0].length);
+            if (range.getClientRects().length > 1) parts.push(word[0]);
+          }
+        }
+        return parts;
+      }),
+    );
+    expect(split).toEqual([]);
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty('font-size');
+  });
+  if (original) await page.setViewportSize(original);
   const pieces = page.getByRole('button', { name: 'All 12 pieces' });
   await expect(pieces).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });

@@ -521,11 +521,10 @@
   grid-template-columns: 1fr auto auto;
   gap: 0.4rem;
 }
-.fatfish-admin .ff-selection-actions select {
+.fatfish-admin .ff-selection-actions > .nb-wrapping-select {
   grid-column: 1/-1;
   width: 100%;
   min-width: 0;
-  text-overflow: ellipsis;
 }
 .fatfish-admin .ff-selection-actions button {
   min-height: 2.5rem;
@@ -536,6 +535,7 @@
   font-size: 1.35rem;
 }
 .fatfish-admin .fatfish-inspector {
+  container: ff-inspector / inline-size;
   display: grid;
   min-width: 0;
   gap: 0.6rem;
@@ -560,6 +560,17 @@
 .fatfish-admin .ff-targets {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.25rem;
+}
+@container ff-inspector (width < 14rem) {
+  .fatfish-admin .ff-rules {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container ff-inspector (width < 12rem) {
+  .fatfish-admin .ff-targets {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-2);
+  }
 }
 .fatfish-admin .ff-editor-detail .nb-field {
   margin: 0;
@@ -820,10 +831,10 @@
   .fatfish-admin .ff-selection-actions {
     grid-template-columns: minmax(0, 1fr) auto auto auto;
   }
-  .fatfish-admin .ff-selection-actions select {
+  .fatfish-admin .ff-selection-actions > .nb-wrapping-select {
     grid-column: auto;
   }
-  .fatfish-admin .ff-selection-actions select:only-child {
+  .fatfish-admin .ff-selection-actions > .nb-wrapping-select:only-child {
     grid-column: 1 / -1;
   }
   .fatfish-admin .ff-selection-actions :is(button, select) {
@@ -899,7 +910,7 @@
   .fatfish-admin .ff-selection-actions {
     grid-template-columns: 1fr auto auto;
   }
-  .fatfish-admin .ff-selection-actions select {
+  .fatfish-admin .ff-selection-actions > .nb-wrapping-select {
     grid-column: 1/-1;
   }
 
@@ -930,4 +941,14 @@
 .fatfish-admin .ff-review-preview canvas {
   width: 100%;
   height: 100%;
+}
+
+@container ff-editor (width < 15rem) {
+  .fatfish-admin .ff-selection-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fatfish-admin .ff-selection-actions button:first-of-type {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
 }

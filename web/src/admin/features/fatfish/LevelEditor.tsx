@@ -1,7 +1,7 @@
 import { StudioFrame } from './StudioFrame';
 import { EditorIcon } from './EditorIcon';
 import { MoreMenu } from '@shared/components/ui/MoreMenu';
-import { Field, Fold } from '@shared/components/ui';
+import { Field, Fold, WrappingSelect } from '@shared/components/ui';
 import { useLevelFiles } from './useLevelFiles';
 import { LevelTrial } from './LevelTrial';
 import { DraftRun } from './draftRun';
@@ -1032,9 +1032,9 @@ function LevelDraftEditor({
           aria-label={text('inspector_label')}
         >
           <div className="ff-selection-actions">
-            <select
+            <WrappingSelect
               aria-label={text('object_list')}
-              value={selected?.id ?? ''}
+              value={String(selected?.id ?? '')}
               onChange={(event) => {
                 const id = Number(event.target.value);
                 const kind = (Object.keys(objectLabels) as ObjectKind[]).find((kind) =>
@@ -1046,23 +1046,25 @@ function LevelDraftEditor({
                 setSelected(kind ? { kind, id } : null);
                 if (kind) canvas.current?.locate({ kind, id });
               }}
-            >
-              <option value="">{text('object_none')}</option>
-              {(Object.keys(objectLabels) as ObjectKind[]).map((kind) =>
-                level[kind].length ? (
-                  <optgroup key={kind} label={text(objectLabels[kind])}>
-                    {level[kind].map((item) => (
-                      <option key={item.id} value={item.id}>
-                        #{item.id} ·{' '}
-                        {'resource_key' in item
+              options={[
+                { value: '', label: text('object_none') },
+                ...(Object.keys(objectLabels) as ObjectKind[])
+                  .filter((kind) => level[kind].length)
+                  .map((kind) => ({
+                    label: text(objectLabels[kind]),
+                    options: level[kind].map((item) => ({
+                      value: String(item.id),
+                      label:
+                        '#' +
+                        item.id +
+                        ' · ' +
+                        ('resource_key' in item
                           ? text(toolCopy[item.resource_key])
-                          : text(objectLabels[kind])}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null,
-              )}
-            </select>
+                          : text(objectLabels[kind])),
+                    })),
+                  })),
+              ]}
+            />
             {selected && (
               <>
                 <button
