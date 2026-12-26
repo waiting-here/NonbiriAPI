@@ -167,7 +167,7 @@ func (s *Service) work(ctx context.Context, limit int) (host.WorkResult, error) 
 		return host.WorkResult{}, err
 	}
 	defer tx.Rollback()
-	facts, err := s.progress(ctx, tx, now, true)
+	facts, _, err := s.progress(ctx, tx, now, true)
 	if err != nil {
 		return host.WorkResult{}, err
 	}
@@ -256,7 +256,7 @@ func (s *Service) stopUserTx(ctx context.Context, tx *sql.Tx, user, now int64, d
 	if _, err := tx.ExecContext(ctx, `UPDATE game_blackjack_clock SET observed_at=? WHERE id=1`, now); err != nil {
 		return nil, err
 	}
-	facts, err := s.progress(ctx, tx, now, false)
+	facts, _, err := s.progress(ctx, tx, now, false)
 	if err != nil {
 		return nil, err
 	}

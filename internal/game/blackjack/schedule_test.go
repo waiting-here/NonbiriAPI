@@ -12,6 +12,42 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 )
 
+func TestStateReloadsRulesAndAccessWithinOneSecond(t *testing.T) {
+	f := newFixture(t, 1)
+	initial := f.read(0)
+	before := f.balance(0, ledger.Game)
+	seat := f.join(0)
+	reserved := f.balance(0, ledger.Game)
+	if reserved >= before {
+		t.Fatal("seat did not reserve game credits")
+	}
+
+	f.exec(`UPDATE maintenance_state SET enabled=1 WHERE id=1`)
+	if _, err := f.s.Read(f.ctx, f.users[0]); !errors.Is(err, blackjack.ErrMaintenance) {
+		t.Fatalf("read while seating under maintenance: %v", err)
+	}
+	if f.balance(0, ledger.Game) != reserved {
+		t.Fatal("a denied read committed a release")
+	}
+	f.exec(`UPDATE maintenance_state SET enabled=0 WHERE id=1`)
+	if home := f.read(0); home.You == nil || home.You.ID != seat.ID {
+		t.Fatal("a denied read removed the seat")
+	}
+
+	f.exec(`UPDATE site_config SET value='0' WHERE key='game_blackjack_enabled'`)
+	home := f.read(0)
+	if home.Config.Enabled || home.ConfigHash == initial.ConfigHash || home.You != nil || home.Table != nil {
+		t.Fatal("state did not reflect the same closure as the seat release")
+	}
+	if f.balance(0, ledger.Game) != before {
+		t.Fatal("closing before the deal did not restore the reservation")
+	}
+	f.exec(`UPDATE users SET is_banned=1 WHERE id=?`, f.users[0].UserID)
+	if _, err := f.s.Read(f.ctx, f.users[0]); !errors.Is(err, blackjack.ErrUnauthorized) {
+		t.Fatalf("read after revocation: %v", err)
+	}
+}
+
 func TestThirtySecondBoundariesDoNotCreateEmptyOrMissedTables(t *testing.T) {
 	f := newFixture(t, 1)
 	for _, tc := range []struct {

@@ -7,23 +7,37 @@ import (
 
 	"github.com/waiting-here/NonbiriAPI/internal/activities"
 	"github.com/waiting-here/NonbiriAPI/internal/game"
+	"github.com/waiting-here/NonbiriAPI/internal/game/blackjack/config"
 	"github.com/waiting-here/NonbiriAPI/internal/game/blackjack/engine"
 	"github.com/waiting-here/NonbiriAPI/internal/game/randomness"
 )
 
+// tableRules is valid only under the writer that loaded it. Advancing a
+// table, taking a seat and releasing it cannot change these site settings.
+type tableRules struct {
+	config      config.Snapshot
+	maintenance bool
+}
+
 // progress runs under SQLite's writer position, shared with queue acceptance,
 // departures and all action batches. Client acknowledgements are irrelevant.
-func (s *Service) progress(ctx context.Context, tx *sql.Tx, now int64, allowSeating bool) (activities.PublishFacts, error) {
-	facts := activities.PublishFacts{}
+func (s *Service) progress(ctx context.Context, tx *sql.Tx, now int64, allowSeating bool) (activities.PublishFacts, tableRules, error) {
 	cfg, err := s.config(ctx, tx)
 	if err != nil {
-		return facts, err
+		return activities.PublishFacts{}, tableRules{}, err
 	}
 	maintenance, err := maintenanceOn(ctx, tx)
 	if err != nil {
-		return facts, err
+		return activities.PublishFacts{}, tableRules{}, err
 	}
-	open := cfg.Enabled && !maintenance
+	rules := tableRules{config: cfg, maintenance: maintenance}
+	facts, err := s.advance(ctx, tx, now, allowSeating, rules)
+	return facts, rules, err
+}
+
+func (s *Service) advance(ctx context.Context, tx *sql.Tx, now int64, allowSeating bool, rules tableRules) (activities.PublishFacts, error) {
+	facts := activities.PublishFacts{}
+	open := rules.config.Enabled && !rules.maintenance
 	v, err := currentSession(ctx, tx)
 	if err != nil && !noRows(err) {
 		return facts, err

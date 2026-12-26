@@ -48,7 +48,7 @@ func (s *Service) Enqueue(ctx context.Context, in EnqueueInput) (MutationResult,
 	if d.Kind == idempotency.Replay {
 		return replayResult(d), nil
 	}
-	facts, err := s.progress(ctx, tx, now, true)
+	facts, rules, err := s.progress(ctx, tx, now, true)
 	if err != nil {
 		return MutationResult{}, err
 	}
@@ -70,17 +70,10 @@ func (s *Service) Enqueue(ctx context.Context, in EnqueueInput) (MutationResult,
 	if !noRows(err) {
 		return MutationResult{}, err
 	}
-	cfg, err := s.config(ctx, tx)
-	if err != nil {
-		return MutationResult{}, err
-	}
-	maintenance, err := maintenanceOn(ctx, tx)
-	if err != nil {
-		return MutationResult{}, err
-	}
-	if maintenance {
+	if rules.maintenance {
 		return MutationResult{}, ErrMaintenance
 	}
+	cfg := rules.config
 	if !cfg.Enabled || !cfg.Accepts(stake) || configurationHash(cfg) != in.ConfigHash {
 		return MutationResult{}, ErrConflict
 	}
@@ -120,7 +113,7 @@ func (s *Service) Enqueue(ctx context.Context, in EnqueueInput) (MutationResult,
 	if err := s.reservePayment(ctx, tx, e, "base", 0, now); err != nil {
 		return MutationResult{}, err
 	}
-	more, err := s.progress(ctx, tx, now, true)
+	more, err := s.advance(ctx, tx, now, true, rules)
 	if err != nil {
 		return MutationResult{}, err
 	}
@@ -176,7 +169,7 @@ func (s *Service) Leave(ctx context.Context, identity Identity, key, id string) 
 	if !e.User.Valid || e.User.Int64 != identity.UserID || e.expired(now) {
 		return MutationResult{}, ErrNotFound
 	}
-	facts, err := s.progress(ctx, tx, now, true)
+	facts, rules, err := s.progress(ctx, tx, now, true)
 	if err != nil {
 		return MutationResult{}, err
 	}
@@ -200,7 +193,7 @@ func (s *Service) Leave(ctx context.Context, identity Identity, key, id string) 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM game_blackjack_sessions WHERE phase='seating' AND NOT EXISTS(SELECT 1 FROM game_blackjack_entries e WHERE e.session_id=game_blackjack_sessions.id)`); err != nil {
 		return MutationResult{}, err
 	}
-	more, err := s.progress(ctx, tx, now, true)
+	more, err := s.advance(ctx, tx, now, true, rules)
 	if err != nil {
 		return MutationResult{}, err
 	}
@@ -243,7 +236,7 @@ func (s *Service) Act(ctx context.Context, in ActionInput) (MutationResult, erro
 	if e.expired(now) {
 		return MutationResult{}, ErrNotFound
 	}
-	facts, err := s.progress(ctx, tx, now, true)
+	facts, _, err := s.progress(ctx, tx, now, true)
 	if err != nil {
 		return MutationResult{}, err
 	}
