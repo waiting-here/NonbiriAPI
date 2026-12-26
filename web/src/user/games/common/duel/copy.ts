@@ -1082,6 +1082,7 @@ export const duelCopyKeys = {
   'likes.tutorialLocalPractice': 'user.games.duel.likes.tutorialLocalPractice',
   'likes.noSiteCreditsSpentOrEarned': 'user.games.duel.likes.noSiteCreditsSpentOrEarned',
   'likes.skipTutorial': 'user.games.duel.likes.skipTutorial',
+  'likes.showAction': 'user.games.duel.likes.showAction',
   'likes.thisTutorialDoesNotMatchTheCurrent':
     'user.games.duel.likes.thisTutorialDoesNotMatchTheCurrent',
   'likes.round10': 'user.games.duel.likes.round10',

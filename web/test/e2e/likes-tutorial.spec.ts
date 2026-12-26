@@ -55,13 +55,16 @@ async function setup(page: Page) {
   };
 }
 
-for (const mobile of [false, true])
-  test(`local tutorial completes ten authoritative rounds ${mobile ? 'on mobile' : 'on desktop'}`, async ({
-    page,
-  }) => {
+for (const [device, width, height] of [
+  ['desktop', 1440, 1000],
+  ['mobile', 390, 844],
+  ['landscape', 639, 360],
+] as const)
+  test(`local tutorial completes ten authoritative rounds on ${device}`, async ({ page }) => {
     test.setTimeout(120000);
     const errors = collectConsoleViolations(page);
-    await page.setViewportSize({ width: mobile ? 390 : 1440, height: mobile ? 844 : 1000 });
+    const mobile = device !== 'desktop';
+    await page.setViewportSize({ width, height });
     await page.emulateMedia({
       reducedMotion: mobile ? 'reduce' : 'no-preference',
       colorScheme: mobile ? 'dark' : 'light',
@@ -72,8 +75,14 @@ for (const mobile of [false, true])
     await expect(dialog).toBeVisible();
     await page.clock.install();
     const steps = tutorialSteps(testDuelText(duelCopyKeys));
+    const heading = dialog.locator('.likes-tutorial-tip h3');
+    const jump = dialog.getByRole('button', { name: 'Show action', exact: true });
     for (const [index, step] of steps.entries()) {
-      await expect(dialog.locator('.likes-tutorial-tip h3')).toHaveText(step.title);
+      await expect(heading).toHaveText(step.title);
+      if (device === 'landscape' && index > 0) {
+        await expect(heading).toBeFocused();
+        await expect(heading).toBeInViewport({ ratio: 1 });
+      }
       if (step.kind === 'finish') break;
       if (step.kind === 'resolution') {
         await page.clock.runFor(tutorialData.rounds[step.round - 1].seconds * 1000 + 200);
@@ -85,6 +94,34 @@ for (const mobile of [false, true])
           : dialog.locator('[data-guide-active]');
       if (step.target !== 'continue') {
         await expect(target).toHaveCount(1);
+        if (device === 'landscape') {
+          await page.keyboard.press('Tab');
+          await expect(jump).toBeFocused();
+          if (index === 1) {
+            await page.setViewportSize({ width: 390, height: 844 });
+            await expect(jump).toBeFocused();
+            await expect(jump).toBeInViewport();
+          }
+          await page.keyboard.press('Enter');
+          if (index === 1) {
+            await expect(target).toBeFocused();
+            await page.setViewportSize({ width, height });
+            await expect
+              .poll(() =>
+                target.evaluate((element) => {
+                  const rect = element.getBoundingClientRect();
+                  return element.contains(
+                    document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+                  );
+                }),
+              )
+              .toBe(true);
+          }
+        } else {
+          await expect(jump).toBeHidden();
+        }
+        await expect(target).toBeFocused();
+        await expect(target).toBeInViewport();
         expect(
           await dialog
             .locator('.likes-tutorial-surface button:not([inert]):not([data-guide-active])')
@@ -93,7 +130,7 @@ for (const mobile of [false, true])
       }
       if ([1, 7, 16, 45].includes(index))
         await page.screenshot({
-          path: `../tmp/tutorial-${mobile ? 'mobile' : 'desktop'}-${index}.png`,
+          path: `../tmp/tutorial-${device}-${index}.png`,
         });
       if (step.value) await target.selectOption(step.value);
       else await target.click();

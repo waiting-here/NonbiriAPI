@@ -136,10 +136,13 @@
   width: min(1500px, 98vw);
   --duel-dialog-height: 96dvh;
 }
-.likes-tutorial[open] {
+.duel-dialog.likes-tutorial[open] {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  container-type: size;
+  height: min(96dvh, calc(100% - 0.75rem));
+  overflow: auto;
+  padding: 0;
 }
 .likes-tutorial > header {
   flex-shrink: 0;
@@ -149,7 +152,8 @@
   overflow: auto;
   min-height: 0;
 }
-.likes-tutorial .likes-phase {
+.likes-tutorial .likes-phase,
+.likes-tutorial .likes-plan-confirm {
   position: static;
 }
 .likes-passive-summary {
@@ -183,14 +187,18 @@
   background: var(--nb-color-surface);
   box-shadow: 0 8px 30px #0002;
 }
+.likes-tutorial-jump:not(:focus) {
+  display: none;
+}
 .likes-tutorial-tip h3 {
   margin: 0.35rem 0;
+  text-wrap: balance;
 }
 .likes-tutorial-tip p {
   margin: 0.4rem 0 0.6rem;
   line-height: 1.6;
 }
-.likes-tutorial-tip > small {
+.likes-tutorial-tip small {
   font-size: 0.72rem;
   letter-spacing: 0.05em;
 }
@@ -251,6 +259,29 @@
   .likes-tutorial .likes-harness-grid,
   .likes-tutorial .likes-skill-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container duel-dialog (height < 35rem) or (width < 21rem) {
+  .likes-tutorial > .duel-dialog__body {
+    flex: none;
+    overflow: visible;
+  }
+  .likes-tutorial .likes-tutorial-tip {
+    position: static;
+    padding: 0.55rem min(4%, 1rem);
+  }
+  .likes-tutorial .likes-tutorial-tip p {
+    max-height: none;
+    overflow: visible;
+  }
+  .likes-tutorial .likes-tutorial-jump {
+    display: inline-block;
+    max-width: 100%;
+    padding-inline: min(4%, 0.75rem);
+    text-wrap: balance;
+  }
+  .likes-tutorial-surface [data-guide-active] {
+    scroll-margin-block: 0.5rem;
   }
 }
 .likes-meter--shortage {

@@ -1114,6 +1114,7 @@
           "tutorialLocalPractice": "Tutorial · Local practice",
           "noSiteCreditsSpentOrEarned": "No site credits spent or earned",
           "skipTutorial": "Skip tutorial",
+          "showAction": "Show action",
           "thisTutorialDoesNotMatchTheCurrent": "This tutorial does not match the current rules. Refresh to try again.",
           "round10": "Round {{round}} / 10",
           "preparation": "Preparation",

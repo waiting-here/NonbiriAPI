@@ -166,6 +166,39 @@ export default function Tutorial({
   const step = steps[index],
     data = step.round ? tutorialData.rounds[step.round - 1] : null;
   const finished = step.kind === 'finish';
+  const tip = useRef<HTMLElement>(null);
+  const jump = useRef<HTMLButtonElement>(null);
+  const selected = useRef<HTMLElement | undefined>(undefined);
+  const showAction = useCallback(() => {
+    selected.current?.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    selected.current?.focus({ preventScroll: true });
+  }, []);
+  const onHighlight = useCallback(
+    (control: HTMLElement | undefined) => {
+      selected.current = control;
+      if (index === 0) return;
+      // When the instructions cannot stay pinned, read them before moving to a distant control.
+      if (control && !jump.current?.getClientRects().length) {
+        showAction();
+        return;
+      }
+      tip.current?.scrollIntoView?.({ block: 'start', inline: 'nearest', behavior: 'instant' });
+      tip.current?.querySelector('h3')?.focus({ preventScroll: true });
+    },
+    [index, showAction],
+  );
+  useEffect(() => {
+    const dialog = tip.current?.closest('dialog');
+    if (!dialog || typeof ResizeObserver === 'undefined') return;
+    // The active control can move several screens when the layout switches orientation.
+    const observer = new ResizeObserver(() => {
+      const active = dialog.ownerDocument.activeElement;
+      if (!active || active === dialog || !dialog.contains(active)) return;
+      active.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    });
+    observer.observe(dialog);
+    return () => observer.disconnect();
+  }, [catalog.contentHash]);
   const advance = useCallback(
     (expected: number, target: string) => {
       setIndex((current) =>
@@ -238,20 +271,22 @@ export default function Tutorial({
         <p role="alert">{text('likes.thisTutorialDoesNotMatchTheCurrent')}</p>
       ) : (
         <>
-          <section
-            className="likes-tutorial-tip"
-            id="likes-tutorial-tip"
-            role="status"
-            aria-live="polite"
-          >
-            <small>
-              {step.round
-                ? text('likes.round10', { round: step.round })
-                : text('likes.preparation')}{' '}
-              · {index + 1}/{steps.length}
-            </small>
-            <h3>{step.title}</h3>
-            <p>{step.body}</p>
+          <section className="likes-tutorial-tip" ref={tip}>
+            <div id="likes-tutorial-tip" role="status" aria-live="polite">
+              <small>
+                {step.round
+                  ? text('likes.round10', { round: step.round })
+                  : text('likes.preparation')}{' '}
+                · {index + 1}/{steps.length}
+              </small>
+              <h3 tabIndex={-1}>{step.title}</h3>
+              <p>{step.body}</p>
+            </div>
+            {step.target !== 'continue' && step.kind !== 'resolution' && (
+              <button type="button" ref={jump} className="likes-tutorial-jump" onClick={showAction}>
+                {text('likes.showAction')}
+              </button>
+            )}
             {step.target === 'continue' && !finished && (
               <button type="button" className="likes-primary" data-tutorial-next onClick={next}>
                 {text('likes.continue')}
@@ -275,7 +310,13 @@ export default function Tutorial({
           {normalScene === 'accelerated' && step.kind !== 'resolution' && (
             <BattleAtmosphere reduced={reduced} mode="accelerated" />
           )}
-          <GuidedSurface target={step.target} value={step.value} step={index} onAction={action}>
+          <GuidedSurface
+            target={step.target}
+            value={step.value}
+            step={index}
+            onAction={action}
+            onHighlight={onHighlight}
+          >
             {step.kind === 'intro' && (
               <div className="likes-tutorial-welcome">
                 <LikesArt slot={characterSlot('ChatGPT', 'portrait')} label="ChatGPT" />

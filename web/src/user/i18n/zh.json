@@ -1114,6 +1114,7 @@
           "tutorialLocalPractice": "新手引导 · 本地练习",
           "noSiteCreditsSpentOrEarned": "不会扣除或获得站点积分",
           "skipTutorial": "跳过教学",
+          "showAction": "定位操作",
           "thisTutorialDoesNotMatchTheCurrent": "教学与当前规则不一致，请刷新后重试。",
           "round10": "第 {{round}} / 10 轮",
           "preparation": "准备阶段",
