@@ -329,6 +329,11 @@
   cursor: pointer;
 }
 
+.rps-modes .game-money {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .rps-modes > button:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--nb-color-accent) 60%, var(--nb-color-border));
   background: color-mix(in srgb, var(--nb-color-accent-quiet) 72%, var(--nb-color-surface-raised));

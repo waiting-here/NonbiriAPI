@@ -256,13 +256,62 @@ test('RPS separates past reveals from hidden choices and keeps its hidden ending
   expect(actions!.y + actions!.height).toBeLessThan(844);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: '../tmp/rps-mobile-active.png', fullPage: true });
+  await page.setViewportSize({ width: 320, height: 844 });
+  const stats = page.locator('.rps-seat__stats summary');
+  await expect(stats).toHaveCount(3);
+  await stats.first().click();
+  await expect(page.locator('.rps-seat__stats .nb-fold__body').first()).toBeVisible();
+  const shortLabels = page.locator('.rps-actions button span, .rps-seat__stats summary strong');
+  for (const font of [16, 32]) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size + 'px';
+    }, font);
+    const splits = await shortLabels.evaluateAll((labels) =>
+      labels
+        .filter((label) => {
+          const range = document.createRange();
+          range.selectNodeContents(label);
+          return (
+            range.getClientRects().length > (label.textContent ?? '').trim().split(/\s+/).length
+          );
+        })
+        .map((label) => label.textContent),
+    );
+    expect(splits).toEqual([]);
+    const cropped = await page
+      .locator('.rps-seat, .rps-actions button')
+      .evaluateAll((items) =>
+        items
+          .filter((item) => item.scrollWidth > item.clientWidth + 1)
+          .map((item) => item.className),
+      );
+    expect(cropped).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+  }
+  await stats.first().click();
   await page.locator('.rps-actions button').first().click();
   const ending = page.locator('.rps-result--ascension');
   await expect(ending).toBeVisible();
-  await ending.scrollIntoViewIfNeeded();
+  // Only viewing the net change acknowledges a result. At 200% the whole report is taller than the screen.
+  await ending
+    .locator('.rps-result__net-row')
+    .evaluate((row) => row.scrollIntoView({ block: 'center' }));
+  await expect(ending.locator('.rps-result__net-row')).toBeInViewport({ ratio: 0.5 });
   await expect.poll(() => acknowledgements).toBe(1);
   await expect(ending).toBeVisible();
+  const entry = page.locator('.rps-modes [data-mode="deathmatch"] .game-money').last();
+  await expect(entry).toBeVisible();
+  await expect(entry).toContainText('12,345,678,901,234,567,890.125');
   await expect(ending.getByRole('heading', { name: 'A final bow to the heavens' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty('font-size');
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByText('The service returned an invalid response.')).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: '../tmp/rps-mobile-ending.png', fullPage: true });
