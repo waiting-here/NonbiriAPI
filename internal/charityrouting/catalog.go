@@ -132,8 +132,17 @@ THEN (SELECT value FROM site_config WHERE key='charity_token_reserve_milli') ELS
 			args = append(args, *filter.CurrentlyAvailable)
 		}
 		if filter.AvailableForMe != nil {
-			from += " AND (? AND (a.allowed_level_mask & ?)<>0 AND " + anyOperationSQL(excludeOwn) + ")=?"
-			args = append(args, !suspended, 1<<(access.level-1), *filter.AvailableForMe)
+			// Reuse the site filter only if removing the caller's donations
+			// cannot change the candidate set. Level and suspension still apply.
+			eligible := !suspended
+			supply := ""
+			if filter.CurrentlyAvailable != nil && !excludeOwn {
+				eligible = eligible && *filter.CurrentlyAvailable
+			} else {
+				supply = " AND " + anyOperationSQL(excludeOwn)
+			}
+			from += " AND (? AND (a.allowed_level_mask & ?)<>0" + supply + ")=?"
+			args = append(args, eligible, 1<<(access.level-1), *filter.AvailableForMe)
 		}
 		query := `WITH ranked AS (
  SELECT cm.id,ROW_NUMBER() OVER (ORDER BY cm.full_name,cm.id) AS pos,COUNT(*) OVER () AS total` + from + `)
@@ -153,10 +162,21 @@ WHERE (pos-1)/?=MIN(?,(total-1)/?)`
 	if filterSupply {
 		offset = 0 // The selected IDs already describe the clamped page.
 	}
+	// The page IDs and their availability were selected in this snapshot.
+	// A positive match proves the whole mask for a single-operation model.
+	// A negative match proves an empty mask only for an unrestricted search.
+	maskSQL := siteOperationsSQL
+	switch {
+	case filter.CurrentlyAvailable != nil && !*filter.CurrentlyAvailable && requestedMask == 0:
+		maskSQL = "0"
+	case filter.CurrentlyAvailable != nil && *filter.CurrentlyAvailable,
+		!excludeOwn && filter.AvailableForMe != nil && *filter.AvailableForMe:
+		maskSQL = "CASE WHEN (cm.model_types & (cm.model_types-1))=0 THEN cm.model_types ELSE " + siteOperationsSQL + " END"
+	}
 	rows, err := tx.QueryContext(ctx, db.MaterializePage(`SELECT cm.id,cm.provider,cm.model,cm.full_name,cm.pricing_mode,
 cm.request_user_price,cm.uncached_user_price,cm.cache_write_user_price,cm.cache_read_user_price,cm.output_user_price,
 cm.discount_enabled,cm.discount_percent,cm.discount_start_at,cm.discount_end_at,
-cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_pricing,cm.recurring_discount,cm.auto_ignore_unsupported_parameters,`+siteOperationsSQL+from+` ORDER BY cm.full_name,cm.id LIMIT ? OFFSET ?`, `ORDER BY full_name,id`),
+cm.enabled,a.allowed_level_mask,a.public_description,cm.model_types,cm.context_pricing,cm.recurring_discount,cm.auto_ignore_unsupported_parameters,`+maskSQL+from+` ORDER BY cm.full_name,cm.id LIMIT ? OFFSET ?`, `ORDER BY full_name,id`),
 		append(args, page.Size, offset)...)
 	if err != nil {
 		return Catalog{}, fmt.Errorf("charity routing: read catalog page: %w", err)

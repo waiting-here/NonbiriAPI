@@ -60,6 +60,10 @@ func TestCatalogIndependentLevelPersonalAndResourceFilters(t *testing.T) {
 		{"denied to me", CatalogFilter{AllowedForMe: &no}, []string{"b", "c"}},
 		{"resources available", CatalogFilter{CurrentlyAvailable: &yes}, []string{"a", "b"}},
 		{"resources unavailable", CatalogFilter{CurrentlyAvailable: &no}, []string{"c", "d"}},
+		{"both available", CatalogFilter{CurrentlyAvailable: &yes, AvailableForMe: &yes}, []string{"a"}},
+		{"denied despite supply", CatalogFilter{CurrentlyAvailable: &yes, AvailableForMe: &no}, []string{"b"}},
+		{"no supply for either", CatalogFilter{CurrentlyAvailable: &no, AvailableForMe: &no}, []string{"c", "d"}},
+		{"cannot use missing supply", CatalogFilter{CurrentlyAvailable: &no, AvailableForMe: &yes}, []string{}},
 		{"page defaults", CatalogFilter{AllowedForMe: &yes, CurrentlyAvailable: &yes}, []string{"a"}},
 		{"denied but resources available", CatalogFilter{AllowedForMe: &no, CurrentlyAvailable: &yes}, []string{"b"}},
 		{"allowed but resources unavailable", CatalogFilter{AllowedForMe: &yes, CurrentlyAvailable: &no}, []string{"d"}},
@@ -437,12 +441,18 @@ func TestCatalogResourceAvailabilityHonorsCandidateCeiling(t *testing.T) {
 	env := newRoutingTestEnv(t)
 	env.seedUser(t, true, nil)
 	owner := env.seedUser(t, false, nil)
+	level := int64(2)
+	firstOwner := env.seedUser(t, false, &level)
 	model := catalogCreate(t, env, 'A', "many-candidates", nil, true)
 	modelID, _ := parsePositiveID(model.ID)
 	selections := make([]BindingSelection, 0, MaxRuntimeCandidates+1)
 	var firstKey int64
 	for i := 0; i <= MaxRuntimeCandidates; i++ {
-		_, key, _ := env.seedCandidateWithConnector(t, owner, fmt.Sprintf("ceiling-%d", i), "upstream", "openai-compatible")
+		donor := owner
+		if i == 0 {
+			donor = firstOwner
+		}
+		_, key, _ := env.seedCandidateWithConnector(t, donor, fmt.Sprintf("ceiling-%d", i), "upstream", "openai-compatible")
 		if i == 0 {
 			firstKey = key
 		}
@@ -455,6 +465,17 @@ func TestCatalogResourceAvailabilityHonorsCandidateCeiling(t *testing.T) {
 	page, err := env.service.Catalog(context.Background(), env.caller, CatalogFilter{CurrentlyAvailable: &yes}, pagination.Default())
 	if err != nil || page.Pagination.TotalItems != "0" {
 		t.Fatalf("oversized candidate set counted as available: %+v %v", page, err)
+	}
+	// Removing just the reader's own binding puts the same operation back
+	// under the cap. A site-wide negative does not prove a personal negative.
+	no := false
+	donorPage, err := env.service.Catalog(t.Context(), firstOwner, CatalogFilter{
+		CurrentlyAvailable: &no, AvailableForMe: &yes,
+	}, pagination.Default())
+	if err != nil || donorPage.Pagination.TotalItems != "1" || len(donorPage.Models) != 1 ||
+		donorPage.Models[0].CurrentlyAvailable || !donorPage.Models[0].AvailableForMe ||
+		len(donorPage.Models[0].AvailableTypes) != 0 || !donorPage.Models[0].UsableTypes.Supports(connectorcontract.OperationChatCompletions) {
+		t.Fatalf("donor at the personal ceiling: %+v %v", donorPage, err)
 	}
 	if _, err := env.service.snapshot(context.Background(), modelID, env.clock.Load(), false, nil, connectorcontract.OperationChatCompletions); !errors.Is(err, ErrResourceLimit) {
 		t.Fatalf("runtime ceiling: %v", err)
