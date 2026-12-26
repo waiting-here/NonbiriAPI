@@ -251,6 +251,29 @@ function ModelForm({
     );
   }
   const copy = charityControlCopy(i18n.language);
+  const routingOptions = [
+    {
+      value: 'ordered',
+      label: t('common.operations.charity.routeOrdered'),
+      help: t('common.operations.charity.routeOrderedHelp'),
+    },
+    {
+      value: 'random',
+      label: t('common.operations.charity.routeRandom'),
+      help: t('common.operations.charity.routeRandomHelp'),
+    },
+    {
+      value: 'expiry_weighted',
+      label: t('common.operations.charity.routeExpiryWeighted'),
+      help: t('common.operations.charity.routeExpiryWeightedHelp'),
+    },
+    {
+      value: 'cache_balanced',
+      label: t('common.operations.charity.routeCacheBalanced'),
+      help: t('common.operations.charity.routeCacheBalancedHelp'),
+    },
+  ];
+  const routing = routingOptions.find((item) => item.value === draft.routeStrategy);
   const fieldsDisabled =
     disabled ||
     (!model && save.isPending) ||
@@ -365,49 +388,29 @@ function ModelForm({
         ) : null}
         <Fields legend={copy.accessRouting} columns={2} className="charity-model-access-routing">
           <Fields legend={t('common.operations.charity.routingSettings')} columns={1}>
-            <Field
-              label={t('common.operations.charity.routeStrategy')}
-              help={
-                ['ordered', 'random', 'cache_balanced', 'expiry_weighted'].includes(
-                  draft.routeStrategy,
-                ) &&
-                t(
-                  draft.routeStrategy === 'ordered'
-                    ? 'common.operations.charity.routeOrderedHelp'
-                    : draft.routeStrategy === 'random'
-                      ? 'common.operations.charity.routeRandomHelp'
-                      : draft.routeStrategy === 'cache_balanced'
-                        ? 'common.operations.charity.routeCacheBalancedHelp'
-                        : 'common.operations.charity.routeExpiryWeightedHelp',
-                )
-              }
-            >
+            <Field label={t('common.operations.charity.routeStrategy')} help={routing?.help}>
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   disabled={!canEditSettings}
                   value={draft.routeStrategy}
+                  options={
+                    routing
+                      ? routingOptions
+                      : [
+                          {
+                            value: draft.routeStrategy,
+                            label: draft.routeStrategy,
+                            disabled: true,
+                          },
+                          ...routingOptions,
+                        ]
+                  }
                   onChange={(event) => {
                     const routeStrategy = event.target.value as ModelDraft['routeStrategy'];
                     setDraft((current) => ({ ...current, routeStrategy }));
                   }}
-                >
-                  {!['ordered', 'random', 'cache_balanced', 'expiry_weighted'].includes(
-                    draft.routeStrategy,
-                  ) ? (
-                    <option disabled value={draft.routeStrategy}>
-                      {draft.routeStrategy}
-                    </option>
-                  ) : null}
-                  <option value="ordered">{t('common.operations.charity.routeOrdered')}</option>
-                  <option value="random">{t('common.operations.charity.routeRandom')}</option>
-                  <option value="expiry_weighted">
-                    {t('common.operations.charity.routeExpiryWeighted')}
-                  </option>
-                  <option value="cache_balanced">
-                    {t('common.operations.charity.routeCacheBalanced')}
-                  </option>
-                </select>
+                />
               )}
             </Field>
             {canEditAffinity ? (

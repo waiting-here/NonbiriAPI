@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { expectControlsInFrame, expectSingleLineActions } from '../controls';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN } from './ports';
-import { mockPublicConfig, mockRoleSession } from './support';
+import { assertReadableSelection, mockPublicConfig, mockRoleSession } from './support';
 import { expect, test } from './test';
 
 for (const width of [1440, 390])
@@ -104,6 +104,19 @@ for (const width of [1440, 390])
         await page.evaluate(() => {
           document.documentElement.style.fontSize = '32px';
         });
+        const routing = page.getByRole('combobox', { name: 'Routing strategy', exact: true });
+        await expect(routing).toHaveValue('cache_balanced');
+        await assertReadableSelection(routing);
+        await routing.focus();
+        await routing.press('Home');
+        await expect(routing).toHaveValue('ordered');
+        await assertReadableSelection(routing);
+        await routing.press('End');
+        await expect(routing).toHaveValue('cache_balanced');
+        await expectControlsInFrame(
+          page.locator('.charity-model-access-routing .nb-toggle'),
+          '.charity-model-access-routing',
+        );
         const levels = page.locator('.charity-model-levels');
         await expectControlsInFrame(
           levels.locator('button, .nb-choice-row'),

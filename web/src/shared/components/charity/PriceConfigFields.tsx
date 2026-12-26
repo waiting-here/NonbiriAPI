@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { MODALITIES, type CharityRole, type TokenPrices } from '@shared/operations/charity';
 import { PriceInputField } from './PriceInputField';
 import { halfPrice } from '@shared/operations/charityScope';
-import { Button, Field, Fields, Fold, Toggle } from '../ui';
+import { Button, Field, Fields, Fold, Toggle, WrappingSelect } from '../ui';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { TimeContextNotice } from '../TimeContext';
 import { TimeInput } from '../TimeInput';
@@ -74,9 +74,16 @@ export function PriceConfigFields({
         {actions}
         <Field label={t(charityCopyKey(role, 'pricingMode'))}>
           {(props) => (
-            <select
+            <WrappingSelect
               {...props}
               ref={modeRef}
+              options={[
+                { value: 'per_request', label: modeLabels.per_request },
+                { value: 'per_token', label: modeLabels.per_token },
+                ...(allowSearchUnits || value.mode === 'per_search_unit'
+                  ? [{ value: 'per_search_unit', label: modeLabels.per_search_unit }]
+                  : []),
+              ]}
               disabled={disabled}
               value={value.mode}
               onChange={(event) => {
@@ -88,13 +95,7 @@ export function PriceConfigFields({
                   setPendingMode(mode);
                 } else set(switchPriceMode(value, mode));
               }}
-            >
-              <option value="per_request">{modeLabels.per_request}</option>
-              <option value="per_token">{modeLabels.per_token}</option>
-              {(allowSearchUnits || value.mode === 'per_search_unit') && (
-                <option value="per_search_unit">{modeLabels.per_search_unit}</option>
-              )}
-            </select>
+            />
           )}
         </Field>
         {pendingMode && (

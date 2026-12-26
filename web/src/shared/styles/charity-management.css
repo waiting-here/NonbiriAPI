@@ -87,6 +87,13 @@
 .charity-management .charity-settings input {
   max-width: none;
 }
+@container nb-fields (width < 10rem) {
+  .charity-model-access-routing .nb-toggle {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--nb-space-2);
+  }
+}
 .charity-management .charity-model-levels {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);

@@ -1,10 +1,10 @@
-import type { ComponentPropsWithoutRef } from 'react';
+import type { ComponentPropsWithRef } from 'react';
 import { Icon } from '../Icon';
 
 type Choice = { value: string; label: string; disabled?: boolean };
 type Group = { label: string; options: readonly Choice[] };
 type Props = Omit<
-  ComponentPropsWithoutRef<'select'>,
+  ComponentPropsWithRef<'select'>,
   'value' | 'defaultValue' | 'children' | 'multiple' | 'size'
 > & {
   value: string;
