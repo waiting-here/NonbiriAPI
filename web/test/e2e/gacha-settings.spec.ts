@@ -309,6 +309,18 @@ test('gacha settings submit exact percentage digits and retain empty numeric dra
   const settings = page.getByRole('tab', { name: '规则与商店', exact: true });
   await settings.click();
   const price = page.getByLabel('常驻券单价', { exact: true });
+  await withEnlargedView(page, 320, 'text', async () => {
+    const reading = price.locator('../..').locator('.nb-number-groups');
+    await price.fill('8999999999999.999');
+    await expect(reading).toHaveText('8,999,999,999,999.999');
+    await price.blur();
+    await expect(price).toHaveValue('8,999,999,999,999.999');
+    await expect(reading).toHaveText('8,999,999,999,999.999');
+    await price.focus();
+    await expect(price).toHaveValue('8999999999999.999');
+    await price.fill('10000');
+    await expect(reading).toHaveCount(0);
+  });
   await price.fill('10000.00');
   await expect(price).toHaveValue('10000.00');
   await expect(page.getByRole('button', { name: '保存规则与商店设置', exact: true })).toHaveCount(

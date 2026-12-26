@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Amount } from '@shared/components/Amount';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import { useLoanText } from '@shared/components/loanCopy';
 import {
   Affix,
@@ -248,7 +249,7 @@ export function ActivitySettings({
                   }
                 >
                   {(props) => (
-                    <Affix
+                    <NumberEntry
                       {...props}
                       unit={gameCredits}
                       disabled={disabled}
@@ -420,7 +421,7 @@ export function ActivitySettings({
                       label={t('common.operations.management.loanTier', { tier: index + 1 })}
                     >
                       {(props) => (
-                        <Affix
+                        <NumberEntry
                           {...props}
                           unit={t('admin.activities.units.credits')}
                           inputMode="numeric"

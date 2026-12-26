@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { fieldSearch, neighborTerms } from './whaleSearch';
 import { Button, Field, Fold } from '@shared/components/ui';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import { Money, SettingsSearch } from './Review';
 import { useGameAdminText } from './copy';
 import { matches } from './changes';
@@ -207,7 +208,7 @@ export function WhaleFields({
         }
       >
         {(props) => (
-          <input
+          <NumberEntry
             {...props}
             className="nb-input"
             type="text"

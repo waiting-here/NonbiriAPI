@@ -1,4 +1,5 @@
 import { useFundStatus } from '../features/creditfund/useFundStatus';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import { useLocation } from 'react-router';
 import { ActivitySettings, SettingsChanges } from '../features/activities/ActivitySettings';
 import { ActivityFeedback } from '../features/activities/ActivityFeedback';
@@ -817,7 +818,7 @@ function ActivitiesPageContent({ account, scopeReady, sessionError }: Activities
                           }
                         >
                           {(props) => (
-                            <Affix
+                            <NumberEntry
                               {...props}
                               unit={t('admin.activities.units.credits')}
                               inputMode="decimal"

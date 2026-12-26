@@ -264,7 +264,7 @@
     .whale-rewards__mode + .whale-rewards__mode label {
       grid-template-columns: minmax(0, 1fr);
     }
-    .whale-rewards__mode + .whale-rewards__mode label span {
+    .whale-rewards__mode + .whale-rewards__mode label > span:first-child {
       display: none;
     }
   }

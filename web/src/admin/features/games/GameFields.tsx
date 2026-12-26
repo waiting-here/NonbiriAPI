@@ -4,7 +4,8 @@ import { amountMilli } from './config';
 import { Amount } from '@shared/components/Amount';
 import { IntegerInput, PercentInput } from './PercentInput';
 import { useTranslation } from 'react-i18next';
-import { Affix, Field, Fields, Fold, Toggle } from '@shared/components/ui';
+import { Field, Fields, Fold, Toggle } from '@shared/components/ui';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import type { GamesConfig, RPSModeConfig } from '../operations/economy';
 import { useGameAdminText } from './copy';
 
@@ -28,7 +29,7 @@ export function FishingFields({ draft, disabled, edit }: Props) {
           {(['worm', 'lure', 'premium'] as const).map((bait) => (
             <Field size="short" key={bait} label={t(`admin.games.${bait}`)}>
               {(props) => (
-                <Affix
+                <NumberEntry
                   {...props}
                   unit={text('积分', 'credits')}
                   type="text"
@@ -191,7 +192,7 @@ export function LinklinkFields({ draft, disabled, edit }: Props) {
             />
             <Field size="short" label={text('入场价格', 'Entry price')}>
               {(props) => (
-                <Affix
+                <NumberEntry
                   {...props}
                   unit={text('积分', 'credits')}
                   type="text"
@@ -238,7 +239,7 @@ export function RPSFields({ draft, disabled, edit }: Props) {
               label={t('admin.games.rps.base', { mode: t(`admin.games.rps.modes.${mode}`) })}
             >
               {(props) => (
-                <Affix
+                <NumberEntry
                   {...props}
                   unit={text('积分', 'credits')}
                   type="text"
@@ -341,7 +342,7 @@ export function CatchFields({ draft, disabled, edit }: Props) {
             }
           >
             {(props) => (
-              <Affix
+              <NumberEntry
                 {...props}
                 type="text"
                 inputMode="decimal"
@@ -391,7 +392,7 @@ export function BluewhaleFields({ draft, disabled, edit }: Props) {
   const field = (key: Amount, label: string) => (
     <Field key={key} label={label}>
       {(props) => (
-        <Affix
+        <NumberEntry
           {...props}
           {...amount(key)}
           unit={key === 'price' ? t('积分', 'credits') : t('通用积分', 'general credits')}
@@ -466,7 +467,7 @@ export function BluewhaleFields({ draft, disabled, edit }: Props) {
               {levels.map(([suffix, level]) => (
                 <label key={level}>
                   <span>{level}</span>
-                  <input
+                  <NumberEntry
                     className="nb-input"
                     aria-label={
                       name + ' ' + level + (suffix ? t(' 每级', ' per level') : t(' 基础', ' base'))

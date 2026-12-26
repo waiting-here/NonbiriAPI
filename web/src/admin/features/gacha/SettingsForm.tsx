@@ -3,8 +3,8 @@ import { ruleChanges } from './review';
 import { useRef, useState, type ReactNode } from 'react';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { CreditNumber } from '@shared/components/CreditNumber';
+import { NumberEntry } from '@shared/components/ui/NumberEntry';
 import {
-  Affix,
   Button,
   Field,
   Fields,
@@ -130,8 +130,9 @@ function Price({
       }
     >
       {(props) => (
-        <Affix
+        <NumberEntry
           {...props}
+          grouped={raw === null && valid}
           unit={unit(field, t)}
           required
           type="text"
@@ -197,7 +198,7 @@ function Quantity({
       }
     >
       {(props) => (
-        <Affix
+        <NumberEntry
           {...props}
           required
           type="text"
