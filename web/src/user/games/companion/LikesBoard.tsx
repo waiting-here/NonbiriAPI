@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useCompanionCopy } from '@shared/companionCopy';
 import { ErrorState, LoadingState } from '@shared/components/States';
-import { Field, Fields, Fold } from '@shared/components/ui';
+import { Field, Fields, Fold, WrappingSelect } from '@shared/components/ui';
 import { likesCatalog, type ModeCatalog } from '../likes/catalog';
 import { likesView } from '../likes/normalize';
 import { initialSelection, selectionProblem } from '../likes/selection';
@@ -142,7 +142,7 @@ function LikesTable({
               <Fields columns={2}>
                 <Field label={key('aiRole')}>
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       value={role}
                       onChange={(e) => {
@@ -157,51 +157,46 @@ function LikesTable({
                             ),
                           );
                       }}
-                    >
-                      <option value="">{key('aiChoice')}</option>
-                      {catalog.roles.map((r) => (
-                        <option value={r.id} key={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: key('aiChoice') },
+                        ...catalog.roles.map((r) => ({ value: r.id, label: r.name })),
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field label={key('aiTool')}>
                   {(field) => (
-                    <select {...field} value={harness} onChange={(e) => setHarness(e.target.value)}>
-                      <option value="">{key('aiChoice')}</option>
-                      <option value="none">{key('noTool')}</option>
-                      {catalog.harnesses.map((h) => (
-                        <option key={h.id} value={h.id}>
-                          {h.name}
-                        </option>
-                      ))}
-                    </select>
+                    <WrappingSelect
+                      {...field}
+                      value={harness}
+                      onChange={(e) => setHarness(e.target.value)}
+                      options={[
+                        { value: '', label: key('aiChoice') },
+                        { value: 'none', label: key('noTool') },
+                        ...catalog.harnesses.map((h) => ({ value: h.id, label: h.name })),
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field label={key('requiredSkills')} help={key('skillHelp')}>
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       value=""
                       onChange={(e) => {
                         if (e.target.value) setSkills([...skills, e.target.value]);
                       }}
-                    >
-                      <option value="">{key('addSkill')}</option>
-                      {catalog.skills
-                        .filter(
-                          (s) =>
-                            !skills.includes(s.id) &&
-                            (!skillRole || s.owner === skillRole || s.owner === '全局公共'),
-                        )
-                        .map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
-                    </select>
+                      options={[
+                        { value: '', label: key('addSkill') },
+                        ...catalog.skills
+                          .filter(
+                            (s) =>
+                              !skills.includes(s.id) &&
+                              (!skillRole || s.owner === skillRole || s.owner === '全局公共'),
+                          )
+                          .map((s) => ({ value: s.id, label: s.name })),
+                      ]}
+                    />
                   )}
                 </Field>
               </Fields>

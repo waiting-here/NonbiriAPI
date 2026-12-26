@@ -1,4 +1,5 @@
 import { expect, test } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
@@ -114,6 +115,26 @@ for (const width of [390, 1440])
           page.getByText(/private programs|old private opponent|upload|compiler diagnostics/i),
         ).toHaveCount(0);
         await page.getByText('Memory and sharing', { exact: true }).click();
+        if (width === 390) {
+          await withEnlargedView(page, 320, 'page', async () => {
+            const memory = page.getByLabel('Personal match memory', { exact: true });
+            const label = page.locator('.companion-page > details .nb-wrapping-select__label');
+            await expect(label).toHaveText(
+              await memory.evaluate((el: HTMLSelectElement) => el.selectedOptions[0].textContent!),
+            );
+            await expectControlsInFrame(label, '.nb-field');
+            await expectControlsInFrame(
+              page.locator('.companion-heading .nb-btn'),
+              '.companion-heading',
+            );
+            await expectControlsInFrame(
+              page.getByRole('button', { name: 'Start free match' }),
+              '.companion-panel',
+            );
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+          });
+          expect(prefs).toEqual({ memory: 'none', contribute: false });
+        }
         await page.getByLabel('Personal match memory', { exact: true }).selectOption('opponent');
         await expect.poll(() => prefs.memory).toBe('opponent');
         expect(prefs.contribute).toBe(false);
@@ -266,6 +287,12 @@ test('stays on the same history row after seeking across a slow replay and handl
   const back = dialog.getByRole('button', { name: 'Back to history' });
   await expect(back).toBeFocused();
   const slider = dialog.getByRole('slider');
+  await withEnlargedView(page, 320, 'page', async () => {
+    await expectControlsInFrame(back, '.duel-dialog__body');
+    await expectControlsInFrame(slider, '.nb-field');
+    await expectControlsInFrame(dialog.locator('.duel-actions button:visible'), '.duel-actions');
+    await expectWholeWords(dialog.getByRole('heading', { name: history }));
+  });
   await slider.focus();
   try {
     await page.keyboard.press('ArrowRight');

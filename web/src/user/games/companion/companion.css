@@ -1,4 +1,6 @@
 .companion-page {
+  container: companion / inline-size;
+  width: 100%;
   margin-inline: auto;
   max-width: var(--nb-content-wide);
 }
@@ -32,10 +34,98 @@
   font-size: var(--nb-font-size-2xl);
 }
 
-@media (width < 64rem) {
-  .companion-page .bidding-game {
-    min-width: 0;
-    max-width: 100%;
+.companion-page .likes-game {
+  width: 100%;
+  min-width: 0;
+}
+.companion-heading .duel-actions,
+.companion-heading .nb-btn,
+.companion-match-head > .nb-btn,
+.companion-panel > .nb-btn,
+.companion-page .likes-game > .nb-btn,
+.companion-page .likes-game .duel-actions .nb-btn,
+.companion-page .companion-history .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.companion-page :is(.companion-panel, .companion-history) input[type='range'] {
+  margin-inline: 0;
+  min-width: 0;
+}
+.companion-page .companion-history {
+  container: companion-history / inline-size;
+  width: min(56rem, calc(100% - 1rem));
+  max-width: calc(100% - 0.75rem);
+}
+@container companion-history (width < 22rem) {
+  .companion-page .companion-history > header,
+  .companion-page .companion-history > .duel-dialog__body {
+    padding: 0.6rem min(4%, 1rem);
+  }
+  .companion-page .companion-history > header {
+    flex-wrap: wrap;
+    gap: var(--nb-space-2);
+  }
+  .companion-page .companion-history > header h2 {
+    font-size: var(--nb-font-size-lg);
+    text-wrap: balance;
+  }
+  .companion-page .companion-history .nb-btn {
+    padding-inline: min(4%, 0.65rem);
+  }
+}
+@container companion-history (width < 15rem) {
+  .companion-page .companion-history > header {
+    position: static;
+  }
+  .companion-page .companion-history .bidding-game {
+    padding-inline: 2%;
+  }
+}
+@container companion (width < 25rem) {
+  .companion-page > :is(.companion-panel, .companion-match-head),
+  .companion-page .likes-game,
+  .companion-page .nb-fold__body,
+  .companion-page .nb-fold > summary {
+    padding-inline: min(3%, 1rem);
+  }
+  .companion-heading .nb-btn,
+  .companion-match-head > .nb-btn,
+  .companion-panel > .nb-btn,
+  .companion-page .likes-game .nb-btn {
+    padding-inline: min(4%, 0.65rem);
+  }
+}
+@container companion (width < 17rem) {
+  .companion-page h1 {
+    font-size: var(--nb-font-size-xl);
+    text-wrap: balance;
+  }
+  .companion-page .nb-fold__heading {
+    display: contents;
+  }
+  .companion-page .nb-fold > summary:has(> .nb-fold__heading) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--nb-space-1);
+  }
+  .companion-page .nb-fold__heading > .nb-fold__title {
+    grid-column: 1 / -1;
+  }
+  .companion-page .likes-game > .nb-fold > summary {
+    gap: var(--nb-space-1);
+  }
+  .companion-page .likes-game .duel-actions .nb-btn {
+    word-break: keep-all;
+  }
+  .companion-page > .nb-fold .nb-toggle {
+    flex-wrap: wrap;
+    row-gap: var(--nb-space-2);
+  }
+  .companion-page > .nb-fold .nb-toggle__text {
+    flex: 1 1 12rem;
   }
 }
 
