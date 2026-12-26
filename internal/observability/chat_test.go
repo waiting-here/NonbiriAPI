@@ -25,10 +25,10 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 			handler := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w = httperr.WithLanguage(w, "en")
 				if which != "anonymous" {
-					MarkChatIdentity(r.Context())
+					MarkInferenceIdentity(r.Context())
 				}
 				if which == "local-after" || which == "provider" || which == "retry-success" {
-					MarkChatAttempt(r.Context())
+					MarkInferenceAttempt(r.Context())
 				}
 				switch which {
 				case "provider":
@@ -39,7 +39,7 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 					// A later error of the same status cannot change the first header.
 					httperr.WriteError(w, httperr.New(code, "later"))
 				case "retry-success":
-					MarkChatAttempt(r.Context())
+					MarkInferenceAttempt(r.Context())
 					w.WriteHeader(200)
 				default:
 					httperr.WriteError(w, httperr.New(code, "stub").WithSource(httperr.SourceUpstream))
@@ -52,11 +52,11 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 			t.Fatal(rows)
 		}
 		got := rows[0].Chat
-		want := ChatResponses{Total: 5, BeforeIdentity: 1, BeforeAttempt: 1, AfterAttempt: 1, Upstream: 1, Unclassified: 1}
+		want := InferenceResponses{Total: 5, BeforeIdentity: 1, BeforeAttempt: 1, AfterAttempt: 1, Upstream: 1, Unclassified: 1}
 		if status == http.StatusBadGateway {
 			// CodeUpstream always carries an upstream origin. Without a
 			// connector attempt it cannot be attributed to a provider.
-			want = ChatResponses{Total: 5, Upstream: 2, Unclassified: 3}
+			want = InferenceResponses{Total: 5, Upstream: 2, Unclassified: 3}
 		}
 		if got.Other5xxResponses != nil || got.Other5xxFailures != nil || got.Attempts != 4 || got.AttemptedRequests != 3 || len(got.Responses) != 1 || got.Responses[status] == nil || *got.Responses[status] != want {
 			t.Fatalf("status %d: %+v, buckets %+v", status, got, got.Responses[status])
@@ -68,15 +68,15 @@ func TestChatOtherServerErrorsCompareExactStatusBeforeGrouping(t *testing.T) {
 	p := NewPerformance()
 	for _, pair := range [][2]int{{522, 522}, {522, 524}, {200, 522}, {0, 504}, {501, 501}, {599, 599}, {499, 499}, {600, 600}} {
 		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			MarkChatIdentity(r.Context())
-			MarkChatAttempt(r.Context())
+			MarkInferenceIdentity(r.Context())
+			MarkInferenceAttempt(r.Context())
 			sent, recorded := pair[0], pair[1]
 			if sent == 522 {
 				httperr.WriteUpstreamError(w, httperr.New(httperr.CodeUpstream, "stub"), sent)
 			} else if sent != 0 {
 				w.WriteHeader(sent)
 			}
-			MarkChatFailure(r.Context(), recorded)
+			MarkInferenceFailure(r.Context(), recorded)
 		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatEndpoint, nil))
 	}
 	rows := p.Drain()
@@ -84,8 +84,8 @@ func TestChatOtherServerErrorsCompareExactStatusBeforeGrouping(t *testing.T) {
 		t.Fatal(rows)
 	}
 	got := rows[0].Chat
-	wantSent := ChatResponses{Total: 4, Upstream: 2, Unclassified: 2}
-	wantRecorded := ChatFailureDelivery{Total: 6, SameStatus: 3, OtherStatus: 1, AfterOK: 1, NoStatus: 1}
+	wantSent := InferenceResponses{Total: 4, Upstream: 2, Unclassified: 2}
+	wantRecorded := InferenceFailureDelivery{Total: 6, SameStatus: 3, OtherStatus: 1, AfterOK: 1, NoStatus: 1}
 	if len(got.Responses) != 0 || got.Other5xxResponses == nil || *got.Other5xxResponses != wantSent ||
 		len(got.RecordedFailures) != 0 || got.Other5xxFailures == nil || *got.Other5xxFailures != wantRecorded {
 		t.Fatalf("sent=%+v recorded=%+v individual=%+v", got.Other5xxResponses, got.Other5xxFailures, got)
@@ -96,13 +96,13 @@ func TestChatRecordedFailuresPartitionByFirstHTTPStatus(t *testing.T) {
 	p := NewPerformance()
 	for _, sent := range []int{502, 200, 503, 0} {
 		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			MarkChatIdentity(r.Context())
-			MarkChatAttempt(r.Context())
+			MarkInferenceIdentity(r.Context())
+			MarkInferenceAttempt(r.Context())
 			if sent != 0 {
 				w.WriteHeader(sent)
 			}
-			MarkChatFailure(r.Context(), http.StatusBadGateway)
-			MarkChatFailure(r.Context(), http.StatusServiceUnavailable)
+			MarkInferenceFailure(r.Context(), http.StatusBadGateway)
+			MarkInferenceFailure(r.Context(), http.StatusServiceUnavailable)
 		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatEndpoint, nil))
 	}
 	rows := p.Drain()
@@ -110,17 +110,17 @@ func TestChatRecordedFailuresPartitionByFirstHTTPStatus(t *testing.T) {
 		t.Fatal(rows)
 	}
 	got := rows[0].Chat
-	want := ChatFailureDelivery{Total: 4, SameStatus: 1, AfterOK: 1, NoStatus: 1, OtherStatus: 1}
+	want := InferenceFailureDelivery{Total: 4, SameStatus: 1, AfterOK: 1, NoStatus: 1, OtherStatus: 1}
 	if len(got.RecordedFailures) != 1 || got.RecordedFailures[502] == nil || *got.RecordedFailures[502] != want {
 		t.Fatalf("recorded failures: %+v", got.RecordedFailures)
 	}
-	if len(got.Responses) != 2 || got.Responses[502] == nil || *got.Responses[502] != (ChatResponses{Total: 1, Unclassified: 1}) ||
+	if len(got.Responses) != 2 || got.Responses[502] == nil || *got.Responses[502] != (InferenceResponses{Total: 1, Unclassified: 1}) ||
 		got.Responses[503] == nil || got.Responses[503].Total != 1 || got.NoStatus != 1 {
 		t.Fatalf("wire statuses: %+v", got)
 	}
 	p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		MarkChatFailure(r.Context(), 418)
-		MarkChatFailure(r.Context(), 200)
+		MarkInferenceFailure(r.Context(), 418)
+		MarkInferenceFailure(r.Context(), 200)
 		w.WriteHeader(200)
 	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatEndpoint, nil))
 	if len(got.RecordedFailures) != 1 || *got.RecordedFailures[502] != want || p.Drain()[0].Chat.RecordedFailures != nil {
@@ -138,8 +138,8 @@ func (w refusedRejectionWriter) BeforeHTTPError(int, string) error {
 func TestChatSourceFollowsRewrittenStatusAndCompletionWindow(t *testing.T) {
 	p := NewPerformance()
 	handler := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		MarkChatIdentity(r.Context())
-		MarkChatAttempt(r.Context())
+		MarkInferenceIdentity(r.Context())
+		MarkInferenceAttempt(r.Context())
 		first := p.Drain()
 		if len(first) != 1 || first[0].Chat != nil || first[0].Active != 1 {
 			t.Fatal(first)
@@ -153,12 +153,12 @@ func TestChatSourceFollowsRewrittenStatusAndCompletionWindow(t *testing.T) {
 		t.Fatal(rec.Code, got)
 	}
 	handler = p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		MarkChatIdentity(r.Context())
-		MarkChatAttempt(r.Context())
+		MarkInferenceIdentity(r.Context())
+		MarkInferenceAttempt(r.Context())
 	}))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	for _, pair := range [][2]string{{"POST", chatEndpoint}, {"GET", chatEndpoint}, {"POST", "/v1/embeddings"}} {
+	for _, pair := range [][2]string{{"POST", chatEndpoint}, {"GET", chatEndpoint}, {"POST", "/v1/embeddings"}, {"GET", "/v1/embeddings"}} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, pair[0], pair[1], nil))
 		row := p.Drain()[0]
 		if row.Canceled != 1 || row.Completed != 1 {
@@ -171,5 +171,70 @@ func TestChatSourceFollowsRewrittenStatusAndCompletionWindow(t *testing.T) {
 		} else if row.Chat != nil {
 			t.Fatal(row)
 		}
+		if pair[0] == "POST" && pair[1] == "/v1/embeddings" {
+			if row.Embeddings == nil || row.Embeddings.NoStatus != 1 || row.Embeddings.Attempts != 1 || len(row.Embeddings.Responses) != 0 {
+				t.Fatal(row.Embeddings)
+			}
+		} else if row.Embeddings != nil {
+			t.Fatal(row)
+		}
+	}
+}
+
+func TestEmbeddingsAndChatReportSeparateAttemptsAndDelivery(t *testing.T) {
+	p := NewPerformance()
+	handler := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		MarkInferenceIdentity(r.Context())
+		if r.URL.Path == chatEndpoint {
+			httperr.WriteError(w, httperr.New(httperr.CodeServiceUnavailable, "stub"))
+			return
+		}
+		if r.URL.Query().Get("case") == "blocked" {
+			httperr.WriteError(w, httperr.New(httperr.CodeServiceUnavailable, "stub"))
+			return
+		}
+		MarkInferenceAttempt(r.Context())
+		MarkInferenceAttempt(r.Context())
+		MarkInferenceFailure(r.Context(), 500)
+		MarkInferenceFailure(r.Context(), 502)
+		httperr.WriteUpstreamError(w, httperr.New(httperr.CodeUpstream, "stub"), 500)
+	}))
+	for _, path := range []string{chatEndpoint, "/v1/embeddings?case=blocked", "/v1/embeddings?secret=never-counted", "/v1/embeddings/extra", "/v1/responses"} {
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", path, nil))
+	}
+	rows, totals := p.drain()
+	var chat, vectors *InferencePerformance
+	if totals.Completed != 5 {
+		t.Fatal(totals)
+	}
+	for _, row := range rows {
+		if row.Route == chatEndpoint {
+			chat = row.Chat
+		} else if row.Chat != nil {
+			t.Fatalf("chat counted on %s", row.Route)
+		}
+		if row.Route == "/v1/embeddings" {
+			vectors = row.Embeddings
+			if row.Completed != 2 || row.ServerErrors != 2 {
+				t.Fatal(row)
+			}
+		} else if row.Embeddings != nil {
+			t.Fatalf("embeddings counted on %s", row.Route)
+		}
+	}
+	pre := InferenceResponses{Total: 1, BeforeAttempt: 1}
+	up := InferenceResponses{Total: 1, Upstream: 1}
+	failure := InferenceFailureDelivery{Total: 1, SameStatus: 1}
+	if chat == nil || chat.Attempts != 0 || len(chat.Responses) != 1 || chat.Responses[503] == nil || *chat.Responses[503] != pre || len(chat.RecordedFailures) != 0 {
+		t.Fatalf("chat: %+v", chat)
+	}
+	if vectors == nil || vectors.Attempts != 2 || vectors.AttemptedRequests != 1 || len(vectors.Responses) != 2 ||
+		vectors.Responses[503] == nil || *vectors.Responses[503] != pre ||
+		vectors.Responses[500] == nil || *vectors.Responses[500] != up ||
+		len(vectors.RecordedFailures) != 1 || vectors.RecordedFailures[500] == nil || *vectors.RecordedFailures[500] != failure {
+		t.Fatalf("embeddings: %+v", vectors)
+	}
+	if again := p.Drain(); len(again) != 0 {
+		t.Fatal(again)
 	}
 }

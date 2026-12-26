@@ -404,10 +404,10 @@ func TestRecordedGatewayFailuresFollowRequestCompletion(t *testing.T) {
 			perf := observability.NewPerformance()
 			rec := httptest.NewRecorder()
 			perf.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				observability.MarkChatIdentity(r.Context())
+				observability.MarkInferenceIdentity(r.Context())
 				fixture.service.Chat(r.Context(), w, 1, request, []byte(body), "application/json", "en")
 			})).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", nil))
-			var chat *observability.ChatPerformance
+			var chat *observability.InferencePerformance
 			for _, row := range perf.Drain() {
 				if row.Chat != nil {
 					chat = row.Chat
@@ -416,7 +416,7 @@ func TestRecordedGatewayFailuresFollowRequestCompletion(t *testing.T) {
 			if chat == nil || chat.Attempts != 1 || len(fixture.claims.requestResults) != 1 || fixture.claims.requestResults[0].Caller.Status != 502 {
 				t.Fatalf("request: %+v, chat: %+v", fixture.claims.requestResults, chat)
 			}
-			want := observability.ChatFailureDelivery{Total: 1}
+			want := observability.InferenceFailureDelivery{Total: 1}
 			if test.stream {
 				want.AfterOK = 1
 				if rec.Code != 200 || len(chat.Responses) != 0 {

@@ -20,6 +20,11 @@ type Performance struct {
 	http   HTTPPerformance
 }
 
+const (
+	chatPath       = "/v1/chat/completions"
+	embeddingsPath = "/v1/embeddings"
+)
+
 type performanceKey struct{ route, method string }
 type performanceSeries struct {
 	count, failed, canceled, deadlines, active, peak int64
@@ -28,7 +33,7 @@ type performanceSeries struct {
 	slowMax                                          time.Duration
 	slowShape                                        *LogReadShape
 	lake                                             *LakeCheckpointPerformance
-	chat                                             *ChatPerformance
+	inference                                        *InferencePerformance
 	discord503                                       map[string]int64
 	retention                                        *RetentionPerformance
 	total, first                                     latencyHistogram
@@ -95,7 +100,8 @@ type PerformanceRow struct {
 	Deadlines            int64                      `json:"deadlines,omitempty"`
 	SlowCount            int64                      `json:"slow_count,omitempty"`
 	SlowMaxMS            int64                      `json:"slow_max_ms,omitempty"`
-	Chat                 *ChatPerformance           `json:"chat,omitempty"`
+	Chat                 *InferencePerformance      `json:"chat,omitempty"`
+	Embeddings           *InferencePerformance      `json:"embeddings,omitempty"`
 	DiscordCallback503   map[string]int64           `json:"discord_callback_503,omitempty"`
 	Retention            *RetentionPerformance      `json:"retention,omitempty"`
 	LakeCheckpoints      *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
@@ -147,8 +153,8 @@ func NewPerformance() *Performance {
 }
 
 type performanceResult struct {
-	chat                       *chatSample
-	origin                     *chatOrigin
+	inference                  *inferenceSample
+	origin                     *inferenceOrigin
 	status                     int
 	checkpoint                 *checkpointSample
 	discord                    *discordCallbackSample
@@ -191,8 +197,8 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 		if result.retention != nil {
 			s.addRetention(*result.retention)
 		}
-		if result.chat != nil {
-			s.addChat(result)
+		if result.inference != nil {
+			s.addInference(result)
 		}
 		if result.checkpoint != nil {
 			s.addCheckpoint(result.status, result.checkpoint)
@@ -252,18 +258,15 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 				canceled: ctxErr != nil,
 				deadline: ctxErr == context.DeadlineExceeded,
 				status:   writer.status, checkpoint: checkpoint,
-				chat: writer.chat, origin: writer.origin,
+				inference: writer.inference, origin: writer.origin,
 				discord: writer.discord,
 			})
 		}()
 		root := "http." + key.method + "." + key.route
 		ctx := context.WithValue(p.Context(r.Context()), connectionRootKey{}, root)
-		if key.method == http.MethodPost && key.route == "/v1/chat/completions" {
-			writer.chat, _ = ctx.Value(chatKey{}).(*chatSample)
-			if writer.chat == nil {
-				writer.chat = &chatSample{}
-				ctx = context.WithValue(ctx, chatKey{}, writer.chat)
-			}
+		if key.method == http.MethodPost && (key.route == chatPath || key.route == embeddingsPath) {
+			writer.inference = &inferenceSample{}
+			ctx = context.WithValue(ctx, inferenceKey{}, writer.inference)
 		}
 		if key.method == http.MethodGet && key.route == "/api/auth/discord/callback" {
 			writer.discord = &discordCallbackSample{}
@@ -319,9 +322,15 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 			ActiveMS: s.activeTime.Milliseconds(),
 			P50MS:    s.total.percentile(s.count, 50), P95MS: s.total.percentile(s.count, 95),
 			P99MS: s.total.percentile(s.count, 99), MaxMS: s.total.max.Milliseconds(),
-			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake, Chat: s.chat,
+			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake,
 			Retention:          s.retention,
 			DiscordCallback503: s.discord503,
+		}
+		switch key.route {
+		case chatPath:
+			row.Chat = s.inference
+		case embeddingsPath:
+			row.Embeddings = s.inference
 		}
 		if key.method == "" {
 			row.Failures, row.ServerErrors = s.failed, 0
@@ -380,8 +389,8 @@ func (p *Performance) Run(ctx context.Context, stats func() (sql.DBStats, sql.DB
 
 type performanceWriter struct {
 	http.ResponseWriter
-	chat      *chatSample
-	origin    *chatOrigin
+	inference *inferenceSample
+	origin    *inferenceOrigin
 	discord   *discordCallbackSample
 	started   time.Time
 	first     time.Duration
@@ -393,8 +402,8 @@ func (w *performanceWriter) Unwrap() http.ResponseWriter { return w.ResponseWrit
 func (w *performanceWriter) WriteHeader(status int) {
 	if status >= 200 && !w.responded {
 		w.responded, w.status, w.first = true, status, time.Since(w.started)
-		if w.chat != nil {
-			w.origin = w.chat.pending.Load()
+		if w.inference != nil {
+			w.origin = w.inference.pending.Load()
 		}
 		if status == http.StatusServiceUnavailable && w.discord != nil {
 			w.discord.atResponse = "unclassified"

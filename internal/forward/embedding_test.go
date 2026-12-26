@@ -15,6 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/connector/openai"
 	"github.com/waiting-here/NonbiriAPI/internal/debug"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/resources"
 	"github.com/waiting-here/NonbiriAPI/internal/transportpolicy"
 )
@@ -175,6 +176,91 @@ func TestEmbeddingSelectsOperationAndSkipsChatPolicies(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestEmbeddingFailureCountersFollowConfirmedOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		charity, recovery, retry bool
+		status                   int
+	}{
+		{name: "personal", status: 500},
+		{name: "public", charity: true, status: 503},
+		{name: "personal retry succeeds", retry: true, status: 200},
+		{name: "completion awaits recovery", charity: true, recovery: true, status: 500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newServiceFixture(t, nil)
+			model := "provider/model"
+			candidate := f.personal.snapshot.Candidates[0]
+			if tc.charity {
+				model = "[公益]care/model"
+				candidate = f.charity.snapshot.Candidates[0]
+			}
+			f.addDispatch(candidate)
+			f.openAI.results = []contract.AttemptResult{{Failure: contract.FailureUpstream, UpstreamStatus: tc.status, ErrorDetail: reportedErrorForTest()}}
+			wantAttempts := 1
+			if tc.retry {
+				wantAttempts = 2
+				f.personal.preflight.SilentRetry = true
+				f.personal.snapshot.SilentRetry = true
+				candidate.EndpointKeyID++
+				f.personal.snapshot.Candidates = append(f.personal.snapshot.Candidates, candidate)
+				f.addDispatch(candidate)
+				f.openAI.results = []contract.AttemptResult{
+					{Failure: contract.FailureUpstream, UpstreamStatus: 503, ErrorDetail: reportedErrorForTest()},
+					{Success: true, Committed: true, Failure: contract.FailureNone, UpstreamStatus: 200, ClientStatus: 200},
+				}
+				f.openAI.bodies = [][]byte{nil, []byte(`{"object":"list","data":[]}`)}
+			}
+			if tc.recovery {
+				f.claims.completeError = errors.New("unconfirmed completion")
+			}
+			body := fmt.Sprintf(`{"model":%q,"input":"sample"}`, model)
+			request, err := openai.DecodeEmbeddingRequest(strings.NewReader(body), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer request.Clear()
+			perf := observability.NewPerformance()
+			rec := httptest.NewRecorder()
+			perf.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				observability.MarkInferenceIdentity(r.Context())
+				f.service.Embeddings(r.Context(), w, 1, request, []byte(body), "application/json", "en")
+			})).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/embeddings", nil))
+			var got *observability.InferencePerformance
+			for _, row := range perf.Drain() {
+				if row.Chat != nil {
+					t.Fatal("embedding request counted as chat")
+				}
+				if row.Embeddings != nil {
+					if row.Completed != 1 || row.Route != "/v1/embeddings" || row.Method != "POST" {
+						t.Fatal(row)
+					}
+					got = row.Embeddings
+				}
+			}
+			if got == nil || got.Attempts != int64(wantAttempts) || got.AttemptedRequests != 1 || f.openAI.calls != wantAttempts || len(f.claims.requestResults) != 1 || f.claims.requestResults[0].Caller.Status != tc.status {
+				t.Fatalf("requests=%+v counters=%+v", f.claims.requestResults, got)
+			}
+			if tc.recovery {
+				if len(got.RecordedFailures) != 0 {
+					t.Fatal("unconfirmed request counted as final failure")
+				}
+				return
+			}
+			if tc.retry {
+				if rec.Code != 200 || len(got.Responses) != 0 || len(got.RecordedFailures) != 0 {
+					t.Fatalf("intermediate failure affected final counters: status=%d counters=%+v", rec.Code, got)
+				}
+				return
+			}
+			if rec.Code != tc.status || len(got.Responses) != 1 || got.Responses[tc.status] == nil || got.Responses[tc.status].Upstream != 1 ||
+				len(got.RecordedFailures) != 1 || got.RecordedFailures[tc.status] == nil || got.RecordedFailures[tc.status].SameStatus != 1 {
+				t.Fatalf("status=%d responses=%+v recorded=%+v", rec.Code, got.Responses[tc.status], got.RecordedFailures[tc.status])
+			}
+		})
 	}
 }
 

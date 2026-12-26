@@ -165,11 +165,11 @@ func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
 			defer cancel()
 			perf := observability.NewPerformance()
 			handler := perf.Wrap(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
-				observability.MarkChatIdentity(r.Context())
+				observability.MarkInferenceIdentity(r.Context())
 				f.service.Chat(r.Context(), out, 1, request, nil, "application/json", "en")
 			}))
 			handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", nil))
-			var summary *observability.ChatPerformance
+			var summary *observability.InferencePerformance
 			for _, row := range perf.Drain() {
 				if row.Chat != nil {
 					summary = row.Chat
@@ -178,7 +178,7 @@ func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
 			if summary == nil || summary.Attempts != 2 || summary.AttemptedRequests != 1 || len(summary.Responses) != 0 || summary.Other5xxResponses != nil {
 				t.Fatalf("late failures must not replace the heartbeat status: %+v", summary)
 			}
-			wantFailure := observability.ChatFailureDelivery{Total: 1, AfterOK: 1}
+			wantFailure := observability.InferenceFailureDelivery{Total: 1, AfterOK: 1}
 			switch {
 			case finalSuccess:
 				if len(summary.RecordedFailures) != 0 || summary.Other5xxFailures != nil {

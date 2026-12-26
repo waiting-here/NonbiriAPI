@@ -459,7 +459,7 @@ func (service *Service) execute(ctx context.Context, writer http.ResponseWriter,
 			run.err = completionErr
 			run.terminalBlocked = true
 		} else if caller.Class == claim.ResultFailed {
-			observability.MarkChatFailure(parent, caller.Status)
+			observability.MarkInferenceFailure(parent, caller.Status)
 		}
 	}
 
