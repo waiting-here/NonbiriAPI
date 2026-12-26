@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import type { AttendancePeriod, SignInResult } from '../../src/shared/attendance/api';
 
 test.skip(process.env.NONBIRI_V136_BROWSER !== '1', 'Requires the isolated v1.3.6 fixture.');
@@ -144,11 +145,25 @@ test('admin configures sparse periods and the seventh independent sign-in automa
     await expect(
       admin.page.getByRole('switch', { name: 'Master enabled', exact: true }),
     ).toBeChecked();
+    const saveSettings = admin.page.getByRole('button', {
+      name: 'Save activity settings',
+      exact: true,
+    });
+    await withEnlargedView(admin.page, 320, 'text', async () => {
+      const actions = admin.page.locator('.nb-savebar__actions button');
+      await expect(actions).toHaveCount(2);
+      await expectWholeWords(actions);
+      await expectControlsInFrame(actions, '.nb-savebar');
+      await actions.first().focus();
+      await admin.page.keyboard.press('Tab');
+      await expect(saveSettings).toBeFocused();
+      await expect(saveSettings).toBeInViewport();
+    });
     const [enabled] = await Promise.all([
       admin.page.waitForResponse(
         (r) => r.url().endsWith('/admin/api/activities/config') && r.request().method() === 'PATCH',
       ),
-      admin.page.getByRole('button', { name: 'Save activity settings', exact: true }).click(),
+      saveSettings.click(),
     ]);
     expect(enabled.ok()).toBe(true);
     const management = admin.page.getByRole('region', { name: 'Sign-in activities', exact: true });
