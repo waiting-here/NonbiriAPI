@@ -164,8 +164,8 @@ function Lobby({
             <strong>
               {catalog.mode === 'quick' ? text('likes.quickMode') : text('likes.standardMode')}
             </strong>{' '}
-            · {roleName} · {harnessObj?.name ?? selection.harness} · {text('likes.skills')}{' '}
-            {selection.skills.length}/{slots} ·{' '}
+            · {roleName} · {harnessObj?.name ?? selection.harness ?? text('likes.none2')} ·{' '}
+            {text('likes.skills')} {selection.skills.length}/{slots} ·{' '}
             {text('likes.targetRounds', {
               likes: catalog.parameters.TARGET_LIKES,
               rounds: catalog.parameters.MAX_ROUNDS,

@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { test, expect } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
@@ -86,6 +87,72 @@ for (const locale of ['en', 'zh'] as const) {
         locale === 'zh' ? '预设1' : 'Preset1',
       );
       expect(slots[0].loadout).toEqual(loadout);
+      if (theme === 'light') {
+        const summary = page.locator('.likes-entry-bar__summary');
+        await expect(summary).toContainText(locale === 'zh' ? '不携带' : 'None');
+        await withEnlargedView(page, 1024, 'text', async () => {
+          await expectControlsInFrame(
+            page.locator('.likes-entry-bar .duel-terms'),
+            '.likes-entry-bar__info',
+          );
+          await expectWholeWords(summary);
+          await expectWholeWords(
+            page.locator('.likes-role-option strong, .likes-harness-option strong'),
+          );
+        });
+        await withEnlargedView(page, 320, 'page', async () => {
+          await expectWholeWords(summary, '[a-zA-Z]{3,}|[\\u4e00-\\u9fff]{2,}');
+          const steps = page.locator('.likes-loadout-step');
+          await steps.last().locator(':scope > summary').click();
+          await expect(workspace).toBeVisible();
+          await expectControlsInFrame(workspace.locator('article button'), '.likes-custom-preset');
+          await expectWholeWords(workspace.locator('article button, dd'));
+          await expectWholeWords(page.locator('.likes-heading h1'));
+          const picker = page.locator('.likes-preset-picker');
+          await expectControlsInFrame(
+            picker.locator('.nb-wrapping-select__label'),
+            '.likes-preset-picker',
+          );
+          await expectWholeWords(picker.locator('.nb-wrapping-select__label'));
+          const overlap = await page.locator('.likes-skill-option').evaluateAll((cards) =>
+            cards.some((card) => {
+              const info = card.querySelector('.likes-info')!.getBoundingClientRect();
+              const label = card.querySelector('label > span')!.getBoundingClientRect();
+              return label.top < info.bottom - 1 && label.right > info.left + 1;
+            }),
+          );
+          expect(overlap).toBe(false);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+          await page.setViewportSize({ width: 568, height: 320 });
+          await expect(page.locator('.likes-entry-bar .duel-terms')).toBeVisible();
+          await input.focus();
+          await expect(input).toBeInViewport({ ratio: 1 });
+          const box = await input.boundingBox();
+          const bar = await page.locator('.game-actionbar').boundingBox();
+          expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);
+          await steps.first().locator(':scope > summary').click();
+          await expectControlsInFrame(page.locator('.likes-modes button'), '.likes-modes');
+          await expectWholeWords(
+            page.locator('.likes-modes strong'),
+            '[a-zA-Z]{3,}|[\\u4e00-\\u9fff]{2,}',
+          );
+        });
+        await card
+          .getByRole('button', {
+            name: locale === 'zh' ? '加载预设1' : 'Load Preset1',
+            exact: true,
+          })
+          .click();
+        await expect(summary).toContainText(
+          testCatalog.modes.quick.harnesses.find((h) => h.id === 'H01')!.name,
+        );
+        const noHarness = page.locator('.likes-harness-grid > button');
+        await noHarness.click();
+        await expect(noHarness).toHaveAttribute('aria-pressed', 'true');
+        await expect(summary).toContainText(locale === 'zh' ? '不携带' : 'None');
+        await expect(summary).toContainText('4/4');
+        expect(slots[0].loadout.harness).toBe('H01');
+      }
       for (const [width, columns] of [
         [1440, 5],
         [900, 2],

@@ -805,7 +805,6 @@ button .game-money__unit {
   .likes-loadout-step .likes-role-grid,
   .likes-loadout-step .likes-harness-grid,
   .likes-loadout-step .likes-skill-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--nb-space-2);
   }
   .likes-loadout-step .likes-role-option > small,

@@ -5,9 +5,19 @@
   }
 
   .likes-entry-bar {
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 1.25rem;
+  }
+
+  .likes-entry-bar__info {
+    flex: 1 1 20rem;
+  }
+
+  .likes-entry-bar .likes-enqueue {
+    max-width: 100%;
+    margin-inline-start: auto;
   }
 
   .likes-entry-bar .game-actionbar {
@@ -202,14 +212,6 @@
 
   .likes-skill-grid {
     grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  }
-
-  .likes-harness-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  .likes-role-option > .likes-art {
-    max-height: 11rem;
   }
 
   .likes-outcome-art > div {

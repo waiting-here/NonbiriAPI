@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@shared/components/Icon';
+import { WrappingSelect } from '@shared/components/ui';
 import { ExpandablePanel } from '@shared/components/ui/ExpandablePanel';
 
 export type LoadoutStepID = 'mode' | 'role' | 'harness' | 'skills';
@@ -132,7 +133,9 @@ export function LoadoutEditor({
               type="button"
               aria-pressed={value.harness === null}
               disabled={disabled}
-              onClick={() => onChange({ ...value, harness: null, skills: value.skills.slice(0, 4) })}
+              onClick={() =>
+                onChange({ ...value, harness: null, skills: value.skills.slice(0, 4) })
+              }
             >
               <strong>{text('likes.none2')}</strong>
               <small>4 {text('likes.activeSlots')}</small>
@@ -190,26 +193,25 @@ export function LoadoutEditor({
             </h3>
             <label className="likes-preset-picker">
               {text('likes.suggestedSet')}
-              <select
+              <WrappingSelect
                 value=""
                 disabled={disabled}
                 onChange={(e) => {
                   const preset = catalog.loadouts.find((p) => p.id === e.target.value);
                   if (preset) onChange({ ...value, skills: [...preset.skills] });
                 }}
-              >
-                <option value="">{text('likes.chooseAPreset')}</option>
-                {catalog.loadouts
-                  .filter((p) => p.role === value.role || p.role === '任意角色')
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
+                options={[
+                  { value: '', label: text('likes.chooseAPreset') },
+                  ...catalog.loadouts
+                    .filter((p) => p.role === value.role || p.role === '任意角色')
+                    .map((p) => ({ value: p.id, label: p.name })),
+                ]}
+              />
             </label>
           </div>
-          <p className="likes-step-help">{text('likes.includeAtLeastOneSustainableStableScoring')}</p>
+          <p className="likes-step-help">
+            {text('likes.includeAtLeastOneSustainableStableScoring')}
+          </p>
           <div className="likes-skill-grid">
             {catalog.skills
               .filter((s) => s.owner === value.role || s.owner === '全局公共')
@@ -221,7 +223,8 @@ export function LoadoutEditor({
                       data-guide={`equip:${skill.id}`}
                       checked={value.skills.includes(skill.id)}
                       disabled={
-                        disabled || (!value.skills.includes(skill.id) && value.skills.length >= slots)
+                        disabled ||
+                        (!value.skills.includes(skill.id) && value.skills.length >= slots)
                       }
                       onChange={(e) => {
                         onChange({

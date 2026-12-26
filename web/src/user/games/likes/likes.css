@@ -63,7 +63,8 @@
     background-color var(--nb-motion-micro) var(--nb-motion-ease),
     box-shadow var(--nb-motion-micro) var(--nb-motion-ease);
 }
-.likes-game button:hover:not(:disabled):not(.likes-primary):not(.likes-info):not(.likes-harness-badge) {
+.likes-game
+  button:hover:not(:disabled):not(.likes-primary):not(.likes-info):not(.likes-harness-badge) {
   border-color: var(--l-line-strong, var(--nb-color-border-strong));
   background: var(--l-raised, var(--nb-color-surface-muted));
 }
@@ -120,11 +121,17 @@
   box-shadow: none;
 }
 
+.likes-game:has(> .likes-loadout) {
+  container: likes-lobby / inline-size;
+  width: 100%;
+  padding-inline: min(3%, clamp(0.8rem, 2vw, 1.5rem));
+}
+
 /* Command readiness entry strip */
 .likes-entry-bar {
   display: grid;
   gap: 0.65rem;
-  padding: 0.85rem 1rem;
+  padding: 0.85rem min(4%, 1rem);
   margin-block: var(--nb-space-2) var(--nb-space-3);
   border: 1px solid var(--l-line-strong, var(--nb-color-border-strong));
   border-radius: var(--nb-radius-md);
@@ -135,6 +142,8 @@
 .likes-entry-bar__summary {
   margin: 0;
   font-size: var(--nb-font-size-sm);
+  word-break: keep-all;
+  text-wrap: pretty;
 }
 .likes-entry-bar__summary strong {
   color: var(--l-cyan);
@@ -187,7 +196,57 @@
   margin: 0.5rem 0;
 }
 
+@container likes-lobby (width < 22rem) {
+  .likes-game .likes-loadout-step > .nb-fold__body,
+  .likes-game .likes-loadout-step > summary,
+  .likes-game .game-onboarding .nb-fold > summary,
+  .likes-game .game-onboarding .nb-fold__body {
+    padding-inline: min(3%, 0.75rem);
+  }
+  .likes-game .likes-loadout-step > summary,
+  .likes-game .game-onboarding .nb-fold > summary {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .likes-game .likes-loadout-step > summary > :is(strong, span) {
+    word-break: keep-all;
+  }
+  .likes-game > .nb-btn,
+  .likes-tutorial-invite .duel-actions button,
+  .likes-game .likes-modes > button {
+    max-width: 100%;
+    white-space: normal;
+    padding-inline: min(4%, 0.65rem);
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+  .likes-tutorial-invite .nb-note {
+    padding-inline: 3%;
+    gap: 0.4rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .likes-tutorial-invite .nb-note__icon {
+    display: none;
+  }
+}
+@container likes-lobby (width < 14rem) {
+  .likes-game .likes-heading h1 {
+    font-size: var(--nb-font-size-lg);
+    letter-spacing: normal;
+    text-wrap: balance;
+  }
+}
+
 /* 4-step loadout panels */
+.likes-loadout {
+  container: likes-loadout / inline-size;
+  width: 100%;
+  min-width: 0;
+}
+.likes-loadout-step > .nb-fold__body {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
 @media (width >= 40rem) {
   .likes-step-panel {
     padding: 0.9rem 1rem;
@@ -209,16 +268,17 @@
   font-size: var(--nb-font-size-xs);
   font-variant-numeric: tabular-nums;
 }
-.likes-preset-picker {
-  flex-direction: row !important;
+.likes-game .likes-preset-picker {
+  flex-direction: row;
   align-items: center;
-  gap: 0.5rem !important;
+  gap: 0.5rem;
+  max-width: 100%;
+  flex-wrap: wrap;
   font-size: var(--nb-font-size-xs);
   color: var(--l-muted);
 }
-.likes-preset-picker select {
-  width: auto;
-  min-width: 10rem;
+.likes-preset-picker .nb-wrapping-select {
+  width: min(100%, 10rem);
 }
 .likes-step-help {
   margin: 0.25rem 0 0.65rem;
@@ -240,9 +300,12 @@
   height: 100%;
   object-fit: contain;
 }
-.likes-role-grid {
+.likes-role-grid,
+.likes-harness-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+}
+.likes-role-grid {
   gap: 0.85rem;
   margin-top: 0.5rem;
 }
@@ -257,6 +320,7 @@
 }
 .likes-role-option > .likes-art {
   width: 100%;
+  max-height: min(11rem, 45dvh);
   border: 1px solid color-mix(in srgb, var(--l-line) 75%, transparent);
 }
 .likes-role-option > strong {
@@ -277,8 +341,6 @@
 }
 
 .likes-harness-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 0.7rem;
 }
 .likes-harness-option {
@@ -294,7 +356,7 @@
   justify-content: center;
   gap: 0.35rem;
   width: 100%;
-  padding: 0.75rem 0.45rem 2.6rem;
+  padding: 0.75rem 0.45rem max(44px, 2.6rem);
   border-radius: var(--nb-radius-md);
 }
 .likes-harness-option .likes-art {
@@ -317,6 +379,19 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.7rem;
+}
+.likes-loadout .likes-info {
+  display: grid;
+  place-items: center;
+  width: max(44px, 1.5rem);
+  height: max(44px, 1.5rem);
+  padding: 0;
+}
+.likes-loadout .likes-skill-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, clamp(8.25rem, 47%, 16rem)), 1fr));
+}
+.likes-loadout .likes-skill-option {
+  container: likes-skill / inline-size;
 }
 .likes-skill-option {
   position: relative;
@@ -389,7 +464,7 @@
 
 .likes-modes {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: 0.75rem;
   margin: 0.25rem 0;
 }
@@ -416,11 +491,13 @@
   gap: 0.65rem;
 }
 .likes-custom-preset {
+  container: likes-preset / inline-size;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
   justify-content: space-between;
-  padding: 0.75rem;
+  padding: 0.65rem 0.75rem;
   border: 1px solid var(--l-line);
   border-radius: var(--nb-radius-md);
   background: var(--l-raised);
@@ -605,7 +682,11 @@
   margin-block: 0.35rem;
   border-radius: var(--nb-radius-md);
   background:
-    radial-gradient(ellipse at 50% 80%, color-mix(in srgb, var(--strike, var(--l-cyan)) 14%, transparent), transparent 68%),
+    radial-gradient(
+      ellipse at 50% 80%,
+      color-mix(in srgb, var(--strike, var(--l-cyan)) 14%, transparent),
+      transparent 68%
+    ),
     color-mix(in srgb, var(--l-bg) 42%, transparent);
 }
 .likes-passives > summary {
@@ -1281,15 +1362,19 @@
     padding: 0.45rem 0.7rem;
     gap: 0.35rem;
   }
-  .likes-entry-bar .duel-terms {
-    display: none;
+  .likes-game .game-actionbar.nb-actionbar > button {
+    flex-basis: 8rem;
+  }
+}
+@media (height < 32rem) and (width < 40rem) {
+  html:has(.likes-game > .game-actionbar) {
+    scroll-padding-bottom: calc(var(--game-actionbar-h, 4.5rem) + var(--nb-space-1));
   }
 }
 
 @media (width < 48rem) {
   .likes-role-grid {
     gap: 0.5rem;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .likes-heading .duel-actions {
     margin: 0;
@@ -1439,12 +1524,6 @@
 }
 
 @media (width < 32rem) {
-  .likes-role-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .likes-harness-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .likes-player {
     padding: 0.45rem;
   }
@@ -1469,12 +1548,13 @@
   }
 }
 
-.likes-custom-preset {
-  min-width: 0;
-  padding: 0.65rem 0.75rem;
-}
-.likes-custom-preset button {
-  white-space: nowrap;
+.likes-custom-preset-actions button {
+  max-width: 100%;
+  padding-inline: min(5%, 0.75rem);
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .likes-custom-preset strong,
 .likes-preset-summary dd,
@@ -1505,13 +1585,57 @@
   padding-inline-start: 1.5rem;
   margin: 0;
 }
-@media (width >= 80rem) {
+@container likes-loadout (width >= 60rem) {
   .likes-custom-presets-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
-@media (width < 32rem) {
+@container likes-loadout (width < 28rem) {
   .likes-custom-presets-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container likes-preset (width < 12rem) {
+  .likes-preset-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container likes-loadout (width < 22rem) {
+  .likes-loadout .likes-character-passive {
+    padding-inline: min(3%, 0.65rem);
+  }
+  .likes-loadout .likes-character-passive .likes-term {
+    max-width: 100%;
+    padding-inline: min(4%, 0.65rem);
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+  .likes-custom-preset {
+    padding-inline: min(3%, 0.75rem);
+  }
+  .likes-loadout .likes-step-panel,
+  .likes-loadout .likes-role-option,
+  .likes-loadout .likes-harness-option > button:first-child {
+    padding-inline: 2%;
+  }
+}
+@container likes-loadout (width < 8rem) {
+  .likes-loadout .likes-step-panel,
+  .likes-loadout .likes-harness-option > button:first-child {
+    padding-inline: 0;
+  }
+}
+@container likes-skill (width < 14rem) {
+  .likes-loadout .likes-skill-option > label {
+    flex-wrap: wrap;
+    gap: 0;
+    padding: 0 min(4%, 0.6rem) 0.6rem;
+  }
+  .likes-loadout .likes-skill-option input[type='checkbox'] {
+    padding: 0;
+    margin-block: max(0.25rem, calc(22px - 0.575rem));
+  }
+  .likes-loadout .likes-skill-option label > span {
+    flex-basis: 100%;
   }
 }
