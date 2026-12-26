@@ -1,3 +1,4 @@
+import { withEnlargedView } from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { mockConnectionResources } from './connection-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
@@ -631,6 +632,45 @@ for (const locale of ['en', 'zh'] as const) {
 }
 
 for (const locale of ['en', 'zh'] as const) {
+  test(`the password field stays visible below the login header in a short window (${locale})`, async ({
+    page,
+  }) => {
+    await page.addInitScript((lang) => localStorage.setItem('nb.lang', lang), locale);
+    await mockPublicConfig(page, 'admin');
+    await mockRoleSession(page, 'admin', 'anonymous');
+    await page.goto(ADMIN_ORIGIN + '/alerts');
+    const header = page.locator('.nb-admin-header');
+    const password = page.locator('input[type="password"]');
+    await expect(password).toBeVisible();
+
+    await withEnlargedView(page, 320, 'page', async () => {
+      await expect(header).toHaveCSS('position', 'sticky');
+      await page.setViewportSize({ width: 320, height: 320 });
+      const checkField = async () => {
+        await expect(password).toBeFocused();
+        await expect
+          .poll(() =>
+            password.evaluate((field) => {
+              const r = field.getBoundingClientRect();
+              return [r.top + 3, r.bottom - 3].every(
+                (y) => document.elementFromPoint(r.left + r.width / 2, y) === field,
+              );
+            }),
+          )
+          .toBe(true);
+      };
+      await header.locator('.site-actions button').first().focus();
+      await password.focus();
+      await checkField();
+      await page.locator('.login-form input').first().focus();
+      await page.keyboard.press('Tab');
+      await checkField();
+      await page.setViewportSize({ width: 320, height: 844 });
+      await expect(header).toHaveCSS('position', 'sticky');
+      await expect(password).toBeFocused();
+    });
+  });
+
   for (const role of ['anonymous', 'admin'] as const) {
     test(`admin station label stays clear of header controls (${locale}, ${role})`, async ({
       page,

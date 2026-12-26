@@ -97,7 +97,7 @@ function AdminLogin({
 
   return (
     <div className="auth-shell">
-      <header className="site-header nb-admin-header">
+      <header className="site-header nb-admin-header" ref={observeStationHeader}>
         <AdminBrand siteName={siteName} siteLogoURL={siteLogoURL} />
         <div className="site-actions">
           <LanguageSwitcher />

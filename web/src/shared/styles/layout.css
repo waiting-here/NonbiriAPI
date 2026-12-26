@@ -27,6 +27,11 @@
   backdrop-filter: blur(14px);
 }
 
+.site-header[data-inline] {
+  position: relative;
+  top: auto;
+}
+
 .site-actions {
   display: flex;
   align-items: center;
