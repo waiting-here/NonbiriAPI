@@ -375,6 +375,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.review-identity {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
+}
 .review-user-title {
   display: flex;
   flex-wrap: wrap;

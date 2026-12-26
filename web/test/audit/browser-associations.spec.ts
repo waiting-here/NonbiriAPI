@@ -34,6 +34,52 @@ const cookie = async (
   ]);
 };
 
+test('direct account review keeps the selected identity and return action in view', async ({
+  page,
+}) => {
+  const fixture = managementFixture();
+  const origin = fixture.user_url;
+  const steward = fixture.users.find((user) => user.level === 6)!;
+  const member = fixture.users.find((user) => user.level === 1)!;
+  await cookie(page.context(), origin, steward.cookie);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.addInitScript(() => {
+    localStorage.setItem('nb.lang', 'zh');
+    const apply = () => {
+      if (!document.documentElement) return false;
+      document.documentElement.style.zoom = '2';
+      return true;
+    };
+    if (!apply()) {
+      const observer = new MutationObserver(() => {
+        if (apply()) observer.disconnect();
+      });
+      observer.observe(document, { childList: true });
+    }
+  });
+  await page.goto(origin + '/steward?tab=risk&audit_tab=users&audit_user=' + member.id);
+  const title = page.locator('.review-user-title');
+  await expect(title.locator('bdi')).toBeVisible();
+  await expect(title).toBeFocused();
+  const back = page.locator('.review-controls .nb-actions button').first();
+  for (const target of [title, back]) {
+    await expect(target).toBeInViewport({ ratio: 0.99 });
+    expect(
+      await target.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return [box.top + 2, box.bottom - 2].every((y) =>
+          el.contains(document.elementFromPoint(box.left + box.width / 2, y)),
+        );
+      }),
+    ).toBe(true);
+  }
+  await back.click();
+  const row = page.locator('[data-review-id="' + member.id + '"]:visible').first();
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+});
+
 test('steward account review and association notes remain readable over artwork', async ({
   page,
 }) => {
