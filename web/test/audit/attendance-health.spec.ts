@@ -156,6 +156,31 @@ test('Chinese activity switches keep the last two characters together at large t
       });
       expect(lines).toBe(1);
       await expectControlsInFrame(heading, '.nb-toggle');
+      const toggle = page.locator('.nb-toggle').filter({ has: heading });
+      const track = toggle.locator('.nb-toggle__indicator');
+      const control = toggle.getByRole('switch');
+      const initial = await control.isChecked();
+      const knobGap = () =>
+        track.evaluate((el) => {
+          const knob = getComputedStyle(el, '::after');
+          const box = el.getBoundingClientRect();
+          const top = parseFloat(knob.top);
+          const x =
+            parseFloat(knob.left) +
+            new DOMMatrix(knob.transform === 'none' ? '' : knob.transform).e;
+          const bottom = box.height - top - parseFloat(knob.height);
+          const side = el.parentElement!.hasAttribute('data-selected')
+            ? box.width - x - parseFloat(knob.width)
+            : x;
+          return Math.max(top, bottom, side) - Math.min(top, bottom, side);
+        });
+      await expect.poll(knobGap).toBeLessThan(1);
+      await heading.click();
+      await expect(control).toBeChecked({ checked: !initial });
+      await expect.poll(knobGap).toBeLessThan(1);
+      await track.click();
+      await expect(control).toBeChecked({ checked: initial });
+      await expect.poll(knobGap).toBeLessThan(1);
     });
   } finally {
     await context.close();

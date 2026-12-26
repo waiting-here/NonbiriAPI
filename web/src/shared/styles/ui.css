@@ -845,8 +845,8 @@
 .nb-toggle__indicator::after {
   content: '';
   position: absolute;
-  top: 3px;
-  left: 3px;
+  top: 0.1875rem;
+  left: 0.1875rem;
   width: 1.125rem;
   height: 1.125rem;
   border-radius: 50%;
