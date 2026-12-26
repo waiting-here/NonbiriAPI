@@ -10,6 +10,7 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import common from '../../src/shared/i18n/common/en.json' with { type: 'json' };
+import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import type { ModelLimitView } from '../../src/shared/operations/modelLimits';
 import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
 
@@ -39,7 +40,11 @@ test.skip(
   'Requires the isolated management fixture.',
 );
 
-async function session(browser: Browser, role: 'admin' | 'owner' | 'caller' | 'steward') {
+async function session(
+  browser: Browser,
+  role: 'admin' | 'owner' | 'caller' | 'steward',
+  language: 'en' | 'zh' = 'en',
+) {
   const state = fixture();
   const admin = role === 'admin';
   const origin = admin ? state.admin_url : state.user_url;
@@ -68,10 +73,10 @@ async function session(browser: Browser, role: 'admin' | 'owner' | 'caller' | 's
       sameSite: 'Lax',
     },
   ]);
-  await context.addInitScript(() => {
-    localStorage.setItem('nb.lang', 'en');
+  await context.addInitScript((locale) => {
+    localStorage.setItem('nb.lang', locale);
     localStorage.setItem('nb.theme', 'light');
-  });
+  }, language);
   return context;
 }
 async function read<T>(context: BrowserContext, origin: string, path: string): Promise<T> {
@@ -79,7 +84,7 @@ async function read<T>(context: BrowserContext, origin: string, path: string): P
   expect(response.status(), path).toBe(200);
   return response.json() as Promise<T>;
 }
-async function open(page: Page, role: 'admin' | 'owner' | 'steward') {
+async function open(page: Page, role: 'admin' | 'owner' | 'steward', labels = copy) {
   const state = fixture(),
     data = state.management.model_quotas;
   await page.goto(
@@ -91,13 +96,13 @@ async function open(page: Page, role: 'admin' | 'owner' | 'steward') {
           data.donation_id
         : `${state.user_url}/charity/donations/${data.donation_id}`,
   );
-  await page.getByText(copy.title, { exact: true }).click();
+  await page.getByText(labels.title, { exact: true }).click();
   const fold = page
     .locator('details')
-    .filter({ has: page.locator('summary').filter({ hasText: copy.title }) })
+    .filter({ has: page.locator('summary').filter({ hasText: labels.title }) })
     .last();
   const action = fold.getByRole('button', {
-    name: role === 'owner' ? copy.view : copy.edit,
+    name: role === 'owner' ? labels.view : labels.edit,
     exact: true,
   });
   await expect(action.first()).toBeVisible();
@@ -174,14 +179,16 @@ test('zoomed model quotas keep the model name and return button clear of the sta
   browser,
 }) => {
   for (const role of ['steward', 'owner'] as const) {
-    const context = await session(browser, role);
+    const language = role === 'steward' ? 'zh' : 'en';
+    const labels = language === 'zh' ? commonZh.common.modelLimits : copy;
+    const context = await session(browser, role, language);
     try {
       const page = await context.newPage();
-      const fold = await open(page, role);
-      const table = fold.getByRole('table', { name: copy.title, exact: true });
+      const fold = await open(page, role, labels);
+      const table = fold.getByRole('table', { name: labels.title, exact: true });
       const launch = table
         .getByRole('button', {
-          name: role === 'owner' ? copy.view : copy.edit,
+          name: role === 'owner' ? labels.view : labels.edit,
           exact: true,
         })
         .last();
@@ -199,10 +206,11 @@ test('zoomed model quotas keep the model name and return button clear of the sta
           .toBe(size.height === 320);
         await launch.press('Enter');
         const title = fold.getByRole('heading', { level: 3 });
-        const back = fold.getByRole('button', { name: copy.back, exact: true });
+        const back = fold.getByRole('button', { name: labels.back, exact: true });
         await expect(title).toBeFocused();
         await expect(title).toBeInViewport({ ratio: 0.95 });
         await expect(back).toBeInViewport({ ratio: 0.95 });
+        if (language === 'zh') await expectSingleLineActions(back);
         await expect
           .poll(() =>
             back.evaluate((button) => {

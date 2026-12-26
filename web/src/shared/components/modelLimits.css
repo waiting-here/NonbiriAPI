@@ -25,6 +25,14 @@
   scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
 }
 
+@container model-limit-editor (width < 9rem) {
+  .model-limits__editor > .nb-btn.nb-btn--ghost {
+    justify-self: stretch;
+    padding-inline: 0;
+    border-inline-width: 0;
+  }
+}
+
 @container model-limit-editor (width < 8rem) {
   .model-limits__editor > .nb-actions[role='group'] > .nb-btn {
     padding-inline: 1%;
