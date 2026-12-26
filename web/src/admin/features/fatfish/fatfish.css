@@ -2,6 +2,8 @@
   min-width: 0;
 }
 .fatfish-admin .fatfish-manager {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   display: grid;
   gap: 1rem;
   min-width: 0;
@@ -54,6 +56,11 @@
 .fatfish-admin .fatfish-version-picker {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.fatfish-admin :is(.fatfish-period-editor, .fatfish-period-directory) button:not(.nb-more__item) {
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
 }
 .fatfish-admin .fatfish-tabs,
 .fatfish-admin .fatfish-actions {
@@ -335,6 +342,7 @@
     align-items: stretch;
   }
   .fatfish-admin .fatfish-directory h2 {
+    margin-inline-end: 0;
     width: 100%;
   }
   .fatfish-admin .fatfish-directory ul {
@@ -388,6 +396,10 @@
   padding-block: var(--nb-space-3);
   border-block: 1px solid var(--nb-color-border);
 }
+.fatfish-schedule .nb-badge {
+  max-width: 100%;
+  white-space: normal;
+}
 .fatfish-schedule p {
   margin: var(--nb-space-2) 0 0;
 }
@@ -414,6 +426,8 @@
   user-select: none;
 }
 .fatfish-admin .ff-map-nav > div {
+  flex-wrap: wrap;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 0.25rem;
@@ -426,6 +440,18 @@
 .fatfish-admin .ff-map-nav > div button {
   min-width: 2.5rem;
   padding-inline: 0.4rem;
+}
+@container (width < 12rem) {
+  .fatfish-admin .ff-map-nav > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .fatfish-admin .ff-map-nav > div span {
+    grid-column: 1/-1;
+    grid-row: 1;
+    min-width: 0;
+  }
 }
 .fatfish-admin .fatfish-node-map > p {
   color: var(--nb-color-text-muted);
@@ -474,6 +500,31 @@
   }
 }
 
+@media (width < 40rem) {
+  .fatfish-admin
+    :is(
+      .nb-panel__head,
+      .fatfish-period-directory,
+      .ff-version-preview,
+      .fatfish-node-editor .fatfish-condition
+    ),
+  .fatfish-admin :is(.fatfish-period-editor, .fatfish-period-directory) button:not(.nb-more__item) {
+    padding-inline: min(3%, var(--nb-space-3));
+  }
+  .fatfish-admin .nb-panel__body:has(.fatfish-manager) {
+    padding-inline: min(1%, var(--nb-space-2));
+  }
+  .fatfish-admin .ff-node-grid ul {
+    padding-inline-end: 0;
+  }
+  .fatfish-admin .ff-node-grid li {
+    padding-inline: min(1%, 0.25rem);
+  }
+  .fatfish-admin .fatfish-node-editor .nb-wrapping-select__label {
+    padding-inline: min(3%, var(--nb-space-2));
+    column-gap: min(2%, var(--nb-space-2));
+  }
+}
 .fatfish-admin .fatfish-node-editor {
   min-width: 0;
   scroll-margin-block-start: 5rem;
@@ -520,6 +571,19 @@
   }
 }
 
+@container (width < 15rem) {
+  .fatfish-admin .fatfish-node-editor .nb-note {
+    padding-inline: 3%;
+    column-gap: 2%;
+  }
+  .fatfish-admin .fatfish-node-editor .fatfish-condition {
+    padding-inline: 0.125rem 0;
+  }
+  .fatfish-admin .fatfish-node-editor .fatfish-condition .nb-wrapping-select__label {
+    padding-inline: 1.5%;
+    gap: 1%;
+  }
+}
 .fatfish-admin .fatfish-node-map {
   scroll-margin-block-start: 5rem;
 }

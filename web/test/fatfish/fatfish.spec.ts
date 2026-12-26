@@ -1147,6 +1147,35 @@ test('a local season publishes explicitly and the original user tab resumes, set
             .evaluate((circle) => circle.getBoundingClientRect().width),
         )
         .toBeGreaterThanOrEqual(44);
+      await withEnlargedView(adminPage, 305, 'page', async () => {
+        const tools = map.locator('.ff-map-nav');
+        const scale = tools.locator('div > span');
+        const initial = await scale.innerText();
+        const magnify = tools.getByRole('button', { name: 'Zoom in' });
+        const pan = tools.getByRole('button', { name: 'Pan left' });
+        await expectControlsInFrame(tools.locator('button, div > span'), '.ff-map-nav');
+        await expectControlsInFrame(
+          periodEditor.locator('.fatfish-schedule .nb-actions'),
+          '.fatfish-schedule',
+        );
+        await expect(tools.locator('div > button')).toHaveCount(6);
+        expect(
+          await tools
+            .locator('div > button')
+            .evaluateAll((buttons) =>
+              buttons.every((button) => button.getBoundingClientRect().width >= 44),
+            ),
+        ).toBe(true);
+        await magnify.focus();
+        await magnify.press('Enter');
+        await expect(scale).not.toHaveText(initial);
+        const scene = map.locator('.ff-node-grid > svg');
+        const view = await scene.getAttribute('viewBox');
+        await pan.click();
+        await expect(scene).not.toHaveAttribute('viewBox', view!);
+        await tools.getByRole('button', { name: 'Fit all' }).click();
+        await expect(scale).toHaveText(initial);
+      });
       await map.getByRole('button', { name: 'Link stages' }).click();
       await markers.first().click();
       await expect(map.getByText(/Choose a target.*Rice introduction/)).toBeVisible();
@@ -1183,6 +1212,18 @@ test('a local season publishes explicitly and the original user tab resumes, set
       await expect(keep).toBeVisible();
       await expect(mine.getByLabel('Description', { exact: true })).toHaveValue(hint);
       await capture(adminPage, '05-conflicting-node');
+      await withEnlargedView(adminPage, 305, 'page', async () => {
+        const labels = mine.locator('.nb-wrapping-select__label');
+        await expectWholeWords(mine.locator('.fatfish-condition .nb-wrapping-select__label'));
+        await expectControlsInFrame(labels, '.fatfish-node-editor');
+        await expect(labels).toHaveCount(4);
+        for (const select of await mine.getByRole('combobox').all()) {
+          const text = await select.locator('option:checked').innerText();
+          await expect(select.locator('..').locator('.nb-wrapping-select__label')).toHaveText(text);
+        }
+        await expectControlsInFrame(keep, '.fatfish-node-editor');
+        await expectWholeWords(keep);
+      });
       await keep.click();
       await expect(mine.getByLabel('2★ reward', { exact: true })).toHaveValue('1.2');
       const confirmed = put(adminPage);
