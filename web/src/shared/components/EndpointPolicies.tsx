@@ -4,7 +4,7 @@ import {
   type StewardPermissions,
 } from '@shared/operations/stewardPermissions';
 import { StewardPermissionNotice } from './StewardPermissionNotice';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -151,6 +151,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
   useEffect(() => {
     if (denied(list.error)) onCapabilityLoss?.();
   }, [list.error, onCapabilityLoss]);
+  const configureId = useId();
   const { listRef, detailRef, remember } = useDetailNavigation(
     selection,
     !selected || ready === selection,
@@ -175,7 +176,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
     });
   const rules = (
     <div aria-label={t('common.endpointPolicies.rulesTab')} hidden={view !== 'rules'}>
-      <div hidden={Boolean(selection)} ref={listRef} tabIndex={-1} className="nb-form">
+      <div hidden={Boolean(selection)} className="nb-form">
         <Panel>
           <PanelBody>
             <TextFilterBar
@@ -315,7 +316,7 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
   );
   return (
     <DraftLeaveScope>
-      <div className="page nb-form endpoint-policies">
+      <div className="page nb-form endpoint-policies" ref={listRef} tabIndex={-1}>
         <PageHeader
           title={t('common.endpointPolicies.title')}
           description={t(
@@ -343,10 +344,11 @@ function EndpointPoliciesContent({ role, accountId, subnav, onCapabilityLoss }: 
           actions={
             view === 'rules' && !selection ? (
               <Button
+                id={configureId}
                 type="button"
                 variant="primary"
-                onClick={() => {
-                  remember();
+                onClick={(event) => {
+                  remember(event.currentTarget);
                   setParams((previous) => {
                     const next = new URLSearchParams(previous);
                     next.set('new', '1');

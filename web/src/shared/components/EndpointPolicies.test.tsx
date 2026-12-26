@@ -460,6 +460,9 @@ describe('endpoint policy management', () => {
           path.includes('base_url=https%3A%2F%2Fnew.example%2Fv1'),
       ),
     ).toBe(true);
+    await view.user.click(screen.getByRole('button', { name: 'Back to endpoints' }));
+    const configure = await screen.findByRole('button', { name: 'Configure an endpoint' });
+    await waitFor(() => expect(configure).toHaveFocus());
     expect(data.writes).toHaveLength(0);
   });
   it('refuses default level 5 and ordinary users before loading privileged content', async () => {

@@ -1514,8 +1514,8 @@ export function ModelsPanel({
       return next;
     });
   };
-  const setSelected = (id: string) => {
-    if (id) remember();
+  const setSelected = (id: string, trigger?: HTMLButtonElement) => {
+    if (id) remember(trigger);
     const returnTo = id ? undefined : origin;
     setParams(
       (current) => {
@@ -1838,7 +1838,7 @@ export function ModelsPanel({
                         id={manageTriggerId + '-' + model.id}
                         type="button"
                         disabled={models.isFetching}
-                        onClick={() => setSelected(model.id)}
+                        onClick={(event) => setSelected(model.id, event.currentTarget)}
                       >
                         {t('common.operations.charity.manage')}
                       </Button>

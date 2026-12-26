@@ -34,6 +34,30 @@ function NavigationProbe({
 }
 
 describe('useDetailNavigation', () => {
+  it('returns to the list when the original action is disabled', async () => {
+    const view = render(<NavigationProbe selection="" ready />);
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    fireEvent.click(trigger);
+    view.rerender(<NavigationProbe selection="selected" ready />);
+    await waitFor(() => expect(screen.getByTestId('detail')).toHaveFocus());
+    trigger.setAttribute('disabled', '');
+    view.rerender(<NavigationProbe selection="" ready />);
+    await waitFor(() => expect(screen.getByTestId('list')).toHaveFocus());
+  });
+
+  it('prefers the activated row to an unrelated control that kept focus', async () => {
+    const view = render(<NavigationProbe selection="" ready />);
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    const other = screen.getByTestId('other');
+    other.focus();
+    fireEvent.click(trigger);
+    expect(other).toHaveFocus();
+    view.rerender(<NavigationProbe selection="selected" ready />);
+    await waitFor(() => expect(screen.getByTestId('detail')).toHaveFocus());
+    view.rerender(<NavigationProbe selection="" ready />);
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
   it('leaves a nested selection in control, even after it is cleared by a page turn', () => {
     const view = render(<NavigationProbe selection="" ready />);
     const trigger = screen.getByRole('button', { name: 'Open' });

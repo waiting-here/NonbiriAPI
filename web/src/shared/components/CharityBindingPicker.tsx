@@ -711,8 +711,8 @@ function CharityBindingPickerBody({
                       <Button
                         type="button"
                         disabled={locked || !canRead}
-                        onClick={() => {
-                          remember();
+                        onClick={(event) => {
+                          remember(event.currentTarget);
                           setManagingKey(true);
                         }}
                       >
@@ -882,10 +882,10 @@ function CharityBindingPickerBody({
                                       inspect={
                                         !interactionBlocked &&
                                         (onInspectBindings || renderKeyManager)
-                                          ? () => {
+                                          ? (trigger) => {
                                               if (onInspectBindings) onInspectBindings();
                                               else {
-                                                remember();
+                                                remember(trigger);
                                                 setManagingKey(true);
                                               }
                                             }

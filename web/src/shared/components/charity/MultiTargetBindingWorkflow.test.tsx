@@ -126,6 +126,22 @@ async function choose(view: Awaited<ReturnType<typeof setup>>, name: string, id:
   await view.user.click(screen.getByRole('button', { name: 'Choose another charity model' }));
 }
 describe('multi-target donation binding recovery', () => {
+  it('restores the activated model after remounting the chooser', async () => {
+    const view = await setup(async () => json(options));
+    const trigger = async (name: RegExp) =>
+      within(await screen.findByRole('row', { name })).getByRole('button', {
+        name: 'Choose upstream models',
+      });
+    const first = await trigger(/Target A/);
+    first.focus();
+    fireEvent.click(await trigger(/Target B/));
+    await view.user.click(
+      await screen.findByRole('button', { name: 'Choose another charity model' }),
+    );
+    const returned = await trigger(/Target B/);
+    await waitFor(() => expect(returned).toHaveFocus());
+  });
+
   it('accepts a full 512-character binding search but keeps longer input out of the request', async () => {
     const queries: string[] = [];
     const { user } = await setup(async (input) => {

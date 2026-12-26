@@ -1121,8 +1121,8 @@ export function DonationsPanel({
     ) : validDonorDiscord(discordDraft) ? undefined : (
       t('common.donationHistory.invalidDonorDiscord')
     );
-  const setSelected = (id: string) => {
-    if (id) remember();
+  const setSelected = (id: string, trigger?: HTMLButtonElement) => {
+    if (id) remember(trigger);
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       if (id) next.set('donation_id', id);
@@ -1711,7 +1711,7 @@ export function DonationsPanel({
                           className="nb-btn nb-btn--secondary nb-row-action"
                           disabled={list.isFetching}
                           title={t('common.workflow.openDonationHandling')}
-                          onClick={() => setSelected(item.id)}
+                          onClick={(event) => setSelected(item.id, event.currentTarget)}
                         >
                           {t('common.operations.charity.openReview')}
                         </button>

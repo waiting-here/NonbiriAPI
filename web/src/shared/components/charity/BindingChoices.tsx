@@ -144,7 +144,7 @@ export function BindingModelChoice({
   selected: boolean;
   disabled: boolean;
   onSelect: (checked: boolean) => void;
-  inspect?: () => void;
+  inspect?: (trigger: HTMLButtonElement) => void;
 }) {
   const { t } = useTranslation();
   const names = entry.other_bindings?.map((binding) => binding.full_name) ?? [];
@@ -179,7 +179,11 @@ export function BindingModelChoice({
           <ConnectionUnavailable reason={entry.capabilities.unavailable_reason} />
         )}
       {more > 0n && inspect && (
-        <button type="button" className="nb-btn nb-btn--ghost" onClick={inspect}>
+        <button
+          type="button"
+          className="nb-btn nb-btn--ghost"
+          onClick={(event) => inspect(event.currentTarget)}
+        >
           {t('common.keyModels.title')}
         </button>
       )}

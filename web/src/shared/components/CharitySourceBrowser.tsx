@@ -220,7 +220,7 @@ function SourceSummary({
 }: {
   source: DonationSourceSummary;
   selected: boolean;
-  onSelect: () => void;
+  onSelect: (trigger: HTMLButtonElement) => void;
   disabled: boolean;
 }) {
   const { t } = useTranslation();
@@ -231,7 +231,7 @@ function SourceSummary({
         className="charity-source-browser__source-button"
         aria-current={selected ? 'true' : undefined}
         disabled={disabled}
-        onClick={onSelect}
+        onClick={(event) => onSelect(event.currentTarget)}
       >
         <span className="charity-source-browser__source-heading">
           <strong>{sourceLabel(source.safe_source, t)}</strong>
@@ -748,8 +748,8 @@ export function CharitySourceBrowser({
   }, [setSearchParams]);
 
   const selectSource = useCallback(
-    (nextSourceKey: string) => {
-      remember();
+    (nextSourceKey: string, trigger: HTMLButtonElement) => {
+      remember(trigger);
       setSearchParams((previous) => {
         const next = new URLSearchParams(previous);
         next.delete(SOURCE_KEY_PARAM);
@@ -938,7 +938,7 @@ export function CharitySourceBrowser({
                     source={source}
                     selected={source.source_key === sourceKey}
                     disabled={sourceBusy || sourceKeysBusy}
-                    onSelect={() => selectSource(source.source_key)}
+                    onSelect={(trigger) => selectSource(source.source_key, trigger)}
                   />
                 ))}
               </div>

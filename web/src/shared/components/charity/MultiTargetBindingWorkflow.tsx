@@ -1,6 +1,6 @@
 import { mapConcurrent } from '@shared/query/mapConcurrent';
 import { UpstreamModelID } from '../UpstreamModelID';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -73,6 +73,7 @@ export function MultiTargetBindingWorkflow({
   const client = useQueryClient();
   const [, setParams] = useSearchState();
   const keyModels = useRef<HTMLDivElement>(null);
+  const targetTriggerId = useId();
   const initialApplied = useRef('');
   const matching = useRef<AbortController | null>(null);
   useEffect(() => () => matching.current?.abort(), []);
@@ -658,10 +659,11 @@ export function MultiTargetBindingWorkflow({
                         align: 'action',
                         render: (row) => (
                           <Button
+                            id={targetTriggerId + '-' + row.charity_model_id}
                             type="button"
                             disabled={locked || models.isFetching}
-                            onClick={() => {
-                              remember();
+                            onClick={(event) => {
+                              remember(event.currentTarget);
                               setTarget(row);
                             }}
                           >

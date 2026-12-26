@@ -38,7 +38,9 @@ export function useDetailNavigation<
       pendingFocus.current =
         active instanceof HTMLElement && active !== document.body ? active : null;
       if (selection) {
-        remember();
+        // Some activations leave focus on a different row. Never replace
+        // the trigger supplied by the click with that stale focus.
+        if (!returnTarget.current) remember();
         pendingNavigation.current = selection;
       } else if (previous) {
         pendingNavigation.current = '';
@@ -75,12 +77,19 @@ export function useDetailNavigation<
       target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
     } else {
       const remembered = returnTarget.current;
-      const remounted = remembered?.id ? document.getElementById(remembered.id) : null;
-      const target = remembered?.isConnected
+      const list = listNode.current;
+      const candidate = remembered?.isConnected
         ? remembered
-        : remounted && listNode.current?.contains(remounted)
-          ? remounted
-          : listNode.current;
+        : remembered?.id
+          ? list?.ownerDocument.getElementById(remembered.id)
+          : null;
+      const target =
+        candidate &&
+        list?.contains(candidate) &&
+        !candidate.matches(':disabled') &&
+        !candidate.closest('[hidden], [inert]')
+          ? candidate
+          : list;
       if (!target) return;
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });

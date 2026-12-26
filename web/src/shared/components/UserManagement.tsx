@@ -1428,8 +1428,8 @@ export function UserManagement({
         ? !detail.isPending && !detail.isFetching
         : !deletedDetail.isPending && !deletedDetail.isFetching));
   const { listRef, detailRef, remember } = useDetailNavigation(selection, navigationReady);
-  const selectUser = (id: string, grants = false) => {
-    remember();
+  const selectUser = (id: string, trigger: HTMLButtonElement, grants = false) => {
+    remember(trigger);
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.set('user', id);
@@ -1440,8 +1440,8 @@ export function UserManagement({
       return next;
     });
   };
-  const selectDeleted = (id: string) => {
-    remember();
+  const selectDeleted = (id: string, trigger: HTMLButtonElement) => {
+    remember(trigger);
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.set('deleted', id);
@@ -1631,10 +1631,10 @@ export function UserManagement({
                               type="button"
                               disabled={!scopeReady || listLoading}
                               aria-label={deleted ? t('management.users.view') : undefined}
-                              onClick={() =>
+                              onClick={(event) =>
                                 deleted
-                                  ? selectDeleted(entry.deleted.record_id)
-                                  : selectUser(entry.user.id)
+                                  ? selectDeleted(entry.deleted.record_id, event.currentTarget)
+                                  : selectUser(entry.user.id, event.currentTarget)
                               }
                             >
                               {deleted ? accountLabels.deleted : entry.user.username}
@@ -1686,7 +1686,9 @@ export function UserManagement({
                                 type="button"
                                 className="user-list-grants"
                                 disabled={!scopeReady || listLoading}
-                                onClick={() => selectUser(entry.user.id, true)}
+                                onClick={(event) =>
+                                  selectUser(entry.user.id, event.currentTarget, true)
+                                }
                                 aria-label={t('management.permissions.openFor', {
                                   name: entry.user.username,
                                 })}
