@@ -723,12 +723,12 @@ for (const locale of ['zh', 'en'] as const) {
     await expect.poll(() => fixture.requests.at(-1)).toContain('model_type=responses_compact');
     expect(new URL(page.url()).searchParams.get('model_type')).toBe('responses_compact');
     await assertChoices();
-    await page
-      .getByRole('button', {
-        name: locale === 'en' ? 'Show all models' : '显示全部模型',
-        exact: true,
-      })
-      .click();
+    const showAll = page.getByRole('button', {
+      name: locale === 'en' ? 'Show all models' : '显示全部模型',
+      exact: true,
+    });
+    if (locale === 'zh') await expectSingleLineActions(showAll);
+    await showAll.click();
     await expect(names).toHaveCount(20);
     await expect(modelType).toHaveValue('all');
     expect(new URL(page.url()).searchParams.get('model_type')).toBe('all');

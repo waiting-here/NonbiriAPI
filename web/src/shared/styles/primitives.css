@@ -191,7 +191,7 @@
   }
 
   .empty-state.nb-state {
-    padding: var(--nb-space-6) var(--nb-space-4);
+    padding: var(--nb-space-6) min(var(--nb-space-4), 5vw);
   }
 }
 
