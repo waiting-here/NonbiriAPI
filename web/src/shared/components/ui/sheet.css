@@ -16,7 +16,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   width: min(40rem, 100vw);
-  height: 100dvh;
+  /* The fixed backdrop already accounts for document zoom. */
+  height: 100%;
   border-left: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-2xl) 0 0 var(--nb-radius-2xl);
   background: var(--nb-color-surface-raised);

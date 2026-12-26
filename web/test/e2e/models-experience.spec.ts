@@ -408,6 +408,23 @@ test('the compact model editor reopens at its heading without dropping a draft',
   const fields = sheet.locator('.model-editor input.core-mono');
   await fields.first().fill('team');
   await fields.nth(1).fill('draft');
+  await page.setViewportSize({ width: 390, height: 850 });
+  const save = sheet.locator('.model-editor').getByRole('button', { name: 'Save', exact: true });
+  for (const zoom of ['1.25', '2']) {
+    await page.evaluate((factor) => {
+      document.documentElement.style.fontSize = '';
+      document.documentElement.style.zoom = factor;
+    }, zoom);
+    await save.evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
+    await expect(save).toBeInViewport({ ratio: 0.99 });
+    await expect(save).toBeEnabled();
+    await save.focus();
+    await expect(save).toBeFocused();
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '';
+    document.documentElement.style.fontSize = '200%';
+  });
   await page.setViewportSize({ width: 667, height: 320 });
   await sheet
     .locator('.model-editor')

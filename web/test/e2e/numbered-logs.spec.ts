@@ -496,6 +496,9 @@ for (const role of ['admin', 'steward'] as const) {
       expect(
         await reader.evaluate((node) => node.scrollWidth - node.clientWidth),
       ).toBeLessThanOrEqual(1);
+      const box = (await reader.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(-1);
+      expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
     }
     await page.getByRole('button', { name: 'Next record' }).click();
     await expect(page.getByRole('dialog')).toContainText(rows[1].id);
