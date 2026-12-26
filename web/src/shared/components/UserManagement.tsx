@@ -9,6 +9,7 @@ import { ManagedUserRestrictions } from './ManagedUserRestrictions';
 import { UserActionDescription } from './UserActionDescription';
 import { UserReasonField } from './UserReasonField';
 import { Fields, FormActions } from '@shared/components/ui/Fields';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { InferenceLimitFields, InferenceLimitSummary } from './userInferenceLimits';
 import { decimalAmount, scaledAmount } from '@shared/inactivity/amounts';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
@@ -800,40 +801,36 @@ function UserAuthority({
                 </Field>
                 <Field label={t('management.users.levelControl')} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       disabled={!levelEditable}
                       value={draft.level}
                       onChange={(event) => setDraft({ ...draft, level: event.target.value })}
-                    >
-                      <option value="">{t('management.users.levelManualNone')}</option>
-                      {(role === 'admin'
-                        ? [1, 2, 3, 4, 5, 6]
-                        : [1, 2, 3, 4, 5].filter((level) => level < actorLevel)
-                      ).map((level) => (
-                        <option key={level} value={level}>
-                          {level}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: t('management.users.levelManualNone') },
+                        ...(role === 'admin'
+                          ? [1, 2, 3, 4, 5, 6]
+                          : [1, 2, 3, 4, 5].filter((level) => level < actorLevel)
+                        ).map((level) => ({ value: String(level), label: String(level) })),
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field label={t('management.users.language')} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       disabled={!profileEditable}
                       value={draft.lang}
                       onChange={(event) =>
                         setDraft({ ...draft, lang: event.target.value as UserDraft['lang'] })
                       }
-                    >
-                      <option value="" disabled>
-                        {t('management.users.languageDefault')}
-                      </option>
-                      <option value="zh">中文</option>
-                      <option value="en">English</option>
-                    </select>
+                      options={[
+                        { value: '', label: t('management.users.languageDefault'), disabled: true },
+                        { value: 'zh', label: '中文' },
+                        { value: 'en', label: 'English' },
+                      ]}
+                    />
                   )}
                 </Field>
                 {role === 'admin' ? (
@@ -842,7 +839,7 @@ function UserAuthority({
                     help={t('management.users.discordGateHelp')}
                   >
                     {(field) => (
-                      <select
+                      <WrappingSelect
                         {...field}
                         value={draft.discordGatePolicy}
                         onChange={(event) =>
@@ -851,11 +848,12 @@ function UserAuthority({
                             discordGatePolicy: event.target.value as UserDraft['discordGatePolicy'],
                           })
                         }
-                      >
-                        <option value="inherit">{t('management.users.discordGateInherit')}</option>
-                        <option value="require">{t('management.users.discordGateRequire')}</option>
-                        <option value="exempt">{t('management.users.discordGateExempt')}</option>
-                      </select>
+                        options={[
+                          { value: 'inherit', label: t('management.users.discordGateInherit') },
+                          { value: 'require', label: t('management.users.discordGateRequire') },
+                          { value: 'exempt', label: t('management.users.discordGateExempt') },
+                        ]}
+                      />
                     )}
                   </Field>
                 ) : null}

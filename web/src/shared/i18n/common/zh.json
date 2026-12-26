@@ -419,7 +419,7 @@
         "member_removed": "全部密钥已移除",
         "account_deleted": "账号已删除"
       },
-      "searchPlaceholder": "公开说明关键词或捐赠 ID"
+      "searchPlaceholder": "文字或 ID"
     },
     "pageControls": {
       "size": "每页条数",
@@ -4483,7 +4483,7 @@
       "economyConfirmBody": "确认后，下列余额会立即变更。",
       "economyRetryBody": "下方是首次确认时的变动。重试会沿用原操作，已入账的调整不会重复记账。",
       "levelSectionTitle": "等级",
-      "levelManualNone": "无（跟随自动）",
+      "levelManualNone": "无（自动）",
       "levelControl": "设定等级",
       "banSectionTitle": "封禁",
       "banUntilShort": "至 {{time}}",
@@ -4554,6 +4554,7 @@
       "lightRPMLimit": "轻型公益 RPM",
       "lightConcurrencyLimit": "轻型并发",
       "inheritLimit": "继承默认",
+      "inheritLimitHint": "继承",
       "limitInherited": "继承默认，当前为 {{value}}",
       "limitEffective": "当前生效：{{value}}",
       "inferenceLimitRules": "哪些请求共用限额？",

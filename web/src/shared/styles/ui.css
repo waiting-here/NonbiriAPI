@@ -577,6 +577,9 @@
   .nb-form-actions__buttons > :is(.nb-btn, button) {
     flex: 1 1 auto;
   }
+  .nb-form-actions__buttons > .nb-btn {
+    padding-inline: min(var(--nb-space-4), 5%);
+  }
 }
 .nb-grid {
   display: grid;
@@ -626,7 +629,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--nb-space-2);
+  gap: min(var(--nb-space-2), 3%);
   pointer-events: none;
   position: relative;
   margin: 1px;
@@ -636,6 +639,7 @@
   color: var(--nb-color-text);
   line-height: 1.4;
   white-space: normal;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .nb-wrapping-select__label > svg {

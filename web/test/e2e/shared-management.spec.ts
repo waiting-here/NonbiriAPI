@@ -1,9 +1,15 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expectControlsInFrame } from '../controls';
+import { expectControlsInFrame, expectSingleLineActions, expectWholeWords } from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
-import { mockPublicConfig, mockRoleSession, userSession } from './support';
+import {
+  assertReadablePlaceholder,
+  assertReadableSelection,
+  mockPublicConfig,
+  mockRoleSession,
+  userSession,
+} from './support';
 import en from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import zh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 
@@ -129,6 +135,32 @@ for (const scenario of [
     await page.getByLabel(copy.users.endpointLimit, { exact: true }).fill('99');
     await page.getByLabel(copy.users.rpmLimit, { exact: true }).fill('');
     await page.getByLabel(copy.users.concurrencyLimit, { exact: true }).fill('999');
+    const enlarge = async () => {
+      await page.setViewportSize({ width: 320, height: 750 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+    };
+    const restore = async () => {
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '';
+      });
+      await page.setViewportSize({ width: scenario.width, height: 900 });
+    };
+    await enlarge();
+    const level = page.getByRole('combobox', { name: copy.users.levelControl, exact: true });
+    await assertReadablePlaceholder(page.getByLabel(copy.users.rpmLimit, { exact: true }));
+    await assertReadableSelection(level);
+    await level.press('End');
+    await expect(level).toHaveValue(station === 'admin' ? '6' : '5');
+    await level.press('Home');
+    await expect(level).toHaveValue('');
+    if (station === 'admin') {
+      await assertReadableSelection(
+        page.getByRole('combobox', { name: copy.users.discordGatePolicy, exact: true }),
+      );
+    }
+    await restore();
     await page.getByRole('button', { name: copy.users.saveProfile, exact: true }).click();
     await expect.poll(() => writes.length).toBe(1);
     expect(writes[0].body).toEqual({
@@ -203,9 +235,15 @@ for (const scenario of [
       }
     };
     await checkDraft();
-    await page
-      .getByRole('button', { name: copy.announcements.createPrivateDraft, exact: true })
-      .click();
+    const create = page.getByRole('button', {
+      name: copy.announcements.createPrivateDraft,
+      exact: true,
+    });
+    await enlarge();
+    if (scenario.language === 'zh') await expectSingleLineActions(create);
+    else await expectWholeWords(create);
+    await create.click();
+    await restore();
     await expect(
       page.getByRole('heading', { name: copy.announcements.detail.editorTitle, exact: true }),
     ).toBeVisible();
@@ -214,20 +252,20 @@ for (const scenario of [
     );
     await checkDraft();
     expect(writes[1].path).toBe(api + '/announcements');
-    await page.setViewportSize({ width: 320, height: 750 });
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '32px';
-    });
+    await enlarge();
+    const actions = copy.announcements.detail;
+    for (const name of [actions.saveDraft, actions.discard, actions.permanentlyDelete]) {
+      const button = page.getByRole('button', { name, exact: true });
+      if (scenario.language === 'zh') await expectSingleLineActions(button);
+      else await expectWholeWords(button);
+    }
     const details = page.locator('.announcement-editor-head summary');
     await expectControlsInFrame(details, '.announcement-editor-head');
     await details.click();
     await expect(details.locator('..').locator('.nb-fold__body')).toBeVisible();
     await expectControlsInFrame(details, '.announcement-editor-head');
     await details.click();
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '';
-    });
-    await page.setViewportSize({ width: scenario.width, height: 900 });
+    await restore();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );

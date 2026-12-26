@@ -14,6 +14,7 @@ import commonEn from '../../src/shared/i18n/common/en.json' with { type: 'json' 
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
 import userEn from '../../src/user/i18n/en.json' with { type: 'json' };
 import type { KeyQueueConfig } from '../../src/shared/operations/keyQueue';
+import { assertReadableSelection } from '../e2e/support';
 
 type Cookie = { Name: string; Value: string };
 interface Fixture {
@@ -166,6 +167,21 @@ test('donor edits shared queue limits, returns to the donation, and management r
       return editor;
     };
     const saveAndReturn = async (editor: Locator, expected: Limits) => {
+      const viewport = page.viewportSize()!;
+      const originalSize = await page.evaluate(() => {
+        const style = document.documentElement.style;
+        const size = style.fontSize;
+        style.fontSize = '32px';
+        return size;
+      });
+      await page.setViewportSize({ width: 320, height: 750 });
+      for (const label of [ownerCopy.concurrencyOverflow, ownerCopy.rpmOverflow]) {
+        await assertReadableSelection(editor.getByLabel(label, { exact: true }));
+      }
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+      }, originalSize);
+      await page.setViewportSize(viewport);
       const keyPath = `/api/endpoints/${endpointID}/keys/${physicalKeyID}`;
       const saved = page.waitForResponse(
         (response) =>

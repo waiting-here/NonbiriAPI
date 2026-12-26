@@ -1,5 +1,6 @@
 import { Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import {
   parseKeyLimit,
   type KeyQueueDraft,
@@ -75,15 +76,16 @@ export function KeyLimitFields({
               </Field>
               <Field label={t(dimensionCopy[dimension].overflow)}>
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     form={form}
                     value={queue[overflow]}
                     onChange={(event) => onQueue({ ...queue, [overflow]: event.target.value })}
-                  >
-                    <option value="reject">{t('common.keyLimits.reject')}</option>
-                    <option value="queue">{t('common.keyLimits.queue')}</option>
-                  </select>
+                    options={[
+                      { value: 'reject', label: t('common.keyLimits.reject') },
+                      { value: 'queue', label: t('common.keyLimits.queue') },
+                    ]}
+                  />
                 )}
               </Field>
               {queue[overflow] === 'queue' ? (

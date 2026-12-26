@@ -419,7 +419,7 @@
         "member_removed": "all keys removed",
         "account_deleted": "account deleted"
       },
-      "searchPlaceholder": "Public description or donation ID"
+      "searchPlaceholder": "Text or ID"
     },
     "pageControls": {
       "size": "Items per page",
@@ -4554,6 +4554,7 @@
       "lightRPMLimit": "Light charity RPM",
       "lightConcurrencyLimit": "Light concurrency",
       "inheritLimit": "Inherit default",
+      "inheritLimitHint": "Inherit",
       "limitInherited": "Inherited; currently {{value}}",
       "limitEffective": "Current limit: {{value}}",
       "inferenceLimitRules": "Which requests share these limits?",

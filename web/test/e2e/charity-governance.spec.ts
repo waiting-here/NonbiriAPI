@@ -5,6 +5,8 @@ import { numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
+  assertReadablePlaceholder,
+  assertReadableSelection,
   assertResponsiveOperationTables,
   collectConsoleViolations,
   installURLPersistenceObserver,
@@ -824,6 +826,21 @@ test('level-six stewardship shows the shared owner projection and caller identit
   expect(donationDetailReads).toContain('');
   expect(donationKeyReads).toContain('?page=1&page_size=20');
   await saveScreenshot(page, 'steward-other-donor-320-dark-en');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  await assertReadablePlaceholder(
+    page.getByRole('searchbox', { name: 'Search public description or donation ID', exact: true }),
+  );
+  const limits = page.locator('.nb-key-limits select');
+  await expect(limits).toHaveCount(2);
+  for (const limit of await limits.all()) {
+    await expect(limit).toBeDisabled();
+    await assertReadableSelection(limit);
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+  });
 
   await page.getByRole('tab', { name: 'Request logs', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Request logs', exact: true })).toHaveAttribute(
