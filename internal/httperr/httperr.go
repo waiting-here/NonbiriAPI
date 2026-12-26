@@ -270,8 +270,8 @@ func writeError(w http.ResponseWriter, e Error, statusOverride *int, allowUpstre
 		w.Header().Set("Content-Language", language)
 	}
 	// Durable rejection recording can replace the original failure. Report
-	// only the validated source of the envelope we are about to send.
-	ReportErrorSource(w, status, e.Source)
+	// only the validated source and code of the envelope we are about to send.
+	ReportErrorSource(w, status, e.Source, e.Code)
 	if writeBrowserError(w, e, status) {
 		return
 	}
@@ -283,10 +283,10 @@ func writeError(w http.ResponseWriter, e Error, statusOverride *int, allowUpstre
 
 // ReportErrorSource forwards fixed error metadata through response wrappers
 // without adding a public header or exposing the envelope to the observer.
-func ReportErrorSource(w http.ResponseWriter, status int, source string) {
+func ReportErrorSource(w http.ResponseWriter, status int, source, code string) {
 	for w != nil {
-		if sink, ok := w.(interface{ ObserveErrorSource(int, string) }); ok {
-			sink.ObserveErrorSource(status, source)
+		if sink, ok := w.(interface{ ObserveErrorSource(int, string, string) }); ok {
+			sink.ObserveErrorSource(status, source, code)
 			return
 		}
 		wrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })

@@ -17,6 +17,7 @@ type InferencePerformance struct {
 	AttemptedRequests int64                             `json:"attempted_requests"`
 	NoStatus          int64                             `json:"no_status,omitempty"`
 	Responses         map[int]*InferenceResponses       `json:"responses,omitempty"`
+	BeforeAttempt503  map[string]int64                  `json:"before_attempt_503,omitempty"`
 	RecordedFailures  map[int]*InferenceFailureDelivery `json:"recorded_failures,omitempty"`
 	Other5xxResponses *InferenceResponses               `json:"other_5xx_responses,omitempty"`
 	Other5xxFailures  *InferenceFailureDelivery         `json:"other_5xx_recorded_failures,omitempty"`
@@ -53,6 +54,7 @@ type inferenceSample struct {
 type inferenceOrigin struct {
 	status   int
 	upstream bool
+	code503  string
 }
 
 func MarkInferenceIdentity(ctx context.Context) {
@@ -123,11 +125,21 @@ func (window *InferencePerformance) addFailure(recorded, sent int) {
 // ObserveErrorSource is called by the validated error sink. Never infer this
 // from headers, message text or the last provider status. The first final
 // WriteHeader freezes it, so a late SSE error cannot relabel HTTP 200.
-func (w *performanceWriter) ObserveErrorSource(status int, source string) {
+func (w *performanceWriter) ObserveErrorSource(status int, source, code string) {
 	if w.inference == nil || !trackedInferenceStatus(status) || (source != httperr.SourcePlatform && source != httperr.SourceUpstream) {
 		return
 	}
-	w.inference.pending.Store(&inferenceOrigin{status: status, upstream: source == httperr.SourceUpstream})
+	origin := &inferenceOrigin{status: status, upstream: source == httperr.SourceUpstream}
+	if status == http.StatusServiceUnavailable && !origin.upstream {
+		// Keep the set bounded even if a later release adds new wire codes.
+		switch code {
+		case httperr.CodeUnboundModel, httperr.CodeServiceUnavailable, httperr.CodeMaintenance, httperr.CodeDiscordAccessUnavailable:
+			origin.code503 = code
+		default:
+			origin.code503 = "other"
+		}
+	}
+	w.inference.pending.Store(origin)
 }
 
 func (s *performanceSeries) addInference(result performanceResult) {
@@ -163,6 +175,12 @@ func (s *performanceSeries) addInference(result performanceResult) {
 		counts.BeforeIdentity++
 	case attempts == 0:
 		counts.BeforeAttempt++
+		if result.status == http.StatusServiceUnavailable {
+			if window.BeforeAttempt503 == nil {
+				window.BeforeAttempt503 = make(map[string]int64)
+			}
+			window.BeforeAttempt503[origin.code503]++
+		}
 	default:
 		counts.AfterAttempt++
 	}

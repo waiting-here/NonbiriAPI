@@ -1184,10 +1184,22 @@ func TestPreAcceptanceErrorClosedSet(t *testing.T) {
 			request := decodeChatForTest(t, `{"model":"`+model+`","messages":[]}`)
 			recorder := httptest.NewRecorder()
 
-			fixture.service.Chat(context.Background(), recorder, 1, request, []byte(`{}`), "application/json", "en")
+			perf := observability.NewPerformance()
+			perf.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				observability.MarkInferenceIdentity(r.Context())
+				fixture.service.Chat(r.Context(), w, 1, request, []byte(`{}`), "application/json", "en")
+			})).ServeHTTP(recorder, httptest.NewRequest("POST", "/v1/chat/completions", nil))
 
 			if recorder.Code != test.wantHTTP || !strings.Contains(recorder.Body.String(), test.wantCode) {
 				t.Fatalf("response=%d %q", recorder.Code, recorder.Body.String())
+			}
+			codes := perf.Drain()[0].Chat.BeforeAttempt503
+			if test.wantHTTP == http.StatusServiceUnavailable {
+				if len(codes) != 1 || codes[test.wantCode] != 1 {
+					t.Fatalf("got 503 codes %v, want only %s", codes, test.wantCode)
+				}
+			} else if codes != nil {
+				t.Fatalf("non-503 response produced 503 counts: %v", codes)
 			}
 			if test.wantText != "" {
 				var envelope httperr.Envelope

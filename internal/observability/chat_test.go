@@ -2,9 +2,12 @@ package observability
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
@@ -60,6 +63,13 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 		}
 		if got.Other5xxResponses != nil || got.Other5xxFailures != nil || got.Attempts != 4 || got.AttemptedRequests != 3 || len(got.Responses) != 1 || got.Responses[status] == nil || *got.Responses[status] != want {
 			t.Fatalf("status %d: %+v, buckets %+v", status, got, got.Responses[status])
+		}
+		if status == 503 {
+			if !maps.Equal(got.BeforeAttempt503, map[string]int64{"service_unavailable": 1}) {
+				t.Fatal(got.BeforeAttempt503)
+			}
+		} else if got.BeforeAttempt503 != nil {
+			t.Fatalf("unexpected 503 codes for status %d: %v", status, got.BeforeAttempt503)
 		}
 	}
 }
@@ -135,6 +145,56 @@ func (w refusedRejectionWriter) BeforeHTTPError(int, string) error {
 	return errors.New("rejection unavailable")
 }
 
+func TestBeforeAttempt503UsesOnlyTheFinalValidatedCode(t *testing.T) {
+	p := NewPerformance()
+	for _, mode := range []string{"unbound", "rewritten", "maintenance", "discord", "unknown", "late", "attempted", "anonymous", "untrusted"} {
+		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if mode != "anonymous" {
+				MarkInferenceIdentity(r.Context())
+			}
+			code := httperr.CodeUnboundModel
+			switch mode {
+			case "rewritten":
+				// Both the original response and its replacement are HTTP 503.
+				w = refusedRejectionWriter{w}
+			case "maintenance":
+				code = httperr.CodeMaintenance
+			case "discord":
+				code = httperr.CodeDiscordAccessUnavailable
+			case "unknown":
+				httperr.ReportErrorSource(w, 503, httperr.SourcePlatform, "private-future-code")
+				w.WriteHeader(503)
+				return
+			case "untrusted":
+				w.Header().Set("X-Error-Code", code)
+				w.WriteHeader(503)
+				return
+			case "late":
+				w.WriteHeader(200)
+			case "attempted":
+				MarkInferenceAttempt(r.Context())
+			}
+			httperr.WriteError(httperr.WithLanguage(w, "zh"), httperr.New(code, "private-message"))
+		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatEndpoint+"?private-input", nil))
+	}
+	got := p.Drain()[0].Chat
+	want := map[string]int64{"unbound_model": 1, "service_unavailable": 1, "maintenance": 1, "discord_access_unavailable": 1, "other": 1}
+	buckets := InferenceResponses{Total: 8, BeforeAttempt: 5, BeforeIdentity: 1, AfterAttempt: 1, Unclassified: 1}
+	if got == nil || !maps.Equal(got.BeforeAttempt503, want) || got.Responses[503] == nil || *got.Responses[503] != buckets {
+		t.Fatalf("before-attempt codes or partition: %+v", got)
+	}
+	data, err := json.Marshal(got)
+	if err != nil || strings.Contains(string(data), "private-") {
+		t.Fatalf("unexpected data in performance counters: %s, %v", data, err)
+	}
+	p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatEndpoint, nil))
+	if p.Drain()[0].Chat.BeforeAttempt503 != nil {
+		t.Fatal("previous window leaked into the next sample")
+	}
+}
+
 func TestChatSourceFollowsRewrittenStatusAndCompletionWindow(t *testing.T) {
 	p := NewPerformance()
 	handler := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -190,7 +250,7 @@ func TestEmbeddingsAndChatReportSeparateAttemptsAndDelivery(t *testing.T) {
 			return
 		}
 		if r.URL.Query().Get("case") == "blocked" {
-			httperr.WriteError(w, httperr.New(httperr.CodeServiceUnavailable, "stub"))
+			httperr.WriteError(w, httperr.New(httperr.CodeUnboundModel, "stub"))
 			return
 		}
 		MarkInferenceAttempt(r.Context())
@@ -233,6 +293,10 @@ func TestEmbeddingsAndChatReportSeparateAttemptsAndDelivery(t *testing.T) {
 		vectors.Responses[500] == nil || *vectors.Responses[500] != up ||
 		len(vectors.RecordedFailures) != 1 || vectors.RecordedFailures[500] == nil || *vectors.RecordedFailures[500] != failure {
 		t.Fatalf("embeddings: %+v", vectors)
+	}
+	if !maps.Equal(chat.BeforeAttempt503, map[string]int64{"service_unavailable": 1}) ||
+		!maps.Equal(vectors.BeforeAttempt503, map[string]int64{"unbound_model": 1}) {
+		t.Fatalf("503 codes crossed routes: %v, %v", chat.BeforeAttempt503, vectors.BeforeAttempt503)
 	}
 	if again := p.Drain(); len(again) != 0 {
 		t.Fatal(again)

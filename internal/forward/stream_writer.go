@@ -87,8 +87,8 @@ func (w *streamWriter) armHeartbeat() {
 	w.mu.Unlock()
 }
 
-func (w *streamWriter) ObserveErrorSource(status int, source string) {
-	httperr.ReportErrorSource(w.writer, status, source)
+func (w *streamWriter) ObserveErrorSource(status int, source, code string) {
+	httperr.ReportErrorSource(w.writer, status, source, code)
 }
 
 func (w *streamWriter) ErrorLanguage() string { return httperr.Language(w.writer) }
