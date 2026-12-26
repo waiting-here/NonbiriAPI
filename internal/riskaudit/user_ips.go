@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 const MaxWindowSources = 100000
@@ -27,7 +29,7 @@ type windowSource struct {
 	ip, kind                 string
 }
 
-func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan ClientScan, now int64) (bool, error) {
+func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan ClientScan, now int64) (progress bool, result error) {
 	var cp scanCheckpoint
 	if json.Unmarshal([]byte(scan.checkpoint), &cp) != nil || !cp.Config.Valid() {
 		return false, ErrUnavailable
@@ -36,24 +38,19 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 	from := max(int64(0), scan.From-window)
 	row := scan.Matched + 1
 	if cp.PendingDiscord == "" {
-		var root int64
-		err := tx.QueryRowContext(ctx, `SELECT l.origin_discord_id,s.request_log_id FROM request_source_facts s JOIN request_logs l ON l.id=s.request_log_id WHERE l.origin_discord_id>? AND l.origin_user_id IS NOT NULL AND s.occurred_at>=? AND s.occurred_at<? AND s.source_id<=? AND s.kind IN ('self','charity','unclassified') AND (?='total' OR s.kind=?) AND s.ip_quality IN ('direct_peer','trusted_forwarded') ORDER BY l.origin_discord_id,s.occurred_at,s.request_log_id LIMIT 1`, cp.AfterDiscord, from, scan.To, scan.upperSource, scan.Kind, scan.Kind).Scan(&cp.PendingDiscord, &root)
+		selectGroup := observability.RiskScanStage(ctx, scan.ScanKind, "next")
+		err := startDiscordGroup(ctx, tx, &scan, &cp, from)
 		if errors.Is(err, sql.ErrNoRows) {
-			_, err = tx.ExecContext(ctx, `UPDATE risk_client_scans SET state='completed',checkpoint_json=`+scanCheckpointWithoutIdentitySQL+`,updated_at=?,failures=0 WHERE id=?`, now, scan.ID)
-			if err != nil {
-				return false, err
-			}
-			return true, commitScanResult(ctx, tx, scan.ID)
+			selectGroup(nil)
+			return scan.completeGroups(ctx, tx, now)
 		}
+		selectGroup(err)
 		if err != nil {
 			return false, err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO risk_scan_results(scan_id,row_no,request_log_id,published,result_json) VALUES(?,?,?,0,'{}')`, scan.ID, row, root); err != nil {
-			return false, err
-		}
-		cp.SourceAt, cp.SourceID = from, 0
-		cp.UserIPSummary = &UserIPs{DiscordID: cp.PendingDiscord, IPs: []string{}, Accounts: []IPAssociation{}}
 	}
+	finish := observability.RiskScanStage(ctx, scan.ScanKind, "group")
+	defer func() { finish(result) }()
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM risk_scan_results WHERE scan_id=? AND row_no=? AND published=0)`, scan.ID, row).Scan(&exists); err != nil {
 		return false, err
@@ -224,15 +221,23 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 	} else {
 		scan.State = "running"
 	}
-	body, err := json.Marshal(cp)
-	if err != nil || len(body) > 16384 {
-		return false, ErrUnavailable
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE risk_client_scans SET state=?,reason=?,scanned=?,matched=?,checkpoint_json=?,updated_at=?,failures=0 WHERE id=?`, scan.State, scan.Reason, scan.Scanned, scan.Matched, string(body), now, scan.ID)
+	finish(nil)
+	finish = observability.RiskScanStage(ctx, scan.ScanKind, "checkpoint")
+	return scan.saveGroupProgress(ctx, tx, &cp, now)
+}
+
+func startDiscordGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, cp *scanCheckpoint, from int64) error {
+	var root int64
+	err := tx.QueryRowContext(ctx, `SELECT l.origin_discord_id,s.request_log_id FROM request_source_facts s JOIN request_logs l ON l.id=s.request_log_id WHERE l.origin_discord_id>? AND l.origin_user_id IS NOT NULL AND s.occurred_at>=? AND s.occurred_at<? AND s.source_id<=? AND s.kind IN ('self','charity','unclassified') AND (?='total' OR s.kind=?) AND s.ip_quality IN ('direct_peer','trusted_forwarded') ORDER BY l.origin_discord_id,s.occurred_at,s.request_log_id LIMIT 1`, cp.AfterDiscord, from, scan.To, scan.upperSource, scan.Kind, scan.Kind).Scan(&cp.PendingDiscord, &root)
 	if err != nil {
-		return false, err
+		return err
 	}
-	return true, commitScanResult(ctx, tx, scan.ID)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO risk_scan_results(scan_id,row_no,request_log_id,published,result_json) VALUES(?,?,?,0,'{}')`, scan.ID, scan.Matched+1, root); err != nil {
+		return err
+	}
+	cp.SourceAt, cp.SourceID = from, 0
+	cp.UserIPSummary = &UserIPs{DiscordID: cp.PendingDiscord, IPs: []string{}, Accounts: []IPAssociation{}}
+	return nil
 }
 
 func readWindowSources(ctx context.Context, tx *sql.Tx, id string) ([]windowSource, error) {

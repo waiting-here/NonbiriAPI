@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/waiting-here/NonbiriAPI/internal/authz"
-	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"log/slog"
 	"regexp"
 	"strconv"
@@ -14,7 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
+	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	sqlite "github.com/waiting-here/NonbiriAPI/internal/sqliteadapter"
 )
 
@@ -733,10 +734,14 @@ func (r *Repository) ProcessScanBatch(ctx context.Context) (progress bool, resul
 	if scan.ScanKind != "client_hits" {
 		return r.processAggregateScanBatch(ctx, tx, scan, now)
 	}
+	read := observability.RiskScanStage(ctx, scan.ScanKind, "next")
 	items, err := readScanCandidates(ctx, tx, scan)
+	read(err)
 	if err != nil {
 		return false, err
 	}
+	finish := observability.RiskScanStage(ctx, scan.ScanKind, "group")
+	defer func() { finish(result) }()
 	scan.State = "running"
 	for _, item := range items {
 		if ctx.Err() != nil {
@@ -762,6 +767,8 @@ func (r *Repository) ProcessScanBatch(ctx context.Context) (progress bool, resul
 	if scan.State == "running" && len(items) < clientScanBatchSize {
 		scan.State = "completed"
 	}
+	finish(nil)
+	finish = observability.RiskScanStage(ctx, scan.ScanKind, "checkpoint")
 	_, err = tx.ExecContext(ctx, `UPDATE risk_client_scans SET state=?,reason=?,after_at=?,after_log_id=?,after_source_id=?,scanned=?,matched=?,updated_at=?,failures=0 WHERE id=?`, scan.State, scan.Reason, scan.afterAt, scan.afterID, scan.afterSource, scan.Scanned, scan.Matched, now, scan.ID)
 	if err != nil {
 		return false, err

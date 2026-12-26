@@ -342,6 +342,17 @@ the reported consistency problem and resume cleanup there. Marking an alert
 resolved leaves the schedule unchanged. A successful full pass closes the
 open cleanup alert.
 
+From v1.6.3, `risk_scan.<kind>.<stage>` measures work inside scan worker
+write transactions for `users`, `user_ips`, `shared_ips` and `client_hits`.
+`next` selects and starts a new group or reads the next client batch.
+A final empty lookup counts as a successful selection. `group` processes a
+batch, including result links and publication. Resuming a pending group
+skips selection. `checkpoint` saves progress or completion and includes
+commit. `risk_scan.expiry` covers the worker's expiry and revoked-access
+cleanup transaction after acquisition. Idle checks add no rows. Compare
+these times with `occupancy.hold.worker.risk_scans` without adding them.
+The hold also covers authorization and other work outside these stages.
+
 Lake operations also expose fixed `phase.<phase>.<operation>` rows for
 request preparation, authorization, configuration, profile reads, rules, encoding, writes,
 idempotency, active-action recording, response projection and commit.

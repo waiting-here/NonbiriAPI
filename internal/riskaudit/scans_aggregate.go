@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 // Aggregate scans keep exactly one unpublished group. Its source links are
 // appended in bounded batches, so a retired contributor removes the group
 // before any historical user or IP snapshot can be read.
-func (r *Repository) processAggregateScanBatch(ctx context.Context, tx *sql.Tx, scan ClientScan, now int64) (bool, error) {
+func (r *Repository) processAggregateScanBatch(ctx context.Context, tx *sql.Tx, scan ClientScan, now int64) (progress bool, result error) {
 	var checkpoint scanCheckpoint
 	if err := json.Unmarshal([]byte(scan.checkpoint), &checkpoint); err != nil || !checkpoint.Config.Valid() {
 		return false, ErrUnavailable
@@ -31,6 +33,7 @@ func (r *Repository) processAggregateScanBatch(ctx context.Context, tx *sql.Tx, 
 			return true, commitScanResult(ctx, tx, scan.ID)
 		}
 	} else {
+		selectGroup := observability.RiskScanStage(ctx, scan.ScanKind, "next")
 		var err error
 		if scan.ScanKind == "users" {
 			err = startUserGroup(ctx, tx, &scan, &checkpoint)
@@ -38,17 +41,16 @@ func (r *Repository) processAggregateScanBatch(ctx context.Context, tx *sql.Tx, 
 			err = startIPGroup(ctx, tx, &scan, &checkpoint)
 		}
 		if errors.Is(err, sql.ErrNoRows) {
-			changed := scan.UserID != 0 && scan.Scanned < scan.Candidates
-			_, err = tx.ExecContext(ctx, `UPDATE risk_client_scans SET state='completed',changed=CASE WHEN ? THEN 1 ELSE changed END,checkpoint_json=`+scanCheckpointWithoutIdentitySQL+`,updated_at=?,failures=0 WHERE id=?`, changed, now, scan.ID)
-			if err != nil {
-				return false, err
-			}
-			return true, commitScanResult(ctx, tx, scan.ID)
+			selectGroup(nil)
+			return scan.completeGroups(ctx, tx, now)
 		}
+		selectGroup(err)
 		if err != nil {
 			return false, err
 		}
 	}
+	finish := observability.RiskScanStage(ctx, scan.ScanKind, "group")
+	defer func() { finish(result) }()
 	var complete bool
 	var err error
 	if scan.ScanKind == "users" {
@@ -84,6 +86,25 @@ func (r *Repository) processAggregateScanBatch(ctx context.Context, tx *sql.Tx, 
 		checkpoint.SourceAt, checkpoint.SourceID = 0, 0
 		checkpoint.IPSummary = nil
 	}
+	finish(nil)
+	finish = observability.RiskScanStage(ctx, scan.ScanKind, "checkpoint")
+	return scan.saveGroupProgress(ctx, tx, &checkpoint, now)
+}
+
+// The final empty lookup is part of normal completion. Do not count it as
+// a failed selection. Targeted tasks also track missing candidate sources.
+func (scan *ClientScan) completeGroups(ctx context.Context, tx *sql.Tx, now int64) (progress bool, result error) {
+	finish := observability.RiskScanStage(ctx, scan.ScanKind, "checkpoint")
+	defer func() { finish(result) }()
+	changed := scan.UserID != 0 && scan.Scanned < scan.Candidates
+	_, err := tx.ExecContext(ctx, `UPDATE risk_client_scans SET state='completed',changed=CASE WHEN ? THEN 1 ELSE changed END,checkpoint_json=`+scanCheckpointWithoutIdentitySQL+`,updated_at=?,failures=0 WHERE id=?`, changed, now, scan.ID)
+	if err != nil {
+		return false, err
+	}
+	return true, commitScanResult(ctx, tx, scan.ID)
+}
+
+func (scan *ClientScan) saveGroupProgress(ctx context.Context, tx *sql.Tx, checkpoint *scanCheckpoint, now int64) (bool, error) {
 	encoded, err := json.Marshal(checkpoint)
 	if err != nil || len(encoded) > 16384 {
 		return false, ErrUnavailable

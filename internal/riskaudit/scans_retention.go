@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 // Erase child references first so ordinary retention shares a real row budget
@@ -92,6 +94,8 @@ func (r *Repository) CleanupScans(ctx context.Context) (out CleanupResult, resul
 		return CleanupResult{}, err
 	}
 	defer tx.Rollback()
+	finish := observability.RiskScanStage(ctx, "", "expiry")
+	defer func() { finish(resultErr) }()
 	result, err := cleanupScansTx(ctx, tx, now, 100)
 	if err != nil {
 		return result, err

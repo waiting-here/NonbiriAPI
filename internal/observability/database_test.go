@@ -44,6 +44,11 @@ func TestDatabasePhasesRejectUnregisteredLabels(t *testing.T) {
 	var timer RetentionTimer
 	timer.Begin(ctx, "private-user")(RetentionBatch{Limit: 1}, false, nil)
 	CompletionStage(ctx, "private-user")(nil)
+	RiskScanStage(ctx, "private-user", "group")(nil)
+	RiskScanStage(ctx, "user_ips", "private-filter")(nil)
+	RiskScanStage(ctx, "users", "expiry")(nil)
+	RiskScanStage(ctx, "private-user", "expiry")(nil)
+	RiskScanStage(ctx, "", "next")(nil)
 	LogReadPhase(ctx, "private-user", "count")(nil)
 	LogReadPhase(ctx, "admin", "private-model")(nil)
 	if rows := p.Drain(); len(rows) != 0 {
@@ -58,6 +63,10 @@ func TestDatabasePhasesRejectUnregisteredLabels(t *testing.T) {
 	DatabaseOperation(ctx, "claim_response_headers")(nil)
 	if rows := p.Drain(); len(rows) != 1 || rows[0].Route != "operation.claim_response_headers" || rows[0].Completed != 1 {
 		t.Fatalf("response headers label missing: %+v", rows)
+	}
+	RiskScanStage(ctx, "shared_ips", "next")(context.DeadlineExceeded)
+	if rows := p.Drain(); len(rows) != 1 || rows[0].Route != "risk_scan.shared_ips.next" || rows[0].Canceled != 1 {
+		t.Fatalf("scan timeout = %+v", rows)
 	}
 	LifecycleStage(ctx, "retention", "sessions")(context.Canceled)
 	if rows := p.Drain(); len(rows) != 1 || rows[0].Route != "operation.lifecycle_retention.sessions" || rows[0].Canceled != 1 {

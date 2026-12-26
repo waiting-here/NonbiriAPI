@@ -65,6 +65,22 @@ func CompletionStage(ctx context.Context, stage string) func(error) {
 	}
 }
 
+// RiskScanStage measures work inside a scan worker's write transaction.
+// Never use scan identifiers, filter values or source data as metric labels.
+func RiskScanStage(ctx context.Context, kind, stage string) func(error) {
+	if kind == "" && stage == "expiry" {
+		return boundedOperationTimer(ctx, "risk_scan.expiry")
+	}
+	switch kind {
+	case "user_ips", "shared_ips", "users", "client_hits":
+		switch stage {
+		case "next", "group", "checkpoint":
+			return boundedOperationTimer(ctx, "risk_scan."+kind+"."+stage)
+		}
+	}
+	return func(error) {}
+}
+
 // DatabaseOperation measures a whole operation, including any pool waits and
 // multiple transactions. It is distinct from connection-holding time.
 func DatabaseOperation(ctx context.Context, operation string) func(error) {
