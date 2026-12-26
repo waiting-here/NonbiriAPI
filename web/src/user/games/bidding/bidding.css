@@ -29,7 +29,10 @@
   border-radius: var(--nb-radius-card);
   box-shadow: var(--nb-elevation-1);
   padding: clamp(1rem, 2.4vw, 2rem);
+  container: bidding / inline-size;
+  width: 100%;
   max-width: 84rem;
+  overflow-wrap: anywhere;
   margin: auto;
   line-height: 1.58;
 }
@@ -85,6 +88,13 @@
 .bidding-game :is(.btn-secondary, .nb-btn--secondary):hover:not(:disabled) {
   background-color: var(--bid-surface-alt);
   border-color: var(--bid-ink);
+}
+
+.bidding-game .duel-actions .nb-btn,
+.bidding-game .bid-confirm button {
+  white-space: normal;
+  text-wrap: balance;
+  max-width: 100%;
 }
 
 .bid-heading {
@@ -250,6 +260,10 @@
   color: var(--bid-muted);
   margin-left: 0.3rem;
 }
+.bid-pod__meta,
+.bid-pod__identity > * {
+  max-width: 100%;
+}
 .bid-pod__meta {
   display: flex;
   flex-wrap: wrap;
@@ -267,7 +281,7 @@
   border: 1px solid var(--bid-line);
   background: var(--bid-paper);
   font-size: var(--nb-font-size-xs);
-  white-space: nowrap;
+  text-wrap: balance;
 }
 .bid-joker-tag.is-ready {
   color: var(--bid-gold);
@@ -552,10 +566,10 @@
 
 /* Auction reward table, decks, and cards */
 .bid-table {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.85rem 0.4rem;
   align-items: center;
-  justify-content: center;
-  gap: clamp(1rem, 4vw, 3.5rem);
   background:
     radial-gradient(
       ellipse at 50% 25%,
@@ -571,15 +585,23 @@
 .bid-rewards {
   display: flex;
   gap: 0.9rem;
-  flex-shrink: 0;
 }
-.bid-reward-deck {
-  position: relative;
-  flex: 0 0 auto;
+.bid-table:has(.bid-reward-deck[open]) {
+  grid-template-columns: auto auto;
+  align-items: start;
+}
+.bid-table:has(.bid-reward-deck[open]) .bid-rewards {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: center;
+}
+.bid-reward-deck.is-opponent > summary {
+  margin-inline-start: auto;
 }
 .bid-reward-deck > summary {
   display: grid;
   place-items: center;
+  min-width: 44px;
   width: 3.2rem;
   height: 4.6rem;
   border: 1px solid var(--bid-line-strong);
@@ -619,27 +641,13 @@
   color: var(--bid-muted);
 }
 .bid-reward-deck__dialog {
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + 0.4rem);
-  left: 50%;
-  width: min(14rem, calc(100vw - 1rem));
-  transform: translateX(-50%);
-  padding: 0.75rem;
+  margin-block-start: 0.4rem;
+  padding: 0.75rem 5%;
   border: 1px solid var(--bid-line-strong);
   border-radius: var(--nb-radius-sm);
   background: var(--bid-paper);
   box-shadow: 0 10px 26px rgb(10 18 15 / 0.24);
   font-size: var(--nb-font-size-xs);
-}
-.bid-reward-deck.is-you .bid-reward-deck__dialog {
-  left: 0;
-  transform: none;
-}
-.bid-reward-deck.is-opponent .bid-reward-deck__dialog {
-  right: 0;
-  left: auto;
-  transform: none;
 }
 .bid-reward-deck__dialog p {
   margin: 0.4rem 0;
@@ -725,12 +733,43 @@
   box-shadow: 0 2px 6px rgb(18 28 24 / 0.22);
 }
 
+.bid-table .bid-reward {
+  width: clamp(4.1rem, 6vw, 5rem);
+  padding-block: 0.35rem 0.85rem;
+  justify-content: space-between;
+}
+.bid-table .bid-reward__corner {
+  flex-direction: row;
+  gap: 0.15em;
+  position: static;
+  align-self: start;
+  padding-inline-start: 0.35rem;
+  margin-block-end: auto;
+}
+.bid-table .bid-reward__corner--bottom {
+  display: none;
+}
+.bid-table .bid-reward__suit {
+  font-size: 1.65rem;
+  line-height: 1;
+  margin-block-end: auto;
+}
+.bid-table .bid-reward strong {
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.bid-table .bid-double {
+  bottom: -0.5rem;
+  line-height: 1.2;
+}
 .bid-pool {
+  justify-self: center;
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  max-width: 20rem;
+  max-width: min(100%, 28rem);
   min-width: 0;
 }
 .bid-pool > span {
@@ -787,12 +826,14 @@
 }
 .bid-hand {
   display: grid;
-  grid-template-columns: repeat(13, minmax(44px, 1fr));
+  grid-template-columns: repeat(13, minmax(max(44px, 2.8rem), 1fr));
   gap: 0.45rem;
-  padding-block: 0.35rem 0.2rem;
-  min-width: 640px;
+  /* Reserve space for the raised card and keyboard focus ring. */
+  padding: 10px 6px 6px;
+  min-width: max-content;
 }
 .bid-hand-scroll {
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
@@ -805,7 +846,7 @@
   gap: 0.15rem;
   padding: 0.4rem 0.22rem;
   aspect-ratio: 2 / 3;
-  min-height: 76px !important;
+  min-height: max(76px, 4.6rem) !important;
   border: 1px solid var(--bid-line-strong);
   border-radius: 0.42rem;
   background-color: var(--bid-paper);
@@ -828,6 +869,7 @@
 }
 .bid-card__corner {
   align-self: flex-start;
+  white-space: nowrap;
   font-size: clamp(0.82rem, 1.05vw, 1.1rem);
   font-weight: var(--nb-font-weight-bold);
   line-height: 1;
@@ -924,7 +966,7 @@
   gap: 0.45rem;
   flex: 1 1 10rem;
   max-width: 16rem;
-  min-width: 8rem;
+  min-width: min(100%, 8rem);
 }
 .bid-scrubber small {
   font-size: var(--nb-font-size-xs);
@@ -933,6 +975,7 @@
   font-variant-numeric: tabular-nums;
 }
 .bid-range {
+  min-width: 0;
   width: 100%;
   min-height: 28px;
   margin: 0;
@@ -1137,6 +1180,12 @@
 }
 
 @media (width < 40rem) {
+  .bidding-game {
+    padding-inline: min(3%, 1rem);
+  }
+}
+
+@container bidding (width < 40rem) {
   .bid-round-track {
     display: none;
   }
@@ -1150,37 +1199,17 @@
     font-size: 1.65rem;
   }
   .bid-table {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    gap: 0.75rem 0.35rem;
     padding: 1rem 0.45rem;
   }
   .bid-reward-deck > summary {
     width: 2.3rem;
     height: 3.4rem;
   }
-  .bid-reward-deck.is-opponent {
-    justify-self: end;
-  }
-  .bid-pool {
-    grid-column: 1 / -1;
-    text-align: center;
-  }
   .bid-rewards {
     gap: 0.35rem;
   }
-  .bid-reward {
-    width: 4.1rem;
-  }
-  .bid-reward__corner--bottom {
-    display: none;
-  }
   .bid-pool > strong {
     font-size: 2.5rem;
-  }
-  .bid-hand {
-    gap: 0.45rem;
-    grid-template-columns: repeat(13, minmax(44px, 1fr));
   }
   .bid-modes {
     gap: 0.4rem;
@@ -1297,11 +1326,22 @@
   margin-block: var(--nb-space-3);
 }
 
-@media (width >= 64rem) {
+@container bidding (23rem <= width < 43rem) or (width >= 48rem) {
+  .bid-decision .bid-hand {
+    grid-template-columns: repeat(7, minmax(44px, 1fr));
+    min-width: 0;
+  }
+  .bid-decision .bid-card {
+    aspect-ratio: auto;
+    min-height: 5.1rem !important;
+  }
+}
+
+@container bidding (width >= 48rem) {
   .bid-play {
     scroll-margin-top: 5rem;
     display: grid;
-    grid-template-columns: minmax(16rem, 0.72fr) minmax(0, 1.28fr);
+    grid-template-columns: minmax(20rem, 0.72fr) minmax(0, 1.28fr);
     gap: 0.75rem 1rem;
     align-items: start;
   }
@@ -1322,19 +1362,7 @@
     font-size: 1.75rem;
   }
   .bid-play .bid-table {
-    gap: 0.65rem;
     padding: 0.85rem;
-    flex-wrap: wrap;
-  }
-  .bid-play .bid-table .bid-reward {
-    width: clamp(3rem, 4.8vw, 4.4rem);
-  }
-  .bid-play .bid-table .bid-reward__corner--bottom {
-    display: none;
-  }
-  .bid-play .bid-pool {
-    flex-basis: 100%;
-    text-align: center;
   }
   .bid-play .bid-pool > strong {
     font-size: 2.35rem;
@@ -1347,15 +1375,6 @@
     min-width: 0;
     padding-top: 0;
   }
-  .bid-play .bid-decision .bid-hand {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    min-width: 0;
-  }
-  .bid-play .bid-decision .bid-card {
-    aspect-ratio: auto;
-    height: 5.1rem;
-    min-height: 0 !important;
-  }
   .bid-play .bid-confirm {
     padding: 0.55rem 0.75rem;
   }
@@ -1365,7 +1384,7 @@
   }
 }
 
-@media (width < 28rem) {
+@container bidding (width < 26rem) {
   .bid-modes {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1384,5 +1403,78 @@
   .bid-modes .game-money {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+}
+
+@container bidding (width < 19rem) {
+  .bid-scoreboard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bid-scoreboard > section {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-around;
+    padding: 0.5rem 3%;
+  }
+  .bid-confirm,
+  .bid-phase,
+  .bid-lobby,
+  .bidding-game .duel-actions .nb-btn,
+  .bidding-game .bid-confirm button {
+    padding-inline: min(4%, 0.75rem);
+  }
+  .bid-confirm__status,
+  .bid-pool small {
+    text-wrap: balance;
+  }
+}
+
+@container bidding (width < 18rem) {
+  .bid-table,
+  .bid-table:has(.bid-reward-deck[open]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 3%;
+  }
+  .bid-rewards {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-self: center;
+    max-width: 100%;
+    gap: 0.35rem;
+  }
+  .bid-table .bid-reward {
+    min-width: 0;
+    min-height: 5.65rem;
+  }
+  .bid-table .bid-reward strong {
+    font-size: 1rem;
+  }
+  .bid-table .bid-double {
+    max-width: 100%;
+    padding-inline: 0.15rem;
+  }
+  .bid-table .is-opponent {
+    grid-column: 2;
+  }
+  .bid-table .bid-reward-deck[open] {
+    grid-column: 1 / -1;
+  }
+  .bid-table:has(.bid-reward-deck[open]) .bid-rewards {
+    grid-row: auto;
+    order: 1;
+  }
+  .bid-pool {
+    order: 2;
+  }
+}
+
+@container bidding (width < 14rem) {
+  .bid-modes button,
+  .bid-modes button[aria-pressed='true'] {
+    display: flex;
+    padding-inline: 2%;
+  }
+  .bid-modes button[aria-pressed='true'] {
+    padding-inline: max(0px, calc(2% - 1px));
   }
 }
