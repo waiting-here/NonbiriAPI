@@ -36,6 +36,17 @@
 .economy-audit :is(button, summary) {
   min-height: 2.5rem;
 }
+.economy-audit .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.economy-audit .audit-picker .nb-btn,
+.credit-comparison > .nb-btn {
+  padding-inline: 0.5rem;
+}
 .economy-audit
   :is(
     .audit-row,
@@ -148,7 +159,7 @@
 .economy-audit .audit-control-row .nb-field__label {
   flex-shrink: 0;
 }
-.economy-audit .audit-control-row .nb-field > div {
+.economy-audit .audit-control-row .nb-field > .nb-wrapping-select {
   min-width: 0;
   flex: 1;
 }
@@ -363,6 +374,7 @@
 }
 .economy-audit .audit-driver > span:first-child {
   max-width: 12rem;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .economy-audit .audit-driver .audit-figure {
@@ -703,8 +715,12 @@
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
+.credit-comparison .nb-seg span {
+  padding-inline: 0.5rem;
+}
 .credit-comparison {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: var(--nb-space-3);
 }
@@ -717,6 +733,9 @@
 .audit-pair :is(th, td) {
   padding: var(--nb-space-1);
   border-block-end: 1px solid var(--nb-color-border);
+}
+.audit-pair th button {
+  text-wrap: balance;
 }
 .audit-pair th {
   vertical-align: middle;
@@ -869,5 +888,45 @@
     display: block;
     color: var(--nb-color-text-muted);
     font-size: var(--nb-font-size-xs);
+  }
+}
+@container audit (width < 24rem) {
+  .economy-audit .audit-control-row,
+  .economy-audit .audit-control-row .nb-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .economy-audit .audit-control-row .nb-field {
+    max-width: none;
+  }
+  .economy-audit .audit-control-row .audit-period-options {
+    display: flex;
+    gap: var(--nb-space-1);
+  }
+  .economy-audit .audit-control-row .audit-period-options .nb-btn {
+    flex: 1 1 auto;
+    padding-inline: 0.25rem;
+  }
+  .economy-audit .audit-driver {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .economy-audit .audit-driver > span:first-child {
+    max-width: none;
+  }
+  .economy-audit .audit-driver .audit-figure {
+    text-align: start;
+  }
+  .audit-pair,
+  .audit-pair thead tr,
+  .audit-pair tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .audit-pair :is(th, td):last-child {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
+  .audit-pair tbody td + td {
+    border-top: 1px dashed var(--nb-color-border);
   }
 }

@@ -2,6 +2,7 @@ import { useId, useRef, useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Field, Panel, PanelBody } from '@shared/components/ui';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
 import {
@@ -154,21 +155,16 @@ export function RepairAuditLink({ address }: { address: ReturnType<typeof useAud
           {invalid.asset && (
             <Field label={asset} size="short">
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value=""
                   aria-invalid="true"
                   onChange={(e) => repair({ asset: e.target.value })}
-                >
-                  <option value="" disabled>
-                    {t('请选择资产', 'Choose an asset')}
-                  </option>
-                  {assets.map((item) => (
-                    <option key={item} value={item}>
-                      {assetLabel(item, t)}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', disabled: true, label: t('请选择资产', 'Choose an asset') },
+                    ...assets.map((value) => ({ value, label: assetLabel(value, t) })),
+                  ]}
+                />
               )}
             </Field>
           )}
@@ -197,20 +193,23 @@ export function RepairAuditLink({ address }: { address: ReturnType<typeof useAud
             invalid.bucket && (
               <Field label={interval} size="short">
                 {(props) => (
-                  <select
+                  <WrappingSelect
                     {...props}
                     value=""
                     aria-invalid="true"
                     onChange={(e) => repair({ bucket: e.target.value })}
-                  >
-                    <option value="" disabled>
-                      {t('请选择适用的统计间隔', 'Choose a valid interval')}
-                    </option>
-                    {filter.to - filter.from <= 31 * 86400 && (
-                      <option value="hour">{t('每小时', 'Hourly')}</option>
-                    )}
-                    <option value="day">{t('每天', 'Daily')}</option>
-                  </select>
+                    options={[
+                      {
+                        value: '',
+                        disabled: true,
+                        label: t('请选择适用的统计间隔', 'Choose a valid interval'),
+                      },
+                      ...(filter.to - filter.from <= 31 * 86400
+                        ? [{ value: 'hour', label: t('每小时', 'Hourly') }]
+                        : []),
+                      { value: 'day', label: t('每天', 'Daily') },
+                    ]}
+                  />
                 )}
               </Field>
             )
@@ -306,7 +305,7 @@ export function PeriodPicker({ filter, period, update, refresh, pending }: Props
       <div className="audit-control-row">
         <Field size="short" label={t('资产', 'Asset')}>
           {(props) => (
-            <select
+            <WrappingSelect
               {...props}
               disabled={reading}
               value={filter.asset}
@@ -322,13 +321,8 @@ export function PeriodPicker({ filter, period, update, refresh, pending }: Props
                   );
                 } else update({ ...filter, asset });
               }}
-            >
-              {assets.map((asset) => (
-                <option key={asset} value={asset}>
-                  {assetLabel(asset, t)}
-                </option>
-              ))}
-            </select>
+              options={assets.map((value) => ({ value, label: assetLabel(value, t) }))}
+            />
           )}
         </Field>
         <div

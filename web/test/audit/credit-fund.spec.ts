@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { assertReadableSelection } from '../e2e/support';
 import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
 
 type Cookie = { Name: string; Value: string };
@@ -315,6 +316,18 @@ test('platform credit changes, response loss and real award reservations agree a
   const game = pair.getByRole('button', { name: /平台积分与专款 · 游戏积分/ });
   await expect(general).toBeVisible();
   await expect(game).toBeVisible();
+  await withEnlargedView(page, 320, 'text', async () => {
+    await assertReadableSelection(page.getByRole('combobox', { name: '资产', exact: true }));
+    await expectControlsInFrame(pair.locator('button'), '.credit-comparison');
+    await expectControlsInFrame(
+      page.locator('.credit-comparison .nb-seg label'),
+      '.credit-comparison',
+    );
+    const sort = pair.getByRole('button', { name: '游戏积分', exact: true });
+    await sort.click();
+    await expect(sort.locator('..')).toHaveAttribute('aria-sort', 'descending');
+    await pair.getByRole('button', { name: '通用积分', exact: true }).click();
+  });
   await general.scrollIntoViewIfNeeded();
   await shot('comparison-mobile', true);
   await general.click();
