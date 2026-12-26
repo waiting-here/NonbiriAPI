@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { releaseCapture, usePointerInterruption } from './usePointerInterruption';
 import { useActivityText } from '@shared/limitedactivities/copy';
 import { Icon } from '@shared/components/Icon';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { containsPolygon, pointInRing, translatePolygon } from './engine/geometry';
 import { type EngineState, type Level, type Point, type Polygon, type Tool } from './engine/types';
 import { toolIcon } from './art';
@@ -432,22 +433,22 @@ export function FishBoard({
           <>
             <label className="fatfish-player__selection">
               <span className="ff-sr">{text('common.chooseAPieceOrDragItDirectly')}</span>
-              <select
-                value={selected >= 0 ? selection! : ''}
+              <WrappingSelect
+                value={selected >= 0 ? String(selection) : ''}
                 onChange={(event) =>
                   select(event.target.value === '' ? null : Number(event.target.value))
                 }
-              >
-                <option value="">{text('common.noneSelected')}</option>
-                {tools.map((tool, index) => {
-                  const name = toolLabels[tool.resource_key as keyof typeof toolLabels];
-                  return (
-                    <option key={tool.id} value={tool.id}>
-                      {index + 1}. {name ? text(name) : text('common.piece')}
-                    </option>
-                  );
-                })}
-              </select>
+                options={[
+                  { value: '', label: text('common.noneSelected') },
+                  ...tools.map((tool, index) => {
+                    const name = toolLabels[tool.resource_key as keyof typeof toolLabels];
+                    return {
+                      value: String(tool.id),
+                      label: index + 1 + '. ' + (name ? text(name) : text('common.piece')),
+                    };
+                  }),
+                ]}
+              />
             </label>
             <button
               type="button"

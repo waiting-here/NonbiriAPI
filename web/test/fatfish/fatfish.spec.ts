@@ -1404,6 +1404,36 @@ test('a local season publishes explicitly and the original user tab resumes, set
       page.getByRole('button', { name: 'Confirm ticket and start', exact: true }),
     ).toBeVisible();
     await capture(page, '10-prepared-challenge');
+    const preview = page.locator('.ff-window .fatfish-player');
+    await withEnlargedView(page, 320, 'page', async () => {
+      await expectWholeWords(preview.locator('.ff-caption'));
+      await expectControlsInFrame(preview.locator('.ff-actions button'), '.ff-head');
+      const message = preview.locator('.ff-message');
+      await expect(message).toContainText('Start within');
+      const fee = message.locator('strong').filter({ hasText: 'Ticket' });
+      await expect(fee).toContainText('1 credit');
+      await fee.scrollIntoViewIfNeeded();
+      await expect(fee).toBeInViewport({ ratio: 0.95 });
+      const tools = preview.locator('.fatfish-player__selection');
+      await tools.locator('select').selectOption({ index: 1 });
+      await expect(tools.locator('.nb-wrapping-select__label')).toHaveText(
+        await tools.locator('option:checked').innerText(),
+      );
+      await expectControlsInFrame(
+        preview.locator('.fatfish-player__equipment button, .nb-wrapping-select__label'),
+        '.fatfish-player__equipment',
+      );
+      await tools.locator('select').selectOption('');
+    });
+    await withEnlargedView(page, 1637, 'text', async () => {
+      const board = preview.locator('.fatfish-player__board');
+      for (const position of ['top', 'bottom'] as const) {
+        await preview.evaluate((el, to) => {
+          el.scrollTop = to === 'top' ? 0 : el.scrollHeight;
+        }, position);
+        await expect(board).toBeInViewport({ ratio: 0.99 });
+      }
+    });
     await page.getByRole('button', { name: 'Confirm ticket and start', exact: true }).click();
     const starting = page.waitForResponse(
       (response) => response.url().endsWith('/start') && response.request().method() === 'POST',

@@ -12,6 +12,7 @@
 }
 .ff-window {
   width: min(100%, calc(86dvh + 24rem), 86rem);
+  container-type: size;
   height: min(100%, 67rem);
   outline: none;
   min-width: 0;
@@ -23,13 +24,14 @@
 }
 .fatfish-player {
   --ff-gap: clamp(0.5rem, 1.6dvh, 1rem);
+  container: fish-window / inline-size;
   --ff-ctrl: 2.75rem;
   --ff-rail: clamp(19rem, 31vw, 23rem);
   display: grid;
   grid-template:
     'field head' auto
     'field goals' auto
-    'field message' minmax(0, 1fr)
+    'field message' 1fr
     'field equipment' auto
     'field controls' auto
     'field credit' auto /
@@ -145,6 +147,8 @@
 }
 .ff-head {
   grid-area: head;
+  flex-wrap: wrap;
+  container: fish-head / inline-size;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--nb-space-2) var(--nb-space-3);
@@ -156,6 +160,7 @@
 }
 .ff-caption {
   display: grid;
+  max-width: 100%;
   min-width: 0;
   gap: 0.125rem;
 }
@@ -170,12 +175,12 @@
 .ff-caption strong {
   font-size: clamp(1rem, 1.5vw, 1.35rem);
   line-height: 1.35;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
+  text-wrap: balance;
 }
 .ff-actions {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   grid-column: 1/-1;
   justify-content: flex-end;
   gap: var(--nb-space-1);
@@ -385,6 +390,8 @@
 .fatfish-player__equipment,
 .fatfish-player__controls {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 0.4rem;
   align-items: stretch;
   position: relative;
@@ -394,19 +401,24 @@
 }
 .fatfish-player__selection {
   min-width: 0;
-  flex: auto;
+  flex: 1 1 7.5rem;
   display: flex;
 }
-.fatfish-player .fatfish-player__selection select {
+.fatfish-player__selection .nb-wrapping-select {
+  flex: 1;
+}
+.fatfish-player .fatfish-player__selection :is(select, .nb-wrapping-select__label) {
+  min-width: 0;
   padding-inline: 0.25rem;
   font-size: var(--nb-font-size-xs);
-  width: 100%;
+  font-weight: var(--nb-font-weight-semibold);
   text-align: start;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+}
+.fatfish-player .fatfish-player__selection select {
+  width: 100%;
 }
 .fatfish-player__equipment > button {
-  flex: none;
+  flex: 0 1 auto;
 }
 .fatfish-player__equipment .ff-zoom {
   padding-inline: 0.55rem;
@@ -431,6 +443,7 @@
 }
 .fatfish-player__controls button {
   flex: 1 1 auto;
+  text-wrap: balance;
 }
 .fatfish-player__controls .ff-primary {
   flex-grow: 2;
@@ -543,7 +556,7 @@
     height: 2.4rem;
   }
   .ff-caption {
-    flex: 1;
+    flex: 1 1 7rem;
   }
   .ff-caption strong {
     font-size: 1rem;
@@ -693,9 +706,6 @@
     padding: 1px 0.25rem 1px 1px;
     gap: 0.25rem;
   }
-  .ff-message {
-    min-height: 2.2rem;
-  }
   .fatfish-player__status {
     padding: 0.28rem 0;
   }
@@ -714,7 +724,7 @@
 }
 @media (width>56rem) and (height>=43rem) {
   .fatfish-player:has(.ff-kit) {
-    grid-template-rows: auto auto minmax(0, auto) minmax(5rem, 1fr) auto auto auto;
+    grid-template-rows: auto auto auto minmax(5rem, 1fr) auto auto auto;
     grid-template-areas: 'field head' 'field goals' 'field message' 'field kit' 'field equipment' 'field controls' 'field credit';
   }
   .fatfish-player:has(.ff-kit) .ff-message {
@@ -725,6 +735,7 @@
   }
   .ff-kit {
     display: flex;
+    container: ff-kit / inline-size;
     flex-direction: column;
     gap: 0.5rem;
     grid-area: kit;
@@ -836,13 +847,101 @@
   .fatfish-player {
     gap: 0.2rem 0.5rem;
   }
-  .ff-message {
-    min-height: 0;
-  }
   .ff-caption {
     gap: 0;
   }
   .ff-caption strong {
     font-size: 0.75rem;
+  }
+}
+
+/* Keep instructions and charges reachable when larger controls fill the rail. */
+.ff-message:not(:empty) {
+  min-height: 3lh;
+}
+@media (height < 34rem) and (orientation: landscape) {
+  .ff-message:not(:empty) {
+    min-height: 2lh;
+  }
+}
+
+/* In the two-column layout the controls scroll without taking the board away. */
+@media (width > 56rem), (width > 30rem) and (orientation: landscape) {
+  .ff-window .fatfish-player {
+    min-height: 0;
+    overflow: auto;
+  }
+  .fatfish-player .fatfish-player__viewport {
+    position: sticky;
+    top: 0;
+    max-height: calc(100cqh - 1rem);
+    align-self: start;
+    height: 100%;
+  }
+}
+@container ff-kit (width < 17rem) {
+  .ff-kit .ff-kit-piece {
+    gap: min(3%, 0.4rem);
+    padding-inline: min(3%, 0.5rem);
+    grid-template-columns: min(20%, 3rem) minmax(0, 1fr) auto;
+  }
+  .ff-kit .ff-kit-piece > span {
+    text-wrap: balance;
+  }
+  .ff-kit img {
+    max-width: 100%;
+  }
+  .ff-kit small {
+    padding-inline: 0;
+  }
+}
+@container fish-head (width < 21rem) {
+  .fatfish-player .ff-actions button:first-child span {
+    display: none;
+  }
+  .fatfish-player .ff-actions button:first-child {
+    padding-inline: 0.25rem;
+    margin: 0;
+  }
+  .ff-actions {
+    flex: auto;
+    justify-content: space-around;
+  }
+}
+@container fish-head (width < 12rem) {
+  .ff-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 0.25rem;
+  }
+}
+@container fish-window (width < 21rem) {
+  .ff-caption {
+    flex: 1 0 100%;
+    grid-column: 1/-1;
+  }
+  .fatfish-player__selection {
+    flex-basis: 100%;
+  }
+  .fatfish-player .fatfish-player__equipment button:not(.ff-zoom) {
+    flex: 1 1 auto;
+    padding-inline: 2%;
+  }
+}
+@container fish-window (width < 12rem) {
+  .fatfish-player__status {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
+  }
+  .fatfish-player .fatfish-player__status > span:not(.ff-sr) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: 0.5rem;
+    border-inline: none;
+  }
+  .ff-star-line {
+    flex-wrap: wrap;
   }
 }
