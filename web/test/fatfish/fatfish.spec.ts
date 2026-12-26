@@ -1405,6 +1405,13 @@ test('a local season publishes explicitly and the original user tab resumes, set
     ).toBeVisible();
     await capture(page, '10-prepared-challenge');
     const preview = page.locator('.ff-window .fatfish-player');
+    await withEnlargedView(page, 305, 'page', async () => {
+      const license = preview.getByRole('link', { name: 'CC BY 4.0' });
+      await license.focus();
+      await expect(license).toBeFocused();
+      await expect(license).toBeInViewport({ ratio: 0.95 });
+      expect(await license.evaluate((link) => link.getClientRects().length)).toBe(1);
+    });
     await withEnlargedView(page, 320, 'page', async () => {
       await expectWholeWords(preview.locator('.ff-caption'));
       await expectControlsInFrame(preview.locator('.ff-actions button'), '.ff-head');

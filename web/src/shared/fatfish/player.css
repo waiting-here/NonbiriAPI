@@ -453,10 +453,14 @@
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-xs);
   line-height: 1.28;
+  text-wrap: balance;
 }
 .fatfish-player__music-credit a {
   color: inherit;
   text-decoration: underline;
+}
+.fatfish-player__music-credit a:last-of-type {
+  white-space: nowrap;
 }
 .ff-countdown {
   position: absolute;
