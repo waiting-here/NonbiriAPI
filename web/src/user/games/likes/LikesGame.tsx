@@ -37,6 +37,7 @@ import { LikesRoundLog } from './Log';
 import { useReducedMotion, useServerClock } from './motion';
 import { likesCodec } from './normalize';
 import { PlanEditor } from './PlanEditor';
+import { useBattleBars } from './useBattleBars';
 import { useActionWarning } from './useActionWarning';
 import { skillName } from './labels';
 import { likesAudioFacts, likesMusicScene, type MusicScene } from './audioFacts';
@@ -336,10 +337,14 @@ export function LikesGame(context: DuelLobbyContext) {
       setLobbyForResult(result?.id ?? null);
     }
   };
+  const actionKey = current ? `${current.id}:${current.phaseSeq}` : undefined;
+  const board = useBattleBars(
+    c && compatible ? (terminalPresentation ? 'final' : actionKey) : undefined,
+  );
   const logSession = current?.id ?? result?.id,
     logSeat = current?.you ?? result?.you ?? 0;
   return (
-    <div className="likes-game">
+    <div className="likes-game" ref={board}>
       <header className="likes-heading">
         <div>
           <GameBackLink />
@@ -454,27 +459,31 @@ export function LikesGame(context: DuelLobbyContext) {
           {current ? (
             <>
               <div className={`likes-phase ${urgent ? 'likes-action-urgent' : ''}`}>
-                <strong>
-                  {text('bidding.round')} {current.round}/{c.parameters.MAX_ROUNDS}{' '}
-                  {text('bidding.message')}
+                <div className="likes-phase-info">
+                  <strong>
+                    {text('bidding.round')} {current.round}/{c.parameters.MAX_ROUNDS}{' '}
+                    {text('bidding.message')}
+                  </strong>
+                  <span>
+                    {current.phase === 'settlement'
+                      ? text('likes.settlement')
+                      : text('likes.chooseSkills')}
+                  </span>
+                  <button type="button" onClick={() => setLog(true)}>
+                    {text('likes.roundLog')}
+                  </button>
+                  <CompactScores
+                    view={current.view}
+                    resolution={current.resolution}
+                    roundStart={current.roundStart}
+                    now={now}
+                    reduced={reduced}
+                    you={current.you}
+                  />
+                </div>
+                <strong className={urgent ? 'likes-clock is-urgent' : 'likes-clock'}>
+                  {remaining ?? '—'}s
                 </strong>
-                <span>
-                  {current.phase === 'settlement'
-                    ? text('likes.settlement')
-                    : text('likes.chooseSkills')}
-                </span>
-                <strong className={urgent ? 'is-urgent' : ''}>{remaining ?? '—'}s</strong>
-                <button type="button" onClick={() => setLog(true)}>
-                  {text('likes.roundLog')}
-                </button>
-                <CompactScores
-                  view={current.view}
-                  resolution={current.resolution}
-                  roundStart={current.roundStart}
-                  now={now}
-                  reduced={reduced}
-                  you={current.you}
-                />
               </div>
               {current.round === 1 && current.phase === 'plan' && (
                 <div className="likes-matched">
@@ -510,7 +519,7 @@ export function LikesGame(context: DuelLobbyContext) {
                     </p>
                   )}
                   <PlanEditor
-                    key={`${current.id}:${current.phaseSeq}`}
+                    key={actionKey}
                     catalog={c}
                     state={current}
                     blocked={duel.blocked || remaining === 0}
@@ -566,8 +575,12 @@ export function LikesGame(context: DuelLobbyContext) {
           ) : terminalPresentation && result?.view && result.resolution ? (
             <>
               <div className="likes-phase">
-                <strong>{text('likes.finalSettlement')}</strong>
-                <span>{Math.max(0, Math.ceil(result.resolution.endsAt - now))}s</span>
+                <div className="likes-phase-info">
+                  <strong>{text('likes.finalSettlement')}</strong>
+                </div>
+                <strong className="likes-clock">
+                  {Math.max(0, Math.ceil(result.resolution.endsAt - now))}s
+                </strong>
               </div>
               <Arena
                 catalog={c}

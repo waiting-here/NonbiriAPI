@@ -33,10 +33,6 @@
     box-shadow: 0 8px 24px rgb(4 10 22 / 0.24);
   }
 
-  .nb-user-shell__main .likes-phase {
-    top: 4.25rem;
-  }
-
   .likes-compact-scores {
     display: flex;
     align-items: center;

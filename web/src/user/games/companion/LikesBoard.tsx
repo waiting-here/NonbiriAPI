@@ -10,6 +10,7 @@ import type { Selection } from '../likes/types';
 import { LoadoutEditor } from '../likes/Loadout';
 import { Arena, CompactScores } from '../likes/Arena';
 import { PlanEditor } from '../likes/PlanEditor';
+import { useBattleBars } from '../likes/useBattleBars';
 import { Glossary } from '../likes/Glossary';
 import { gameRequest } from '../common/request';
 import { useReducedMotion } from '../likes/motion';
@@ -60,6 +61,8 @@ function LikesTable({
   const reduced = useReducedMotion();
   const view =
     match && match.phase !== 'setup' && 'players' in match.view ? likesView(match.view) : null;
+  const roundKey = view && match ? match.id + ':' + match.round : undefined;
+  const board = useBattleBars(onAction ? roundKey : roundKey && 'review');
   const locked: [boolean, boolean] = [false, false];
   const profiles: Pair<Profile> =
     match?.seat === 1
@@ -82,7 +85,7 @@ function LikesTable({
     locked[1 - match.seat] = match.ai_state === 'locked';
   }
   return (
-    <div className="likes-game">
+    <div className="likes-game" ref={board}>
       {view && match ? (
         <>
           <div className="likes-phase">
@@ -111,7 +114,7 @@ function LikesTable({
           />
           {onAction && (
             <PlanEditor
-              key={match.id + ':' + match.round}
+              key={roundKey}
               state={{
                 view,
                 you: match.seat,

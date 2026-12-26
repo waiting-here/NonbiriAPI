@@ -152,10 +152,6 @@
   overflow: auto;
   min-height: 0;
 }
-.likes-tutorial .likes-phase,
-.likes-tutorial .likes-plan-confirm {
-  position: static;
-}
 .likes-passive-summary {
   padding: 0.5rem;
   margin-block: 0.3rem 0.7rem;
