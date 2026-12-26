@@ -221,6 +221,35 @@ describe('shared log filters', () => {
     });
   });
 
+  it('shows linked, unknown and rejected choices without losing the native form value', async () => {
+    const render = (state: LogUrlState['filters'], rejected?: Record<string, string>) => (
+      <LogFilters
+        station="user"
+        fields={fields}
+        state={{ filters: state, rejected }}
+        onApply={vi.fn()}
+      />
+    );
+    const view = await renderWithProviders(render({ category: 'future_reason' }), {
+      station: 'user',
+    });
+    const select = screen.getByLabelText('Category') as HTMLSelectElement;
+    function check(value: string) {
+      expect(select).toHaveValue(value);
+      expect(select.nextElementSibling).toHaveAttribute('aria-hidden', 'true');
+      expect(select.nextElementSibling).toHaveTextContent(select.selectedOptions[0]!.text);
+    }
+    check('future_reason');
+    expect(new FormData(select.form!).get('category')).toBe('future_reason');
+    view.rerender(render({}, { category: 'bad value' }));
+    check('__invalid');
+    expect(select.selectedOptions[0]!.disabled).toBe(true);
+    expect(select).toHaveAttribute('aria-invalid', 'true');
+    view.rerender(render({ category: 'network' }));
+    check('network');
+    expect(new FormData(select.form!).get('category')).toBe('network');
+  });
+
   it('retains only the unresolved link errors across pending corrections', async () => {
     const onApply = vi.fn();
     const state = { filters: {}, rejected: { category: 'unknown', status: '40', range: 'wrong' } };

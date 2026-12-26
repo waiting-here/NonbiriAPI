@@ -884,6 +884,78 @@ for (const scenario of [
     guard.assertNone();
   });
 
+test('long log filter selections remain readable and keyboard changes retain other filters', async ({
+  page,
+}) => {
+  const { origin, guard } = await prepare(page, 'admin', 'en', 390);
+  const path = '/admin/api/logs';
+  const queries: URLSearchParams[] = [];
+  await page.route(
+    (url) => url.origin === origin && url.pathname === path,
+    async (route) => {
+      queries.push(new URL(route.request().url()).searchParams);
+      await route.fulfill({
+        json: { data: [], next_cursor: null, pagination: windowFor(0, 1, 20) },
+      });
+    },
+  );
+  const filters = page.getByTestId('log-filters');
+  const operation = filters.locator('select[name="operation"]');
+  const values = {
+    outcome: 'actual_backoff',
+    operation: 'responses_input_tokens',
+    phase: 'handler',
+    error_category: 'configuration',
+    error_phase: 'tls',
+    usage_total_mismatch: 'false',
+  };
+  await page.goto(origin + '/logs?' + new URLSearchParams(values));
+  await filters.locator('.nb-filter__more > summary').click();
+  for (const [width, font] of [
+    [390, 16],
+    [320, 32],
+    [1280, 16],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate((size) => {
+      document.documentElement.style.setProperty('font-size', size + 'px', 'important');
+    }, font);
+    for (const [name, value] of Object.entries(values)) {
+      const field = filters.locator('select[name="' + name + '"]');
+      await expect(field).toHaveValue(value);
+      const label = field.locator('+ .nb-wrapping-select__label');
+      await expect(label).toBeVisible();
+      expect(await label.innerText()).toBe(
+        await field.evaluate((el: HTMLSelectElement) => el.selectedOptions[0]!.text),
+      );
+      expect(
+        await label.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el.firstChild!);
+          const arrow = el.querySelector('svg')!.getBoundingClientRect();
+          const frame = el.getBoundingClientRect();
+          return [...range.getClientRects()].every(
+            (r) =>
+              r.left >= frame.left - 1 &&
+              r.right <= arrow.left + 1 &&
+              r.top >= frame.top - 1 &&
+              r.bottom <= frame.bottom + 1,
+          );
+        }),
+      ).toBe(true);
+    }
+    await expectPageToFit(page);
+  }
+  await operation.focus();
+  await operation.press('Home');
+  await expect(operation).toHaveValue('');
+  await expect.poll(() => queries.at(-1)?.has('operation')).toBe(false);
+  for (const [name, value] of Object.entries(values)) {
+    if (name !== 'operation') expect(queries.at(-1)?.get(name)).toBe(value);
+  }
+  guard.assertNone();
+});
+
 test('ordinary charity log detail exposes no attempt list or attempt pagination', async ({
   page,
 }) => {

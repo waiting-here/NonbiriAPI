@@ -1,5 +1,5 @@
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
-import { Button, Field, FilterBar } from '@shared/components/ui';
+import { Button, Field, FilterBar, WrappingSelect } from '@shared/components/ui';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TimeInput } from '@shared/components/TimeInput';
@@ -268,6 +268,14 @@ export function LogFilters({
     if (value !== (bound.name === 'from' ? initialFrom : initialTo))
       pendingFields.push(bound.label);
   }
+  function choices({ name, options = [] }: LogFilterField) {
+    if (state.rejected?.[name] !== undefined)
+      return [{ value: '__invalid', label: t('logs.checkOption'), disabled: true }, ...options];
+    const value = state.filters[name];
+    return value && !options.some((item) => item.value === value)
+      ? [{ value, label: value }, ...options]
+      : options;
+  }
   const renderFields = (values: readonly LogFilterField[]) =>
     values.map((field) => (
       <Field
@@ -279,9 +287,10 @@ export function LogFilters({
         {(props) => (
           <>
             {field.options ? (
-              <select
+              <WrappingSelect
                 {...props}
                 name={field.name}
+                options={choices(field)}
                 value={
                   state.rejected?.[field.name] !== undefined
                     ? '__invalid'
@@ -293,22 +302,7 @@ export function LogFilters({
                   setDrafts((old) => ({ ...old, [field.name]: value }));
                   applyField(field.name, value);
                 }}
-              >
-                {state.rejected?.[field.name] !== undefined && (
-                  <option value="__invalid" disabled>
-                    {t('logs.checkOption')}
-                  </option>
-                )}
-                {state.filters[field.name] &&
-                  !field.options.some((o) => o.value === state.filters[field.name]) && (
-                    <option value={state.filters[field.name]}>{state.filters[field.name]}</option>
-                  )}
-                {field.options.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              />
             ) : field.suggestions?.length ? (
               <SuggestInput
                 {...props}
