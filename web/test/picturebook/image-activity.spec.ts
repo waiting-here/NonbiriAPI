@@ -651,6 +651,13 @@ test('real administrator editor and narrow bilingual user pages preserve role an
     ).toBe(404);
     await preview(page, 'admin-settings-en.png');
     await withEnlargedView(page, 320, 'page', async () => {
+      const modelPicker = page.getByLabel('Choose a model to configure');
+      const label = modelPicker.locator('..').locator('.nb-wrapping-select__label');
+      await expect(label).toContainText(current.upstream_model_id);
+      await expect(label).toContainText(current.enabled ? 'Enabled' : 'Not enabled');
+      await expectControlsInFrame(label, '.nb-field');
+      await modelPicker.focus();
+      await expect(modelPicker).toBeFocused();
       await expectControlsInFrame(
         page.getByRole('button', { name: 'Refresh model catalog' }),
         '.nb-panel',
@@ -701,6 +708,12 @@ test('real administrator editor and narrow bilingual user pages preserve role an
         await expectSingleLineActions(exchange);
         await withEnlargedView(page, 320, 'page', async () => {
           await expectSingleLineActions(exchange);
+          const modelPicker = page.getByRole('combobox', { name: '图像模型' });
+          const label = modelPicker.locator('..').locator('.nb-wrapping-select__label');
+          await expect(label).toHaveText(modelName);
+          await expectControlsInFrame(label, '.nb-field');
+          await modelPicker.focus();
+          await expect(modelPicker).toBeFocused();
           await expectWholeWords(page.locator('.picturebook-form summary'), '高级参数');
         });
       }

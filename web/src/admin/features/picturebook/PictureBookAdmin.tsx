@@ -26,6 +26,7 @@ import {
   PanelBody,
   PanelHead,
   StatusBadge,
+  WrappingSelect,
 } from '@shared/components/ui';
 import { formatCount } from '@shared/utils/formatNumber';
 import { usePictureBookText } from '@shared/picturebook/copy';
@@ -344,7 +345,7 @@ const Catalog = forwardRef<
               <>
                 <Field size="short" label={t('模型类型', 'Model type')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={filter.type}
                       onChange={(event) =>
@@ -355,17 +356,18 @@ const Catalog = forwardRef<
                           catalog_revision: undefined,
                         }))
                       }
-                    >
-                      <option value="image">{t('图像', 'Image')}</option>
-                      <option value="unknown">{t('未分类', 'Unknown')}</option>
-                      <option value="other">{t('其他类型', 'Other types')}</option>
-                      <option value="all">{t('全部类型', 'All types')}</option>
-                    </select>
+                      options={[
+                        { value: 'image', label: t('图像', 'Image') },
+                        { value: 'unknown', label: t('未分类', 'Unknown') },
+                        { value: 'other', label: t('其他类型', 'Other types') },
+                        { value: 'all', label: t('全部类型', 'All types') },
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field size="short" label={t('配置状态', 'Configuration')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={filter.configured}
                       onChange={(event) =>
@@ -376,16 +378,17 @@ const Catalog = forwardRef<
                           catalog_revision: undefined,
                         }))
                       }
-                    >
-                      <option value="all">{t('全部', 'All')}</option>
-                      <option value="true">{t('已配置', 'Configured')}</option>
-                      <option value="false">{t('未配置', 'Unconfigured')}</option>
-                    </select>
+                      options={[
+                        { value: 'all', label: t('全部', 'All') },
+                        { value: 'true', label: t('已配置', 'Configured') },
+                        { value: 'false', label: t('未配置', 'Unconfigured') },
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field size="short" label={t('开放状态', 'Availability')}>
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={filter.enabled}
                       onChange={(event) =>
@@ -396,11 +399,12 @@ const Catalog = forwardRef<
                           catalog_revision: undefined,
                         }))
                       }
-                    >
-                      <option value="all">{t('全部', 'All')}</option>
-                      <option value="true">{t('已开放', 'Enabled')}</option>
-                      <option value="false">{t('未开放', 'Disabled')}</option>
-                    </select>
+                      options={[
+                        { value: 'all', label: t('全部', 'All') },
+                        { value: 'true', label: t('已开放', 'Enabled') },
+                        { value: 'false', label: t('未开放', 'Disabled') },
+                      ]}
+                    />
                   )}
                 </Field>
               </>
@@ -437,7 +441,7 @@ const Catalog = forwardRef<
             <Fields>
               <Field label={t('选择要配置的模型', 'Choose a model to configure')}>
                 {(props) => (
-                  <select
+                  <WrappingSelect
                     {...props}
                     disabled={blocked}
                     value={selected?.id ?? ''}
@@ -446,21 +450,23 @@ const Catalog = forwardRef<
                         models.data?.data.find((model) => model.id === event.target.value) ?? null,
                       )
                     }
-                  >
-                    <option value="">{t('请选择', 'Select a model')}</option>
-                    {selected && !models.data?.data.some((model) => model.id === selected.id) ? (
-                      <option value={selected.id}>{selected.upstream_model_id}</option>
-                    ) : null}
-                    {models.data?.data.map((model) => (
-                      <option value={model.id} key={model.id}>
-                        {model.upstream_model_id} ·{' '}
-                        {model.enabled ? t('已开放', 'Enabled') : t('未开放', 'Not enabled')}
-                        {model.missing
-                          ? ` · ${t('最新目录未返回', 'Missing from latest catalog')}`
-                          : ''}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', label: t('请选择', 'Select a model') },
+                      ...(selected && !models.data?.data.some((model) => model.id === selected.id)
+                        ? [{ value: selected.id, label: selected.upstream_model_id }]
+                        : []),
+                      ...(models.data?.data.map((model) => ({
+                        value: model.id,
+                        label: [
+                          model.upstream_model_id,
+                          model.enabled ? t('已开放', 'Enabled') : t('未开放', 'Not enabled'),
+                          ...(model.missing
+                            ? [t('最新目录未返回', 'Missing from latest catalog')]
+                            : []),
+                        ].join(' · '),
+                      })) ?? []),
+                    ]}
+                  />
                 )}
               </Field>
             </Fields>

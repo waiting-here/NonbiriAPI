@@ -1,7 +1,7 @@
 import { usePictureBookText } from '@shared/picturebook/copy';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Field, Fields, Fold, FormActions } from '@shared/components/ui';
+import { Button, Field, Fields, Fold, FormActions, WrappingSelect } from '@shared/components/ui';
 import { currencyUnits, maxCurrencyUnits } from '@shared/picturebook/capabilities';
 import type { ImageModel, Price } from '@shared/picturebook/publicTypes';
 import { priceDimension, wholeUnits, type PriceDraft } from './prices';
@@ -131,7 +131,7 @@ export function PriceFields({
       </p>
       <Field label={t('未指定尺寸价格时', 'When no size price matches')}>
         {(props) => (
-          <select
+          <WrappingSelect
             {...props}
             value={value.fallback}
             onChange={(event) =>
@@ -140,10 +140,11 @@ export function PriceFields({
                 fallback: event.target.value as PriceDraft['fallback'],
               })
             }
-          >
-            <option value="default">{t('使用默认价', 'Use default price')}</option>
-            <option value="unavailable">{t('该尺寸不可提交', 'Make that size unavailable')}</option>
-          </select>
+            options={[
+              { value: 'default', label: t('使用默认价', 'Use default price') },
+              { value: 'unavailable', label: t('该尺寸不可提交', 'Make that size unavailable') },
+            ]}
+          />
         )}
       </Field>
       <Fold
@@ -183,7 +184,7 @@ export function PriceFields({
                   }
                 >
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={row.tier}
                       onChange={(event) =>
@@ -194,13 +195,8 @@ export function PriceFields({
                           ),
                         })
                       }
-                    >
-                      {tiers.map((tier) => (
-                        <option key={tier} value={tier}>
-                          {tier}
-                        </option>
-                      ))}
-                    </select>
+                      options={tiers.map((tier) => ({ value: tier, label: tier }))}
+                    />
                   )}
                 </Field>
                 {units(

@@ -273,6 +273,10 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.picturebook-form .nb-wrapping-select__label,
+.picturebook-stack .nb-wrapping-select__label {
+  white-space: pre-wrap;
+}
 .picturebook-field--number {
   width: 100%;
   max-width: 16rem;

@@ -1,4 +1,10 @@
-import { Button, Field, Fields as FormFields, FormActions } from '@shared/components/ui';
+import {
+  Button,
+  Field,
+  Fields as FormFields,
+  FormActions,
+  WrappingSelect,
+} from '@shared/components/ui';
 import { DraftLeaveGuard } from '@shared/components/charity/DraftLeaveScope';
 import { ResourceCost } from './ResourceCost';
 import { useLayoutEffect, useState } from 'react';
@@ -316,7 +322,7 @@ export function ModelForm({
       <FormFields>
         <Field size="long" label={t('图像模型', 'Image model')}>
           {(props) => (
-            <select
+            <WrappingSelect
               {...props}
               disabled={operation.locked}
               value={snapshot?.id ?? ''}
@@ -328,18 +334,20 @@ export function ModelForm({
                 }
                 setSnapshot(next);
               }}
-            >
-              {!snapshot || !latest ? (
-                <option value={snapshot?.id ?? ''}>
-                  {snapshot?.display_name ?? t('请选择可用模型', 'Select an available model')}
-                </option>
-              ) : null}
-              {models.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.display_name}
-                </option>
-              ))}
-            </select>
+              options={[
+                ...(!snapshot || !latest
+                  ? [
+                      {
+                        value: snapshot?.id ?? '',
+                        label:
+                          snapshot?.display_name ??
+                          t('请选择可用模型', 'Select an available model'),
+                      },
+                    ]
+                  : []),
+                ...models.map((model) => ({ value: model.id, label: model.display_name })),
+              ]}
+            />
           )}
         </Field>
       </FormFields>

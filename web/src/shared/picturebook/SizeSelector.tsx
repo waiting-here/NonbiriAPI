@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { useRegisteredCopy } from '@shared/i18n/useRegisteredCopy';
 import { usePictureBookText } from './copy';
 import type { ParameterValues } from './parameters';
@@ -83,12 +84,12 @@ export function SizeSelector({
       {!auto && exactSizes !== null ? (
         <div className="picturebook-field">
           <label htmlFor={id + 'pair'}>{dimensions('exact')}</label>
-          <select
+          <WrappingSelect
             id={id + 'pair'}
             required
             disabled={exactSizes.length === 0}
             value={
-              exactSizes.some((row) => `${row.width}x${row.height}` === values.size)
+              values.size && exactSizes.some((row) => `${row.width}x${row.height}` === values.size)
                 ? values.size
                 : ''
             }
@@ -96,14 +97,14 @@ export function SizeSelector({
             onChange={(event) =>
               onChange({ aspect_ratio: '', resolution: '', size: event.target.value })
             }
-          >
-            <option value="">{dimensions('select')}</option>
-            {exactSizes.map((row) => (
-              <option key={`${row.width}x${row.height}`} value={`${row.width}x${row.height}`}>
-                {row.width} × {row.height} px
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: dimensions('select') },
+              ...exactSizes.map((row) => ({
+                value: `${row.width}x${row.height}`,
+                label: `${row.width} × ${row.height} px`,
+              })),
+            ]}
+          />
           <p id={id + 'pair-help'} role="status">
             {exactSizes.length === 0
               ? dimensions('empty')
@@ -154,25 +155,20 @@ export function SizeSelector({
         <div className="picturebook-dimensions">
           <div className="picturebook-field">
             <label htmlFor={id + 'ratio'}>{t('宽高比', 'Aspect ratio')}</label>
-            <select
+            <WrappingSelect
               id={id + 'ratio'}
               value={selectedRatio}
               onChange={(event) => {
                 const row = rows.find((item) => item.ratio === event.target.value);
                 if (row) choose(row);
               }}
-            >
-              {ratios.map((ratio) => (
-                <option key={ratio} value={ratio}>
-                  {ratio}
-                </option>
-              ))}
-            </select>
+              options={ratios.map((ratio) => ({ value: ratio, label: ratio }))}
+            />
           </div>
           {resolutions.length > 0 ? (
             <div className="picturebook-field">
               <label htmlFor={id + 'resolution'}>{t('分辨率', 'Resolution')}</label>
-              <select
+              <WrappingSelect
                 id={id + 'resolution'}
                 value={values.resolution ?? ''}
                 onChange={(event) => {
@@ -182,13 +178,11 @@ export function SizeSelector({
                   );
                   if (row) choose(row);
                 }}
-              >
-                {resolutions.map((resolution) => (
-                  <option key={resolution} value={resolution}>
-                    {resolution}
-                  </option>
-                ))}
-              </select>
+                options={resolutions.map((resolution) => ({
+                  value: resolution,
+                  label: resolution,
+                }))}
+              />
             </div>
           ) : null}
           {values.size ? <output>{values.size}</output> : null}

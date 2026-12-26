@@ -1,4 +1,11 @@
-import { Field, Fields, FormActions, Note, StatusBadge } from '@shared/components/ui';
+import {
+  Field,
+  Fields,
+  FormActions,
+  Note,
+  StatusBadge,
+  WrappingSelect,
+} from '@shared/components/ui';
 import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -275,14 +282,15 @@ function ExchangePanel({
               <Fields>
                 <Field label={text('common.currency')} size="short">
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={asset}
                       onChange={(event) => setAsset(event.target.value as ActivityAsset)}
-                    >
-                      <option value="sketch_paper">{currencyLabel('sketch_paper', text)}</option>
-                      <option value="sketch_brush">{currencyLabel('sketch_brush', text)}</option>
-                    </select>
+                      options={[
+                        { value: 'sketch_paper', label: currencyLabel('sketch_paper', text) },
+                        { value: 'sketch_brush', label: currencyLabel('sketch_brush', text) },
+                      ]}
+                    />
                   )}
                 </Field>
                 <Field
