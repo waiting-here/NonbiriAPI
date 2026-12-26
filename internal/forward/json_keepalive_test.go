@@ -126,8 +126,9 @@ func TestJSONKeepaliveEarlyAndLateFailures(t *testing.T) {
 }
 
 func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
-	for _, finalSuccess := range []bool{false, true} {
-		t.Run(fmt.Sprint(finalSuccess), func(t *testing.T) {
+	for _, lastStatus := range []int{503, 500, 200} {
+		t.Run(fmt.Sprint(lastStatus), func(t *testing.T) {
+			finalSuccess := lastStatus == 200
 			f := newServiceFixture(t, nil)
 			w := &jsonHeartbeatRecorder{ResponseRecorder: httptest.NewRecorder(), heartbeat: make(chan struct{}, 1)}
 			calls, snapshots := 0, 0
@@ -143,8 +144,11 @@ func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
 					t.Error("whitespace marked a billable response before upstream output")
 				}
 				status, body := 503, `{"error":{"message":"try later"}}`
-				if calls == 2 && finalSuccess {
-					status, body = 200, transportJSON(contract.TypeOpenAICompatible)
+				if calls == 2 {
+					status = lastStatus
+					if finalSuccess {
+						body = transportJSON(contract.TypeOpenAICompatible)
+					}
 				}
 				rsp := streamResponse(status, body)
 				rsp.Header.Set("Content-Type", "application/json")
@@ -178,8 +182,8 @@ func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
 				if len(summary.RecordedFailures) != 0 {
 					t.Fatalf("an intermediate 503 is not a final failure: %+v", summary)
 				}
-			} else if got := summary.RecordedFailures[503]; got == nil || *got != (observability.ChatFailureDelivery{Total: 1, AfterOK: 1}) {
-				t.Fatalf("expected one confirmed 503 after HTTP 200, got %+v", got)
+			} else if got := summary.RecordedFailures[lastStatus]; len(summary.RecordedFailures) != 1 || got == nil || *got != (observability.ChatFailureDelivery{Total: 1, AfterOK: 1}) {
+				t.Fatalf("expected one confirmed %d after HTTP 200, got %+v", lastStatus, summary.RecordedFailures)
 			}
 			if calls != 2 || snapshots != 1 || w.Code != 200 || !json.Valid(w.Body.Bytes()) || len(f.claims.outcomes) != 2 {
 				t.Fatalf("calls=%d snapshots=%d status=%d body=%q outcomes=%+v", calls, snapshots, w.Code, w.Body.String(), f.claims.outcomes)

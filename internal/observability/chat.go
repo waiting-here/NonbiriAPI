@@ -68,7 +68,8 @@ func MarkChatAttempt(ctx context.Context) {
 
 func trackedChatStatus(status int) bool {
 	return status == http.StatusUnauthorized || status == http.StatusTooManyRequests ||
-		status == http.StatusBadGateway || status == http.StatusServiceUnavailable
+		status == http.StatusInternalServerError || status == http.StatusBadGateway ||
+		status == http.StatusServiceUnavailable
 }
 
 // MarkChatFailure runs only after successful completion of a logical request.

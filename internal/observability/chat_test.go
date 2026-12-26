@@ -13,7 +13,13 @@ import (
 const chatEndpoint = "/v1/chat/completions"
 
 func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
-	for status, code := range map[int]string{401: httperr.CodeUnauthorized, 429: httperr.CodeRateLimited, 503: httperr.CodeServiceUnavailable} {
+	for status, code := range map[int]string{
+		401: httperr.CodeUnauthorized,
+		429: httperr.CodeRateLimited,
+		500: httperr.CodeInternal,
+		502: httperr.CodeUpstream,
+		503: httperr.CodeServiceUnavailable,
+	} {
 		p := NewPerformance()
 		for _, which := range []string{"anonymous", "verified", "local-after", "provider", "opaque", "retry-success"} {
 			handler := p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +53,11 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 		}
 		got := rows[0].Chat
 		want := ChatResponses{Total: 5, BeforeIdentity: 1, BeforeAttempt: 1, AfterAttempt: 1, Upstream: 1, Unclassified: 1}
+		if status == http.StatusBadGateway {
+			// CodeUpstream always carries an upstream origin. Without a
+			// connector attempt it cannot be attributed to a provider.
+			want = ChatResponses{Total: 5, Upstream: 2, Unclassified: 3}
+		}
 		if got.Attempts != 4 || got.AttemptedRequests != 3 || len(got.Responses) != 1 || got.Responses[status] == nil || *got.Responses[status] != want {
 			t.Fatalf("status %d: %+v, buckets %+v", status, got, got.Responses[status])
 		}
