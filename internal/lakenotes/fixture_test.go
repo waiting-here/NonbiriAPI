@@ -180,7 +180,7 @@ func (f *fixture) configure(wire lakeconfig.Wire) (Settings, error) {
 		return Settings{}, err
 	}
 	defer tx.Rollback()
-	old, err := settingsTx(ctx, tx)
+	old, err := f.service.settingsTx(ctx, tx)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -205,7 +205,7 @@ func (f *fixture) configure(wire lakeconfig.Wire) (Settings, error) {
 	if _, err = tx.Exec("UPDATE config_revisions SET revision=revision+1 WHERE domain='games'"); err != nil {
 		return Settings{}, err
 	}
-	out, err := settingsTx(ctx, tx)
+	out, err := f.service.settingsTx(ctx, tx)
 	if err != nil {
 		return out, err
 	}
