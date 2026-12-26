@@ -194,13 +194,11 @@ func (r *Repository) SaveMinutes(ctx context.Context, minutes []Minute, gaps []G
 		if err != nil {
 			return ErrInvalid
 		}
-		result, err := tx.ExecContext(ctx, query.upsert, m.UserID, m.Minute, m.Epoch, packed, m.UpdatedAt)
+		saved, err := query.save(ctx, tx, m, packed, !skipped)
 		if err != nil {
-			return ErrUnavailable
+			return err
 		}
-		if n, err := result.RowsAffected(); err != nil {
-			return ErrUnavailable
-		} else if n == 0 {
+		if !saved {
 			skipped = true
 		}
 	}

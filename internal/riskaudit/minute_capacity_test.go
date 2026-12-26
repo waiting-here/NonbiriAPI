@@ -39,8 +39,7 @@ func TestRiskMinuteCapacityPreservesUpdatesAndCoverage(t *testing.T) {
 	}
 	f.checkMinutes(5000000, 1, 0, 0)
 
-	// The collector can flush the same minute several times. A refused insert
-	// must leave subsequent corrections and stale-write protection intact.
+	// The collector can flush the same minute several times.
 	corrected := first
 	corrected.RPMCommitted, corrected.UpdatedAt = 10, f.now
 	if err := f.repository.SaveMinutes(ctx, []Minute{other, corrected, other, first}, nil); err != nil {
@@ -50,12 +49,16 @@ func TestRiskMinuteCapacityPreservesUpdatesAndCoverage(t *testing.T) {
 	f.checkMinutes(5000000, 1, 0, 0)
 	overflow := first
 	overflow.Epoch = "missed"
-	if err := f.repository.SaveMinutes(ctx, []Minute{overflow}, nil); err != nil {
+	// A refused insert must leave subsequent equal-clock corrections and
+	// stale-write protection intact within the very same batch.
+	sameClock := corrected
+	sameClock.RPMCommitted++
+	if err := f.repository.SaveMinutes(ctx, []Minute{overflow, sameClock, first}, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.checkMinutes(5000000, 1, 1, 1)
 	page, err := f.repository.Users(ctx, Actor{Admin: true, UserID: f.admin}, Window{From: first.Minute, To: f.now})
-	if err != nil || len(page.Items) != 1 || page.Items[0].RPMCommitted != 10 ||
+	if err != nil || len(page.Items) != 1 || page.Items[0].RPMCommitted != sameClock.RPMCommitted ||
 		page.Items[0].CompleteMinutes != 0 || page.Items[0].IncompleteMinutes != 1 {
 		t.Fatalf("partial observation: %+v %v", page, err)
 	}
@@ -83,6 +86,39 @@ func TestRiskMinuteCapacityPreservesUpdatesAndCoverage(t *testing.T) {
 	}
 	// A second full period reuses a still-open notice.
 	f.checkMinutes(5000000, 1, 3, 1)
+}
+
+func TestRiskMinuteCorrectionsAvoidInsertTriggersAndRemainAtomic(t *testing.T) {
+	f := newAuditFixture(t)
+	ctx := t.Context()
+	first := Minute{Epoch: "active", UserID: f.user(1), Minute: f.now - 60, Kind: "self", ConfigRevision: 1, UpdatedAt: f.now - 50}
+	if err := f.repository.SaveMinutes(ctx, []Minute{first}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// A second flush can contain both corrections and a previously absent category.
+	// Neither should visit the insert-only capacity check for an existing bucket.
+	f.exec(`CREATE TRIGGER reject_minute_insert BEFORE INSERT ON risk_audit_minutes
+ BEGIN SELECT RAISE(ABORT,'unexpected minute insert'); END`)
+	first.UpdatedAt++
+	total := first
+	total.Kind = "total"
+	total.UpdatedAt++
+	if err := f.repository.SaveMinutes(ctx, []Minute{first, total}, nil); err != nil {
+		t.Fatal(err)
+	}
+	later := total
+	later.UpdatedAt++
+	newBucket := later
+	newBucket.Epoch = "restarted"
+	if err := f.repository.SaveMinutes(ctx, []Minute{later, newBucket}, nil); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("expected insert failure", err)
+	}
+	var selfClock, totalClock int64
+	err := f.store.DB().QueryRow("SELECT self_updated_at,total_updated_at FROM risk_audit_minutes").Scan(&selfClock, &totalClock)
+	if err != nil || selfClock != first.UpdatedAt || totalClock != total.UpdatedAt {
+		t.Fatalf("expected committed correction and rolled-back second flush, clocks=%d/%d, err=%v", selfClock, totalClock, err)
+	}
+	f.checkMinutes(1, 1, 0, 0)
 }
 
 func TestRiskMinuteCapacityAboveLimitResumesAfterRetention(t *testing.T) {

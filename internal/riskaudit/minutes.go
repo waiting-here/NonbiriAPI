@@ -10,9 +10,8 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/riskaudit/minutestore"
 )
 
-// Only these four constants are SQL identifiers. Each upsert touches one
-// category and its clock, even when the collector split a minute across
-// flushes. Equal timestamps are corrections, just as for the old rows.
+// Only these four constants are SQL identifiers. Each observation has its
+// own clock. Equal timestamps are corrections, including across flushes.
 var minuteQueries = map[string]minuteSQL{
 	"total":        minuteStatements("total"),
 	"self":         minuteStatements("self"),
@@ -21,7 +20,7 @@ var minuteQueries = map[string]minuteSQL{
 }
 
 type minuteSQL struct {
-	fields, present, upsert string
+	fields, present, update, upsert string
 }
 
 func minuteStatements(column string) minuteSQL {
@@ -30,12 +29,38 @@ func minuteStatements(column string) minuteSQL {
 		q.fields = "total,total_updated_at," + column + "," + column + "_updated_at"
 		q.present = "(total IS NOT NULL OR " + column + " IS NOT NULL)"
 	}
+	set := column + "=?4," + column + "_updated_at=?5"
+	current := column + "_updated_at IS NULL OR ?5>=" + column + "_updated_at"
+	q.update = `UPDATE risk_audit_minutes SET ` + set + `
+WHERE user_id=?1 AND minute=?2 AND epoch=?3
+ AND (` + current + `) AND EXISTS(SELECT 1 FROM users WHERE id=?1)`
 	q.upsert = fmt.Sprintf(`INSERT INTO risk_audit_minutes(user_id,minute,epoch,%[1]s,%[1]s_updated_at)
 SELECT ?1,?2,?3,?4,?5 WHERE EXISTS(SELECT 1 FROM users WHERE id=?1)
-ON CONFLICT(user_id,minute,epoch) DO UPDATE SET
- %[1]s=excluded.%[1]s,%[1]s_updated_at=excluded.%[1]s_updated_at
-WHERE %[1]s_updated_at IS NULL OR excluded.%[1]s_updated_at>=%[1]s_updated_at`, column)
+ON CONFLICT(user_id,minute,epoch) DO UPDATE SET `, column) + set + " WHERE " + current
 	return q
+}
+
+// Most one-second flushes revisit an existing minute. Try a direct update
+// to avoid the insert-only capacity trigger. After a skipped observation
+// (e.g. a full table), use one statement per remaining item in this batch.
+func (q minuteSQL) save(ctx context.Context, tx *sql.Tx, m Minute, packed []byte, tryUpdate bool) (bool, error) {
+	exec := func(statement string) (bool, error) {
+		result, err := tx.ExecContext(ctx, statement, m.UserID, m.Minute, m.Epoch, packed, m.UpdatedAt)
+		if err != nil {
+			return false, ErrUnavailable
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return false, ErrUnavailable
+		}
+		return n != 0, nil
+	}
+	if tryUpdate {
+		if updated, err := exec(q.update); updated || err != nil {
+			return updated, err
+		}
+	}
+	return exec(q.upsert)
 }
 
 func (m Minute) values() minutestore.Values {
