@@ -491,6 +491,7 @@ export const duelCopyKeys = {
   'likes.readingDoesNotPauseALiveGame': 'user.games.duel.likes.readingDoesNotPauseALiveGame',
   'likes.guideNavigation': 'user.games.duel.likes.guideNavigation',
   'likes.findAnEntry': 'user.games.duel.likes.findAnEntry',
+  'likes.noMatchingEntries': 'user.games.duel.likes.noMatchingEntries',
   'likes.backToPreviousEntry': 'user.games.duel.likes.backToPreviousEntry',
   'likes.skillVersion': 'user.games.duel.likes.skillVersion',
   'likes.baseCostsAndUses': 'user.games.duel.likes.baseCostsAndUses',

@@ -181,6 +181,34 @@ test('Chinese rules support related reading and versions on a narrow dark screen
   await expect(reader.locator('.likes-flavor figcaption')).toHaveCount(0);
   await expect(reader).not.toContainText('玩梗台词');
   await expect(reader).not.toContainText('Buff ID');
+  const navigation = reader.getByRole('navigation');
+  const search = navigation.getByRole('textbox');
+  const title = reader.locator('.likes-reader-main > h3');
+  const original = await title.textContent();
+  await search.fill('no-such-entry');
+  await expect(navigation.getByRole('button')).toHaveCount(0);
+  await expect(navigation.getByRole('status')).toContainText('清空搜索框');
+  await expect(search).toBeFocused();
+  await expect(title).toHaveText(original!);
+  const fullName = '短效缓存·普攻 · 原版';
+  await search.fill(' ' + fullName + ' ');
+  const result = navigation.getByRole('button', { name: fullName, exact: true });
+  await expect(navigation.getByRole('status')).toHaveCount(0);
+  await search.press('Tab');
+  await expect(result).toBeFocused();
+  await result.press('Enter');
+  await expect(title).toHaveText(fullName);
+  await expect(title).toBeFocused();
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await expect(result).toHaveAttribute('aria-current', 'page');
+  await reader.getByRole('button', { name: '← 返回上一词条' }).click();
+  await expect(title).toHaveText(original!);
+  await expect(search).toHaveValue(' ' + fullName + ' ');
+  await expect(reader.getByRole('button', { name: '蒸馏 II', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await search.fill('');
   await page.screenshot({ path: '../tmp/player-guide-zh-mobile.png' });
   await reader
     .getByRole('navigation')

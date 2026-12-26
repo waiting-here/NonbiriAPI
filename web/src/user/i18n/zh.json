@@ -662,6 +662,7 @@
           "readingDoesNotPauseALiveGame": "点彩色词条查看规则。正式对局不会等你读完，记得看倒计时。",
           "guideNavigation": "词条导航",
           "findAnEntry": "搜索词条",
+          "noMatchingEntries": "没找到词条。请换个词，或清空搜索框查看全部词条。",
           "backToPreviousEntry": "← 返回上一词条",
           "skillVersion": "技能版本",
           "baseCostsAndUses": "基础费用与次数",

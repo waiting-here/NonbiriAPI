@@ -1168,16 +1168,6 @@
 .likes-glossary {
   width: min(66rem, calc(100vw - 1rem));
 }
-.likes-glossary-grid {
-  display: grid;
-  grid-template-columns: 14rem minmax(0, 1fr);
-  gap: 1.5rem;
-}
-.likes-glossary-grid > nav label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
 .likes-glossary-nav {
   max-height: 55vh;
   overflow: auto;
@@ -1190,10 +1180,6 @@
   text-align: left;
   font-size: 0.8rem;
   flex-shrink: 0;
-}
-.likes-glossary-grid article {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 .likes-glossary dl > div {
   margin-bottom: 1rem;
@@ -1466,21 +1452,6 @@
   .likes-outcome-art {
     max-width: 22rem;
     margin: auto;
-    width: 100%;
-  }
-  .likes-glossary-grid {
-    grid-template-columns: 1fr;
-  }
-  .likes-glossary-nav {
-    flex-direction: row;
-    max-height: 8rem;
-    flex-wrap: wrap;
-    overflow: auto;
-  }
-  .likes-glossary-nav button {
-    flex-shrink: 1;
-  }
-  .likes-glossary-grid > nav input {
     width: 100%;
   }
   .likes-event-data {

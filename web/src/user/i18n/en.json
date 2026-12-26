@@ -662,6 +662,7 @@
           "readingDoesNotPauseALiveGame": "Tap a coloured term for its rules. Keep an eye on the clock in a live match.",
           "guideNavigation": "Guide navigation",
           "findAnEntry": "Find an entry",
+          "noMatchingEntries": "No matches. Try another term or clear the search to see all entries.",
           "backToPreviousEntry": "← Back to previous entry",
           "skillVersion": "Skill version",
           "baseCostsAndUses": "Base costs and uses",

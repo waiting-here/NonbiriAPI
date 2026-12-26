@@ -1,11 +1,18 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { DuelDialog } from '../common/duel/Dialog';
 import { useDuelText } from '../common/duel/copy';
 import type { ModeCatalog, Skill } from './catalog';
 import { kindName, resourceName } from './labels';
 import { LikesArt } from './LikesArt';
 import { artRegistry } from './art';
-import { guideLevels, knowledge, levelName, relatedEntries, type GuideLevel } from './knowledge';
+import {
+  entryTitle,
+  guideLevels,
+  knowledge,
+  levelName,
+  relatedEntries,
+  type GuideLevel,
+} from './knowledge';
 import { GuideText } from './GuideText';
 export function SkillCost({ skill }: { readonly skill: Skill }) {
   const text = useDuelText();
@@ -54,17 +61,32 @@ export function Glossary({
   const skill = catalog.skills.find((s) => s.id === selected.id);
   const harness = catalog.harnesses.find((h) => h.id === selected.id);
   const cost = selected.level === 'base' ? skill : catalog.skills.find((s) => s.id === 'PUB41');
-  const entries = [
-    ...catalog.roles.flatMap((r) => (r.passive ? [r.passive] : [])),
-    ...catalog.skills,
-    ...catalog.buffs,
-    ...catalog.harnesses,
-    ...catalog.passives,
-  ];
+  const entries = useMemo(
+    () =>
+      [
+        ...catalog.roles.flatMap((r) => (r.passive ? [r.passive] : [])),
+        ...catalog.skills,
+        ...catalog.buffs,
+        ...catalog.harnesses,
+        ...catalog.passives,
+      ].map(({ id, name }) => {
+        const title = entryTitle(catalog, id, text);
+        return { id, title, name: name.toLocaleLowerCase(), label: title.toLocaleLowerCase() };
+      }),
+    [catalog, text],
+  );
+  const query = search.trim().toLocaleLowerCase();
+  const matches = entries.filter(
+    ({ name, label }) => name.includes(query) || label.includes(query),
+  );
   const focus = () =>
     requestAnimationFrame(() => {
-      heading.current?.focus();
-      heading.current?.scrollIntoView?.({ block: 'nearest' });
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView?.({
+        block: 'center',
+        inline: 'nearest',
+        behavior: 'instant',
+      });
     });
   const inspect = (id: string) => {
     setPath((p) => [...p, { id, level: 'base' }]);
@@ -87,18 +109,17 @@ export function Glossary({
             <input value={search} onChange={(e) => setSearch(e.target.value)} maxLength={80} />
           </label>
           <div className="likes-glossary-nav">
-            {entries
-              .filter((item) => item.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
-              .map((item) => (
-                <button
-                  type="button"
-                  key={item.id}
-                  aria-current={selected.id === item.id ? 'page' : undefined}
-                  onClick={() => inspect(item.id)}
-                >
-                  {knowledge(catalog, item.id, 'base', text).title}
-                </button>
-              ))}
+            {matches.map(({ id, title }) => (
+              <button
+                type="button"
+                key={id}
+                aria-current={selected.id === id ? 'page' : undefined}
+                onClick={() => inspect(id)}
+              >
+                {title}
+              </button>
+            ))}
+            {matches.length === 0 && <p role="status">{text('likes.noMatchingEntries')}</p>}
           </div>
         </nav>
         <article className="likes-reader-main">

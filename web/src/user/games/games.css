@@ -818,13 +818,6 @@ button .game-money__unit {
   .likes-loadout-step .likes-harness-option .likes-art {
     max-height: 6rem;
   }
-  .likes-reader {
-    margin: auto 0 0;
-    width: 100%;
-    max-width: none;
-    --duel-dialog-height: 88dvh;
-    border-radius: var(--nb-radius-card) var(--nb-radius-card) 0 0;
-  }
   .bj-controls,
   .bid-control-panel,
   .rps-action-controls {
