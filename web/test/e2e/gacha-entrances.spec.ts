@@ -684,9 +684,19 @@ for (const language of ['zh', 'en'] as const)
         }
         if (width === 390) {
           const collection = page.locator('.gacha-collection-summary button');
+          const expectClearOfDrawBar = async () => {
+            const target = (await collection.boundingBox())!;
+            const actions = (await page.locator('.gacha-draw-actions').boundingBox())!;
+            expect(target.y + target.height).toBeLessThanOrEqual(actions.y);
+          };
+          await page.keyboard.press('Tab');
           await collection.evaluate((element) => element.scrollIntoView({ block: 'end' }));
           await collection.focus();
           await expect(collection).toBeFocused();
+          await expectClearOfDrawBar();
+          // Scrolling again after focus must keep the same clearance.
+          await collection.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+          await expectClearOfDrawBar();
           if (process.env.NONBIRI_VISUAL_DIR)
             await page.screenshot({
               path: resolve(
@@ -694,9 +704,6 @@ for (const language of ['zh', 'en'] as const)
                 `gacha-upcoming-${language}-${theme}-${width}-focus.png`,
               ),
             });
-          const target = (await collection.boundingBox())!;
-          const actions = (await page.locator('.gacha-draw-actions').boundingBox())!;
-          expect(target.y + target.height).toBeLessThanOrEqual(actions.y);
         }
         guard.assertNone();
       });
