@@ -1,4 +1,5 @@
 import { mapConcurrent } from '@shared/query/mapConcurrent';
+import { UpstreamModelID } from '../UpstreamModelID';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -737,9 +738,10 @@ export function MultiTargetBindingWorkflow({
                       cell: 'meta',
                       render: ([id, row]) => (
                         <div className="nb-stack nb-stack--sm">
-                          <bdi className="mono nb-workflow-id nb-binding-upstream">
-                            {row.upstream_model_id}
-                          </bdi>
+                          <UpstreamModelID
+                            className="mono nb-workflow-id"
+                            value={row.upstream_model_id}
+                          />
                           <BindingServiceEditor
                             guide={row.candidate.binding_guide}
                             source={row.candidate}

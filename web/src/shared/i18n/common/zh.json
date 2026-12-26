@@ -17,6 +17,7 @@
   },
   "common": {
     "inputValue": "已填",
+    "repeatedSpaces": "每个点表示模型 ID 里的一个空格。",
     "deviceDisplay": {
       "density": "显示密度",
       "compact": "紧凑",

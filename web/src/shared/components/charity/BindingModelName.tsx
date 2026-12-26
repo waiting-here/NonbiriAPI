@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { UpstreamModelID } from '../UpstreamModelID';
 import { ModelCallName } from '../ModelCallName';
 
 export function BindingModelName({ value }: { value: string | null }) {
@@ -15,7 +16,7 @@ export function BindingMapping({ model, upstream }: { model: string | null; upst
     <>
       <BindingModelName value={model} />{' '}
       <span className="nb-binding-source">
-        ← <bdi className="mono nb-binding-upstream">{upstream}</bdi>
+        ← <UpstreamModelID className="mono" value={upstream} />
       </span>
     </>
   );

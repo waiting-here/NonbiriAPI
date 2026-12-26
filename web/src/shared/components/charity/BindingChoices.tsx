@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { UpstreamModelID } from '../UpstreamModelID';
 import type {
   DonationSourceSummary,
   ManagedDonationKeySummary,
@@ -151,7 +152,7 @@ export function BindingModelChoice({
   return (
     <>
       <ChoiceRow
-        label={<bdi className="nb-binding-upstream">{entry.upstream_model_id}</bdi>}
+        label={<UpstreamModelID value={entry.upstream_model_id} />}
         checked={selected}
         disabled={disabled}
         onChange={onSelect}

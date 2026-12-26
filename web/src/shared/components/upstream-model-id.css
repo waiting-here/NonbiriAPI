@@ -1,0 +1,14 @@
+.nb-upstream-model {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Show repeated spaces even at a line break. Keep the actual ID intact on copy. */
+.nb-upstream-model__spaces {
+  font-family: var(--nb-font-mono);
+  letter-spacing: normal;
+  word-spacing: normal;
+  white-space: break-spaces;
+  background: radial-gradient(circle, currentColor 0.065em, transparent 0.09em) left center / 1ch
+    100% repeat-x;
+}

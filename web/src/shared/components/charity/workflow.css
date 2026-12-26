@@ -52,9 +52,6 @@ label > .nb-binding-proposal {
 .nb-binding-services {
   word-break: keep-all;
 }
-.nb-binding-upstream {
-  white-space: pre-wrap;
-}
 
 .nb-workflow-price-tools {
   display: grid;

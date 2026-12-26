@@ -3,6 +3,14 @@
   min-width: 0;
 }
 
+.model-limits .nb-fold__title > strong {
+  text-wrap: balance;
+}
+
+.model-limits__editor {
+  container: model-limit-editor / inline-size;
+}
+
 .model-limits__editor > .nb-btn {
   justify-self: start;
 }
@@ -15,6 +23,21 @@
 
 .nb-user-shell .model-limits__editor {
   scroll-margin-top: 6rem;
+}
+
+@container model-limit-editor (width < 8rem) {
+  .model-limits__editor > .nb-actions[role='group'] > .nb-btn {
+    padding-inline: 1%;
+  }
+
+  .model-limits .nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
+    gap: min(var(--nb-space-2), 2%);
+    padding-inline-end: min(var(--nb-space-2), 2%);
+  }
+
+  .model-limits .nb-fold--plain > summary:not(:has(> .nb-fold__heading))::after {
+    margin-left: 0;
+  }
 }
 
 @media (width < 40rem) {

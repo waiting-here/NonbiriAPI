@@ -17,6 +17,7 @@
   },
   "common": {
     "inputValue": "Entered",
+    "repeatedSpaces": "Each dot represents one space in the model ID.",
     "deviceDisplay": {
       "density": "Display density",
       "compact": "Compact",

@@ -155,9 +155,6 @@
 .agent-operation-summary .nb-fold__title strong {
   text-wrap: balance;
 }
-.agent-upstream-model {
-  white-space: pre-wrap;
-}
 .agent-mapping-target {
   display: inline-block;
   vertical-align: top;

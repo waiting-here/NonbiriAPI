@@ -4,6 +4,7 @@ import {
   BindingModelChoice,
 } from './charity/BindingChoices';
 import { BindingRouteGuide, BindingServiceEditor } from './charity/BindingRouteGuide';
+import { UpstreamModelID } from './UpstreamModelID';
 import { Fold, WrappingSelect } from './ui';
 import type { NativeService } from '@shared/nativeServices';
 import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
@@ -970,7 +971,7 @@ function CharityBindingPickerBody({
                         <div className="charity-binding-selection__metadata">
                           <strong>
                             {allSelectedEntries.findIndex(([id]) => id === key) + 1}.{' '}
-                            <bdi className="nb-binding-upstream">{entry.upstream_model_id}</bdi>
+                            <UpstreamModelID value={entry.upstream_model_id} />
                           </strong>
                           <span>
                             {t('common.operations.charity.donationNumber', {

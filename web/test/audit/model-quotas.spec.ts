@@ -101,6 +101,10 @@ async function open(page: Page, role: 'admin' | 'owner' | 'steward') {
     exact: true,
   });
   await expect(action.first()).toBeVisible();
+  // Playwright's text matchers normalize spaces, which can hide identical-looking IDs.
+  const models = fold.locator('tbody .model-limits__model');
+  await expect(models).toHaveCount(data.upstream_models.length);
+  expect((await models.allInnerTexts()).sort()).toEqual([...data.upstream_models].sort());
   const size = page.viewportSize()!;
   try {
     for (const [width, scale] of [
@@ -124,13 +128,17 @@ async function open(page: Page, role: 'admin' | 'owner' | 'steward') {
   return fold;
 }
 async function choose(fold: Locator, model: string, editable: boolean) {
-  await fold
-    .getByRole('row')
-    .filter({ hasText: model })
+  const table = fold.getByRole('table', { name: copy.title });
+  const index = (await table.locator('tbody .model-limits__model').allInnerTexts()).indexOf(model);
+  expect(index).toBeGreaterThanOrEqual(0);
+  await table
+    .locator('tbody tr')
+    .nth(index)
     .getByRole('button', { name: editable ? copy.edit : copy.view, exact: true })
     .click();
   const editor = fold.getByRole('region', { name: model, exact: true });
   await expect(editor).toBeVisible();
+  expect(await editor.locator('h3.model-limits__model').innerText()).toBe(model);
   return editor;
 }
 async function visuals(page: Page, focus: Locator, info: TestInfo, name: string) {

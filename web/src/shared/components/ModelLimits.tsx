@@ -19,6 +19,7 @@ import { responseOutcomeUnknown } from '@shared/operations/api';
 import { displayQuotaAmount, quotaInput, validQuotaInput } from '@shared/utils/quotaAmounts';
 import { isForbidden, isUnauthorized } from '@shared/query/http';
 import { QuotaAmountField } from './QuotaAmountField';
+import { UpstreamModelID } from './UpstreamModelID';
 import { CreditText } from './CreditText';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { RecurringLimits, type RecurringLimitsProps } from './RecurringLimits';
@@ -168,7 +169,10 @@ function ModelLimitList(props: RecurringLimitsProps) {
                       header: t('common.modelLimits.model'),
                       cell: 'title',
                       render: (item) => (
-                        <span className="model-limits__model">{item.upstream_model_id}</span>
+                        <UpstreamModelID
+                          className="model-limits__model"
+                          value={item.upstream_model_id}
+                        />
                       ),
                     },
                     {
@@ -427,7 +431,7 @@ function ModelLimitEditor({
         {t('common.modelLimits.back')}
       </Button>
       <h3 ref={heading} tabIndex={-1} className="model-limits__model">
-        {model}
+        <UpstreamModelID value={model} />
       </h3>
       <p className="nb-small nb-muted">{t('common.modelLimits.keyScope', { key: props.keyId })}</p>
       {read.error ? <ErrorState error={read.error} onRetry={() => void read.refetch()} /> : null}
