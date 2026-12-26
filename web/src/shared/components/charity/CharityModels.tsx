@@ -1597,7 +1597,10 @@ export function ModelsPanel({
     : selectedId && origin
       ? [selectedId, 'from', origin.donation, origin.key].join(':')
       : selectedId;
-  const { listRef, detailRef, remember } = useDetailNavigation(viewID, navigationReady);
+  const { listRef, detailRef, remember } = useDetailNavigation(
+    creating ? 'new' : viewID,
+    creating ? 'after-layout' : !canRead || navigationReady,
+  );
   const capabilityLost = [models.error, detail.error].some(
     (error) => isUnauthorized(error) || isManagementForbidden(error),
   );
@@ -1637,8 +1640,8 @@ export function ModelsPanel({
   }
   return (
     <div
-      className={selectedId ? 'nb-stack nb-detail-target' : 'nb-stack'}
-      ref={selectedId ? detailRef : listRef}
+      className={creating || selectedId ? 'nb-stack nb-detail-target' : 'nb-stack'}
+      ref={creating || selectedId ? detailRef : listRef}
       tabIndex={-1}
     >
       <SectionHead
@@ -1678,16 +1681,18 @@ export function ModelsPanel({
         actions={
           canCreate && !creating && !selectedId ? (
             <button
+              id={manageTriggerId + '-new'}
               type="button"
               className="nb-btn nb-btn--primary"
-              onClick={() =>
+              onClick={(event) => {
+                remember(event.currentTarget);
                 setParams((current) => {
                   const next = new URLSearchParams(current);
                   next.set('model_workspace', 'new');
                   next.delete('charity_model');
                   return next;
-                })
-              }
+                });
+              }}
             >
               {t('common.workflow.newModel')}
             </button>

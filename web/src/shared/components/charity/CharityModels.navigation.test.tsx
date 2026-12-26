@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { Link, Route, Routes, useLocation } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../test/unit/support';
@@ -51,6 +51,56 @@ function KeyManager({ donationID, keyID, onBack, backLabel }: CharityPickerKeyMa
 function Probe() {
   return <output data-testid="location">{useLocation().pathname + useLocation().search}</output>;
 }
+
+it.each([true, false])(
+  'restores the create action when model list access is %s',
+  async (canRead) => {
+    const requests: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input), 'https://example.test');
+      requests.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+      const data = url.pathname.endsWith('/time-context')
+        ? { mode: 'site', offset_minutes: 0 }
+        : {
+            data: [model],
+            next_cursor: null,
+            pagination: { page: '1', page_size: 20, total_items: '1', total_pages: '1' },
+          };
+      return new Response(JSON.stringify(data), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const view = await renderWithProviders(
+      <>
+        <Probe />
+        <ModelsPanel
+          role="steward"
+          accountId="creator"
+          canRead={canRead}
+          renderKeyManager={() => null}
+          renderScopedKeys={() => null}
+        />
+      </>,
+      {
+        station: 'user',
+        role: 'level6',
+        route: '/charity?charity_section=models&model_q=provider',
+      },
+    );
+    const create = () => screen.getByRole('button', { name: 'Create charity model' });
+    create().focus();
+    await view.user.keyboard('{Enter}');
+    const heading = await screen.findByRole('heading', { name: 'Create charity model' });
+    await waitFor(() => expect(heading.closest('[tabindex="-1"]')).toHaveFocus());
+    await view.user.click(screen.getByRole('button', { name: 'Return to list' }));
+    await waitFor(() => expect(create()).toHaveFocus());
+    expect(screen.getByTestId('location')).toHaveTextContent('model_q=provider');
+    const modelRequests = requests.filter((path) => path !== 'GET /api/steward/time-context');
+    if (canRead) expect(modelRequests).toContain('GET /api/steward/charity-models');
+    else expect(modelRequests).toEqual([]);
+  },
+);
 
 it('opens a direct trainee key in model scope and returns to the full log window', async () => {
   const fetchMock = vi.fn(

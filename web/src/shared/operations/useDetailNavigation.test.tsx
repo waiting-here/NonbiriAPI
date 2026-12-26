@@ -8,7 +8,7 @@ function NavigationProbe({
   showTrigger = true,
 }: {
   selection: string;
-  ready: boolean | 'nested';
+  ready: boolean | 'nested' | 'after-layout';
   showTrigger?: boolean;
 }) {
   const { listRef, detailRef, remember } = useDetailNavigation(selection, ready);
@@ -34,6 +34,22 @@ function NavigationProbe({
 }
 
 describe('useDetailNavigation', () => {
+  it.each([true, false])('reveals a form after layout only if it kept focus (%s)', async (move) => {
+    const view = render(<NavigationProbe selection="new" ready={false} />);
+    const target = screen.getByTestId('detail');
+    const scroll = vi.fn();
+    target.scrollIntoView = scroll;
+    view.rerender(<NavigationProbe selection="new" ready="after-layout" />);
+    expect(target).toHaveFocus();
+    expect(scroll).not.toHaveBeenCalled();
+    const other = screen.getByTestId('other');
+    if (move) other.focus();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(move ? other : target).toHaveFocus();
+    if (move) expect(scroll).not.toHaveBeenCalled();
+    else expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+  });
+
   it('leaves a later focus change alone before revealing a tall row', async () => {
     const view = render(<NavigationProbe selection="" ready />);
     const trigger = screen.getByRole('button', { name: 'Open' });

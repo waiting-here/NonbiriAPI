@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useRef } from 'react';
 
+// Tabs can finish laying out after a form mounts, and browser Back can
+// restore an old offset. Never reclaim focus after the reader has moved.
+function revealAfterLayout(target: HTMLElement) {
+  requestAnimationFrame(() => {
+    if (target.isConnected && target.ownerDocument.activeElement === target) {
+      target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    }
+  });
+}
+
 /** Keep details and their originating list reachable after navigation. */
 export function useDetailNavigation<
   ListElement extends HTMLElement = HTMLDivElement,
   DetailElement extends HTMLElement = HTMLDivElement,
->(selection: string, ready: boolean | 'nested' = true) {
+>(selection: string, ready: boolean | 'nested' | 'after-layout' = true) {
   const listNode = useRef<ListElement | null>(null);
   const detailNode = useRef<DetailElement | null>(null);
   const previousSelection = useRef('');
@@ -74,7 +84,8 @@ export function useDetailNavigation<
       const target = detailNode.current;
       if (!target) return;
       target.focus({ preventScroll: true });
-      target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+      if (ready === 'after-layout') revealAfterLayout(target);
+      else target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
     } else {
       const remembered = returnTarget.current;
       const list = listNode.current;
@@ -96,17 +107,8 @@ export function useDetailNavigation<
       // its title offscreen. The station header can occupy up to a third.
       const viewport = Math.min(window.innerHeight, window.visualViewport?.height ?? Infinity);
       const tall = target.getBoundingClientRect().height > (2 * viewport) / 3;
-      if (tall) {
-        // Browser Back can restore an older scroll offset after this effect.
-        // Defer the jump to the next frame, but never pull focus back.
-        requestAnimationFrame(() => {
-          if (target.isConnected && target.ownerDocument.activeElement === target) {
-            target.scrollIntoView?.({ block: 'start', behavior: 'instant' });
-          }
-        });
-      } else {
-        target.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
-      }
+      if (tall) revealAfterLayout(target);
+      else target.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
       returnTarget.current = null;
     }
     pendingNavigation.current = null;
