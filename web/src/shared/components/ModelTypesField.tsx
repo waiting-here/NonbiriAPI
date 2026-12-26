@@ -20,6 +20,18 @@ const COMMON_MODEL_TYPES: ReadonlySet<ModelType> = new Set<ModelType>([
   'images_generations',
 ]);
 
+function ModelTypePath({ type }: { type: ModelType }) {
+  const path = modelTypeGroupPath(type);
+  const split = path.lastIndexOf('/') + 1;
+  return (
+    <code>
+      {path.slice(0, split)}
+      <wbr />
+      {path.slice(split)}
+    </code>
+  );
+}
+
 export function ModelTypesField({
   value,
   onChange,
@@ -46,7 +58,7 @@ export function ModelTypesField({
     <ChoiceRow
       key={type}
       label={t(MODEL_TYPE_GROUP_LABEL_KEYS[modelTypeGroup(type)])}
-      description={<code>{modelTypeGroupPath(type)}</code>}
+      description={<ModelTypePath type={type} />}
       checked={value.some((item) => modelTypeGroup(item) === type)}
       disabled={disabled}
       onChange={(checked) => onChange(setModelTypeGroup(value, type, checked))}

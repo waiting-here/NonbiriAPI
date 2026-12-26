@@ -1,5 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { expectControlsInFrame } from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -690,6 +691,47 @@ for (const width of [390, 1440] as const) {
       const types = editor.getByRole('group', { name: 'Model types' });
       await types.scrollIntoViewIfNeeded();
       await saveScreenshot(page, 'charity-types-' + width + '-' + theme, false);
+      if (width === 390) {
+        await page.setViewportSize({ width: 320, height: 750 });
+        const previous = await page.evaluate(() => {
+          const style = document.documentElement.style;
+          const size = style.fontSize;
+          style.fontSize = '32px';
+          return size;
+        });
+        await types.locator('details:not([open]) > summary').click();
+        const choices = types.locator('.nb-choice-row');
+        await expectControlsInFrame(choices, '.model-types-field');
+        const names = choices.locator('strong');
+        await expect(names.last()).toBeVisible();
+        const broken = await names.evaluateAll((labels) =>
+          labels.flatMap((label) => {
+            const text = label.firstChild!;
+            const range = document.createRange();
+            return Array.from((text.textContent ?? '').matchAll(/[A-Za-z]{3,}/g))
+              .filter((match) => {
+                range.setStart(text, match.index);
+                range.setEnd(text, match.index + match[0].length);
+                return range.getClientRects().length > 1;
+              })
+              .map((match) => match[0]);
+          }),
+        );
+        expect(broken).toEqual([]);
+        const chatPath = choices.first().locator('code');
+        await expect(chatPath).toHaveText('/v1/chat/completions');
+        expect(
+          await chatPath.evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.toString();
+          }),
+        ).toBe('/v1/chat/completions');
+        await page.evaluate((size) => {
+          document.documentElement.style.fontSize = size;
+        }, previous);
+        await page.setViewportSize({ width, height: 900 });
+      }
       await assertPresentation(page, scenario, guard);
     });
   }

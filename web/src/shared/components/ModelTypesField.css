@@ -54,6 +54,23 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@container nb-api-options (width < 12rem) {
+  .model-types-field__choices .nb-choice-row {
+    padding-inline: min(var(--nb-space-2), 3%);
+    column-gap: min(var(--nb-space-2), 3%);
+    row-gap: var(--nb-space-1);
+  }
+  .model-types-field__choices .nb-choice-row__content {
+    display: contents;
+  }
+  .model-types-field__choices .nb-choice-row__content > strong {
+    min-inline-size: 0;
+    text-wrap: balance;
+  }
+  .model-types-field__choices .nb-choice-row__content > span {
+    grid-column: 1 / -1;
+  }
+}
 @container nb-api-options (width >= 64rem) {
   .model-types-field__choices:where([data-count='4']) {
     grid-template-columns: repeat(4, minmax(0, 1fr));
