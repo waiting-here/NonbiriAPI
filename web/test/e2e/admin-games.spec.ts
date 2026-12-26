@@ -1,5 +1,10 @@
 import { expect, test } from './test';
-import { expectReadableNumbers, withEnlargedView } from '../controls';
+import {
+  expectControlsInFrame,
+  expectReadableNumbers,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import {
   assertNoSensitiveBrowserPersistence,
   assertVisibleTabRoundTrip,
@@ -406,6 +411,11 @@ test('pausing games preserves unrelated edits and remembers the previous modules
   await expect(page.getByText(/Enabled before the last pause/)).toContainText('Fishing');
   await fishing.click();
   await expect(page.getByLabel('Worm bait', { exact: true })).toHaveValue('4.25');
+  await withEnlargedView(page, 320, 'text', async () => {
+    const enable = page.getByRole('button', { name: 'Enable master switch' });
+    await expectWholeWords(enable);
+    await expectControlsInFrame(enable, '.admin-game-panel-switch');
+  });
   await page.getByRole('button', { name: 'Done, keep draft', exact: true }).click();
   await page.reload();
   await expect(page.getByText(/Enabled before the last pause/)).toContainText('Fishing');
@@ -540,12 +550,20 @@ test('admin validates quick amount count, duplicates and limits before saving th
   await page.getByRole('button', { name: 'Blackjack Game settings', exact: true }).click();
   const group = page.getByRole('group', { name: 'Quick stake amounts (0–8)' });
   const save = page.getByRole('button', { name: 'Save all changes', exact: true });
+  const remove = group.getByRole('button', { name: /^Remove quick amount/ });
   await expect(group.getByRole('textbox')).toHaveCount(4);
-  for (let i = 0; i < 4; i++)
-    await group
-      .getByRole('button', { name: /^Remove quick amount/ })
-      .first()
-      .click();
+  await withEnlargedView(page, 320, 'text', async () => {
+    const history = page.getByRole('link', { name: 'Blackjack history' });
+    await expect(history).toHaveCount(2);
+    await expectControlsInFrame(history, '.admin-game-links, .admin-game-panel-switch');
+    await expectWholeWords(history);
+    await expectReadableNumbers(group.getByRole('textbox'), '.nb-expandable-panel');
+    await expectControlsInFrame(remove, '.blackjack-quick-stake');
+    await expectWholeWords(remove);
+    await remove.first().click();
+    await expect(group.getByRole('textbox')).toHaveCount(3);
+  });
+  for (let i = 0; i < 3; i++) await remove.first().click();
   for (let i = 0; i < 8; i++) {
     await group.getByRole('button', { name: 'Add quick amount' }).click();
     await group
@@ -875,6 +893,12 @@ test('save all Blue Whale reward bands independently with the shared entry price
   );
   for (const [key, value] of Object.entries(expected))
     if (typeof value === 'string') await entry(key).fill(value);
+  await withEnlargedView(page, 320, 'text', async () => {
+    const rewards = dialog.locator('.whale-rewards__mode input');
+    await expect(rewards).toHaveCount(21);
+    await expectReadableNumbers(rewards, '.whale-rewards');
+    await expectControlsInFrame(dialog.locator('.admin-game-recap'), '.nb-expandable-panel');
+  });
   const visual = process.env.NONBIRI_VISUAL_DIR;
   if (visual) await dialog.screenshot({ path: `${visual}/whale-settings.png` });
   await dialog.getByRole('button', { name: 'Save all changes' }).click();
@@ -1047,6 +1071,14 @@ for (const width of [344, 1440]) {
       await expect(homes).toHaveValue('16');
       await expect(homes).toHaveAccessibleName(/1–128/);
       await expect(visit).toBeInViewport();
+      await withEnlargedView(page, 320, 'text', async () => {
+        const group = page.locator('.whale-admin-group').filter({ has: homes });
+        await expectReadableNumbers(group.locator('input:visible'), '.whale-admin-group');
+        await expectControlsInFrame(
+          group.locator('.nb-fold__body > .nb-btn--link'),
+          '.whale-admin-group',
+        );
+      });
       await search.fill(zh ? '串门' : 'automatic visits');
       await expect(visit).toBeVisible();
       await expect(homes).toBeVisible();

@@ -31,6 +31,14 @@
   padding-block-end: var(--nb-space-3);
   border-block-end: 1px solid var(--nb-color-border);
 }
+.admin-game-panel-switch > .nb-btn {
+  max-inline-size: 100%;
+  block-size: auto;
+  padding-inline: min(0.65rem, 4%);
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
 .game-directory {
   min-inline-size: 0;
   display: grid;

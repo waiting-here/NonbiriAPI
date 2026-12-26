@@ -75,6 +75,15 @@
   font-variant-numeric: tabular-nums;
   scroll-margin-block: 9rem;
 }
+.whale-admin-group .nb-fold__body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.whale-admin-group .nb-fold__body > .nb-btn--link {
+  max-inline-size: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
 .whale-admin-section {
   margin: 0;
   padding: 0;

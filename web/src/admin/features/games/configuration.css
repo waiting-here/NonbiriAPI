@@ -88,6 +88,9 @@
 .admin-games-page .nb-fields__grid > .nb-field--short {
   max-inline-size: none;
 }
+.admin-games-page .nb-expandable-panel :is(legend, h3, .nb-field__label) {
+  text-wrap: balance;
+}
 .admin-games-page .nb-expandable-panel input {
   font-variant-numeric: tabular-nums;
   scroll-margin-block: 7rem;
@@ -105,10 +108,12 @@
 }
 .blackjack-quick-stake {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--nb-space-2);
   align-items: flex-end;
 }
 .blackjack-quick-stake > .nb-field {
+  flex: 1 1 min(100%, 10rem);
   min-inline-size: 0;
 }
 .admin-games-page .nb-expandable-panel .nb-fields.blackjack-amounts > .nb-fields__grid {
@@ -131,6 +136,13 @@
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-sm);
   font-variant-numeric: tabular-nums;
+}
+.admin-game-recap .nb-amount {
+  white-space: normal;
+}
+.admin-game-recap .credit-number {
+  display: inline-block;
+  max-inline-size: 100%;
 }
 .admin-game-recap strong {
   color: var(--nb-color-text);
@@ -208,6 +220,15 @@
 .whale-rewards__mode input {
   text-align: end;
   font-variant-numeric: tabular-nums;
+}
+@container whale-rewards (width < 15rem) {
+  .whale-rewards__mode label {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .whale-rewards__mode input {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
 }
 .whale-rewards__mode + .whale-rewards__mode {
   margin-top: var(--nb-space-3);
