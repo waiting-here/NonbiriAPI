@@ -76,6 +76,17 @@ for (const state of states)
       positions.indexOf('core-card core-account-preferences'),
     );
     expect(positions.at(-1)).toContain('account-delete-panel');
+    if (state.locale === 'en') {
+      await withEnlargedView(page, 844, 'page', async () => {
+        await expect(page.getByRole('heading', { name: 'Appearance strength' })).toBeVisible();
+      });
+      await withEnlargedView(page, 844, 'text', async () => {
+        await expectWholeWords(page.locator('.account-preference-row h3'));
+      });
+      await withEnlargedView(page, 320, 'page', async () => {
+        await expectWholeWords(page.locator('.account-workspace h2, .account-workspace .nb-btn'));
+      });
+    }
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);

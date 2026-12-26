@@ -7,7 +7,17 @@
 .api-access-page #client {
   scroll-margin-top: 6rem;
 }
+.api-access-page :is(h2, h3, .nb-fold__title) {
+  text-wrap: balance;
+}
+@container user-shell (width < 12rem) {
+  .api-client > :is(.nb-panel__head, .nb-panel__body),
+  .api-access-page .personal-automation-guide > .nb-fold > summary {
+    padding-inline: 3%;
+  }
+}
 .api-client > .nb-panel__body {
+  container: api-fields / inline-size;
   gap: 0;
   padding-block: 0;
 }
@@ -231,7 +241,7 @@
 .api-access-page .personal-automation-guide th {
   overflow-wrap: anywhere;
 }
-@media (width >= 48rem) {
+@container api-fields (width >= 34rem) {
   .api-client-row {
     grid-template-columns: minmax(9rem, 11rem) minmax(0, 1fr);
     align-items: baseline;

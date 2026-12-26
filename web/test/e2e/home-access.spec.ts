@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expectWholeWords, withEnlargedView } from '../controls';
+import { expectSingleLineActions, expectWholeWords, withEnlargedView } from '../controls';
 import { USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
@@ -409,6 +409,12 @@ for (const locale of ['en', 'zh'] as const) {
       page.getByRole('heading', { name: locale === 'zh' ? '欢迎使用本站' : 'Welcome to the site' }),
     ).toBeVisible();
     await capture(page, 'home-active', locale, metrics);
+    await withEnlargedView(page, 320, 'page', async () => {
+      await expectWholeWords(
+        page.locator('.home-announcement-meta time'),
+        '\\d+:\\d{2}(?:\\s*[AP]M)?',
+      );
+    });
 
     state.key = true;
     await page.reload();
@@ -429,6 +435,15 @@ for (const locale of ['en', 'zh'] as const) {
     await capture(page, 'api-existing', locale, metrics);
     const picker = page.getByRole('button', {
       name: locale === 'zh' ? '选择模型' : 'Choose a model',
+    });
+    await withEnlargedView(page, 768, 'page', async () => {
+      await expectSingleLineActions(picker);
+      await expectSingleLineActions(page.locator('.api-key-summary > button'));
+    });
+    await withEnlargedView(page, 320, 'page', async () => {
+      const times = page.locator('.api-key-facts time');
+      await expect(times).toHaveCount(2);
+      await expectWholeWords(times, '\\d+年\\d+月\\d+日|\\d+:\\d{2}(?:\\s*[AP]M)?');
     });
     const readCount = state.reads.length;
     await picker.click();

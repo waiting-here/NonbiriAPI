@@ -3,6 +3,15 @@
   width: 100%;
   margin-inline: auto;
 }
+.core-account-preferences {
+  container: account-settings / inline-size;
+}
+.account-workspace :is(h2, h3, .nb-btn, .nb-fold__title) {
+  text-wrap: balance;
+}
+.account-workspace .core-row-actions .nb-btn {
+  word-break: keep-all;
+}
 .account-workspace .account-profile {
   display: block;
 }
@@ -58,6 +67,14 @@
   .account-workspace .core-card {
     padding: var(--nb-space-4) var(--nb-page-gutter);
   }
+}
+@container user-shell (width < 12rem) {
+  .account-workspace .core-card,
+  .account-workspace > .nb-panel > :is(.nb-panel__head, .nb-panel__body) {
+    padding-inline: 3%;
+  }
+}
+@container account-settings (width < 40rem) {
   .account-preference-row {
     flex-wrap: wrap;
     gap: var(--nb-space-2);

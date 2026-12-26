@@ -544,13 +544,6 @@
   }
 }
 
-/* At high zoom use the side gutters for the longest words in the setup
- * guide and the announcements heading. Leave room for the focus ring. */
-@container user-shell (width < 12rem) {
-  .user-main:has(> .home-page) {
-    padding-inline: clamp(2.5%, 50% - 4.55rem, 5%);
-  }
-}
 @container home-dashboard (width < 12rem) {
   .home-intro {
     padding-inline: var(--nb-space-2);

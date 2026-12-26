@@ -175,7 +175,7 @@ export function CoreTime({ value }: { value: number | null }) {
   const { language } = useCoreCopy();
   if (value === null) return <span>—</span>;
   return (
-    <time dateTime={new Date(value * 1000).toISOString()}>
+    <time className="core-time" dateTime={new Date(value * 1000).toISOString()}>
       {new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en', {
         dateStyle: 'medium',
         timeStyle: 'short',

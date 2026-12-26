@@ -17,6 +17,22 @@
   gap: var(--nb-space-6);
 }
 
+/* At high zoom lend some of the page gutter to long headings and actions,
+ * without losing room for the keyboard focus ring. */
+@container user-shell (width < 12rem) {
+  .user-main:has(> :is(.home-page, .account-workspace, .api-access-page)) {
+    padding-inline: clamp(2.5%, 50% - 4.55rem, 5%);
+  }
+}
+
+.core-time {
+  display: inline-block;
+  max-inline-size: 100%;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 .core-model-preview {
   display: grid;
   gap: var(--nb-space-2);
