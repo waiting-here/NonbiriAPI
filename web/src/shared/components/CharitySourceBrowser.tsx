@@ -239,9 +239,11 @@ function SourceSummary({
             <GatewayConnectorLabel value={source.safe_source.connector_type} />
           </span>
         </span>
-        <span className="charity-source-browser__source-address">
-          {source.safe_source.base_url}
-        </span>
+        {source.safe_source.kind === 'mainstream' && (
+          <span className="charity-source-browser__source-address">
+            {source.safe_source.base_url}
+          </span>
+        )}
         <dl className="charity-source-browser__source-counts">
           <div>
             <dt>{t('common.operations.charity.sourceBrowser.donations')}</dt>

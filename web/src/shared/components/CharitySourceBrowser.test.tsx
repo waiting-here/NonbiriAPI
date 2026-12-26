@@ -245,6 +245,49 @@ function currentSearch(): string {
 }
 
 describe('CharitySourceBrowser', () => {
+  it('names each source with exactly one complete endpoint address', async () => {
+    const custom = sourceSummary(sourceA);
+    const channel = sourceSummary(sourceB, 1);
+    const address = custom.safe_source.base_url;
+    const second = address + '/alternate';
+    vi.stubGlobal('fetch', async () =>
+      jsonResponse(
+        page([
+          custom,
+          {
+            ...sourceSummary(`dsg_${'C'.repeat(42)}A`),
+            safe_source: { ...custom.safe_source, base_url: second },
+          },
+          {
+            ...channel,
+            safe_source: {
+              ...channel.safe_source,
+              kind: 'mainstream',
+              channel_id: `mch_${'A'.repeat(22)}`,
+              name: 'Example channel',
+            },
+          },
+        ]),
+      ),
+    );
+    const view = await renderWithProviders(
+      <BrowserHarness role="admin" accountId="admin:one" enabled onOpenDonation={vi.fn()} />,
+      { station: 'admin', role: 'admin', route: '/charity' },
+    );
+    const panel = within(sourcePane(view.container));
+    const provider = await panel.findByRole('button', { name: /Example channel/ });
+    const buttons = panel.getAllByRole('button', { name: /Custom endpoint:/ });
+    expect(buttons).toHaveLength(2);
+    for (const [i, url] of [address, second].entries()) {
+      expect(buttons[i].textContent?.split(url)).toHaveLength(2);
+      expect(buttons[i]).toHaveAccessibleName(/https:\/\/source-0\.example\.test\/v1/);
+      expect(buttons[i]).not.toHaveAccessibleName(/https?:\/\/.*https?:\/\//);
+      expect(buttons[i]).toHaveTextContent('OpenAI-compatible');
+    }
+    expect(provider.textContent?.split(channel.safe_source.base_url)).toHaveLength(2);
+    expect(provider).toHaveAccessibleName(/https:\/\/source-1\.example\.test\/v1/);
+  });
+
   it('resets source scope and key status to all through the visible reset control', async () => {
     const { requests } = installFetch();
     const view = await renderWithProviders(
