@@ -149,18 +149,71 @@ func (s *Service) RecoverBeforeListen(ctx context.Context, now int64, limit int,
 	s.publish(ctx, facts)
 	return host.WorkResult{Processed: max(1, processed), More: more}, nil
 }
+
+// idleDecision checks a single read snapshot. It never authorizes a write.
+// If a new second, a queue, a stop or an action needs attention, the writer
+// samples the clock and finds the current table again after taking its turn.
+func (s *Service) idleDecision(ctx context.Context) (bool, error) {
+	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return false, classify(err)
+	}
+	defer tx.Rollback()
+	var observed int64
+	var v sessionRecord
+	// Keep the predicate for the unique live-table index alongside the phase check.
+	err = tx.QueryRowContext(ctx, `SELECT c.observed_at,s.started_at,s.state_json
+ FROM game_blackjack_sessions s CROSS JOIN game_blackjack_clock c
+ WHERE s.phase IN ('seating','decision') AND s.phase='decision' AND c.id=1
+ AND NOT EXISTS (SELECT 1 FROM game_blackjack_entries WHERE state='waiting')
+ AND NOT EXISTS (SELECT 1 FROM game_blackjack_entries e
+                 WHERE e.session_id=s.id AND (e.pending_json IS NOT NULL OR e.stopped<>0))`).Scan(&observed, &v.StartedAt, &v.StateJSON)
+	if noRows(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	now := s.now().UTC().Unix()
+	if now < 0 || now > maxTime || now != observed || now < v.StartedAt+engine.SeatingSeconds || now >= v.StartedAt+engine.DecisionEnd {
+		return false, nil
+	}
+	// Even a quiet tick must surface invalid configuration or a corrupt deal.
+	if _, err := s.config(ctx, tx); err != nil {
+		return false, err
+	}
+	if _, err := maintenanceOn(ctx, tx); err != nil {
+		return false, err
+	}
+	if _, err := decodeState(v); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *Service) work(ctx context.Context, limit int) (host.WorkResult, error) {
 	if s == nil || s.closed.Load() {
 		return host.WorkResult{}, ErrUnavailable
 	}
 	// Empty tables need no clock write. A new entry arriving after this read
 	// is picked up on the next tick; progress still rechecks under the writer.
-	var pending bool
-	if err := s.readDB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_blackjack_entries WHERE state='waiting') OR EXISTS(SELECT 1 FROM game_blackjack_sessions WHERE phase IN ('seating','decision'))`).Scan(&pending); err != nil {
+	var waiting bool
+	var phase sql.NullString
+	if err := s.readDB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM game_blackjack_entries WHERE state='waiting'),
+ (SELECT phase FROM game_blackjack_sessions WHERE phase IN ('seating','decision'))`).Scan(&waiting, &phase); err != nil {
 		return host.WorkResult{}, err
 	}
-	if !pending {
+	if !waiting && !phase.Valid {
 		return host.WorkResult{}, nil
+	}
+	if !waiting && phase.String == "decision" {
+		idle, err := s.idleDecision(ctx)
+		if err != nil {
+			return host.WorkResult{}, err
+		}
+		if idle {
+			return host.WorkResult{Processed: min(1, limit)}, nil
+		}
 	}
 	tx, now, err := s.begin(ctx)
 	if err != nil {
