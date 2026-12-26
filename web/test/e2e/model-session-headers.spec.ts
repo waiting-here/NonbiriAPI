@@ -245,6 +245,26 @@ for (const kind of ['personal', 'admin', 'steward'] as const) {
             if (format === 'opencode_message' && i === 0 && width === 390) {
               await page.setViewportSize({ width: 320, height: 900 });
               await assertReadableSelection(select);
+              if (locale === 'zh') {
+                await page.evaluate(() => {
+                  document.documentElement.style.fontSize = '32px';
+                });
+                const add = page.getByRole('button', { name: headers.add, exact: true });
+                await assertReadableSelection(select);
+                for (const checkWidth of [320, 1280]) {
+                  await page.setViewportSize({ width: checkWidth, height: 900 });
+                  expect(
+                    await add.evaluate((button) => {
+                      const range = document.createRange();
+                      range.selectNodeContents(button);
+                      return range.getClientRects().length;
+                    }),
+                  ).toBe(1);
+                }
+                await page.evaluate(() => {
+                  document.documentElement.style.removeProperty('font-size');
+                });
+              }
               await page.setViewportSize({ width, height: 900 });
             }
           }

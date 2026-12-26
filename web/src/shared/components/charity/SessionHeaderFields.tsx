@@ -15,6 +15,7 @@ import {
   type StoredSessionHeader,
   type SessionHeaderDraft,
 } from '@shared/sessionHeaders';
+import './SessionHeaderFields.css';
 
 export function SessionHeaderFields({
   value,
@@ -62,6 +63,7 @@ export function SessionHeaderFields({
   return (
     <Fold
       title={t('common.operations.charity.sessionHeaders.title')}
+      className="session-header-fields"
       defaultOpen={value.length > 0}
       summary={t('common.operations.charity.sessionHeaders.saveHelp')}
     >

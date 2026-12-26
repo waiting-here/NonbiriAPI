@@ -1,0 +1,20 @@
+/* These fields can be two disclosures deep in an already narrow editor. */
+.charity-model-editor
+  .nb-fold:has(> .nb-fold__body .session-header-fields)
+  > :is(summary, .nb-fold__body) {
+  padding-inline: min(var(--nb-space-5), 3%);
+}
+.session-header-fields.nb-fold > :is(summary, .nb-fold__body) {
+  padding-inline: clamp(12px, 4%, var(--nb-space-5));
+}
+.session-header-fields :is(.nb-form-actions, legend) .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* A percentage would be resolved only after a shrink-to-fit button was sized. */
+  padding-inline: min(1rem, 3vw);
+}
+.session-header-fields .nb-wrapping-select__label {
+  gap: min(var(--nb-space-2), 2%);
+  padding-inline: min(0.75rem, 2.5%);
+}

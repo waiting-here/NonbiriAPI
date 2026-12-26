@@ -10,6 +10,9 @@
 .charity-management :is(.charity-model-editor, .donation-key-editor) {
   width: 100%;
 }
+.charity-management .card.charity-model-editor {
+  padding-inline: min(clamp(var(--nb-page-gutter), 2.2vw, 1.25rem), 4%);
+}
 /* A row's direct action sets the intrinsic width of its 1% column, even in nested tables. */
 :where(.charity-donations, .economy-donation-card, .charity-management .donation-key-editor)
   .nb-btn:not(td.is-action > *) {
