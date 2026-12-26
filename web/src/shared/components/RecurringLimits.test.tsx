@@ -11,6 +11,7 @@ import {
 import { recurringLimitsKeys } from '@shared/operations/recurringLimits';
 import { renderWithProviders } from '../../../test/unit/support';
 import { RecurringLimits } from './RecurringLimits';
+import { DisplayTimeContext } from './timeContextValue';
 
 const RULE_ID = `qlr_${'A'.repeat(21)}Q`;
 const U128_MAX = ((1n << 128n) - 1n).toString();
@@ -594,9 +595,7 @@ describe('RecurringLimits', () => {
       expect.stringContaining('剩余: 5次'),
     );
     expect(screen.getByText(/此周期从所选时区内首次成功公益调用开始/)).toBeVisible();
-    expect(
-      screen.queryByText('所选时区决定此规则的业务时间；同时显示浏览器当地时间供参考。'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('刷新时间按规则所选时区的日历计算。')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '保存循环限量' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '添加循环规则' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '删除规则' })).not.toBeInTheDocument();
@@ -642,6 +641,51 @@ describe('RecurringLimits', () => {
     expect(screen.getAllByText(/Unsaved new rule/).length).toBeGreaterThan(0);
   });
 
+  it('compares the site offset at each end of a clock change', async () => {
+    const start = Date.UTC(2026, 2, 8, 9, 0) / 1000;
+    const end = start + 3600;
+    installQuotaFetch({
+      role: 'owner',
+      reads: [
+        response({
+          rules: [
+            rule({
+              time_zone: 'America/Los_Angeles',
+              interval: '1h',
+              period_start: start,
+              period_end: end,
+              next_transition_at: end,
+            }),
+          ],
+        }),
+      ],
+    });
+    await renderWithProviders(
+      <DisplayTimeContext.Provider value={{ mode: 'site', offset_minutes: -480 }}>
+        <RecurringLimits role="owner" donationId="7" keyId="8" accountId="account-a" />
+      </DisplayTimeContext.Provider>,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    const period = (await screen.findByText('Current period:')).closest('p')!;
+    expect(period).toHaveTextContent('America/Los_Angeles UTC-8');
+    expect(period).toHaveTextContent('America/Los_Angeles UTC-7');
+    expect(period.textContent?.match(/Site time/g)).toHaveLength(1);
+    expect(period).not.toHaveTextContent('Browser time');
+  });
+
+  it('does not duplicate UTC or an identical reference time', async () => {
+    installQuotaFetch({ role: 'owner' });
+    await renderWithProviders(
+      <DisplayTimeContext.Provider value={{ mode: 'site', offset_minutes: 0 }}>
+        <RecurringLimits role="owner" donationId="7" keyId="8" accountId="account-a" />
+      </DisplayTimeContext.Provider>,
+      { station: 'user', role: 'user', locale: 'en' },
+    );
+    const period = (await screen.findByText('Current period:')).closest('p')!;
+    expect(period.textContent?.match(/\(UTC\)/g)).toHaveLength(2);
+    expect(period).not.toHaveTextContent('Site time');
+  });
+
   it('uses the actual calendar alignment copy and marks unsupported offsets explicitly', async () => {
     installQuotaFetch({
       role: 'owner',
@@ -666,7 +710,7 @@ describe('RecurringLimits', () => {
 
     expect(await screen.findByRole('heading', { name: 'Recurring charity limits' })).toBeVisible();
     expect(
-      screen.getByText(/The selected time zone defines this rule's business time/),
+      screen.getByText(/This rule resets at calendar boundaries in the selected time zone/),
     ).toBeVisible();
     expect(
       screen.queryByText(/This period starts at the first successful charity call/),

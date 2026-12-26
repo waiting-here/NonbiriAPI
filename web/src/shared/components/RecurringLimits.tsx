@@ -1,4 +1,5 @@
 import { SuggestInput } from '@shared/components/ui/SuggestInput';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { FormActions } from '@shared/components/ui/Fields';
 import { Fields } from '@shared/components/ui/Fields';
 import { Field } from '@shared/components/ui/Field';
@@ -284,9 +285,10 @@ function timeValue(
   displayZone: string | null,
 ): string {
   if (epoch === null) return copy.noPeriod;
-  const business = `${localInZone(epoch, zone, locale)} (${zone} ${offsetAt(epoch, zone) ?? copy.offsetUnavailable})`;
-  if (displayZone === zone || (displayZone && offsetAt(epoch, zone) === displayZone))
-    return business;
+  const offset = offsetAt(epoch, zone);
+  const label = zone === 'UTC' ? zone : `${zone} ${offset ?? copy.offsetUnavailable}`;
+  const business = `${localInZone(epoch, zone, locale)} (${label})`;
+  if (displayZone === zone || (displayZone && offset === displayZone)) return business;
   const displayed = `${displayLabel}: ${formatDateTime(epoch)}`;
   return kind === 'period'
     ? copy.periodValue(business, displayed)
@@ -572,25 +574,23 @@ function RuleCard({
             <Fields>
               <Field label={copy.metric} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.metric}
                     disabled={disabled}
                     onChange={(event) =>
                       onChange({ metric: event.target.value as RecurringLimitMetric })
                     }
-                  >
-                    {metricOptions.map((value) => (
-                      <option key={value} value={value}>
-                        {copy.metricValue[value]}
-                      </option>
-                    ))}
-                  </select>
+                    options={metricOptions.map((value) => ({
+                      value,
+                      label: copy.metricValue[value],
+                    }))}
+                  />
                 )}
               </Field>
               <Field label={copy.mode} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.mode}
                     disabled={disabled}
@@ -607,18 +607,13 @@ function RuleCard({
                             },
                       );
                     }}
-                  >
-                    {modeOptions.map((value) => (
-                      <option key={value} value={value}>
-                        {copy.modeValue[value]}
-                      </option>
-                    ))}
-                  </select>
+                    options={modeOptions.map((value) => ({ value, label: copy.modeValue[value] }))}
+                  />
                 )}
               </Field>
               <Field label={copy.interval} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.interval}
                     disabled={disabled}
@@ -640,19 +635,17 @@ function RuleCard({
                             : null,
                       });
                     }}
-                  >
-                    {intervalOptions.map((value) => (
-                      <option key={value} value={value}>
-                        {copy.intervalValue[value]}
-                      </option>
-                    ))}
-                  </select>
+                    options={intervalOptions.map((value) => ({
+                      value,
+                      label: copy.intervalValue[value],
+                    }))}
+                  />
                 )}
               </Field>
               {draft.mode === 'reset' ? (
                 <Field label={copy.alignment} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       value={draft.alignment ?? 'first_success'}
                       disabled={disabled}
@@ -666,13 +659,11 @@ function RuleCard({
                             alignment === 'calendar' && draft.interval === 'week' ? 1 : null,
                         });
                       }}
-                    >
-                      {alignmentOptions.map((value) => (
-                        <option key={value} value={value}>
-                          {copy.alignmentValue[value]}
-                        </option>
-                      ))}
-                    </select>
+                      options={alignmentOptions.map((value) => ({
+                        value,
+                        label: copy.alignmentValue[value],
+                      }))}
+                    />
                   )}
                 </Field>
               ) : null}
@@ -683,39 +674,44 @@ function RuleCard({
                   help={t('recurringLimits.exact.help', { zone: draft.time_zone })}
                 >
                   {(field) => (
-                    <input
-                      {...field}
-                      type="datetime-local"
-                      step="1"
-                      value={draft.anchor_local ?? ''}
-                      disabled={disabled}
-                      onChange={(event) =>
-                        onChange({
-                          anchor_local:
-                            event.target.value.length === 16
-                              ? `${event.target.value}:00`
-                              : event.target.value.slice(0, 19),
-                        })
-                      }
-                    />
+                    <div className="recurring-limits__anchor">
+                      <input
+                        {...field}
+                        type="datetime-local"
+                        step="1"
+                        value={draft.anchor_local ?? ''}
+                        disabled={disabled}
+                        onChange={(event) =>
+                          onChange({
+                            anchor_local:
+                              event.target.value.length === 16
+                                ? `${event.target.value}:00`
+                                : event.target.value.slice(0, 19),
+                          })
+                        }
+                      />
+                      {draft.anchor_local && (
+                        <time dateTime={draft.anchor_local}>
+                          {draft.anchor_local.replace('T', ' ')}
+                        </time>
+                      )}
+                    </div>
                   )}
                 </Field>
               ) : null}
               {calendarWeek ? (
                 <Field label={copy.weekStartsOn} size="short">
                   {(field) => (
-                    <select
+                    <WrappingSelect
                       {...field}
                       value={String(draft.week_starts_on ?? 1)}
                       disabled={disabled}
                       onChange={(event) => onChange({ week_starts_on: Number(event.target.value) })}
-                    >
-                      {[1, 2, 3, 4, 5, 6, 7].map((value) => (
-                        <option key={value} value={value}>
-                          {copy.weekValue(value)}
-                        </option>
-                      ))}
-                    </select>
+                      options={[1, 2, 3, 4, 5, 6, 7].map((value) => ({
+                        value: String(value),
+                        label: copy.weekValue(value),
+                      }))}
+                    />
                   )}
                 </Field>
               ) : null}

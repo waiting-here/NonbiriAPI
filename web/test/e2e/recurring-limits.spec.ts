@@ -8,6 +8,7 @@ import { expect, test, type Page } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
+  assertReadableSelection,
   installURLPersistenceObserver,
   mockPublicConfig,
   mockRoleSession,
@@ -440,6 +441,9 @@ test.describe('recurring limits in the complete charity pages', () => {
               : ['1,234 tokens', '56 tokens', '831,210 tokens', '832,500 tokens'];
           await expect(card.locator('.recurring-limits__metrics dd')).toHaveText(expected);
           const summary = card.locator('.recurring-limits__summary-text');
+          if (locale === 'en' && theme === 'light') {
+            await assertReadableSelection(card.getByLabel('Starts at', { exact: true }));
+          }
           const progress = `${expected[0]} / ${expected[3]}`;
           await expect(summary).toContainText(progress);
           await expect(card.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0.15');
@@ -554,6 +558,78 @@ test.describe('recurring limits in the complete charity pages', () => {
     expect(flow.state.writes).toHaveLength(1);
   });
 
+  test('stewards can read rule counts and presets with enlarged text', async ({
+    context,
+    page,
+  }) => {
+    const flow = await prepare(context, page, 'steward', 'zh', 'light', 320);
+    await flow.open();
+    await flow.expand();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const toolbar = page.locator('.recurring-limits__toolbar');
+    await expect(toolbar.getByText('1/16 条规则')).toBeVisible();
+    const labels = await toolbar.locator('span, button').evaluateAll((nodes) =>
+      nodes
+        .filter((node) => node.childElementCount === 0)
+        .map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return {
+            label: node.textContent,
+            lines: range.getClientRects().length,
+            fits: node.scrollWidth <= node.clientWidth + 1,
+          };
+        }),
+    );
+    expect(labels.map(({ label }) => label)).toContain('添加循环规则');
+    expect(labels.filter(({ lines, fits }) => lines !== 1 || !fits)).toEqual([]);
+    await toolbar.getByRole('button', { name: '添加循环规则' }).click();
+    await expect(toolbar.getByText('2/16 条规则')).toBeVisible();
+    expect(flow.state.writes).toHaveLength(0);
+  });
+
+  test('rule actions stay inside the card beside a wide sidebar', async ({ context, page }) => {
+    const flow = await prepare(context, page, 'admin', 'en', 'light', 1152);
+    await flow.open();
+    await flow.expand();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const card = page.locator('.recurring-limits__rule');
+    const actions = card.locator('.recurring-limits__rule-actions');
+    await expect(actions.getByRole('button', { name: 'Delete rule', exact: true })).toBeVisible();
+    const inside = await card.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return Array.from(node.querySelectorAll('.recurring-limits__rule-actions button')).every(
+        (button) => {
+          const rect = button.getBoundingClientRect();
+          return (
+            rect.left >= box.left &&
+            rect.right <= box.right &&
+            button.scrollWidth <= button.clientWidth + 1
+          );
+        },
+      );
+    });
+    expect(inside).toBe(true);
+    await actions.getByRole('button', { name: 'Delete rule', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    expect(flow.state.writes).toHaveLength(0);
+  });
+
+  test('rule time and reference time have distinct labels', async ({ context, page }) => {
+    const flow = await prepare(context, page, 'admin', 'en', 'light', 1440);
+    await flow.open();
+    await flow.expand();
+    const usage = page.locator('.recurring-limits__usage');
+    await expect(usage).toContainText('Site time');
+    await expect(usage).not.toContainText('browser-local');
+    await expect(usage).not.toContainText('UTC UTC');
+    await expect(usage).toContainText('first successful charity call');
+  });
+
   test('one key keeps the exact reset field and its help inside the rule', async ({
     context,
     page,
@@ -587,6 +663,20 @@ test.describe('recurring limits in the complete charity pages', () => {
       }
       await expect(reset).toHaveValue('2036-10-29T23:59:58');
     }
+    await page.setViewportSize({ width: 320, height: 850 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const local = editor.locator('time[datetime="2036-10-29T23:59:58"]');
+    await expect(local).toBeVisible();
+    await expect(local).toHaveText('2036-10-29 23:59:58');
+    expect(await local.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await reset.fill('2036-10-30T00:01:02');
+    await expect(local).toHaveCount(0);
+    await expect(editor.getByText('2036-10-30 00:01:02', { exact: true })).toBeVisible();
+    await reset.clear();
+    await expect(editor.getByText('2036-10-30 00:01:02', { exact: true })).toHaveCount(0);
+    expect(flow.state.writes).toHaveLength(0);
   });
 
   test('admin adds a one-hour rule while preserving the 5h default and legal mode switches', async ({

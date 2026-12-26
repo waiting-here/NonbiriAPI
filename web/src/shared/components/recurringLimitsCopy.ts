@@ -231,10 +231,9 @@ const en: RecurringLimitsCopy = {
   weekStartValue: (day) => (day === null ? 'not set' : en.weekValue(day)),
   waitingFirstSuccess:
     'Waiting for the first successful charity call. A dispatch or HTTP header does not start this period.',
-  naturalPeriod:
-    "The selected time zone defines this rule's business time. The browser-local time is shown for reference.",
+  naturalPeriod: 'This rule resets at calendar boundaries in the selected time zone.',
   firstSuccessPeriod:
-    'This period starts at the first successful charity call in the selected time zone. The browser-local time is shown for reference.',
+    'This period starts at the first successful charity call in the selected time zone.',
   slidingRecovery:
     'Capacity returns as old usage leaves this sliding window. No fixed reset time is promised.',
   slidingStart: 'Rolling window; no fixed start',
@@ -264,8 +263,7 @@ const zh: RecurringLimitsCopy = {
   accessLost: '当前会话已无法访问这些循环限量，请重新登录后继续。',
   charityOnly:
     '本站的捐赠限量只统计公益调用，不包含自用调用。同一密钥同时用于自用时，实际消耗可能高于本站记录的公益用量，影响限额控制。建议将捐赠密钥与自用密钥分开使用。',
-  privacyNote:
-    '管理员及拥有额度管理权限的协管可以编辑限额。捐赠人可查看自己密钥的限额。',
+  privacyNote: '管理员及拥有额度管理权限的协管可以编辑限额。捐赠人可查看自己密钥的限额。',
   ruleCount: (count) => `${count}/16 条规则`,
   noRules: '此密钥尚未配置循环规则。',
   addRule: '添加循环规则',
@@ -347,8 +345,8 @@ const zh: RecurringLimitsCopy = {
     ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][day - 1] ?? `第 ${day} 天`,
   weekStartValue: (day) => (day === null ? '未设置' : zh.weekValue(day)),
   waitingFirstSuccess: '等待首次成功公益调用；发送或 HTTP 头都不会启动此周期。',
-  naturalPeriod: '所选时区决定此规则的业务时间；同时显示浏览器当地时间供参考。',
-  firstSuccessPeriod: '此周期从所选时区内首次成功公益调用开始；同时显示浏览器当地时间供参考。',
+  naturalPeriod: '刷新时间按规则所选时区的日历计算。',
+  firstSuccessPeriod: '此周期从所选时区内首次成功公益调用开始。',
   slidingRecovery: '旧用量移出滑动窗口后容量恢复，不承诺固定重置时间。',
   slidingStart: '滑动窗口；无固定起算',
   deleteEffect: '删除规则会停止它对新发送调用的约束；已有用量和账务保留。',
