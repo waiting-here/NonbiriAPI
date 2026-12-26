@@ -57,3 +57,74 @@
   flex-wrap: wrap;
   gap: var(--nb-space-2);
 }
+
+.companion-admin-program {
+  min-width: 0;
+  container: companion-program / inline-size;
+}
+.companion-admin-program :where(.nb-toggle__text, .nb-field__label, .nb-fold__title, legend) {
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+#companion-upload-notice {
+  display: block;
+  text-wrap: balance;
+}
+.companion-admin-program .nb-toggle {
+  flex-wrap: wrap;
+  row-gap: var(--nb-space-2);
+}
+.companion-admin-program .nb-toggle__text {
+  flex: 1 1 12.5rem;
+}
+@container companion-program (width < 16rem) {
+  .companion-admin-program .nb-note {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-inline: min(3%, var(--nb-space-2));
+    gap: var(--nb-space-2);
+  }
+  .companion-admin-program .nb-note > span:empty {
+    display: none;
+  }
+  .companion-admin-program .nb-fold > summary {
+    padding-inline: min(var(--nb-space-2), 4%);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--nb-space-1);
+  }
+  .companion-admin-program .nb-fold__heading {
+    display: contents;
+  }
+  .companion-admin-program .nb-fold__title {
+    grid-column: 1 / -1;
+  }
+  .companion-admin-program .nb-fold__body {
+    padding-inline: min(var(--nb-space-2), 4%);
+  }
+  .companion-program-settings {
+    padding-inline: min(var(--nb-space-2), 4%);
+  }
+  .companion-program-settings .nb-btn {
+    padding-inline: var(--nb-space-1);
+    text-wrap: balance;
+  }
+  .companion-program-settings input[type='file'] {
+    padding-inline: var(--nb-space-1);
+  }
+  /* The disabled picker cannot have a file. Avoid showing a fragment of its empty filename. */
+  .companion-program-settings input[type='file']:disabled::file-selector-button {
+    width: 100%;
+    margin-inline: 0 var(--nb-space-3);
+    white-space: normal;
+  }
+}
+@container companion-program (width < 11rem) {
+  .companion-program-settings {
+    padding-inline: 0;
+    border-inline: none;
+    border-radius: 0;
+  }
+  .companion-program-settings > legend {
+    padding-inline: 0;
+  }
+}

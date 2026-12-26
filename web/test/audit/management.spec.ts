@@ -21,6 +21,7 @@ import en from '../../src/user/i18n/en.json' with { type: 'json' };
 import zh from '../../src/user/i18n/zh.json' with { type: 'json' };
 import commonEn from '../../src/shared/i18n/common/en.json' with { type: 'json' };
 import commonZh from '../../src/shared/i18n/common/zh.json' with { type: 'json' };
+import adminEn from '../../src/admin/i18n/en.json' with { type: 'json' };
 import adminZh from '../../src/admin/i18n/zh.json' with { type: 'json' };
 
 type Cookie = { Name: string; Value: string };
@@ -171,6 +172,81 @@ test('operation history keeps status labels and the cleanup scope inside its pan
       await assertReadableSelection(outcome);
       await expect(source).toHaveValue('mainstream_rule');
     });
+  } finally {
+    await context.close();
+  }
+});
+
+test('activity rules fit their sheet and can be abandoned without changing the filter', async ({
+  browser,
+}) => {
+  const context = await session(browser, 'admin', true);
+  const tr = adminEn.admin.activityStats;
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture().admin_url + '/activity-stats');
+    const filters = page.locator('.activity-filters');
+    const login = filters.getByRole('switch', { name: tr.includeLogin, exact: true });
+    const custom = filters.getByRole('button', { name: tr.custom, exact: true });
+    await expect(login).toBeEnabled();
+    const included = await login.isChecked();
+    await withEnlargedView(page, 320, 'text', async () => {
+      await expectControlsInFrame(filters.locator('.nb-toggle'), '.activity-facet');
+      await custom.click();
+      const dialog = page.getByRole('dialog');
+      await dialog.locator('.activity-example').click();
+      const rules = dialog.locator('.activity-rules');
+      const add = rules.getByRole('button', { name: tr.newRule, exact: true });
+      await expect(add).toBeEnabled();
+      await expectControlsInFrame(rules.locator('.activity-actions button'), '.activity-rules');
+      await expectWholeWords(dialog.locator('.activity-builder button'));
+      await add.click();
+      await expect(dialog.getByRole('button', { name: tr.apply, exact: true })).toBeDisabled();
+      await dialog.getByRole('button', { name: tr.cancel, exact: true }).last().click();
+    });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(login).toBeChecked({ checked: included });
+    await expect(filters.locator('.activity-summary')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('locked companion settings stay readable when reopened at high zoom', async ({ browser }) => {
+  const context = await session(browser, 'admin', true);
+  try {
+    const page = await context.newPage();
+    await page.goto(fixture().admin_url + '/games/companions');
+    const uploads = page.locator('.companion-program-settings');
+    const summary = page.locator('details').filter({ has: uploads }).locator('summary').first();
+    await expect(summary).toBeVisible();
+    await expect(uploads).not.toBeVisible();
+    await summary.press('Enter');
+    const version = uploads.getByRole('combobox');
+    await expect(version).toBeDisabled();
+    await expect(uploads.locator('input[type=file]')).toBeDisabled();
+    await expect(uploads.getByRole('button', { name: /compile/i })).toBeDisabled();
+    for (const mode of ['text', 'page'] as const) {
+      await withEnlargedView(page, mode === 'text' ? 320 : 390, mode, async () => {
+        await expectWholeWords(summary);
+        await expectWholeWords(uploads.locator('button, legend'));
+        await expectControlsInFrame(uploads.locator('select, textarea, button'), 'fieldset');
+        // The disabled native picker still lays out its empty filename beyond the button.
+        // Check the visible control itself and its empty, locked state.
+        const picker = uploads.locator('input[type=file]');
+        await expect(picker).toHaveValue('');
+        expect(
+          await picker.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const frame = el.closest('fieldset')!.getBoundingClientRect();
+            return box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.height > 0;
+          }),
+        ).toBe(true);
+        await assertReadableSelection(version);
+      });
+    }
+    await summary.press('Space');
+    await expect(uploads).not.toBeVisible();
   } finally {
     await context.close();
   }
