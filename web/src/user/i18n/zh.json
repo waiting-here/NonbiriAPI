@@ -627,6 +627,7 @@
           "unavailable": "无法使用：{{id}}",
           "name": "{{slotName}}短名",
           "saveName": "保存短名",
+          "nameDraft": "短名草稿",
           "clearName": "清空短名",
           "useUpTo20CharactersWithoutLine": "短名最多20个字符，不含换行或控制字符。",
           "mode": "模式",

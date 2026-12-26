@@ -627,6 +627,7 @@
           "unavailable": "Unavailable: {{id}}",
           "name": "{{slotName}} name",
           "saveName": "Save name",
+          "nameDraft": "Name draft",
           "clearName": "Clear name",
           "useUpTo20CharactersWithoutLine": "Use up to 20 characters, without line breaks or control characters.",
           "mode": "Mode",

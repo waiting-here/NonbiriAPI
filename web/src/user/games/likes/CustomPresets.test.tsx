@@ -202,6 +202,7 @@ describe('account custom presets', () => {
     });
     mount(failing);
     await screen.findByText(/Custom presets could not be loaded/);
+    expect(screen.queryByText('Empty slot')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save to Preset1' })).toBeDisabled();
   });
 
@@ -288,6 +289,50 @@ describe('preset names and summaries', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm overwrite' }));
     await screen.findByText('Preset saved.');
     expect(onLoad).not.toHaveBeenCalled();
+  });
+
+  it('does not submit a short name while the input method is choosing a character', async () => {
+    let item = stored(1);
+    const names: string[] = [];
+    mount(
+      vi.fn(async (_path: string, options: RequestInit) => {
+        if (options.method === 'PATCH') {
+          const name = JSON.parse(options.body as string).name;
+          names.push(name);
+          item = { ...item, revision: '2', name };
+          return response(item);
+        }
+        return response({ capacity: 10, slots: [item] });
+      }),
+    );
+    const input = await screen.findByRole('textbox', { name: 'Preset1 name' });
+    fireEvent.change(input, { target: { value: 'yu' } });
+    expect(fireEvent.keyDown(input, { key: 'Enter', isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 })).toBe(true);
+    fireEvent.change(input, { target: { value: '鱼' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByText('Preset saved.');
+    expect(names).toEqual(['鱼']);
+  });
+
+  it.each([
+    { ...stored(2, '2'), name: 'New' },
+    { ...stored(1, '2'), name: 'Other' },
+  ])('keeps an unsaved name when the rename receipt does not match %#', async (receipt) => {
+    mount(
+      vi.fn(async (_path: string, options: RequestInit) =>
+        options.method === 'PATCH'
+          ? response(receipt)
+          : response({ capacity: 10, slots: [stored(1)] }),
+      ),
+    );
+    const input = await screen.findByRole('textbox', { name: 'Preset1 name' });
+    fireEvent.change(input, { target: { value: 'New' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByRole('alert');
+    expect(screen.queryByText('Preset saved.')).not.toBeInTheDocument();
+    expect(input).toHaveValue('New');
+    expect(screen.getByRole('button', { name: 'Load Preset2' })).toBeDisabled();
   });
 
   it('saves and clears a Unicode short name without loading or changing the stored selection', async () => {

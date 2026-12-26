@@ -119,3 +119,88 @@ for (const locale of ['en', 'zh'] as const) {
     });
   }
 }
+
+test('a stale tab keeps its unsaved name through a conflict and a loadout overwrite', async ({
+  page,
+  context,
+}) => {
+  let saved = {
+    slot: 1,
+    name: 'Before',
+    revision: '9007199254740993',
+    mode: 'quick',
+    loadout: initialSelection(testCatalog.modes.quick),
+    updated_at: 1800000000,
+  };
+  const writes: { method: string; revision: string; name?: string }[] = [];
+  const other = await context.newPage();
+  const tab = async (p: typeof page) => {
+    await p.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+    await mockRoleSession(p, 'user', 'user');
+    await mockPublicConfig(p, 'user');
+    const snapshot = gamesSnapshotWire();
+    snapshot.likes.enabled = true;
+    snapshot.likes.modes.quick.enabled = true;
+    await p.route('**/api/games**', async (route) => {
+      const req = route.request(),
+        path = new URL(req.url()).pathname;
+      if (path === '/api/games') return route.fulfill({ json: snapshot });
+      if (path.endsWith('/catalog')) return route.fulfill({ json: catalogWire() });
+      if (path.endsWith('/state'))
+        return route.fulfill({
+          json: { server_now: 1800000000, current: null, queue: null, latest_result: null },
+        });
+      if (path === '/api/games/likes/loadouts')
+        return route.fulfill({ json: { capacity: 10, slots: [saved] } });
+      if (path !== '/api/games/likes/loadouts/1') return route.fallback();
+      const body = req.postDataJSON();
+      writes.push({ method: req.method(), revision: body.expected_revision, name: body.name });
+      if (body.expected_revision !== saved.revision)
+        return route.fulfill({
+          status: 409,
+          json: { error: { code: 'conflict', message: 'state conflict' } },
+        });
+      saved = {
+        ...saved,
+        name: body.name ?? saved.name,
+        loadout: body.loadout ?? saved.loadout,
+        revision: String(BigInt(saved.revision) + 1n),
+      };
+      return route.fulfill({ json: saved });
+    });
+    await p.setViewportSize({ width: 1120, height: 820 });
+    await p.goto(USER_ORIGIN + '/games/likes');
+    const card = p.locator('.likes-custom-preset').first();
+    const input = card.getByRole('textbox');
+    await expect(input).toHaveValue('Before');
+    return { card, input };
+  };
+  const a = await tab(page);
+  const b = await tab(other);
+  await b.input.fill('Unsaved 🐟');
+  await a.input.fill('From A');
+  await a.input.press('Enter');
+  await expect(a.card.locator('strong').first()).toHaveText('From A');
+  await b.input.press('Enter');
+  await expect(other.getByText(/Custom presets changed elsewhere/)).toBeVisible();
+  await expect(b.card.locator('strong').first()).toHaveText('From A');
+  await expect(b.input).toHaveValue('Unsaved 🐟');
+  await b.card.getByRole('button', { name: 'Overwrite Preset1' }).click();
+  await other.getByRole('button', { name: 'Confirm overwrite' }).click();
+  await expect(other.getByText('Preset saved.', { exact: true })).toBeVisible();
+  await expect(b.input).toBeEnabled();
+  expect(saved.name).toBe('From A');
+  expect(writes).toEqual([
+    { method: 'PATCH', revision: '9007199254740993', name: 'From A' },
+    { method: 'PATCH', revision: '9007199254740993', name: 'Unsaved 🐟' },
+    { method: 'PUT', revision: '9007199254740994', name: undefined },
+  ]);
+  await expect(b.input).toHaveValue('Unsaved 🐟');
+  await expect(b.input).toHaveAccessibleDescription('Name draft');
+  await b.card.getByRole('button', { name: 'Save name' }).click();
+  await expect(b.card.locator('strong').first()).toHaveText('Unsaved 🐟');
+  await expect(b.input).toHaveAccessibleDescription('');
+  expect(writes).toHaveLength(4);
+  expect(writes[3]).toEqual({ method: 'PATCH', revision: '9007199254740995', name: 'Unsaved 🐟' });
+  await other.close();
+});

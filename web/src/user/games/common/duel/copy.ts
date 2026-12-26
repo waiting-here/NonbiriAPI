@@ -450,6 +450,7 @@ export const duelCopyKeys = {
   'likes.unavailable': 'user.games.duel.likes.unavailable',
   'likes.name': 'user.games.duel.likes.name',
   'likes.saveName': 'user.games.duel.likes.saveName',
+  'likes.nameDraft': 'user.games.duel.likes.nameDraft',
   'likes.clearName': 'user.games.duel.likes.clearName',
   'likes.useUpTo20CharactersWithoutLine': 'user.games.duel.likes.useUpTo20CharactersWithoutLine',
   'likes.mode': 'user.games.duel.likes.mode',
