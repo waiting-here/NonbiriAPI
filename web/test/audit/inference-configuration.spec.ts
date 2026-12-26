@@ -686,8 +686,13 @@ test('modality prices, long-context rewards, template application and search-uni
     await page.getByRole('button', { name: workflow.openPriceReference, exact: true }).click();
     await fold(page, workflow.templates);
     const tools = page.getByRole('region', { name: workflow.priceReferencePanel, exact: true });
-    await tools.getByPlaceholder(workflow.templateSearch).fill(updated.name);
-    await tools.getByPlaceholder(workflow.templateSearch).press('Enter');
+    const templateSearch = tools.getByRole('searchbox', {
+      name: workflow.searchTemplates,
+      exact: true,
+    });
+    await expect(templateSearch).toHaveAccessibleDescription(workflow.templateSearch);
+    await templateSearch.fill(updated.name);
+    await templateSearch.press('Enter');
     await tools
       .getByRole('row')
       .filter({ hasText: updated.name })

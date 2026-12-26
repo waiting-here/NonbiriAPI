@@ -84,7 +84,7 @@ function ModelPriceReference({ role, onApply, onCapabilityLoss }: PriceToolsProp
         appliedValue={q}
         query={query}
         activeCount={q ? 1 : 0}
-        label={t('common.search')}
+        label={t('common.operations.charity.searchModels')}
         value={draft}
         onChange={setDraft}
         trim
@@ -92,7 +92,7 @@ function ModelPriceReference({ role, onApply, onCapabilityLoss }: PriceToolsProp
           setDraft('');
           setQ('');
         }}
-        placeholder={t('common.workflow.modelSearch')}
+        searchHelp={t('common.workflow.modelSearch')}
         onSubmit={setQ}
       />
       <div {...pager.results(t('common.workflow.reference'))} className="nb-stack">
@@ -202,7 +202,7 @@ function PriceTemplates({
         appliedValue={q}
         query={query}
         activeCount={q ? 1 : 0}
-        label={t('common.search')}
+        label={t('common.workflow.searchTemplates')}
         value={draft}
         onChange={setDraft}
         trim
@@ -210,7 +210,7 @@ function PriceTemplates({
           setDraft('');
           setQ('');
         }}
-        placeholder={t('common.workflow.templateSearch')}
+        searchHelp={t('common.workflow.templateSearch')}
         onSubmit={setQ}
       />
       {canManageTemplates ? (

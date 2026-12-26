@@ -1728,7 +1728,7 @@ export function ModelsPanel({
             }}
             onSubmit={(term) => updateFilters(term)}
             label={t('common.operations.charity.searchModels')}
-            placeholder={t('common.workflow.modelSearch')}
+            searchHelp={t('common.workflow.modelSearch')}
             value={queryDraft}
             onChange={setQueryDraft}
             trim

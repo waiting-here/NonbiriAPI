@@ -1,6 +1,11 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expectControlsInFrame, expectSingleLineActions } from '../controls';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN } from './ports';
 import { assertReadableSelection, mockPublicConfig, mockRoleSession } from './support';
@@ -190,7 +195,14 @@ for (const width of [1440, 390])
       } else {
         await expect(page.locator('.nb-workflow-price-editor')).toBeVisible();
       }
-      await page.getByRole('button', { name: 'Maintain price templates', exact: true }).click();
+      const maintain = page.getByRole('button', { name: 'Maintain price templates', exact: true });
+      if (width === 390) {
+        await withEnlargedView(page, 320, 'text', async () => {
+          await expectWholeWords(maintain);
+          await expectControlsInFrame(maintain, '.nb-workflow-price-reference');
+        });
+      }
+      await maintain.click();
       await expect(page.getByRole('alertdialog')).toHaveCount(0);
       await expect(
         page.getByRole('heading', { name: 'Price templates', exact: true }),
@@ -226,13 +238,26 @@ for (const width of [1440, 390])
         });
         await page.setViewportSize({ width, height: 900 });
       }
-      await templateList.getByPlaceholder('Search template name or description').fill('Template');
+      const search = templateList.getByRole('searchbox', {
+        name: 'Search price templates',
+        exact: true,
+      });
+      if (width === 1440) {
+        const submit = templateList.getByRole('button', { name: 'Search', exact: true });
+        const top = async (control: typeof search) =>
+          control.evaluate((element) => element.getBoundingClientRect().top);
+        expect(Math.abs((await top(search)) - (await top(submit)))).toBeLessThanOrEqual(1);
+      }
+      await search.fill('Template');
+      const scope = 'Template name or description';
+      await expect(search).toHaveAccessibleDescription(scope);
+      await expect(templateList.getByText(scope, { exact: true })).toBeVisible();
       const searched = page.waitForResponse(
         (response) =>
           new URL(response.url()).pathname === '/admin/api/charity-price-templates' &&
           new URL(response.url()).searchParams.get('q') === 'Template',
       );
-      await templateList.getByPlaceholder('Search template name or description').press('Enter');
+      await search.press('Enter');
       expect((await searched).ok()).toBe(true);
       const pager = page.getByRole('navigation', { name: 'Pagination' });
       await expect(pager.getByRole('textbox')).toBeEnabled();

@@ -209,8 +209,8 @@ export function PriceTemplateManagement({
               filter('', 'all');
             }}
             onSubmit={(term) => filter(term)}
-            label={t('common.search')}
-            placeholder={t('common.workflow.templateSearch')}
+            label={t('common.workflow.searchTemplates')}
+            searchHelp={t('common.workflow.templateSearch')}
             value={searchText}
             onChange={setSearch}
             trim

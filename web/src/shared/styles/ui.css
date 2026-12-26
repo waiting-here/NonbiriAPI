@@ -1154,7 +1154,8 @@
   .nb-filter__row:has(> .nb-filter__search > .nb-field--filter ~ .nb-field--filter):has(
       > .nb-filter__search > .nb-field--filter > .nb-field__messages:not(:empty)
     )
-    :is(> .nb-filter__search > .nb-filter__actions, > .nb-filter__more > summary) {
+    > :is(.nb-filter__search, .nb-filter__more)
+    > :is(.nb-filter__actions, summary) {
     margin-top: calc(var(--nb-font-size-sm) * 1.4 + var(--nb-space-1));
   }
 }

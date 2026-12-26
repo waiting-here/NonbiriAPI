@@ -111,7 +111,8 @@ describe('independent price-template management', () => {
   it('allows resetting an invalid search without clearing the field silently', async () => {
     fixtures(async () => json(template));
     const { user } = await open('/?charity_section=templates');
-    const input = await screen.findByRole('searchbox', { name: 'Search' });
+    const input = await screen.findByRole('searchbox', { name: 'Search price templates' });
+    expect(input).toHaveAccessibleDescription('Template name or description');
     await user.click(input);
     await user.paste('a'.repeat(129));
     expect(input).toHaveAccessibleDescription(/128/);

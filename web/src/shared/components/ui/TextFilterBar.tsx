@@ -8,6 +8,7 @@ import { FilterBar } from './FilterBar';
 type Props = Omit<ComponentProps<typeof FilterBar>, 'search' | 'onSubmit'> & {
   label: string;
   placeholder?: string;
+  searchHelp?: ReactNode;
   value: string;
   appliedValue: string;
   otherFiltersChanged?: boolean;
@@ -37,6 +38,7 @@ export function RepeatedFilterError({ onClear }: { onClear: () => void }) {
 export function TextFilterBar({
   label,
   placeholder,
+  searchHelp,
   value,
   appliedValue,
   otherFiltersChanged = false,
@@ -73,7 +75,7 @@ export function TextFilterBar({
       onSubmit={() => onSubmit(query)}
       search={
         <>
-          <Field label={label} error={error}>
+          <Field label={label} help={searchHelp} error={error}>
             {(field) => (
               <input
                 {...field}

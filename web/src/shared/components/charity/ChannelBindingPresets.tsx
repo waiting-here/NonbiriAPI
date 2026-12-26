@@ -687,7 +687,7 @@ function PresetTargetPicker({
         }}
         onSubmit={setQ}
         label={t('common.operations.charity.searchModels')}
-        placeholder={t('common.workflow.modelSearch')}
+        searchHelp={t('common.workflow.modelSearch')}
         value={draft}
         onChange={setDraft}
         trim

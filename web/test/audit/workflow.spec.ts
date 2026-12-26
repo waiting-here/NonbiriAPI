@@ -375,7 +375,8 @@ test('approve pending content, page 240 targets and bind 144 cross-page selectio
         !url.searchParams.has('binding_use') &&
         !url.searchParams.has('binding_service'),
     );
-    const search = page.getByPlaceholder(workflow.modelSearch);
+    const search = page.getByRole('searchbox', { name: operations.searchModels, exact: true });
+    await expect(search).toHaveAccessibleDescription(workflow.modelSearch);
     await search.fill('workflow');
     await search.press('Enter');
     const pager = page.getByRole('navigation', { name: common.common.pagination }).last();
@@ -668,8 +669,13 @@ test('edit keeps its identity through complete template and model-reference fill
       .filter({ has: page.getByText(workflow.reference, { exact: true }) })
       .click();
     const reference = page.getByRole('region', { name: workflow.priceReferencePanel, exact: true });
-    await reference.getByPlaceholder(workflow.modelSearch).fill('workflow/model-240');
-    await reference.getByPlaceholder(workflow.modelSearch).press('Enter');
+    const modelSearch = reference.getByRole('searchbox', {
+      name: operations.searchModels,
+      exact: true,
+    });
+    await expect(modelSearch).toHaveAccessibleDescription(workflow.modelSearch);
+    await modelSearch.fill('workflow/model-240');
+    await modelSearch.press('Enter');
     await reference
       .getByRole('table', { name: workflow.reference })
       .getByRole('button', { name: workflow.viewPrice, exact: true })

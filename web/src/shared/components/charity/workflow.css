@@ -82,6 +82,10 @@
 }
 
 @container price-reference (width < 16rem) {
+  .nb-workflow-price-tools .nb-form > .nb-btn {
+    padding-inline: var(--nb-space-1);
+    text-wrap: balance;
+  }
   .nb-workflow-price-tools > .nb-fold:not(.nb-fold--plain) > :is(summary, .nb-fold__body) {
     padding-inline: min(var(--nb-space-2), 4%);
   }

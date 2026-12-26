@@ -306,8 +306,13 @@ test('complete templates keep false, zero and empty periods through conflict rec
       .filter({ has: level6.getByText(workflow.templates, { exact: true }) });
     await templates.click();
     const tools = level6.getByRole('region', { name: workflow.priceReferencePanel, exact: true });
-    await tools.getByPlaceholder(workflow.templateSearch).fill(template.name);
-    await tools.getByPlaceholder(workflow.templateSearch).press('Enter');
+    const templateSearch = tools.getByRole('searchbox', {
+      name: workflow.searchTemplates,
+      exact: true,
+    });
+    await expect(templateSearch).toHaveAccessibleDescription(workflow.templateSearch);
+    await templateSearch.fill(template.name);
+    await templateSearch.press('Enter');
     await tools
       .getByRole('row')
       .filter({ hasText: template.name })
