@@ -7,6 +7,7 @@ import userCopy from '../../src/user/i18n/en.json' with { type: 'json' };
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertResponsiveOperationTables,
+  assertReadableSelection,
   collectConsoleViolations,
   mockJson,
   mockPublicConfig,
@@ -877,7 +878,7 @@ test('many personal endpoints, keys and models preserve cross-page selections wi
             .map((entry) => ({
               id: entry.connection_id,
               name: entry.note,
-              display_name: entry.note,
+              display_name: entry.note + ' · service ' + entry.connection_id,
               primary_entry: { id: entry.id, base_url: entry.base_url, note: entry.note },
               note: '',
               revision: '1',
@@ -932,6 +933,8 @@ test('many personal endpoints, keys and models preserve cross-page selections wi
   await serviceSearch.fill('Endpoint 50 —');
   await expect(service.locator('option')).toHaveCount(2);
   await service.selectOption('50');
+  await expect(service.locator('option:checked')).toHaveText(/ · service 50$/);
+  await assertReadableSelection(service);
   const keys = picker.getByRole('region', { name: 'Keys', exact: true });
   await expect(keys.locator('.personal-binding-picker__choice')).toHaveCount(50);
   await keys.getByRole('button', { name: 'Next', exact: true }).click();
@@ -946,9 +949,13 @@ test('many personal endpoints, keys and models preserve cross-page selections wi
   await expect(service.locator('option')).toHaveCount(51);
   await servicePages.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(service.locator('option')).toHaveCount(13);
+  await expect(service.locator('option:checked')).toHaveText(/ · service 50$/);
+  await assertReadableSelection(service);
   await serviceSearch.fill('Endpoint 61 —');
   await expect(service.locator('option')).toHaveCount(3);
   await service.selectOption('61');
+  await expect(service.locator('option:checked')).toHaveText(/ · service 61$/);
+  await assertReadableSelection(service);
   await keys.getByRole('button', { name: /^Key 1 ·/ }).click();
   await expect(results.getByRole('button', { name: 'Previous', exact: true })).toBeDisabled();
   await results.getByRole('checkbox', { name: /^model-2-/ }).check();

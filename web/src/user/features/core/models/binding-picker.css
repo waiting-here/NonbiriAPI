@@ -47,6 +47,11 @@
 .personal-binding-picker__models {
   align-content: start;
 }
+.personal-binding-picker__service {
+  grid-column: 1 / -1;
+  min-width: 0;
+  max-inline-size: 48rem;
+}
 .personal-binding-picker .nb-filter {
   padding: 0;
 }

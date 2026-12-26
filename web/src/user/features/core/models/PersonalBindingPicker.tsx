@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChoiceRow, Field, FilterBar, Fold, Note, Segmented } from '@shared/components/ui';
+import {
+  ChoiceRow,
+  Field,
+  FilterBar,
+  Fold,
+  Note,
+  Segmented,
+  WrappingSelect,
+} from '@shared/components/ui';
 import { ConnectionUnavailable } from '@shared/components/ConnectionUnavailable';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { useSearchError } from '@shared/operations/useSearchError';
@@ -354,10 +362,13 @@ export function PersonalBindingPicker({
           </Field>
         }
         secondary={
-          <div {...servicePager.results(copy.filterService)}>
+          <div
+            {...servicePager.results(copy.filterService)}
+            className="personal-binding-picker__service"
+          >
             <Field label={copy.filterService}>
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   value={service?.id ?? ''}
                   disabled={locked || !servicesFilter.ready || services.isFetching}
@@ -366,17 +377,17 @@ export function PersonalBindingPicker({
                       services.data?.data.find((row) => row.id === event.target.value) ?? null;
                     chooseService(next);
                   }}
-                >
-                  <option value="">{copy.allServices}</option>
-                  {service && !services.data?.data.some((row) => row.id === service.id) ? (
-                    <option value={service.id}>{service.display_name}</option>
-                  ) : null}
-                  {services.data?.data.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.display_name}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: copy.allServices },
+                    ...(service && !services.data?.data.some((row) => row.id === service.id)
+                      ? [{ value: service.id, label: service.display_name }]
+                      : []),
+                    ...(services.data?.data.map((row) => ({
+                      value: row.id,
+                      label: row.display_name,
+                    })) ?? []),
+                  ]}
+                />
               )}
             </Field>
           </div>
