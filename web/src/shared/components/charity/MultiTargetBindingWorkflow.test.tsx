@@ -219,8 +219,15 @@ describe('multi-target donation binding recovery', () => {
     await view.user.click(responses);
     await view.user.click(screen.getByRole('button', { name: 'Add 2 connections' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(dialog).toHaveTextContent('[公益]provider/uni ← uni · chat_completions');
-    expect(dialog).toHaveTextContent('[公益]provider-b/dup ← dup · chat_completions, responses');
+    expect(dialog).toHaveTextContent('[公益]provider/uni ← uni · Chat completions');
+    expect(dialog).toHaveTextContent('[公益]provider-b/dup ← dup · Chat completions, Responses');
+    expect(dialog.querySelector('[title="chat_completions, responses"]')).toHaveTextContent(
+      'Chat completions, Responses',
+    );
+    expect(Array.from(dialog.querySelectorAll('bdi'), (node) => node.textContent)).toEqual([
+      'uni',
+      'dup',
+    ]);
     expect(write).not.toHaveBeenCalled();
   });
   it('rereads at most four targets together and keeps deleted targets removable in order', async () => {
@@ -271,7 +278,9 @@ describe('multi-target donation binding recovery', () => {
       await act(async () => queued.splice(0).forEach((finish) => finish()));
     }
     const selected = within(screen.getByRole('region', { name: 'Selected connections' }));
-    await waitFor(() => expect(selected.getByText(/Target 1 ·/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(selected.getAllByRole('row')[1]).toHaveTextContent('Target 1 · Charity model deleted'),
+    );
     expect(peak).toBe(4);
     expect(
       selected

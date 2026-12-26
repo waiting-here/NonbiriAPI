@@ -31,6 +31,8 @@ import {
   type CandidateFilters,
   type CharitySelection,
 } from '../CharityBindingPicker';
+import { NATIVE_SERVICE_LABEL_KEYS } from '@shared/nativeServices';
+import { BindingMapping, BindingModelName } from './BindingModelName';
 import { BindingServiceEditor } from './BindingRouteGuide';
 import { DonationKeyModels } from '../DonationKeyModels';
 import { DraftLeaveGuard } from './DraftLeaveScope';
@@ -423,11 +425,19 @@ export function MultiTargetBindingWorkflow({
           submitBasket();
         }}
       >
-        <ul>
+        <ul className="nb-workflow-id nb-binding-mappings">
           {entries.map(([id, row]) => (
             <li key={id}>
-              {row.full_name} ← {row.upstream_model_id} ·{' '}
-              {row.candidate.selected_native_services?.join(', ')}
+              <BindingMapping model={row.full_name} upstream={row.upstream_model_id} />{' '}
+              <span
+                className="nb-binding-services"
+                title={row.candidate.selected_native_services?.join(', ')}
+              >
+                ·{' '}
+                {row.candidate.selected_native_services
+                  ?.map((service) => t(NATIVE_SERVICE_LABEL_KEYS[service]))
+                  .join(', ')}
+              </span>
             </li>
           ))}
         </ul>
@@ -463,7 +473,9 @@ export function MultiTargetBindingWorkflow({
           <Button type="button" variant="ghost" disabled={locked} onClick={() => setTarget(null)}>
             {t('common.bindingBatch.backTargets')}
           </Button>
-          <h2 className="nb-workflow-id">{target.full_name}</h2>
+          <h2>
+            <BindingModelName value={target.full_name} />
+          </h2>
           <CharityModelScope modelID={role === 'steward' ? target.charity_model_id : undefined}>
             <CharityBindingPicker
               key={target.charity_model_id}
@@ -573,7 +585,9 @@ export function MultiTargetBindingWorkflow({
                         )
                       }
                     />
-                    {row.full_name} ← {row.upstream_model_id}
+                    <span className="nb-binding-proposal nb-workflow-id">
+                      <BindingMapping model={row.full_name} upstream={row.upstream_model_id} />
+                    </span>
                   </label>
                 );
               })}
@@ -619,7 +633,9 @@ export function MultiTargetBindingWorkflow({
                         mobileLabel: t('common.workflow.model'),
                         cell: 'title',
                         render: (row) => (
-                          <strong className="nb-workflow-id">{row.full_name}</strong>
+                          <strong>
+                            <BindingModelName value={row.full_name} />
+                          </strong>
                         ),
                       },
                       {
@@ -709,7 +725,7 @@ export function MultiTargetBindingWorkflow({
                       cell: 'title',
                       render: ([, row]) => (
                         <span className="nb-workflow-id">
-                          {row.full_name}
+                          <BindingModelName value={row.full_name} />
                           {row.unavailable ? ` · ${t('common.bindingPresets.deletedTarget')}` : ''}
                         </span>
                       ),
@@ -721,7 +737,9 @@ export function MultiTargetBindingWorkflow({
                       cell: 'meta',
                       render: ([id, row]) => (
                         <div className="nb-stack nb-stack--sm">
-                          <span className="mono nb-workflow-id">{row.upstream_model_id}</span>
+                          <bdi className="mono nb-workflow-id nb-binding-upstream">
+                            {row.upstream_model_id}
+                          </bdi>
                           <BindingServiceEditor
                             guide={row.candidate.binding_guide}
                             source={row.candidate}

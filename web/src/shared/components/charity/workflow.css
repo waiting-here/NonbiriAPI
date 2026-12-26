@@ -32,14 +32,25 @@
   overflow-wrap: anywhere;
 }
 
-.nb-preset-mappings {
+.nb-binding-mappings {
   padding-inline-start: 1.25rem;
 }
-.nb-binding-model {
+label > .nb-binding-proposal {
+  display: block;
+}
+.charity-binding-picker .nb-fold__title > strong {
+  text-wrap: balance;
+}
+.nb-binding-model,
+.nb-binding-source,
+.nb-binding-services {
   display: inline-block;
   max-width: 100%;
   vertical-align: top;
   text-wrap: balance;
+}
+.nb-binding-services {
+  word-break: keep-all;
 }
 .nb-binding-upstream {
   white-space: pre-wrap;

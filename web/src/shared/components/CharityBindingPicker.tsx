@@ -970,7 +970,7 @@ function CharityBindingPickerBody({
                         <div className="charity-binding-selection__metadata">
                           <strong>
                             {allSelectedEntries.findIndex(([id]) => id === key) + 1}.{' '}
-                            {entry.upstream_model_id}
+                            <bdi className="nb-binding-upstream">{entry.upstream_model_id}</bdi>
                           </strong>
                           <span>
                             {t('common.operations.charity.donationNumber', {

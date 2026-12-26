@@ -151,7 +151,7 @@ export function BindingModelChoice({
   return (
     <>
       <ChoiceRow
-        label={entry.upstream_model_id}
+        label={<bdi className="nb-binding-upstream">{entry.upstream_model_id}</bdi>}
         checked={selected}
         disabled={disabled}
         onChange={onSelect}

@@ -9,3 +9,14 @@ export function BindingModelName({ value }: { value: string | null }) {
     </span>
   );
 }
+
+export function BindingMapping({ model, upstream }: { model: string | null; upstream: string }) {
+  return (
+    <>
+      <BindingModelName value={model} />{' '}
+      <span className="nb-binding-source">
+        ← <bdi className="mono nb-binding-upstream">{upstream}</bdi>
+      </span>
+    </>
+  );
+}

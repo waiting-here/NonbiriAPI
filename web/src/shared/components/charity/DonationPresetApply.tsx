@@ -29,7 +29,7 @@ import { useStationSessionSnapshot } from '@shared/query/useStationSessionSnapsh
 import { EmptyState, ErrorState, LoadingState } from '../States';
 import { Button, DataTable, TextFilterBar, Fold, Note, OutcomeNote, StatusBadge } from '../ui';
 import { BindingBatchResults, type BindingResultLabel } from './BindingBatchResults';
-import { BindingModelName } from './BindingModelName';
+import { BindingMapping } from './BindingModelName';
 import { DraftLeaveGuard } from './DraftLeaveScope';
 
 interface Submission {
@@ -341,11 +341,10 @@ function ApplyBody({
           <p>
             {t('common.bindingPresets.applyHelp', { name, count: preset.data.mappings.length })}
           </p>
-          <ul className="nb-workflow-id nb-preset-mappings">
+          <ul className="nb-workflow-id nb-binding-mappings">
             {preset.data.mappings.map((mapping) => (
               <li key={JSON.stringify([mapping.charity_model_id, mapping.upstream_model_id])}>
-                <BindingModelName value={mapping.full_name} /> ←{' '}
-                <bdi className="mono nb-binding-upstream">{mapping.upstream_model_id}</bdi>
+                <BindingMapping model={mapping.full_name} upstream={mapping.upstream_model_id} />
               </li>
             ))}
           </ul>
