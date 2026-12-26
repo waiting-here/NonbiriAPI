@@ -38,12 +38,12 @@ func (r *Repository) ProjectActivities(ctx context.Context, userID int64) (_ Sna
 		return SnapshotProjection{}, classifyDatabaseError("begin activities projection", err)
 	}
 	defer func() { finish(resultErr) }()
-	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=?)`, userID).Scan(&exists); err != nil {
+	var userRevision []byte
+	if err := tx.QueryRowContext(ctx, `SELECT revision FROM users WHERE id=?`, userID).Scan(&userRevision); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return SnapshotProjection{}, ErrNotFound
+		}
 		return SnapshotProjection{}, classifyDatabaseError("read activities account", err)
-	}
-	if exists != 1 {
-		return SnapshotProjection{}, ErrNotFound
 	}
 	config, err := readActivityConfigTx(ctx, tx)
 	if err != nil {
@@ -58,7 +58,11 @@ func (r *Repository) ProjectActivities(ctx context.Context, userID int64) (_ Sna
 	if err := projectWelfareTx(ctx, tx, userID, now, config, &snapshot.Welfare); err != nil {
 		return SnapshotProjection{}, err
 	}
-	if err := projectThursdayTx(ctx, tx, userID, now, config, &snapshot); err != nil {
+	periods, err := readProjectionPeriodsTx(ctx, tx)
+	if err != nil {
+		return SnapshotProjection{}, err
+	}
+	if err := projectThursdayTx(ctx, tx, userID, now, config, periods, &snapshot); err != nil {
 		return SnapshotProjection{}, err
 	}
 	if config.masterEnabled && config.welfareEnabled && config.timezoneSet {
@@ -67,7 +71,7 @@ func (r *Repository) ProjectActivities(ctx context.Context, userID int64) (_ Sna
 	if err := projectLoanTx(ctx, tx, userID, now, config, &snapshot.Loan); err != nil {
 		return SnapshotProjection{}, err
 	}
-	revision, err := activitiesProjectionRevisionTx(ctx, tx, userID, config.revision)
+	revision, err := activitiesProjectionRevisionTx(ctx, tx, userRevision, config.revision, periods)
 	if err != nil {
 		return SnapshotProjection{}, err
 	}
@@ -148,14 +152,10 @@ func projectWelfareTx(ctx context.Context, tx *sql.Tx, userID, now int64, config
 	return nil
 }
 
-func projectThursdayTx(ctx context.Context, tx *sql.Tx, userID, now int64, config activityConfig, snapshot *ActivitiesSnapshot) error {
+func projectThursdayTx(ctx context.Context, tx *sql.Tx, userID, now int64, config activityConfig, periods []periodRecord, snapshot *ActivitiesSnapshot) error {
 	view := &snapshot.Thursday
 	view.Enabled = config.thursdayEnabled
 	view.ServerNow = now
-	periods, err := readProjectionPeriodsTx(ctx, tx)
-	if err != nil {
-		return err
-	}
 	var current, next *periodRecord
 	var latestSettled *periodRecord
 	configurationError := false
@@ -294,12 +294,12 @@ func poolBalanceTx(ctx context.Context, tx *sql.Tx, poolID string) (string, erro
 	return formatMilliPoints(account.Balance.Big()), nil
 }
 
-func activitiesProjectionRevisionTx(ctx context.Context, tx *sql.Tx, userID, configRevision int64) (string, error) {
+func activitiesProjectionRevisionTx(ctx context.Context, tx *sql.Tx, userRevision []byte, configRevision int64, periods []periodRecord) (string, error) {
 	if configRevision < 1 {
 		return "", ErrInvariant
 	}
 	total := big.NewInt(configRevision)
-	var capacityRevision, userRevision []byte
+	var capacityRevision []byte
 	if err := tx.QueryRowContext(ctx, `SELECT revision FROM credit_capacity WHERE id=1`).Scan(&capacityRevision); err != nil {
 		return "", classifyDatabaseError("read activities capacity revision", err)
 	}
@@ -308,43 +308,47 @@ func activitiesProjectionRevisionTx(ctx context.Context, tx *sql.Tx, userID, con
 		return "", err
 	}
 	total.Add(total, capacity.Big())
-	if err := tx.QueryRowContext(ctx, `SELECT revision FROM users WHERE id=?`, userID).Scan(&userRevision); err != nil {
-		return "", classifyDatabaseError("read activities user revision", err)
-	}
 	user, err := decodeU128(userRevision)
 	if err != nil {
 		return "", err
 	}
 	total.Add(total, user.Big())
-	for _, query := range []string{
-		`SELECT revision FROM shared_pools
-                 WHERE state='open' OR period_id IN (
-                   SELECT id FROM thursday_periods ORDER BY opens_at DESC,id DESC LIMIT 4)
-                 ORDER BY id`,
-		`SELECT revision FROM thursday_periods ORDER BY opens_at DESC,id DESC LIMIT 4`,
-	} {
-		rows, err := tx.QueryContext(ctx, query)
-		if err != nil {
-			return "", classifyDatabaseError("read activities projection revision", err)
+	// Use the same four periods as the view. Unused IN parameters are NULL
+	// and cannot match a pool, even when the pool has no associated period.
+	var periodIDs [4]any
+	if len(periods) > len(periodIDs) {
+		return "", ErrInvariant
+	}
+	for index := range periods {
+		period := &periods[index]
+		if period.revision < 1 {
+			return "", ErrInvariant
 		}
-		for rows.Next() {
-			var revision int64
-			if err := rows.Scan(&revision); err != nil || revision < 1 {
-				rows.Close()
-				if err != nil {
-					return "", classifyDatabaseError("scan activities projection revision", err)
-				}
-				return "", ErrInvariant
-			}
-			total.Add(total, big.NewInt(revision))
+		periodIDs[index] = period.id
+		total.Add(total, big.NewInt(period.revision))
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT revision FROM shared_pools
+                 WHERE state='open' OR period_id IN (?,?,?,?)
+                 ORDER BY id`, periodIDs[:]...)
+	if err != nil {
+		return "", classifyDatabaseError("read activities projection revision", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var revision int64
+		if err := rows.Scan(&revision); err != nil {
+			return "", classifyDatabaseError("scan activities projection revision", err)
 		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return "", classifyDatabaseError("iterate activities projection revision", err)
+		if revision < 1 {
+			return "", ErrInvariant
 		}
-		if err := rows.Close(); err != nil {
-			return "", classifyDatabaseError("close activities projection revision", err)
-		}
+		total.Add(total, big.NewInt(revision))
+	}
+	if err := rows.Err(); err != nil {
+		return "", classifyDatabaseError("iterate activities projection revision", err)
+	}
+	if err := rows.Close(); err != nil {
+		return "", classifyDatabaseError("close activities projection revision", err)
 	}
 	return total.String(), nil
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math/big"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -39,6 +41,70 @@ func TestProjectionUsesCommittedReadSnapshotWhileWriterIsHeld(t *testing.T) {
 	after, err := f.repository.ProjectActivities(t.Context(), user)
 	if err != nil || after.Snapshot.Master.Enabled || after.Revision == before.Revision {
 		t.Fatalf("committed snapshot missing: %+v %v", after, err)
+	}
+}
+
+func TestProjectionRevisionIncludesOnlyThisAccountAndRecentOrOpenPools(t *testing.T) {
+	open := beijingThursday(2027, 2, 11)
+	f := newActivityFixture(t, open-1)
+	user, _ := f.seedUser("reader", false)
+	other, _ := f.seedUser("other", false)
+	if _, err := f.repository.ProjectActivities(t.Context(), other+1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing account: %v", err)
+	}
+	revision := func(id int64) *big.Int {
+		t.Helper()
+		view, err := f.repository.ProjectActivities(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, ok := new(big.Int).SetString(view.Revision, 10)
+		if !ok {
+			t.Fatalf("invalid revision %q", view.Revision)
+		}
+		return value
+	}
+	before, unaffected := revision(user), revision(other)
+	wide := new(big.Int).Lsh(big.NewInt(1), 90)
+	if _, err := f.store.DB().Exec("UPDATE users SET revision=? WHERE id=?", wide.FillBytes(make([]byte, 16)), user); err != nil {
+		t.Fatal(err)
+	}
+	if revision(user).Cmp(before.Add(before, wide)) != 0 || revision(other).Cmp(unaffected) != 0 {
+		t.Fatal("account revisions leaked or lost precision")
+	}
+
+	var ids []string
+	for i := range 5 {
+		at := open + int64(i)*7*86400
+		f.clock.Store(at - 1)
+		ids = append(ids, createThursdayRecoveryPeriod(t, f, at, strconv.Itoa(i)))
+		f.clock.Store(at + 86400)
+		for range 12 {
+			step, _, err := f.repository.RunSettlementStep(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !step.Changed {
+				break
+			}
+		}
+	}
+	// In this five-week fixture, all but the first period and its closed
+	// pool contribute. Include all open pools, even those without a period.
+	var capacity []byte
+	var periods, pools int64
+	if err := f.store.DB().QueryRow(`
+SELECT revision,
+       (SELECT sum(revision) FROM thursday_periods WHERE id<>?),
+       (SELECT sum(revision) FROM shared_pools WHERE state='open' OR period_id<>?)
+  FROM credit_capacity WHERE id=1`, ids[0], ids[0]).Scan(&capacity, &periods, &pools); err != nil {
+		t.Fatal(err)
+	}
+	want := big.NewInt(f.configRevision() + periods + pools)
+	want.Add(want, new(big.Int).SetBytes(capacity))
+	want.Add(want, wide)
+	if got := revision(user); got.Cmp(want) != 0 {
+		t.Fatalf("revision %s, want %s", got, want)
 	}
 }
 
