@@ -301,20 +301,43 @@ test('charity ranking stays visible beside desktop models and below mobile model
       ]);
       await context.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
       const page = await context.newPage();
-      await page.goto(state.user_url + '/charity');
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/api/charity/models?view=catalog&**', async (route) => {
+        await held;
+        await route.continue();
+      });
       const ranking = page.getByRole('complementary');
-      await expect(
-        ranking.getByRole('heading', { name: 'True Charity', exact: true }),
-      ).toBeVisible();
-      const board = await ranking.boundingBox();
-      const catalog = await page.locator('.economy-catalog-card').boundingBox();
-      expect(board).not.toBeNull();
-      expect(catalog).not.toBeNull();
-      if (width === 1440) expect(board!.x).toBeGreaterThan(catalog!.x + catalog!.width - 1);
-      else expect(board!.y).toBeGreaterThanOrEqual(catalog!.y + catalog!.height - 1);
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-      ).toBe(true);
+      async function checkLayout() {
+        await expect(
+          ranking.getByRole('heading', { name: 'True Charity', exact: true }),
+        ).toBeVisible();
+        // A catalog response can move the board between two separate boundingBox calls.
+        const { horizontalGap, verticalGap, overflow } = await ranking.evaluate((element) => {
+          const board = element.getBoundingClientRect();
+          const catalog = document.querySelector('.economy-catalog-card')!.getBoundingClientRect();
+          return {
+            horizontalGap: board.left - catalog.right,
+            verticalGap: board.top - catalog.bottom,
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
+          };
+        });
+        expect(width === 1440 ? horizontalGap : verticalGap).toBeGreaterThanOrEqual(0);
+        expect(overflow).toBeLessThanOrEqual(0);
+      }
+      const results = page.locator('.economy-catalog-results');
+      try {
+        await page.goto(state.user_url + '/charity');
+        await expect(results).toHaveAttribute('aria-busy', 'true');
+        await checkLayout();
+      } finally {
+        release();
+      }
+      await expect(results.locator('.charity-model-name').first()).toBeVisible();
+      await expect(results).toHaveAttribute('aria-busy', 'false');
+      await checkLayout();
       await page.screenshot({
         path: info.outputPath(`charity-ranking-${width}.png`),
         fullPage: true,
