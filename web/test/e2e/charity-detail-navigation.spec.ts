@@ -13,6 +13,7 @@ import {
   mockRoleSession,
 } from './support';
 import { expect, test, type Page } from './test';
+import { expectSingleLineActions, expectWholeWords, withEnlargedView } from '../controls';
 
 type BrowserContext = ReturnType<Page['context']>;
 type Locator = ReturnType<Page['locator']>;
@@ -1842,6 +1843,18 @@ for (const scenario of [
       await page.goto(setup.origin + base + 'charity_section=donations&donation_id=1');
       const key = page.locator('.donation-key-editor');
       await expect(key).toHaveCount(1);
+      const saveKey = key.getByRole('button', {
+        name: locale === 'en' ? 'Save key limits' : '保存密钥限制',
+        exact: true,
+      });
+      await withEnlargedView(page, 768, 'text', async () => {
+        await expectSingleLineActions(saveKey);
+      });
+      await withEnlargedView(page, 320, 'text', async () => {
+        const quota = key.locator('.model-limits > summary');
+        if (locale === 'zh') await expectSingleLineActions(quota);
+        else await expectWholeWords(quota);
+      });
       for (const width of [1440, 1920, 2560, 3440, 1280, 1024, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 1000 });
         await expect
@@ -1933,6 +1946,13 @@ for (const scenario of [
         .click();
       const editor = page.locator('.nb-detail-target .charity-model-editor');
       await expect(editor).toBeVisible();
+      await withEnlargedView(page, 320, 'text', async () => {
+        const label = editor.locator('.nb-toggle__text strong').filter({
+          hasText: locale === 'zh' ? '启用公益模型' : 'Enable charity model',
+        });
+        if (locale === 'zh') await expectSingleLineActions(label);
+        else await expectWholeWords(label);
+      });
       await editor
         .getByLabel(locale === 'en' ? 'Pricing mode' : '计价模式')
         .selectOption('per_token');

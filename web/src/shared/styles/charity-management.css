@@ -10,6 +10,10 @@
 .charity-management :is(.charity-model-editor, .donation-key-editor) {
   width: 100%;
 }
+.charity-model-editor .nb-unframed > .nb-toggle {
+  flex-wrap: wrap;
+  row-gap: var(--nb-space-2);
+}
 .charity-management .card.charity-model-editor {
   padding-inline: min(clamp(var(--nb-page-gutter), 2.2vw, 1.25rem), 4%);
 }
@@ -202,6 +206,16 @@
   }
 }
 @container donation-detail (width < 28rem) {
+  /* Resolve percentage button padding against the available row, not the text width. */
+  :is(.nb-detail-target, .economy-donation-card) .nb-form-actions__buttons:only-child {
+    flex: 1 1 100%;
+    justify-content: inherit;
+  }
+  .charity-donations__panes .nb-detail-target .model-limits > summary {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+    gap: var(--nb-space-1);
+  }
   /* Keep space for native date fields with seconds, with or without the per-key fold. */
   .charity-donations__panes
     .nb-detail-target
