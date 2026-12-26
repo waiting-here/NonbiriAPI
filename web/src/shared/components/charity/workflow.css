@@ -35,6 +35,12 @@
 .nb-preset-mappings {
   padding-inline-start: 1.25rem;
 }
+.nb-binding-model {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  text-wrap: balance;
+}
 .nb-binding-upstream {
   white-space: pre-wrap;
 }

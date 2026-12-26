@@ -5,6 +5,7 @@ import type { CharityRole } from '@shared/operations/charity';
 import { usePagePager } from '@shared/operations/usePagePager';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { DataTable, Note } from '../ui';
+import { BindingModelName } from './BindingModelName';
 
 const bindingStatusCopy = {
   added: 'common.bindingBatch.status.added',
@@ -74,7 +75,7 @@ export function BindingBatchResults({
               header: t('common.workflow.model'),
               mobileLabel: t('common.workflow.model'),
               cell: 'meta',
-              render: (row) => <span className="nb-workflow-id">{row.full_name}</span>,
+              render: (row) => <BindingModelName value={row.full_name} />,
             },
             {
               key: 'upstream',

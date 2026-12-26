@@ -40,6 +40,7 @@ import {
   SaveBar,
   StatusBadge,
 } from '../ui';
+import { BindingModelName } from './BindingModelName';
 import { DraftLeaveGuard, DraftLeaveScope } from './DraftLeaveScope';
 import './workflow.css';
 
@@ -525,9 +526,7 @@ function PresetEditor({
                   cell: 'meta',
                   render: (row) => (
                     <div className="nb-form">
-                      <span className="nb-workflow-id">
-                        {row.full_name ?? t('common.bindingPresets.deletedTarget')}
-                      </span>
+                      <BindingModelName value={row.full_name} />
                       {!readOnly ? (
                         <Button
                           type="button"
@@ -732,7 +731,7 @@ function PresetTargetPicker({
                   header: t('common.workflow.model'),
                   mobileLabel: t('common.workflow.model'),
                   cell: 'title',
-                  render: (row) => <span className="nb-workflow-id">{row.full_name}</span>,
+                  render: (row) => <BindingModelName value={row.full_name} />,
                 },
                 {
                   key: 'action',

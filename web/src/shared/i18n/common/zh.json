@@ -2478,7 +2478,7 @@
       "readOnly": "渠道已终止，可查看原有预设。",
       "upstreamLabel": "上游模型 ID {{number}}",
       "deletedTarget": "公益模型已删除",
-      "changeTarget": "更换公益模型",
+      "changeTarget": "更换模型",
       "empty": "尚无模型映射",
       "emptyHelp": "添加映射，选择公益模型并填写精确的上游模型 ID。",
       "addMapping": "添加映射",
