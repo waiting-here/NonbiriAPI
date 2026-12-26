@@ -502,6 +502,13 @@
   color: var(--nb-color-text);
   font-weight: var(--nb-font-weight-semibold);
 }
+.economy-audit .audit-item > span:first-child > span {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  text-wrap: balance;
+  color: inherit;
+}
 .economy-audit .audit-entry-user {
   font-weight: var(--nb-font-weight-medium);
 }
@@ -542,6 +549,11 @@
   background: var(--nb-color-surface-muted);
   padding: var(--nb-space-3);
   border-radius: var(--nb-radius-sm);
+}
+.economy-audit .audit-as-of {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
 }
 .economy-audit .audit-coverage {
   gap: var(--nb-space-2);
@@ -715,6 +727,10 @@
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
+.credit-comparison > .nb-btn {
+  flex-wrap: wrap;
+  gap: 0 var(--nb-space-1);
+}
 .credit-comparison .nb-seg span {
   padding-inline: 0.5rem;
 }
@@ -734,6 +750,7 @@
   padding: var(--nb-space-1);
   border-block-end: 1px solid var(--nb-color-border);
 }
+.audit-pair th,
 .audit-pair th button {
   text-wrap: balance;
 }
@@ -928,5 +945,49 @@
   }
   .audit-pair tbody td + td {
     border-top: 1px dashed var(--nb-color-border);
+  }
+}
+@container audit (width < 18rem) {
+  .economy-audit .audit-operation.nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
+    padding-inline: 0 var(--nb-space-1);
+    align-items: start;
+  }
+  .economy-audit .audit-operation.nb-fold--plain > summary::after {
+    margin-block-start: 0.35rem;
+  }
+  .economy-audit .audit-operation .nb-fold__title .audit-operation-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-1);
+  }
+  .economy-audit .audit-operation .audit-item {
+    gap: var(--nb-space-1);
+  }
+  .economy-audit .audit-entry-user {
+    justify-self: start;
+  }
+  .economy-audit .audit-operation .audit-entry-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--nb-space-2);
+  }
+  .economy-audit .audit-operation .audit-entry-value:last-child {
+    text-align: start;
+  }
+  .economy-audit .audit-entry-value .audit-figure {
+    min-width: 0;
+  }
+}
+@container audit (width < 12rem) {
+  .economy-audit .nb-fold--plain > summary:has(> .nb-fold__heading) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--nb-space-1);
+  }
+  .economy-audit .nb-fold--plain > summary > .nb-fold__heading {
+    display: contents;
+  }
+  .economy-audit .nb-fold--plain > summary > .nb-fold__heading > .nb-fold__title {
+    grid-column: 1 / -1;
   }
 }

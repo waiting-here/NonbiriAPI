@@ -179,7 +179,8 @@ function OperationDetails({
                 )
               ) : (
                 <>
-                  {channelLabel(row.classification.channel, t)} · {reasonLabel(row.kind, t)}
+                  <span>{channelLabel(row.classification.channel, t)} ·</span>{' '}
+                  <span>{reasonLabel(row.kind, t)}</span>
                 </>
               )}
             </span>

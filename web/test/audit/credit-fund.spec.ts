@@ -319,6 +319,8 @@ test('platform credit changes, response loss and real award reservations agree a
   await withEnlargedView(page, 320, 'text', async () => {
     await assertReadableSelection(page.getByRole('combobox', { name: '资产', exact: true }));
     await expectControlsInFrame(pair.locator('button'), '.credit-comparison');
+    const all = page.locator('.credit-comparison').getByRole('button', { name: /查看全部操作/ });
+    await expectSingleLineActions(all.getByText('查看全部操作', { exact: true }));
     await expectControlsInFrame(
       page.locator('.credit-comparison .nb-seg label'),
       '.credit-comparison',
@@ -354,6 +356,16 @@ test('platform credit changes, response loss and real award reservations agree a
   await expect(line).toContainText('流通0 游戏积分');
   await line.locator('summary').click();
   await expect(line).toContainText('收回未用游戏积分');
+  await withEnlargedView(page, 320, 'text', async () => {
+    const receipt = line.locator(':scope > summary');
+    await expectSingleLineActions(receipt.locator('.credit-number'), 2);
+    await expectSingleLineActions(receipt.locator('.audit-entry-user'));
+    await expectControlsInFrame(line.locator('td .credit-number'), '.audit-operation');
+    await receipt.press('Space');
+    await expect(line.locator('table')).toHaveCount(0);
+    await receipt.press('Enter');
+    await expect(line.locator('table')).toBeVisible();
+  });
 
   // A replay can leave a request trace but only one successful credit change.
   const log = origin + '/admin/api/management-operations';

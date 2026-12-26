@@ -120,7 +120,12 @@ export function Coverage({ meta }: { meta: Metadata }) {
       <Fold
         plain
         title={copy('admin.economyAudit.presentation.coverage')}
-        summary={t('截至', 'As of') + ' ' + atSite(meta.snapshot_at, meta.offset_minutes)}
+        summary={
+          <>
+            {t('截至', 'As of')}{' '}
+            <span className="audit-as-of">{atSite(meta.snapshot_at, meta.offset_minutes)}</span>
+          </>
+        }
       >
         <p>
           {t(
