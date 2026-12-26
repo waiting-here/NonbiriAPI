@@ -1201,6 +1201,12 @@ function ScopedRoleLogPanel({
 
   const detailData = detail.error ? undefined : detail.data;
   const detailRequest = detailData ? requestFrom(detailData) : null;
+  const sentStatus = detailData?.delivery?.http_status;
+  const finalStatus = detailRequest?.caller_status;
+  const statusDifference =
+    sentStatus != null && finalStatus != null && sentStatus !== finalStatus
+      ? t('logs.statusDifference', { sent: sentStatus, final: finalStatus })
+      : undefined;
   const writeFailed = detailData?.delivery?.failed === true;
   const writeFailure = writeFailed ? t('logs.recovery.writeFailure') : undefined;
   const outcome = detailRequest && logResult(detailRequest);
@@ -1529,6 +1535,7 @@ function ScopedRoleLogPanel({
                         detailRequest.id,
                         formatDateTime(detailRequest.started_at),
                         resultLabel(detailRequest),
+                        statusDifference,
                         writeFailure,
                         detailRequest.request_path,
                         detailRequest.caller_error_code,
@@ -1568,7 +1575,8 @@ function ScopedRoleLogPanel({
                         .filter(Boolean)
                         .join(' · ')}
                     >
-                      {detailRequest.phase === 'pre_handler' && (
+                      {statusDifference && <p>{statusDifference}</p>}
+                      {detailRequest.phase === 'pre_handler' && !statusDifference && (
                         <p>
                           {t('logs.stoppedBeforeDispatch', { status: detailRequest.caller_status })}
                         </p>
@@ -1678,7 +1686,7 @@ function ScopedRoleLogPanel({
                     <Fold
                       plain
                       title={t('common.failure.deliveryTitle')}
-                      defaultOpen={detailData?.delivery?.failed === true}
+                      defaultOpen={writeFailed || Boolean(statusDifference)}
                       key={detailRequest.id}
                     >
                       <RequestDelivery

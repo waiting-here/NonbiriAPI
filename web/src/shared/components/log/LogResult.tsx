@@ -33,6 +33,9 @@ export function logResult(
       return { key: 'rateLimited', tone: 'bad', hint: 'rateHint' } as const;
     if (row.caller_status === 408 || row.caller_status === 504)
       return { key: 'timeout', tone: 'bad', hint: 'retryHint' } as const;
+    // A final 502 can also follow an interrupted or unreadable HTTP 200 response.
+    if (row.caller_status === 502)
+      return { key: 'failed', tone: 'bad', hint: 'retryHint' } as const;
     return { key: 'upstream', tone: 'bad', hint: 'retryHint' } as const;
   }
   return { key: 'failed', tone: 'bad' } as const;

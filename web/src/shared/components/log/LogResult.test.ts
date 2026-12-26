@@ -60,6 +60,18 @@ describe('caller-safe log result presentation', () => {
   ] as const)('explains provider status %i with %s', (status, key) => {
     expect(logResult({ ...failure, caller_status: status }).key).toBe(key);
   });
+  it('keeps a gateway failure neutral when the provider may have returned 200', () => {
+    for (const route_kind of [
+      'openai_chat_completions',
+      'charity_chat_completions',
+      'model_discovery',
+    ] as const)
+      expect(logResult({ ...failure, route_kind, caller_status: 502 })).toEqual({
+        key: 'failed',
+        tone: 'bad',
+        hint: 'retryHint',
+      });
+  });
   it('does not mistake platform authorization or unknown errors for provider key errors', () => {
     expect(
       logResult({ ...failure, caller_status: 401, caller_error_code: 'unauthorized' }).key,
