@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type BrowserContext } from '@playwright/test';
+import { pixelContrastSamples } from '../e2e/appearance-contrast';
 
 interface Fixture {
   admin_url: string;
@@ -11,32 +12,93 @@ interface Fixture {
 
 test.skip(process.env.NONBIRI_MANAGEMENT_BROWSER !== '1', 'Requires the management fixture.');
 
+function managementFixture(): Fixture {
+  return JSON.parse(readFileSync(process.env.NONBIRI_AUDIT_BROWSER_STATE!, 'utf8')) as Fixture;
+}
+
+const cookie = async (
+  context: BrowserContext,
+  origin: string,
+  value: { Name: string; Value: string },
+  admin = false,
+) => {
+  await context.addCookies([
+    {
+      name: value.Name,
+      value: value.Value,
+      domain: new URL(origin).hostname,
+      path: admin ? '/admin' : '/api',
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+};
+
+test('steward account review and association notes remain readable over artwork', async ({
+  page,
+}) => {
+  const fixture = managementFixture();
+  const origin = fixture.user_url;
+  const steward = fixture.users.find((user) => user.level === 6)!;
+  const member = fixture.users.find((user) => user.level === 1)!;
+  await cookie(page.context(), origin, steward.cookie);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    localStorage.setItem('nb.lang', 'zh');
+    localStorage.setItem('nb.theme', 'light');
+  });
+  await page.route(origin + '/api/appearance', (route) =>
+    route.fulfill({
+      json: {
+        selected: 'wandering',
+        unlocked: ['default', 'wandering'],
+        visible: ['default', 'wandering'],
+        updated_at: null,
+      },
+    }),
+  );
+  const checkText = async (text: string) => {
+    const matching = page.getByText(text, { exact: false });
+    const target = text === '覆盖范围' ? matching.last() : matching.first();
+    await expect(target).toBeVisible();
+    await target.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const samples = (await pixelContrastSamples(page)).filter((sample) =>
+      sample.text.includes(text),
+    );
+    expect(samples.length, text).toBeGreaterThan(0);
+    expect(
+      samples.filter((sample) => sample.ratio < sample.required),
+      text,
+    ).toEqual([]);
+  };
+  for (const [query, labels] of [
+    ['users', ['用户 ID', '审计依据说明']],
+    ['browsers', ['同浏览器多账号', '只记录已登录的网页会话']],
+    ['user_ips', ['按Discord身份查看']],
+    ['users&audit_user=' + member.id, ['请求与命中原因', '覆盖范围']],
+  ] as const) {
+    await page.goto(origin + '/steward?tab=risk&audit_tab=' + query);
+    await expect(page.locator('html')).toHaveAttribute('data-appearance', 'wandering');
+    const art = page.locator('.nb-user-shell > .nb-art-stage');
+    await expect(art.locator(':scope > *').first()).toBeAttached();
+    await art
+      .locator('img')
+      .evaluateAll((images) =>
+        Promise.all(images.map((image) => (image as HTMLImageElement).decode())),
+      );
+    await page.evaluate(() => document.fonts.ready);
+    for (const label of labels) await checkText(label);
+  }
+});
+
 test('authenticated browser associations remain review-only across accounts and both stations', async ({
   browser,
 }) => {
   test.setTimeout(150_000);
-  const fixture = JSON.parse(
-    readFileSync(process.env.NONBIRI_AUDIT_BROWSER_STATE!, 'utf8'),
-  ) as Fixture;
+  const fixture = managementFixture();
   const first = fixture.users.find((user) => user.level === 1)!;
   const second = fixture.users.find((user) => user.level === 6)!;
-  const cookie = async (
-    context: BrowserContext,
-    origin: string,
-    value: { Name: string; Value: string },
-    admin = false,
-  ) => {
-    await context.addCookies([
-      {
-        name: value.Name,
-        value: value.Value,
-        domain: new URL(origin).hostname,
-        path: admin ? '/admin' : '/api',
-        httpOnly: true,
-        sameSite: 'Lax',
-      },
-    ]);
-  };
   const shared = await browser.newContext();
   try {
     await cookie(shared, fixture.user_url, first.cookie);

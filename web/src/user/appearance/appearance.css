@@ -327,10 +327,13 @@ html[data-appearance]:where(:not([data-appearance='default']))
 
 /* The steward workbench also renders headings several levels below the page. */
 html[data-appearance]:where(:not([data-appearance='default']))
-  :where(.charity-management)
-  :is(.nb-section-head, .charity-model-summary-bar):not(
-    :where(.card *, .nb-panel *, .nb-subcard *, .nb-fold *)
-  ) {
+  :is(
+    :where(.charity-management) :is(.nb-section-head, .charity-model-summary-bar),
+    :where(.audit-page) .review-entry,
+    :where(.review-shared) > .nb-section-head,
+    :where(.audit-page [data-page-results]) > :is(h2, p:not(.review-no-results)),
+    :where(#risk-audit-results > .nb-stack) > p
+  ):not(:where(.card *, .nb-panel *, .nb-subcard *, .nb-fold *)) {
   padding: var(--nb-space-2);
   background-color: var(--nb-color-surface);
   border-radius: var(--nb-radius-control);
