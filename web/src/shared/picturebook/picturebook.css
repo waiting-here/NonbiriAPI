@@ -1,9 +1,10 @@
 .picturebook-workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-5);
   min-width: 0;
 }
-@media (width >= 64rem) {
+@container picture-page (width >= 52rem) {
   .picturebook-workspace {
     grid-template-columns: minmax(0, 1fr) minmax(20rem, 25rem);
     align-items: start;
@@ -14,11 +15,13 @@
 .picturebook-stack,
 .picturebook-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
   min-width: 0;
 }
 .picturebook-form fieldset {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
   min-width: 0;
   border: 0;
@@ -69,6 +72,8 @@
   align-items: center;
 }
 .picturebook-facts {
+  min-width: 0;
+  max-width: 100%;
   display: grid;
   grid-template-columns: minmax(6rem, auto) minmax(0, 1fr);
   gap: var(--nb-space-2) var(--nb-space-4);
@@ -84,6 +89,8 @@
   font-variant-numeric: tabular-nums;
 }
 .picturebook-checkout {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -128,6 +135,7 @@
 }
 .picturebook-images figcaption {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-2);
   margin-top: var(--nb-space-2);
 }
@@ -150,6 +158,7 @@
 }
 .picturebook-catalog-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-md);
   overflow: hidden;
@@ -169,10 +178,6 @@
   flex: 1 1 16rem;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.picturebook-catalog-list,
-.picturebook-stack {
-  grid-template-columns: minmax(0, 1fr);
 }
 .picturebook-catalog-row {
   min-width: 0;
@@ -224,6 +229,7 @@
   font-size: var(--nb-font-size-sm);
 }
 .picturebook-queue-list {
+  grid-template-columns: minmax(0, 1fr);
   list-style: none;
   padding: 0;
   margin: 0;
@@ -257,15 +263,80 @@
   overflow-wrap: anywhere;
 }
 .picturebook-resource-cost {
+  min-width: 0;
+  max-width: 100%;
   display: inline-flex;
   flex-wrap: wrap;
   column-gap: var(--nb-space-1);
 }
 .picturebook-resource-cost > span {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .picturebook-field--number {
   width: 100%;
   max-width: 16rem;
+}
+
+.picturebook-workspace,
+.picturebook-stack {
+  overflow-wrap: anywhere;
+}
+:is(.picturebook-workspace, .picturebook-stack) .nb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+:is(.picturebook-workspace, .picturebook-stack) :is(.nb-field__label, .nb-fold__title strong) {
+  text-wrap: balance;
+}
+.picturebook-stack .nb-panel__body,
+.picturebook-workspace .picturebook-wait {
+  grid-template-columns: minmax(0, 1fr);
+}
+.picturebook-main > .card,
+.picturebook-side > .card {
+  container: picture-card / inline-size;
+}
+@container picture-card (width < 22rem) {
+  .picturebook-facts {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--nb-space-1);
+  }
+  .picturebook-facts dd + dt {
+    margin-top: var(--nb-space-2);
+  }
+  .picturebook-checkout {
+    padding-inline: min(4%, var(--nb-space-4));
+  }
+}
+
+@media (width < 40rem) {
+  .picturebook-stack
+    :is(.nb-panel__head, .nb-panel__body, .picturebook-catalog-row, .picturebook-card),
+  .picturebook-workspace
+    :is(.picturebook-card, .card, .picturebook-task-item, .nb-fold__body, .picturebook-notice) {
+    padding-inline: min(var(--nb-space-4), 4%);
+  }
+  .picturebook-stack .nb-fold__body {
+    padding-inline: min(var(--nb-space-2), 1%);
+  }
+  :is(.picturebook-workspace, .picturebook-stack) .nb-btn {
+    padding-inline: min(4%, var(--nb-space-3));
+  }
+  :is(.picturebook-workspace, .picturebook-stack) .nb-fold > summary,
+  :is(.picturebook-workspace, .picturebook-stack)
+    .nb-fold--plain
+    > summary:not(:has(> .nb-fold__heading)) {
+    padding-inline: 0.125rem;
+    gap: 0.125rem;
+    margin-inline-start: 0;
+  }
+  :is(.picturebook-workspace, .picturebook-stack)
+    .nb-fold--plain
+    > summary:not(:has(> .nb-fold__heading))::after {
+    margin-left: 0;
+  }
 }

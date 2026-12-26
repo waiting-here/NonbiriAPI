@@ -101,16 +101,21 @@
   }
 }
 
+.picturebook-page {
+  container: picture-page / inline-size;
+  overflow-wrap: anywhere;
+}
 .limited-exchange-card > h2 {
   margin-top: 0;
   margin-bottom: var(--nb-space-4);
 }
 .limited-exchange-layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
   min-width: 0;
 }
-@media (width >= 64rem) {
+@container picture-page (width >= 52rem) {
   .limited-exchange-layout {
     grid-template-columns: minmax(17rem, 22rem) minmax(0, 1fr);
     gap: var(--nb-space-6);
@@ -203,6 +208,39 @@
 }
 .limited-exchange-footer .nb-form-actions {
   padding-top: 0;
+}
+@container picture-page (width < 28rem) {
+  .picturebook-page :is(.limited-exchange-card, .limited-wallet-panel, .nb-note) {
+    padding-inline: min(4%, var(--nb-space-4));
+  }
+  .picturebook-page .nb-note {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--nb-space-2);
+  }
+  .picturebook-page .nb-note > :last-child:empty {
+    display: none;
+  }
+  .picturebook-page .nb-note > :last-child:not(:empty) {
+    grid-column: 1 / -1;
+  }
+  .picturebook-page .nb-note strong {
+    text-wrap: balance;
+  }
+  .limited-exchange-footer .nb-form-actions {
+    flex: 1 1 100%;
+  }
+}
+@container picture-page (width < 17rem) {
+  .limited-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-1);
+  }
+  .limited-facts dd {
+    text-align: start;
+  }
+  .limited-facts dd + dt {
+    margin-block-start: var(--nb-space-2);
+  }
 }
 .limited-actions {
   display: flex;

@@ -384,7 +384,7 @@ function PictureBookContent({
     queryFn: () => economySessionRequest(client, getDetail, account),
   });
   return (
-    <div className="page">
+    <div className="page picturebook-page">
       <PageHeader
         title={text('common.pictureBook')}
         eyebrow={text('common.limitedTimeActivity')}

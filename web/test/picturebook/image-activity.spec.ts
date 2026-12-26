@@ -1,4 +1,10 @@
-import { setControlChecked } from '../controls';
+import {
+  expectControlsInFrame,
+  expectSingleLineActions,
+  expectWholeWords,
+  setControlChecked,
+  withEnlargedView,
+} from '../controls';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -348,6 +354,20 @@ test('real queue cancellation and partial success retain exact accounting and br
     await page.setViewportSize({ width: 390, height: 844 });
     await noHorizontalOverflow(page);
     await preview(page, 'user-wait-queued-en-390.png');
+    await withEnlargedView(page, 320, 'page', async () => {
+      await noHorizontalOverflow(page);
+      const cancel = details(page).getByRole('button', { name: 'Cancel and refund reservation' });
+      await expectControlsInFrame(cancel, '.card');
+      await expectWholeWords(cancel);
+    });
+    // A viewport that is wide in pixels can still be too narrow for two panels.
+    await withEnlargedView(page, 1024, 'text', async () => {
+      await expectControlsInFrame(page.locator('.picturebook-checkout'), '.picturebook-main');
+      await expectControlsInFrame(
+        page.locator('.limited-exchange-footer'),
+        '.limited-exchange-main',
+      );
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.clock.resume();
     const admin = await context(browser, 0, 'en', true);
@@ -630,6 +650,16 @@ test('real administrator editor and narrow bilingual user pages preserve role an
       ).status(),
     ).toBe(404);
     await preview(page, 'admin-settings-en.png');
+    await withEnlargedView(page, 320, 'page', async () => {
+      await expectControlsInFrame(
+        page.getByRole('button', { name: 'Refresh model catalog' }),
+        '.nb-panel',
+      );
+      await expectControlsInFrame(
+        page.locator('.picturebook-catalog-list button:visible'),
+        '.picturebook-catalog-list',
+      );
+    });
   } finally {
     await admin.close();
   }
@@ -665,7 +695,15 @@ test('real administrator editor and narrow bilingual user pages preserve role an
         expect([401, 403]).toContain(result.status());
       }
       await checkPrivacy();
-      if (index === 0) await preview(page, 'user-form-zh-390.png');
+      if (index === 0) {
+        await preview(page, 'user-form-zh-390.png');
+        const exchange = page.getByRole('button', { name: '确认兑换', exact: true });
+        await expectSingleLineActions(exchange);
+        await withEnlargedView(page, 320, 'page', async () => {
+          await expectSingleLineActions(exchange);
+          await expectWholeWords(page.locator('.picturebook-form summary'), '高级参数');
+        });
+      }
     } finally {
       await user.close();
     }
