@@ -142,6 +142,24 @@ for (const scenario of [
     await page.getByRole('menuitem', { name: operations.batchFailureReset, exact: true }).click();
     const control = page.locator('.failure-reset-control').first();
     await expect(control).toHaveAttribute('open', '');
+    const checkNarrowPanel = async () => {
+      await page.setViewportSize({ width: 320, height: 850 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      expect(
+        await control.evaluate(
+          (node) =>
+            node.scrollWidth <= node.clientWidth + 1 &&
+            node.getBoundingClientRect().right <= innerWidth + 1,
+        ),
+      ).toBe(true);
+      await page.evaluate(() => {
+        document.documentElement.style.removeProperty('font-size');
+      });
+      await page.setViewportSize({ width: scenario.width, height: 900 });
+    };
+    await checkNarrowPanel();
     await control.getByRole('button', { name: copy.all, exact: true }).click();
     const confirmation = page.getByRole('alertdialog', { name: copy.title });
     await expect(confirmation).toContainText('101');
@@ -166,6 +184,7 @@ for (const scenario of [
     expect(requests[4].items?.[0].expected_revision).toBe('107');
     const results = control.getByRole('group', { name: copy.results, exact: true });
     await expect(results).not.toContainText(last);
+    await checkNarrowPanel();
     if (conflict) {
       const skipped = control.getByRole('button', {
         name: copy.skippedOnly.replace('{{count}}', '1'),

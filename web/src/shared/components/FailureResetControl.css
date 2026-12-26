@@ -1,5 +1,20 @@
 .failure-reset-control {
+  min-width: 0;
   margin-block: var(--nb-space-4);
+  overflow-wrap: anywhere;
+}
+.failure-reset-control > .nb-fold__body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.failure-reset-control .nb-btn {
+  max-width: 100%;
+  padding-inline: min(1rem, 5%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.failure-reset-control .nb-choice-row {
+  gap: min(var(--nb-space-3), 4%);
+  padding-inline: min(var(--nb-space-3), 4%);
 }
 .failure-reset-choices {
   display: grid;

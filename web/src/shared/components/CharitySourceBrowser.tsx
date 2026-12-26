@@ -6,7 +6,7 @@ import { GatewayConnectorLabel } from '@shared/components/GatewayConnectorLabel'
 import { ServiceHealth } from './ResourceHealth';
 import { keyHealthDeadlines } from '@shared/operations/resourceHealth';
 import { Button } from '@shared/components/ui/Button';
-import { Field, RepeatedFilterError, TextFilterBar, StatusBadge } from './ui';
+import { Field, RepeatedFilterError, TextFilterBar, StatusBadge, WrappingSelect } from './ui';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useDetailNavigation } from '@shared/operations/useDetailNavigation';
 import { Fold } from '@shared/components/ui/Fold';
@@ -781,11 +781,7 @@ export function CharitySourceBrowser({
   if (identityTransitioning) return <LoadingState />;
 
   const choiceError = t('common.invalidFilterChoice');
-  const choicePrompt = (
-    <option value="invalid" disabled>
-      {t('common.chooseFilter')}
-    </option>
-  );
+  const choicePrompt = { value: 'invalid', label: t('common.chooseFilter'), disabled: true };
   const sourceNotFound = readKeys && isNotFoundError(sourceKeys.error);
   const selectedKeySource = keyPage?.data[0]?.safe_source;
   const selectedSourceTitle = selectedSource
@@ -856,17 +852,19 @@ export function CharitySourceBrowser({
                 error={scope.invalid ? choiceError : undefined}
               >
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={scope.invalid ? 'invalid' : scope.value}
                     onChange={(event) => updateSearch(SCOPE_PARAM, event.target.value, true, true)}
-                  >
-                    {scope.invalid && choicePrompt}
-                    <option value="active">
-                      {t('common.operations.charity.sourceBrowser.active')}
-                    </option>
-                    <option value="all">{t('common.operations.charity.sourceBrowser.all')}</option>
-                  </select>
+                    options={[
+                      ...(scope.invalid ? [choicePrompt] : []),
+                      {
+                        value: 'active',
+                        label: t('common.operations.charity.sourceBrowser.active'),
+                      },
+                      { value: 'all', label: t('common.operations.charity.sourceBrowser.all') },
+                    ]}
+                  />
                 )}
               </Field>
               <KeyStateFilter
@@ -879,19 +877,21 @@ export function CharitySourceBrowser({
                 size="short"
               >
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={handling.invalid ? 'invalid' : handling.value}
                     onChange={(event) =>
                       updateSearch(HANDLING_PARAM, event.target.value, true, true)
                     }
-                  >
-                    {handling.invalid && choicePrompt}
-                    <option value="">{t('common.donationHandling.all')}</option>
-                    <option value="pending">
-                      {t('common.operations.charity.sourceBrowser.pendingOnly')}
-                    </option>
-                  </select>
+                    options={[
+                      ...(handling.invalid ? [choicePrompt] : []),
+                      { value: '', label: t('common.donationHandling.all') },
+                      {
+                        value: 'pending',
+                        label: t('common.operations.charity.sourceBrowser.pendingOnly'),
+                      },
+                    ]}
+                  />
                 )}
               </Field>
             </>
@@ -1017,24 +1017,28 @@ export function CharitySourceBrowser({
                     size="short"
                   >
                     {(field) => (
-                      <select
+                      <WrappingSelect
                         {...field}
                         value={idle.invalid ? 'invalid' : idle.value}
                         onChange={(event) =>
                           updateSearch(IDLE_PARAM, event.target.value, false, true)
                         }
-                      >
-                        {idle.invalid && choicePrompt}
-                        <option value="">
-                          {t('common.operations.charity.sourceBrowser.allBindingStates')}
-                        </option>
-                        <option value="yes">
-                          {t('common.operations.charity.sourceBrowser.idleOnly')}
-                        </option>
-                        <option value="no">
-                          {t('common.operations.charity.sourceBrowser.boundOnly')}
-                        </option>
-                      </select>
+                        options={[
+                          ...(idle.invalid ? [choicePrompt] : []),
+                          {
+                            value: '',
+                            label: t('common.operations.charity.sourceBrowser.allBindingStates'),
+                          },
+                          {
+                            value: 'yes',
+                            label: t('common.operations.charity.sourceBrowser.idleOnly'),
+                          },
+                          {
+                            value: 'no',
+                            label: t('common.operations.charity.sourceBrowser.boundOnly'),
+                          },
+                        ]}
+                      />
                     )}
                   </Field>
                 }

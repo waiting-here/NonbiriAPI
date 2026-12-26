@@ -5,6 +5,7 @@ import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
   assertNoSensitiveBrowserPersistence,
+  assertReadablePlaceholder,
   assertReadableSelection,
   collectConsoleViolations,
   installURLPersistenceObserver,
@@ -1168,6 +1169,70 @@ for (const station of ['admin', 'user'] as const) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
+      await assertStationClean(page, setup);
+    },
+  );
+}
+
+for (const station of ['admin', 'user'] as const) {
+  test(
+    station + ' source filters, return and failure reset actions fit the key panel',
+    async ({ context, page }) => {
+      const setup = await prepareStation(context, page, station, 1280);
+      await installManagementRoutes(page, station, initialState());
+      const path =
+        setup.origin +
+        (station === 'admin' ? '/charity?' : '/steward?tab=charity&') +
+        'charity_section=';
+      await page.goto(path + 'sources&source_scope=all');
+      const scope = page.getByRole('combobox', { name: 'Source scope', exact: true });
+      await expect(scope).toHaveValue('all');
+      await sourceListItem(page).getByRole('button').click();
+      const panel = page.locator('.charity-source-browser__keys');
+      const filter = panel.getByRole('combobox', { name: 'Binding filter', exact: true });
+      await expect(filter).toHaveValue('');
+      await page.setViewportSize({ width: 320, height: 850 });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      const fits = async () =>
+        expect(
+          await panel.evaluate((node) => {
+            const rect = node.getBoundingClientRect();
+            const browser = node.closest('.charity-source-browser')!;
+            const header = browser.querySelector('.charity-source-browser__header')!;
+            return (
+              [node, browser, header, document.documentElement].every(
+                (element) => element.scrollWidth <= element.clientWidth + 1,
+              ) &&
+              rect.left >= -1 &&
+              rect.right <= innerWidth + 1
+            );
+          }),
+        ).toBe(true);
+      await fits();
+      const reset = panel.locator('.failure-reset-control');
+      await reset.locator('summary').click();
+      await expect(reset).toHaveAttribute('open', '');
+      await fits();
+      await reset.locator('summary').click();
+      await assertReadableSelection(filter);
+      await panel.locator('header').first().getByRole('button').click();
+      await expect(sourceListItem(page)).toBeVisible();
+      await assertReadableSelection(scope);
+      await page.goto(path + 'donations');
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '32px';
+      });
+      const handling = page.getByRole('combobox', { name: 'Handling status', exact: true });
+      if (!(await handling.isVisible()))
+        await page.locator('.nb-filter__more:has(option[value=processed]) > summary').click();
+      await assertReadableSelection(handling);
+      for (const name of ['Site user ID', 'Discord ID']) {
+        await assertReadablePlaceholder(page.getByRole('textbox', { name, exact: true }));
+      }
+      await handling.selectOption('pending');
+      await expect.poll(() => new URL(page.url()).searchParams.get('handling')).toBe('pending');
       await assertStationClean(page, setup);
     },
   );

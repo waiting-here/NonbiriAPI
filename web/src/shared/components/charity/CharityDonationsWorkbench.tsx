@@ -16,6 +16,7 @@ import { DonationDetailState } from './DonationDetailState';
 import {
   DataTable,
   TextFilterBar,
+  WrappingSelect,
   RepeatedFilterError,
   Fold,
   MoreMenu,
@@ -389,26 +390,27 @@ function DonationReview({
           <Fields>
             <Field label={t('common.operations.charity.decisionLabel')} size="short">
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={decision}
                   onChange={(event) => {
                     setPendingDecision(event.target.value as typeof pendingDecision);
                   }}
-                >
-                  {legacyPendingReview ? (
-                    <>
-                      <option value="approve">
-                        {t('common.operations.charity.decision.approve')}
-                      </option>
-                      <option value="reject">
-                        {t('common.operations.charity.decision.reject')}
-                      </option>
-                    </>
-                  ) : (
-                    <option value="force_reject">{t('common.donationReview.forceTitle')}</option>
-                  )}
-                </select>
+                  options={
+                    legacyPendingReview
+                      ? [
+                          {
+                            value: 'approve',
+                            label: t('common.operations.charity.decision.approve'),
+                          },
+                          {
+                            value: 'reject',
+                            label: t('common.operations.charity.decision.reject'),
+                          },
+                        ]
+                      : [{ value: 'force_reject', label: t('common.donationReview.forceTitle') }]
+                  }
+                />
               )}
             </Field>
             <Field label={t('common.operations.charity.reason')} size="long">
@@ -1102,11 +1104,7 @@ export function DonationsPanel({
     });
   };
   const choiceError = t('common.invalidFilterChoice');
-  const choicePrompt = (
-    <option value="invalid" disabled>
-      {t('common.chooseFilter')}
-    </option>
-  );
+  const choicePrompt = { value: 'invalid', label: t('common.chooseFilter'), disabled: true };
   const userError =
     rawUser === null && !userDraft ? (
       <RepeatedFilterError onClear={() => updateFilters({ donor_user_id: '' })} />
@@ -1394,7 +1392,7 @@ export function DonationsPanel({
                         <input
                           {...field}
                           inputMode="numeric"
-                          placeholder={t('common.donationHistory.userIdPlaceholder')}
+                          placeholder={t('common.donationHistory.idPlaceholder')}
                           value={userDraft}
                           onChange={(event) => setUserDraft(event.target.value.trim())}
                         />
@@ -1405,7 +1403,7 @@ export function DonationsPanel({
                         <input
                           {...field}
                           inputMode="numeric"
-                          placeholder={t('common.donationHistory.discordIdPlaceholder')}
+                          placeholder={t('common.donationHistory.idPlaceholder')}
                           value={discordDraft}
                           onChange={(event) => setDiscordDraft(event.target.value.trim())}
                         />
@@ -1416,19 +1414,18 @@ export function DonationsPanel({
                       error={invalidHandling ? choiceError : undefined}
                     >
                       {(field) => (
-                        <select
+                        <WrappingSelect
                           {...field}
                           value={invalidHandling ? 'invalid' : handling}
                           onChange={(event) => updateFilters({ handling: event.target.value })}
-                        >
-                          {invalidHandling && choicePrompt}
-                          <option value="">{t('common.donationHandling.all')}</option>
-                          {(['pending', 'processed', 'closed', 'legacy'] as const).map((state) => (
-                            <option key={state} value={state}>
-                              {t(donationHandlingStateKey[state])}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            ...(invalidHandling ? [choicePrompt] : []),
+                            { value: '', label: t('common.donationHandling.all') },
+                            ...(['pending', 'processed', 'closed', 'legacy'] as const).map(
+                              (value) => ({ value, label: t(donationHandlingStateKey[value]) }),
+                            ),
+                          ]}
+                        />
                       )}
                     </Field>
                     <Field
@@ -1436,22 +1433,22 @@ export function DonationsPanel({
                       error={invalidStatus ? choiceError : undefined}
                     >
                       {(field) => (
-                        <select
+                        <WrappingSelect
                           {...field}
                           value={invalidStatus ? 'invalid' : status}
                           onChange={(event) =>
                             updateFilters({ donation_status: event.target.value })
                           }
-                        >
-                          {invalidStatus && choicePrompt}
-                          <option value="">{t(charityCopyKey(role, 'allStatuses'))}</option>
-                          <option value="any_pending">{t('common.governance.reviewOnly')}</option>
-                          {DONATION_DISPLAY_STATUSES.map((value) => (
-                            <option key={value} value={value}>
-                              {t(`common.connections.donationStates.${value}`)}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            ...(invalidStatus ? [choicePrompt] : []),
+                            { value: '', label: t(charityCopyKey(role, 'allStatuses')) },
+                            { value: 'any_pending', label: t('common.governance.reviewOnly') },
+                            ...DONATION_DISPLAY_STATUSES.map((value) => ({
+                              value,
+                              label: t(`common.connections.donationStates.${value}`),
+                            })),
+                          ]}
+                        />
                       )}
                     </Field>
                   </>
@@ -1531,15 +1528,16 @@ export function DonationsPanel({
                   error={invalidSort ? choiceError : undefined}
                 >
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={invalidSort ? 'invalid' : sort}
                       onChange={(event) => updateFilters({ donation_sort: event.target.value })}
-                    >
-                      {invalidSort && choicePrompt}
-                      <option value="oldest">{t('common.governance.oldest')}</option>
-                      <option value="newest">{t('common.governance.newest')}</option>
-                    </select>
+                      options={[
+                        ...(invalidSort ? [choicePrompt] : []),
+                        { value: 'oldest', label: t('common.governance.oldest') },
+                        { value: 'newest', label: t('common.governance.newest') },
+                      ]}
+                    />
                   )}
                 </Field>
               </TextFilterBar>
