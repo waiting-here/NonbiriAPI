@@ -89,6 +89,14 @@
 }
 .charity-management .charity-model-levels {
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.charity-model-level-actions .nb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .charity-management .charity-model-level-actions,
 .charity-management .charity-model-level-options {
@@ -306,7 +314,8 @@
 @media (width < 32rem) {
   .charity-management > .nb-tabs-root > .nb-tabs:has(> [role='tab']:nth-child(4):last-child) {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* Keep two columns until enlarged labels no longer fit a full word. */
+    grid-template-columns: repeat(auto-fit, minmax(clamp(45%, 8.5rem, 100%), 1fr));
   }
 }
 

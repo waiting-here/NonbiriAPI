@@ -168,6 +168,7 @@ function ModelForm({
   const pricingModeInput = useRef<HTMLSelectElement>(null);
   const pricingRoot = useRef<HTMLDivElement>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
+  const priceEditor = useRef<HTMLDivElement>(null);
   const referenceTrigger = useRef<HTMLButtonElement>(null);
   const referencePanel = useRef<HTMLDivElement>(null);
   const wasReferenceOpen = useRef(false);
@@ -508,11 +509,11 @@ function ModelForm({
           </fieldset>
         </Fields>
 
-        <fieldset disabled={!canEditPricing} className="nb-unframed">
+        <fieldset disabled={!canEditPricing} className="nb-unframed nb-workflow-price-area">
           <div
             className={`nb-workflow-price-workspace${referenceOpen ? ' is-reference-open' : ''}`}
           >
-            <div className="nb-workflow-price-editor">
+            <div className="nb-workflow-price-editor" ref={priceEditor}>
               <PriceConfigFields
                 rootRef={pricingRoot}
                 disabled={fieldsDisabled || !canEditPricing}
@@ -584,7 +585,12 @@ function ModelForm({
                         setUndoPrice(snapshotPriceDraft(draft));
                         setDraft((current) => ({ ...current, ...priceDraft(config) }));
                         setPriceSource(`${name} · ${revision}`);
-                        if (window.matchMedia?.('(width < 64rem)').matches) setReferenceOpen(false);
+                        if (
+                          priceEditor.current &&
+                          getComputedStyle(priceEditor.current).display === 'none'
+                        ) {
+                          setReferenceOpen(false);
+                        }
                       }}
                     />
                   </div>

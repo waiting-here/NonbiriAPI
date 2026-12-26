@@ -10,14 +10,19 @@
   margin-block: var(--nb-space-3);
 }
 
+.nb-workflow-price-area {
+  container: price-area / inline-size;
+}
+
 .nb-workflow-price-workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
   align-items: start;
 }
 
-.nb-workflow-price-workspace.is-reference-open {
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+.nb-workflow-price-workspace.is-reference-open .nb-workflow-price-editor {
+  display: none;
 }
 
 .nb-workflow-price-editor,
@@ -56,9 +61,6 @@
 
 .nb-workflow-price-reference-body {
   container: price-reference / inline-size;
-  max-height: 40rem;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
 }
 
 .nb-workflow-price-reference .nb-table {
@@ -91,27 +93,26 @@
   min-height: 2.5rem;
 }
 
-.nb-workflow-price-reference-mobile-return {
-  display: none;
-}
+/* Sidebars and zoom can leave a wide viewport with room for just one pane. */
+@media (width >= 64rem) {
+  @container price-area (width >= 44rem) {
+    .nb-workflow-price-workspace.is-reference-open {
+      grid-template-columns: minmax(0, 1fr) 24rem;
+    }
 
-@media (width < 64rem) {
-  .nb-workflow-price-workspace.is-reference-open {
-    grid-template-columns: minmax(0, 1fr);
-  }
+    .nb-workflow-price-workspace.is-reference-open .nb-workflow-price-editor {
+      display: block;
+    }
 
-  .nb-workflow-price-workspace.is-reference-open .nb-workflow-price-editor {
-    display: none;
-  }
+    .nb-workflow-price-reference-body {
+      max-height: 40rem;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+    }
 
-  .nb-workflow-price-reference-body {
-    max-height: none;
-    overflow: visible;
-    scrollbar-gutter: auto;
-  }
-
-  .nb-workflow-price-reference-mobile-return {
-    display: block;
+    .nb-workflow-price-reference-mobile-return {
+      display: none;
+    }
   }
 }
 

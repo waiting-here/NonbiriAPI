@@ -57,6 +57,8 @@
 .nb-section-head__actions {
   display: flex;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
   gap: var(--nb-space-2);
 }
 @media (width < 40rem) {
@@ -137,6 +139,8 @@
   max-width: 100%;
 }
 
+.nb-page-header__back > .nb-btn,
+.nb-section-head__actions > .nb-btn,
 .nb-page-header__actions > .nb-btn {
   max-width: 100%;
   min-width: 0;

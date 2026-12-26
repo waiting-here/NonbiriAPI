@@ -28,6 +28,29 @@ export async function expectSingleLineActions(actions: Locator, count = 1) {
     .toEqual(Array(count).fill({ lines: 1, clipped: false, outside: false }));
 }
 
+/** Check both ends of the control even when an ancestor clips horizontal overflow. */
+export async function expectControlsInFrame(controls: Locator, frame: string) {
+  await expect(controls.first()).toBeVisible();
+  await controls.page().evaluate(() => document.fonts.ready);
+  const overflow = await controls.evaluateAll(
+    (nodes, selector) =>
+      nodes
+        .filter((el) => {
+          const rect = el.getBoundingClientRect();
+          const box = el.closest(selector)?.getBoundingClientRect();
+          return (
+            !box ||
+            rect.left < Math.max(0, box.left) - 1 ||
+            rect.right > Math.min(document.documentElement.clientWidth, box.right) + 1 ||
+            el.scrollWidth > el.clientWidth + 1
+          );
+        })
+        .map((el) => el.textContent),
+    frame,
+  );
+  expect(overflow).toEqual([]);
+}
+
 export async function setControlChecked(control: Locator, checked: boolean) {
   if ((await control.isChecked()) !== checked) {
     await expect(control).toBeEnabled();

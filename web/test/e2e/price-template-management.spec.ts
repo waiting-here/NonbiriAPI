@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expectSingleLineActions } from '../controls';
+import { expectControlsInFrame, expectSingleLineActions } from '../controls';
 import { numberedPage } from './numbered-fixtures';
 import { ADMIN_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession } from './support';
@@ -99,6 +99,23 @@ for (const width of [1440, 390])
       await page.goto(ADMIN_ORIGIN + '/charity?charity_section=models&model_workspace=new');
       const provider = page.getByLabel('Provider', { exact: true });
       await provider.fill('draft-provider');
+      if (width === 390) {
+        await page.setViewportSize({ width: 320, height: 750 });
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '32px';
+        });
+        const levels = page.locator('.charity-model-levels');
+        await expectControlsInFrame(
+          levels.locator('button, .nb-choice-row'),
+          '.charity-model-levels',
+        );
+        await levels.getByRole('button', { name: 'Select all levels' }).click();
+        await expect(levels.locator('input:checked')).toHaveCount(6);
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '';
+        });
+        await page.setViewportSize({ width, height: 900 });
+      }
       await page.getByLabel('Model', { exact: true }).fill('draft-model');
       await page.getByRole('button', { name: 'Choose a template or reference' }).click();
       await page.locator('summary').filter({ hasText: 'Price templates' }).click();
@@ -137,6 +154,29 @@ for (const width of [1440, 390])
         page.getByRole('button', { name: 'Fill all prices', exact: true }),
       ).toBeVisible();
       await expect(page.getByRole('heading').filter({ hasText: prefix + 'edit' })).toBeVisible();
+      if (width === 390) {
+        await page.setViewportSize({ width: 1140, height: 800 });
+        await page.evaluate(() => {
+          document.documentElement.style.zoom = '2';
+        });
+        const editor = page.locator('.nb-workflow-price-editor');
+        await expectControlsInFrame(
+          page.getByRole('button', { name: 'Return to current price draft' }),
+          '.nb-workflow-price-workspace',
+        );
+        await expect(editor).toBeHidden();
+        await page.getByRole('button', { name: 'Fill all prices', exact: true }).click();
+        const choose = page.getByRole('button', { name: 'Choose a template or reference' });
+        await expect(choose).toBeFocused();
+        await expect(choose).toHaveAttribute('aria-expanded', 'false');
+        await page.evaluate(() => {
+          document.documentElement.style.zoom = '';
+        });
+        await page.setViewportSize({ width, height: 900 });
+        await choose.click();
+      } else {
+        await expect(page.locator('.nb-workflow-price-editor')).toBeVisible();
+      }
       await page.getByRole('button', { name: 'Maintain price templates', exact: true }).click();
       await expect(page.getByRole('alertdialog')).toHaveCount(0);
       await expect(
@@ -158,6 +198,21 @@ for (const width of [1440, 390])
       await selectedTabVisible('Price templates');
       const templateList = page.locator('.nb-template-list');
       await checkNames('.nb-template-list');
+      if (width === 390) {
+        await page.setViewportSize({ width: 320, height: 750 });
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '32px';
+        });
+        await expectControlsInFrame(
+          templateList.locator('.nb-page-header__back button, .nb-section-head__actions button'),
+          '.nb-page-header__back, .nb-section-head',
+        );
+        await selectedTabVisible('Price templates');
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '';
+        });
+        await page.setViewportSize({ width, height: 900 });
+      }
       await templateList.getByPlaceholder('Search template name or description').fill('Template');
       const searched = page.waitForResponse(
         (response) =>
