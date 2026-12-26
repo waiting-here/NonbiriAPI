@@ -1,5 +1,6 @@
 import { stewardPermissionKeys, stewardLimitKeys } from '@shared/operations/stewardPermissions';
 import { CreditNumber } from '@shared/components/CreditNumber';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { useTranslation } from 'react-i18next';
 import { Fold, StatusBadge } from '@shared/components/ui';
 import type { ReactElement } from 'react';
@@ -165,6 +166,7 @@ export function OperationSummary({
     if (key === 'concurrency_overflow' || key === 'rpm_overflow')
       return t(value === 'queue' ? 'common.keyLimits.queue' : 'common.keyLimits.reject');
     const text = String(value);
+    if (key === 'upstream_model_id') return <bdi className="agent-upstream-model">{text}</bdi>;
     if (key.endsWith('_id')) return text;
     if (key === 'donation_scope' && ['none', 'standard', 'enhanced', 'full'].includes(text))
       return t(`management.permissions.scope.${text}.label`);
@@ -434,12 +436,14 @@ export function OperationSummary({
                 const mapping = object(value);
                 return (
                   <p key={index}>
-                    {String(mapping.upstream_model_id ?? '')} →{' '}
-                    {typeof mapping.full_name === 'string'
-                      ? mapping.full_name
-                      : t('common.agent.targetModel', {
-                          id: String(mapping.charity_model_id ?? ''),
-                        })}
+                    {renderValue('upstream_model_id', mapping.upstream_model_id ?? '')} →{' '}
+                    {typeof mapping.full_name === 'string' && mapping.full_name ? (
+                      <bdi className="agent-mapping-target">
+                        <ModelCallName value={mapping.full_name} />
+                      </bdi>
+                    ) : (
+                      t('common.agent.targetModel', { id: String(mapping.charity_model_id ?? '') })
+                    )}
                   </p>
                 );
               })}

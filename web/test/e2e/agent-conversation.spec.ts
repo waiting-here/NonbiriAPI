@@ -25,6 +25,7 @@ for (const scenario of [
     await mockRoleSession(page, station, station === 'admin' ? 'admin' : 'level6');
     const now = 1_800_000_000_000;
     const longModel = 'gateway/model-' + 'long-name-'.repeat(24);
+    const upstreamID = 'sample  ' + longModel;
     const messages: AgentMessage[] = [
       {
         id: '1',
@@ -310,7 +311,7 @@ for (const scenario of [
           preset: {
             mappings: [
               {
-                upstream_model_id: longModel,
+                upstream_model_id: upstreamID,
                 charity_model_id: '9',
                 full_name: '[公益]example/model',
               },
@@ -347,7 +348,7 @@ for (const scenario of [
     await presetPlan
       .getByText(copy.presetMappings.replace('{{count}}', '1'), { exact: true })
       .click();
-    await expect(presetPlan).toContainText(longModel);
+    expect(await presetPlan.innerText()).toContain(upstreamID);
     for (const width of [1440, 390]) {
       for (const theme of ['light', 'dark']) {
         await page.setViewportSize({ width, height: 900 });

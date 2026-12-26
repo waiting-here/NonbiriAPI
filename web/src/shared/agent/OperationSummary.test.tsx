@@ -81,10 +81,11 @@ it('identifies a preset target as a donation and shows its saved mappings and sk
           preset: {
             mappings: [
               {
-                upstream_model_id: 'upstream-example',
+                upstream_model_id: 'upstream  example',
                 charity_model_id: '9',
                 full_name: '[公益]example/model',
               },
+              { upstream_model_id: 'upstream example', charity_model_id: '10' },
             ],
           },
         }),
@@ -99,8 +100,12 @@ it('identifies a preset target as a donation and shows its saved mappings and sk
   expect(
     screen.getByText(/Missing upstream models and existing bindings are skipped/),
   ).toBeVisible();
-  await view.user.click(screen.getByText('View preset mappings (1)'));
-  expect(screen.getByText('upstream-example → [公益]example/model')).toBeVisible();
+  await view.user.click(screen.getByText('View preset mappings (2)'));
+  const mappings = screen.getAllByText('upstream example');
+  expect(mappings).toHaveLength(2);
+  expect(mappings[0]).toBeVisible();
+  expect(mappings[0].closest('p')?.textContent).toBe('upstream  example → [公益]example/model');
+  expect(mappings[1].closest('p')?.textContent).toBe('upstream example → Charity model ID: 10');
 });
 
 it('shows changed grants, credit limits at their exact precision and the required authorization', async () => {
