@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 const (
@@ -103,27 +105,24 @@ func (p *HTTPDiscordProvider) Exchange(ctx context.Context, code, redirectURI st
 	v.Set("redirect_uri", redirectURI)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.tokenEndpoint, strings.NewReader(v.Encode()))
 	if err != nil {
+		observability.MarkDiscordCallbackFailure(ctx, observability.DiscordToken, 0)
 		return DiscordLogin{}, ErrProviderUnavailable
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := p.client.Do(req)
 	if err != nil || resp == nil {
+		observability.MarkDiscordCallbackFailure(ctx, observability.DiscordToken, 0)
 		return DiscordLogin{}, ErrProviderUnavailable
 	}
 	var token struct {
 		AccessToken string `json:"access_token"`
 	}
 	decodeErr := decodeDiscordJSON(resp, &token)
-	if decodeErr != nil {
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusBadRequest {
-			return DiscordLogin{}, ErrProviderUnauthorized
-		}
-		return DiscordLogin{}, ErrProviderUnavailable
-	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusBadRequest {
 		return DiscordLogin{}, ErrProviderUnauthorized
 	}
-	if resp.StatusCode != http.StatusOK {
+	if decodeErr != nil || resp.StatusCode != http.StatusOK {
+		observability.MarkDiscordCallbackFailure(ctx, observability.DiscordToken, resp.StatusCode)
 		return DiscordLogin{}, ErrProviderUnavailable
 	}
 	if !validateBoundedText(token.AccessToken, maxDiscordTokenBytes, false) {
@@ -144,13 +143,11 @@ func (p *HTTPDiscordProvider) fetchIdentity(ctx context.Context, token string) (
 		Avatar       string `json:"avatar"`
 	}
 	status, err := p.getJSON(ctx, "/users/@me", token, &out)
-	if err != nil {
-		return DiscordIdentity{}, ErrProviderUnavailable
-	}
-	if status == 401 || status == 403 {
+	if err == nil && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
 		return DiscordIdentity{}, ErrProviderUnauthorized
 	}
-	if status != 200 {
+	if err != nil || status != http.StatusOK {
+		observability.MarkDiscordCallbackFailure(ctx, observability.DiscordIdentity, status)
 		return DiscordIdentity{}, ErrProviderUnavailable
 	}
 	if !validateBoundedText(out.ID, 128, false) {

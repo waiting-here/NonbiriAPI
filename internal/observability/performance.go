@@ -29,6 +29,7 @@ type performanceSeries struct {
 	slowShape                                        *LogReadShape
 	lake                                             *LakeCheckpointPerformance
 	chat                                             *ChatPerformance
+	discord503                                       map[string]int64
 	retention                                        *RetentionPerformance
 	total, first                                     latencyHistogram
 	activeSince                                      time.Time
@@ -95,6 +96,7 @@ type PerformanceRow struct {
 	SlowCount            int64                      `json:"slow_count,omitempty"`
 	SlowMaxMS            int64                      `json:"slow_max_ms,omitempty"`
 	Chat                 *ChatPerformance           `json:"chat,omitempty"`
+	DiscordCallback503   map[string]int64           `json:"discord_callback_503,omitempty"`
 	Retention            *RetentionPerformance      `json:"retention,omitempty"`
 	LakeCheckpoints      *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
 	SlowestShape         *LogReadShape              `json:"slowest_shape,omitempty"`
@@ -149,6 +151,7 @@ type performanceResult struct {
 	origin                     *chatOrigin
 	status                     int
 	checkpoint                 *checkpointSample
+	discord                    *discordCallbackSample
 	retention                  *RetentionBatch
 	failed, canceled, deadline bool
 	shape                      *LogReadShape
@@ -193,6 +196,12 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 		}
 		if result.checkpoint != nil {
 			s.addCheckpoint(result.status, result.checkpoint)
+		}
+		if result.discord != nil && result.status == http.StatusServiceUnavailable {
+			if s.discord503 == nil {
+				s.discord503 = make(map[string]int64)
+			}
+			s.discord503[result.discord.atResponse]++
 		}
 		if result.failed {
 			s.failed++
@@ -244,6 +253,7 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 				deadline: ctxErr == context.DeadlineExceeded,
 				status:   writer.status, checkpoint: checkpoint,
 				chat: writer.chat, origin: writer.origin,
+				discord: writer.discord,
 			})
 		}()
 		root := "http." + key.method + "." + key.route
@@ -254,6 +264,10 @@ func (p *Performance) Wrap(next http.Handler) http.Handler {
 				writer.chat = &chatSample{}
 				ctx = context.WithValue(ctx, chatKey{}, writer.chat)
 			}
+		}
+		if key.method == http.MethodGet && key.route == "/api/auth/discord/callback" {
+			writer.discord = &discordCallbackSample{}
+			ctx = context.WithValue(ctx, discordCallbackKey{}, writer.discord)
 		}
 		if key.method == http.MethodPost && isCheckpoint(r.URL.Path) {
 			checkpoint = &checkpointSample{}
@@ -306,7 +320,8 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 			P50MS:    s.total.percentile(s.count, 50), P95MS: s.total.percentile(s.count, 95),
 			P99MS: s.total.percentile(s.count, 99), MaxMS: s.total.max.Milliseconds(),
 			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake, Chat: s.chat,
-			Retention: s.retention,
+			Retention:          s.retention,
+			DiscordCallback503: s.discord503,
 		}
 		if key.method == "" {
 			row.Failures, row.ServerErrors = s.failed, 0
@@ -367,6 +382,7 @@ type performanceWriter struct {
 	http.ResponseWriter
 	chat      *chatSample
 	origin    *chatOrigin
+	discord   *discordCallbackSample
 	started   time.Time
 	first     time.Duration
 	status    int
@@ -379,6 +395,12 @@ func (w *performanceWriter) WriteHeader(status int) {
 		w.responded, w.status, w.first = true, status, time.Since(w.started)
 		if w.chat != nil {
 			w.origin = w.chat.pending.Load()
+		}
+		if status == http.StatusServiceUnavailable && w.discord != nil {
+			w.discord.atResponse = "unclassified"
+			if bucket := w.discord.pending.Load(); bucket != nil {
+				w.discord.atResponse = *bucket
+			}
 		}
 	}
 	w.ResponseWriter.WriteHeader(status)

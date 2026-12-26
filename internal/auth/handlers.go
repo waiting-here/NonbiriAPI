@@ -15,6 +15,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/elevation"
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/httpmw"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/ratelimit"
 )
 
@@ -180,6 +181,7 @@ func (r *Runtime) oauthCallback(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if err != nil {
+		observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordStateCheck, 0)
 		writeAuthFailure(w, err)
 		return
 	}
@@ -193,6 +195,7 @@ func (r *Runtime) oauthCallback(w http.ResponseWriter, req *http.Request) {
 	}
 	login, err := r.provider.Exchange(req.Context(), code, r.redirectURI)
 	if err != nil {
+		observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordExchange, 0)
 		writeAuthFailure(w, err)
 		return
 	}
@@ -258,12 +261,14 @@ func (r *Runtime) completeLogin(w http.ResponseWriter, req *http.Request, login 
 	r.revokeDenial(req)
 	userID, exists, err := r.findDiscordUser(req.Context(), login.Identity.ID)
 	if err != nil {
+		observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordAccountRead, 0)
 		writeAuthFailure(w, err)
 		return
 	}
 	if !exists {
 		open, err := r.registrationOpen(req.Context())
 		if err != nil {
+			observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordConfiguration, 0)
 			writeAuthFailure(w, err)
 			return
 		}
@@ -292,6 +297,7 @@ func (r *Runtime) completeLogin(w http.ResponseWriter, req *http.Request, login 
 		if r.redirectForbiddenLogin(w, req, err) {
 			return
 		}
+		observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordSession, 0)
 		writeAuthFailure(w, err)
 		return
 	}
@@ -315,6 +321,7 @@ func (r *Runtime) redirectForbiddenLogin(w http.ResponseWriter, req *http.Reques
 	if errors.As(err, &verified) {
 		token, issueErr := r.issueDenial(req.Context(), verified.discordID)
 		if issueErr != nil {
+			observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordSession, 0)
 			writeAuthFailure(w, issueErr)
 			return true
 		}
@@ -348,6 +355,7 @@ func (r *Runtime) completeUserElevation(w http.ResponseWriter, req *http.Request
 	}
 	token, expiry, err := r.elevation.IssueBound(principal.actor.UserID, elevation.KindUser, principal.actor.SessionTokenHash)
 	if err != nil {
+		observability.MarkDiscordCallbackFailure(req.Context(), observability.DiscordSession, 0)
 		writeStableError(w, httperr.CodeServiceUnavailable, "elevation unavailable")
 		return
 	}
