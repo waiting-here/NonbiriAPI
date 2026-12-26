@@ -214,6 +214,12 @@ test('donor edits shared queue limits, returns to the donation, and management r
       await expect(summary).toContainText(
         ownerCopy.queueSummary.replace('{{limit}}', String(queueLimit)),
       );
+      const managed = await read<{ keys: (Limits & { id: string })[] }>(
+        admin,
+        state.admin_url,
+        `/admin/api/donations/${donationID}`,
+      );
+      expect(managed.keys.find((item) => item.id === donatedKey.id)).toMatchObject({ ...expected });
     };
     const first: Limits = {
       max_concurrency: 2,
@@ -256,12 +262,6 @@ test('donor edits shared queue limits, returns to the donation, and management r
     };
     await saveAndReturn(editor, final);
 
-    const managed = await read<{ keys: (Limits & { id: string })[] }>(
-      admin,
-      state.admin_url,
-      `/admin/api/donations/${donationID}`,
-    );
-    expect(managed.keys.find((item) => item.id === donatedKey.id)).toMatchObject({ ...final });
     const manager = await admin.newPage();
     manager.on('pageerror', (error) => pageErrors.push(error.message));
     await manager.goto(
