@@ -341,7 +341,7 @@ export function ActionSheet({
           error={blocked || switched ? undefined : invalid}
           help={
             max !== null ? (
-              <div className="fund-fill">
+              <span className="fund-fill">
                 {action === 'return' || route
                   ? t('可转回 ', 'Available to return ')
                   : t('可拨入 ', 'Room for ')}
@@ -358,7 +358,7 @@ export function ActionSheet({
                       ? t('全部退回', 'Return all')
                       : t('填满余量', 'Use remaining capacity')}
                 </Button>
-              </div>
+              </span>
             ) : isRate ? (
               t('0 至 100，可填两位小数。', '0–100, up to two decimal places.')
             ) : (

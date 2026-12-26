@@ -38,6 +38,17 @@
 .fund-editor > * {
   min-width: 0;
 }
+.credit-fund .nb-panel__head > .nb-inline {
+  min-width: 0;
+  max-width: 100%;
+}
+.fund-fill .nb-btn,
+.credit-fund :is(.nb-panel__head, .fund-options) .nb-btn {
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
 .fund-toolbar,
 .fund-options,
 .fund-fill {
@@ -181,6 +192,7 @@
 }
 .fund-details > div {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 0.25rem var(--nb-space-3);
@@ -195,6 +207,7 @@
 }
 .fund-details dd {
   margin: 0;
+  margin-inline-start: auto;
   font-weight: 600;
   text-align: end;
   overflow-wrap: anywhere;
@@ -206,6 +219,7 @@
   background: var(--nb-color-accent-soft);
 }
 .fund-fill {
+  min-width: 0;
   justify-content: start;
 }
 .fund-preview > div + div {
@@ -266,6 +280,9 @@
   }
 }
 @container platform (width < 21rem) {
+  .credit-fund :is(.nb-panel__head, .fund-options) .nb-btn {
+    padding-inline: 0.375rem;
+  }
   .fund-before-after {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { expectControlsInFrame, expectSingleLineActions, withEnlargedView } from '../controls';
 
 type Cookie = { Name: string; Value: string };
 type Fixture = {
@@ -85,6 +86,15 @@ test('platform credit changes, response loss and real award reservations agree a
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(origin + '/credit-fund');
   await expect(overview).toBeVisible();
+  await withEnlargedView(page, 320, 'text', async () => {
+    await expect(button('调整公益留存比例')).toBeVisible();
+    await expectControlsInFrame(
+      page.locator('.credit-fund .nb-panel__head button'),
+      '.nb-panel__head',
+    );
+    await expectSingleLineActions(button('互转'));
+    await expectSingleLineActions(button('设置专款上限'));
+  });
   await phase('设置专款上限', '200.125');
   // A successful POST can be followed by a failed balance read. Retrying
   // the read must clear the warning without submitting the action again.
@@ -238,6 +248,10 @@ test('platform credit changes, response loss and real award reservations agree a
   await shot('holdings', true);
   await page.setViewportSize({ width: 390, height: 844 });
   await shot('mobile', true);
+  await withEnlargedView(page, 320, 'text', async () => {
+    await expectControlsInFrame(page.locator('.fund-options button'), '.fund-options');
+    await expectControlsInFrame(page.getByRole('link', { name: /查看预留明细/ }), '.fund-details');
+  });
   await page.getByRole('link', { name: /查看预留明细/ }).click();
   await expect(page).toHaveURL(/rewards\?reserved=1/);
   const reserved = page.getByRole('switch', { name: '只看仍占用专款的奖励' });
