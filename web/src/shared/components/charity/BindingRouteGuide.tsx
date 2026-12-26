@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import type { BindingGuide, InterfaceCoverage } from '@shared/operations/charity';
 import type { ServiceRoute } from '@shared/connections';
-import { MODEL_TYPE_LABEL_KEYS, MODEL_TYPE_PATHS } from '@shared/modelTypes';
+import { ModelTypePath } from '@shared/components/ModelTypePath';
+import { MODEL_TYPE_LABEL_KEYS } from '@shared/modelTypes';
 import { NATIVE_SERVICE_LABEL_KEYS, type NativeService } from '@shared/nativeServices';
 import { NativeServicesField } from '../NativeServicesField';
 import { serviceStateLabel } from '@shared/operations/resourceHealth';
@@ -46,7 +47,7 @@ export function BindingRouteGuide({
         );
         return (
           <div className="binding-routes__interface" key={operation}>
-            <code className="mono">{MODEL_TYPE_PATHS[operation]}</code>
+            <ModelTypePath className="mono" type={operation} />
             {routes.length ? (
               <ul>
                 {routes.map((route) => {

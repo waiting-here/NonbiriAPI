@@ -10,6 +10,7 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import './ModelTypesField.css';
+import { ModelTypePath } from './ModelTypePath';
 import { ChoiceRow } from './ui';
 
 // Most services only need these; the rest stay one click away under “More APIs”.
@@ -19,18 +20,6 @@ const COMMON_MODEL_TYPES: ReadonlySet<ModelType> = new Set<ModelType>([
   'embeddings',
   'images_generations',
 ]);
-
-function ModelTypePath({ type }: { type: ModelType }) {
-  const path = modelTypeGroupPath(type);
-  const split = path.lastIndexOf('/') + 1;
-  return (
-    <code>
-      {path.slice(0, split)}
-      <wbr />
-      {path.slice(split)}
-    </code>
-  );
-}
 
 export function ModelTypesField({
   value,

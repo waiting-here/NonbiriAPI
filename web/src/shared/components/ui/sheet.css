@@ -146,7 +146,17 @@
   }
 }
 
+@container sheet-space (width < 24rem) {
+  .nb-sheet__title h2 {
+    text-wrap: balance;
+  }
+}
+
 @container sheet-space (width < 13rem) {
+  .nb-sheet__body {
+    padding-inline: 4%;
+  }
+
   .nb-sheet__head {
     gap: 2dvw;
     padding-inline: 3dvw;

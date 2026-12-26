@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { CopyValue } from '@shared/components/CopyValue';
 import { Note, WrappingSelect } from '@shared/components/ui';
-import { MODEL_TYPE_LABEL_KEYS, MODEL_TYPE_PATHS, type ModelType } from '@shared/modelTypes';
+import { ModelTypePath } from '@shared/components/ModelTypePath';
+import { MODEL_TYPE_LABEL_KEYS, type ModelType } from '@shared/modelTypes';
 import { sampleRequest } from './sampleRequest';
 import type { ModelPreflightData } from './modelPreflight';
 import './api-access.css';
@@ -77,7 +78,7 @@ export function RequestExample({
         <>
           {showPath && (
             <p className="nb-small">
-              <code>{MODEL_TYPE_PATHS[type]}</code>
+              <ModelTypePath type={type} />
             </p>
           )}
           {data && !data.usableTypes.includes(type) && (

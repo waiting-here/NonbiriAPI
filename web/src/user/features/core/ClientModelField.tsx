@@ -2,7 +2,8 @@ import { Suspense, use, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CopyValue } from '@shared/components/CopyValue';
 import { Button, Fold, Sheet, Tabs } from '@shared/components/ui';
-import { MODEL_TYPE_LABEL_KEYS, MODEL_TYPE_PATHS, type ModelType } from '@shared/modelTypes';
+import { ModelTypePath } from '@shared/components/ModelTypePath';
+import { MODEL_TYPE_LABEL_KEYS, type ModelType } from '@shared/modelTypes';
 import { Link } from 'react-router';
 import { ClientSetupPresets } from './ClientSetupPresets';
 import { useModelPreflight } from './modelPreflight';
@@ -62,7 +63,7 @@ function ModelUsage({
                 !data.usableTypes.includes(supported) &&
                 ' · ' + t('user.core.preflight.statusUnavailable')}
             </span>
-            <code>{MODEL_TYPE_PATHS[supported]}</code>
+            <ModelTypePath type={supported} />
           </li>
         ))}
       </ul>

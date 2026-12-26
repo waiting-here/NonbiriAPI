@@ -345,6 +345,65 @@ test('home only advertises Whale Haven after the effective switch is confirmed',
   await expect(entry).toHaveCount(0);
 });
 for (const locale of ['en', 'zh'] as const) {
+  test(`model directory keeps the selected API readable across debugging and back ${locale}`, async ({
+    page,
+  }) => {
+    const zh = locale === 'zh';
+    await page.addInitScript((language) => localStorage.setItem('nb.lang', language), locale);
+    await mockPublicConfig(page, 'user');
+    await mockRoleSession(page, 'user', 'user');
+    const state: State = {
+      key: true,
+      models: true,
+      charity: true,
+      active: true,
+      posts: 0,
+      reads: [],
+    };
+    await mockHome(page, state, locale);
+    await page.goto(USER_ORIGIN + '/models?page_size=10');
+    await page
+      .getByRole('button', { name: zh ? '接入与预检' : 'Connect & preflight', exact: true })
+      .click();
+    const sheet = page.getByRole('dialog', {
+      name: zh ? '接入指引与调用前预检' : 'Client setup & preflight check',
+    });
+    await expect(sheet.locator('.api-preflight-item').first()).toBeVisible();
+    await sheet.locator('.api-client-presets .nb-seg label').filter({ hasText: 'cURL' }).click();
+    const example = sheet.locator('.api-model-example');
+    await expect(example).toContainText('/v1/chat/completions');
+    for (const width of [305, 320]) {
+      await withEnlargedView(page, width, 'page', async () => {
+        await expectWholeWords(example.locator('.nb-wrapping-select__label'));
+        const path = example.locator(':scope > p code');
+        await expect(path).toHaveText('/v1/chat/completions');
+        await expectWholeWords(path);
+        for (const area of [sheet, sheet.locator('.nb-sheet__body'), example]) {
+          expect(await area.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+            1,
+          );
+        }
+      });
+    }
+    if (zh)
+      await withEnlargedView(page, 540, 'page', async () => {
+        await expectWholeWords(sheet.locator('.nb-sheet__title h2'), '预检');
+      });
+    const select = example.locator('select');
+    await select.selectOption('embeddings');
+    await expect(example).toContainText('/v1/embeddings');
+    const open = sheet.getByRole('link', { name: zh ? '打开请求调试' : 'Open request debugging' });
+    await expect(open).toHaveAttribute('href', /model_type=embeddings/);
+    await open.click();
+    await expect(page).toHaveURL(/\/debug.*model_type=embeddings/);
+    await page.goBack();
+    await expect(select).toHaveValue('embeddings');
+    await expect(example).toContainText('/v1/embeddings');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    expect(state.posts).toBe(0);
+  });
+
   test(`home checklist and client instructions follow real state ${locale}`, async ({
     context,
     page,
