@@ -352,6 +352,32 @@ test('gacha settings submit exact percentage digits and retain empty numeric dra
   await cap.fill('9007199254740992');
   await expect(page.getByText('最多 9,007,199,254,740,991。')).toBeVisible();
   await cap.fill('0');
+  await withEnlargedView(page, 390, 'text', async () => {
+    const bar = page.locator('.nb-savebar');
+    for (const action of [bar.getByRole('button').first(), save]) {
+      await page.setViewportSize({ width: 390, height: 800 });
+      await expect(bar).toHaveAttribute('data-inline', '');
+      await action.focus();
+      await expect(action).toBeInViewport({ ratio: 1 });
+      // The bar is already in document flow. A shorter viewport must still
+      // reveal the focused action without a click or another press of Tab.
+      await page.setViewportSize({ width: 390, height: 360 });
+      await expect(bar).toHaveAttribute('data-inline', '');
+      await expect(action).toBeFocused();
+      await expect(action).toBeInViewport({ ratio: 1 });
+      await expect
+        .poll(() =>
+          action.evaluate((button) => {
+            const box = button.getBoundingClientRect();
+            return [box.top + 2, box.bottom - 2].every((y) =>
+              button.contains(document.elementFromPoint(box.left + box.width / 2, y)),
+            );
+          }),
+        )
+        .toBe(true);
+    }
+    expect(writes).toHaveLength(0);
+  });
   await save.click();
   await expect.poll(() => writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({

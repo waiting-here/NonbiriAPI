@@ -4,13 +4,13 @@ import { type ReactNode, useLayoutEffect, useRef } from 'react';
 // Sticky actions appear on the first edit and can wrap onto additional lines.
 // Browsers scroll a focused input into the viewport, including the area behind
 // a sticky bar. Resizing a dialog or changing text size can also leave
-// the same focused control completely outside its scroll area.
-function keepEditorVisible(bar: HTMLElement, scroller: HTMLElement | null) {
+// the same focused control completely outside its scroll area, including a
+// save or discard button when the bar stays in document flow.
+function keepFocusVisible(bar: HTMLElement, scroller: HTMLElement | null) {
   const field = document.activeElement;
   if (
     !(field instanceof HTMLElement) ||
     !bar.parentElement?.contains(field) ||
-    bar.contains(field) ||
     field.closest('dialog') !== bar.closest('dialog') ||
     !field.matches('input,textarea,select,[contenteditable="true"],button,a[href],summary')
   )
@@ -19,6 +19,7 @@ function keepEditorVisible(bar: HTMLElement, scroller: HTMLElement | null) {
   const area = target.getBoundingClientRect();
   const actions = bar.getBoundingClientRect();
   const covered =
+    !bar.contains(field) &&
     area.bottom > actions.top &&
     area.top < actions.bottom &&
     area.left < actions.right &&
@@ -30,8 +31,14 @@ function keepEditorVisible(bar: HTMLElement, scroller: HTMLElement | null) {
     !scroller && !field.closest('dialog')
       ? field.ownerDocument.querySelector('.site-header')?.getBoundingClientRect()
       : undefined;
-  const top = Math.max(bounds?.top ?? header?.bottom ?? 0, 0);
-  const bottom = Math.min(bounds?.bottom ?? Infinity, window.innerHeight);
+  const viewport = window.visualViewport;
+  const start = viewport?.offsetTop ?? 0;
+  const top = Math.max(bounds?.top ?? header?.bottom ?? 0, start);
+  const bottom = Math.min(
+    bounds?.bottom ?? Infinity,
+    window.innerHeight,
+    start + (viewport?.height || Infinity),
+  );
   const center = area.top + area.height / 2;
   const clipped =
     area.height > 0 &&
@@ -84,7 +91,7 @@ export function SaveBar({
     const check = () => {
       // A pointer press focuses the target before the click. Moving a partially
       // covered button at that point makes the release land on a different row.
-      if (!parent.matches(':active')) keepEditorVisible(bar, area);
+      if (!parent.matches(':active')) keepFocusVisible(bar, area);
     };
     const viewport = window.visualViewport;
     const area = scrollArea(parent);
@@ -96,16 +103,12 @@ export function SaveBar({
         area?.clientHeight || Infinity,
       );
       const inline = bar.getBoundingClientRect().height > height / 3;
-      const moving = inline !== bar.hasAttribute('data-inline');
       bar.toggleAttribute('data-inline', inline);
       // Reserve the actual sticky area when centering a field below the header.
       // offsetHeight and CSS scroll margins use the same units under page zoom.
       if (inline) parent.style.removeProperty('--nb-savebar-height');
       else parent.style.setProperty('--nb-savebar-height', `${bar.offsetHeight}px`);
-      if (moving && inline && bar.contains(document.activeElement) && !parent.matches(':active')) {
-        document.activeElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-      }
-      if (!parent.matches(':active')) keepEditorVisible(bar, area);
+      check();
     };
     fit();
     window.addEventListener('resize', fit);
