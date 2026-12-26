@@ -174,6 +174,13 @@ func TestJSONKeepaliveRetryUsesUpstreamFacts(t *testing.T) {
 			if summary == nil || summary.Attempts != 2 || summary.AttemptedRequests != 1 || len(summary.Responses) != 0 {
 				t.Fatalf("late failures must not replace the heartbeat status: %+v", summary)
 			}
+			if finalSuccess {
+				if len(summary.RecordedFailures) != 0 {
+					t.Fatalf("an intermediate 503 is not a final failure: %+v", summary)
+				}
+			} else if got := summary.RecordedFailures[503]; got == nil || *got != (observability.ChatFailureDelivery{Total: 1, AfterOK: 1}) {
+				t.Fatalf("expected one confirmed 503 after HTTP 200, got %+v", got)
+			}
 			if calls != 2 || snapshots != 1 || w.Code != 200 || !json.Valid(w.Body.Bytes()) || len(f.claims.outcomes) != 2 {
 				t.Fatalf("calls=%d snapshots=%d status=%d body=%q outcomes=%+v", calls, snapshots, w.Code, w.Body.String(), f.claims.outcomes)
 			}

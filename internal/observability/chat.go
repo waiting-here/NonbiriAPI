@@ -12,10 +12,11 @@ import (
 // Its denominator is that row's completed requests, not connector attempts.
 // All attempts of a request are attributed to the window in which it finishes.
 type ChatPerformance struct {
-	Attempts          int64                  `json:"connector_attempts"`
-	AttemptedRequests int64                  `json:"attempted_requests"`
-	NoStatus          int64                  `json:"no_status,omitempty"`
-	Responses         map[int]*ChatResponses `json:"responses,omitempty"`
+	Attempts          int64                        `json:"connector_attempts"`
+	AttemptedRequests int64                        `json:"attempted_requests"`
+	NoStatus          int64                        `json:"no_status,omitempty"`
+	Responses         map[int]*ChatResponses       `json:"responses,omitempty"`
+	RecordedFailures  map[int]*ChatFailureDelivery `json:"recorded_failures,omitempty"`
 }
 
 // The five origin buckets partition Total, including errors without a trusted
@@ -29,11 +30,22 @@ type ChatResponses struct {
 	Unclassified   int64 `json:"unclassified,omitempty"`
 }
 
+// ChatFailureDelivery partitions confirmed failures by the first HTTP status
+// observed on this site. An HTTP 200 can precede a terminal stream error.
+type ChatFailureDelivery struct {
+	Total       int64 `json:"total"`
+	SameStatus  int64 `json:"same_status,omitempty"`
+	AfterOK     int64 `json:"after_200,omitempty"`
+	NoStatus    int64 `json:"no_status,omitempty"`
+	OtherStatus int64 `json:"other_status,omitempty"`
+}
+
 type chatKey struct{}
 type chatSample struct {
 	authenticated atomic.Bool
 	attempts      atomic.Int64
 	pending       atomic.Pointer[chatOrigin]
+	recorded      atomic.Int32
 }
 type chatOrigin struct {
 	status   int
@@ -55,7 +67,38 @@ func MarkChatAttempt(ctx context.Context) {
 }
 
 func trackedChatStatus(status int) bool {
-	return status == http.StatusUnauthorized || status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable
+	return status == http.StatusUnauthorized || status == http.StatusTooManyRequests ||
+		status == http.StatusBadGateway || status == http.StatusServiceUnavailable
+}
+
+// MarkChatFailure runs only after successful completion of a logical request.
+// An intermediate attempt or a pending recovery has no confirmed final status.
+func MarkChatFailure(ctx context.Context, status int) {
+	if sample, ok := ctx.Value(chatKey{}).(*chatSample); ok && trackedChatStatus(status) {
+		sample.recorded.CompareAndSwap(0, int32(status))
+	}
+}
+
+func (window *ChatPerformance) addFailure(recorded, sent int) {
+	if window.RecordedFailures == nil {
+		window.RecordedFailures = make(map[int]*ChatFailureDelivery)
+	}
+	counts := window.RecordedFailures[recorded]
+	if counts == nil {
+		counts = &ChatFailureDelivery{}
+		window.RecordedFailures[recorded] = counts
+	}
+	counts.Total++
+	switch sent {
+	case recorded:
+		counts.SameStatus++
+	case http.StatusOK:
+		counts.AfterOK++
+	case 0:
+		counts.NoStatus++
+	default:
+		counts.OtherStatus++
+	}
 }
 
 // ObserveErrorSource is called by the validated error sink. Never infer this
@@ -80,6 +123,9 @@ func (s *performanceSeries) addChat(result performanceResult) {
 	}
 	if result.status == 0 {
 		window.NoStatus++
+	}
+	if recorded := result.chat.recorded.Load(); recorded != 0 {
+		window.addFailure(int(recorded), result.status)
 	}
 	if !trackedChatStatus(result.status) {
 		return

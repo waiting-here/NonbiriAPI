@@ -21,6 +21,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 	"github.com/waiting-here/NonbiriAPI/internal/routing"
 )
@@ -374,6 +375,67 @@ func TestCommittedFailedStreamGetsOneTerminalErrorAndUsageUnknown(t *testing.T) 
 	terminal := fixture.claims.requestResults[0]
 	if terminal.Caller.Class != claim.ResultFailed || terminal.Caller.Status != http.StatusBadGateway || terminal.Caller.ErrorCode != httperr.CodeUpstream {
 		t.Fatalf("terminal=%+v", terminal)
+	}
+}
+
+func TestRecordedGatewayFailuresFollowRequestCompletion(t *testing.T) {
+	for _, test := range []struct {
+		name                 string
+		stream, settleFailed bool
+	}{
+		{name: "ordinary"},
+		{name: "response already started", stream: true},
+		{name: "completion left for recovery", stream: true, settleFailed: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newServiceFixture(t, nil)
+			fixture.addDispatch(fixture.personal.snapshot.Candidates[0])
+			result := connectorcontract.AttemptResult{Failure: connectorcontract.FailureUpstream, UpstreamStatus: http.StatusOK}
+			if test.stream {
+				result.Committed, result.ClientStatus = true, http.StatusOK
+				fixture.openAI.bodies = [][]byte{[]byte("data: {}\n\n")}
+			}
+			fixture.openAI.results = []connectorcontract.AttemptResult{result}
+			if test.settleFailed {
+				fixture.claims.completeError = errors.New("unconfirmed completion")
+			}
+			body := fmt.Sprintf(`{"model":"provider/model","messages":[],"stream":%t}`, test.stream)
+			request := decodeChatForTest(t, body)
+			perf := observability.NewPerformance()
+			rec := httptest.NewRecorder()
+			perf.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				observability.MarkChatIdentity(r.Context())
+				fixture.service.Chat(r.Context(), w, 1, request, []byte(body), "application/json", "en")
+			})).ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", nil))
+			var chat *observability.ChatPerformance
+			for _, row := range perf.Drain() {
+				if row.Chat != nil {
+					chat = row.Chat
+				}
+			}
+			if chat == nil || chat.Attempts != 1 || len(fixture.claims.requestResults) != 1 || fixture.claims.requestResults[0].Caller.Status != 502 {
+				t.Fatalf("request: %+v, chat: %+v", fixture.claims.requestResults, chat)
+			}
+			want := observability.ChatFailureDelivery{Total: 1}
+			if test.stream {
+				want.AfterOK = 1
+				if rec.Code != 200 || len(chat.Responses) != 0 {
+					t.Fatalf("first response changed: %d, %+v", rec.Code, chat.Responses)
+				}
+			} else {
+				want.SameStatus = 1
+				if rec.Code != 502 || chat.Responses[502] == nil || chat.Responses[502].Upstream != 1 {
+					t.Fatalf("response: %d, %+v", rec.Code, chat.Responses)
+				}
+			}
+			if test.settleFailed {
+				if len(chat.RecordedFailures) != 0 {
+					t.Fatalf("unconfirmed request was counted: %+v", chat.RecordedFailures)
+				}
+			} else if len(chat.RecordedFailures) != 1 || chat.RecordedFailures[502] == nil || *chat.RecordedFailures[502] != want {
+				t.Fatalf("recorded: %+v, want %+v", chat.RecordedFailures[502], want)
+			}
+		})
 	}
 }
 

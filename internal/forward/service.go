@@ -28,6 +28,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/ledger"
 	"github.com/waiting-here/NonbiriAPI/internal/maintenance"
 	"github.com/waiting-here/NonbiriAPI/internal/modelname"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 	"github.com/waiting-here/NonbiriAPI/internal/requestadaptation"
 	"github.com/waiting-here/NonbiriAPI/internal/requestattempt"
 	"github.com/waiting-here/NonbiriAPI/internal/requestkind"
@@ -457,6 +458,8 @@ func (service *Service) execute(ctx context.Context, writer http.ResponseWriter,
 		if completionErr != nil {
 			run.err = completionErr
 			run.terminalBlocked = true
+		} else if caller.Class == claim.ResultFailed {
+			observability.MarkChatFailure(parent, caller.Status)
 		}
 	}
 

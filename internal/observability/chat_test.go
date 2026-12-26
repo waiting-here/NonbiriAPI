@@ -53,6 +53,42 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 	}
 }
 
+func TestChatRecordedFailuresPartitionByFirstHTTPStatus(t *testing.T) {
+	p := NewPerformance()
+	for _, sent := range []int{502, 200, 503, 0} {
+		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			MarkChatIdentity(r.Context())
+			MarkChatAttempt(r.Context())
+			if sent != 0 {
+				w.WriteHeader(sent)
+			}
+			MarkChatFailure(r.Context(), http.StatusBadGateway)
+			MarkChatFailure(r.Context(), http.StatusServiceUnavailable)
+		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatEndpoint, nil))
+	}
+	rows := p.Drain()
+	if len(rows) != 1 || rows[0].Completed != 4 || rows[0].Chat == nil {
+		t.Fatal(rows)
+	}
+	got := rows[0].Chat
+	want := ChatFailureDelivery{Total: 4, SameStatus: 1, AfterOK: 1, NoStatus: 1, OtherStatus: 1}
+	if len(got.RecordedFailures) != 1 || got.RecordedFailures[502] == nil || *got.RecordedFailures[502] != want {
+		t.Fatalf("recorded failures: %+v", got.RecordedFailures)
+	}
+	if len(got.Responses) != 2 || got.Responses[502] == nil || *got.Responses[502] != (ChatResponses{Total: 1, Unclassified: 1}) ||
+		got.Responses[503] == nil || got.Responses[503].Total != 1 || got.NoStatus != 1 {
+		t.Fatalf("wire statuses: %+v", got)
+	}
+	p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		MarkChatFailure(r.Context(), 418)
+		MarkChatFailure(r.Context(), 200)
+		w.WriteHeader(200)
+	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", chatEndpoint, nil))
+	if len(got.RecordedFailures) != 1 || *got.RecordedFailures[502] != want || p.Drain()[0].Chat.RecordedFailures != nil {
+		t.Fatal("unexpected status or a previous window leaked into a new sample")
+	}
+}
+
 type refusedRejectionWriter struct{ http.ResponseWriter }
 
 func (w refusedRejectionWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
