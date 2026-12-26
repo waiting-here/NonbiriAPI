@@ -308,6 +308,11 @@ operations include `session`, `personal_models`, `charity_models`,
 `activities_projection`, `lifecycle_checkpoint`, `legal_hold_expiry` and
 `legal_hold_retention`. Transaction timing includes `BeginTx` after pool
 acquisition. Fishing settlement returns its connection before publishing events.
+From v1.6.3, compare reader acquisition and transaction times separately for
+`fishing_rank_single`, `fishing_rank_recent_single` and `fishing_rank_total`.
+`phase.expire.fishing_rank_total` covers the expiry check and any catch-up
+before the total board acquires its ranking snapshot. It overlaps any
+`fishing_cleanup` transactions it triggers.
 Database phases count non-cancellation errors in `failures` and interrupted work
 in `canceled`. Game-state transaction timing starts after the writer lock and
 decision clock. Background workers use the same observer as requests.

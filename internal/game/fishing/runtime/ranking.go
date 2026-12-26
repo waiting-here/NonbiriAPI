@@ -241,21 +241,25 @@ func expireOneFact(ctx context.Context, tx *sql.Tx, fact expiringFact) error {
 	return nil
 }
 
-func (service *Service) FishingLeaderboard(ctx context.Context, userID int64, board string) (FishingLeaderboard, error) {
+func (service *Service) FishingLeaderboard(ctx context.Context, userID int64, board string) (result FishingLeaderboard, err error) {
 	if userID <= 0 || fishingconfig.Descriptor().ResolveBoard(board) != nil {
 		return FishingLeaderboard{}, ErrInvalidRequest
 	}
 	queryNow := service.now().UTC().Unix()
+	operation := "fishing_rank_" + board
 	if board == "total" {
-		if err := service.expireRankFacts(ctx, queryNow, service.budgetNow().Add(rankBudget)); err != nil {
+		expired := observability.DatabasePhase(ctx, operation, "expire")
+		err = service.expireRankFacts(ctx, queryNow, service.budgetNow().Add(rankBudget))
+		expired(err)
+		if err != nil {
 			return FishingLeaderboard{}, err
 		}
 	}
-	tx, err := service.readDatabase.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, finish, err := observability.BeginMeasuredTx(ctx, service.readDatabase, &sql.TxOptions{ReadOnly: true}, operation)
 	if err != nil {
 		return FishingLeaderboard{}, classifyDB(err)
 	}
-	defer tx.Rollback()
+	defer func() { finish(err) }()
 	if service.beforeLeaderboardQuery != nil {
 		if err := service.beforeLeaderboardQuery(ctx, tx); err != nil {
 			return FishingLeaderboard{}, classifyDB(err)
@@ -267,7 +271,7 @@ func (service *Service) FishingLeaderboard(ctx context.Context, userID int64, bo
 	if board == "recent_single" {
 		queryCtx, cancel := context.WithTimeout(ctx, rankBudget)
 		defer cancel()
-		result, err := queryRecentSingleLeaderboard(queryCtx, tx, userID, queryNow)
+		result, err = queryRecentSingleLeaderboard(queryCtx, tx, userID, queryNow)
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			return FishingLeaderboard{}, ErrServiceUnavailable
 		}

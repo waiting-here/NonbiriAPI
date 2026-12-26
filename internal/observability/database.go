@@ -19,6 +19,7 @@ func databaseOperation(operation string) bool {
 		"gacha_action", "reward_redemption", "lake_checkpoint", "lake_mutation", "lake_profile", "lake_recovery", "lake_retention",
 		"claim_accept", "claim_prepare", "claim_release", "claim_attempt", "claim_complete", "claim_batch", "claim_response_headers",
 		"charity_snapshot", "charity_snapshot_expiry", "claim_dispatch", "claim_response_start",
+		"fishing_rank_single", "fishing_rank_recent_single", "fishing_rank_total",
 		"fishing_settle", "reward_delivery", "activities_projection", "activities_publish",
 		"lifecycle_recovery", "lifecycle_retention", "lifecycle_checkpoint", "legal_hold_expiry", "legal_hold_retention":
 		return true
