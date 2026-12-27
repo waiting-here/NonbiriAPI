@@ -14,8 +14,9 @@ func TestManagementLogRetentionCountBoundaries(t *testing.T) {
 	f := newLifecycleLogDatabase(t)
 	f.addAdminReader(t)
 	db := f.store.DB()
-	owner := seedLifecycleLogUser(t, db, "retained-owner", false)
-	other := seedLifecycleLogUser(t, db, "retained-other", false)
+	discord := "18446744073709551615"
+	owner := seedLifecycleLogUser(t, db, discord, false)
+	other := seedLifecycleLogUser(t, db, "18446744073709551614", false)
 	const cutoff = int64(1_800_000_200)
 	f.repo.now = func() time.Time { return time.Unix(cutoff+requestLogRetentionSeconds, 0) }
 	last := &pagination.Request{Page: 99, Size: 10}
@@ -50,6 +51,15 @@ func TestManagementLogRetentionCountBoundaries(t *testing.T) {
 			total, self int64
 		}{
 			{ListFilter{}, 14, 3},
+			{ListFilter{UserID: &owner}, 3, 0},
+			{ListFilter{DiscordID: &discord}, 3, 0},
+			{ListFilter{UserID: &other}, 11, 0},
+			{ListFilter{DiscordID: ptrLogText("18446744073709551614")}, 11, 0},
+			{ListFilter{UserID: &owner, From: &from}, 0, 0},
+			{ListFilter{DiscordID: &discord, Outcome: "success"}, 1, 0},
+			{ListFilter{DiscordID: &discord, UserID: &other}, 0, 0},
+			{ListFilter{UserID: ptrLogInt64(9007199254740993)}, 0, 0},
+			{ListFilter{DiscordID: ptrLogText("18446744073709551613")}, 0, 0},
 			{ListFilter{Operation: "chat_completions"}, 12, 2},
 			{ListFilter{Operation: "embeddings"}, 2, 1},
 			{ListFilter{Operation: "responses"}, 0, 0},
@@ -73,17 +83,26 @@ func TestManagementLogRetentionCountBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			user, err := f.repo.ListUser(ctx, owner, filter)
-			if err != nil {
-				t.Fatal(err)
-			}
 			page := max(1, (tc.total+9)/10)
 			requireLogPagination(t, admin.Pagination, page, 10, tc.total)
 			requireLogPagination(t, steward.Pagination, page, 10, tc.total)
+			requireManagementLogEqual(t, admin, steward)
+			if int64(len(admin.Data)) != tc.total-10*(page-1) {
+				t.Fatalf("expired=%d filter=%+v length=%d", expired, filter, len(admin.Data))
+			}
+			user, err := f.repo.ListUser(ctx, owner, filter)
+			if filter.UserID != nil || filter.DiscordID != nil {
+				if !errors.Is(err, ErrInvalid) {
+					t.Fatalf("personal logs accepted origin filter %+v: %v", filter, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
 			requireLogPagination(t, user.Pagination, 1, 10, tc.self)
-			want := int(tc.total - 10*(page-1))
-			if len(admin.Data) != want || len(steward.Data) != want || len(user.Data) != int(tc.self) {
-				t.Fatalf("expired=%d filter=%+v lengths=%d/%d/%d", expired, filter, len(admin.Data), len(steward.Data), len(user.Data))
+			if int64(len(user.Data)) != tc.self {
+				t.Fatalf("expired=%d filter=%+v personal length=%d", expired, filter, len(user.Data))
 			}
 		}
 	}
@@ -112,6 +131,29 @@ func TestManagementLogCountUsesOrderedRanges(t *testing.T) {
 	}
 }
 
+func TestOriginLogCountUsesOrderedRanges(t *testing.T) {
+	f := newLifecycleLogDatabase(t)
+	db := f.store.ReadDB()
+	for _, tc := range []struct {
+		filter ListFilter
+		index  string
+	}{
+		{ListFilter{UserID: ptrLogInt64(7)}, "idx_request_logs_origin_user"},
+		{ListFilter{DiscordID: ptrLogText("18446744073709551615")}, "idx_request_logs_origin_discord"},
+	} {
+		where, args, err := listPredicates(t.Context(), db, logSearchScope{role: "admin"}, 1800000000, tc.filter, listCursor{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := charityQueryPlan(t, db, logListCountSQL(where), args)
+		if strings.Count(plan, tc.index) != 2 || !strings.Contains(plan, "COVERING INDEX "+tc.index) ||
+			!strings.Contains(plan, "started_at>?") || !strings.Contains(plan, "started_at<?") ||
+			strings.Contains(plan, "TEMP B-TREE") {
+			t.Fatal(plan)
+		}
+	}
+}
+
 func TestOperationResultCountUsesBothCoveringIndexes(t *testing.T) {
 	f := newLifecycleLogDatabase(t)
 	db := f.store.ReadDB()
@@ -135,10 +177,14 @@ func TestManagementLogCountAndIDsShareSnapshot(t *testing.T) {
 	f := newLifecycleLogDatabase(t)
 	f.addAdminReader(t)
 	db := f.store.DB()
-	owner := seedLifecycleLogUser(t, db, "retained-snapshot", false)
+	discord := "18446744073709551615"
+	owner := seedLifecycleLogUser(t, db, discord, false)
 	const now = int64(1_800_000_000)
 	ctx := t.Context()
-	for i, filter := range []ListFilter{{}, {Operation: "chat_completions"}, {Operation: "chat_completions", Outcome: "success"}} {
+	for i, filter := range []ListFilter{
+		{}, {UserID: &owner}, {DiscordID: &discord},
+		{Operation: "chat_completions"}, {Operation: "chat_completions", Outcome: "success"},
+	} {
 		id := insertLifecycleRequestLog(t, db, logOpaqueID("req_", uint64(8100+i)), owner, "success", 200, nil, now-2, now-1, 1, 0)
 		scope := logSearchScope{role: "admin"}
 		tx, err := f.repo.beginSearchRead(ctx, scope)

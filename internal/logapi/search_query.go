@@ -33,6 +33,10 @@ func (s logSearchScope) valid() bool {
 // short time range. Requests without a completion time are always visible.
 const retainedLog = "COALESCE(l.completed_at>?,1)"
 const managementLogs = "WHERE " + retainedLog
+const logOriginUserSQL = "l.origin_user_id"
+const logOriginDiscordSQL = "l.origin_discord_id"
+const logOriginUserClause = " AND " + logOriginUserSQL + "=?"
+const logOriginDiscordClause = " AND " + logOriginDiscordSQL + "=?"
 
 var logOperationClause = " AND " + logOperationSQL + "=?"
 
@@ -58,11 +62,11 @@ func listPredicates(ctx context.Context, reader logReadQueryer, scope logSearchS
 		args = append(args, *filter.Model)
 	}
 	if filter.UserID != nil {
-		query += ` AND l.origin_user_id=?`
+		query += logOriginUserClause
 		args = append(args, *filter.UserID)
 	}
 	if filter.DiscordID != nil {
-		query += ` AND l.origin_discord_id=?`
+		query += logOriginDiscordClause
 		args = append(args, *filter.DiscordID)
 	}
 	attempts, values, err := attemptMatches(ctx, reader, filter)

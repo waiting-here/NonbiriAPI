@@ -96,16 +96,24 @@ func logListCountSQL(where string) string {
 	case managementLogs + logOperationClause + outcomeFilter("cancelled"):
 		return logOperationResultCountSQL("r.caller_result_class='cancelled'")
 	case managementLogs + logOperationClause:
-		// The schema enforces completed_at >= started_at for terminal
-		// requests. Only the older range needs a retention check, including
-		// requests still running and ones that finished after the cutoff.
-		return `SELECT
-			(SELECT COUNT(*) FROM request_logs l WHERE ` + logOperationSQL + `=?2 AND l.started_at>?1) +
-			(SELECT COUNT(*) FROM request_logs l WHERE ` + logOperationSQL + `=?2 AND l.started_at<=?1
-			 AND (l.completed_at<=?1) IS NOT TRUE)`
+		return logRangeCountSQL(logOperationSQL)
+	case managementLogs + logOriginUserClause:
+		return logRangeCountSQL(logOriginUserSQL)
+	case managementLogs + logOriginDiscordClause:
+		return logRangeCountSQL(logOriginDiscordSQL)
 	default:
 		return "SELECT COUNT(*) FROM request_logs l " + where
 	}
+}
+
+// The schema enforces completed_at >= started_at for terminal requests.
+// Count recent starts directly in the matching index. Only older starts
+// need a retention check, including requests that are still running.
+func logRangeCountSQL(field string) string {
+	return `SELECT
+		(SELECT COUNT(*) FROM request_logs l WHERE ` + field + `=?2 AND l.started_at>?1) +
+		(SELECT COUNT(*) FROM request_logs l WHERE ` + field + `=?2 AND l.started_at<=?1
+		 AND (l.completed_at<=?1) IS NOT TRUE)`
 }
 
 // The operation index has retention and ordering, but not the result.
