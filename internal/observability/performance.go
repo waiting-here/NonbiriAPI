@@ -198,7 +198,7 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 			s.addRetention(*result.retention)
 		}
 		if result.inference != nil {
-			s.addInference(result)
+			s.addInference(result, total)
 		}
 		if result.checkpoint != nil {
 			s.addCheckpoint(result.status, result.checkpoint)

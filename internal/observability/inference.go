@@ -3,7 +3,9 @@ package observability
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"sync/atomic"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 )
@@ -18,9 +20,35 @@ type InferencePerformance struct {
 	NoStatus          int64                             `json:"no_status,omitempty"`
 	Responses         map[int]*InferenceResponses       `json:"responses,omitempty"`
 	BeforeAttempt503  map[string]int64                  `json:"before_attempt_503,omitempty"`
+	CanceledByElapsed map[string]InferenceCancellations `json:"canceled_by_elapsed,omitempty"`
 	RecordedFailures  map[int]*InferenceFailureDelivery `json:"recorded_failures,omitempty"`
 	Other5xxResponses *InferenceResponses               `json:"other_5xx_responses,omitempty"`
 	Other5xxFailures  *InferenceFailureDelivery         `json:"other_5xx_recorded_failures,omitempty"`
+}
+
+// InferenceCancellations partitions the outer request's canceled count by
+// elapsed time at handler exit and whether any connector was attempted.
+type InferenceCancellations struct {
+	BeforeAttempt int64 `json:"before_attempt,omitempty"`
+	AfterAttempt  int64 `json:"after_attempt,omitempty"`
+}
+
+func (window *InferencePerformance) addCancellation(elapsed time.Duration, attempted bool) {
+	// Floor whole seconds, with one overflow bucket to keep the key set bounded.
+	bucket := "30s+"
+	if elapsed < 30*time.Second {
+		bucket = strconv.Itoa(max(0, int(elapsed/time.Second))) + "s"
+	}
+	if window.CanceledByElapsed == nil {
+		window.CanceledByElapsed = make(map[string]InferenceCancellations)
+	}
+	counts := window.CanceledByElapsed[bucket]
+	if attempted {
+		counts.AfterAttempt++
+	} else {
+		counts.BeforeAttempt++
+	}
+	window.CanceledByElapsed[bucket] = counts
 }
 
 // The five origin buckets partition Total, including errors without a trusted
@@ -142,13 +170,16 @@ func (w *performanceWriter) ObserveErrorSource(status int, source, code string) 
 	w.inference.pending.Store(origin)
 }
 
-func (s *performanceSeries) addInference(result performanceResult) {
+func (s *performanceSeries) addInference(result performanceResult, elapsed time.Duration) {
 	if s.inference == nil {
 		s.inference = &InferencePerformance{}
 	}
 	window := s.inference
 	attempts := result.inference.attempts.Load()
 	window.Attempts += attempts
+	if result.canceled {
+		window.addCancellation(elapsed, attempts > 0)
+	}
 	if attempts > 0 {
 		window.AttemptedRequests++
 	}

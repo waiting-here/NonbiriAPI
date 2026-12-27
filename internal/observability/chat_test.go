@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 )
@@ -70,6 +71,116 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 			}
 		} else if got.BeforeAttempt503 != nil {
 			t.Fatalf("unexpected 503 codes for status %d: %v", status, got.BeforeAttempt503)
+		}
+	}
+}
+
+func TestInferenceCancellationSecondsUseCompletedRequests(t *testing.T) {
+	p := NewPerformance()
+	key := performanceKey{embeddingsPath, http.MethodPost}
+	finish := p.beginSample(key)
+	inFlight := &inferenceSample{}
+	inFlight.attempts.Store(2)
+	if row := p.Drain()[0]; row.Completed != 0 || row.Canceled != 0 || row.Embeddings != nil {
+		t.Fatal("reported cancellation before completion")
+	}
+	finish(19999*time.Millisecond, 0, performanceResult{inference: inFlight, canceled: true})
+
+	for _, tc := range []struct {
+		elapsed  time.Duration
+		attempts int64
+		canceled bool
+	}{
+		{0, 0, true}, {999 * time.Millisecond, 1, true}, {time.Second, 0, true},
+		{9999 * time.Millisecond, 2, true}, {10 * time.Second, 1, true},
+		{19 * time.Second, 0, true}, {19 * time.Second, 2, true},
+		{29999 * time.Millisecond, 1, true}, {30 * time.Second, 0, true}, {24 * time.Hour, 3, true},
+		{19 * time.Second, 1, false},
+	} {
+		sample := &inferenceSample{}
+		sample.attempts.Store(tc.attempts)
+		p.beginSample(key)(tc.elapsed, 0, performanceResult{inference: sample, canceled: tc.canceled})
+	}
+	row := p.Drain()[0]
+	if row.Completed != 12 || row.Canceled != 11 || row.Embeddings == nil || row.Embeddings.AttemptedRequests != 8 || row.Embeddings.Attempts != 13 {
+		t.Fatalf("changed existing totals: %+v, %+v", row, row.Embeddings)
+	}
+	raw, err := json.Marshal(row.Embeddings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type counts struct {
+		Before int64 `json:"before_attempt"`
+		After  int64 `json:"after_attempt"`
+	}
+	var got struct {
+		Buckets map[string]counts `json:"canceled_by_elapsed"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]counts{
+		"0s": {1, 1}, "1s": {1, 0}, "9s": {0, 1}, "10s": {0, 1},
+		"19s": {1, 2}, "29s": {0, 1}, "30s+": {1, 1},
+	}
+	if !maps.Equal(got.Buckets, expected) {
+		t.Fatalf("cancellation partition: %s", raw)
+	}
+	p.beginSample(key)(time.Second, 0, performanceResult{inference: &inferenceSample{}})
+	raw, err = json.Marshal(p.Drain())
+	if err != nil || strings.Contains(string(raw), "canceled_by_elapsed") {
+		t.Fatalf("carried data into a clean window: %s, %v", raw, err)
+	}
+}
+
+func TestInferenceCancellationWrapUsesOuterContext(t *testing.T) {
+	p := NewPerformance()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	expired, stop := context.WithDeadline(t.Context(), time.Unix(1, 0))
+	defer stop()
+	for _, path := range []string{chatPath, embeddingsPath} {
+		r := httptest.NewRequestWithContext(expired, http.MethodPost, path+"?secret=private", nil)
+		p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			MarkInferenceAttempt(r.Context())
+			MarkInferenceAttempt(r.Context())
+			w.WriteHeader(http.StatusBadGateway)
+		})).ServeHTTP(httptest.NewRecorder(), r)
+	}
+	p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodPost, embeddingsPath, nil))
+	p.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, stop := context.WithCancel(r.Context())
+		stop()
+		w.WriteHeader(499)
+	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, chatPath, nil))
+	rows := p.Drain()
+	if len(rows) != 2 {
+		t.Fatal(rows)
+	}
+	for _, row := range rows {
+		raw, err := json.Marshal(row)
+		if err != nil || strings.Contains(string(raw), "private") {
+			t.Fatalf("bad aggregate: %s, %v", raw, err)
+		}
+		if row.Completed != 2 || row.ServerErrors != 1 || row.Deadlines != 1 || row.CanceledServerErrors == nil || *row.CanceledServerErrors != 1 {
+			t.Fatal(row)
+		}
+		inference, want := row.Chat, int64(1)
+		if row.Route == embeddingsPath {
+			inference, want = row.Embeddings, 2
+		}
+		if inference == nil {
+			t.Fatal(row)
+		}
+		var totals InferenceCancellations
+		for _, bucket := range inference.CanceledByElapsed {
+			totals.BeforeAttempt += bucket.BeforeAttempt
+			totals.AfterAttempt += bucket.AfterAttempt
+		}
+		if row.Canceled != want || totals.BeforeAttempt != want-1 || totals.AfterAttempt != 1 {
+			t.Fatalf("wrong route or stage: %s", raw)
 		}
 	}
 }
