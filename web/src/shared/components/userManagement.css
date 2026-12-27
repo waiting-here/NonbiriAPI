@@ -86,9 +86,13 @@
 .user-authority > [hidden] {
   display: none;
 }
+.user-authority > .card:has(> .user-authority__head) {
+  padding-inline: min(clamp(var(--nb-page-gutter), 2.2vw, 1.25rem), 4%);
+}
 /* Detail header: a small leading back link, then the title. */
 .user-authority__head {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: var(--nb-space-1);
   margin-bottom: var(--nb-space-3);
@@ -99,11 +103,17 @@
 }
 .user-authority__back.nb-btn {
   width: auto;
-  min-width: var(--nb-space-10);
+  min-width: min(100%, var(--nb-space-10));
+  max-width: 100%;
   min-height: var(--nb-space-10);
-  margin-inline-start: calc(-1 * var(--nb-space-2));
-  padding: var(--nb-space-1) var(--nb-space-2);
+  margin-inline-start: calc(-1 * min(var(--nb-space-2), 2%));
+  padding: var(--nb-space-1) min(var(--nb-space-2), 4%);
   font-size: var(--nb-font-size-sm);
+  flex-wrap: wrap;
+  row-gap: var(--nb-space-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .user-authority .nb-seg {
   align-self: start;
@@ -114,6 +124,21 @@
 }
 .user-authority .user-identity {
   margin-bottom: 0;
+}
+.user-identity .nb-copy-value .nb-btn,
+.user-identity .status-badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+@container nb-facts (width < 10rem) {
+  .user-identity .nb-copy-value .nb-btn {
+    padding-inline: min(0.5rem, 1%);
+  }
+  .user-identity .status-badge {
+    padding-inline: min(0.5rem, 4%);
+  }
 }
 .user-action-identity {
   display: block;

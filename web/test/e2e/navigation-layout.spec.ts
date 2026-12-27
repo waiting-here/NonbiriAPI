@@ -1,4 +1,4 @@
-import { withEnlargedView } from '../controls';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { numberedResponse } from './numbered-fixtures';
 import { mockConnectionResources } from './connection-fixtures';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
@@ -275,6 +275,18 @@ test('user management separates identifiers and copies Discord IDs exactly at de
   await expect(openUser).toBeFocused();
   expect((await table.boundingBox())!.width).toBe(listWidth);
   await openUser.click();
+  await withEnlargedView(page, 320, 'both', async () => {
+    const card = page.locator('.user-authority > .card:has(.user-identity)');
+    const copy = card.getByRole('button', { name: 'Copy Discord ID', exact: true });
+    const actions = card.locator('button, .status-badge');
+    await expectControlsInFrame(actions, '.card');
+    await expectWholeWords(actions);
+    await copy.press('Enter');
+    await expect(copy).toHaveText('Copied');
+    await expectControlsInFrame(actions, '.card');
+    await expectWholeWords(actions);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(user.discord_id);
+  });
   for (const width of [320, 390, 1440, 1935]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect

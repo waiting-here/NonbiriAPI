@@ -4,7 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 export async function withEnlargedView(
   page: Page,
   width: number,
-  mode: 'text' | 'page',
+  mode: 'text' | 'page' | 'both',
   check: () => Promise<void>,
 ) {
   const viewport = page.viewportSize()!;
@@ -17,7 +17,7 @@ export async function withEnlargedView(
     await page.evaluate(async (mode) => {
       const style = document.documentElement.style;
       style.fontSize = mode === 'page' ? '16px' : '32px';
-      style.zoom = mode === 'page' ? '2' : '1';
+      style.zoom = mode === 'text' ? '1' : '2';
       await document.fonts.ready;
     }, mode);
     await check();
