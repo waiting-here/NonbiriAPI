@@ -222,6 +222,41 @@ for (const variant of [
       await page.goBack();
       await expect(user).toHaveValue('6');
       await expect(error).toHaveCount(0);
+
+      // The list fixes its own result window with replaceState. Back can arrive
+      // after the reset is pushed but before React has rendered the new filters.
+      await page.goto(
+        origin +
+          path +
+          'audit_tab=access&audit_access_path=v1_billing_subscription&audit_access_status=5&audit_access_user=6&audit_access_key=3&audit_lookback_hours=168',
+      );
+      await expect(page).toHaveURL(/audit_access_total=0/);
+      const reset = audit.getByRole('button', { name: 'Reset', exact: true });
+      const filteredAddress = page.url();
+      await reset.evaluate(
+        (button: HTMLButtonElement) =>
+          new Promise<void>((resolve) => {
+            const push = history.pushState;
+            history.pushState = function (...args) {
+              history.pushState = push;
+              push.apply(this, args);
+              history.back();
+            };
+            addEventListener('popstate', () => resolve(), { once: true });
+            button.click();
+          }),
+      );
+      await expect(page).toHaveURL(filteredAddress);
+      await expect(user).toHaveValue('6');
+      await expect(pathKind).toHaveValue('v1_billing_subscription');
+      await reset.click();
+      await expect(page).toHaveURL(/audit_access_total=1/);
+      await expect(row).toBeVisible();
+      await expect(user).toHaveValue('');
+      await expect(generation).toHaveValue('');
+      await expect(generation).toBeDisabled();
+      await expect(status).toHaveValue('');
+      await expect(pathKind).toHaveValue('');
       expect(errors).toEqual([]);
     } finally {
       summaryGate.release();
