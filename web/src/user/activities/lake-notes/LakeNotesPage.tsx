@@ -6,6 +6,7 @@ import { shouldRetry } from '@shared/query/client';
 import { Link, useNavigate } from 'react-router';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { Field } from '@shared/components/ui/Field';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Note } from '@shared/components/ui/Note';
 import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { responseOutcomeUnknown } from '@shared/operations/api';
@@ -48,6 +49,7 @@ import {
   type Quote,
 } from './api';
 
+import '../../games/games.css';
 import './platform.css';
 
 function RulesReload({ text }: { text: LakeText }) {
@@ -207,6 +209,7 @@ export function LakeExchange({
       {rate && rateUnits ? (
         <p>
           <CreditText
+            wrapThousands
             i18nKey="user.lakeNotes.exchangeHelp"
             amounts={{
               sourceAmount: formatCredits(unitsToNatural(rate.source_amount, rateUnits[0])),
@@ -219,6 +222,7 @@ export function LakeExchange({
       {rateUnits && sourceBalance !== null ? (
         <p className="lake-source-balance">
           <CreditText
+            wrapThousands
             i18nKey="user.lakeNotes.sourceBalance"
             amounts={{ amount: formatCredits(unitsToNatural(sourceBalance, rateUnits[0])) }}
             values={{ unit: text(rateUnits[0]) }}
@@ -229,6 +233,7 @@ export function LakeExchange({
         rate.daily_source_limit ? (
           <p>
             <CreditText
+              wrapThousands
               i18nKey="user.lakeNotes.dailyLimit"
               amounts={{
                 amount: formatCredits(unitsToNatural(rate.daily_source_limit, rateUnits[0])),
@@ -253,23 +258,18 @@ export function LakeExchange({
         <fieldset disabled={locked || refreshing || view.readonly}>
           <Field label={text('direction')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
-                value={direction}
+                value={direction ?? ''}
                 disabled={quoting}
+                options={[
+                  ...(!available && direction
+                    ? [{ value: direction, label: text(direction), disabled: true }]
+                    : []),
+                  ...enabled.map((d) => ({ value: d, label: text(d) })),
+                ]}
                 onChange={(e) => setDirection(e.target.value as Direction)}
-              >
-                {!available && direction ? (
-                  <option value={direction} disabled>
-                    {text(direction)}
-                  </option>
-                ) : null}
-                {enabled.map((d) => (
-                  <option key={d} value={d}>
-                    {text(d)}
-                  </option>
-                ))}
-              </select>
+              />
             )}
           </Field>
           <Field label={text('batches')} error={validQuantity ? undefined : text('batchInvalid')}>
@@ -298,6 +298,7 @@ export function LakeExchange({
       {summary && pair ? (
         <p className="lake-quote" role="status">
           <CreditText
+            wrapThousands
             i18nKey={receipt ? 'user.lakeNotes.receiptAmounts' : 'user.lakeNotes.quoteAmounts'}
             amounts={{
               sourceAmount: formatCredits(unitsToNatural(summary.source_amount, pair[0])),
@@ -311,6 +312,7 @@ export function LakeExchange({
         <div className="lake-daily-allowance">
           <p>
             <CreditText
+              wrapThousands
               i18nKey="user.lakeNotes.dailyRemaining"
               amounts={{
                 amount: formatCredits(

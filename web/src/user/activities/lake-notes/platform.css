@@ -1,3 +1,37 @@
+.lake-platform-controls,
+.lake-exchange {
+  overflow-wrap: anywhere;
+}
+:is(.lake-platform-controls, .lake-exchange) .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  padding-inline: min(1rem, 4%);
+}
+@media (width < 40rem) {
+  .card:is(.lake-platform-controls, .lake-exchange) {
+    padding-inline: min(1rem, 4%);
+  }
+}
+@container user-shell (width < 8rem) {
+  .lake-page .card.lake-exchange {
+    margin-inline: calc(2px - var(--nb-page-gutter));
+    padding-inline: 1%;
+  }
+  .lake-page .lake-exchange .nb-btn {
+    padding-inline: 1%;
+    letter-spacing: -0.025em;
+  }
+  .lake-form .nb-wrapping-select__label {
+    display: block;
+    padding-inline: 2%;
+    text-align: center;
+  }
+  .lake-form .nb-wrapping-select__label > svg {
+    margin-inline: auto;
+  }
+}
 .lake-platform-controls {
   display: flex;
   align-items: center;
@@ -47,6 +81,7 @@
 }
 .lake-form fieldset .nb-field {
   min-width: min(100%, 14rem);
+  grid-template-columns: minmax(0, 1fr);
   max-width: 100%;
 }
 .lake-save-note,
