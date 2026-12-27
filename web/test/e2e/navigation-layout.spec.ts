@@ -111,6 +111,28 @@ async function expectHeaderControls(page: Page) {
   expect(overlaps).toEqual([]);
 }
 
+async function checkLargeUserHeader(page: Page) {
+  const original = await page.evaluate(() => {
+    const style = document.documentElement.style;
+    const saved = { fontSize: style.fontSize, zoom: style.zoom };
+    style.fontSize = '32px';
+    style.zoom = '2';
+    return saved;
+  });
+  try {
+    for (const width of [320, 535, 536, 540, 896, 1120]) {
+      await page.setViewportSize({ width, height: width < 535 ? 844 : 440 });
+      await expectHeaderControls(page);
+      const header = page.locator('.nb-user-header');
+      expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+  } finally {
+    await page.evaluate((values) => {
+      Object.assign(document.documentElement.style, values);
+    }, original);
+  }
+}
+
 async function checkZoomedMenus(page: Page) {
   const originalFont = await page.evaluate(() => {
     const style = document.documentElement.style;
@@ -421,6 +443,7 @@ for (const locale of ['en', 'zh'] as const) {
         await expect(page.locator('.nb-user-header .nb-background-view-trigger')).toBeVisible();
       }
       await checkZoomedMenus(page);
+      await checkLargeUserHeader(page);
       for (const width of [1920, 1441, 1440, 1280, 1152, 1120, 1119, 1024, 768, 390, 320]) {
         await page.setViewportSize({ width, height: width < 1024 ? 1024 : 900 });
         await expect
@@ -775,6 +798,7 @@ for (const locale of ['en', 'zh'] as const) {
     const language = (await page.locator('.nb-user-header .lang-switcher').boundingBox())!;
     expect(mark.x + mark.width).toBeLessThan(language.x);
     expect(language.height).toBeLessThanOrEqual(48);
+    await checkLargeUserHeader(page);
     for (const font of ['22px', '24px', '32px']) {
       await page.evaluate((size) => {
         document.documentElement.style.fontSize = size;

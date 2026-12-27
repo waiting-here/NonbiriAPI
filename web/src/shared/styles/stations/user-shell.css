@@ -399,7 +399,7 @@
   }
 
   .nb-user-header {
-    grid-template-columns: auto minmax(0, max-content) minmax(min(7rem, 44vw), 1fr);
+    grid-template-columns: auto minmax(0, max-content) minmax(min(7rem, 44%), 1fr);
     padding-inline: min(2vw, var(--nb-space-2));
     gap: min(2vw, var(--nb-space-2));
   }
@@ -412,7 +412,8 @@
     padding-inline: 0;
   }
 }
-@container account-tools (width < 11rem) {
+@container account-tools (width < 13rem) {
+  .nb-user-header__actions .nb-background-view-trigger,
   .nb-user-header__actions .nb-appearance-control > button,
   .nb-user-header__actions .nb-account-trigger,
   .nb-user-header .donation-pending-badge a,
@@ -423,16 +424,24 @@
     padding-inline: var(--nb-space-1);
   }
 }
-@container user-shell (width < 16rem) {
+@container user-shell (width < 17rem) {
   .nb-user-header .nb-brand {
+    min-width: 44px;
     min-height: 44px;
   }
-
   .nb-user-header .nb-brand__mark {
-    width: 10vw;
-    height: 10vw;
+    width: clamp(1.25rem, 10cqi, 2rem);
+    height: clamp(1.25rem, 10cqi, 2rem);
   }
-
+  .nb-user-header:not(:has(.nb-menu-button)) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .nb-user-header__actions--anonymous {
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+}
+@container user-shell (width < 16rem) {
   .nb-user-header__actions--anonymous :is(.lang-switcher button, .theme-select, .nb-btn) {
     padding-inline: min(0.22rem, 1vw);
   }
@@ -456,19 +465,25 @@
   .nb-user-header .donation-pending-badge button {
     padding-inline: 2px;
   }
-  .nb-user-header:not(:has(.nb-menu-button)) {
-    grid-template-columns: 10vw minmax(0, 1fr);
-  }
   .nb-user-header__actions--anonymous {
     gap: 2px;
-    flex-wrap: wrap;
-    margin-left: 0;
   }
   .nb-user-header__actions--anonymous .lang-switcher {
     flex: none;
   }
   .nb-user-header__actions--anonymous .nb-btn {
     flex-grow: 1;
+  }
+}
+@container user-shell (width < 6.5rem) {
+  .nb-user-header:not(:has(.nb-menu-button)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nb-user-header:not(:has(.nb-menu-button)) .nb-brand {
+    justify-self: start;
+  }
+  .nb-user-header__actions--anonymous {
+    grid-column: 1;
   }
 }
 
@@ -479,6 +494,8 @@
     flex-wrap: wrap;
     justify-content: space-between;
   }
+}
+@container user-shell (width < max(288px, 11rem)) {
   .nb-user-header:has(.donation-pending-badge) .nb-brand {
     grid-column: 2 / -1;
     justify-self: end;
