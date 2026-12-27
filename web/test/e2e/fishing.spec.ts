@@ -457,6 +457,161 @@ for (const appearance of ['default', 'celestial'])
         guard.assertNone();
       });
 
+test('a privacy save survives a trip back to the fishing page', async ({ page }) => {
+  const guard = collectConsoleViolations(page);
+  await installUserShell(page);
+  await installFishingRoutes(page, fixtureWith());
+  const session = userSession('level4');
+  session.user.game_profile_public = false;
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let writes = 0;
+  await page.route('**/api/{me,session}', async (route) => {
+    const request = route.request();
+    if (request.method() === 'PATCH') {
+      expect(request.headers()['x-expected-user-id']).toBe(session.user.id);
+      expect(request.postDataJSON()).toEqual({ game_profile_public: true });
+      writes += 1;
+      await ready;
+      session.user.game_profile_public = true;
+    }
+    await route.fulfill(jsonResponse(session));
+  });
+  await page.goto(USER_ORIGIN + '/games/fishing');
+  const link = page.getByRole('link', { name: 'Manage game anonymity' });
+  await link.click();
+  const anonymity = page.getByRole('switch', { name: 'Stay anonymous on leaderboards' });
+  await expect(anonymity).toBeChecked();
+  await anonymity.locator('xpath=ancestor::label[1]').click();
+  await expect.poll(() => writes).toBe(1);
+  try {
+    await page.goBack();
+    await expect(link).toBeFocused();
+    await page.goForward();
+    await expect(anonymity).toBeDisabled();
+    await expect(page.locator('#game-privacy')).toContainText('Saving your privacy setting');
+  } finally {
+    release();
+  }
+  await expect(anonymity).toBeEnabled();
+  await expect(anonymity).not.toBeChecked();
+  await page.reload();
+  await expect(anonymity).not.toBeChecked();
+  expect(writes).toBe(1);
+  guard.assertNone();
+});
+
+test('a late privacy response cannot undo a newer choice in a second tab', async ({
+  context,
+  page,
+}) => {
+  const peer = await context.newPage();
+  const session = userSession('level4');
+  session.user.game_profile_public = false;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const choices: boolean[] = [];
+  const control = (tab: typeof page) => tab.locator('#game-privacy').getByRole('switch');
+  const toggle = (tab: typeof page) => control(tab).locator('xpath=ancestor::label[1]').click();
+  for (const tab of [page, peer]) {
+    await installUserShell(tab);
+    await installFishingRoutes(tab, fixtureWith());
+    await tab.route('**/api/{me,session}', async (route) => {
+      const request = route.request();
+      if (request.method() === 'PATCH') {
+        const choice = request.postDataJSON().game_profile_public;
+        choices.push(choice);
+        session.user.game_profile_public = choice;
+        const receipt = jsonResponse(session);
+        if (choices.length === 1) await waiting;
+        return route.fulfill(receipt);
+      }
+      return route.fulfill(jsonResponse(session));
+    });
+    await tab.goto(USER_ORIGIN + '/games#game-privacy');
+    await expect(control(tab)).toBeChecked();
+  }
+
+  try {
+    await toggle(page);
+    await expect.poll(() => choices).toEqual([true]);
+    await peer.reload();
+    await expect(control(peer)).not.toBeChecked();
+    await toggle(peer);
+    await expect(control(peer)).toBeEnabled();
+    await expect(control(peer)).toBeChecked();
+    expect(choices).toEqual([true, false]);
+  } finally {
+    release();
+  }
+  await expect(control(page)).toBeEnabled();
+  await expect(control(page)).toBeChecked();
+  const status = page.locator('#game-privacy').getByRole('status');
+  await expect(status).toContainText('The switch shows the current setting');
+  await toggle(page);
+  await expect(control(peer)).not.toBeChecked();
+  await expect(status).toHaveCount(0);
+  await expect(control(peer)).toBeEnabled();
+  expect(choices).toEqual([true, false, true]);
+});
+
+for (const delivered of [true, false]) {
+  test(`checking privacy after two lost responses preserves only an unresolved retry (delivered: ${delivered})`, async ({
+    page,
+  }) => {
+    await installUserShell(page);
+    await installFishingRoutes(page, fixtureWith());
+    const session = userSession('level4');
+    session.user.game_profile_public = false;
+    let interruptRead = false;
+    const operations: string[] = [];
+    await page.route('**/api/{me,session}', async (route) => {
+      const request = route.request();
+      if (request.method() === 'PATCH') {
+        const key = request.headers()['idempotency-key'];
+        expect(key).toBeTruthy();
+        operations.push(key);
+        if (delivered || operations.length > 1)
+          session.user.game_profile_public = request.postDataJSON().game_profile_public;
+        if (operations.length === 1) {
+          interruptRead = true;
+          return route.abort('connectionreset');
+        }
+      } else if (interruptRead && new URL(request.url()).pathname === '/api/session') {
+        interruptRead = false;
+        return route.abort('connectionreset');
+      }
+      return route.fulfill(jsonResponse(session));
+    });
+
+    await page.goto(USER_ORIGIN + '/games#game-privacy');
+    const area = page.locator('#game-privacy');
+    const control = area.getByRole('switch');
+    const toggle = () => control.locator('xpath=ancestor::label[1]').click();
+    await expect(control).toBeChecked();
+    await toggle();
+    await area.getByRole('button', { name: 'Check current setting' }).click();
+    await expect(control).toBeEnabled();
+    await expect(control).toBeChecked({ checked: !delivered });
+    expect(operations).toHaveLength(1);
+    if (delivered) {
+      await expect(area.getByRole('alert')).toHaveCount(0);
+      await toggle();
+      await expect(control).toBeEnabled();
+      await expect(control).toBeChecked();
+    }
+    await toggle();
+    await expect(control).toBeEnabled();
+    await expect(control).not.toBeChecked();
+    expect(operations).toHaveLength(delivered ? 3 : 2);
+    expect(new Set(operations).size).toBe(delivered ? 3 : 1);
+  });
+}
+
 test('fishing uses desktop space, fits mobile results, and retains the anonymity preference', async ({
   page,
 }) => {

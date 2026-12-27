@@ -1,8 +1,8 @@
-import { useProfileVisibility } from '../common/useProfileVisibility';
+import { ProfileVisibility } from '../common/ProfileVisibility';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { Illustration } from '@shared/components/Illustration';
 import { useTranslation } from 'react-i18next';
-import { Toggle, Fold, Field } from '@shared/components/ui';
+import { Fold, Field } from '@shared/components/ui';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
@@ -14,19 +14,14 @@ import { PublicGameIdentity } from '../common/PublicGameIdentity';
 import { isNetProfitBoard, loadRanking, type RankBoard, type RankWindow } from './api';
 import './ranking.css';
 function CharityPrivacy() {
-  const { session, save, visible } = useProfileVisibility('charity_profile_public');
   const text = useDuelText();
-  if (!session.data?.user || session.error) return null;
   return (
     <div className="rank-privacy">
-      <Toggle
+      <ProfileVisibility
+        field="charity_profile_public"
         label={text('ranking.stayAnonymousOnTheTrueCharityLeaderboard')}
         description={text('ranking.thisChoiceAppliesOnlyToTrueCharity')}
-        checked={!visible}
-        disabled={save.isPending}
-        onChange={(checked) => save.mutate(!checked)}
       />
-      {save.error && <ErrorState error={save.error} />}
     </div>
   );
 }

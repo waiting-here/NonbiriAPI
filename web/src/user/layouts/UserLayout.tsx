@@ -29,6 +29,7 @@ import { observeStationHeader } from '@shared/components/stationHeader';
 import { useStationTitle } from '@shared/routing/useStationTitle';
 
 import { useUserSession } from '../data';
+import { useVisibilitySettings, VisibilitySettings } from '../games/common/useProfileVisibility';
 import {
   captureStationSession,
   clearManagementSession,
@@ -134,6 +135,7 @@ export function UserLayout() {
   const navigate = useNavigate();
   const [logoutRequested, setLogoutRequested] = useState(false);
   const session = useUserSession(!logoutRequested);
+  const visibility = useVisibilitySettings();
   const config = usePublicConfig();
   const siteName = config.data?.siteName || t('app.name');
   const siteLogoURL = config.data?.siteLogoURL;
@@ -514,7 +516,9 @@ export function UserLayout() {
           {/* A same-tab account switch must remount every route-local form,
             mutation observer, and transient secret/result state. */}
           <DraftLeaveScope>
-            <Outlet key={profile?.id ?? 'signed-out'} />
+            <VisibilitySettings.Provider value={visibility}>
+              <Outlet key={profile?.id ?? 'signed-out'} />
+            </VisibilitySettings.Provider>
           </DraftLeaveScope>
         </main>
         <div className="site-footer nb-user-shell__footer">

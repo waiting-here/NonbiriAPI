@@ -1323,6 +1323,9 @@
           "sharedPrivacy": "All game leaderboards share the privacy setting in the game lounge.",
           "anonymousSettings": "Manage game anonymity",
           "anonymousHelp": "Applies to all game leaderboards. Turn off to show your name and avatar. In three-player RPS matches and other public-identity play, your name and avatar remain visible to the other players.",
+          "savingPrivacy": "Saving your privacy setting…",
+          "checkPrivacy": "Check current setting",
+          "privacyChanged": "Your privacy setting has changed since that save. The switch shows the current setting. Select it again to change it.",
           "rulesButton": "How to play",
           "closeRules": "Close rules"
         },

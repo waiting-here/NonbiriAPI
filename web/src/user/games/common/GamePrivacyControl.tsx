@@ -1,25 +1,21 @@
-import { useProfileVisibility } from './useProfileVisibility';
-import { Toggle } from '@shared/components/ui/Toggle';
+import { useUserSession } from '../../data';
+import { ProfileVisibility } from './ProfileVisibility';
 import { GameSectionLink } from './GameSectionLink';
 import { useRankingDestination } from './rankingNavigation';
-import { ErrorState } from '@shared/components/States';
 import { useGameCopy } from '../copy';
 
 export function GamePrivacyControl({ layoutPending }: { layoutPending?: boolean }) {
-  const { session, save, visible } = useProfileVisibility('game_profile_public');
+  const session = useUserSession(false);
   const { text } = useGameCopy();
   useRankingDestination(session.isPending, { id: 'game-privacy', layoutPending });
-  if (!session.data?.user || session.error) return null;
+  if (!session.data?.user) return null;
   return (
     <div className="game-privacy-control" id="game-privacy" tabIndex={-1}>
-      <Toggle
+      <ProfileVisibility
+        field="game_profile_public"
         label={text('common.anonymous')}
         description={text('common.anonymousHelp')}
-        checked={!visible}
-        disabled={save.isPending}
-        onChange={(checked) => save.mutate(!checked)}
       />
-      {save.error ? <ErrorState error={save.error} /> : null}
     </div>
   );
 }
