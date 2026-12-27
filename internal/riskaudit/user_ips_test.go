@@ -69,6 +69,91 @@ func TestUserIPsClosedWindowPrefixAndBatchResume(t *testing.T) {
 	}
 }
 
+func TestUserIPsResumeWindowDeltaAndRollback(t *testing.T) {
+	f := newAuditFixture(t)
+	ctx := t.Context()
+	user := f.user(1)
+	actor := Actor{Admin: true, UserID: f.admin}
+	anchor := f.now - 60
+	seed := func(ip string, at int64) int64 {
+		t.Helper()
+		id := f.source(user, "self", ip, "direct_peer", "Example/1", "model", "success", 0)
+		f.exec("UPDATE request_source_facts SET occurred_at=? WHERE request_log_id=?", at, id)
+		return id
+	}
+	// The first window holds two full batches. One more source is read and
+	// retired entirely within the next batch. The exact boundary stays.
+	first := seed("192.0.2.1", anchor-86401)
+	f.exec("UPDATE sqlite_sequence SET seq=? WHERE name='request_logs'", int64(1)<<53)
+	var last int64
+	const prior = 2 * ScanBatchSize
+	for range prior - 1 {
+		last = seed("192.0.2.1", anchor-86401)
+	}
+	fleeting := seed("192.0.2.1", anchor-86401)
+	boundary := seed("192.0.2.2", anchor-86400)
+	for range ScanBatchSize - 3 {
+		seed("192.0.2.3", anchor)
+	}
+	peak := seed("192.0.2.4", anchor)
+	tail := seed("192.0.2.5", anchor+1)
+	if boundary <= 1<<53 || boundary%2 == 0 {
+		t.Fatalf("expected an odd, large request id, got %d", boundary)
+	}
+	task, err := f.repository.CreateScan(ctx, actor, ScanInput{RequestToken: "resume_ip_window_delta", ScanKind: "user_ips", From: anchor - 10, To: anchor + 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(scanned int, lo, hi int64, want int) {
+		t.Helper()
+		var got, rows int
+		var minID, maxID int64
+		err := f.store.DB().QueryRow(`SELECT s.scanned, count(w.request_log_id),
+      coalesce(min(w.request_log_id),0), coalesce(max(w.request_log_id),0)
+      FROM risk_client_scans s LEFT JOIN risk_scan_window_sources w ON w.scan_id=s.id
+      WHERE s.id=? GROUP BY s.id`, task.ID).Scan(&got, &rows, &minID, &maxID)
+		if err != nil || got != scanned || rows != want || minID != lo || maxID != hi {
+			t.Fatalf("scanned %d window %d [%d,%d]: %v", got, rows, minID, maxID, err)
+		}
+	}
+	step := func() {
+		t.Helper()
+		if progressed, err := f.repository.ProcessScanBatch(ctx); err != nil || !progressed {
+			t.Fatal(progressed, err)
+		}
+	}
+	step()
+	step()
+	check(prior, first, last, prior)
+	f.exec(fmt.Sprintf(`CREATE TEMP TRIGGER reject_window BEFORE INSERT ON risk_scan_window_sources WHEN NEW.request_log_id=%d BEGIN SELECT RAISE(ABORT,'window interrupted'); END`, peak))
+	if _, err = f.repository.ProcessScanBatch(ctx); err == nil || !strings.Contains(err.Error(), "window interrupted") {
+		t.Fatalf("expected a failed window save, got %v", err)
+	}
+	check(prior, first, last, prior)
+	f.exec("DROP TRIGGER reject_window")
+	// Neither the expired source nor the final batch needs a temporary write.
+	f.exec(fmt.Sprintf(`CREATE TEMP TRIGGER reject_transient BEFORE INSERT ON risk_scan_window_sources WHEN NEW.request_log_id IN (%d,%d) BEGIN SELECT RAISE(ABORT,'unneeded checkpoint'); END`, fleeting, tail))
+	step()
+	check(prior+ScanBatchSize, boundary, peak, ScanBatchSize-1)
+	finishAggregateScan(t, f.repository)
+	check(prior+ScanBatchSize+1, 0, 0, 0)
+	result, err := f.repository.TaskResults(ctx, actor, task.ID, 1, 20)
+	if err != nil || result.Scan.State != "completed" {
+		t.Fatal(result.Scan.State, err)
+	}
+	items := result.Items.([]UserIPs)
+	if len(items) != 1 || items[0].Peak != 3 ||
+		items[0].WindowFrom != anchor-86400 || items[0].WindowTo != anchor ||
+		len(items[0].Accounts) != 1 || items[0].Accounts[0].Requests != ScanBatchSize-1 {
+		t.Fatal(items)
+	}
+	var n, outside int
+	if err = f.store.DB().QueryRow(`SELECT count(*),count(*) FILTER (WHERE request_log_id NOT BETWEEN ? AND ?)
+       FROM risk_scan_result_sources WHERE scan_id=?`, boundary, peak, task.ID).Scan(&n, &outside); err != nil || n != ScanBatchSize-1 || outside != 0 {
+		t.Fatal(n, outside, err)
+	}
+}
+
 func TestSharedIPsDeduplicateDiscordAndRetainDeletedAccounts(t *testing.T) {
 	f := newAuditFixture(t)
 	ctx := context.Background()

@@ -89,6 +89,7 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 	if summary == nil || summary.DiscordID != cp.PendingDiscord {
 		return false, ErrUnavailable
 	}
+	previous := len(queue)
 	head := 0
 	var peakQueue []windowSource
 	var peakSource windowSource
@@ -103,9 +104,6 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 			if counts[retired.ip] == 0 {
 				delete(counts, retired.ip)
 			}
-			if _, err = tx.ExecContext(ctx, `DELETE FROM risk_scan_window_sources WHERE scan_id=? AND request_log_id=?`, scan.ID, retired.root); err != nil {
-				return false, err
-			}
 		}
 		if len(queue)-head >= MaxWindowSources || (len(queue)-head+1)*windowSourceBytes > MaxWindowBytes {
 			scan.State, scan.Reason = "limited", "window_limit"
@@ -118,9 +116,6 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 		s.ip = normalized
 		queue = append(queue, s)
 		counts[s.ip]++
-		if _, err = tx.ExecContext(ctx, `INSERT INTO risk_scan_window_sources(scan_id,request_log_id) VALUES(?,?)`, scan.ID, s.root); err != nil {
-			return false, err
-		}
 		scan.Scanned++
 		cp.SourceAt, cp.SourceID = s.at, s.sourceID
 		if s.at >= scan.From && len(counts) >= cp.Config.UserIPMinIPs && len(counts) > summary.Peak {
@@ -207,6 +202,14 @@ func (r *Repository) processUserIPsBatch(ctx context.Context, tx *sql.Tx, scan C
 		if _, err = tx.ExecContext(ctx, `DELETE FROM risk_scan_window_sources WHERE scan_id=?`, scan.ID); err != nil {
 			return false, err
 		}
+	} else {
+		// Only a resumable window needs source links. A source read and
+		// retired in this batch never enters the persisted window.
+		expired := queue[:min(head, previous)]
+		added := queue[max(head, previous):]
+		if err = saveWindowDelta(ctx, tx, scan.ID, expired, added); err != nil {
+			return false, err
+		}
 	}
 	if scan.State == "limited" {
 		if _, err = tx.ExecContext(ctx, `UPDATE risk_client_scans SET coverage_json=json_set(coverage_json,'$.last_source_at',?,'$.last_source_id',?) WHERE id=?`, lastSourceAt, lastSourceID, scan.ID); err != nil {
@@ -238,6 +241,38 @@ func startDiscordGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, cp *sc
 	cp.SourceAt, cp.SourceID = from, 0
 	cp.UserIPSummary = &UserIPs{DiscordID: cp.PendingDiscord, IPs: []string{}, Accounts: []IPAssociation{}}
 	return nil
+}
+
+// A time jump can retire more than a batch. Bind bounded arrays of integer
+// log IDs, keeping both parts of the change in the checkpoint transaction.
+func saveWindowDelta(ctx context.Context, tx *sql.Tx, id string, expired, added []windowSource) error {
+	apply := func(query string, sources []windowSource) error {
+		for len(sources) > 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			n := min(ScanBatchSize, len(sources))
+			ids := make([]int64, n)
+			for i, s := range sources[:n] {
+				ids[i] = s.root
+			}
+			data, err := json.Marshal(ids)
+			if err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, query, id, string(data)); err != nil {
+				return err
+			}
+			sources = sources[n:]
+		}
+		return nil
+	}
+	if err := apply(`DELETE FROM risk_scan_window_sources
+     WHERE scan_id=? AND request_log_id IN (SELECT value FROM json_each(?))`, expired); err != nil {
+		return err
+	}
+	return apply(`INSERT INTO risk_scan_window_sources(scan_id,request_log_id)
+    SELECT ?,value FROM json_each(?)`, added)
 }
 
 func readWindowSources(ctx context.Context, tx *sql.Tx, id string) ([]windowSource, error) {
