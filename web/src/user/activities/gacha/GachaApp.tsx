@@ -26,6 +26,7 @@ import { Shop, TicketIcon } from './Shop';
 import { DrawReveal } from './DrawReveal';
 import { voiceLines } from './voice';
 import { GachaDialog } from './GachaDialog';
+import { isGachaAccountChange } from './session';
 import { GachaAudio } from './audio';
 import { freshPity, poolOpen } from './rules';
 import type {
@@ -302,7 +303,8 @@ export function GachaApp({
     if (inFlight.current) return;
     if (shopStale && (input.action === 'buy' || input.action === 'redeem')) return;
     if (pending.current && JSON.stringify(pending.current.input) !== JSON.stringify(input)) return;
-    const operation = pending.current ?? {
+    const previousOperation = pending.current;
+    const operation = previousOperation ?? {
       input,
       key: input.action === 'enter' ? enterKey : crypto.randomUUID(),
       message,
@@ -343,6 +345,17 @@ export function GachaApp({
       }
     } catch (cause) {
       if (!mounted.current) return;
+      if (isGachaAccountChange(cause)) {
+        // The server refused this attempt. A previous attempt may already have committed.
+        if (!previousOperation) remember(null);
+        setError(
+          t(
+            '登录账号已切换，请刷新页面并核对账号。',
+            'Your account changed. Reload and check which account you are using.',
+          ),
+        );
+        return;
+      }
       const code =
         cause instanceof ApiError ? cause.code : cause instanceof Error ? cause.message : '';
       const pair = errorCopy[code];

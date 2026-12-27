@@ -460,24 +460,30 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 			return
 		}
 		defer release()
-		// An old tab may read a different account's appearance or save its draft
-		// there. Validate the displayed account before dispatching either request.
-		boundAppearance := false
-		if req.URL.Path == "/api/appearance" {
+		// Reject stale tabs before opening account data, granting rewards or spending
+		// tickets. Clients without an account header keep the existing API behavior.
+		boundAccount := false
+		switch req.URL.Path {
+		case "/api/appearance", "/api/gacha/entry", "/api/gacha/state", "/api/gacha/history", "/api/gacha/actions":
 			expected, valid := singleHeader(req, "X-Expected-User-ID", false)
 			if !valid {
 				writeStableError(w, httperr.CodeInvalidRequest, "invalid request")
 				return
 			}
-			boundAppearance = expected != ""
-			if boundAppearance && expected != strconv.FormatInt(p.actor.UserID, 10) {
-				writeStableError(w, httperr.CodeConflict, "profile changed")
+			boundAccount = expected != ""
+			if boundAccount && expected != strconv.FormatInt(p.actor.UserID, 10) {
+				if req.URL.Path == "/api/appearance" {
+					writeStableError(w, httperr.CodeConflict, "profile changed")
+				} else {
+					// Keep this distinct from activity and idempotency conflicts.
+					writeStableError(w, httperr.CodeRefreshRequired, "Refresh the page to check the current account.")
+				}
 				return
 			}
 		}
 		// A delayed account-bound response must not reinstall its old session cookie.
 		boundProfile := req.Method == http.MethodPatch && req.URL.Path == "/api/me" && req.Header.Get("X-Expected-User-ID") != ""
-		if renewSession && !boundProfile && !boundAppearance {
+		if renewSession && !boundProfile && !boundAccount {
 			setUserSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
 		}
 		next.ServeHTTP(w, req.WithContext(requestContext))

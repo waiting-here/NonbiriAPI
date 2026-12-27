@@ -50,11 +50,72 @@ func TestAppearanceFollowsTheAccountThatOpenedThePanel(t *testing.T) {
 	}
 }
 
-func TestGachaRootSessionCSRFReplayExportAndDeletion(t *testing.T) {
+func newGachaWireFixture(t *testing.T) *imageBrowserFixture {
+	t.Helper()
 	f := newActivityWireFixture(t)
 	if _, err := f.store.DB().Exec("INSERT INTO site_config(key,value,updated_at) VALUES('site_timezone_offset_minutes','480',0) ON CONFLICT(key) DO UPDATE SET value='480'"); err != nil {
 		t.Fatal(err)
 	}
+	return f
+}
+
+func TestGachaFollowsTheAccountThatOpenedTheActivity(t *testing.T) {
+	f := newGachaWireFixture(t)
+	first, second := f.users[0], f.users[1]
+	call := func(path string, cookie *http.Cookie, status int, key, input string, expected ...string) {
+		t.Helper()
+		method := http.MethodGet
+		if input != "" {
+			method = http.MethodPost
+		}
+		req := httptest.NewRequest(method, "http://"+f.cfg.UserHost+"/api/gacha/"+path, strings.NewReader(input))
+		req.AddCookie(cookie)
+		for _, id := range expected {
+			req.Header.Add("X-Expected-User-ID", id)
+		}
+		if input != "" {
+			req.Header.Set("Origin", "http://"+f.cfg.UserHost)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Idempotency-Key", key)
+		}
+		out := httptest.NewRecorder()
+		f.app.Load().handler.ServeHTTP(out, req)
+		if out.Code != status {
+			t.Errorf("%s: status %d, want %d", path, out.Code, status)
+		}
+		if status == http.StatusConflict && !strings.Contains(out.Body.String(), `"refresh_required"`) {
+			t.Errorf("%s: expected a session refresh without exposing activity data", path)
+		}
+		if len(out.Header().Values("Set-Cookie")) != 0 {
+			t.Errorf("%s: bound response could reinstall a previous login", path)
+		}
+	}
+	const enter = `{"action":"enter"}`
+	const draw = `{"action":"draw","pool_id":"permanent","quantity":1}`
+	for _, user := range f.users[:2] {
+		call("actions", user.Cookie, http.StatusOK, "enter-0123456789abcdef", enter, user.ID)
+	}
+	for _, path := range []string{"entry", "state", "history"} {
+		call(path, first.Cookie, http.StatusOK, "", "", first.ID)
+		call(path, second.Cookie, http.StatusConflict, "", "", first.ID)
+		call(path, first.Cookie, http.StatusBadRequest, "", "", first.ID, first.ID)
+	}
+	const key = "draw-0123456789abcdef1"
+	call("actions", second.Cookie, http.StatusConflict, key, draw, first.ID)
+	call("actions", second.Cookie, http.StatusBadRequest, key, draw, second.ID, first.ID)
+	for range 2 {
+		call("actions", first.Cookie, http.StatusOK, key, draw, first.ID)
+	}
+	for i, user := range f.users[:2] {
+		history := f.call(http.MethodGet, "/api/gacha/history", nil, user.Cookie, false)
+		if got := len(history["items"].([]any)); got != 1-i {
+			t.Errorf("player %d: got %d draws, want %d", i, got, 1-i)
+		}
+	}
+}
+
+func TestGachaRootSessionCSRFReplayExportAndDeletion(t *testing.T) {
+	f := newGachaWireFixture(t)
 	user := f.users[0]
 	// Reading appearance does not enter the activity or grant welcome tickets.
 	fresh := f.call("GET", "/api/appearance", nil, user.Cookie, false)

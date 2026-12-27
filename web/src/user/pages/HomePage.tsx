@@ -15,14 +15,14 @@ import { useNumberedModels } from '../features/core/modelNumberedQueries';
 import { useHasUsableCharityModel } from '../features/economy/queries';
 import { Icon } from '@shared/components/Icon';
 import { useWhaleHavenAvailability, type WhaleHomeStatus } from '../games/common/useWhaleHavenOpen';
-import { gachaEntryKey, type GachaEntryState } from '../activities/gacha/entry';
+import { gachaEntryKey, getGachaEntry } from '../activities/gacha/entry';
 import { attendanceKeys, getAttendanceEntry } from '@shared/attendance/api';
 import { useSiteMidnightRefetch } from '@shared/attendance/queries';
 import { PageHeader } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui';
 import type { StatusTone } from '@shared/components/ui/StatusBadge';
 import { Stepper, type StepState, type StepperStep } from '@shared/components/ui/Stepper';
-import { apiFetch, isNotFoundError, isUnauthorized } from '@shared/query/http';
+import { isNotFoundError, isUnauthorized } from '@shared/query/http';
 import {
   CoreErrorPanel,
   CoreLoading,
@@ -257,7 +257,7 @@ function HomeReminders({
   const whale = useWhaleHavenAvailability(sessionReady);
   const gachaEntry = useQuery({
     queryKey: gachaEntryKey(accountId),
-    queryFn: ({ signal }) => apiFetch<GachaEntryState>('/api/gacha/entry', { signal }),
+    queryFn: ({ client, signal }) => getGachaEntry(client, accountId, signal),
     enabled: sessionReady && gamesAvailable,
     retry: false,
     staleTime: 30_000,

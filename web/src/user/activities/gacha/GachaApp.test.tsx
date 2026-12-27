@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { GachaApp } from './GachaApp';
+import { ApiError } from '@shared/query/http';
 import { Shop } from './Shop';
 import { themes } from './catalog';
 import { ArtworkPolicyProvider } from '@shared/artwork/policy';
@@ -533,6 +534,43 @@ it('reopens the activity without sending a purchase and only retries the identif
   expect(buys[1]).toEqual(buys[0]);
   second.unmount();
 });
+
+it.each([true, false])(
+  'preserves only unresolved draws on account change (retry: %s)',
+  async (retry) => {
+    const state = snapshot();
+    const keys: string[] = [];
+    const port: GachaPort = {
+      scope: 'account-change:' + String(retry),
+      load: vi.fn(async () => state),
+      history: async () => ({ items: [] }),
+      act: async (input, key) => {
+        if (input.action === 'draw') {
+          keys.push(key);
+          if (retry && keys.length === 1) throw new Error('lost after sending');
+          throw new ApiError('refresh_required', 'Refresh the account', 409);
+        }
+        return { snapshot: state };
+      },
+    };
+    const stored = 'nb.gacha.pending:' + port.scope;
+    render(<GachaApp port={port} />);
+    fireEvent.click(await screen.findByRole('button', { name: /十次召唤/ }));
+    if (retry) fireEvent.click(await screen.findByRole('button', { name: '重试原操作' }));
+    expect(await screen.findByText(/登录账号已切换/)).toBeVisible();
+    expect(port.load).not.toHaveBeenCalled();
+    if (retry) {
+      expect(keys).toEqual([keys[0], keys[0]]);
+      expect(JSON.parse(sessionStorage.getItem(stored)!)).toMatchObject({ key: keys[0] });
+      expect(screen.getByRole('button', { name: '重试原操作' })).toBeEnabled();
+    } else {
+      expect(keys).toHaveLength(1);
+      expect(sessionStorage.getItem(stored)).toBeNull();
+      expect(screen.queryByRole('button', { name: '重试原操作' })).toBeNull();
+    }
+    sessionStorage.removeItem(stored);
+  },
+);
 
 it('retries a lost draw response with the original operation after remounting', async () => {
   const state = snapshot(),
