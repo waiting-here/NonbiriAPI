@@ -63,6 +63,17 @@
     gap: var(--nb-space-3);
   }
 
+  .nb-public-shell__header .nb-brand {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .nb-public-shell__header .nb-brand__name {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .nb-public-shell__actions {
     width: 100%;
   }

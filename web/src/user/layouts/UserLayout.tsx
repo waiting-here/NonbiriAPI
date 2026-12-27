@@ -527,7 +527,10 @@ export function UserLayout() {
             links={
               <>
                 {signedIn ? (
-                  <Link to={USER_ANNOUNCEMENTS_PATH}>{t('user.announcements.nav')}</Link>
+                  <Link to={USER_ANNOUNCEMENTS_PATH}>
+                    <span className="footer-news-long">{t('user.announcements.nav')}</span>
+                    <span className="footer-news-short">{t('user.announcements.eyebrow')}</span>
+                  </Link>
                 ) : null}
                 <Link to={USER_REPORT_PATH}>{t('user.report.nav')}</Link>
                 <Link to={USER_PRIVACY_PATH}>{t('user.legal.privacy.nav')}</Link>

@@ -12,6 +12,43 @@ import {
 } from './support';
 import { expect, test, type Page } from './test';
 
+test('the enlarged announcement link and public brand fit before and after navigation', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  const siteName = 'Fixture Site with a long custom name';
+  await mockPublicConfig(page, 'user', {
+    site_name: siteName,
+    legal_privacy_override_en: '## Privacy\n\nExample.',
+  });
+  await page.route(`${USER_ORIGIN}/api/announcements?**`, (route) =>
+    route.fulfill({ json: numberedResponse([], '1', 20) }),
+  );
+  await page.goto(USER_ORIGIN + '/announcements');
+  const footer = page.getByRole('contentinfo');
+  const short = footer.getByRole('link', { name: 'News', exact: true });
+  await expect(footer.getByRole('link', { name: 'Announcements' })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '24px';
+    document.documentElement.style.zoom = '2';
+  });
+  await expect(short).toHaveAttribute('href', '/announcements');
+  await expect(short).toBeVisible();
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  await expect.poll(fits).toBe(true);
+  await footer.locator('a[href="/privacy"]').click();
+  const brand = page.locator('.nb-public-shell__header .nb-brand');
+  await expect(brand).toHaveText(siteName);
+  await expect.poll(fits).toBe(true);
+  await page.goBack();
+  await expect(short).toBeVisible();
+  await expect.poll(fits).toBe(true);
+  guard.assertNone();
+});
+
 test('the longest navigation word fits the narrow admin drawer with enlarged text', async ({
   page,
 }) => {

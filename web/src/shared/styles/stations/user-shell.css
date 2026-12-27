@@ -166,6 +166,19 @@
   border-top: 1px solid var(--nb-color-border);
 }
 
+.nb-user-shell__footer .footer-news-short {
+  display: none;
+}
+
+@container user-shell (width < 9.5rem) {
+  .nb-user-shell__footer .footer-news-long {
+    display: none;
+  }
+  .nb-user-shell__footer .footer-news-short {
+    display: inline;
+  }
+}
+
 /* Keep the usual 1120px switch while allowing for enlarged text in the app. */
 @container user-shell (width >= max(1120px, 62rem)) {
   .nb-user-header:has(.nb-menu-button) {

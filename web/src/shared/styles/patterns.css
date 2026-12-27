@@ -217,6 +217,13 @@
   font-size: var(--nb-font-size-sm);
 }
 
+.nb-page-footer > span,
+.nb-page-footer__links > a {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .nb-page-footer__links {
   display: flex;
   flex-wrap: wrap;
