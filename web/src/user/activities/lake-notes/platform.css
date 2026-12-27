@@ -23,6 +23,10 @@
     padding-inline: 1%;
     letter-spacing: -0.025em;
   }
+  .lake-daily-allowance {
+    font-size: var(--nb-font-size-sm);
+    text-wrap: balance;
+  }
   .lake-form .nb-wrapping-select__label {
     display: block;
     padding-inline: 2%;

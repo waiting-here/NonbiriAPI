@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer } from 'vite';
 import { expect, test } from './test';
+import { expectWholeWords } from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import type { CastResult, ProfileView, Quote } from '../../src/user/activities/lake-notes/api';
@@ -116,6 +117,9 @@ test('exchange preview keeps its position at the bottom and fits when zoomed', a
     document.documentElement.style.fontSize = '32px';
     document.documentElement.style.zoom = '2';
   });
+  const reset = page.locator('.lake-daily-allowance p').nth(1);
+  await expect(reset).toContainText('2027');
+  await expectWholeWords(reset, '[0-9]+:[0-9]+|[0-9]+|[AP]M|[A-Za-z]{3,}');
   const wallet = page.locator('.game-wallets');
   await expect(wallet).toContainText('9,007,199,254,740,993.125');
   for (const item of [wallet, preview, confirm]) {
