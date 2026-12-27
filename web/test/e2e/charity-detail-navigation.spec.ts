@@ -999,6 +999,52 @@ async function useAccountArtwork(page: Page) {
   );
 }
 
+test('two-character steward controls keep their text together on narrow artwork pages', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 390, 'zh');
+  await useAccountArtwork(page);
+  await installManagementRoutes(page, 'user', initialState());
+  await page.goto(
+    setup.origin +
+      '/steward?tab=charity&charity_section=donations&donation_id=20&donation_key=1019',
+  );
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'wandering');
+  const tools = page.getByRole('button', { name: '工具', exact: true });
+  const list = page.locator('.charity-donations__list');
+  const buttons = [
+    tools,
+    list.getByRole('button', { name: '搜索', exact: true }),
+    list.getByRole('button', { name: '重置', exact: true }),
+  ];
+  for (const [width, font, zoom] of [
+    [390, 16, 1],
+    [414, 32, 2],
+    [320, 24, 2],
+    [320, 32, 2],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(
+      ([size, scale]) => {
+        document.documentElement.style.fontSize = size + 'px';
+        document.documentElement.style.zoom = String(scale);
+      },
+      [font, zoom],
+    );
+    for (const button of buttons) await expectSingleLineActions(button);
+  }
+  const links = page.locator('.steward-tools-toggle + nav');
+  await expect(links).toBeHidden();
+  await tools.press('Enter');
+  await expect(tools).toHaveAttribute('aria-expanded', 'true');
+  await expect(links).toBeVisible();
+  await tools.press('Enter');
+  await expect(tools).toHaveAttribute('aria-expanded', 'false');
+  await expect(links).toBeHidden();
+  setup.consoleGuard.assertNone();
+});
+
 test('short landscape screens show the binding and new model headings on navigation', async ({
   context,
   page,

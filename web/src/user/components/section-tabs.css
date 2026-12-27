@@ -173,6 +173,11 @@
     min-height: 2.5rem;
     padding-inline: var(--nb-space-2);
   }
+  @container steward-bar (width < 6rem) {
+    .steward-context > .steward-tools-toggle {
+      padding-inline: var(--nb-space-1);
+    }
+  }
   .nb-page-stack:has(> .steward-context),
   .steward-context ~ .nb-tab-content:has(> .nb-tabs-root) {
     gap: var(--nb-space-2);

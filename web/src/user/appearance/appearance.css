@@ -232,7 +232,7 @@ html[data-appearance]:where(:not([data-appearance='default'])) .nb-list:not(:emp
 
 html[data-appearance]:where(:not([data-appearance='default']))
   :is(.nb-filter, .nb-pager, .core-resource-filters, form.nb-toolbar) {
-  padding: var(--nb-space-3) var(--nb-space-4);
+  padding: var(--nb-space-3) min(var(--nb-space-4), 4%);
   border-radius: var(--nb-radius-md);
   background: var(--nb-appearance-glass-core);
   backdrop-filter: var(--nb-appearance-blur);
