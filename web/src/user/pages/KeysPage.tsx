@@ -169,7 +169,7 @@ export function CallerKeyPanel({
         expectedGeneration,
       });
       try {
-        const result = await regenerateCallerKey(expectedGeneration, context.signal);
+        const result = await regenerateCallerKey(accountId, expectedGeneration, context.signal);
         context.assertCurrent();
         let cacheWasStale = false;
         queryClient.setQueryData<CallerKeyAuthority | undefined>(

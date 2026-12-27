@@ -1442,8 +1442,14 @@ export async function deleteBinding(
   return result;
 }
 
-export async function getCallerKey(signal?: AbortSignal): Promise<CallerKeyAuthority> {
-  const response = await coreRequest('/api/caller-key', { signal });
+export async function getCallerKey(
+  accountId: string,
+  signal?: AbortSignal,
+): Promise<CallerKeyAuthority> {
+  const response = await coreRequest('/api/caller-key', {
+    headers: { 'X-Expected-User-ID': accountIdentity(accountId) },
+    signal,
+  });
   expectedStatus(response.status, 200, 'CallerKey');
   return normalizeCallerKeyAuthority(
     response.payload,
@@ -1452,12 +1458,14 @@ export async function getCallerKey(signal?: AbortSignal): Promise<CallerKeyAutho
 }
 
 export async function regenerateCallerKey(
+  accountId: string,
   expectedGeneration: string,
   signal?: AbortSignal,
 ): Promise<CallerKeySecret> {
   validateRevisionInput(expectedGeneration, 'CallerKey generation');
   const response = await coreRequest('/api/caller-key/regenerate', {
     method: 'POST',
+    headers: { 'X-Expected-User-ID': accountIdentity(accountId) },
     json: { expected_generation: expectedGeneration },
     signal,
   });

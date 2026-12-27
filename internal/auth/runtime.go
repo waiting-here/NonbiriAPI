@@ -418,7 +418,7 @@ func (r *Runtime) isClosed() bool {
 // receipts. Gacha and appearance keep their existing conflict responses.
 func reportsAccountChange(path string) bool {
 	switch path {
-	case "/api/checkin", "/api/checkin/game", "/api/events":
+	case "/api/checkin", "/api/checkin/game", "/api/events", "/api/caller-key", "/api/caller-key/regenerate":
 		return true
 	}
 	for _, root := range [...]string{"/api/games", "/api/attendance", "/api/rewards", "/api/activities", "/api/debug"} {

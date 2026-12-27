@@ -402,7 +402,7 @@ export function useCallerKey(accountId: string, enabled = true) {
   return useQuery({
     queryKey: coreKeys.callerKey(accountId),
     queryFn: async ({ signal }) => {
-      const received = await getCallerKey(signal);
+      const received = await getCallerKey(accountId, signal);
       const current = queryClient.getQueryData<CallerKeyAuthority>(coreKeys.callerKey(accountId));
       return current && BigInt(current.generation) > BigInt(received.generation)
         ? current

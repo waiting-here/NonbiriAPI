@@ -353,8 +353,13 @@ describe('core API wire contract', () => {
       .mockResolvedValueOnce(jsonResponse({ secret, metadata }, 200));
     vi.stubGlobal('fetch', fetchMock);
 
-    expect(await getCallerKey()).toEqual({ generation: '0', metadata: null });
-    expect((await regenerateCallerKey('0')).secret).toBe(secret);
+    expect(await getCallerKey('7')).toEqual({ generation: '0', metadata: null });
+    expect((await regenerateCallerKey('7', '0')).secret).toBe(secret);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get('X-Expected-User-ID')).toBe('7');
+    }
+    await expect(regenerateCallerKey('', '0')).rejects.toMatchObject({ code: 'invalid_request' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     const [, regenerateInit] = fetchMock.mock.calls[1] ?? [];
     expect(new Headers(regenerateInit?.headers).has('Idempotency-Key')).toBe(false);
     expect(JSON.parse(String(regenerateInit?.body))).toEqual({ expected_generation: '0' });
@@ -371,7 +376,7 @@ describe('core API wire contract', () => {
       .mockResolvedValueOnce(jsonResponse({ ...endpoint, extra: true }, 200));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(getCallerKey()).rejects.toMatchObject({ code: 'invalid_response' });
+    await expect(getCallerKey('7')).rejects.toMatchObject({ code: 'invalid_response' });
     await expect(getEndpoint('11')).resolves.toEqual(endpoint);
   });
 

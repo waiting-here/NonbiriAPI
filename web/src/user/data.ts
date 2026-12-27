@@ -989,10 +989,20 @@ export function useBindingUpstreamModels(
 }
 
 export function useCallerKey(enabled = true) {
+  const accountId = useUserSession(false).data?.user.id;
   return useQuery({
-    queryKey: userKeys.callerKey,
-    queryFn: async () => normalizeCallerKey(await apiFetch<unknown>('/api/caller-key')),
-    enabled,
+    queryKey: [...userKeys.callerKey, accountId],
+    queryFn: async ({ signal }) => {
+      if (!accountId) throw new Error('The account is unavailable.');
+      return normalizeCallerKey(
+        await apiFetch<unknown>('/api/caller-key', {
+          headers: { 'X-Expected-User-ID': accountId },
+          signal,
+        }),
+      );
+    },
+    enabled: enabled && Boolean(accountId),
+    retry: false,
     staleTime: 5_000,
   });
 }
