@@ -507,6 +507,65 @@ test('Debug route starts dry, replaces, confirms live, and stops without retaini
   consoleGuard.assertNone();
 });
 
+test('Debug retires a pending confirmation and keeps the session change notice reachable', async ({
+  context,
+  page,
+}) => {
+  const fixture = makeFixture('basic-one-stream', true);
+  const consoleGuard = await prepareDebug(context, page, 'en', 'light', fixture);
+  let end!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    end = resolve;
+  });
+  await page.route(
+    '**/api/debug/events',
+    async (route) => {
+      await ready;
+      const terminal = {
+        version: 2,
+        event_id: EVENT_ONE,
+        session_id: SESSION_ONE,
+        generation: '1',
+        kind: 'session_end',
+        occurred_at: 2,
+        data: { reason: 'replaced', cancelled_inflight_count: 0 },
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: `id: ${EVENT_ONE}\nevent: session_end\ndata: ${JSON.stringify(terminal)}\n\n`,
+      });
+    },
+    { times: 1 },
+  );
+  const live = page.getByRole('button', { name: 'Enable live mode' });
+  try {
+    await page.goto(`${USER_ORIGIN}/debug`);
+    await live.press('Enter');
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    fixture.scenario = 'basic-two-stream';
+    fixture.generation = '2';
+    fixture.id = SESSION_TWO;
+  } finally {
+    end();
+  }
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  const notice = page.getByRole('alert').filter({ hasText: 'The session changed' });
+  await expect(notice).toBeFocused();
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(live).toBeFocused();
+  await live.press('Enter');
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(live).toBeFocused();
+  expect(fixture.modeWrites).toEqual([]);
+  await assertViewportContract(page);
+  await assertNoSensitiveBrowserPersistence(page, [SESSION_ONE, SESSION_TWO, TRACE_MARKER]);
+  consoleGuard.assertNone();
+});
+
 test('Debug reconnect accepts a fresh bounded snapshot after stream closure', async ({
   context,
   page,

@@ -9,7 +9,7 @@ import { isEmbeddingRoute, isDecisionRoute } from '@shared/operations/requestKin
 import { useSearchState } from '@shared/operations/useSearchState';
 import { ApiError } from '@shared/query/http';
 import { formatDateTime } from '@shared/utils/datetime';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUserSession } from '../data';
 import { RecordsHeader } from '../components/RecordsHeader';
@@ -379,6 +379,7 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
   const session = debug.view.session;
   const { pending, changed, setConfirmation } = useDebugConfirmation(session);
   const confirmation = pending?.action;
+  const changedNotice = useRef<HTMLParagraphElement>(null);
   const localizedMutationErrorKey = debug.mutationError
     ? mutationErrorKey(debug.mutationError)
     : null;
@@ -444,7 +445,10 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
               className="nb-btn nb-btn--primary"
               type="button"
               disabled={debug.mutating}
-              onClick={() => void debug.start()}
+              onClick={() => {
+                setConfirmation(null);
+                void debug.start();
+              }}
             >
               {t('user.debug.actions.start')}
             </button>
@@ -531,6 +535,16 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
         ) : null}
       </Card>
 
+      {changed ? (
+        <p
+          ref={changedNotice}
+          tabIndex={-1}
+          role="alert"
+          className="nb-note nb-note--warn debug-v2-confirmation-change"
+        >
+          {t('user.debug.error.sessionChanged')}
+        </p>
+      ) : null}
       {session.active ? (
         <Card>
           <h2>{t('user.debug.operations.title')}</h2>
@@ -557,7 +571,10 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
                 className="nb-btn nb-btn--secondary"
                 type="button"
                 disabled={debug.mutating}
-                onClick={() => void debug.setMode('dry', session)}
+                onClick={() => {
+                  setConfirmation(null);
+                  void debug.setMode('dry', session);
+                }}
               >
                 {t('user.debug.operations.returnDry')}
               </button>
@@ -579,9 +596,9 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
               {t('user.debug.operations.startOver')}
             </button>
           </div>
-          {changed || debug.mutationError ? (
+          {!changed && debug.mutationError ? (
             <p className="field-error" role="alert">
-              {changed ? t('user.debug.error.sessionChanged') : mutationErrorMessage}
+              {mutationErrorMessage}
             </p>
           ) : null}
         </Card>
@@ -687,6 +704,7 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
       {pending && confirmation && session.active ? (
         <ConfirmDialog
           open
+          returnFocusRef={changedNotice}
           title={confirmationCopy[confirmation][0]}
           description={confirmationCopy[confirmation][1]}
           confirmLabel={confirmationCopy[confirmation][2]}
