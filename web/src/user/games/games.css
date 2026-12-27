@@ -720,6 +720,53 @@ p.game-privacy-control > a {
   min-height: 2.5rem;
   padding-block: var(--nb-space-3);
 }
+/* On short screens the progress and disclosure arrow need to fit with
+   the title. Keep the credit amount together even at enlarged text sizes. */
+@container game-details (width < 19rem) {
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > summary {
+    padding: min(4%, 0.45rem);
+    flex-wrap: nowrap;
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > summary > span {
+    min-width: 0;
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) .nb-fold__title strong {
+    font-size: clamp(max(15px, 0.54rem), 8.2cqi, 1rem);
+    line-height: 1.2;
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof)
+    :is(.nb-fold__title > span, .nb-fold__meta) {
+    font-size: clamp(max(14px, 0.55rem), 7.3cqi, var(--nb-font-size-sm));
+    line-height: 1.25;
+  }
+  :is(.game-onboarding > .nb-fold, .nb-fold.random-proof) > summary::after {
+    width: 0.5em;
+    height: 0.5em;
+    font-size: clamp(14px, 6cqi, 1rem);
+  }
+  .game-onboarding li {
+    font-size: clamp(max(15px, 0.62rem), 9.5cqi, 1rem);
+  }
+  .game-onboarding li > span:first-child {
+    flex: 1 1 12ch;
+    font-size: clamp(max(15px, 0.55rem), 8.8cqi, 1rem);
+  }
+  .game-onboarding .nb-fold__body > p {
+    font-size: clamp(max(14px, 0.5rem), 8cqi, var(--nb-font-size-sm));
+  }
+  .random-proof .nb-fold__body {
+    font-size: clamp(max(14px, 0.56rem), 8cqi, var(--nb-font-size-sm));
+  }
+  .random-proof .nb-fold__body dt,
+  .random-proof .random-proof-note,
+  .random-proof.nb-fold .nb-btn {
+    font-size: clamp(max(14px, 0.53rem), 7.3cqi, var(--nb-font-size-sm));
+  }
+  .random-proof .nb-fold__meta:lang(zh) {
+    word-break: normal;
+    text-wrap: balance;
+  }
+}
 .game-onboarding__note {
   display: none;
 }

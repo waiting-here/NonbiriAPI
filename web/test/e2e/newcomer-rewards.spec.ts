@@ -69,6 +69,32 @@ for (const game of ['bidding', 'likes', 'blackjack'] as const) {
         await heading.press('Space');
         await expect(heading).toBeFocused();
         await expect(card.getByRole('list')).not.toBeVisible();
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '32px';
+        });
+        for (const [w, h] of [
+          [320, 810],
+          [568, 320],
+          [640, 360],
+        ]) {
+          await page.setViewportSize({ width: w, height: h });
+          const dimensions = await heading.evaluate((el) => {
+            const value = el.querySelector('.credit-number')!;
+            const range = document.createRange();
+            range.selectNodeContents(value);
+            return {
+              height: el.getBoundingClientRect().height,
+              overflow: el.scrollWidth - el.clientWidth,
+              lines: new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size,
+              size: getComputedStyle(value).fontSize,
+              surrounding: getComputedStyle(value.parentElement!).fontSize,
+            };
+          });
+          expect(dimensions.height).toBeLessThanOrEqual(h);
+          expect(dimensions.overflow).toBeLessThanOrEqual(1);
+          expect(dimensions.lines).toBe(1);
+          expect(dimensions.size).toBe(dimensions.surrounding);
+        }
       }
       for (const item of snapshot.onboarding[game].items) item.completed = true;
       snapshot.onboarding[game].all_completed = true;

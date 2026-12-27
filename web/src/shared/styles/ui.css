@@ -139,7 +139,7 @@
 .nb-fold__title strong {
   font-size: var(--nb-font-size-md);
 }
-.nb-fold__title span {
+.nb-fold__title > span {
   font-size: var(--nb-font-size-sm);
   color: var(--nb-color-text-muted);
 }
