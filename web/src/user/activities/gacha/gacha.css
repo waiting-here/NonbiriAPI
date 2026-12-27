@@ -2430,7 +2430,7 @@
 }
 /* A short landscape viewport needs the space between the two bars. */
 @media (width < 48rem) and (height >= 24rem) {
-  .gacha-draw-actions {
+  .gacha-draw-actions:where(:not([data-inline])) {
     position: fixed;
     bottom: 0;
     left: 0;
@@ -2440,10 +2440,10 @@
     border-top: 1px solid var(--g-gold);
     box-shadow: 0 -6px 22px #071e2629;
   }
-  .gacha-app:has(.gacha-draw-actions) {
+  .gacha-app:has(.gacha-draw-actions:not([data-inline])) {
     padding-bottom: calc(var(--gacha-drawbar-h, 6rem) + var(--nb-space-4));
   }
-  html:has(.gacha-draw-actions) {
+  html:has(.gacha-draw-actions:not([data-inline])) {
     scroll-padding-bottom: calc(var(--gacha-drawbar-h, 6rem) + var(--nb-space-4));
   }
   .gacha-toast {

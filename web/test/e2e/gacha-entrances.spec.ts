@@ -158,6 +158,47 @@ test('a login change does not automatically enter the pool for the next player',
   expect(requests).toEqual(['enter-' + original, 'draw-' + original, 'enter-2']);
 });
 
+test('summoning stays in the draw panel when a container captures fixed controls', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 741 });
+  const entries = await ratedFixture(page, 'dark');
+  await page.goto(USER_ORIGIN + '/activities/gacha?pool=gp_sweet');
+  const bar = page.locator('.gacha-draw-actions');
+  await expect(bar).toHaveCSS('position', 'fixed');
+  await expect(bar).toBeInViewport({ ratio: 1 });
+  // Older engines use the panel as a containing block for fixed descendants.
+  await page.addStyleTag({ content: '.gacha-shell { contain: layout; }' });
+  await expect(bar).toHaveCSS('position', 'static');
+  const once = bar.getByRole('button', { name: /Summon once/ });
+  const ten = bar.getByRole('button', { name: /Summon ten/ });
+  await bar.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await expect(bar).toBeInViewport({ ratio: 1 });
+  await expectControlsInFrame(bar.locator('button'), '.gacha-drawbar');
+  for (const button of [once, ten]) {
+    await expect(button).toBeEnabled();
+    await button.click({ trial: true });
+  }
+  expect(
+    await bar.evaluate((el) => {
+      const frame = el.getBoundingClientRect();
+      const next = document.querySelector('.gacha-underbar')!.getBoundingClientRect();
+      return (
+        frame.bottom <= next.top + 1 &&
+        [...el.querySelectorAll('button')].every((button) => {
+          const box = button.getBoundingClientRect();
+          return button.contains(
+            document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2),
+          );
+        })
+      );
+    }),
+  ).toBe(true);
+  await ten.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(entries()).toBe(1);
+});
+
 test('a fixed draw bar cannot cover the last mobile navigation link', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   const entries = await ratedFixture(page, 'dark');

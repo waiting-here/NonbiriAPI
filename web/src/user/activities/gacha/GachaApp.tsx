@@ -112,18 +112,39 @@ export function GachaApp({
   const appearance = useOptionalAppearance();
   const artwork = useArtworkPolicy();
   const measureDrawActions = useCallback((bar: HTMLDivElement | null) => {
-    if (!bar || typeof ResizeObserver === 'undefined') return;
+    if (!bar) return;
     const root = bar.ownerDocument.documentElement;
     const measure = () => {
-      const height =
-        getComputedStyle(bar).position === 'fixed' ? bar.getBoundingClientRect().height : 0;
+      let height = 0;
+      if (getComputedStyle(bar).position === 'fixed') {
+        const rect = bar.getBoundingClientRect();
+        // Some engines anchor fixed descendants to the size query container.
+        // Keep the same buttons in flow if the bar misses the viewport edges.
+        if (
+          Math.abs(rect.left) > 1 ||
+          Math.abs(rect.right - root.clientWidth) > 1 ||
+          Math.abs(rect.bottom - root.clientHeight) > 1
+        ) {
+          bar.dataset.inline = '';
+        } else {
+          height = bar.offsetHeight;
+        }
+      }
       root.style.setProperty('--gacha-drawbar-h', `${height}px`);
     };
-    const observer = new ResizeObserver(measure);
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
     measure();
-    observer.observe(bar);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+    observer?.observe(bar, { box: 'border-box' });
+    window.addEventListener('resize', schedule);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      window.removeEventListener('resize', schedule);
+      cancelAnimationFrame(frame);
       root.style.removeProperty('--gacha-drawbar-h');
     };
   }, []);
