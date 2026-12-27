@@ -5,7 +5,7 @@
   margin-block-end: 0;
 }
 .api-access-page #client {
-  scroll-margin-top: 6rem;
+  scroll-margin-top: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-3));
 }
 .api-access-page :is(h2, h3, .nb-fold__title) {
   text-wrap: balance;

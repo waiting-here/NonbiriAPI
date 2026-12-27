@@ -508,11 +508,17 @@ for (const locale of ['en', 'zh'] as const) {
     await page.reload();
     await expect(page.getByText(progress(1), { exact: true })).toBeVisible();
     await capture(page, 'home-key-no-model', locale, metrics);
-    await page
-      .getByRole('link', { name: locale === 'zh' ? '查看填写方法' : 'See client instructions' })
-      .click();
-    await expect(page).toHaveURL(`${USER_ORIGIN}/keys#client`);
-    await expect(page.locator('#client')).toContainText(`${USER_ORIGIN}/v1`);
+    await withEnlargedView(page, 568, 'page', async () => {
+      await page.setViewportSize({ width: 568, height: 320 });
+      await page
+        .getByRole('link', { name: locale === 'zh' ? '查看填写方法' : 'See client instructions' })
+        .press('Enter');
+      await expect(page).toHaveURL(`${USER_ORIGIN}/keys#client`);
+      const instructions = page.locator('#client');
+      await expect(instructions).toContainText(`${USER_ORIGIN}/v1`);
+      await expect(instructions.locator('.nb-panel__head p')).toBeInViewport({ ratio: 0.99 });
+      await expect(instructions).toBeFocused();
+    });
     expect(await page.evaluate(() => localStorage.getItem('nb.onboarding.1.client'))).toBe('1');
     await page
       .getByRole('button', { name: locale === 'zh' ? '复制API 地址' : 'Copy API address' })
@@ -722,6 +728,27 @@ for (const locale of ['en', 'zh'] as const) {
   });
 }
 for (const locale of ['en', 'zh'] as const) {
+  test(`the client instructions link leads to the address on first load ${locale}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((value) => localStorage.setItem('nb.lang', value), locale);
+    await mockPublicConfig(page, 'user');
+    await mockRoleSession(page, 'user', 'user');
+    await mockHome(
+      page,
+      { key: false, models: false, charity: false, posts: 0, reads: [] },
+      locale,
+    );
+    await page.goto(`${USER_ORIGIN}/keys#client`);
+    await expect(page.locator('#client')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(
+      page.getByRole('button', {
+        name: locale === 'zh' ? '复制API 地址' : 'Copy API address',
+      }),
+    ).toBeFocused();
+  });
+
   test(`logged-out home stays public ${locale}`, async ({ page }) => {
     const violations: string[] = [];
     page.on('console', (message) => {

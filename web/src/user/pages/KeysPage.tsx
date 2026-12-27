@@ -96,6 +96,7 @@ export function CallerKeyPanel({
   useEffect(() => {
     if (location.hash !== '#client') return;
     markOnboarding(accountId, 'client');
+    clientRef.current?.focus({ preventScroll: true });
     clientRef.current?.scrollIntoView?.({ block: 'start' });
   }, [location.hash, accountId]);
 
@@ -312,6 +313,7 @@ export function CallerKeyPanel({
       <section
         className="nb-panel api-client"
         id="client"
+        tabIndex={-1}
         aria-label={text('clientTitle')}
         ref={clientRef}
       >
