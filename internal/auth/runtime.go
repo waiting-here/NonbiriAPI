@@ -489,7 +489,7 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 		}
 		// A delayed account-bound response must not reinstall its old session cookie.
 		boundProfile := req.Method == http.MethodPatch && req.URL.Path == "/api/me" && req.Header.Get("X-Expected-User-ID") != ""
-		if renewSession && !boundProfile && !boundAccount {
+		if renewSession && !boundProfile && !boundAccount && p.shouldRefreshCookie(req) {
 			setUserSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
 		}
 		next.ServeHTTP(w, req.WithContext(requestContext))
@@ -538,7 +538,9 @@ func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 			return
 		}
 		defer release()
-		setUserSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
+		if p.shouldRefreshCookie(req) {
+			setUserSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
+		}
 		principal := &OptionalUserPrincipal{UserID: p.actor.UserID}
 		next(w, req.WithContext(requestContext), principal)
 	})
@@ -628,7 +630,7 @@ func (r *Runtime) wrapAdmin(next http.Handler, anonymous, logout bool) http.Hand
 			writeStableError(w, httperr.CodeInternal, "authentication failed")
 			return
 		}
-		if !logout {
+		if !logout && p.shouldRefreshCookie(req) {
 			setAdminSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
 		}
 		next.ServeHTTP(w, req.WithContext(withActor(req.Context(), p.actor)))

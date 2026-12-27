@@ -13,6 +13,25 @@ import {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('asks for session renewal only on change without altering caller headers', async () => {
+  const original = new Headers({ 'Idempotency-Key': 'same-request' });
+  const sent: Headers[] = [];
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    sent.push(new Headers(init.headers));
+    return Response.json({});
+  });
+  for (const path of ['/api/session', '/admin/api/session']) {
+    await apiFetch(path, { headers: original });
+  }
+  expect(sent).toHaveLength(2);
+  for (const headers of sent) {
+    expect(headers.get('X-Session-Renewal')).toBe('on-change');
+    expect(headers.get('Cache-Control')).toBe('no-store');
+    expect(headers.get('Idempotency-Key')).toBe('same-request');
+  }
+  expect(original.has('X-Session-Renewal')).toBe(false);
+});
+
 it('keeps an open editor only for a temporary failure of the same read', () => {
   for (const status of [0, 408, 429, 500, 503])
     expect(isTemporaryReadError(new ApiError('request_failed', 'Read failed', status))).toBe(true);

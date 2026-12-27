@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ApiError } from '@shared/query/http';
+import { ApiError, stationHeaders } from '@shared/query/http';
 import { useUserSession, type UserSessionResponse } from '../../data';
 import { decoded, queryPath } from '@shared/operations/api';
 import {
@@ -439,12 +439,10 @@ export async function submitCredentialReport(
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: {
-        Accept: 'application/json',
-        'Cache-Control': 'no-store',
+      headers: stationHeaders({
         'Content-Type': 'application/json',
         'Idempotency-Key': idempotencyKey,
-      },
+      }),
       body: JSON.stringify(input),
     });
   } catch {

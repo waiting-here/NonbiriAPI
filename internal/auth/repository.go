@@ -34,6 +34,7 @@ type sessionPrincipal struct {
 	actor                        authz.Actor
 	username                     string
 	expiresAt                    int64
+	expiryChanged                bool
 }
 
 func randomOpaque(bytes int) (string, error) {
@@ -197,6 +198,7 @@ func (r *Runtime) authenticateSession(ctx context.Context, hash string, kind aut
 			return sessionPrincipal{}, false, errSessionUnauthorized
 		}
 		expires = newExpiry
+		p.expiryChanged = true
 	}
 	if err := tx.Commit(); err != nil {
 		return sessionPrincipal{}, false, fmt.Errorf("authenticate session: commit: %w", err)

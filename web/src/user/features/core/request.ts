@@ -1,6 +1,5 @@
 import { captureSessionChallenge } from '@shared/query/sessionChallenge';
-import { requestLanguage } from '@shared/query/language';
-import { ApiError, isApiError } from '@shared/query/http';
+import { ApiError, isApiError, stationHeaders } from '@shared/query/http';
 import { validateIdempotencyKey } from './normalizers';
 import type { OperationIdentity } from './types';
 
@@ -68,10 +67,7 @@ export async function coreRawRequest(
 ): Promise<Response> {
   const challenge = captureSessionChallenge(path);
   const { json, headers, mapError, ...init } = options;
-  const requestHeaders = new Headers(headers);
-  requestHeaders.set('Accept', 'application/json');
-  requestHeaders.set('Accept-Language', requestLanguage());
-  requestHeaders.set('Cache-Control', 'no-store');
+  const requestHeaders = stationHeaders(headers);
   if (json !== undefined) requestHeaders.set('Content-Type', 'application/json');
 
   let response: Response;

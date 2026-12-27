@@ -227,14 +227,22 @@ export async function refetchAuthoritativeQueries(
   return results.find((error) => error !== undefined);
 }
 
+// Stations only need a session cookie when its expiry actually changes.
+// Even an ignored response can overwrite a newer login in another tab.
+export function stationHeaders(initial?: HeadersInit, accept = 'application/json') {
+  const headers = new Headers(initial);
+  headers.set('Accept', accept);
+  headers.set('Accept-Language', requestLanguage());
+  headers.set('Cache-Control', 'no-store');
+  headers.set('X-Session-Renewal', 'on-change');
+  return headers;
+}
+
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const challenge = captureSessionChallenge(path);
   const { json, headers, readHeaders, ...init } = options;
-  const requestHeaders = new Headers(headers);
+  const requestHeaders = stationHeaders(headers);
   const verify = gameAccount.prepare(path, requestHeaders, init.method);
-  requestHeaders.set('Accept', 'application/json');
-  requestHeaders.set('Accept-Language', requestLanguage());
-  requestHeaders.set('Cache-Control', 'no-store');
   if (json !== undefined) requestHeaders.set('Content-Type', 'application/json');
   const elevatedToken = elevatedTokenForPath(path);
   if (elevatedToken && !requestHeaders.has('X-Elevated-Token')) {

@@ -105,10 +105,10 @@ describe('user operations contracts', () => {
     expect(path).toBe('/api/reports/credential-theft');
     expect(init.cache).toBe('no-store');
     expect(init.credentials).toBe('same-origin');
-    expect(init.headers).toMatchObject({
-      'Cache-Control': 'no-store',
-      'Idempotency-Key': 'idem-1',
-    });
+    const headers = new Headers(init.headers);
+    expect(headers.get('Cache-Control')).toBe('no-store');
+    expect(headers.get('Idempotency-Key')).toBe('idem-1');
+    expect(headers.get('X-Session-Renewal')).toBe('on-change');
     expect(JSON.parse(String(init.body))).toMatchObject({ secret });
   });
 

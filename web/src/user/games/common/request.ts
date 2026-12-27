@@ -1,6 +1,5 @@
 import { captureSessionChallenge } from '@shared/query/sessionChallenge';
-import { requestLanguage } from '@shared/query/language';
-import { ApiError } from '@shared/query/http';
+import { ApiError, stationHeaders } from '@shared/query/http';
 import { gameAccount, GameAccountChanged } from '@shared/query/gameAccount';
 import { encodeBase64URL } from './strict';
 
@@ -107,8 +106,7 @@ export async function gameRequest<T>(
   const maximum = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
   if (!Number.isSafeInteger(maximum) || maximum < 1 || maximum > 8 * 1024 * 1024)
     throw new ApiError('invalid_request', 'Invalid response budget.', 0);
-  const headers = new Headers({ Accept: 'application/json', 'Cache-Control': 'no-store' });
-  headers.set('Accept-Language', requestLanguage());
+  const headers = stationHeaders();
   if (options.json !== undefined) headers.set('Content-Type', 'application/json');
   if (options.idempotencyKey) headers.set('Idempotency-Key', options.idempotencyKey);
   const verify = gameAccount.prepare(path, headers, options.method);

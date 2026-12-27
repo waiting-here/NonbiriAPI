@@ -13,7 +13,7 @@ import {
   string,
   unixSecond,
 } from '@shared/operations/wire';
-import { ApiError } from '@shared/query/http';
+import { ApiError, stationHeaders } from '@shared/query/http';
 import { currencyUnits, validScalar } from './parameters';
 import {
   validPricingPolicy,
@@ -540,7 +540,7 @@ export async function getImage(id: string, info: ImageInfo, signal: AbortSignal)
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
-      headers: { Accept: info.mime, 'Cache-Control': 'no-store' },
+      headers: stationHeaders(undefined, info.mime),
     });
   } catch {
     throw new ApiError('network_error', 'The image could not be retrieved.', 0);

@@ -25,6 +25,14 @@ func sessionCookie(name, value, path string, secure bool, maxAge int, expires ti
 	return c
 }
 
+// Browsers apply Set-Cookie even if the page has switched accounts and
+// discarded the response. Same-origin requests include native EventSource,
+// which cannot send custom headers. Neither hint grants access.
+func (p sessionPrincipal) shouldRefreshCookie(req *http.Request) bool {
+	return p.expiryChanged || (req.Header.Get("X-Session-Renewal") != "on-change" &&
+		req.Header.Get("Sec-Fetch-Site") != "same-origin")
+}
+
 func setUserSessionCookie(w http.ResponseWriter, token string, expiry, now time.Time, secure bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	http.SetCookie(w, sessionCookie(UserSessionCookieName, token, userSessionCookiePath, secure, maxAgeUntil(expiry, now), expiry))

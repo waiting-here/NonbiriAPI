@@ -61,6 +61,13 @@ earlier than the last request plus the idle lifetime. For idle lifetimes under
 a minute, the renewal interval is half the lifetime with one-second resolution.
 The absolute deadline and revocation apply on every request.
 
+The stations request `X-Session-Renewal: on-change`. For ordinary authenticated
+responses with this hint or `Sec-Fetch-Site: same-origin`, the server omits
+duplicate session cookies when the stored expiry is unchanged. Clients without
+either hint keep the previous renewal behavior. These headers never grant access.
+A delayed response that actually renews a session can still replace a newer cookie.
+Sign out and close old tabs before switching accounts.
+
 | Station | Host | Authentication |
 | --- | --- | --- |
 | User | configured public host | user session for `/api/*`, except the finite personal/steward automation routes in §3.4/§6.3 and the temporary denial read below; CallerKey Bearer for `/v1/*` and those automation routes |
