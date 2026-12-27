@@ -47,8 +47,52 @@ html:has(.harbor-frame[data-harbor-immersive]) body {
   height: 100dvh;
   border-radius: 0;
 }
+.harbor-page > p,
+.harbor-page #harbor-last,
+.harbor-receipts {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.harbor-page > p .game-money,
+.harbor-page #harbor-last .game-money,
+.harbor-receipts .game-money,
+.harbor-credit-kind {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+}
+.harbor-page .game-money .credit-number__fraction {
+  white-space: nowrap;
+}
 .harbor-page #harbor-last {
-  padding: var(--nb-space-4) var(--nb-space-5);
+  padding: var(--nb-space-4) min(var(--nb-space-5), 4%);
+}
+.harbor-receipts .nb-fold__body {
+  padding-inline: min(var(--nb-space-4), 4%);
+}
+.harbor-receipts ul {
+  padding-inline-start: min(1.5rem, 8%);
+}
+@container user-shell (width < 14rem) {
+  .harbor-receipts ul {
+    list-style-position: inside;
+    padding-inline-start: 0;
+  }
+  .harbor-receipts summary {
+    padding-inline: 4%;
+  }
+}
+@container user-shell (width < 8rem) {
+  .harbor-page > p,
+  .harbor-page #harbor-last,
+  .harbor-receipts {
+    margin-inline: calc(2px - var(--nb-page-gutter));
+    padding-inline: 2%;
+  }
+  .harbor-receipts .nb-fold__body {
+    padding-inline: 2%;
+    font-size: var(--nb-font-size-sm);
+  }
 }
 .harbor-page #harbor-last :is(h2, p) {
   margin: 0;

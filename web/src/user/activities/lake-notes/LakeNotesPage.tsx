@@ -1,6 +1,7 @@
 import { CreditText } from '@shared/components/CreditText';
+import { BreakableDateText } from '@shared/components/BreakableDateText';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shouldRetry } from '@shared/query/client';
 import { Link, useNavigate } from 'react-router';
@@ -323,14 +324,9 @@ export function LakeExchange({
             />
           </p>
           <p>
-            {text('dailyReset', { time: formatTime(allowance.daily_reset_at) })
-              .split(/([/-])(?=\d)/u)
-              .map((part, index) => (
-                <Fragment key={index}>
-                  {part}
-                  {part === '/' || part === '-' ? <wbr /> : null}
-                </Fragment>
-              ))}
+            <BreakableDateText
+              value={text('dailyReset', { time: formatTime(allowance.daily_reset_at) })}
+            />
           </p>
           {insufficientAllowance ? <p role="status">{text('dailyLimitReached')}</p> : null}
         </div>

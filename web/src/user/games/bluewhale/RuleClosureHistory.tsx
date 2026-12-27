@@ -3,6 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { Fold } from '@shared/components/ui/Fold';
+import { BreakableDateText } from '@shared/components/BreakableDateText';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { GameMoney } from '../common/GameMoney';
 import type { GamePayment } from '../common/types';
@@ -24,9 +25,11 @@ function RefundAmounts({ payment, reason }: { payment: GamePayment; reason: stri
         )
       ) : (
         <>
-          {zh ? '已退还门票' : 'Ticket refunded'} · {zh ? '游戏积分' : 'Game credits'}{' '}
-          <GameMoney value={payment.game} /> · {zh ? '通用积分' : 'General credits'}{' '}
-          <GameMoney value={payment.general} />
+          {zh ? '已退还门票' : 'Ticket refunded'} ·{' '}
+          <span className="harbor-credit-kind">{zh ? '游戏积分' : 'Game credits'}</span>{' '}
+          <GameMoney value={payment.game} wrapThousands /> ·{' '}
+          <span className="harbor-credit-kind">{zh ? '通用积分' : 'General credits'}</span>{' '}
+          <GameMoney value={payment.general} wrapThousands />
         </>
       )}
     </>
@@ -86,7 +89,7 @@ export function RuleClosureHistory({
   });
   const rows = history.data?.pages.flatMap((page) => page.items);
   return (
-    <section aria-label={zh ? '航次结案' : 'Voyage receipts'}>
+    <section className="harbor-receipts" aria-label={zh ? '航次结案' : 'Voyage receipts'}>
       {recovered && (
         <p role="status">
           {zh ? '已找回航次回执' : 'Recovered voyage receipt'} ·{' '}
@@ -101,7 +104,8 @@ export function RuleClosureHistory({
               {rows.map((item) => (
                 <li key={item.id}>
                   <strong>{title(titles, item.mode, item.challenge)}</strong> ·{' '}
-                  {zh ? '出航' : 'Departed'} {formatTime(item.created_at)} ·{' '}
+                  {zh ? '出航' : 'Departed'}{' '}
+                  <BreakableDateText value={formatTime(item.created_at)} /> ·{' '}
                   {item.status === 'returned'
                     ? zh
                       ? '已返航'
@@ -109,7 +113,7 @@ export function RuleClosureHistory({
                     : zh
                       ? '已取消'
                       : 'Cancelled'}{' '}
-                  {formatTime(item.terminal_at)}
+                  <BreakableDateText value={formatTime(item.terminal_at)} />
                   <br />
                   <ClosureDetails voyage={item} />
                 </li>

@@ -238,10 +238,11 @@ function HarborPage({ userID }: { userID: string }) {
       />
       {!zh && (
         <p>
-          Game in Chinese. Entry costs <GameMoney value={snapshot.data.bluewhale.price} /> per
-          voyage. Resuming or continuing into Endless is free. Each mode and challenge level has a
-          one-time reward. Open a badge with a red dot and press <span lang="zh">领取</span> (Claim)
-          for 10 donation credits. Your wallet balances stay the same.
+          Game in Chinese. Entry costs{' '}
+          <GameMoney value={snapshot.data.bluewhale.price} wrapThousands /> per voyage. Resuming or
+          continuing into Endless is free. Each mode and challenge level has a one-time reward. Open
+          a badge with a red dot and press <span lang="zh">领取</span> (Claim) for 10 donation
+          credits. Your wallet balances stay the same.
         </p>
       )}
       <iframe
@@ -285,7 +286,8 @@ function HarborPage({ userID }: { userID: string }) {
                         : formatCentis(previous.elapsed_centis)}
                     </>
                   )}{' '}
-                · {zh ? '通用积分奖励' : 'General rewards'} <GameMoney value={previous.reward} />
+                · {zh ? '通用积分奖励' : 'General rewards'}{' '}
+                <GameMoney value={previous.reward} wrapThousands />
               </>
             )}
           </p>
@@ -299,7 +301,7 @@ function HarborPage({ userID }: { userID: string }) {
               {zh ? '标准四班通关' : 'Standard cleared'} ·{' '}
               {formatCentis(previous.standard.elapsed_centis ?? 0)} · {previous.standard.score}{' '}
               {zh ? '分' : 'points'} · {zh ? '通用积分奖励' : 'General rewards'}{' '}
-              <GameMoney value={previous.standard.reward} />
+              <GameMoney value={previous.standard.reward} wrapThousands />
             </p>
           )}
         </section>
