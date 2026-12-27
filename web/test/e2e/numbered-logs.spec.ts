@@ -184,6 +184,101 @@ async function prepare(page: Page, role: Role, locale: 'en' | 'zh', width: numbe
 
 for (const role of ['user', 'admin', 'steward'] as const) {
   test(
+    role + ' keeps log downloads inside a narrow screen at large text sizes',
+    async ({ page }) => {
+      const locale = role === 'steward' ? 'zh' : 'en';
+      const { origin, guard } = await prepare(page, role, locale, 320);
+      const path =
+        role === 'user' ? '/api/logs' : role === 'admin' ? '/admin/api/logs' : '/api/steward/logs';
+      await page.route(origin + path + '?*', async (route) =>
+        route.fulfill({
+          headers: { 'X-Nonbiri-Log-Window': '1799999101,1800000001' },
+          json: { data: [row(role, 1)], next_cursor: null, pagination: windowFor(1, 1, 20) },
+        }),
+      );
+      await page.goto(origin + (role === 'steward' ? '/steward?tab=logs' : '/logs'));
+      const trigger = page.locator('.log-export summary');
+      const panel = page.locator('.log-export .nb-more__menu');
+      await expect(trigger).toBeVisible();
+      const visibleTargets = () =>
+        panel.evaluate((node) =>
+          Array.from(node.querySelectorAll('button, a[download]'), (item) => {
+            const r = item.getBoundingClientRect();
+            return item.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          }),
+        );
+      await page.evaluate(() => document.fonts.ready);
+      for (const [width, height, font] of [
+        [320, 568, 28],
+        [568, 320, 20],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await trigger.evaluate((node, f) => {
+          document.documentElement.style.fontSize = f + 'px';
+          node.scrollIntoView({ block: 'center', behavior: 'instant' });
+        }, font);
+        await trigger.press('Enter');
+        await expect(panel).toBeVisible();
+        const bounds = await panel.boundingBox();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);
+        // Tab can scroll a clipped item into view. Check the initial tap
+        // targets before moving focus or scrolling the menu.
+        expect(await visibleTargets()).toEqual([true, true]);
+        if (locale === 'zh' && width === 320) {
+          for (const format of ['csv', 'json']) {
+            const rows = await logExportControl(page, role, format).evaluate((item) => {
+              const text = item.firstChild!;
+              const range = document.createRange();
+              range.selectNodeContents(text);
+              range.setStart(text, text.textContent!.indexOf('（'));
+              return new Set(Array.from(range.getClientRects(), (box) => Math.round(box.top))).size;
+            });
+            expect(rows).toBe(1);
+          }
+        }
+        // A layout change above the open disclosure can move both targets
+        // outside the viewport without causing any horizontal overflow.
+        if (width > height) {
+          await page.setViewportSize({ width: height, height: width });
+          await expect.poll(visibleTargets, { timeout: 2000 }).toEqual([true, true]);
+        }
+        for (const format of ['csv', 'json']) {
+          const action = logExportControl(page, role, format);
+          await page.keyboard.press('Tab');
+          await expect(action).toBeFocused();
+          await expect
+            .poll(() =>
+              action.evaluate((item) => {
+                const box = item.getBoundingClientRect();
+                return (
+                  item.scrollWidth <= item.clientWidth + 1 &&
+                  item.contains(
+                    document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+                  )
+                );
+              }),
+            )
+            .toBe(true);
+        }
+        await page.keyboard.press('Escape');
+        await expect(panel).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await expect(trigger).toBeInViewport({ ratio: 0.95 });
+        await expect
+          .poll(() =>
+            trigger.evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }),
+          )
+          .toBe(true);
+      }
+      guard.assertNone();
+    },
+  );
+
+  test(
     role + ' filters cancelled requests by service and keeps the selection in exports',
     async ({ page }) => {
       const locale = role === 'admin' ? 'zh' : 'en';

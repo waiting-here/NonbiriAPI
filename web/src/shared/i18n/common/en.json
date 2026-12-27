@@ -4436,7 +4436,7 @@
     "checkTime": "Check the date and time zone, then search again.",
     "invalidTimeRange": "Choose an end time later than the start time.",
     "detailDraft": "The filter uses the {{field}} from the details. Your edit is still in the field.",
-    "exportScope": "The file includes all pages matching the submitted filters when you download it.",
+    "exportScope": "All pages matching the applied filters at download time.",
     "exportEarlier": "The list shows earlier results. Downloads use your latest submitted filters.",
     "exportWait": "Downloads will be available once the search confirms the time range.",
     "applyEdits": "Select Search to apply changes to {{fields}}.",

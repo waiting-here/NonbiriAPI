@@ -345,6 +345,7 @@
   min-width: 0;
 }
 .log-results-tools {
+  container: log-tools / inline-size;
   scroll-margin-block-start: 5rem;
 }
 .log-results-tools > [data-log-search-state] {
@@ -354,7 +355,11 @@
 .log-results-actions {
   margin-inline-start: auto;
 }
+.log-results-actions > [role='status'] {
+  flex-basis: 100%;
+}
 .log-export {
+  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
 }
@@ -368,8 +373,9 @@
   inset: calc(100% + 0.25rem) 0 auto auto;
   display: grid;
   width: max-content;
-  min-width: min(12rem, 70vw);
-  max-width: min(22rem, 70vw);
+  min-width: min(12rem, 100cqi);
+  max-width: min(22rem, 100cqi);
+  max-height: calc(100dvh - var(--nb-header-height, 3.85rem) - var(--nb-space-2) * 2 - 16px);
   z-index: 10;
   scroll-margin-block: var(--nb-space-2);
 }
@@ -399,6 +405,7 @@
   font: inherit;
   text-align: start;
   white-space: normal;
+  text-wrap: balance;
   overflow-wrap: anywhere;
   cursor: pointer;
   display: block;
@@ -409,6 +416,12 @@
 }
 .log-export .nb-more__menu :is(a, button):hover {
   background: var(--nb-color-surface-alt);
+}
+@container log-tools (width < 20rem) {
+  .log-export .nb-more__menu :is(a, button, .log-export__scope) {
+    padding: var(--nb-space-2);
+    font-size: var(--nb-font-size-sm);
+  }
 }
 .log-attempt-summary .nb-btn {
   max-inline-size: 100%;

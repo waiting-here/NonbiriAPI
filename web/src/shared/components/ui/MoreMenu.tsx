@@ -160,6 +160,31 @@ export function MoreMenu({
 
 const downloadAction = 'a[download], button[data-download]';
 
+function placeDisclosure(node: HTMLDetailsElement, menu: HTMLElement) {
+  const { top, bottom } = node.getBoundingClientRect();
+  const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+  const above = top - header;
+  const below = window.innerHeight - bottom;
+  const required = menu.offsetHeight + 12;
+  node.toggleAttribute('data-above', above >= required || above > below);
+  // The trigger itself can be outside the viewport after a rotation.
+  const box = menu.getBoundingClientRect();
+  if (box.top < header || box.bottom > window.innerHeight)
+    menu.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
+
+function returnToSummary(node: HTMLDetailsElement) {
+  node.open = false;
+  const trigger = node.querySelector('summary');
+  if (!trigger) return;
+  trigger.focus({ preventScroll: true });
+  // Opening a tall menu can move the trigger behind the sticky header.
+  const { top, bottom } = trigger.getBoundingClientRect();
+  const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+  if (top < header || bottom > window.innerHeight)
+    trigger.scrollIntoView({ block: 'center', inline: 'nearest' });
+}
+
 export function DisclosureMenu({
   label,
   className = '',
@@ -182,14 +207,25 @@ export function DisclosureMenu({
       if (event.key !== 'Escape' || !node.open || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
-      node.open = false;
-      node.querySelector('summary')?.focus({ preventScroll: true });
+      returnToSummary(node);
     };
+    let frame = 0;
+    const onResize = () => {
+      if (!node.open || frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const menu = node.querySelector<HTMLElement>('.nb-more__menu');
+        if (node.open && menu) placeDisclosure(node, menu);
+      });
+    };
+    window.addEventListener('resize', onResize);
     document.addEventListener('pointerdown', closeOutside, true);
     document.addEventListener('focusin', closeOutside);
     document.addEventListener('keydown', closeWithEscape, true);
     return () => {
       document.removeEventListener('pointerdown', closeOutside, true);
+      window.removeEventListener('resize', onResize);
+      window.cancelAnimationFrame(frame);
       document.removeEventListener('focusin', closeOutside);
       document.removeEventListener('keydown', closeWithEscape, true);
     };
@@ -209,8 +245,7 @@ export function DisclosureMenu({
       className={`nb-more${className ? ` ${className}` : ''}`}
       onClick={(event) => {
         if (event.target instanceof Element && event.target.closest(downloadAction)) {
-          event.currentTarget.open = false;
-          event.currentTarget.querySelector('summary')?.focus({ preventScroll: true });
+          returnToSummary(event.currentTarget);
         }
       }}
     >
@@ -224,14 +259,7 @@ export function DisclosureMenu({
           // in the same frame so the first choice never jumps under a tap.
           event.preventDefault();
           node.open = true;
-          const { top, bottom } = node.getBoundingClientRect();
-          const header = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
-          const above = top - header;
-          const below = window.innerHeight - bottom;
-          const required = menu.offsetHeight + 12;
-          node.toggleAttribute('data-above', above >= required || above > below);
-          if (Math.max(above, below) < required)
-            menu.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          placeDisclosure(node, menu);
         }}
       >
         {label}
