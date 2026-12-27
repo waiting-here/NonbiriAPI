@@ -601,7 +601,10 @@ html:has(.whale-haven .ocean-frame) {
 @container whale-stage (width >= 67.5rem) and (width >= 1080px) {
   .whale-haven .home-room {
     padding-inline: 18%;
-    padding-bottom: calc(var(--whale-dock-height, 56px) + 24px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(
+      var(--whale-dock-height, 56px) + 24px + var(--room-tools, 0px) +
+        env(safe-area-inset-bottom, 0px)
+    );
   }
   .whale-haven .home-party:has(.whale-actor):not(:has(.guest-actor)) {
     justify-content: flex-start;
@@ -737,15 +740,184 @@ html:has(.whale-haven .ocean-frame) {
   box-shadow: none;
   transform: none;
 }
+/* The settings toolbar opens above the measured dock. Leave a row
+   for its buttons, even when an enlarged dock takes several rows. */
+.whale-haven .ocean-frame:has(.hud-icon-bar) {
+  --toolbar-height: clamp(44px, 3.25rem, 56px);
+  --room-tools: calc(var(--toolbar-height) + 8px);
+}
+.whale-haven .hud-icon-bar,
+.whale-haven .hud-popover--right {
+  --dock-clearance: calc(var(--whale-dock-height, 98px) + 24px + env(safe-area-inset-bottom, 0px));
+}
+.whale-haven .hud-icon-bar {
+  scroll-margin-bottom: min(var(--dock-clearance), 30svh);
+}
+@container whale-stage (width < 55rem) {
+  .whale-haven .ocean-frame:has(.hud-icon-bar) > :is(.home-room, button.diegetic-prop) {
+    --room-tools: 54px;
+  }
+  .whale-haven .hud-icon-bar,
+  .whale-haven .hud-popover--right {
+    --dock-clearance: calc(
+      var(--whale-dock-height, 98px) + 16px + env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+.whale-haven .hud-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 0.36em;
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+.whale-haven .hud-help {
+  margin: 0;
+  font-size: 0.77rem;
+  line-height: 1.55;
+}
+.whale-haven .hud-help dt {
+  font-weight: 750;
+}
+.whale-haven .hud-help dd {
+  margin: 0;
+}
+.whale-haven .hud-help dd + dt {
+  margin-block-start: 0.65rem;
+}
+.whale-haven
+  :is(
+    .hud-panel-title span,
+    .hud-help dt,
+    .hud-popover--right .ui-switch-row > span,
+    .hud-popover--right .hud-meter-label span
+  ) {
+  text-wrap: balance;
+  hyphens: manual;
+}
+@container whale-stage (width < 9rem) {
+  .whale-haven .hud-panel-title .nb-icon {
+    display: none;
+  }
+}
+.whale-haven .hud-icon-bar :is(.hud-icon-btn, .wh-menu-position) {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 24px;
+}
+.whale-haven .hud-icon-bar .nb-icon {
+  max-width: 100%;
+}
+.whale-haven .hud-popover--right {
+  --usable-height: max(
+    92px,
+    var(--whale-viewport, 100svh) - var(--nb-header-height, 4rem) - var(--nb-space-2) - 4px
+  );
+  max-height: min(
+    calc(100% - var(--nb-space-2) - var(--panel-bottom)),
+    var(--usable-height),
+    max(var(--reading-room), 100svh - 5rem - var(--panel-bottom))
+  );
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+.whale-haven .hud-popover--right > :is(h3, dl, div) {
+  min-width: 0;
+  flex: none;
+}
+.whale-haven .hud-popover--right :is(.ui-switch-row, .nb-btn) {
+  flex-wrap: wrap;
+  hyphens: manual;
+  text-wrap: balance;
+}
+.whale-haven .hud-popover--right :is(.ui-switch-group, .ui-switch-row, input[type='range']) {
+  min-width: 0;
+  max-width: 100%;
+}
+.whale-haven .hud-popover--right .nb-btn > span {
+  min-width: 0;
+  word-break: keep-all;
+}
+.whale-haven .hud-popover--right .ui-switch-row > span {
+  flex: 1 1 8em;
+}
+@container whale-stage (width < 15rem) {
+  .whale-haven .hud-popover--right {
+    right: 2px;
+    width: calc(100% - 4px);
+    padding-inline: min(10px, 4cqi);
+    padding-block: min(0.85rem, 10px);
+    gap: 0.45rem;
+    scrollbar-width: thin;
+  }
+  .whale-haven .hud-popover--right .nb-btn {
+    padding-inline: min(10px, 3cqi);
+    gap: 0.2rem;
+    text-align: center;
+    justify-content: center;
+  }
+  .whale-haven .hud-popover--right .ui-switch-group {
+    gap: 0.7rem;
+  }
+  .whale-haven .hud-popover--right .ui-switch-row {
+    gap: 0.2rem;
+  }
+}
+@container whale-stage (width < 222px) {
+  .whale-haven .hud-icon-bar {
+    right: 0;
+    max-width: 100%;
+    padding-inline: 1px;
+    border-radius: 14px;
+    gap: min(3px, max(0px, 25cqi - 31px));
+    justify-content: center;
+  }
+  .whale-haven .hud-icon-bar .hud-icon-btn {
+    border-radius: 9px;
+  }
+  .whale-haven .hud-icon-bar .nb-icon {
+    width: min(18px, 1em);
+    height: min(18px, 1em);
+  }
+}
+@container whale-stage (width < 9rem) {
+  .whale-haven
+    :is(.pure-exit-pill, .hud-popover--right .ui-switch-row, .hud-popover--right .nb-btn)
+    :is(.nb-icon, .hud-action-art) {
+    display: none;
+  }
+  .whale-haven .hud-popover--right .ui-switch-row > span {
+    display: inline;
+  }
+  .whale-haven .hud-popover--right .nb-btn {
+    width: 100%;
+  }
+  .whale-haven .home-lines .whale-speech__speaker {
+    margin: 0 0.15em 0 0;
+    padding-inline: 0.32em;
+    text-wrap: balance;
+  }
+  .whale-haven .home-lines .whale-speech__speaker .nb-icon {
+    display: none;
+  }
+}
+
 /* Keep the two actions above the dock, including when it wraps.
    On narrow stages give them their own rows below the pet. */
 .whale-haven .ocean-frame.is-pure-view {
   --whale-dock-height: 0px;
 }
 .whale-haven .ocean-frame > button.diegetic-prop {
-  bottom: calc(var(--whale-dock-height, 56px) + 24px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(
+    var(--whale-dock-height, 56px) + 24px + var(--room-tools, 0px) +
+      env(safe-area-inset-bottom, 0px)
+  );
   scroll-margin-block-end: min(
-    calc(var(--whale-dock-height, 56px) + 24px + 4.5rem + env(safe-area-inset-bottom, 0px)),
+    calc(
+      var(--whale-dock-height, 56px) + 24px + max(4.5rem, var(--room-tools, 0px)) +
+        env(safe-area-inset-bottom, 0px)
+    ),
     max(0px, calc((var(--whale-viewport, 100svh) - var(--nb-header-height, 4rem)) * 0.5))
   );
 }
@@ -762,7 +934,11 @@ html:has(.whale-haven .ocean-frame) {
     align-self: end;
     justify-self: start;
     inset: auto;
-    margin: 0 2% calc(var(--whale-dock-height, 98px) + 16px + env(safe-area-inset-bottom, 0px));
+    margin: 0 2%
+      calc(
+        var(--whale-dock-height, 98px) + 16px + var(--room-tools, 0px) +
+          env(safe-area-inset-bottom, 0px)
+      );
     width: min(46%, 10rem);
     min-width: 0;
     transform: none;

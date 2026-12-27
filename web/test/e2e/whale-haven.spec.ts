@@ -1426,6 +1426,109 @@ test('selecting the second guest opens its own controls and respects consent', a
   await expect(card.getByRole('button', { name: '雇佣帮工' })).toHaveCount(0);
 });
 
+test('Haven settings work from icon edge to panel edge at large zoom', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await welcomeTwoGuests(page);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '24px';
+    document.documentElement.style.zoom = '2';
+  });
+  const stage = page.locator('.ocean-frame');
+  const bar = stage.getByRole('group', { name: '小屋设置' });
+  await stage.getByRole('button', { name: '设置', exact: true }).press('Enter');
+  await expect(bar).toBeVisible();
+  await expect
+    .poll(() =>
+      bar.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        const items = Array.from(el.querySelectorAll('button')).filter(
+          (button) => button.offsetHeight,
+        );
+        return (
+          items.length === 5 &&
+          items.every((button) => {
+            const icon = button.querySelector('svg')!.getBoundingClientRect();
+            const box = button.getBoundingClientRect();
+            return (
+              box.left >= b.left - 1 &&
+              box.right <= b.right + 1 &&
+              icon.left >= box.left - 1 &&
+              icon.right <= box.right + 1 &&
+              [icon.left + 2, icon.right - 2].every((x) =>
+                button.contains(document.elementFromPoint(x, icon.y + icon.height / 2)),
+              )
+            );
+          })
+        );
+      }),
+    )
+    .toBe(true);
+  const buttons = bar.locator('.hud-icon-btn');
+  const panel = stage.locator('.hud-popover--right');
+  for (const index of [0, 1, 4]) {
+    await buttons.nth(index).press('Enter');
+    await expect(panel).toBeVisible();
+    await expect
+      .poll(() =>
+        panel.evaluate((el) =>
+          Math.max(
+            el.scrollWidth - el.clientWidth,
+            ...Array.from(
+              el.querySelectorAll('button, input'),
+              (button) => button.scrollWidth - button.clientWidth,
+            ),
+          ),
+        ),
+      )
+      .toBeLessThanOrEqual(1);
+    if (index === 0) {
+      const previews = panel.getByRole('button', { name: /试听/ });
+      await expect(previews).toHaveCount(3);
+      for (const preview of await previews.all()) {
+        expect(
+          await preview.evaluate((button) => {
+            const nodes = document.createNodeIterator(button, NodeFilter.SHOW_TEXT);
+            let words = 0;
+            for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+              for (const word of (node.textContent ?? '').matchAll(/试听|摸头|戳肚|收币/g)) {
+                const range = document.createRange();
+                range.setStart(node, word.index);
+                range.setEnd(node, word.index + 2);
+                if (range.getClientRects().length !== 1) return false;
+                words++;
+              }
+            }
+            return words === 2;
+          }),
+        ).toBe(true);
+      }
+    }
+    await buttons.nth(index).press('Enter');
+    await expect(panel).toBeHidden();
+  }
+  const camera = stage.getByRole('button', { name: /隐藏所有菜单/ });
+  await camera.press('Enter');
+  const exit = stage.getByRole('button', { name: '退出纯享画面', exact: true });
+  await expect(exit).toBeFocused();
+  expect(
+    await exit.evaluate((el) => el.clientHeight / parseFloat(getComputedStyle(el).fontSize)),
+  ).toBeLessThan(4.5);
+  await exit.press('Enter');
+  await expect(camera).toBeFocused();
+  await expect
+    .poll(() =>
+      bar.evaluate((el) => {
+        const area = el.getBoundingClientRect();
+        return Array.from(
+          el
+            .closest('.ocean-frame')!
+            .querySelectorAll('.cabin-bed-anchor,.diegetic-prop,.guest-actor,.whale-actor'),
+        ).every((item) => item.getBoundingClientRect().bottom <= area.top + 1);
+      }),
+    )
+    .toBe(true);
+});
+
 test('a stroll stays inside the room when the screen shrinks mid-walk', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });

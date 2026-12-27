@@ -1255,9 +1255,15 @@ export function OceanStage({
             e.stopPropagation();
             onTogglePureView();
           }}
+          aria-label={t('退出纯享画面', 'Show menus')}
           title={t('退出纯享观赏模式，恢复悬浮菜单', 'Show the menus again')}
         >
-          <Camera size={15} /> {t('退出纯享画面', 'Show menus')}
+          <Camera size={15} />{' '}
+          <span>
+            {t('退出', 'Show')}
+            <wbr />
+            {t('纯享画面', ' menus')}
+          </span>
         </button>
       ) : (
         <div className="hud-strip">
@@ -1654,9 +1660,10 @@ export function OceanStage({
             {/* Audio & Deep-Sea Ambient Settings Popover */}
             {settingsOpen && audioPopoverOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--right">
-                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>
-                  {t('🎵 小筑音效与海浪声', '🎵 Sounds and waves')}
-                </div>
+                <h3 className="hud-panel-title">
+                  <Volume2 size={16} aria-hidden="true" />{' '}
+                  <span>{t('小筑音效', 'Sounds and waves')}</span>
+                </h3>
 
                 <div className="ui-switch-group">
                   <UiSwitch
@@ -1681,13 +1688,13 @@ export function OceanStage({
                       setAudioSettings(next);
                     }}
                   >
-                    <Waves size={13} /> {t('深海潮汐白噪音', 'Ocean waves')}
+                    <Waves size={13} /> {t('海浪声', 'Ocean waves')}
                   </UiSwitch>
                 </div>
 
                 <div style={{ display: 'grid', gap: '0.25rem' }}>
                   <div className="hud-meter-label">
-                    <span>{t('🔉 主音量调节', '🔉 Volume')}</span>
+                    <span>{t('主音量', 'Volume')}</span>
                     <strong>{Math.round(audioSettings.volume * 100)}%</strong>
                   </div>
                   <input
@@ -1714,21 +1721,42 @@ export function OceanStage({
                     className="nb-btn nb-btn--sm"
                     onClick={() => soundEngine.play('headpat')}
                   >
-                    {t('🫧 试听摸头', '🫧 Preview pat')}
+                    <span className="hud-action-art" aria-hidden="true">
+                      🫧
+                    </span>
+                    <span>
+                      {t('试听', 'Preview')}
+                      <wbr />
+                      {t('摸头', ' pat')}
+                    </span>
                   </button>
                   <button
                     type="button"
                     className="nb-btn nb-btn--sm"
                     onClick={() => soundEngine.play('poke')}
                   >
-                    {t('🍮 试听戳肚', '🍮 Preview poke')}
+                    <span className="hud-action-art" aria-hidden="true">
+                      🍮
+                    </span>
+                    <span>
+                      {t('试听', 'Preview')}
+                      <wbr />
+                      {t('戳肚', ' poke')}
+                    </span>
                   </button>
                   <button
                     type="button"
                     className="nb-btn nb-btn--sm"
                     onClick={() => soundEngine.play('coin_harvest', { coinCount: 4 })}
                   >
-                    {t('🪙 试听收币', '🪙 Preview coins')}
+                    <span className="hud-action-art" aria-hidden="true">
+                      🪙
+                    </span>
+                    <span>
+                      {t('试听', 'Preview')}
+                      <wbr />
+                      {t('收币', ' coins')}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1737,13 +1765,14 @@ export function OceanStage({
             {/* Custom Background Picker Popover */}
             {settingsOpen && bgPopoverOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--right">
-                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>
-                  {t('🖼️ 深海小筑背景设置', '🖼️ Background')}
-                </div>
+                <h3 className="hud-panel-title">
+                  <ImageIcon size={16} aria-hidden="true" />{' '}
+                  <span>{t('小筑背景', 'Scene art')}</span>
+                </h3>
                 <div style={{ fontSize: '0.76rem', opacity: 0.82, lineHeight: 1.45 }}>
                   {t(
-                    '默认自动适配桌面横版与手机竖版温馨木屋插画，也支持上传任意自定义壁纸。',
-                    'The cabin fits both portrait and landscape screens. You can also choose your own picture.',
+                    '木屋背景会适应屏幕。也可以选用本机图片，只在当前页面显示。',
+                    'The cabin fits your screen. A picture from your device is only used on this page.',
                   )}
                 </div>
                 <input
@@ -1762,7 +1791,14 @@ export function OceanStage({
                       setBgPopoverOpen(false);
                     }}
                   >
-                    {t('🏡 深海温馨木屋（默认）', '🏡 Cabin (default)')}
+                    <span className="hud-action-art" aria-hidden="true">
+                      🏡
+                    </span>
+                    <span>
+                      {t('木屋', 'Cabin')}
+                      <wbr />
+                      {t('（默认）', ' (default)')}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -1772,14 +1808,26 @@ export function OceanStage({
                       setBgPopoverOpen(false);
                     }}
                   >
-                    {t('🌊 极简蔚蓝浅湾', '🌊 Blue bay')}
+                    <span className="hud-action-art" aria-hidden="true">
+                      🌊
+                    </span>
+                    <span>
+                      {t('蔚蓝', 'Blue')}
+                      <wbr />
+                      {t('浅湾', ' bay')}
+                    </span>
                   </button>
                   <button
                     type="button"
                     className="nb-btn nb-btn--sm"
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    <Upload size={13} /> {t('上传自定义图', 'Choose an image')}
+                    <Upload size={13} />{' '}
+                    <span>
+                      {t('选择', 'Choose an')}
+                      <wbr />
+                      {t('图片', ' image')}
+                    </span>
                   </button>
                   {hasCustomUploadBg && (
                     <button
@@ -1790,7 +1838,12 @@ export function OceanStage({
                         setBgPopoverOpen(false);
                       }}
                     >
-                      <Trash2 size={13} /> {t('清除上传', 'Remove image')}
+                      <Trash2 size={13} />{' '}
+                      <span>
+                        {t('移除', 'Remove')}
+                        <wbr />
+                        {t('图片', ' image')}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -1800,36 +1853,47 @@ export function OceanStage({
             {/* Quick Help Popover */}
             {settingsOpen && helpOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--right">
-                <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>
-                  {t('💡 深海小筑微交互指南', '💡 How to play')}
-                </div>
-                <div style={{ fontSize: '0.77rem', opacity: 0.88, lineHeight: 1.55 }}>
-                  • <strong>{t('视线与漫步', 'Looking around.')}</strong>
-                  {t(
-                    '：待机时瞳孔会平滑跟随鼠标，鲸鱼娘也会在木屋贝壳地毯上自由散步。',
-                    ' Your whale can watch your pointer and wander across the shell rug.',
-                  )}
-                  <br />• <strong>{t('摸头与戳肚子', 'Play together.')}</strong>
-                  {t(
-                    '：点击头顶顺毛挥手加心情；连戳肚子会触发受惊鼓腮抗议！',
-                    ' Pat her head to cheer her up. Poke her belly too often and she’ll puff up her cheeks.',
-                  )}
-                  <br />
-                  {t(
-                    '摸戳、聊天、哄睡及免费待客共享每日前三次羁绊奖励。',
-                    'Petting, chatting, bedtime and free guest interactions share three Bond XP awards per site day.',
-                  )}
-                  <br />• <strong>{t('场景家具', 'Around the cabin.')}</strong>
-                  {t(
-                    '：点击左下【蓝鲸存钱罐】收小鲸币，点击右下【青花鲸鱼碗】添白米饭，点击后方【蓝鲸软窝】互动。',
-                    ' Tap the bank on the left to collect coins, the bowl on the right to add food, or the bed to tuck her in or wake her up.',
-                  )}
-                  <br />• <strong>{t('双端自适应', 'Screen size.')}</strong>
-                  {t(
-                    '：桌面端宽屏横版小屋 + 手机端竖版错层榻榻米自动无缝切换。',
-                    ' The cabin switches between a wide room and a tall room as the screen changes.',
-                  )}
-                </div>
+                <h3 className="hud-panel-title">
+                  <HelpCircle size={16} aria-hidden="true" />{' '}
+                  <span>{t('小筑指南', 'How to play')}</span>
+                </h3>
+                <dl className="hud-help">
+                  <dt>{t('视线与漫步', 'Looking around')}</dt>
+                  <dd>
+                    {t(
+                      '小鲸会看向鼠标，也会在贝壳地毯上散步。',
+                      'Your whale can follow your pointer and stroll across the shell rug.',
+                    )}
+                  </dd>
+                  <dt>{t('摸头和戳肚子', 'Pat and poke')}</dt>
+                  <dd>
+                    {t(
+                      '摸摸头，小鲸会开心地挥手。连续戳肚子，她会鼓起脸颊抗议。',
+                      'Pat her head to cheer her up. Poke her belly too often and she’ll puff up her cheeks.',
+                    )}
+                  </dd>
+                  <dt>{t('羁绊奖励', 'Bond XP')}</dt>
+                  <dd>
+                    {t(
+                      '摸戳、聊天、哄睡和免费待客共享奖励，每个站内日的前三次可以获得。',
+                      'Petting, chatting, bedtime and free guest interactions share three Bond XP awards per site day.',
+                    )}
+                  </dd>
+                  <dt>{t('小筑家具', 'In the cabin')}</dt>
+                  <dd>
+                    {t(
+                      '点蓝鲸存钱罐收小鲸币，点青花鲸鱼碗添饭，点蓝鲸软窝哄睡或叫醒小鲸。',
+                      'Tap the bank to collect coins, the bowl to add food or the bed to tuck your whale in or wake her up.',
+                    )}
+                  </dd>
+                  <dt>{t('屏幕大小', 'Screen size')}</dt>
+                  <dd>
+                    {t(
+                      '小筑会随屏幕宽度调整布局。放大后可以上下滚动查看。',
+                      'The cabin fits your screen. Scroll up or down to see the whole room when zoomed in.',
+                    )}
+                  </dd>
+                </dl>
               </div>
             )}
           </div>
