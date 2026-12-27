@@ -803,7 +803,7 @@ export function SteadyCatchGame() {
   const settings = snapshot.data?.steadycatch;
   const enabled = !!(snapshot.data?.gamesEnabled && settings?.enabled && settings.available);
   return (
-    <main className="game-page catch-game">
+    <div className="game-page catch-game">
       <div className="app">
         <div className="catch-navigation">
           <GameBackLink className="catch-back" />
@@ -921,6 +921,6 @@ export function SteadyCatchGame() {
         )}
         <CatchHelp open={dialog === 'help'} onClose={closeDialog} />
       </div>
-    </main>
+    </div>
   );
 }

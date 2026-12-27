@@ -149,7 +149,7 @@ function HarborPage({ userID }: { userID: string }) {
   const error = snapshot.error ?? latest.error;
   if ((!snapshot.data || latest.data === undefined) && error)
     return (
-      <main className="game-page">
+      <div className="game-page">
         <GameBackLink />
         <ErrorState
           error={error}
@@ -158,7 +158,7 @@ function HarborPage({ userID }: { userID: string }) {
             void latest.refetch();
           }}
         />
-      </main>
+      </div>
     );
   if (!snapshot.data || latest.data === undefined) return <LoadingState />;
   const previous = (latest.data.sealed ?? []).reduce<Voyage | null>(
@@ -186,7 +186,7 @@ function HarborPage({ userID }: { userID: string }) {
       };
 
   return (
-    <main className="game-page harbor-page">
+    <div className="game-page harbor-page">
       <PageHeader
         back={<GameBackLink />}
         title={title}
@@ -314,6 +314,6 @@ function HarborPage({ userID }: { userID: string }) {
         }
       />
       <HarborLeaderboard paused={paused} target={target} />
-    </main>
+    </div>
   );
 }

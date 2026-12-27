@@ -556,33 +556,33 @@ export function LinkLinkGame() {
 
   if (snapshot.isPending && !state)
     return (
-      <main className="game-page linklink-page">
+      <div className="game-page linklink-page">
         {header}
         <LoadingState label={text('common.loading')} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if (snapshot.error && !maintenance && !state)
     return (
-      <main className="game-page linklink-page">
+      <div className="game-page linklink-page">
         {header}
         <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if ((!snapshot.data || maintenance) && !state)
     return (
-      <main className="game-page linklink-page">
+      <div className="game-page linklink-page">
         {header}
         <p className="game-inline-notice game-inline-notice--warning">
           {text('common.maintenance')}
         </p>
         {rulesDialog}
-      </main>
+      </div>
     );
 
   return (
-    <main className={`game-page linklink-page${state ? ' is-playing' : ''}`}>
+    <div className={`game-page linklink-page${state ? ' is-playing' : ''}`}>
       <GameHeader
         wallets={snapshot.data}
         game="linklink"
@@ -888,6 +888,6 @@ export function LinkLinkGame() {
         <ErrorState error={mutationError} onRetry={() => void reconcile()} />
       ) : null}
       {rulesDialog}
-    </main>
+    </div>
   );
 }

@@ -562,21 +562,21 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
   );
   if (!profile || !snap)
     return (
-      <main className="game-page">
+      <div className="game-page">
         {header}
         {data.error ? (
           <ErrorState error={data.error} onRetry={() => void data.refetch()} />
         ) : (
           <LoadingState />
         )}
-      </main>
+      </div>
     );
   if (!profile.settings.enabled)
     return (
-      <main className="game-page">
+      <div className="game-page">
         {header}
         <p>{t('鲸鱼湾暂未开放。', 'Whale Haven is closed.')}</p>
-      </main>
+      </div>
     );
   const values = profile.settings.values;
   function toggleMenu() {
@@ -601,7 +601,7 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
     setTab(null);
   }
   return (
-    <main className="game-page whale-page">
+    <div className="game-page whale-page">
       {header}
       <div ref={stageHost} className="whale-haven" data-whale-theme={dark ? 'dark' : 'light'}>
         {showingAdoption ? (
@@ -856,7 +856,7 @@ function WhaleGame({ navigation }: { navigation: ReturnType<typeof useGameNaviga
         />
       )}
       {recovery.dialog}
-    </main>
+    </div>
   );
 }
 export function WhaleHavenPage() {

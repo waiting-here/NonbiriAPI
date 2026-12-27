@@ -1411,19 +1411,19 @@ export function RPSGame() {
   const continuing = session || showPendingResult || home?.kind === 'queue';
   if (snapshot.isPending && !continuing)
     return (
-      <main className="game-page rps-page">
+      <div className="game-page rps-page">
         {header}
         <LoadingState label={text('common.loading')} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if (snapshot.error && !maintenance && !snapshot.data && !continuing)
     return (
-      <main className="game-page rps-page">
+      <div className="game-page rps-page">
         {header}
         <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if (
     (!snapshot.data || maintenance) &&
@@ -1432,16 +1432,16 @@ export function RPSGame() {
     (maintenance || home?.kind !== 'queue')
   )
     return (
-      <main className="game-page rps-page">
+      <div className="game-page rps-page">
         {header}
         <p className="game-inline-notice game-inline-notice--warning">
           {text('common.maintenance')}
         </p>
         {rulesDialog}
-      </main>
+      </div>
     );
   return (
-    <main className={`game-page rps-page${session ? ' is-playing' : ''}`}>
+    <div className={`game-page rps-page${session ? ' is-playing' : ''}`}>
       <GameHeader
         wallets={snapshot.data}
         game="rps"
@@ -1743,6 +1743,6 @@ export function RPSGame() {
         <ErrorState error={operationError} onRetry={reconcile} />
       ) : null}
       {rulesDialog}
-    </main>
+    </div>
   );
 }

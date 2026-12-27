@@ -530,7 +530,7 @@ export function BlackjackGame() {
     </section>
   );
   return (
-    <main className="game-page">
+    <div className="game-page">
       <div ref={surface} className="bidding-game blackjack-game">
         <header className="bid-heading">
           <div>
@@ -750,6 +750,6 @@ export function BlackjackGame() {
           />
         </div>
       </div>
-    </main>
+    </div>
   );
 }

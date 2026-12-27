@@ -1147,33 +1147,33 @@ export function FishingGame() {
 
   if (snapshot.isPending)
     return (
-      <main className="game-page fishing-page">
+      <div className="game-page fishing-page">
         {header}
         <LoadingState label={text('common.loading')} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if (snapshot.error && !snapshot.data && !maintenance)
     return (
-      <main className="game-page fishing-page">
+      <div className="game-page fishing-page">
         {header}
         <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
         {rulesDialog}
-      </main>
+      </div>
     );
   if (runtimeMaintenance || !snapshot.data)
     return (
-      <main className="game-page fishing-page">
+      <div className="game-page fishing-page">
         {header}
         <p className="game-inline-notice game-inline-notice--warning" role="status">
           {text('common.maintenance')}
         </p>
         {rulesDialog}
-      </main>
+      </div>
     );
 
   return (
-    <main className="game-page fishing-page">
+    <div className="game-page fishing-page">
       {header}
       {snapshot.error && !waitingForPrice ? (
         <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />
@@ -1505,6 +1505,6 @@ export function FishingGame() {
         <GamePrivacyLink pending={state.isPending} />
       </div>
       {rulesDialog}
-    </main>
+    </div>
   );
 }

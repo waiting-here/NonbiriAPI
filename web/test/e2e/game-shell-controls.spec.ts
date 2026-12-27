@@ -257,6 +257,10 @@ for (const width of [1440, 768, 390])
       for (const game of ['', 'fishing', 'linklink', 'rps', 'bidding', 'blackjack', 'likes']) {
         await page.goto(`${USER_ORIGIN}/games${game ? `/${game}` : ''}`);
         await expect(page.locator('h1')).toBeVisible();
+        const main = page.getByRole('main');
+        await expect(main, game || 'game center').toHaveCount(1);
+        await expect(main).toHaveAttribute('id', 'main');
+        await expect(main.locator('h1')).toBeVisible();
         if (game) await expect(page.locator('.game-actionbar'), game).toHaveCount(1);
         else {
           await expect(page.locator('a.game-center-card')).toHaveCount(10);
