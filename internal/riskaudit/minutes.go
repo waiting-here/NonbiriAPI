@@ -40,10 +40,18 @@ ON CONFLICT(user_id,minute,epoch) DO UPDATE SET `, column) + set + " WHERE " + c
 	return q
 }
 
+type minuteWrite uint8
+
+const (
+	minuteSkipped minuteWrite = iota
+	minuteUpdated
+	minuteUpserted
+)
+
 // Most one-second flushes revisit an existing minute. Try a direct update
 // to avoid the insert-only capacity trigger. After a skipped observation
 // (e.g. a full table), use one statement per remaining item in this batch.
-func (q minuteSQL) save(ctx context.Context, tx *sql.Tx, m Minute, packed []byte, tryUpdate bool) (bool, error) {
+func (q minuteSQL) save(ctx context.Context, tx *sql.Tx, m Minute, packed []byte, tryUpdate bool) (minuteWrite, error) {
 	exec := func(statement string) (bool, error) {
 		result, err := tx.ExecContext(ctx, statement, m.UserID, m.Minute, m.Epoch, packed, m.UpdatedAt)
 		if err != nil {
@@ -56,11 +64,16 @@ func (q minuteSQL) save(ctx context.Context, tx *sql.Tx, m Minute, packed []byte
 		return n != 0, nil
 	}
 	if tryUpdate {
-		if updated, err := exec(q.update); updated || err != nil {
-			return updated, err
+		if updated, err := exec(q.update); err != nil {
+			return minuteSkipped, err
+		} else if updated {
+			return minuteUpdated, nil
 		}
 	}
-	return exec(q.upsert)
+	if saved, err := exec(q.upsert); !saved || err != nil {
+		return minuteSkipped, err
+	}
+	return minuteUpserted, nil
 }
 
 func (m Minute) values() minutestore.Values {

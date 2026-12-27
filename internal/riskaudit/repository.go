@@ -11,6 +11,7 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/authz"
 	"github.com/waiting-here/NonbiriAPI/internal/db"
 	"github.com/waiting-here/NonbiriAPI/internal/managementlog"
+	"github.com/waiting-here/NonbiriAPI/internal/observability"
 )
 
 type FinalAuthorizer interface {
@@ -175,16 +176,18 @@ func (r *Repository) UpdateConfig(ctx context.Context, actor Actor, c Config) (C
 	}
 	return c, nil
 }
-func (r *Repository) SaveMinutes(ctx context.Context, minutes []Minute, gaps []Gap) error {
+func (r *Repository) SaveMinutes(ctx context.Context, minutes []Minute, gaps []Gap) (saveErr error) {
 	if r == nil || ctx == nil || len(minutes) > 500 || len(gaps) > 500 {
 		return ErrInvalid
 	}
+	finish := observability.BeginRiskMinuteSave(ctx, len(minutes), len(gaps))
+	var direct, skipped int
+	defer func() { finish(direct, skipped, saveErr) }()
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ErrUnavailable
 	}
 	defer tx.Rollback()
-	var skipped bool
 	for _, m := range minutes {
 		query, ok := minuteQueries[m.Kind]
 		if !ok || m.UserID <= 0 || m.Minute < 0 || m.Minute%60 != 0 || m.Epoch == "" || len(m.Epoch) > 64 || m.UpdatedAt < m.Minute || (m.SaturationMicrosMillis != nil && m.Kind != "total") {
@@ -194,12 +197,15 @@ func (r *Repository) SaveMinutes(ctx context.Context, minutes []Minute, gaps []G
 		if err != nil {
 			return ErrInvalid
 		}
-		saved, err := query.save(ctx, tx, m, packed, !skipped)
+		outcome, err := query.save(ctx, tx, m, packed, skipped == 0)
 		if err != nil {
 			return err
 		}
-		if !saved {
-			skipped = true
+		switch outcome {
+		case minuteSkipped:
+			skipped++
+		case minuteUpdated:
+			direct++
 		}
 	}
 	for _, g := range gaps {
@@ -208,7 +214,7 @@ func (r *Repository) SaveMinutes(ctx context.Context, minutes []Minute, gaps []G
 			return ErrUnavailable
 		}
 	}
-	if skipped && r.reportMinuteCapacity(ctx, tx) != nil {
+	if skipped > 0 && r.reportMinuteCapacity(ctx, tx) != nil {
 		return ErrUnavailable
 	}
 	if tx.Commit() != nil {

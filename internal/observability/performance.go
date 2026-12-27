@@ -36,6 +36,7 @@ type performanceSeries struct {
 	inference                                        *InferencePerformance
 	discord503                                       map[string]int64
 	retention                                        *RetentionPerformance
+	riskMinutes                                      *RiskMinutePerformance
 	total, first                                     latencyHistogram
 	activeSince                                      time.Time
 	activeTime                                       time.Duration
@@ -104,6 +105,7 @@ type PerformanceRow struct {
 	Embeddings           *InferencePerformance      `json:"embeddings,omitempty"`
 	DiscordCallback503   map[string]int64           `json:"discord_callback_503,omitempty"`
 	Retention            *RetentionPerformance      `json:"retention,omitempty"`
+	RiskMinutes          *RiskMinutePerformance     `json:"risk_minutes,omitempty"`
 	LakeCheckpoints      *LakeCheckpointPerformance `json:"lake_checkpoints,omitempty"`
 	SlowestShape         *LogReadShape              `json:"slowest_shape,omitempty"`
 	Active               int64                      `json:"active"`
@@ -159,6 +161,7 @@ type performanceResult struct {
 	checkpoint                 *checkpointSample
 	discord                    *discordCallbackSample
 	retention                  *RetentionBatch
+	riskMinutes                *RiskMinutePerformance
 	failed, canceled, deadline bool
 	shape                      *LogReadShape
 }
@@ -196,6 +199,9 @@ func (p *Performance) beginSample(key performanceKey) func(time.Duration, time.D
 		}
 		if result.retention != nil {
 			s.addRetention(*result.retention)
+		}
+		if result.riskMinutes != nil {
+			s.addRiskMinutes(*result.riskMinutes)
 		}
 		if result.inference != nil {
 			s.addInference(key, result, total, first)
@@ -324,6 +330,7 @@ func (p *Performance) drain() ([]PerformanceRow, HTTPPerformance) {
 			P99MS: s.total.percentile(s.count, 99), MaxMS: s.total.max.Milliseconds(),
 			FirstP95MS: s.first.percentile(s.count, 95), LakeCheckpoints: s.lake,
 			Retention:          s.retention,
+			RiskMinutes:        s.riskMinutes,
 			DiscordCallback503: s.discord503,
 		}
 		switch key.route {
