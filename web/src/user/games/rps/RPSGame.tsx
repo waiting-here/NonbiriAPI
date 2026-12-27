@@ -1672,10 +1672,21 @@ export function RPSGame() {
       ) : null}
       <ConfirmDialog
         open={deathmatchReview && home?.kind === 'idle' && operationState !== 'unknown'}
-        title={text('rps.mode.deathmatch')}
-        description={text('rps.deathmatchReview')}
-        confirmLabel={text('rps.deathmatchConfirm')}
-        cancelLabel={text('linklink.keep')}
+        title={<LobbyModeName mode="deathmatch" />}
+        description={
+          <Trans
+            i18nKey={gameCopyKeys['rps.deathmatchReview']}
+            components={{ term: lobbyTerm, mode: <LobbyModeName mode="deathmatch" /> }}
+          />
+        }
+        confirmLabel={
+          <span>
+            <Trans
+              i18nKey={gameCopyKeys['rps.deathmatchConfirm']}
+              components={{ term: lobbyTerm, mode: <LobbyModeName mode="deathmatch" /> }}
+            />
+          </span>
+        }
         danger
         confirmDisabled={!canQueueDeathmatch || operationState !== 'idle'}
         onCancel={() => setDeathmatchReview(false)}

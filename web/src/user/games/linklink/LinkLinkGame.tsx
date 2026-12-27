@@ -1,3 +1,4 @@
+import { Trans } from 'react-i18next';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { Fold } from '@shared/components/ui/Fold';
 import { GameActionBar } from '../common/GameActionBar';
@@ -819,7 +820,12 @@ export function LinkLinkGame() {
       <ConfirmDialog
         open={review}
         title={text(freeSpec ? 'linklink.startReviewFree' : 'linklink.startReview')}
-        description={text('linklink.startConsequences')}
+        description={
+          <Trans
+            i18nKey={gameCopyKeys['linklink.startConsequences']}
+            components={{ term: <span className="game-review-term" /> }}
+          />
+        }
         confirmLabel={text('linklink.start', { spec: selectedSpec })}
         busy={mutationState === 'sending'}
         confirmDisabled={!canStart || mutationState !== 'idle'}

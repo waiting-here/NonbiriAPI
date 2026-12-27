@@ -1,13 +1,35 @@
 import { ModalSurface } from './OverlaySurface';
 import { Button } from '@shared/components/ui/Button';
-import { useId, useRef, type ReactNode, type RefObject } from 'react';
+import { Fragment, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
+
+// Give long labels such as account deletion word boundaries without changing
+// their accessible name. A short action or a caller with its own markup is intact.
+function actionLabel(label: ReactNode) {
+  if (
+    typeof label !== 'string' ||
+    !/^\p{Script=Han}{5,}$/u.test(label) ||
+    typeof Intl.Segmenter !== 'function'
+  )
+    return label;
+  const words = new Intl.Segmenter('zh', { granularity: 'word' }).segment(label);
+  return (
+    <span>
+      {Array.from(words, ({ segment, index }) => (
+        <Fragment key={index}>
+          {index > 0 ? <wbr /> : null}
+          {segment}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
 
 interface ConfirmDialogProps {
   open: boolean;
-  title: string;
+  title: ReactNode;
   description: ReactNode;
-  confirmLabel: string;
+  confirmLabel: ReactNode;
   cancelLabel?: string;
   returnFocusRef?: RefObject<HTMLElement | null>;
   busy?: boolean;
@@ -38,6 +60,21 @@ export function ConfirmDialog({
   const titleId = useId();
   const descriptionId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const initialFocusRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    // When actions follow a long, scrolling warning, start on the dialog
+    // itself. Tabbing must not skip an offscreen Cancel and land on Confirm.
+    const cancel = cancelRef.current;
+    const dialog = cancel?.closest('[role="alertdialog"]');
+    initialFocusRef.current =
+      open &&
+      cancel &&
+      dialog &&
+      cancel.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom + 1
+        ? cancel
+        : null;
+  }, [open]);
 
   if (!open) return null;
 
@@ -46,7 +83,7 @@ export function ConfirmDialog({
       open={open}
       onClose={onCancel}
       busy={busy}
-      initialFocusRef={cancelRef}
+      initialFocusRef={initialFocusRef}
       returnFocusRef={returnFocusRef}
       className="dialog nb-dialog"
       backdropClassName="dialog-backdrop nb-dialog-backdrop nb-confirm-backdrop"
@@ -77,7 +114,7 @@ export function ConfirmDialog({
       </div>
       <div className="dialog-actions nb-dialog-actions">
         <Button ref={cancelRef} type="button" onClick={onCancel} disabled={busy}>
-          {cancelLabel ?? t('common.cancel')}
+          {actionLabel(cancelLabel ?? t('common.cancel'))}
         </Button>
         <Button
           type="button"
@@ -85,7 +122,7 @@ export function ConfirmDialog({
           onClick={onConfirm}
           disabled={busy || confirmDisabled}
         >
-          {busy ? t('common.working') : confirmLabel}
+          {busy ? t('common.working') : actionLabel(confirmLabel)}
         </Button>
       </div>
     </ModalSurface>

@@ -328,6 +328,14 @@
   font-weight: var(--nb-font-weight-bold);
 }
 
+.nb-dialog .dialog-body .game-money {
+  white-space: normal;
+}
+
+.game-review-term {
+  white-space: nowrap;
+}
+
 .game-money__unit {
   font-size: 0.75em;
   font-weight: var(--nb-font-weight-medium);

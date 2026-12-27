@@ -1593,8 +1593,8 @@
           "queueTime": "Queue for up to {{seconds}} seconds",
           "queue": "Join <mode/> queue",
           "queueing": "Joining the queue…",
-          "deathmatchReview": "Deathmatch uses the positive available balances of both wallets. You can lose the full amount. Confirm when you are ready to join.",
-          "deathmatchConfirm": "I understand; join deathmatch",
+          "deathmatchReview": "<mode/> uses the positive available balances of both wallets. You can lose the full amount. Confirm when you are ready to join.",
+          "deathmatchConfirm": "I accept the risk and join <mode/>",
           "result": {
             "seats": "Player results",
             "ascension": "A final bow to the heavens",

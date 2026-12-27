@@ -13,6 +13,78 @@ import { catalogWire } from '../../src/user/games/likes/testCatalog';
 import { biddingHomeWire } from '../../src/user/games/bidding/testFixtures';
 import { blackjackWire } from '../../src/user/games/blackjack/testFixtures';
 
+async function checkGameConfirmation(
+  start: Locator,
+  game: 'linklink' | 'rps',
+  locale: 'zh' | 'en',
+) {
+  const page = start.page();
+  const dialog = page.getByRole('alertdialog');
+  const cancel = dialog.getByRole('button', {
+    name: locale === 'zh' ? '取消' : 'Cancel',
+    exact: true,
+  });
+  const confirm = dialog.locator('.nb-dialog-actions button').last();
+  for (const [width, height] of [
+    [980, 760],
+    [540, 440],
+    [320, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await start.focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.dialog-description')).toContainText(
+      game === 'rps' ? /两个钱包|both wallets/ : /计时|clock/,
+    );
+    if (width === 980) {
+      await expect(cancel).toBeFocused();
+    } else {
+      await expect(dialog).toBeFocused();
+    }
+    await expectWholeWords(
+      dialog.locator('.nb-dialog-actions button'),
+      '[a-zA-Z]{3,}|取消|开始|进入|生死斗',
+    );
+    if (game === 'linklink') await expectGameAmounts(dialog.locator('.game-money'), '1,234.125');
+    else await expect(confirm).toHaveAccessibleName(/进入生死斗|join deathmatch/i);
+    expect(
+      await dialog.evaluate((el) => {
+        const body = el.querySelector<HTMLElement>('.nb-dialog__scroll')!;
+        const fee = body.querySelectorAll('.dialog-body .game-money');
+        const total = fee[fee.length - 1];
+        const frame = el.getBoundingClientRect(),
+          text = body.getBoundingClientRect();
+        if (Math.min(frame.bottom, text.bottom) - Math.max(frame.top, text.top) < 64) return false;
+        if (body.scrollWidth > body.clientWidth + 1 || el.scrollWidth > el.clientWidth + 1)
+          return false;
+        total.scrollIntoView({ block: 'end', behavior: 'instant' });
+        const r = Array.from(total.getClientRects()).at(-1)!;
+        return total.contains(
+          document.elementFromPoint(r.left + r.width / 2, r.bottom - r.height / 2),
+        );
+      }),
+    ).toBe(true);
+    if (width !== 980) {
+      if (game === 'linklink') {
+        await page.keyboard.press('Tab');
+        await expect(dialog.locator('.dialog-close')).toBeFocused();
+      }
+      await page.keyboard.press('Tab');
+      await expect(cancel).toBeFocused();
+    }
+    await page.keyboard.press('Tab');
+    await expect(confirm).toBeFocused();
+    await expect(confirm).toBeInViewport({ ratio: 0.99 });
+    await page.keyboard.press('Shift+Tab');
+    await expect(cancel).toBeFocused();
+    await expect(cancel).toBeInViewport({ ratio: 0.99 });
+    await page.keyboard.press(width === 320 ? 'Escape' : 'Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(start).toBeFocused();
+  }
+}
+
 async function expectGameAmounts(fees: Locator, expected: string) {
   await expect(fees.first()).toBeVisible();
   const clipped = await fees.evaluateAll(
@@ -85,10 +157,13 @@ for (const width of [1440, 768, 390])
       snapshot.blackjack.enabled = true;
       let active = false;
       const blackjackQueues: unknown[] = [];
+      const gameStarts: string[] = [];
       await page.route('**/api/games**', (route) => {
         const url = new URL(route.request().url()),
           path = url.pathname;
         if (path === '/api/games') return route.fulfill({ json: snapshot });
+        if (/^\/api\/games\/(rps|linklink)\//.test(path) && route.request().method() !== 'GET')
+          gameStarts.push(path);
         if (path === '/api/games/blackjack/queue') {
           blackjackQueues.push(route.request().postDataJSON());
           return route.fulfill({
@@ -376,6 +451,10 @@ for (const width of [1440, 768, 390])
                   locale === 'zh' ? '进入生死斗队列' : 'Join Deathmatch queue',
                 );
                 await expectWholeWords(start, '[A-Za-z]{3,}|进入|生死斗|队列');
+              }
+              if (game === 'linklink' || game === 'rps') {
+                await checkGameConfirmation(start, game, locale);
+                expect(gameStarts).toEqual([]);
               }
               expect(
                 await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
