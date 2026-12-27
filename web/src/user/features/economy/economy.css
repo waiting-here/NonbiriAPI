@@ -77,6 +77,45 @@
   overflow-wrap: anywhere;
 }
 
+.economy-owner-pages .empty-state :is(h2, p) {
+  text-wrap: balance;
+}
+
+/* Leave room for the batch label and its padding inside the wrapping status row. */
+@media (width < 40rem) {
+  .economy-owner-pages .economy-status-stack > .nb-form-actions {
+    flex: 1 1 100%;
+  }
+}
+
+@container charity-page (width < 24rem) {
+  .economy-owner-pages > .nb-tabs-root > .nb-tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .economy-owner-pages > .nb-tabs-root > .nb-tabs > [role='tab'] {
+    flex: 1 1 max(42%, 7rem);
+    min-width: 0;
+    padding-inline: min(0.5rem, 3%);
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+
+  .economy-owner-pages > .nb-tabs-root > .nb-tabs > [role='tab']:lang(zh) {
+    flex-basis: calc(25% - var(--nb-space-1));
+    padding-inline: 0;
+  }
+}
+
+@container charity-page (width < 18rem) {
+  .economy-owner-pages > .nb-tabs-root > .nb-tabs > [role='tab']:lang(zh) {
+    flex-basis: 42%;
+  }
+}
+
 .economy-owner-pages .nb-filter__search > .nb-field {
   flex: 1 1 18rem;
 }

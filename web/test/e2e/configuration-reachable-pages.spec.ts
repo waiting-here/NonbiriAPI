@@ -1,6 +1,7 @@
 import {
   expectStableDisclosure,
   expectControlsInFrame,
+  expectSingleLineActions,
   expectWholeWords,
   withEnlargedView,
 } from '../controls';
@@ -445,9 +446,8 @@ test('reachable user charity shows the neutral upstream warning without the stat
   await expect(owner.getByRole('heading', { name: '暂无当前捐赠', exact: true })).toBeVisible();
   const status = owner.getByRole('combobox', { name: '审核状态', exact: true });
   await status.selectOption('mixed');
-  await expect(
-    owner.getByRole('heading', { name: '没有符合条件的捐赠', exact: true }),
-  ).toBeVisible();
+  const noMatches = owner.getByRole('heading', { name: '没有匹配的捐赠', exact: true });
+  await expect(noMatches).toBeVisible();
   await expect(owner.getByText('暂无当前捐赠')).toHaveCount(0);
   const visible = owner
     .locator('.nb-wrapping-select__label')
@@ -456,6 +456,7 @@ test('reachable user charity shows the neutral upstream warning without the stat
   await withEnlargedView(page, 320, 'page', async () => {
     await expect(visible).toHaveText(await status.locator('option:checked').innerText());
     await expectWholeWords(visible, '审核已完成|混合结果');
+    await expectWholeWords(noMatches, '没有|匹配|捐赠');
     await expectControlsInFrame(status, '.nb-filter');
     expect(
       await visible.evaluate(
@@ -474,7 +475,22 @@ test('reachable user charity shows the neutral upstream warning without the stat
   ]) {
     await owner.getByRole('tab', { name: tab, exact: true }).click();
     await expect(owner.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    if (tab !== '全部') {
+      const name = tab === '历史' ? '收起匹配的历史记录' : '恢复匹配的历史记录';
+      const action = owner.getByRole('button', { name, exact: true });
+      await expect(action).toBeDisabled();
+      await expectSingleLineActions(action);
+      await withEnlargedView(page, 320, 'page', async () => {
+        await expectWholeWords(action, '收起|恢复|匹配|历史|记录');
+        await expectControlsInFrame(action, '.economy-status-stack');
+      });
+    }
   }
+  await owner.getByRole('tab', { name: '全部', exact: true }).press('ArrowLeft');
+  const hidden = owner.getByRole('tab', { name: '已收起', exact: true });
+  await expect(hidden).toBeFocused();
+  await expect(hidden).toHaveAttribute('aria-selected', 'true');
+  await expect(owner.getByRole('heading', { name: '暂无已收起的捐赠' })).toBeVisible();
   await assertResponsiveAndClean(page, guard);
 });
 
