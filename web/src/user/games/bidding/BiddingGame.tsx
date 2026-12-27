@@ -16,8 +16,8 @@ import { LeaderboardTabs } from '../ranking/LeaderboardTabs';
 import { OnboardingCard } from '../common/OnboardingCard';
 import { RandomnessProof } from '../common/RandomnessProof';
 import { GamePayment } from '../common/GamePayment';
-import { useAuthoritativeCountdown } from '../common/countdown';
-import { useDuel } from '../common/duel/api';
+import { useQueryCountdown } from '../common/countdown';
+import { duelKeys, useDuel } from '../common/duel/api';
 import { useDuelText } from '../common/duel/copy';
 import { useGameCopy } from '../copy';
 import { DuelDialog } from '../common/duel/Dialog';
@@ -84,7 +84,8 @@ export function BiddingGame({
     now: (home?.serverNow ?? 0) * 1000,
     ready: !!home,
   });
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    duelKeys.state(biddingCodec.game),
     current ? `${current.id}:${current.phaseSeq}` : (queue?.id ?? 'idle'),
     current?.deadline ?? queue?.deadline ?? null,
     home?.serverNow ?? 0,

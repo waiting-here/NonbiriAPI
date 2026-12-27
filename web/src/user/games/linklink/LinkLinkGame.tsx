@@ -16,7 +16,7 @@ import {
   isResponseUnknown,
 } from '../common/request';
 import { creditsToMilli, formatCredits } from '../common/strict';
-import { useAuthoritativeCountdown } from '../common/countdown';
+import { useQueryCountdown } from '../common/countdown';
 import { useGameSound } from '../common/useGameSound';
 import { GameHeader } from '../common/GameHeader';
 import { RandomnessProof } from '../common/RandomnessProof';
@@ -236,7 +236,8 @@ function SummaryCard({
 
 function LinkCountdown({ state, onElapsed }: { state: LinkLinkState; onElapsed: () => void }) {
   const { text } = useGameCopy();
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    linkLinkKeys.current,
     state.sessionID + ':' + state.revision,
     state.deadline,
     state.serverNow,

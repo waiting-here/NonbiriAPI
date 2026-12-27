@@ -13,8 +13,8 @@ import { OnboardingCard } from '../common/OnboardingCard';
 import { RandomnessProof } from '../common/RandomnessProof';
 import { GamePayment } from '../common/GamePayment';
 import { gameRequest } from '../common/request';
-import { useAuthoritativeCountdown } from '../common/countdown';
-import { useDuel } from '../common/duel/api';
+import { useQueryCountdown } from '../common/countdown';
+import { duelKeys, useDuel } from '../common/duel/api';
 import { DuelDialog } from '../common/duel/Dialog';
 import { DuelFeedback } from '../common/duel/Feedback';
 import { entryMessage, entryProblem } from '../common/duel/availability';
@@ -287,7 +287,8 @@ export function LikesGame(context: DuelLobbyContext) {
     setLobbyForResult(result?.id ?? null);
     audio.sound.play('common_select');
   };
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    duelKeys.state(likesCodec.game),
     current ? `${current.id}:${current.phaseSeq}` : (queue?.id ?? 'idle'),
     current?.deadline ?? queue?.deadline ?? null,
     home?.serverNow ?? 0,

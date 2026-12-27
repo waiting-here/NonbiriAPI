@@ -1,5 +1,27 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { elapsedClock } from '@shared/operations/elapsedClock';
+
+// A poll can start in the same turn as the countdown reaches zero. Allow it
+// to publish the next phase before an explicit refetch would cancel it.
+const pendingReadGraceMs = 250;
+
+export function useQueryCountdown(
+  stateKey: QueryKey,
+  identity: string,
+  deadline: number | null,
+  serverNow: number,
+  onElapsed: () => void,
+) {
+  const client = useQueryClient();
+  return useAuthoritativeCountdown(
+    identity,
+    deadline,
+    serverNow,
+    onElapsed,
+    () => client.getQueryState(stateKey)?.fetchStatus === 'fetching',
+  );
+}
 
 /**
  * Projects a server timestamp into a local display countdown. The projection
@@ -10,6 +32,7 @@ export function useAuthoritativeCountdown(
   deadline: number | null,
   serverNow: number,
   onElapsed: () => void,
+  isReading?: () => boolean,
 ): number | null {
   const source = useMemo(
     () =>
@@ -19,6 +42,19 @@ export function useAuthoritativeCountdown(
   const [tick, setTick] = useState<{ source: typeof source; seconds: number } | null>(null);
   const requested = useRef<{ identity: string; deadline: number } | null>(null);
   const readResult = useEffectEvent(onElapsed);
+  const pending = useEffectEvent(() => isReading?.() ?? false);
+  const deferred = useRef<number | undefined>(undefined);
+
+  // A stale poll may advance serverNow without advancing the phase. Only a
+  // different deadline or identity can retire the outstanding boundary read.
+  useEffect(() => {
+    return () => {
+      if (deferred.current === undefined) return;
+      window.clearTimeout(deferred.current);
+      deferred.current = undefined;
+      requested.current = null;
+    };
+  }, [identity, deadline]);
 
   useEffect(() => {
     if (!source) return;
@@ -42,7 +78,15 @@ export function useAuthoritativeCountdown(
         requested.current.deadline !== source.deadline
       ) {
         requested.current = source;
-        readResult();
+        if (!pending()) {
+          readResult();
+          return;
+        }
+        deferred.current = window.setTimeout(() => {
+          deferred.current = undefined;
+          if (document.hidden) requested.current = null;
+          else readResult();
+        }, pendingReadGraceMs);
       }
     };
     if (!document.hidden) timer = window.setTimeout(update, shown ? 1_000 : 0);

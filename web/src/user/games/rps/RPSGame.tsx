@@ -22,7 +22,7 @@ import {
 import { creditsToMilli, formatCredits, multiplyCredits } from '../common/strict';
 import { RPS_MODES, type RPSMode, type RPSModeConfig } from '../common/types';
 import { gameKeys, useGamesSnapshot } from '../common/snapshot';
-import { useAuthoritativeCountdown } from '../common/countdown';
+import { useQueryCountdown } from '../common/countdown';
 import { useGameVisibility } from '../common/visibility';
 import { useGameSound } from '../common/useGameSound';
 import { GameHeader } from '../common/GameHeader';
@@ -397,7 +397,8 @@ function Match({
 }) {
   const { text } = useGameCopy();
   const visible = useGameVisibility();
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    rpsKeys.state,
     `${state.sessionID}:${state.phaseSeq}:${state.revision}`,
     state.deadline,
     state.serverNow,
@@ -1315,7 +1316,8 @@ export function RPSGame() {
     }
   };
   const queue = home?.kind === 'queue' ? home.queue : null;
-  const queueRemaining = useAuthoritativeCountdown(
+  const queueRemaining = useQueryCountdown(
+    rpsKeys.state,
     queue ? `${queue.id}:${queue.revision}` : 'none',
     queue?.deadline ?? null,
     queue?.serverNow ?? 0,

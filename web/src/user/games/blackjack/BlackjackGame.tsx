@@ -22,7 +22,7 @@ import { Leaderboard } from '../ranking/Leaderboard';
 import { LeaderboardTabs } from '../ranking/LeaderboardTabs';
 import { OnboardingCard } from '../common/OnboardingCard';
 import { RandomnessProof } from '../common/RandomnessProof';
-import { useAuthoritativeCountdown } from '../common/countdown';
+import { useQueryCountdown } from '../common/countdown';
 import { useDuelText } from '../common/duel/copy';
 import { DuelDialog } from '../common/duel/Dialog';
 import { creditsToMilli, formatCredits } from '../common/strict';
@@ -408,7 +408,8 @@ export function BlackjackGame() {
   const surface = useTableMotion(home);
   const [panel, setPanel] = useState<'rules' | 'history' | null>(null);
   const close = useCallback(() => setPanel(null), []);
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    blackjackKeys.state,
     `${home?.next_round_at}:${home?.phase}`,
     home?.deadline ?? null,
     home?.server_now ?? 0,

@@ -3,8 +3,15 @@ import { Link, useNavigate } from 'react-router';
 import { ApiError } from '@shared/query/http';
 import type { Match } from '../companion/api';
 import { useUserSession } from '../../data';
-import { useAuthoritativeCountdown } from '../common/countdown';
-import { useDuel, readHistory, readDetail, readRounds, type DuelIntent } from '../common/duel/api';
+import { useQueryCountdown } from '../common/countdown';
+import {
+  duelKeys,
+  useDuel,
+  readHistory,
+  readDetail,
+  readRounds,
+  type DuelIntent,
+} from '../common/duel/api';
 import { DuelDialog } from '../common/duel/Dialog';
 import type { DuelLobbyContext, Page, DuelRound } from '../common/duel/types';
 import { useDuelText } from '../common/duel/copy';
@@ -60,7 +67,8 @@ export function GwentGame({
   const home = companion ? undefined : duel.query.data,
     current = home?.current,
     queue = home?.queue;
-  const remaining = useAuthoritativeCountdown(
+  const remaining = useQueryCountdown(
+    duelKeys.state(gwentCodec.game),
     current ? `${current.id}:${current.phaseSeq}` : (queue?.id ?? 'idle'),
     current?.deadline ?? queue?.deadline ?? null,
     home?.serverNow ?? 0,

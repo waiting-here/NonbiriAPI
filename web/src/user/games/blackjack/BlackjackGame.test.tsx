@@ -19,6 +19,7 @@ function install(home = blackjackWire()) {
     requests: [] as { url: string; init?: RequestInit }[],
     failAction: false,
     failEmote: false,
+    nextState: undefined as Promise<Response> | undefined,
     failSnapshot: false,
   };
   const snapshot = gamesSnapshotWire();
@@ -37,7 +38,11 @@ function install(home = blackjackWire()) {
         state.failEmote = false;
         throw new TypeError('emote response lost');
       }
-      if (url === '/api/games/blackjack/state') return json(state.home);
+      if (url === '/api/games/blackjack/state') {
+        const next = state.nextState;
+        state.nextState = undefined;
+        return next ?? json(state.home);
+      }
       if (url.endsWith('/actions')) {
         if (state.failAction) {
           state.failAction = false;
@@ -171,6 +176,39 @@ describe('blackjack public state and simultaneous controls', () => {
       .map((r) => new Headers(r.init?.headers).get('Idempotency-Key'));
     expect(keys).toEqual([expect.any(String), keys[0]]);
   });
+  it('reads the committed action even when an earlier table poll is still pending', async () => {
+    const server = install();
+    const view = await renderWithProviders(<BlackjackGame />, {
+      station: 'user',
+      route: '/games/blackjack',
+      role: 'user',
+    });
+    const hit = await screen.findByRole('button', { name: 'Hit' });
+    const stale = json(server.home);
+    let release!: (response: Response) => void;
+    server.nextState = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const poll = view.queryClient.refetchQueries({ queryKey: blackjackKeys.state });
+    const states = () =>
+      server.requests.filter((request) => request.url.endsWith('/blackjack/state'));
+    try {
+      await waitFor(() => expect(states()).toHaveLength(2));
+      server.home.you!.pending = true;
+      server.home.you!.legal_actions = {};
+      await view.user.click(hit);
+      await screen.findByText('Action accepted; waiting for this second’s deal.');
+      expect(states()[1].init?.signal?.aborted).toBe(true);
+      expect(server.requests.filter((request) => request.url.endsWith('/actions'))).toHaveLength(1);
+    } finally {
+      await act(async () => {
+        release(stale);
+        await poll;
+      });
+    }
+    expect(screen.queryByRole('button', { name: 'Hit' })).toBeNull();
+  });
+
   it('retries a missing snapshot without losing the stake or claiming closure', async () => {
     const server = install(blackjackWire('seating', null));
     server.failSnapshot = true;

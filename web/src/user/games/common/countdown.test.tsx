@@ -123,6 +123,83 @@ describe('authoritative countdown projection', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each(['next phase', 'same phase', 'still waiting', 'unmount'] as const)(
+    'gives an ongoing state read one short chance to settle at zero (%s)',
+    (reply) => {
+      vi.useFakeTimers();
+      const read = vi.fn();
+      let fetching = true;
+      const { result, rerender, unmount } = renderHook(
+        ({ phase, deadline }) =>
+          useAuthoritativeCountdown(phase, deadline, 100, read, () => fetching),
+        { initialProps: { phase: 'seat', deadline: 101 } },
+      );
+      act(() => vi.advanceTimersByTime(1000));
+      expect(result.current).toBe(0);
+      expect(read).not.toHaveBeenCalled();
+      if (reply === 'next phase') {
+        fetching = false;
+        rerender({ phase: 'deal', deadline: 120 });
+        act(() => vi.advanceTimersByTime(500));
+        expect(result.current).toBe(20);
+        expect(read).not.toHaveBeenCalled();
+      } else if (reply === 'unmount') {
+        unmount();
+        act(() => vi.advanceTimersByTime(500));
+        expect(read).not.toHaveBeenCalled();
+      } else {
+        fetching = reply === 'still waiting';
+        act(() => {
+          vi.advanceTimersByTime(150);
+          window.dispatchEvent(new Event('pageshow'));
+          vi.advanceTimersByTime(99);
+        });
+        expect(read).not.toHaveBeenCalled();
+        act(() => vi.advanceTimersByTime(1));
+        expect(read).toHaveBeenCalledTimes(1);
+        act(() => vi.advanceTimersByTime(1000));
+        expect(read).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+
+  it('keeps the original refresh bound if an older poll advances only the server clock', () => {
+    vi.useFakeTimers();
+    const read = vi.fn();
+    const { rerender } = renderHook(
+      (now: number) => useAuthoritativeCountdown('deal', 102, now, read, () => true),
+      { initialProps: 100 },
+    );
+    act(() => vi.advanceTimersByTime(2080));
+    rerender(101);
+    act(() => vi.advanceTimersByTime(169));
+    expect(read).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(read).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(2000));
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the fallback in the foreground and releases it on the next visible tick', () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const read = vi.fn();
+    renderHook(() => useAuthoritativeCountdown('deal', 101, 100, read, () => true));
+    act(() => vi.advanceTimersByTime(1100));
+    hidden.mockReturnValue(true);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(5000);
+    });
+    expect(read).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(250);
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('does not invent a deadline for a terminal projection', () => {
     vi.useFakeTimers();
     const elapsed = vi.fn();
