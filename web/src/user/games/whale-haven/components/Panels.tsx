@@ -39,7 +39,7 @@ export function WardrobePane({
       <section aria-labelledby="wardrobe-outfits">
         <div className="deck-section-head">
           <h3 className="kit-section-title" id="wardrobe-outfits">
-            {t('衣橱', 'Wardrobe')}
+            {t('衣橱', 'Outfits')}
           </h3>
           <div
             style={{
@@ -96,7 +96,7 @@ export function WardrobePane({
                     onClick={() => dispatch({ type: 'select_outfit', outfitId: id })}
                   >
                     {isActive
-                      ? t('已穿戴', 'Equipped')
+                      ? t('已穿戴', 'In use')
                       : owned
                         ? t('换上这套', 'Wear outfit')
                         : t('解锁衣装', 'Unlock outfit')}
@@ -151,7 +151,7 @@ export function DecorPane({
   return (
     <section aria-labelledby="exchange-decor">
       <h3 className="kit-section-title deck-section-title" id="exchange-decor">
-        {t('小屋家具', 'Furnishings')}
+        {t('小屋家具', 'Decor')}
       </h3>
       <ul className="decor-shelf">
         {(Object.keys(DECOR_CATALOG) as DecorItemId[]).map((id) => {

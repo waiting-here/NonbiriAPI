@@ -251,8 +251,15 @@ export function ControlDeck({
             <span className="deck-header__emblem" aria-hidden="true">
               <Icon size={23} />
             </span>
-            <h2 className="deck-header__title" id="deck-title" ref={heading} tabIndex={-1}>
-              {t(...active.title)}
+            <h2
+              className="deck-header__title"
+              id="deck-title"
+              ref={heading}
+              tabIndex={-1}
+              aria-label={t(...active.title)}
+            >
+              <span className="deck-header__full">{t(...active.title)}</span>
+              <span className="deck-header__short">{t(...active.label)}</span>
             </h2>
           </div>
           <div className="deck-header__actions">

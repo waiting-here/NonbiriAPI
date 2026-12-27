@@ -91,7 +91,7 @@ export function Backpack({
       <section className="backpack-card" aria-labelledby="backpack-items">
         <header className="backpack-head">
           <h3 className="kit-section-title" id="backpack-items">
-            {t('物品栏', 'Inventory')}
+            {t('物品栏', 'Items')}
           </h3>
           <span>{t(`口粮 ${totalFood} 份`, `${totalFood} feed servings`)}</span>
         </header>

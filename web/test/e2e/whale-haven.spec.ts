@@ -2242,6 +2242,90 @@ test('user station serves decodable whale artwork and admin build omits the pack
   expect(adminAssets).not.toContain('whale-haven');
 });
 
+test('Haven panels keep the active food, price and amount in view at double zoom', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  profile.snapshot.whale.hasCompletedNaming = true;
+  const writes: string[] = [];
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+    if (route.request().method() !== 'GET') writes.push(route.request().method());
+    return route.fulfill({ json: profile });
+  });
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const dock = page.getByRole('navigation', { name: 'Haven navigation' });
+  const panel = page.locator('#game-control-deck');
+  const body = panel.locator('.deck-body');
+  for (const [width, height, font] of [
+    [568, 320, 16],
+    [320, 844, 24],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(async (size) => {
+      document.documentElement.style.fontSize = size + 'px';
+      document.documentElement.style.zoom = '2';
+      await document.fonts.ready;
+    }, font);
+    await dock.getByRole('button', { name: 'Whale', exact: true }).click();
+    await expect
+      .poll(() => body.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+    const bag = dock.getByRole('button', { name: 'Bag', exact: true });
+    await bag.click();
+    await expect(panel.getByRole('heading', { name: 'Inventory and feeding' })).toBeFocused();
+    await expect
+      .poll(() => body.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await panel.getByRole('button', { name: 'Close panel' }).focus();
+    const rice = body.getByRole('button', { name: /^Rice\b/ }).first();
+    const tea = body.getByRole('button', { name: /Ochazuke/ }).first();
+    for (const [key, target] of [
+      ['Tab', rice],
+      ['Tab', tea],
+      ['Shift+Tab', rice],
+    ] as const) {
+      await page.keyboard.press(key);
+      await expect(target).toBeFocused();
+      await expect
+        .poll(() =>
+          target.evaluate((el) => {
+            const bounds = el.getBoundingClientRect();
+            const x = bounds.left + bounds.width / 2;
+            return [bounds.top + 6, bounds.bottom - 6].every((y) =>
+              el.contains(document.elementFromPoint(x, y)),
+            );
+          }),
+        )
+        .toBe(true);
+    }
+    await page.keyboard.press('Enter');
+    const quantity = body.getByRole('spinbutton');
+    await quantity.fill('12');
+    await expect(quantity).toHaveValue('12');
+    await expect
+      .poll(() =>
+        quantity.evaluate((el) => {
+          const input = el.getBoundingClientRect();
+          const clip = el.closest('.deck-body')!.getBoundingClientRect();
+          return (
+            input.left >= clip.left &&
+            input.right <= clip.right &&
+            input.top >= clip.top &&
+            input.bottom <= clip.bottom
+          );
+        }),
+      )
+      .toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(bag).toBeFocused();
+  }
+  expect(writes).toEqual([]);
+});
+
 test('all Haven actions and full lot amounts fit the panel with enlarged text', async ({
   page,
 }) => {

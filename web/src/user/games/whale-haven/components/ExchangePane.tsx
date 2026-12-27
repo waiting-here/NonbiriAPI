@@ -129,7 +129,7 @@ export function ExchangePane({
   return (
     <section className="voyage-card">
       <h3 className="kit-section-title">
-        {t('小鲸币兑换通用积分', 'Exchange whale coins for general credits')}
+        {t('小鲸币兑换通用积分', 'Convert whale coins to general credits')}
       </h3>
       <dl className="wh-metrics">
         <div>

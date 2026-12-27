@@ -97,10 +97,34 @@ html:has(.whale-haven .ocean-frame) {
   text-wrap: balance;
   line-height: 1.45;
 }
+/* Let the bay use the page gutters when zoom leaves only a few words per line. */
+@container user-shell (width < 10rem) {
+  .whale-page > .whale-haven:has(.ocean-frame) {
+    --bay-edge: max(
+      0px,
+      calc(
+        var(--nb-page-gutter) -
+          max(3px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))
+      )
+    );
+    margin-inline: calc(0px - var(--bay-edge));
+    width: calc(100% + 2 * var(--bay-edge));
+  }
+}
+@container whale-stage (width < 16rem) {
+  .whale-haven .deck-panel--sheet {
+    width: calc(100% - 4px);
+    border-radius: 14px;
+  }
+}
 .whale-haven .deck-panel {
   z-index: 40;
   --deck-top: calc(var(--nb-header-height, 4rem) + 6px);
-  --deck-min: clamp(144px, var(--whale-viewport, 100dvh) - var(--deck-top) - 4px, 208px);
+  --deck-min: clamp(
+    144px,
+    var(--whale-viewport, 100dvh) - var(--deck-top) - 4px,
+    max(208px, 11rem)
+  );
   --deck-room: max(
     var(--deck-min),
     calc(var(--whale-viewport, 100dvh) - var(--deck-top) - 90px - env(safe-area-inset-bottom, 0px))

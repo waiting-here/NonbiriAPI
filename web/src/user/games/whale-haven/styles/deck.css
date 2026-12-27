@@ -55,6 +55,9 @@
     line-height: 1.26;
   }
 
+  .deck-header__short {
+    display: none;
+  }
   .deck-header__emblem {
     position: relative;
     display: grid;
@@ -1296,43 +1299,6 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
-  @container whale-deck (width < 16rem) {
-    .deck-header {
-      padding: 8px min(0.5rem, 4%);
-    }
-    .deck-header__row {
-      gap: 0.35rem;
-      flex-wrap: wrap;
-    }
-    .deck-body .wh-choice {
-      flex-wrap: wrap;
-      align-items: flex-start;
-    }
-    .deck-header__wave {
-      display: none;
-    }
-    .deck-body {
-      padding: 0.5rem min(0.5rem, 4%) calc(1.05rem + env(safe-area-inset-bottom, 0px));
-    }
-    .voyage-card,
-    .exchange-ticket {
-      padding-inline: min(0.5rem, 4%);
-    }
-  }
-  @media (height < 440px) {
-    .deck-sheet-grabber {
-      padding-block: 4px 0;
-    }
-    .deck-header {
-      padding-block: 4px;
-    }
-    .deck-header__wave {
-      display: none;
-    }
-    .deck-body {
-      padding-block: 8px;
-    }
-  }
   @container whale-deck (width < 24rem) {
     .decor-shelf li {
       grid-template-columns: 40px minmax(0, 1fr);
@@ -1348,6 +1314,170 @@
     .backpack-selection__art {
       width: 54px;
       height: 54px;
+    }
+  }
+  /* Keep each food with its price and stock when keyboard focus reveals it. */
+  @container whale-deck (width < 20rem) {
+    .deck-body :is(.deck-balance, .bay-balance, .visit-counts span) {
+      min-width: 0;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      padding-inline: min(4%, 0.48rem);
+      border-radius: var(--nb-radius-control);
+    }
+    .deck-section-head > * {
+      min-width: 0;
+      max-width: 100%;
+    }
+    .backpack-selection,
+    .backpack-purchase,
+    .backpack-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .backpack-slot {
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, max-content);
+      grid-template-areas: 'art item stock' 'art price stock';
+      gap: 3px 5px;
+      padding-block: 4px;
+    }
+    .backpack-slot > img {
+      grid-area: art;
+      width: min(2.5rem, 40px);
+      height: min(2.5rem, 40px);
+    }
+    .backpack-slot__label {
+      grid-area: item;
+    }
+    .backpack-slot__price {
+      grid-area: price;
+    }
+    .backpack-slot__count {
+      grid-area: stock;
+      min-width: 0;
+      max-width: 4em;
+    }
+  }
+  @container whale-deck (width < 16rem) {
+    .deck-header {
+      padding: 2px 4px;
+    }
+    .deck-sheet-grabber {
+      padding: 4px 0;
+    }
+    .deck-header__row {
+      gap: 3px 5px;
+      flex-wrap: wrap;
+    }
+    .deck-body .wh-choice {
+      flex-wrap: wrap;
+      align-items: flex-start;
+    }
+    .deck-header__wave,
+    .deck-header__full,
+    .deck-body .kit-section-title::before {
+      display: none;
+    }
+    .deck-header__short,
+    .deck-body .kit-section-title {
+      display: block;
+    }
+    .deck-body {
+      padding: 8px min(2%, 6px) calc(8px + env(safe-area-inset-bottom, 0px));
+    }
+    .deck-body
+      :is(.backpack-selection__summary, .decor-shelf li, .conch-buff-item, .wh-neighbors li) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .deck-body .decor-shelf .nb-btn {
+      grid-column: 1;
+    }
+    .deck-body
+      :is(
+        .outfit-tile__content,
+        .backpack-selection,
+        .voyage-card,
+        .exchange-ticket,
+        .backpack-slot,
+        .deck-details--lore
+      ) {
+      padding-inline: min(3%, 6px);
+    }
+    .deck-body :is(.nb-btn, .kit-input) {
+      min-width: 0;
+      padding-inline: min(4%, 5px);
+      height: auto;
+    }
+    .deck-body .nb-btn {
+      border-radius: var(--nb-radius-control);
+      padding-block: min(4%, 7px);
+    }
+    .deck-body :is(.nb-btn, h3, h4, .backpack-slot__label, .backpack-slot__price) {
+      text-wrap: balance;
+    }
+  }
+  @container whale-deck (width < 11rem) {
+    .backpack-slot {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas: 'art stock' 'item item' 'price price';
+    }
+    .backpack-slot > img {
+      width: min(1.8rem, 32px);
+      height: min(1.8rem, 32px);
+    }
+    .deck-body
+      :is(
+        .outfit-tile__content,
+        .backpack-selection,
+        .voyage-card,
+        .exchange-ticket,
+        .backpack-slot,
+        .backpack-slot__price,
+        .nb-btn
+      ) {
+      padding-inline: 2px;
+    }
+  }
+  @container whale-deck (width < 6rem) {
+    .deck-header__row {
+      column-gap: 1px;
+    }
+    .deck-header,
+    .deck-body {
+      padding-inline: 2px;
+    }
+    .deck-body .backpack-slot {
+      padding-inline: 1px;
+    }
+  }
+  @media (height < 440px) {
+    @container whale-deck (width >= 20rem) {
+      .backpack-grid {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+      }
+      .backpack-slot {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 3px 6px;
+        padding: 5px;
+      }
+      .backpack-slot > img {
+        width: min(2rem, 32px);
+        height: min(2rem, 32px);
+      }
+    }
+    .deck-sheet-grabber {
+      padding-block: 4px 0;
+    }
+    .deck-header {
+      padding-block: 4px;
+    }
+    .deck-header__wave {
+      display: none;
+    }
+    .deck-body {
+      padding-block: 8px;
     }
   }
 }
