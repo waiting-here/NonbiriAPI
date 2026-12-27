@@ -784,6 +784,47 @@
 .gacha-collection .nb-filter {
   margin-block: var(--nb-space-5);
 }
+.gacha-collection[data-view='cards'] .nb-filter__more summary:lang(zh),
+.gacha-collection .gacha-collection-progress:lang(zh) {
+  word-break: keep-all;
+}
+.gacha-collection .gacha-section-heading h2,
+.gacha-collection .gacha-empty p {
+  text-wrap: balance;
+}
+.gacha-collection .gacha-empty {
+  padding-inline: 2%;
+}
+.gacha-collection[data-view='cards'] :is(.nb-filter__more summary, .gacha-empty .nb-btn) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  padding-inline: min(0.8rem, 4cqi);
+  overflow-wrap: anywhere;
+}
+@container gacha-shell (width < 12rem) {
+  .gacha-collection[data-view='cards'] .nb-filter__more summary {
+    text-align: center;
+  }
+  .gacha-collection[data-view='cards'] .nb-filter__more summary:lang(zh) {
+    padding-inline: 1cqi;
+    word-spacing: -0.08em;
+  }
+  .gacha-collection[data-view='cards']
+    :is(
+      .nb-filter,
+      .nb-field,
+      .nb-filter input,
+      .nb-wrapping-select__label,
+      .nb-filter .nb-btn,
+      .gacha-empty .nb-btn,
+      .gacha-empty h3,
+      .gacha-empty p
+    ) {
+    font-size: clamp(var(--nb-font-size-xs), 14cqi, var(--nb-font-size-sm));
+  }
+}
 .gacha-catalog {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));

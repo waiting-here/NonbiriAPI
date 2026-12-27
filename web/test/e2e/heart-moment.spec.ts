@@ -5,6 +5,48 @@ import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './s
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 
+async function checkCollectionFilters(page: Page) {
+  const album = page.locator('.gacha-collection');
+  const cards = album.locator('.gacha-catalog > .gacha-card');
+  const total = await cards.count();
+  expect(total).toBeGreaterThan(ownedCards.length);
+  await withEnlargedView(page, 320, 'both', async () => {
+    const more = album.locator('.nb-filter summary');
+    await more.click();
+    const selects = album.getByRole('combobox');
+    await expect(selects).toHaveCount(3);
+    const values = album.locator('.nb-wrapping-select__label:visible');
+    const checkValues = async () => {
+      await expectControlsInFrame(album.locator('.nb-filter'), '.gacha-collection');
+      await expectControlsInFrame(values, '.nb-filter');
+      await expect(values).toHaveText(
+        await selects.evaluateAll((nodes: HTMLSelectElement[]) =>
+          nodes.map((node) => node.selectedOptions[0].text),
+        ),
+      );
+      await expectWholeWords(values, '全部|角色|稀有度|未收集|已拥有');
+    };
+    await checkValues();
+    await selects.last().press('End');
+    await expect(selects.last()).toHaveValue('no');
+    await expect(cards).toHaveCount(total - ownedCards.length);
+    await checkValues();
+    await album.getByRole('textbox').fill('no results zzz');
+    await expect(cards).toHaveCount(0);
+    const clear = album.getByRole('button', { name: '清除筛选' });
+    await expectControlsInFrame(clear, '.gacha-collection');
+    await expect(more).toHaveText('更多筛选 · 2');
+    await expectWholeWords(more, '更多筛选 · 2');
+    await expectWholeWords(album.locator('summary,.nb-btn:visible'), '更多|清除|筛选|重置');
+    await clear.click();
+    await expect(cards).toHaveCount(total);
+    await expect(album.getByRole('textbox')).toHaveValue('');
+    await expect(selects.last()).toHaveValue('');
+    await checkValues();
+    await more.click();
+  });
+}
+
 async function checkEnlargedPicker(page: Page, frame: string) {
   const picker = page.locator('.nb-moment-picker');
   const search = picker.getByRole('textbox');
@@ -200,6 +242,7 @@ for (const mode of ['light', 'dark'])
       expect(enters).toBe(0);
       await page.goto(USER_ORIGIN + '/activities/gacha');
       await page.getByRole('tab', { name: /^我的图鉴/ }).click();
+      if (mode === 'light' && width === 390) await checkCollectionFilters(page);
       await page.getByRole('tab', { name: '心动时刻', exact: true }).click();
       const picker = page.locator('.nb-moment-picker');
       await expect(picker.getByRole('radio')).toHaveCount(options.length);

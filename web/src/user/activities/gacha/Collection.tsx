@@ -8,6 +8,7 @@ import { Button } from '@shared/components/ui/Button';
 import { Field } from '@shared/components/ui/Field';
 import { FilterBar } from '@shared/components/ui/FilterBar';
 import { Tabs } from '@shared/components/ui/Tabs';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Icon } from '@shared/components/Icon';
 import { ExactCredits } from '../../features/core/components';
 import { CardTile } from './CardTile';
@@ -61,7 +62,7 @@ export function Collection({
     );
   });
   return (
-    <div className="gacha-collection">
+    <div className="gacha-collection" data-view={view}>
       <div className="gacha-section-heading">
         <div>
           <span className="gacha-eyebrow">{t('记忆图鉴', 'THE MEMORY ATLAS')}</span>
@@ -120,35 +121,42 @@ export function Collection({
                 <>
                   <Field label={t('角色', 'Character')}>
                     {(props) => (
-                      <select
+                      <WrappingSelect
                         {...props}
                         value={character}
                         onChange={(e) => setCharacter(e.target.value)}
-                      >
-                        <option value="">{t('全部角色', 'All characters')}</option>
-                        {characters.map((c) => (
-                          <option key={c}>{c}</option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: '', label: t('全部', 'All') },
+                          ...characters.map((value) => ({ value, label: value })),
+                        ]}
+                      />
                     )}
                   </Field>
                   <Field label={t('稀有度', 'Rarity')}>
                     {(props) => (
-                      <select {...props} value={rarity} onChange={(e) => setRarity(e.target.value)}>
-                        <option value="">{t('全部稀有度', 'All rarities')}</option>
-                        {displayRarities.map((r) => (
-                          <option key={r}>{r}</option>
-                        ))}
-                      </select>
+                      <WrappingSelect
+                        {...props}
+                        value={rarity}
+                        onChange={(e) => setRarity(e.target.value)}
+                        options={[
+                          { value: '', label: t('全部', 'All') },
+                          ...displayRarities.map((value) => ({ value, label: value })),
+                        ]}
+                      />
                     )}
                   </Field>
                   <Field label={t('收集状态', 'Collection status')}>
                     {(props) => (
-                      <select {...props} value={owned} onChange={(e) => setOwned(e.target.value)}>
-                        <option value="">{t('全部', 'All')}</option>
-                        <option value="yes">{t('已拥有', 'Owned')}</option>
-                        <option value="no">{t('未收集', 'Not collected')}</option>
-                      </select>
+                      <WrappingSelect
+                        {...props}
+                        value={owned}
+                        onChange={(e) => setOwned(e.target.value)}
+                        options={[
+                          { value: '', label: t('全部', 'All') },
+                          { value: 'yes', label: t('已拥有', 'Owned') },
+                          { value: 'no', label: t('未收集', 'Not collected') },
+                        ]}
+                      />
                     )}
                   </Field>
                 </>
@@ -172,7 +180,7 @@ export function Collection({
               <div className="gacha-empty">
                 <Icon name="search" />
                 <h3>{t('没有找到这张卡', 'No cards found')}</h3>
-                <p>{t('试试其他角色或主题名称。', 'Try another character or theme.')}</p>
+                <p>{t('换个角色或主题试试。', 'Try another character or theme.')}</p>
                 <Button onClick={clearFilters}>{t('清除筛选', 'Clear filters')}</Button>
               </div>
             )}
