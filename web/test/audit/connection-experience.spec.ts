@@ -1,4 +1,4 @@
-import { submitPendingReview } from '../controls';
+import { expectControlsInFrame, submitPendingReview, withEnlargedView } from '../controls';
 import { randomUUID } from 'node:crypto';
 import {
   expect,
@@ -58,6 +58,26 @@ test.skip(
   process.env.NONBIRI_MANAGEMENT_BROWSER !== '1',
   'Requires the isolated management fixture.',
 );
+async function checkServiceChoice(form: Locator, label: string, value: string) {
+  const choice = form.getByRole('combobox', { name: label, exact: true });
+  await expect(choice).toHaveValue(value);
+  await withEnlargedView(form.page(), 320, 'text', async () => {
+    const submit = form.locator('.service-create > form button[type="submit"]');
+    await expectControlsInFrame(submit, '.service-create');
+    const visible = choice.locator('..').locator('.nb-wrapping-select__label');
+    await expect(visible).toHaveText(await choice.locator('option:checked').innerText());
+    await expectControlsInFrame(visible, '.service-create');
+    await expectControlsInFrame(choice, '.service-create');
+    await choice.focus();
+    await expect(choice).toBeFocused();
+    expect(
+      await choice.evaluate(
+        (el: HTMLSelectElement) => el.required && el.form?.id === el.getAttribute('form'),
+      ),
+    ).toBe(true);
+  });
+}
+
 async function noSecrets(page: Page, secrets: string[]) {
   const snapshot = await page.evaluate(() =>
     JSON.stringify({
@@ -211,6 +231,7 @@ test('new System One key discovers OpenAI models before any extra save', async (
     await form
       .getByRole('combobox', { name: c.protocol, exact: true })
       .selectOption('typesafe-systemone');
+    await checkServiceChoice(form, c.protocol, 'typesafe-systemone');
     await openFold(form, c.discoveryOptional);
     await expect(
       form.getByRole('checkbox', { name: userEn.user.workflows.discoverModels, exact: true }),
@@ -2072,6 +2093,13 @@ test('mainstream authorization isolates endpoint catalogs and lets users decline
     await mainstreamMode.locator('xpath=ancestor::label[1]').click();
     await expect(mainstreamMode).toBeChecked();
     await form.getByRole('combobox', { name: c.mainstream, exact: true }).selectOption(channel.id);
+    const filter = form.getByLabel(services.filterChannels, { exact: true });
+    if (await filter.count()) {
+      await filter.fill('missing-' + tag);
+      await expect(form.getByText(services.noMatchingChannels, { exact: true })).toBeVisible();
+    }
+    await checkServiceChoice(form, c.mainstream, channel.id);
+    if (await filter.count()) await filter.clear();
     const entryChoices = await openFold(form, c.entries);
     for (const [index, item] of channel.entries.entries()) {
       const selectedEntry = entryChoices.getByRole('checkbox', { name: item.name, exact: true });

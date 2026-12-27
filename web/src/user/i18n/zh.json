@@ -3876,6 +3876,7 @@
       "apiKeyLink": "管理本站密钥",
       "searchPlaceholder": "名称、地址或备注",
       "serviceAddress": "服务地址",
+      "addressExample": "例如 {{url}}",
       "serviceAddressError": "请输入完整的 HTTP 或 HTTPS 地址，最多 4,096 字节。请去掉账号、密码以及 ? 或 # 后的内容。",
       "customBody": "填写服务地址和密钥。",
       "mainstreamBody": "选好服务商后，地址和协议会自动填好。",
@@ -3971,7 +3972,7 @@
       "noAuthorizedEndpoints": "尚未关联端点",
       "attachAllEndpoints": "同时授权到本服务端点",
       "filterChannels": "筛选主流渠道",
-      "filterChannelsPlaceholder": "搜索渠道名称…",
+      "filterChannelsPlaceholder": "渠道名称",
       "noMatchingChannels": "没有匹配的主流渠道，请换个关键词或改用自定义服务。"
     },
     "modelDetail": {

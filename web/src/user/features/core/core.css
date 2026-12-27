@@ -1245,6 +1245,7 @@
   padding-top: var(--nb-space-4);
   border-top: 1px solid var(--nb-color-border);
 }
+.service-create > form .nb-btn,
 :is(.service-key-models, .model-directory, .core-key-panels) .nb-btn {
   max-inline-size: 100%;
   white-space: normal;
@@ -1253,6 +1254,7 @@
   text-align: center;
 }
 @container sheet-space (width < 20rem) {
+  .service-create > form .nb-btn,
   .service-key-models .nb-btn:not(.nb-btn--sm) {
     padding-inline: min(var(--nb-space-2), 2.5dvw);
   }

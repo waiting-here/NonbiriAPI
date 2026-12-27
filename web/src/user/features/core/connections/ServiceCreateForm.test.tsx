@@ -260,11 +260,18 @@ describe('service setup as one task', () => {
     expect(mocks.execute).not.toHaveBeenCalled();
     expect(address).toHaveValue(invalidAddress);
     expect(address).toHaveFocus();
-    expect(address).toHaveAccessibleDescription(userEn.user.services.serviceAddressError);
+    const example = userEn.user.services.addressExample.replace(
+      '{{url}}',
+      'https://api.example.com/v1',
+    );
+    expect(address).toHaveAccessibleDescription(
+      userEn.user.services.serviceAddressError + ' ' + example,
+    );
 
     await view.user.clear(address);
     await view.user.type(address, 'https://service.example/v1/');
     expect(screen.queryByText(userEn.user.services.serviceAddressError)).not.toBeInTheDocument();
+    expect(address).toHaveAccessibleDescription(example);
     await view.user.click(submit);
     await screen.findByText(userEn.user.workflows.serviceReady);
 

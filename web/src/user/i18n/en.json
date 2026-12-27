@@ -3876,6 +3876,7 @@
       "apiKeyLink": "Manage site key",
       "searchPlaceholder": "Name, address, or note",
       "serviceAddress": "Service address",
+      "addressExample": "For example, {{url}}",
       "serviceAddressError": "Enter a full HTTP or HTTPS address, up to 4,096 bytes. Remove any username, password, query (?) or fragment (#).",
       "customBody": "Enter a service address and key.",
       "mainstreamBody": "Choose a provider to fill in the address and protocol.",
@@ -3971,7 +3972,7 @@
       "noAuthorizedEndpoints": "Not attached to any endpoint",
       "attachAllEndpoints": "Authorize on service endpoints",
       "filterChannels": "Filter channels",
-      "filterChannelsPlaceholder": "Search channel name…",
+      "filterChannelsPlaceholder": "Name",
       "noMatchingChannels": "No matching channels. Try another keyword or switch to a custom service."
     },
     "modelDetail": {

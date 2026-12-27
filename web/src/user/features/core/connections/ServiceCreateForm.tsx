@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Field, Fold, Note, Segmented } from '@shared/components/ui';
 import { OptionCards } from '@shared/components/ui/OptionCards';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { ProtocolRerankField } from '@shared/components/ProtocolRerankField';
 import type { NativeService, RerankFormat } from '@shared/nativeServices';
 import { configurationOptions, type DiscoveryPreset } from '@shared/connections';
@@ -527,6 +528,7 @@ export function ServiceCreateForm({
           <>
             <Field
               label={t('user.services.serviceAddress')}
+              help={t('user.services.addressExample', { url: 'https://api.example.com/v1' })}
               error={addressError ? t('user.services.serviceAddressError') : undefined}
             >
               {(props) => (
@@ -538,7 +540,6 @@ export function ServiceCreateForm({
                   ref={addressInput}
                   value={address}
                   disabled={locked || started}
-                  placeholder="https://api.example.com/v1"
                   onChange={(event) => {
                     setAddress(event.target.value);
                     setAddressError(false);
@@ -548,7 +549,7 @@ export function ServiceCreateForm({
             </Field>
             <Field label={t('common.connections.protocol')}>
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   form={formID}
                   value={connector}
@@ -560,14 +561,14 @@ export function ServiceCreateForm({
                     setRerankPath('');
                     setDiscoveryOverride(undefined);
                   }}
-                >
-                  <option value="">{t('common.connections.selectProtocol')}</option>
-                  {configurations.map((row) => (
-                    <option key={row.connector_type} value={row.connector_type}>
-                      {coreText(CONNECTOR_COPY_KEYS[row.configuration_type as ConnectorType])}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: t('common.connections.selectProtocol') },
+                    ...configurations.map((row) => ({
+                      value: row.connector_type,
+                      label: coreText(CONNECTOR_COPY_KEYS[row.configuration_type as ConnectorType]),
+                    })),
+                  ]}
+                />
               )}
             </Field>
 
@@ -601,7 +602,7 @@ export function ServiceCreateForm({
             ) : null}
             <Field label={t('common.connections.mainstream')}>
               {(props) => (
-                <select
+                <WrappingSelect
                   {...props}
                   form={formID}
                   value={channelId}
@@ -619,14 +620,11 @@ export function ServiceCreateForm({
                       ),
                     );
                   }}
-                >
-                  <option value="">{t('common.connections.select')}</option>
-                  {visibleChannels.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.name}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: t('common.connections.select') },
+                    ...visibleChannels.map((row) => ({ value: row.id, label: row.name })),
+                  ]}
+                />
               )}
             </Field>
             {channels.length > 5 && filteredChannels.length === 0 ? (
