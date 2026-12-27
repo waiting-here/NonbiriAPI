@@ -46,13 +46,13 @@ export function Access({
     [params],
   );
   const selectedKey = JSON.stringify(selected);
-  const [draftState, setDraftState] = useState({ key: selectedKey, value: selected });
-  const draft = draftState.key === selectedKey ? draftState.value : selected;
-  const setDraft = (update: (value: typeof selected) => typeof selected) =>
-    setDraftState((previous) => ({
-      key: selectedKey,
-      value: update(previous.key === selectedKey ? previous.value : selected),
-    }));
+  const [previousKey, setPreviousKey] = useState(selectedKey);
+  const [draft, setDraft] = useState(selected);
+  if (selectedKey !== previousKey) {
+    setPreviousKey(selectedKey);
+    setDraft(selected);
+    setInvalid(false);
+  }
   const fixedFrom = params.get('audit_access_from');
   const fixedTo = params.get('audit_access_to');
   const f =
@@ -180,7 +180,7 @@ export function Access({
           }
           onReset={() => {
             const empty = { user_id: '', key_generation: '', path_kind: '', status_class: '' };
-            setDraft(() => empty);
+            setDraft(empty);
             applyAccess(empty, { kind: 'total' });
           }}
         >

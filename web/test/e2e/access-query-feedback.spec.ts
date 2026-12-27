@@ -75,24 +75,27 @@ for (const variant of [
     await page.route(origin + api + 'access-events?**', async (route) => {
       eventReads++;
       if (eventReads === 2) await eventsGate.promise;
+      const filtered = new URL(route.request().url()).searchParams.has('path_kind');
       await route.fulfill({
         json: {
-          data: [
-            {
-              id: 'aev_AAAAAAAAAAAAAAAAAAAAAA',
-              user_id: '6',
-              caller_key_generation: '3',
-              path_kind: 'models',
-              method: 'GET',
-              http_status: 200,
-              response_kind: 'api_json',
-              source: { effective_ip: '192.0.2.72', ip_quality: 'direct_peer' },
-              occurred_at: 1799999999,
-            },
-          ],
+          data: filtered
+            ? []
+            : [
+                {
+                  id: 'aev_AAAAAAAAAAAAAAAAAAAAAA',
+                  user_id: '6',
+                  caller_key_generation: '3',
+                  path_kind: 'models',
+                  method: 'GET',
+                  http_status: 200,
+                  response_kind: 'api_json',
+                  source: { effective_ip: '192.0.2.72', ip_quality: 'direct_peer' },
+                  occurred_at: 1799999999,
+                },
+              ],
           page: '1',
           page_size: 20,
-          total_items: '1',
+          total_items: filtered ? '0' : '1',
           total_pages: '1',
           watermark: '1',
           changed: false,
@@ -166,6 +169,59 @@ for (const variant of [
       await expect(pathKind).toHaveValue('');
       expect(summaryReads).toBe(3);
       expect(eventReads).toBe(2);
+
+      const user = audit.getByLabel('User ID', { exact: true });
+      const generation = audit.getByLabel('CallerKey generation', { exact: true });
+      const status = audit.getByLabel('HTTP status class', { exact: true });
+      const search = audit.getByRole('button', { name: 'Search', exact: true });
+      await user.fill('6');
+      await generation.fill('3');
+      await pathKind.selectOption('v1_billing_subscription');
+      await status.selectOption('5');
+      const query = page.waitForRequest((req) => {
+        const url = new URL(req.url());
+        return (
+          url.pathname.endsWith('/access-events') &&
+          url.searchParams.get('path_kind') === 'v1_billing_subscription'
+        );
+      });
+      await search.click();
+      const filters = new URL((await query).url()).searchParams;
+      expect(Object.fromEntries(filters)).toMatchObject({
+        user_id: '6',
+        key_generation: '3',
+        path_kind: 'v1_billing_subscription',
+        status_class: '5',
+      });
+      await expect(page).toHaveURL(/audit_access_total=0/);
+      await expect(row).toHaveCount(0);
+      await audit.getByRole('button', { name: 'Reset', exact: true }).click();
+      await expect(page).not.toHaveURL(/audit_access_path=/);
+      await expect(page).toHaveURL(/audit_access_total=1/);
+      await expect(row).toBeVisible();
+      await expect(pathKind).toHaveValue('');
+      await expect(generation).toBeDisabled();
+      await page.goBack();
+      await expect(page).toHaveURL(/audit_access_total=0/);
+      await expect(row).toHaveCount(0);
+      await expect(user).toHaveValue('6');
+      await expect(generation).toHaveValue('3');
+      await expect(status).toHaveValue('5');
+      await expect(pathKind).toHaveValue('v1_billing_subscription');
+      await expect(label).toHaveText(value);
+      await page.goForward();
+      await expect(row).toBeVisible();
+      await expect(user).toHaveValue('');
+      await expect(generation).toBeDisabled();
+      await expect(status).toHaveValue('');
+      await expect(pathKind).toHaveValue('');
+      await user.fill('invalid');
+      await search.click();
+      const error = audit.getByText(/Enter a valid account ID/);
+      await expect(error).toBeVisible();
+      await page.goBack();
+      await expect(user).toHaveValue('6');
+      await expect(error).toHaveCount(0);
       expect(errors).toEqual([]);
     } finally {
       summaryGate.release();
