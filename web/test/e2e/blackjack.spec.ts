@@ -1,8 +1,63 @@
-import { expect, test } from './test';
+import { expect, test, type Locator } from './test';
+import { withEnlargedView } from '../controls';
 import { mockPublicConfig, mockRoleSession, collectConsoleViolations } from './support';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { blackjackWire } from '../../src/user/games/blackjack/testFixtures';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
+
+async function checkTableEdges(board: Locator) {
+  await expect(board.locator('.bj-seat').first()).toBeVisible();
+  const failures = await board.evaluate((el) => {
+    const outside: string[] = [];
+    const frame = el.getBoundingClientRect();
+    if (el.scrollWidth > el.clientWidth + 1 || frame.left < -1 || frame.right > innerWidth + 1)
+      outside.push('board');
+    for (const region of el.querySelectorAll('.bj-seat, .bj-mine, .bj-dealer, .bj-controls')) {
+      const box = region.getBoundingClientRect();
+      for (const item of region.querySelectorAll(
+        '.public-game-identity, .bj-hand-score, .bj-card, .bj-seat-stake, button',
+      )) {
+        const r = item.getBoundingClientRect();
+        if (
+          r.left < box.left - 1 ||
+          r.right > box.right + 1 ||
+          item.scrollWidth > item.clientWidth + 1
+        )
+          outside.push(item.className);
+      }
+      for (const card of region.querySelectorAll('.bj-card:not(.bj-card--back)')) {
+        const parts = Array.from(card.children).filter(
+          (part) => part.getBoundingClientRect().width > 0,
+        );
+        const label = parts.map((part) => part.textContent).join('');
+        if (!/[A2-9JQK]|10/.test(label) || !/[♠♥♣♦]/.test(label))
+          outside.push('missing rank or suit');
+        for (const [i, part] of parts.entries()) {
+          const a = part.getBoundingClientRect();
+          for (const other of parts.slice(i + 1)) {
+            const b = other.getBoundingClientRect();
+            if (
+              Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+            )
+              outside.push('overlapping rank and suit');
+          }
+        }
+      }
+      for (const mark of region.querySelectorAll(
+        '.bid-reward__corner:not(.bid-reward__corner--bottom)',
+      )) {
+        const next = mark.closest('.bj-card')?.nextElementSibling;
+        if (!next) continue;
+        const a = mark.getBoundingClientRect(),
+          b = next.getBoundingClientRect();
+        if (a.right > b.left + 1 && a.bottom > b.top + 1) outside.push('covered rank');
+      }
+    }
+    return outside;
+  });
+  expect(failures).toEqual([]);
+}
 
 test('Blackjack retries the current history page and returns to the selected game', async ({
   page,
@@ -14,6 +69,18 @@ test('Blackjack retries the current history page and returns to the selected gam
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
   const table = blackjackWire('result', 4).table;
+  const hand = table.fact.cards!.seats[3].hands[0];
+  hand.cards = [3, 2, 2, 3, 2, 2, 5].map((rank, index) => ({ rank, suit: index % 4 }));
+  hand.total.value = 19;
+  const ownHand = table.fact.cards!.seats[4].hands[0];
+  ownHand.cards[0].rank = 10;
+  ownHand.total.value = 18;
+  Object.assign(table.fact.settlements[4].hands[0], {
+    platform_milli: '101125',
+    welfare_milli: '101125',
+    thursday_milli: '101125',
+    net_milli: '9696625',
+  });
   const items = Array.from({ length: 31 }, (_, i) => ({
     id: 'bjt_' + ('row' + i).padEnd(22, 'A'),
     started_at: table.started_at - 60 * i,
@@ -23,7 +90,7 @@ test('Blackjack retries the current history page and returns to the selected gam
     seat: 4,
     stake: '5000',
     total_stake: '5000',
-    net: '9700',
+    net: '9696.625',
     payment: { general: '2000', game: '3000' },
   }));
   const endpoint = '/api/games/blackjack/history';
@@ -71,10 +138,40 @@ test('Blackjack retries the current history page and returns to the selected gam
   await page.keyboard.press('Enter');
   await expect(rows).toHaveCount(11);
   await expect(rows.first()).toBeFocused();
+  for (const [width, height] of [
+    [320, 844],
+    [568, 320],
+  ]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      await page.setViewportSize({ width, height });
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      expect(
+        await rows.evaluateAll((items) =>
+          items.every(
+            (el) =>
+              el.scrollWidth <= el.clientWidth + 1 &&
+              el.getBoundingClientRect().height <= innerHeight,
+          ),
+        ),
+      ).toBe(true);
+    });
+  }
   await rows.nth(9).press('Enter');
   const back = dialog.getByRole('button', { name: 'Back to list', exact: true });
   await expect(back).toBeFocused();
-  await expect(dialog.locator('.bj-board')).toBeVisible();
+  const board = dialog.locator('.bj-board');
+  await expect(board).toBeVisible();
+  await expect(board.locator('.bj-seat').nth(3).locator('.bj-card')).toHaveCount(7);
+  await withEnlargedView(page, 320, 'both', async () => {
+    await checkTableEdges(board);
+    await expect(dialog.locator('.bj-net dd')).toContainText('9,696.625');
+    expect(
+      await dialog
+        .locator('.bj-payout dd')
+        .evaluateAll((items) => items.every((item) => item.scrollWidth <= item.clientWidth + 1)),
+    ).toBe(true);
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  });
   await page.keyboard.press('Enter');
   await expect(rows.nth(9)).toBeFocused();
   await expect(rows.nth(9)).toBeInViewport({ ratio: 1 });
@@ -98,6 +195,13 @@ test('Blackjack replaces the selected grouped stake on the first edit', async ({
   await page.goto(`${USER_ORIGIN}/games/blackjack`);
   const stake = page.getByRole('textbox', { name: 'Base stake' });
   await expect(stake).toHaveValue('5,000');
+  await withEnlargedView(page, 640, 'both', async () => {
+    const field = await stake.boundingBox();
+    expect(field!.x + field!.width).toBeLessThanOrEqual(641);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(1);
+  });
   await stake.fill('10000.00');
   await expect(stake).toHaveValue('10000.00', { timeout: 1500 });
   await stake.press('1');
@@ -133,6 +237,12 @@ for (const theme of ['light', 'dark'] as const) {
       await page.goto(`${USER_ORIGIN}/games/blackjack`);
       await expect(page.locator('.bj-mine')).toBeVisible();
       await expect(page.locator('.bj-seat')).toHaveCount(8);
+      await checkTableEdges(page.locator('.bj-board'));
+      if (width === 320) {
+        await withEnlargedView(page, width, 'both', async () => {
+          await checkTableEdges(page.locator('.bj-board'));
+        });
+      }
       const card = page.locator('.bj-mine .bj-card').first();
       await expect(card).toHaveCSS('background-color', 'rgb(252, 248, 239)');
       await expect(card).toHaveCSS('color', 'rgb(40, 57, 47)');

@@ -1,3 +1,5 @@
+import { BreakableDateText } from '@shared/components/BreakableDateText';
+import { Trans } from 'react-i18next';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { Field } from '@shared/components/ui/Field';
 import { GameToolbar } from '../common/GameToolbar';
@@ -23,7 +25,7 @@ import { LeaderboardTabs } from '../ranking/LeaderboardTabs';
 import { OnboardingCard } from '../common/OnboardingCard';
 import { RandomnessProof } from '../common/RandomnessProof';
 import { useQueryCountdown } from '../common/countdown';
-import { useDuelText } from '../common/duel/copy';
+import { duelCopyKeys, useDuelText } from '../common/duel/copy';
 import { DuelDialog } from '../common/duel/Dialog';
 import { useHistoryPageFocus } from '../common/useHistoryPageFocus';
 import { creditsToMilli, formatCredits } from '../common/strict';
@@ -154,9 +156,12 @@ function History({ close }: { readonly close: () => void }) {
     setCursors(next);
   }
   return (
-    <DuelDialog title={text('blackjack.blackjackHistory')} onClose={close}>
+    <DuelDialog title={text('blackjack.blackjackHistory')} onClose={close} className="bj-history">
       <p ref={intro} tabIndex={-1}>
-        {text('blackjack.yourSettledTablesFromTheLast30')}
+        <Trans
+          i18nKey={duelCopyKeys['blackjack.yourSettledTablesFromTheLast30']}
+          components={{ term: <span className="game-review-term" /> }}
+        />
       </p>
       {selected ? (
         <>
@@ -217,14 +222,18 @@ function History({ close }: { readonly close: () => void }) {
                       setSelection({ id: h.id, open: true });
                     }}
                   >
-                    <span>{formatDateTime(new Date(h.started_at * 1000).toISOString())}</span>
+                    <span>
+                      <BreakableDateText
+                        value={formatDateTime(new Date(h.started_at * 1000).toISOString())}
+                      />
+                    </span>
                     <span>
                       {h.phase === 'cancelled' ? (
                         text('blackjack.refunded')
                       ) : (
                         <>
                           {text('blackjack.generalPaid')}{' '}
-                          <CreditNumber value={formatCredits(h.net)} />
+                          <CreditNumber wrapThousands value={formatCredits(h.net)} />
                         </>
                       )}
                     </span>
@@ -401,7 +410,7 @@ function QueueForm({
                 />
                 <circle cx="10" cy="10" r="4.8" fill="currentColor" fillOpacity="0.22" />
               </svg>
-              <CreditNumber value={formatCredits(amount)} />
+              <CreditNumber wrapThousands value={formatCredits(amount)} />
             </button>
           ))}
         </div>
@@ -503,7 +512,7 @@ export function BlackjackGame() {
                   {(action === 'double' || action === 'split') && (
                     <small>
                       {' '}
-                      +<CreditNumber value={formatCredits(own.stake)} />
+                      +<CreditNumber wrapThousands value={formatCredits(own.stake)} />
                     </small>
                   )}
                 </button>
@@ -649,11 +658,11 @@ export function BlackjackGame() {
                         : text('blackjack.playingThisRound')}
                   </h2>
                   <p>
-                    {text('blackjack.baseStake')} <CreditNumber value={formatCredits(own.stake)} />{' '}
+                    {text('blackjack.baseStake')} <CreditNumber wrapThousands value={formatCredits(own.stake)} />{' '}
                     · {text('blackjack.gameCreditsHeld')}{' '}
-                    <CreditNumber value={formatCredits(own.payment.game)} /> ·{' '}
+                    <CreditNumber wrapThousands value={formatCredits(own.payment.game)} /> ·{' '}
                     {text('blackjack.generalCredits')}{' '}
-                    <CreditNumber value={formatCredits(own.payment.general)} />
+                    <CreditNumber wrapThousands value={formatCredits(own.payment.general)} />
                   </p>
                   <p>
                     {text('blackjack.frozenFees')} {text('blackjack.platform')}{' '}
@@ -694,10 +703,10 @@ export function BlackjackGame() {
                     }
                   />
                   <p>
-                    <CreditNumber value={formatCredits(home.config.min_stake)} />–
-                    <CreditNumber value={formatCredits(home.config.max_stake)} /> ·{' '}
+                    <CreditNumber wrapThousands value={formatCredits(home.config.min_stake)} />–
+                    <CreditNumber wrapThousands value={formatCredits(home.config.max_stake)} /> ·{' '}
                     {text('blackjack.step')}{' '}
-                    <CreditNumber value={formatCredits(home.config.stake_step)} /> ·{' '}
+                    <CreditNumber wrapThousands value={formatCredits(home.config.stake_step)} /> ·{' '}
                     {text('blackjack.totalFeesOnEachReturn')}{' '}
                     {(home.config.rake_bp.platform +
                       home.config.rake_bp.welfare +

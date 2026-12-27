@@ -446,7 +446,7 @@
           "grossReturnsAreZeroForALoss": "平局也会扣费。每手先算应返金额，输为 0，平局返本金，普通胜局返 2 倍，自然 21 点返 2.5 倍。按入队时的平台、低保池、周四池费率分别扣费，余下全部发通用积分。默认三项各收 1%。投入 1,000，平局到账 970，普通胜局 1,940，自然 21 点 2,425。按默认费率长期玩，平均会亏积分。",
           "disconnectionDoesNotPauseTheGameA": "断线、关页，牌局照走。服务器重启会取消未结算的牌局并清空候补队列，投入原路退回。已经结算的不受影响。本人能查近 30 天的记录，之后只留去掉身份信息的牌局记录。",
           "blackjackHistory": "二十一点 · 对局记录",
-          "yourSettledTablesFromTheLast30": "可查看本人最近30天的已结算牌局。阅读记录不暂停当前牌桌。",
+          "yourSettledTablesFromTheLast30": "可查看本人最近<term>30天</term>的已<term>结算</term><term>牌局。</term>阅读<term>记录</term>不<term>暂停</term>当前<term>牌桌。</term>",
           "backToList": "返回列表",
           "systemCancellationAllOriginalPaymentsRefunded": "系统取消，全部投入已原币退款。",
           "refunded": "已原退",
@@ -544,9 +544,9 @@
           "platformFee": "平台费用",
           "welfarePool": "低保池",
           "thursdayPool": "周四池",
-          "handDelta": "本手净变化（已扣投入）",
-          "generalCreditsPaid": "通用积分到账",
-          "allNormalReturnsAreGeneralCreditsIncluding": "正常结算全发通用积分。到账金额含返还的本金，已扣每手费用。"
+          "handDelta": "<term>本手</term><term>净变化</term><term>（已扣</term><term>投入）</term>",
+          "generalCreditsPaid": "<term>通用</term><term>积分</term><term>到账</term>",
+          "allNormalReturnsAreGeneralCreditsIncluding": "正常<term>结算</term>全发通用<term>积分。</term><term>到账</term>金额含<term>返还</term>的<term>本金，</term>已扣<term>每手</term><term>费用。</term>"
         },
         "likes": {
           "liveScoresAndEnergy": "实时比分与电能",

@@ -1,15 +1,18 @@
 import { CreditNumber } from '@shared/components/CreditNumber';
 import type { DuelText } from '../common/duel/copy';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import type {
   BlackjackCard,
   BlackjackFact,
   BlackjackHand,
   BlackjackTable,
 } from '@shared/games/blackjack';
-import { useDuelText } from '../common/duel/copy';
+import { duelCopyKeys, useDuelText } from '../common/duel/copy';
 import { creditsFromMilli, formatCredits } from '../common/strict';
 import { PublicGameIdentity } from '../common/PublicGameIdentity';
+
+const reviewTerms = { term: <span className="game-review-term" /> };
 
 const ranks = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const suits = ['♠', '♥', '♣', '♦'];
@@ -114,10 +117,7 @@ export function HandCards({
       className={`bj-hand ${isBust ? 'is-bust' : ''} ${hand.natural ? 'is-natural' : ''} ${hand.stood && !isBust && !hand.natural ? 'is-stood' : ''} ${outcome ? `is-outcome-${outcome}` : ''}`}
       data-status={statusKey}
     >
-      <div
-        className="bj-cards"
-        style={{ '--card-count': Math.max(2, hand.cards.length) } as CSSProperties}
-      >
+      <div className="bj-cards">
         {hand.cards.map((card, i) => (
           <PlayingCard
             key={`${identity}:${i}`}
@@ -277,7 +277,7 @@ export function BlackjackBoard({
                 </strong>
                 <span className={terms ? 'bj-seat-stake' : 'bj-seat-open'}>
                   {terms ? (
-                    <CreditNumber value={formatCredits(terms.stake)} />
+                    <CreditNumber wrapThousands value={formatCredits(terms.stake)} />
                   ) : (
                     text('blackjack.open')
                   )}
@@ -393,43 +393,51 @@ export function BlackjackSettlement({
                 <div>
                   <dt>{text('blackjack.stake')}</dt>
                   <dd>
-                    <CreditNumber value={milli(h.stake_milli)} />
+                    <CreditNumber wrapThousands value={milli(h.stake_milli)} />
                   </dd>
                 </div>
                 <div>
                   <dt>{text('blackjack.grossReturn')}</dt>
                   <dd>
-                    <CreditNumber value={milli(h.gross_milli)} />
+                    <CreditNumber wrapThousands value={milli(h.gross_milli)} />
                   </dd>
                 </div>
                 <div>
                   <dt>{text('blackjack.platformFee')}</dt>
                   <dd>
-                    −<CreditNumber value={milli(h.platform_milli)} />
+                    −<CreditNumber wrapThousands value={milli(h.platform_milli)} />
                   </dd>
                 </div>
                 <div>
                   <dt>{text('blackjack.welfarePool')}</dt>
                   <dd>
-                    −<CreditNumber value={milli(h.welfare_milli)} />
+                    −<CreditNumber wrapThousands value={milli(h.welfare_milli)} />
                   </dd>
                 </div>
                 <div>
                   <dt>{text('blackjack.thursdayPool')}</dt>
                   <dd>
-                    −<CreditNumber value={milli(h.thursday_milli)} />
+                    −<CreditNumber wrapThousands value={milli(h.thursday_milli)} />
                   </dd>
                 </div>
                 <div className="bj-net">
-                  <dt>{text('blackjack.generalCreditsPaid')}</dt>
+                  <dt>
+                    <Trans
+                      i18nKey={duelCopyKeys['blackjack.generalCreditsPaid']}
+                      components={reviewTerms}
+                    />
+                  </dt>
                   <dd data-payout={h.net_milli}>
-                    <CreditNumber value={milli(h.net_milli)} />
+                    <CreditNumber wrapThousands value={milli(h.net_milli)} />
                   </dd>
                 </div>
                 <div>
-                  <dt>{text('blackjack.handDelta')}</dt>
+                  <dt>
+                    <Trans i18nKey={duelCopyKeys['blackjack.handDelta']} components={reviewTerms} />
+                  </dt>
                   <dd>
                     <CreditNumber
+                      wrapThousands
                       value={milli(String(BigInt(h.net_milli) - BigInt(h.stake_milli)))}
                     />
                   </dd>
@@ -439,7 +447,12 @@ export function BlackjackSettlement({
           ))}
         </div>
       ))}
-      <p>{text('blackjack.allNormalReturnsAreGeneralCreditsIncluding')}</p>
+      <p>
+        <Trans
+          i18nKey={duelCopyKeys['blackjack.allNormalReturnsAreGeneralCreditsIncluding']}
+          components={reviewTerms}
+        />
+      </p>
     </section>
   );
 }

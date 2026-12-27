@@ -1,9 +1,15 @@
 .blackjack-game {
+  container: bj-game / inline-size;
+  min-width: 0;
   --bj-gold: #a87624;
   --bj-gold-bright: #f4d284;
   --bj-felt-center: #1e5b47;
   --bj-felt: #133e31;
   --bj-felt-deep: #0b261e;
+}
+/* The live game also uses the shared bidding shell, in either stylesheet order. */
+.bidding-game.blackjack-game {
+  container-name: bidding bj-game;
 }
 [data-theme='dark'] .blackjack-game {
   --bj-gold: #e6bd6b;
@@ -84,6 +90,7 @@
 
 /* Starlight emerald casino-portal table */
 .bj-board {
+  container: bj-board / inline-size;
   position: relative;
   isolation: isolate;
   padding: 1.35rem 1.25rem;
@@ -185,14 +192,18 @@
 }
 
 /* Playing card stock, pips, and casino card backs (preserves #fcf8ef / #28392f contract) */
+/* Never conceal a rank beneath the next card, even after a split. */
 .bj-cards {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   max-width: 100%;
-  padding-inline: 0.1rem;
+  gap: 0.12rem 1%;
 }
 .blackjack-game .bj-card {
+  container: bj-card / inline-size;
   flex: 0 0 auto;
+  max-width: 49%;
   display: inline-flex;
   width: clamp(3.4rem, 7vw, 5.2rem);
   color: #28392f;
@@ -211,9 +222,6 @@
     inset 0 0 0 2px #fcf8ef,
     inset 0 0 0 3px rgb(196 154 72 / 0.58),
     0 5px 14px rgb(4 14 11 / 0.34);
-}
-.bj-card + .bj-card {
-  margin-left: calc(-1 * clamp(0.2rem, (var(--card-count, 2) - 4) * 0.65rem, 4.8rem));
 }
 .bj-card.bid-reward--0 {
   color: #ad3549;
@@ -281,6 +289,7 @@
 /* Hand score capsules & visual callouts */
 .bj-hand-score {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
@@ -306,6 +315,9 @@
 }
 .bj-status-pill {
   display: inline-flex;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   align-items: center;
   padding: 0.08rem 0.45rem;
   border-radius: var(--nb-radius-pill);
@@ -383,7 +395,8 @@
 }
 .bj-seats--nine .bj-seat header {
   display: grid;
-  justify-content: center;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
   overflow-wrap: anywhere;
 }
 .bj-seat {
@@ -416,6 +429,7 @@
 }
 .bj-seat-stake {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   padding: 0.06rem 0.4rem;
   border-radius: var(--nb-radius-pill);
@@ -429,6 +443,12 @@
   color: #cfc5ae;
   font-size: 0.66rem;
 }
+.bj-seat .public-game-identity,
+.bj-mine .public-game-identity {
+  flex-wrap: wrap;
+  max-width: 100%;
+  row-gap: 0.2rem;
+}
 .bj-seat .public-game-identity {
   width: 100%;
   justify-content: center;
@@ -438,6 +458,7 @@
 }
 .bj-seat .public-game-identity__name {
   min-width: 0;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .bj-mine .public-game-identity {
@@ -462,9 +483,6 @@
   width: 2.25rem;
   border-radius: 0.28rem;
 }
-.bj-card--small + .bj-card--small {
-  margin-left: calc(-1 * clamp(0.15rem, (var(--card-count, 2) - 3) * 0.4rem, 1.95rem));
-}
 .bj-card--small .bid-reward__corner {
   left: 0.15rem;
   top: 0.14rem;
@@ -480,6 +498,32 @@
 }
 .bj-card--small > strong {
   display: none;
+}
+/* On a narrow card, keep the rank in the corner and the suit in the center. */
+@container bj-card (width < 4.8rem) {
+  .bj-card .bid-reward__corner small,
+  .bj-card > strong {
+    display: none;
+  }
+  .bj-card:not(.bj-card--small) .bid-reward__corner {
+    font-size: min(0.86rem, 29cqi);
+    inset: min(0.22rem, 7cqi) auto auto min(0.32rem, 9cqi);
+  }
+  .bj-card:not(.bj-card--small) .bid-reward__corner--bottom {
+    inset: auto min(0.32rem, 9cqi) min(0.22rem, 7cqi) auto;
+  }
+  .bj-card:not(.bj-card--small) .bid-reward__suit {
+    font-size: min(1.75rem, 51cqi);
+  }
+}
+@container bj-card (width < 2.1rem) {
+  .bj-card--small .bid-reward__corner {
+    font-size: min(0.6rem, 28cqi);
+    top: min(0.14rem, 7cqi);
+  }
+  .bj-card--small .bid-reward__suit {
+    font-size: min(1.08rem, 50cqi);
+  }
 }
 .bj-seat-waiting {
   margin: 0.35rem 0;
@@ -696,6 +740,7 @@
 }
 .bj-payout header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -726,8 +771,9 @@
 }
 .bj-payout dl > div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.15rem 0.75rem;
   padding: 0.18rem 0;
 }
 .bj-payout dt {
@@ -735,8 +781,10 @@
 }
 .bj-payout dd {
   margin: 0;
+  margin-inline-start: auto;
+  max-width: 100%;
+  text-align: end;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
 .bj-payout .bj-net {
   align-items: center;
@@ -787,13 +835,14 @@
 
 .bj-history-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   margin: 1rem 0;
 }
 .bj-history-list button {
   display: flex;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.3rem 1rem;
   flex-wrap: wrap;
 }
 
@@ -886,9 +935,6 @@
   .bj-hands .bj-card .bid-reward__corner--bottom {
     display: none;
   }
-  .bj-hands .bj-card + .bj-card {
-    margin-left: calc(-1 * clamp(0.25rem, (var(--card-count, 2) - 3) * 0.6rem, 3.15rem));
-  }
   .bj-controls {
     padding: 0.75rem 0.5rem;
   }
@@ -907,5 +953,179 @@
   }
   .bj-queue input {
     width: 100%;
+  }
+}
+
+/* The same board appears in a live game and a narrower history dialog. */
+.bj-queue form > *,
+.bj-queue .nb-btn,
+.bj-emotes .nb-btn,
+.bj-controls .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+.bj-seat-stake .credit-number,
+.bj-queue p .credit-number,
+.bj-controls small,
+.bj-payout dd,
+.bj-payout dd .credit-number,
+.bj-history-list .credit-number {
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.bj-controls small,
+.bj-quick-stakes .credit-number {
+  max-width: 100%;
+}
+.bj-history .duel-dialog__body > button,
+.bj-history-list button {
+  min-width: min(100%, 44px);
+  max-width: 100%;
+  padding-inline: min(3%, 0.7rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  text-wrap: balance;
+}
+.bj-history-list button > span {
+  min-width: 0;
+  max-width: 100%;
+}
+.bj-history .blackjack-game {
+  padding: 0;
+}
+.bj-history .duel-dialog__body p {
+  hyphens: auto;
+}
+@container duel-dialog (width < 16rem) {
+  .bj-history > header,
+  .bj-history > .duel-dialog__body {
+    padding-inline: 2%;
+  }
+  .bj-history > header h2 {
+    font-size: 1rem;
+    line-height: 1.2;
+    hyphens: auto;
+  }
+  .bj-history > header h2:lang(zh) {
+    word-break: keep-all;
+  }
+  .bj-history-list button,
+  .bj-history .duel-actions button {
+    font-size: var(--nb-font-size-sm);
+    padding-inline: 2%;
+  }
+  .bj-history-list button {
+    padding-block: 0.17rem;
+    line-height: 1.16;
+    row-gap: 0.1rem;
+  }
+  .bj-history-list button > span:first-child {
+    font-size: var(--nb-font-size-xs);
+    font-weight: var(--nb-font-weight-medium);
+  }
+}
+@container duel-dialog (width < 10rem) {
+  .bj-history-list button > span {
+    flex-basis: 100%;
+    text-align: start;
+    font-size: var(--nb-font-size-xs);
+  }
+}
+@container bj-game (width < 18rem) {
+  .bj-board,
+  .bj-queue,
+  .bj-payout,
+  .bj-queue input,
+  .bj-queue .nb-btn,
+  .bj-emotes .nb-btn,
+  .bj-timing,
+  .bj-timing li,
+  .bj-payout-badge {
+    padding-inline: 2%;
+  }
+  .bj-timing ol,
+  .bj-timing li {
+    min-width: 0;
+    justify-content: center;
+  }
+  .bj-timing li {
+    font-size: 0.7rem;
+  }
+  .bj-settlement h2 {
+    text-wrap: balance;
+  }
+  .bj-board::before {
+    display: none;
+  }
+}
+@container bj-game (width < 9rem) {
+  .bj-board,
+  .bj-payout {
+    padding-inline: 1%;
+  }
+  .bj-payout {
+    flex-basis: 100%;
+  }
+  .bj-net dd {
+    font-size: var(--nb-font-size-xs);
+  }
+}
+@container bj-board (width < 35rem) {
+  .bj-seats,
+  .bj-board--viewer-participant:not(.bj-board--phase-seating) .bj-seats--eight {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bj-board--viewer-participant > .bj-dealer,
+  .bj-board--viewer-participant > .bj-mine {
+    grid-column: 1 / -1;
+  }
+  .bj-dealer h2 small,
+  .bj-mine h2 small {
+    display: block;
+    margin-inline: 0;
+  }
+}
+@container bj-board (width < 15rem) {
+  .bj-seats,
+  .bj-board--viewer-participant:not(.bj-board--phase-seating) .bj-seats--eight {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bj-controls,
+  .bj-controls button,
+  .bj-dealer-pill,
+  .bj-emote {
+    padding-inline: 2%;
+  }
+  .bj-emote,
+  .bj-dealer-pill {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+@container bj-board (width < 9rem) {
+  .bj-seat,
+  .bj-hand-score,
+  .bj-seat .bj-hand-score,
+  .bj-hand-score .bj-status-pill {
+    padding-inline: 1%;
+    gap: 0.1rem;
+  }
+  .bj-seat-stake {
+    padding-inline: 0.2rem;
+  }
+  .bj-dealer h2,
+  .bj-mine h2 {
+    text-wrap: balance;
+    letter-spacing: 0;
+    font-size: 1rem;
+  }
+}
+@container bj-board (width < 6rem) {
+  .public-game-identity .public-game-identity__name {
+    font-size: 0.63rem;
   }
 }
