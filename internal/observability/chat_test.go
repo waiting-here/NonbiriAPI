@@ -75,6 +75,68 @@ func TestChatFinalErrorsPartitionBySourceAndStage(t *testing.T) {
 	}
 }
 
+func TestSlowEmbeddingRequestsCountOnceAtCompletion(t *testing.T) {
+	p := NewPerformance()
+	key := performanceKey{embeddingsPath, http.MethodPost}
+	finish := p.beginSample(key)
+	if row := p.Drain()[0]; row.Embeddings != nil || row.Completed != 0 {
+		t.Fatalf("reported an active request: %+v", row)
+	}
+	sample := &inferenceSample{}
+	sample.attempts.Store(3)
+	finish(20*time.Second, 20*time.Second, performanceResult{inference: sample, status: 200})
+	for _, tc := range []struct {
+		elapsed, first   time.Duration
+		status           int
+		attempts         int64
+		failed, canceled bool
+	}{
+		{20*time.Second - 1, 0, 0, 0, true, true},
+		{30*time.Second - 1, 20*time.Second - 1, 503, 0, true, true},
+		{30 * time.Second, 30 * time.Second, 0, 2, false, true},
+		{time.Minute - 1, 49 * time.Second, 400, 0, false, false},
+		{time.Minute, time.Second, 500, 1, true, false},
+		{2*time.Minute - 1, 20 * time.Second, 200, 1, false, true},
+		{2 * time.Minute, 2 * time.Minute, 0, 0, true, true},
+		{24 * time.Hour, 0, 200, 1, false, false},
+	} {
+		inference := &inferenceSample{}
+		inference.attempts.Store(tc.attempts)
+		p.beginSample(key)(tc.elapsed, tc.first, performanceResult{inference: inference, status: tc.status, failed: tc.failed, canceled: tc.canceled})
+	}
+	row := p.Drain()[0]
+	if row.Completed != 9 || row.ServerErrors != 4 || row.Canceled != 5 || row.CanceledServerErrors == nil || *row.CanceledServerErrors != 3 || row.Embeddings == nil || row.Embeddings.Attempts != 8 || row.Embeddings.NoStatus != 3 {
+		t.Fatalf("changed existing totals: %+v, %+v", row, row.Embeddings)
+	}
+	raw, err := json.Marshal(row.Embeddings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Buckets map[string]map[string]int64 `json:"slow_by_elapsed"`
+	}
+	if err = json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]int64{
+		"20s-30s":  {"total": 2, "before_attempt": 1, "first_response_ge_20s": 1, "canceled": 1, "server_errors": 1, "canceled_server_errors": 1},
+		"30s-60s":  {"total": 2, "before_attempt": 1, "no_status": 1, "first_response_ge_20s": 1, "canceled": 1, "canceled_server_errors": 0},
+		"60s-120s": {"total": 2, "first_response_ge_20s": 1, "server_errors": 1, "canceled": 1, "canceled_server_errors": 0},
+		"120s+":    {"total": 2, "before_attempt": 1, "no_status": 1, "canceled": 1, "server_errors": 1, "canceled_server_errors": 1},
+	}
+	if !maps.EqualFunc(got.Buckets, want, maps.Equal) {
+		t.Fatalf("slow embedding buckets: %s", raw)
+	}
+
+	p.beginSample(key)(time.Second, time.Second, performanceResult{inference: &inferenceSample{}, status: 200})
+	p.beginSample(performanceKey{chatPath, http.MethodPost})(time.Hour, time.Hour, performanceResult{inference: &inferenceSample{}, status: 503, failed: true})
+	p.beginSample(performanceKey{embeddingsPath, http.MethodGet})(time.Hour, time.Hour, performanceResult{status: 405})
+	raw, err = json.Marshal(p.Drain())
+	if err != nil || strings.Contains(string(raw), "slow_by_elapsed") {
+		t.Fatalf("wrong route or window: %s, %v", raw, err)
+	}
+}
+
 func TestInferenceCancellationSecondsUseCompletedRequests(t *testing.T) {
 	p := NewPerformance()
 	key := performanceKey{embeddingsPath, http.MethodPost}

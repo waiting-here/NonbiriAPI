@@ -10,8 +10,8 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/httperr"
 )
 
-// InferencePerformance belongs to one route and method. Chat and embeddings
-// share the same buckets but never share their denominators.
+// InferencePerformance belongs to one route and method. Only embeddings
+// report SlowByElapsed. Each route uses its own denominator.
 // Its denominator is that row's completed requests, not connector attempts.
 // All attempts of a request are attributed to the window in which it finishes.
 type InferencePerformance struct {
@@ -21,6 +21,7 @@ type InferencePerformance struct {
 	Responses         map[int]*InferenceResponses       `json:"responses,omitempty"`
 	BeforeAttempt503  map[string]int64                  `json:"before_attempt_503,omitempty"`
 	CanceledByElapsed map[string]InferenceCancellations `json:"canceled_by_elapsed,omitempty"`
+	SlowByElapsed     map[string]SlowEmbeddingCounts    `json:"slow_by_elapsed,omitempty"`
 	RecordedFailures  map[int]*InferenceFailureDelivery `json:"recorded_failures,omitempty"`
 	Other5xxResponses *InferenceResponses               `json:"other_5xx_responses,omitempty"`
 	Other5xxFailures  *InferenceFailureDelivery         `json:"other_5xx_recorded_failures,omitempty"`
@@ -49,6 +50,60 @@ func (window *InferencePerformance) addCancellation(elapsed time.Duration, attem
 		counts.BeforeAttempt++
 	}
 	window.CanceledByElapsed[bucket] = counts
+}
+
+// SlowEmbeddingCounts describes completed POSTs in one elapsed-time range.
+// Each request belongs to one range, but its individual flags can overlap.
+// FirstResponseAtLeast20s uses the site's first final status, including
+// locally generated responses. A request without a status has no such sample.
+type SlowEmbeddingCounts struct {
+	Total                   int64 `json:"total"`
+	BeforeAttempt           int64 `json:"before_attempt,omitempty"`
+	NoStatus                int64 `json:"no_status,omitempty"`
+	FirstResponseAtLeast20s int64 `json:"first_response_ge_20s,omitempty"`
+	ServerErrors            int64 `json:"server_errors,omitempty"`
+	Canceled                int64 `json:"canceled,omitempty"`
+	CanceledServerErrors    int64 `json:"canceled_server_errors"`
+}
+
+func (window *InferencePerformance) addSlowEmbedding(result performanceResult, elapsed, first time.Duration, attempted bool) {
+	// Inclusive lower bounds. Keep even extremely long requests in the last bucket.
+	var bucket string
+	switch {
+	case elapsed < 20*time.Second:
+		return
+	case elapsed < 30*time.Second:
+		bucket = "20s-30s"
+	case elapsed < time.Minute:
+		bucket = "30s-60s"
+	case elapsed < 2*time.Minute:
+		bucket = "60s-120s"
+	default:
+		bucket = "120s+"
+	}
+	if window.SlowByElapsed == nil {
+		window.SlowByElapsed = make(map[string]SlowEmbeddingCounts)
+	}
+	counts := window.SlowByElapsed[bucket]
+	counts.Total++
+	if !attempted {
+		counts.BeforeAttempt++
+	}
+	if result.status == 0 {
+		counts.NoStatus++
+	} else if first >= 20*time.Second {
+		counts.FirstResponseAtLeast20s++
+	}
+	if result.failed {
+		counts.ServerErrors++
+		if result.canceled {
+			counts.CanceledServerErrors++
+		}
+	}
+	if result.canceled {
+		counts.Canceled++
+	}
+	window.SlowByElapsed[bucket] = counts
 }
 
 // The five origin buckets partition Total, including errors without a trusted
@@ -170,13 +225,16 @@ func (w *performanceWriter) ObserveErrorSource(status int, source, code string) 
 	w.inference.pending.Store(origin)
 }
 
-func (s *performanceSeries) addInference(result performanceResult, elapsed time.Duration) {
+func (s *performanceSeries) addInference(key performanceKey, result performanceResult, elapsed, first time.Duration) {
 	if s.inference == nil {
 		s.inference = &InferencePerformance{}
 	}
 	window := s.inference
 	attempts := result.inference.attempts.Load()
 	window.Attempts += attempts
+	if key.route == embeddingsPath && key.method == http.MethodPost {
+		window.addSlowEmbedding(result, elapsed, first, attempts > 0)
+	}
 	if result.canceled {
 		window.addCancellation(elapsed, attempts > 0)
 	}
