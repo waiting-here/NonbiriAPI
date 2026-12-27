@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
-import { useDebugV2 } from './useDebugV2';
+import { debugV2Keys, useDebugV2 } from './useDebugV2';
 import type { DebugObserverStatus } from './v2stream';
 import type { DebugEvent, DebugSessionMetadata, DebugTrace } from './v2types';
 
@@ -112,21 +112,27 @@ function renderDebugHook() {
       queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
     },
   });
+  queryClient.setQueryData(['user', 'session'], {
+    user: { id: '7', username: 'alice', effective_level: 1 },
+  });
   queryClients.add(queryClient);
   function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
   }
-  return { queryClient, ...renderHook(() => useDebugV2(), { wrapper: Wrapper }) };
+  return { queryClient, ...renderHook(() => useDebugV2('7'), { wrapper: Wrapper }) };
 }
 
 function requestSequence(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>): string[] {
+  for (const [, init] of fetchMock.mock.calls)
+    expect(new Headers(init?.headers).get('X-Expected-User-ID')).toBe('7');
   return fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? 'GET'} ${String(input)}`);
 }
 
 beforeEach(() => {
   controlledStreams = [];
   streamMocks.openDebugStream.mockReset();
-  streamMocks.openDebugStream.mockImplementation((onEvent, onStatus, onError) => {
+  streamMocks.openDebugStream.mockImplementation((accountId, onEvent, onStatus, onError) => {
+    expect(accountId).toBe('7');
     const controlled = { close: vi.fn(), onError, onEvent, onStatus };
     controlledStreams.push(controlled);
     onStatus('connecting');
@@ -283,6 +289,69 @@ describe('useDebugV2 authority and observer boundaries', () => {
         ([input, init]) => String(input) === '/api/debug/session/mode' && init?.method === 'PUT',
       ),
     ).toHaveLength(1);
+  });
+
+  it.each([true, false])(
+    'rejects stale account changes without retrying (stream %s)',
+    async (stream) => {
+      const fetchMock = vi.fn<typeof fetch>(async (_input, init) =>
+        init?.method === 'PUT'
+          ? jsonResponse({ error: { code: 'account_changed', message: 'changed' } }, 409)
+          : jsonResponse(SESSION),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const rendered = renderDebugHook();
+      await waitFor(() => expect(controlledStreams).toHaveLength(1));
+      act(() => controlledStreams[0]?.onEvent(snapshotEvent()));
+      expect(rendered.result.current.view.traces).toEqual([TRACE]);
+      if (stream) {
+        act(() => controlledStreams[0]?.onError(new ApiError('account_changed', 'changed', 409)));
+      } else {
+        await act(async () => rendered.result.current.setMode('live', SESSION.revision));
+      }
+      expect(rendered.result.current.view.traces).toEqual([]);
+      expect(rendered.result.current.view.session.active).toBe(false);
+      expect(controlledStreams[0]?.close).toHaveBeenCalledTimes(1);
+      expect(controlledStreams).toHaveLength(1);
+      expect(requestSequence(fetchMock)).toEqual(
+        stream
+          ? ['GET /api/debug/session']
+          : ['GET /api/debug/session', 'PUT /api/debug/session/mode'],
+      );
+    },
+  );
+
+  it.each([200, 401, 409])('ignores a late %s after the active account changes', async (status) => {
+    let finish!: (response: Response) => void;
+    const waiting = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) =>
+      init?.method === 'POST' ? waiting : jsonResponse(SESSION),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const rendered = renderDebugHook();
+    await waitFor(() => expect(controlledStreams).toHaveLength(1));
+    const next = { user: { id: '8', username: 'bob', effective_level: 1 } };
+    const other = { ...SESSION, id: oid('dbs_', 'B') };
+    await act(async () => {
+      const pending = rendered.result.current.replace(SESSION.revision, false);
+      rendered.queryClient.setQueryData(['user', 'session'], next);
+      rendered.queryClient.setQueryData(debugV2Keys.session('8'), other);
+      finish(
+        status === 200
+          ? jsonResponse({ ...SESSION, revision: '8' })
+          : errorResponse(status === 401 ? 401 : 409),
+      );
+      await pending;
+    });
+    expect(rendered.queryClient.getQueryData(['user', 'session'])).toEqual(next);
+    expect(rendered.queryClient.getQueryData(debugV2Keys.session('8'))).toEqual(other);
+    expect(rendered.queryClient.getQueryData(debugV2Keys.session('7'))).toEqual(SESSION);
+    expect(requestSequence(fetchMock)).toEqual([
+      'GET /api/debug/session',
+      'POST /api/debug/session/replace',
+    ]);
   });
 
   it.each([401, 403] as const)(

@@ -11,6 +11,7 @@ import { ApiError } from '@shared/query/http';
 import { formatDateTime } from '@shared/utils/datetime';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useUserSession } from '../data';
 import { RecordsHeader } from '../components/RecordsHeader';
 import '../features/debug/debug-v2.css';
 import { TestCommand } from '../features/debug/TestCommand';
@@ -367,8 +368,13 @@ function mutationErrorKey(error: unknown): string | null {
 type Confirmation = 'live' | 'stop' | 'replace' | null;
 
 export function DebugPage() {
+  const accountId = useUserSession(false).data?.user.id;
+  return accountId ? <AccountDebugPage key={accountId} accountId={accountId} /> : <LoadingState />;
+}
+
+function AccountDebugPage({ accountId }: { accountId: string }) {
   const { t } = useTranslation();
-  const debug = useDebugV2();
+  const debug = useDebugV2(accountId);
   const [searchParams] = useSearchState();
 
   const [confirmation, setConfirmation] = useState<Confirmation>(null);

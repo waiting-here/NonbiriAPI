@@ -1,50 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
 import { applyDebugEvent, initialDebugState } from './v2state';
 import { openDebugStream } from './v2stream';
 import { normalizeDebugSession } from './v2types';
 
-type Listener = EventListenerOrEventListenerObject;
-
-class MockEventSource {
-  static instances: MockEventSource[] = [];
-
-  readonly url: string;
-  readonly withCredentials: boolean;
-  closed = false;
-  onerror: ((event: Event) => void) | null = null;
-  onopen: ((event: Event) => void) | null = null;
-  private readonly listeners = new Map<string, Listener[]>();
-
-  constructor(url: string | URL, init?: EventSourceInit) {
-    this.url = String(url);
-    this.withCredentials = init?.withCredentials ?? false;
-    MockEventSource.instances.push(this);
-  }
-
-  addEventListener(type: string, listener: Listener | null): void {
-    if (!listener) return;
-    const listeners = this.listeners.get(type) ?? [];
-    listeners.push(listener);
-    this.listeners.set(type, listeners);
-  }
-
-  close(): void {
-    this.closed = true;
-  }
-
-  open(): void {
-    this.onopen?.(new Event('open'));
-  }
-
-  emit(type: string, data: string, lastEventId: string): void {
-    const event = new MessageEvent<string>(type, { data, lastEventId });
-    for (const listener of this.listeners.get(type) ?? []) {
-      if (typeof listener === 'function') listener(event);
-      else listener.handleEvent(event);
-    }
-  }
-}
+import { observeSessionChallenge } from '@shared/query/sessionChallenge';
 
 const NOW = 1_800_000_000;
 const oid = (prefix: string, seed = 'A') => `${prefix}${seed.repeat(21)}A`;
@@ -106,76 +66,145 @@ function snapshotWire() {
   };
 }
 
-function currentSource(): MockEventSource {
-  const source = MockEventSource.instances.at(-1);
-  if (!source) throw new Error('Expected a Debug EventSource instance.');
-  return source;
+const eventHeaders = { 'Content-Type': 'text/event-stream; charset=utf-8' };
+const frame = (id: string, kind: string, data: unknown) =>
+  `id: ${id}\nevent: ${kind}\ndata: ${JSON.stringify(data)}\n\n`;
+
+function open(fetchMock: typeof fetch, onEvent: Parameters<typeof openDebugStream>[1] = vi.fn()) {
+  vi.stubGlobal('fetch', fetchMock);
+  const onStatus = vi.fn();
+  const onError = vi.fn();
+  const stream = openDebugStream('7', onEvent, onStatus, onError);
+  return { stream, onEvent, onStatus, onError };
 }
 
-beforeEach(() => {
-  MockEventSource.instances = [];
-  vi.stubGlobal('EventSource', MockEventSource as unknown as typeof EventSource);
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
-describe('Debug v2 EventSource adapter', () => {
-  it('fails closed when the SSE id and envelope event_id disagree', () => {
-    const onEvent = vi.fn();
-    const onStatus = vi.fn();
-    const onError = vi.fn();
-    openDebugStream(onEvent, onStatus, onError);
-    const source = currentSource();
-
-    source.emit('gap', JSON.stringify(gapWire()), EVENT_B);
-
-    expect(source.closed).toBe(true);
+describe('Debug v2 event adapter', () => {
+  it.each([
+    ['mismatched id', frame(EVENT_B, 'gap', gapWire())],
+    ['wrong event kind', frame(EVENT_A, 'snapshot', gapWire())],
+    ['incomplete envelope', frame(EVENT_A, 'snapshot', { version: 2, event_id: EVENT_A })],
+    ['noncanonical id', frame('other', 'gap', { ...gapWire(), event_id: 'other' })],
+    ['repeated id', 'id: ' + EVENT_B + '\n' + frame(EVENT_A, 'gap', gapWire())],
+    ['oversized input', ':'.repeat(525_313)],
+    ['truncated JSON', 'id: ' + EVENT_A + '\nevent: gap\ndata: {\n\n'],
+    ['truncated frame', frame(EVENT_A, 'gap', gapWire()).trimEnd()],
+    ['invalid UTF-8', Uint8Array.of(255)],
+  ])('fails closed on %s', async (_label, body) => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn<typeof fetch>(
+      async () => new Response(body, { headers: eventHeaders }),
+    );
+    const { onEvent, onStatus, onError, stream } = open(fetchMock);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(onEvent).not.toHaveBeenCalled();
-    expect(onStatus.mock.calls.map(([status]) => status)).toEqual(['connecting', 'disconnected']);
+    expect(onStatus.mock.calls.flat()).toEqual(['connecting', 'connected', 'disconnected']);
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(ApiError);
     expect(onError.mock.calls[0]?.[0]).toMatchObject({ code: 'invalid_response', status: 200 });
+    stream.close();
+    expect(onStatus).toHaveBeenCalledTimes(3);
   });
 
-  it('fails closed when a named Debug event has a malformed envelope', () => {
-    const onEvent = vi.fn();
-    const onStatus = vi.fn();
-    const onError = vi.fn();
-    openDebugStream(onEvent, onStatus, onError);
-    const source = currentSource();
-
-    source.emit('snapshot', JSON.stringify({ version: 2, event_id: EVENT_A }), EVENT_A);
-
-    expect(source.closed).toBe(true);
-    expect(onEvent).not.toHaveBeenCalled();
-    expect(onStatus.mock.calls.map(([status]) => status)).toEqual(['connecting', 'disconnected']);
-    expect(onError).toHaveBeenCalledTimes(1);
-    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(ApiError);
-    expect(onError.mock.calls[0]?.[0]).toMatchObject({ code: 'invalid_response', status: 200 });
-  });
-
-  it('accepts a valid gap followed by its authoritative snapshot', () => {
+  it('accepts a valid gap and snapshot and resumes from the last accepted event', async () => {
+    vi.useFakeTimers();
     let state = initialDebugState(normalizeDebugSession(sessionWire()));
-    const observedKinds: string[] = [];
-    const onStatus = vi.fn();
-    const onError = vi.fn();
-    openDebugStream((event) => {
-      observedKinds.push(event.kind);
+    const observed: (string | null)[] = [];
+    const frameBytes = new TextEncoder().encode(
+      ': ready\r\n\r\n' +
+        frame(EVENT_A, 'gap', gapWire()) +
+        frame(EVENT_B, 'snapshot', snapshotWire()),
+    );
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              for (let i = 0; i < frameBytes.length; i += 23)
+                controller.enqueue(frameBytes.slice(i, i + 23));
+              controller.close();
+            },
+          }),
+          { headers: eventHeaders },
+        ),
+      )
+      .mockImplementation(() => new Promise<Response>(() => {}));
+    const { stream, onStatus, onError } = open(fetchMock, (event) => {
       state = applyDebugEvent(state, event);
-    }, onStatus, onError);
-    const source = currentSource();
-
-    expect(source.url).toBe('/api/debug/events');
-    expect(source.withCredentials).toBe(true);
-    source.open();
-    source.emit('gap', JSON.stringify(gapWire()), EVENT_A);
-    expect(state.gap).toBe('ring_evicted');
-
-    source.emit('snapshot', JSON.stringify(snapshotWire()), EVENT_B);
-
-    expect(observedKinds).toEqual(['gap', 'snapshot']);
-    expect(state.gap).toBeNull();
+      observed.push(state.gap);
+    });
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(observed).toEqual(['ring_evicted', null]);
     expect(state.session).toEqual(normalizeDebugSession(sessionWire(EVENT_B)));
-    expect(source.closed).toBe(false);
     expect(onError).not.toHaveBeenCalled();
-    expect(onStatus.mock.calls.map(([status]) => status)).toEqual(['connecting', 'connected']);
+    expect(onStatus.mock.calls.flat()).toEqual(['connecting', 'connected', 'reconnecting']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [url, init] of fetchMock.mock.calls) {
+      expect(url).toBe('/api/debug/events');
+      expect(init?.credentials).toBe('same-origin');
+      const headers = new Headers(init?.headers);
+      expect(headers.get('Accept')).toBe('text/event-stream');
+      expect(headers.get('X-Expected-User-ID')).toBe('7');
+    }
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).has('Last-Event-ID')).toBe(false);
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get('Last-Event-ID')).toBe(EVENT_B);
+    stream.close();
+    expect(fetchMock.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it.each([
+    [409, 'account_changed'],
+    [401, 'unauthorized'],
+    [403, 'forbidden'],
+  ] as const)('stops on %s without automatic retries', async (status, code) => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+    const release = observeSessionChallenge(() => notify);
+    try {
+      const fetchMock = vi.fn<typeof fetch>(
+        async () =>
+          new Response(JSON.stringify({ error: { code, message: 'denied' } }), {
+            status,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      );
+      const { stream, onError, onEvent } = open(fetchMock);
+      await vi.advanceTimersByTimeAsync(15_000);
+      window.dispatchEvent(new Event('focus'));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(onEvent).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status, code }));
+      if (status === 409) expect(notify).toHaveBeenCalledWith('account_changed');
+      stream.close();
+    } finally {
+      release();
+    }
+  });
+
+  it('ignores an account change returned after unmount', async () => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+    const release = observeSessionChallenge(() => notify);
+    try {
+      const { stream, onError, onEvent } = open(
+        async () =>
+          new Response(JSON.stringify({ error: { code: 'account_changed', message: 'denied' } }), {
+            status: 409,
+          }),
+      );
+      stream.close();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(onError).not.toHaveBeenCalled();
+      expect(onEvent).not.toHaveBeenCalled();
+      expect(notify).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
   });
 });

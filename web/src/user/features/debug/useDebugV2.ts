@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { clearStationSession } from '@shared/charityManagement';
-import { ApiError, isForbidden, isUnauthorized } from '@shared/query/http';
+import { ApiError, isAccountChanged, isForbidden, isUnauthorized } from '@shared/query/http';
 import { conflictOrUnknown, operationKey } from '@shared/operations/api';
 import { applyDebugEvent, initialDebugState, type DebugViewState } from './v2state';
 import {
@@ -14,7 +14,24 @@ import {
 import { openDebugStream, type DebugObserverStatus, type DebugStream } from './v2stream';
 import type { DebugMode, DebugSessionMetadata } from './v2types';
 
-export const debugV2Keys = { session: ['user', 'operations', 'debug', 'session'] as const };
+export const debugV2Keys = {
+  session: (accountId: string) => ['user', 'operations', 'debug', 'session', accountId] as const,
+};
+
+export function useCurrentDebugAccount(accountId: string) {
+  const client = useQueryClient();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return useCallback(() => {
+    const session = client.getQueryData<{ user: { id: string } }>(['user', 'session']);
+    return mounted.current && session?.user.id === accountId;
+  }, [accountId, client]);
+}
 
 type MutationIntent =
   | { kind: 'start' }
@@ -26,11 +43,12 @@ function signature(intent: MutationIntent): string {
   return JSON.stringify(intent);
 }
 
-export function useDebugV2() {
+export function useDebugV2(accountId: string) {
+  const currentAccount = useCurrentDebugAccount(accountId);
   const client = useQueryClient();
   const authority = useQuery({
-    queryKey: debugV2Keys.session,
-    queryFn: getDebugSession,
+    queryKey: debugV2Keys.session(accountId),
+    queryFn: ({ signal }) => getDebugSession(accountId, signal),
     retry: false,
   });
   const viewRef = useRef<DebugViewState>(initialDebugState());
@@ -43,7 +61,6 @@ export function useDebugV2() {
   const streamRef = useRef<DebugStream | null>(null);
   const streamGenerationRef = useRef(0);
   const intentRef = useRef<{ signature: string; key: string } | null>(null);
-  const mountedRef = useRef(true);
 
   const disconnect = useCallback(() => {
     streamGenerationRef.current += 1;
@@ -72,15 +89,19 @@ export function useDebugV2() {
     streamGenerationRef.current = generation;
     let terminal = false;
     const stream = openDebugStream(
+      accountId,
       (event) => {
-        if (!mountedRef.current || generation !== streamGenerationRef.current) return;
+        if (!currentAccount() || generation !== streamGenerationRef.current) return;
         try {
           commitView(applyDebugEvent(viewRef.current, event));
           if (event.kind === 'session_end') {
             streamRef.current?.close();
             streamRef.current = null;
             streamGenerationRef.current += 1;
-            void client.invalidateQueries({ queryKey: debugV2Keys.session, exact: true });
+            void client.invalidateQueries({
+              queryKey: debugV2Keys.session(accountId),
+              exact: true,
+            });
           }
         } catch (error) {
           setStreamError(error);
@@ -88,11 +109,16 @@ export function useDebugV2() {
         }
       },
       (status) => {
-        if (mountedRef.current && generation === streamGenerationRef.current) setObserver(status);
+        if (currentAccount() && generation === streamGenerationRef.current) setObserver(status);
       },
       (error) => {
-        if (!mountedRef.current || generation !== streamGenerationRef.current) return;
+        if (!currentAccount() || generation !== streamGenerationRef.current) return;
         terminal = true;
+        if (isUnauthorized(error) || isForbidden(error) || isAccountChanged(error)) {
+          clearSensitive();
+          if (isUnauthorized(error)) clearStationSession(client, 'steward');
+          return;
+        }
         streamRef.current?.close();
         streamRef.current = null;
         setObserver('disconnected');
@@ -101,12 +127,18 @@ export function useDebugV2() {
     );
     if (terminal || generation !== streamGenerationRef.current) stream.close();
     else streamRef.current = stream;
-  }, [client, commitView, disconnect, view.session.active]);
+  }, [
+    accountId,
+    clearSensitive,
+    client,
+    commitView,
+    currentAccount,
+    disconnect,
+    view.session.active,
+  ]);
 
   useEffect(() => {
-    mountedRef.current = true;
     return () => {
-      mountedRef.current = false;
       streamGenerationRef.current += 1;
       streamRef.current?.close();
       streamRef.current = null;
@@ -150,11 +182,16 @@ export function useDebugV2() {
   /* eslint-disable react-hooks/set-state-in-effect -- Final authentication loss must erase captured request bodies immediately. */
   useEffect(() => {
     // Authentication loss must immediately close the live observer and erase captured request bodies.
-    if (isUnauthorized(authority.error) || isForbidden(authority.error)) {
+    if (
+      currentAccount() &&
+      (isUnauthorized(authority.error) ||
+        isForbidden(authority.error) ||
+        isAccountChanged(authority.error))
+    ) {
       clearSensitive();
       if (isUnauthorized(authority.error)) clearStationSession(client, 'steward');
     }
-  }, [authority.error, clearSensitive, client]);
+  }, [authority.error, clearSensitive, client, currentAccount]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const reconcile = useCallback(async () => {
@@ -168,7 +205,7 @@ export function useDebugV2() {
 
   const run = useCallback(
     async (intent: MutationIntent) => {
-      if (mutating) return;
+      if (mutating || !currentAccount()) return;
       setMutating(true);
       setMutationError(null);
       const intentSignature = signature(intent);
@@ -177,32 +214,41 @@ export function useDebugV2() {
       intentRef.current = { signature: intentSignature, key };
       try {
         let result: DebugSessionMetadata = { active: false };
-        if (intent.kind === 'start') result = await startDebugSession(key);
+        if (intent.kind === 'start') result = await startDebugSession(accountId, key);
         else if (intent.kind === 'mode')
-          result = await changeDebugMode(intent.mode, intent.revision, key);
+          result = await changeDebugMode(accountId, intent.mode, intent.revision, key);
         else if (intent.kind === 'replace')
-          result = await replaceDebugSession(intent.revision, intent.confirm, key);
-        else await stopDebugSession(intent.revision, intent.confirm, key);
-        if (!mountedRef.current) return;
+          result = await replaceDebugSession(accountId, intent.revision, intent.confirm, key);
+        else await stopDebugSession(accountId, intent.revision, intent.confirm, key);
+        if (!currentAccount()) return;
         intentRef.current = null;
         disconnect();
         setStreamError(null);
         commitView(initialDebugState(result));
-        client.setQueryData(debugV2Keys.session, result);
+        client.setQueryData(debugV2Keys.session(accountId), result);
       } catch (error) {
-        if (!mountedRef.current) return;
+        if (!currentAccount()) return;
         setMutationError(error);
-        if (isUnauthorized(error) || isForbidden(error)) {
+        if (isUnauthorized(error) || isForbidden(error) || isAccountChanged(error)) {
           clearSensitive();
           if (isUnauthorized(error)) clearStationSession(client, 'steward');
         } else if (conflictOrUnknown(error)) {
           await reconcile();
         }
       } finally {
-        if (mountedRef.current) setMutating(false);
+        if (currentAccount()) setMutating(false);
       }
     },
-    [clearSensitive, client, commitView, disconnect, mutating, reconcile],
+    [
+      accountId,
+      clearSensitive,
+      client,
+      commitView,
+      currentAccount,
+      disconnect,
+      mutating,
+      reconcile,
+    ],
   );
 
   return {

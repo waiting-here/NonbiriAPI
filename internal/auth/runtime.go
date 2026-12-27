@@ -421,7 +421,7 @@ func reportsAccountChange(path string) bool {
 	case "/api/checkin", "/api/checkin/game", "/api/events":
 		return true
 	}
-	for _, root := range [...]string{"/api/games", "/api/attendance", "/api/rewards", "/api/activities"} {
+	for _, root := range [...]string{"/api/games", "/api/attendance", "/api/rewards", "/api/activities", "/api/debug"} {
 		if path == root || strings.HasPrefix(path, root+"/") {
 			return true
 		}

@@ -1,4 +1,4 @@
-import { parseErrorBody, stationHeaders } from '@shared/query/http';
+import { ApiError, parseErrorBody, stationHeaders } from '@shared/query/http';
 import { captureSessionChallenge } from '@shared/query/sessionChallenge';
 
 export type AccountEventName = 'snapshot' | 'delta' | 'gap';
@@ -6,6 +6,8 @@ type StreamFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Res
 
 export function supportsAccountStream() {
   return (
+    typeof AbortController !== 'undefined' &&
+    typeof TextEncoder !== 'undefined' &&
     typeof ReadableStream !== 'undefined' &&
     typeof ReadableStream.prototype.getReader === 'function' &&
     typeof TextDecoder !== 'undefined' &&
@@ -33,12 +35,12 @@ const RECONNECT_CEILINGS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const;
 const SSE_CONTENT_TYPE = /^text\/event-stream(?:\s*;\s*charset=utf-8)?$/i;
 
 interface SSERecord {
-  eventName: AccountEventName;
+  eventName: string;
   data: string;
   id: string;
 }
 
-class MalformedAccountEventStreamError extends Error {}
+class InvalidEventStreamError extends Error {}
 
 function nextSSERecordBoundary(buffer: string): { start: number; end: number } | null {
   let earliest: { start: number; end: number } | null = null;
@@ -62,23 +64,19 @@ function parseSSERecord(record: string): SSERecord | null {
     let value = separator < 0 ? '' : line.slice(separator + 1);
     if (value.startsWith(' ')) value = value.slice(1);
     if (!['id', 'event', 'data'].includes(field) || values.has(field)) {
-      throw new MalformedAccountEventStreamError('Invalid SSE control field.');
+      throw new InvalidEventStreamError('Invalid SSE control field.');
     }
     values.set(field, value);
   }
   if (!hasField) return null;
   if (values.size !== 3) {
-    throw new MalformedAccountEventStreamError('Incomplete SSE record.');
+    throw new InvalidEventStreamError('Incomplete SSE record.');
   }
   const id = values.get('id');
   const eventName = values.get('event');
   const data = values.get('data');
-  if (
-    !isCanonicalSSEID(id) ||
-    (eventName !== 'snapshot' && eventName !== 'delta' && eventName !== 'gap') ||
-    data === undefined
-  ) {
-    throw new MalformedAccountEventStreamError('Invalid SSE record identity.');
+  if (!id || !eventName || data === undefined) {
+    throw new InvalidEventStreamError('Invalid SSE record identity.');
   }
   return { eventName, data, id };
 }
@@ -86,6 +84,7 @@ function parseSSERecord(record: string): SSERecord | null {
 async function consumeAccountEventStream(
   response: Response,
   signal: AbortSignal,
+  maxRecordBytes: number,
   onRecord: (record: SSERecord) => void,
   onHeartbeat: () => void,
 ): Promise<void> {
@@ -95,31 +94,39 @@ async function consumeAccountEventStream(
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
+  const encoder = new TextEncoder();
+  const decode = (bytes?: Uint8Array) => {
+    try {
+      return decoder.decode(bytes, { stream: bytes !== undefined });
+    } catch {
+      throw new InvalidEventStreamError('Invalid event stream encoding.');
+    }
+  };
   let buffer = '';
   try {
     while (!signal.aborted) {
       const { value, done } = await reader.read();
       if (done || signal.aborted) break;
-      buffer += decoder.decode(value, { stream: true });
+      buffer += decode(value);
       let boundary = nextSSERecordBoundary(buffer);
       while (boundary && !signal.aborted) {
         const recordText = buffer.slice(0, boundary.start);
         buffer = buffer.slice(boundary.end);
-        if (new TextEncoder().encode(recordText).byteLength > MAX_SSE_RECORD_BYTES) {
-          throw new MalformedAccountEventStreamError('Oversized SSE record.');
+        if (encoder.encode(recordText).byteLength > maxRecordBytes) {
+          throw new InvalidEventStreamError('Oversized SSE record.');
         }
         const record = parseSSERecord(recordText);
         if (record) onRecord(record);
         else onHeartbeat();
         boundary = nextSSERecordBoundary(buffer);
       }
-      if (new TextEncoder().encode(buffer).byteLength > MAX_SSE_RECORD_BYTES) {
-        throw new MalformedAccountEventStreamError('Oversized incomplete SSE record.');
+      if (encoder.encode(buffer).byteLength > maxRecordBytes) {
+        throw new InvalidEventStreamError('Oversized incomplete SSE record.');
       }
     }
-    buffer += decoder.decode();
+    buffer += decode();
     if (buffer.trim() !== '') {
-      throw new MalformedAccountEventStreamError('Truncated SSE record.');
+      throw new InvalidEventStreamError('Truncated SSE record.');
     }
   } finally {
     await reader.cancel().catch(() => undefined);
@@ -136,40 +143,44 @@ function reconnectDelay(attempt: number, random: () => number): number {
   return Math.floor(ceiling * (0.8 + bounded * 0.2));
 }
 
-export function connectAccountStream(
-  options: AccountStreamOptions,
-  receive: (record: SSERecord) => 'replace' | 'ignore' | 'gap' | 'malformed',
-): () => void {
+interface BoundEventStreamOptions {
+  path: '/api/events' | '/api/debug/events';
+  account: string;
+  maxRecordBytes: number;
+  fetchStream?: StreamFetch;
+  random?: () => number;
+  onConnecting?: () => void;
+  onOpen?: () => void;
+  onHealthy?: () => void;
+  onDisconnect: () => void;
+  // Validate the identity and payload before accepting a replay cursor.
+  onRecord: (record: SSERecord) => 'healthy' | 'skip' | 'invalid' | 'end';
+  onMalformed: () => 'stop' | 'retry';
+  onDenied?: (error: ApiError) => void;
+}
+
+export function connectBoundEventStream(options: BoundEventStreamOptions): () => void {
   const fetchStream = options.fetchStream ?? fetch;
   const random = options.random ?? Math.random;
   let closed = false;
-  let disconnected = false;
   let reconnectAttempt = 0;
   let reconnectTimer: number | null = null;
   let activeController: AbortController | null = null;
   let lastEventId: string | null = null;
   const healthy = () => {
     reconnectAttempt = 0;
-    disconnected = false;
-    options.onConnectionChange?.('connected');
+    options.onHealthy?.();
   };
 
   const handle = (record: SSERecord) => {
-    // Advancing a structurally valid cursor before payload reconciliation
-    // prevents one malformed payload from replaying forever. The required GET
-    // supplies authority for the skipped record.
-    lastEventId = record.id;
-    const result = receive(record);
-    if (result === 'replace') healthy();
-    else if (result !== 'ignore') options.onResync(result);
-  };
-
-  const markDisconnected = () => {
-    options.onConnectionChange?.('disconnected');
-    if (!disconnected) {
-      disconnected = true;
-      options.onResync('disconnect');
+    const result = options.onRecord(record);
+    if (result === 'invalid') throw new InvalidEventStreamError('Invalid event.');
+    if (result === 'end') {
+      close();
+      return;
     }
+    lastEventId = record.id;
+    if (result === 'healthy') healthy();
   };
 
   let openStream = () => undefined;
@@ -185,13 +196,13 @@ export function connectAccountStream(
 
   openStream = () => {
     if (closed || activeController !== null) return;
-    options.onConnectionChange?.('connecting');
+    options.onConnecting?.();
     const controller = new AbortController();
     activeController = controller;
-    const challenge = captureSessionChallenge('/api/events');
+    const challenge = captureSessionChallenge(options.path);
     const headers = stationHeaders({ 'X-Expected-User-ID': options.account }, 'text/event-stream');
     if (lastEventId) headers.set('Last-Event-ID', lastEventId);
-    void fetchStream('/api/events', {
+    void fetchStream(options.path, {
       method: 'GET',
       headers,
       credentials: 'same-origin',
@@ -200,12 +211,22 @@ export function connectAccountStream(
     })
       .then(async (response) => {
         if (closed || controller.signal.aborted) return;
-        if (response.status === 409) {
+        if (
+          response.status === 409 ||
+          (options.onDenied && [401, 403, 404].includes(response.status))
+        ) {
           const detail = await parseErrorBody(response);
           if (closed || controller.signal.aborted) return;
-          if (detail?.code === 'account_changed') {
-            closed = true;
-            challenge(response.status, detail.code);
+          if (detail?.code === 'account_changed' || options.onDenied) {
+            close();
+            challenge(response.status, detail?.code);
+            options.onDenied?.(
+              new ApiError(
+                detail?.code ?? 'http_error',
+                'The event stream is unavailable.',
+                response.status,
+              ),
+            );
             return;
           }
         }
@@ -213,21 +234,29 @@ export function connectAccountStream(
           !response.ok ||
           !SSE_CONTENT_TYPE.test(response.headers.get('Content-Type')?.trim() ?? '')
         ) {
+          void response.body?.cancel().catch(() => undefined);
           throw new Error('The account event stream could not be opened.');
         }
         const openedAt = Date.now();
-        await consumeAccountEventStream(response, controller.signal, handle, () => {
-          if (Date.now() - openedAt >= 15_000) healthy();
-        });
+        options.onOpen?.();
+        await consumeAccountEventStream(
+          response,
+          controller.signal,
+          options.maxRecordBytes,
+          handle,
+          () => {
+            if (Date.now() - openedAt >= 15_000) healthy();
+          },
+        );
       })
       .catch((error: unknown) => {
         if (closed || controller.signal.aborted) return;
-        if (error instanceof MalformedAccountEventStreamError) options.onResync('malformed');
+        if (error instanceof InvalidEventStreamError && options.onMalformed() === 'stop') close();
       })
       .finally(() => {
         if (activeController === controller) activeController = null;
         if (closed || controller.signal.aborted) return;
-        markDisconnected();
+        options.onDisconnect();
         scheduleReconnect();
       });
   };
@@ -244,12 +273,59 @@ export function connectAccountStream(
   window.addEventListener('focus', reconnectNow);
   openStream();
 
-  return () => {
+  return close;
+
+  function close() {
     closed = true;
     window.removeEventListener('online', reconnectNow);
     window.removeEventListener('focus', reconnectNow);
     if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
     activeController?.abort();
     activeController = null;
-  };
+  }
+}
+
+export function connectAccountStream(
+  options: AccountStreamOptions,
+  receive: (
+    record: SSERecord & { eventName: AccountEventName },
+  ) => 'replace' | 'ignore' | 'gap' | 'malformed',
+): () => void {
+  let disconnected = false;
+  return connectBoundEventStream({
+    path: '/api/events',
+    account: options.account,
+    maxRecordBytes: MAX_SSE_RECORD_BYTES,
+    fetchStream: options.fetchStream,
+    random: options.random,
+    onConnecting: () => options.onConnectionChange?.('connecting'),
+    onHealthy: () => {
+      disconnected = false;
+      options.onConnectionChange?.('connected');
+    },
+    onRecord: ({ id, eventName, data }) => {
+      if (
+        !isCanonicalSSEID(id) ||
+        (eventName !== 'snapshot' && eventName !== 'delta' && eventName !== 'gap')
+      )
+        return 'invalid';
+      const result = receive({ id, eventName, data });
+      if (result === 'replace') return 'healthy';
+      // With a structurally valid ID, reconcile the skipped payload by GET
+      // instead of replaying the same invalid payload on every connection.
+      if (result !== 'ignore') options.onResync(result);
+      return 'skip';
+    },
+    onMalformed: () => {
+      options.onResync('malformed');
+      return 'retry';
+    },
+    onDisconnect: () => {
+      options.onConnectionChange?.('disconnected');
+      if (!disconnected) {
+        disconnected = true;
+        options.onResync('disconnect');
+      }
+    },
+  });
 }

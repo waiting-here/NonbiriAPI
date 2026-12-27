@@ -14,10 +14,13 @@ afterEach(() => {
 describe('v1.5.0 usability batch 2 shell components', () => {
   it('shows active debug warning off /debug and confirms before stopping in-flight requests', async () => {
     const stopCalls: { body: unknown }[] = [];
+    const accounts: (string | null)[] = [];
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input), window.location.origin);
+        if (url.pathname.startsWith('/api/debug/'))
+          accounts.push(new Headers(init?.headers).get('X-Expected-User-ID'));
         if (url.pathname === '/api/debug/session' && (init?.method ?? 'GET') === 'GET') {
           return new Response(
             JSON.stringify({
@@ -57,6 +60,9 @@ describe('v1.5.0 usability batch 2 shell components', () => {
       role: 'user',
       route: '/models',
     });
+    view.queryClient.setQueryData(['user', 'session'], {
+      user: { id: '7', username: 'alice', effective_level: 1 },
+    });
     expect(await screen.findByText(userEn.user.debug.banner.activeLive)).toBeVisible();
     expect(screen.getByRole('link', { name: userEn.user.debug.banner.openDebug })).toHaveAttribute(
       'href',
@@ -68,6 +74,7 @@ describe('v1.5.0 usability batch 2 shell components', () => {
       screen.getByRole('button', { name: userEn.user.debug.confirm.stopAction }),
     );
     await waitFor(() => expect(stopCalls).toHaveLength(1));
+    expect(accounts).toEqual(['7', '7']);
     expect(stopCalls[0]?.body).toEqual({
       expected_revision: '4',
       confirm_inflight: true,

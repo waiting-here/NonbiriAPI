@@ -1,3 +1,4 @@
+import { connectBoundEventStream, supportsAccountStream } from '@shared/query/accountStream';
 import { ApiError } from '@shared/query/http';
 import { normalizeDebugEvent, type DebugEvent } from './v2types';
 
@@ -8,39 +9,61 @@ export interface DebugStream {
 }
 
 export function openDebugStream(
+  accountId: string,
   onEvent: (event: DebugEvent) => void,
   onStatus: (status: DebugObserverStatus) => void,
   onError: (error: unknown) => void,
 ): DebugStream {
-  const source = new EventSource('/api/debug/events', { withCredentials: true });
   let closed = false;
-  onStatus('connecting');
-  source.onopen = () => onStatus('connected');
-  source.onerror = () => {
-    if (!closed) onStatus('reconnecting');
+  const disconnected = () => {
+    if (closed) return;
+    closed = true;
+    onStatus('disconnected');
   };
-  const receive = (message: MessageEvent<string>) => {
-    try {
-      const event = normalizeDebugEvent(JSON.parse(message.data) as unknown);
-      if (message.lastEventId !== event.event_id) {
-        throw new ApiError('invalid_response', 'The Debug event identity did not match its SSE id.', 200);
-      }
-      onEvent(event);
-    } catch (error) {
-      closed = true;
-      source.close();
-      onStatus('disconnected');
-      onError(error);
-    }
-  };
-  for (const kind of ['snapshot', 'trace_upsert', 'gap', 'session_end']) {
-    source.addEventListener(kind, receive as EventListener);
+  function fail(error: ApiError) {
+    disconnected();
+    onError(error);
   }
+
+  onStatus('connecting');
+  if (!supportsAccountStream()) {
+    fail(new ApiError('stream_unavailable', 'Streaming responses are unavailable.', 0));
+    return { close: disconnected };
+  }
+
+  const maxEventBytes = 512 * 1024;
+  const stop = connectBoundEventStream({
+    path: '/api/debug/events',
+    account: accountId,
+    maxRecordBytes: maxEventBytes + 1024,
+    onOpen: () => onStatus('connected'),
+    onDisconnect: () => onStatus('reconnecting'),
+    onDenied: fail,
+    onRecord: ({ eventName, id, data }) => {
+      let event: DebugEvent;
+      try {
+        if (new TextEncoder().encode(data).byteLength > maxEventBytes) return 'invalid';
+        event = normalizeDebugEvent(JSON.parse(data) as unknown);
+      } catch {
+        return 'invalid';
+      }
+      if (event.event_id !== id || event.kind !== eventName) return 'invalid';
+      onEvent(event);
+      if (event.kind === 'session_end') {
+        disconnected();
+        return 'end';
+      }
+      return 'healthy';
+    },
+    onMalformed: () => {
+      fail(new ApiError('invalid_response', 'Invalid Debug event.', 200));
+      return 'stop';
+    },
+  });
   return {
     close: () => {
-      closed = true;
-      source.close();
-      onStatus('disconnected');
+      stop();
+      disconnected();
     },
   };
 }
