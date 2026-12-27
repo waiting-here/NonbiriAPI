@@ -1938,6 +1938,41 @@ for (const scenario of [
   });
 }
 
+for (const station of ['admin', 'user'] as const) {
+  test(
+    'loading a delayed donation page fits at high zoom on ' + station,
+    async ({ context, page }) => {
+      const setup = await prepareStation(context, page, station, 1280);
+      const gate = detailGate();
+      const state = initialState({ listGate: gate });
+      await installManagementRoutes(page, station, state);
+      const path = station === 'admin' ? '/charity?' : '/steward?tab=charity&';
+      try {
+        await page.goto(
+          setup.origin + path + 'charity_section=donations&donations_page=2&donations_page_size=10',
+        );
+        await expect.poll(() => state.listReads.length).toBeGreaterThan(0);
+        const loading = page.locator('main .nb-state:has(.loading-dot)').first();
+        await expect(loading).toBeVisible();
+        await withEnlargedView(page, 320, 'both', async () => {
+          await expectControlsInFrame(
+            loading.locator('.nb-state__icon, .loading-dot, .nb-state__body > span:last-child'),
+            '.nb-state',
+          );
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+          ).toBeLessThanOrEqual(1);
+        });
+      } finally {
+        gate.release();
+      }
+      await expect(donationListRow(page)).toBeVisible();
+      await expect(page.locator('main .loading-dot')).toHaveCount(0);
+      setup.consoleGuard.assertNone();
+    },
+  );
+}
+
 test('semantic donation detail navigation leaves the trigger and enters the viewport', async ({
   context,
   page,

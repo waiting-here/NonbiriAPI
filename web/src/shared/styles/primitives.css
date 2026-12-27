@@ -105,6 +105,21 @@
   overflow-wrap: anywhere;
 }
 
+.nb-state--loading {
+  display: flex;
+  flex-wrap: wrap;
+  padding-inline: min(5%, calc(var(--nb-space-6) * var(--nb-density-factor)));
+}
+.nb-state--loading .nb-state__body {
+  flex: 1 1 min(100%, 9rem);
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.nb-state--loading .nb-state__icon,
+.nb-state--loading .nb-state__body > span:last-child {
+  max-width: 100%;
+}
+
 /* Illustrated states: the drawing replaces the icon tile. */
 .nb-state .nb-state__icon.nb-state__art {
   width: auto;

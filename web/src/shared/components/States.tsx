@@ -87,7 +87,7 @@ export function LoadingState({ label }: { label?: string }) {
   const { t } = useTranslation();
   const long = useLongPending(true);
   return (
-    <div className="state-panel nb-state" role="status" aria-live="polite">
+    <div className="state-panel nb-state nb-state--loading" role="status" aria-live="polite">
       <span className="nb-state__icon">
         <Icon name="spark" />
       </span>
