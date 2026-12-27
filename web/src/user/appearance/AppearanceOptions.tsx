@@ -54,8 +54,9 @@ export function AppearanceOptions({
       setChoice(appearance?.state.selected ?? 'default');
       setError(null);
     }
-    previousOpen.current = open;
-  }, [open, appearance?.state.selected]);
+    // Viewing the current scene only hides the sheet. Its selection is still a draft.
+    previousOpen.current = open || requestedScene !== undefined;
+  }, [open, requestedScene, appearance?.state.selected]);
   if (!appearance) return null;
   const english = i18n.language.startsWith('en');
   const moment = momentByKey.get(appearance.state.moment ?? '') ?? defaultMoment;
@@ -68,6 +69,7 @@ export function AppearanceOptions({
     <div className="nb-appearance-control">
       <Sheet
         open={open}
+        keepMounted={requestedScene !== undefined}
         title={t('user.appearance.title')}
         description={t('user.appearance.description')}
         closeLabel={t('common.close')}

@@ -187,6 +187,56 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         guard.assertNone();
       });
 
+test('looking at the current background preserves the unconfirmed appearance until dismissal', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await appearanceFixtures(page, 'wandering', 'cover:h', 'user');
+  let saves = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/appearance' && request.method() !== 'GET')
+      saves++;
+  });
+  await page.goto(USER_ORIGIN + '/activities');
+  const open = page.getByRole('button', { name: 'Appearance', exact: true });
+  await open.click();
+  const panel = page.getByRole('dialog', { name: 'Appearance', exact: true });
+  const current = panel.locator('[data-preview="wandering"] input');
+  const alternative = panel.locator('[data-preview="celestial"] input');
+  await expect(current).toBeChecked();
+  await alternative.check();
+  await expect(alternative).toBeChecked();
+  const look = panel.getByRole('button', { name: 'View background' });
+  await look.click();
+  const viewer = page.getByRole('dialog', { name: 'View background' });
+  await expect(viewer).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'wandering');
+  await page.keyboard.press('Escape');
+  await expect(look).toBeFocused();
+  await expect(look).toBeInViewport({ ratio: 0.99 });
+  await expect(alternative).toBeChecked();
+  const moments = panel.locator('[data-preview="heart-moment"] input');
+  await moments.check();
+  const choice = panel.locator('input[name="heart-moment"][value="cover:permanent"]');
+  await choice.check();
+  const search = panel.locator('.nb-moment-picker input:not([type="radio"])').first();
+  await search.fill('no matching design');
+  await look.click();
+  await expect(viewer).toBeVisible();
+  await viewer.getByRole('button', { name: 'Return to page' }).click();
+  await expect(moments).toBeChecked();
+  await expect(search).toHaveValue('no matching design');
+  await search.fill('');
+  await expect(choice).toBeChecked();
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await open.click();
+  await expect(current).toBeChecked();
+  expect(saves).toBe(0);
+});
+
 test('enlarged background viewer fits the entire artwork and keeps both controls operable', async ({
   page,
 }) => {
