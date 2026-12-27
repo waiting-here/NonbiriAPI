@@ -17,12 +17,12 @@ export function ArtworkStage({
   const { playback } = useBackgroundPlayback();
   useLayoutEffect(() => {
     const stage = node.current!;
-    const header = stage.parentElement?.querySelector(':scope > .nb-user-header');
+    const header = stage.parentElement?.querySelector<HTMLElement>(':scope > .nb-user-header');
     let observer: ResizeObserver | undefined;
     let resume: number | undefined;
     const measure = () => {
       if (header) {
-        const height = header.getBoundingClientRect().height + 'px';
+        const height = header.offsetHeight + 'px';
         if (height !== stage.style.getPropertyValue('--nb-art-header-height')) {
           // Both elements are siblings. Resizing the stage during delivery of
           // the header measurement would queue another same-depth notification.
@@ -38,9 +38,19 @@ export function ArtworkStage({
         }
       }
       const rect = stage.getBoundingClientRect();
-      const w = rect.width || innerWidth,
-        h = rect.height || innerHeight;
-      setSize((old) => (old[0] === w && old[1] === h ? old : [w, h]));
+      const width = rect.width || innerWidth;
+      const height = rect.height || innerHeight;
+      const css = getComputedStyle(stage);
+      const layoutWidth = Number.parseFloat(css.width) || width;
+      const layoutHeight = Number.parseFloat(css.height) || height;
+      setSize((old) =>
+        old.layout[0] === layoutWidth &&
+        old.layout[1] === layoutHeight &&
+        old.rendered[0] === width &&
+        old.rendered[1] === height
+          ? old
+          : { layout: [layoutWidth, layoutHeight], rendered: [width, height] },
+      );
     };
     measure();
     // The viewer and the workspace share the same layers. Fit them to the new

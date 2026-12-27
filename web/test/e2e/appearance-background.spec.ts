@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import {
   collectConsoleViolations,
@@ -185,6 +186,73 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         }
         guard.assertNone();
       });
+
+for (const [path, ready] of [
+  ['/activities', '.loan-card select'],
+  ['/keys', '.api-key-summary .nb-stack strong'],
+]) {
+  test('portrait artwork gives enlarged content its own row on ' + path, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await appearanceFixtures(page, 'amber', 'cover:h', 'user');
+    await page.goto(USER_ORIGIN + path);
+    await expect(page.locator(ready).first()).toBeVisible();
+    const art = page.locator('.nb-art-stage');
+    const main = page.locator('main');
+    const actor = art.locator('.nb-amber-still-character');
+    await expect(actor).toBeVisible();
+    await expect(art).toHaveCSS('position', 'fixed');
+    const original = (await main.boundingBox())!;
+    expect(original.width).toBeLessThan(1440);
+    for (const width of [1407, 1408, 1440]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        await expect(art).toHaveCSS('position', 'relative');
+        const banner = (await art.boundingBox())!;
+        const header = (await page.locator('.nb-user-header').boundingBox())!;
+        const body = (await main.boundingBox())!;
+        expect(banner.y).toBeCloseTo(header.y + header.height, 0);
+        expect(banner.width).toBeCloseTo(width, 0);
+        expect(banner.height).toBeGreaterThan(0);
+        expect(banner.height).toBeLessThan(420);
+        expect(body.y).toBeGreaterThanOrEqual(banner.y + banner.height - 1);
+        expect(body.width).toBeCloseTo(width, 0);
+        expect((await page.locator('.nb-user-shell__footer').boundingBox())!.width).toBeCloseTo(
+          width,
+          0,
+        );
+        await expect
+          .poll(async () => {
+            const hero = (await actor.boundingBox())!;
+            return (
+              hero.x >= banner.x &&
+              hero.x + hero.width <= banner.x + banner.width + 1 &&
+              hero.y >= banner.y - 1 &&
+              hero.y + hero.height <= banner.y + banner.height + 1
+            );
+          })
+          .toBe(true);
+      });
+    }
+    await expect(art).toHaveCSS('position', 'fixed');
+    expect((await main.boundingBox())!.width).toBeCloseTo(original.width, 0);
+  });
+}
+
+test('the lunar portrait band clears the enlarged header once', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await appearanceFixtures(page, 'ink-spring');
+  await page.goto(USER_ORIGIN + '/activities');
+  const art = page.locator('.nb-art-stage[data-lunar]');
+  await expect(art.locator('.nb-lunar__actor')).toBeVisible();
+  await withEnlargedView(page, 1440, 'both', async () => {
+    await expect(art).toHaveCSS('position', 'relative');
+    const header = (await page.locator('.nb-user-header').boundingBox())!;
+    const banner = (await art.boundingBox())!;
+    const main = (await page.locator('main').boundingBox())!;
+    expect(banner.y).toBeCloseTo(header.y + header.height, 0);
+    expect(main.y).toBeGreaterThanOrEqual(banner.y + banner.height - 1);
+  });
+});
 
 for (const moment of ['cover:permanent', 'illustration:a']) {
   test('shows the painting as a scrolling cover and expands ' + moment, async ({ page }) => {

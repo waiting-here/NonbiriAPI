@@ -718,6 +718,27 @@ html[data-background-view='true']:not([data-appearance='heart-moment']) .nb-art-
   }
 }
 
+/* At large text and page scales the portrait reserve can exceed the available row. */
+@media (width >= 70rem) {
+  @container user-shell (width < 62rem) {
+    html:not([data-background-view='true'])
+      .nb-user-shell:not([data-layout='game'])
+      > .nb-art-stage[data-composition='portrait'] {
+      position: relative;
+      inset: auto;
+      z-index: 0;
+      flex: none;
+      width: 100%;
+      height: min(var(--nb-art-band-height), 24cqi, 24dvh);
+    }
+    html:not([data-background-view='true'])
+      .nb-user-shell:has(> .nb-art-stage[data-composition='portrait']):not([data-layout='game'])
+      > :is(.nb-user-shell__main, .nb-shell-status, .nb-user-shell__footer) {
+      max-width: 100%;
+    }
+  }
+}
+
 /* The cover is part of the page. The original stage, textures and playhead
    are reused by the full-screen dialog. */
 .nb-user-shell > .nb-art-open {

@@ -251,3 +251,18 @@
     transform: translateX(var(--nb-moment-center, 50%));
   }
 }
+
+@media (width >= 80rem) {
+  @container user-shell (width < 62rem) {
+    html:not([data-background-view='true'])
+      .nb-user-shell:not([data-layout='game'])
+      .nb-art-stage
+      .nb-moment-backdrop:not([data-viewport='true'])
+      .nb-moment-character {
+      width: auto;
+      height: calc(95% / var(--nb-moment-height-ratio, 1));
+      right: 50%;
+      transform: translateX(var(--nb-moment-center, 50%));
+    }
+  }
+}

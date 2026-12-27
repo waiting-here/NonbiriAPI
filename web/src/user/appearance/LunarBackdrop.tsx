@@ -7,7 +7,7 @@ import { highResolutionArt } from '../activities/gacha/art-resolution';
 import type { MomentArtwork } from './moments';
 import { momentHue } from './artwork-hue';
 import { startBackground } from './start-background';
-import { useStageSize } from './stage-size';
+import { useStageDimensions } from './stage-size';
 import { useBackgroundPlayback } from './playback-context';
 import './lunar.css';
 
@@ -24,13 +24,16 @@ function presentation(height: number) {
 }
 
 export default function LunarBackdrop({ theme, variant, moment, dark = false }: Props) {
-  const [width, height] = useStageSize();
+  const {
+    layout: [width, height],
+    rendered,
+  } = useStageDimensions();
   const { playback, animated } = useBackgroundPlayback();
   const clock = useRef({ seconds: 0 });
   const canvas = useRef<HTMLCanvasElement>(null);
   const rig = lunarRig(theme);
-  const high = playback.highest || Math.max(width, height) * (window.devicePixelRatio || 1) >= 1920;
-  const layout = lunarLayout(rig, width, height, variant, presentation(height));
+  const high = playback.highest || Math.max(...rendered) * (window.devicePixelRatio || 1) >= 1920;
+  const layout = lunarLayout(rig, width, height, variant, presentation(rendered[1]));
   const layers = lunarLayers(theme, rig, { dark });
   const [missing, setMissing] = useState('');
   const identity = playback.sceneKey + '/' + dark + '/' + high;

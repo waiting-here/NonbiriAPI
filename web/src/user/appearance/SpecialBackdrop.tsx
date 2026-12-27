@@ -48,6 +48,7 @@ export function SpecialBackdrop({
           walking
           variant="appearance"
           stageSize={stageSize}
+          highResolution={high}
           dark={dark}
           animated={false}
           className="nb-tomorrow-still"
