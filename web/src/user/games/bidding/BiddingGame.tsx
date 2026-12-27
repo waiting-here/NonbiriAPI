@@ -3,6 +3,7 @@ import { AIActionLog } from './AIPlayers';
 import { Link } from 'react-router';
 import { useAIText } from '@shared/aiPlayers';
 import { GameToolbar } from '../common/GameToolbar';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { GameMoney } from '../common/GameMoney';
 import { GameBackLink } from '../common/GameBackLink';
 import { GameActionBar } from '../common/GameActionBar';
@@ -63,6 +64,7 @@ export function BiddingGame({
   const { text: gameCopy } = useGameCopy();
   const aiText = useAIText();
   const duel = useDuel(biddingCodec, refreshWallets);
+  useRankingDestination(duel.query.isPending);
   const [mode, setMode] = useState<string>(
     BIDDING_MODES.find((key) => !entryProblem({ config, accepting }, key)) ?? 'tier1',
   );
@@ -377,7 +379,7 @@ export function BiddingGame({
         </>
       )}
       {rules && <BiddingRules onClose={closeRules} />}
-      <div id="game-rankings">
+      <div id="game-rankings" tabIndex={-1}>
         <LeaderboardTabs
           items={[
             {

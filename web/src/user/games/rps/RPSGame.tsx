@@ -1,6 +1,7 @@
 import { CreditText } from '@shared/components/CreditText';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
 import { DuelDialog } from '../common/duel/Dialog';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { OverlayPortal } from '@shared/components/OverlayPortal';
 import { Fold } from '@shared/components/ui/Fold';
 import { GameActionBar } from '../common/GameActionBar';
@@ -1002,6 +1003,9 @@ export function RPSGame() {
   const [selectedMode, setSelectedMode] = useState<RPSMode>('quick');
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rankingsOpen, setRankingsOpen] = useState(false);
+  useRankingDestination(snapshot.isPending || (!maintenance && homeQuery.isPending), {
+    show: setRankingsOpen,
+  });
   const displayedMode = authoritativeMode ?? selectedMode;
   const [tutorialPage, setTutorialPage] = useState(0);
   const [tutorialVisibility, setTutorialVisibility] = useState<'auto' | 'open' | 'closed'>('auto');
@@ -1596,7 +1600,7 @@ export function RPSGame() {
         </Card>
       ) : null}
       {snapshot.data && home?.kind !== 'pending_result' ? (
-        <div id="game-rankings">
+        <div id="game-rankings" tabIndex={-1}>
           <Fold
             title={text('rps.leaderboard.title')}
             open={rankingsOpen}

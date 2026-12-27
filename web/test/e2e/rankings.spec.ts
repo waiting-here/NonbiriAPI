@@ -171,6 +171,40 @@ for (const scenario of [
       await page.goto(`${USER_ORIGIN}${path}`);
       const cards = page.locator('.progression-ranking');
       await expect(cards).toHaveCount(path === '/games' ? 2 : 1);
+      const ranking = page.locator('#game-rankings');
+      const trigger = page.locator('a[href$="#game-rankings"]');
+      if (path === '/games') {
+        await page.goto(`${USER_ORIGIN}${path}#game-rankings`);
+        await expect(ranking).toBeFocused();
+        await expect(ranking.getByRole('heading').first()).toBeInViewport({ ratio: 1 });
+      } else {
+        await trigger.click();
+        const selected = ranking.getByRole('tab', { selected: true });
+        await expect
+          .poll(() =>
+            selected.evaluate((el) => {
+              const rect = el.getBoundingClientRect();
+              const x = (rect.left + rect.right) / 2;
+              return [rect.top + 2, rect.bottom - 2].every((y) =>
+                el.contains(document.elementFromPoint(x, y)),
+              );
+            }),
+          )
+          .toBe(true);
+        await expect(ranking).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(selected).toBeFocused();
+        await page.goBack();
+        await expect(trigger).toBeFocused();
+        await page.goForward();
+        await expect(ranking).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(selected).toBeFocused();
+        await page.goBack();
+        await expect(trigger).toBeFocused();
+        await trigger.press('Enter');
+        await expect(ranking).toBeFocused();
+      }
       if (path === '/games/blackjack' || path === '/games/bidding') {
         await expect(cards.first().getByRole('heading')).toHaveText(
           path === '/games/blackjack'
@@ -286,5 +320,62 @@ for (const scenario of [
       true,
     );
     guard.assertNone();
+  });
+}
+
+for (const leave of [false, true]) {
+  test(`a delayed game snapshot ${leave ? 'respects a move away' : 'opens the linked board'}`, async ({
+    page,
+  }) => {
+    const errors = collectConsoleViolations(page);
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/api/games**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/games') {
+        await gate;
+        return route.fulfill({ json: gamesSnapshotWire() });
+      }
+      if (url.pathname === '/api/games/linklink/session') return route.fulfill({ json: null });
+      if (url.pathname === '/api/games/linklink/leaderboard')
+        return route.fulfill({
+          json: {
+            spec: url.searchParams.get('spec'),
+            window_days: 7,
+            window_start: 1700000000,
+            as_of: 1800000000,
+            rules_version: 2,
+            rows: [],
+            me: null,
+          },
+        });
+      return route.fallback();
+    });
+    const waiting = page.waitForRequest(USER_ORIGIN + '/api/games');
+    await page.goto(USER_ORIGIN + '/games/linklink?view=lobby#game-rankings');
+    await waiting;
+    if (leave) await page.keyboard.press('Tab');
+    release();
+    const ranking = page.locator('#game-rankings');
+    const fold = ranking.locator(':scope > details');
+    await expect(fold).toBeVisible();
+    if (leave) {
+      await expect(fold).not.toHaveAttribute('open', '');
+      await expect(ranking).not.toBeFocused();
+    } else {
+      await expect(ranking).toBeFocused();
+      await expect(fold).toHaveAttribute('open', '');
+      await fold.locator('summary').click();
+      await expect(fold).not.toHaveAttribute('open', '');
+    }
+    await page.locator('a[href$="#game-rankings"]').press('Enter');
+    await expect(fold).toHaveAttribute('open', '');
+    await expect(ranking).toBeFocused();
+    await expect(page).toHaveURL(USER_ORIGIN + '/games/linklink?view=lobby#game-rankings');
+    errors.assertNone();
   });
 }

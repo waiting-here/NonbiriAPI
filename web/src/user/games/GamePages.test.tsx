@@ -1370,7 +1370,7 @@ describe('beta.1 game pages', () => {
     });
     const cells = await screen.findAllByRole('gridcell');
     expect(cells).toHaveLength(48);
-    expect(rendered.container.querySelector('a[href="#game-rankings"]')).toBeNull();
+    expect(rendered.container.querySelector('a[href$="#game-rankings"]')).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'LinkLink' })).toBeInTheDocument();
     expect(within(cells[0]).getByRole('img', { name: 'Apple' })).toBeInTheDocument();
     expect(cells[0]).toHaveTextContent('');

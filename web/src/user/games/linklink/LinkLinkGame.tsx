@@ -1,6 +1,7 @@
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { Fold } from '@shared/components/ui/Fold';
 import { GameActionBar } from '../common/GameActionBar';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@shared/components/ConfirmDialog';
@@ -322,6 +323,9 @@ export function LinkLinkGame() {
   const [selectedSpec, setSelectedSpec] = useState<LinkLinkSpec>('6x8');
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rankingsOpen, setRankingsOpen] = useState(false);
+  useRankingDestination(snapshot.isPending || (!maintenance && current.isPending), {
+    show: setRankingsOpen,
+  });
   const [review, setReview] = useState(false);
   const [abandonReview, setAbandonReview] = useState(false);
   const [selection, setSelection] = useState<{
@@ -793,7 +797,7 @@ export function LinkLinkGame() {
         </Card>
       ) : null}
       {current.isSuccess && !state && !maintenance ? (
-        <div id="game-rankings">
+        <div id="game-rankings" tabIndex={-1}>
           <Fold
             title={text('linklink.scoreBoard')}
             open={rankingsOpen}

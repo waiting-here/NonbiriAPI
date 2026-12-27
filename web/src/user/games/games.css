@@ -4,6 +4,10 @@
   overflow-wrap: anywhere;
 }
 
+#game-rankings[tabindex='-1'] {
+  scroll-margin-block-start: calc(var(--nb-header-height, 3.85rem) + var(--nb-space-2));
+}
+
 .game-page > #game-rankings {
   min-width: 0;
 }

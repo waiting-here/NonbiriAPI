@@ -1,6 +1,7 @@
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { Field } from '@shared/components/ui/Field';
 import { GameToolbar } from '../common/GameToolbar';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { GameMoney } from '../common/GameMoney';
 import { GameBackLink } from '../common/GameBackLink';
 import { GameActionBar } from '../common/GameActionBar';
@@ -396,6 +397,7 @@ export function BlackjackGame() {
     home.table.phase !== 'cancelled',
   );
   const snapshot = useGamesSnapshot({ paused: activeHand });
+  useRankingDestination(game.query.isPending || snapshot.isPending);
   const audioFacts = useSnapshotAudioFacts(home, blackjackAudioFacts);
   const audio = useArcadeAudio('blackjack', {
     facts: audioFacts,
@@ -683,7 +685,7 @@ export function BlackjackGame() {
         )}
         {panel === 'rules' && <Rules close={close} />}
         {panel === 'history' && <History close={close} />}
-        <div id="game-rankings">
+        <div id="game-rankings" tabIndex={-1}>
           <LeaderboardTabs
             items={[
               {

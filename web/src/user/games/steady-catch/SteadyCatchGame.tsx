@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorState, LoadingState } from '@shared/components/States';
 import { Icon, type IconName } from '@shared/components/Icon';
 import { GameMoney } from '../common/GameMoney';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { GameWallets } from '../common/GameWallets';
 import { GameBackLink } from '../common/GameBackLink';
 import { GameToolbar } from '../common/GameToolbar';
@@ -730,6 +731,7 @@ export function SteadyCatchGame() {
     modalResume = useRef<Promise<void> | null>(null),
     modalSequence = useRef(0);
   const [audio] = useState(() => new CatchAudio());
+  useRankingDestination(snapshot.isPending || catalog.isPending || current.isPending);
   const [catalogScope, setCatalogScope] = useState<'all' | 'round'>('all');
   const [catalogCaught, setCatalogCaught] = useState<string[]>([]);
   useEffect(() => () => audio.dispose(), [audio]);

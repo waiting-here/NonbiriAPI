@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { blueWhaleRules } from '@shared/games/bluewhale';
 import { GameBackLink } from '../common/GameBackLink';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { GameToolbar } from '../common/GameToolbar';
 import { GameWallets } from '../common/GameWallets';
 import { gameKeys, useGamesSnapshot } from '../common/snapshot';
@@ -58,6 +59,7 @@ function HarborPage({ userID }: { userID: string }) {
     refetchOnReconnect: !paused,
   });
   const closedID = latest.data?.pending_closure?.id;
+  useRankingDestination(snapshot.isPending || latest.isPending);
   useEffect(() => {
     if (closedID) forgetSavedVoyage(closedID);
   }, [closedID]);

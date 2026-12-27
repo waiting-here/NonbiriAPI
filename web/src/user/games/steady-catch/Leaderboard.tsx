@@ -54,7 +54,7 @@ export function CatchLeaderboard() {
     query.data?.me && !query.data.rows.some((item) => item.is_me) ? [query.data.me] : [];
   const allRows = [...(query.data?.rows ?? []), ...extraMe];
   return (
-    <section className="catch-ranking" id="game-rankings">
+    <section className="catch-ranking" id="game-rankings" tabIndex={-1}>
       <header>
         <h2>{t('接梗高手榜', 'Catch leaderboard')}</h2>
         <GamePrivacyControl />

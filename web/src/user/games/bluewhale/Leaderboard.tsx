@@ -122,7 +122,7 @@ export function HarborLeaderboard({ paused = false, target }: Props = {}) {
   metric('score', zh ? '分数' : 'Score', (r) => formatCount(r.score).display);
   if (mode === 'bossrush') metric('build', zh ? '开局流派' : 'Build', (r) => build(r.build, zh));
   return (
-    <section id="game-rankings">
+    <section id="game-rankings" tabIndex={-1}>
       <Panel>
         <PanelHead title={title} actions={<GamePrivacyControl />} />
         <PanelBody>

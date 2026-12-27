@@ -1,4 +1,5 @@
 import { useWhaleHavenAvailability } from './common/useWhaleHavenOpen';
+import { useRankingDestination } from './common/rankingNavigation';
 import { CreditText } from '@shared/components/CreditText';
 import { Panel, PanelHead, PanelBody, StatusBadge } from '@shared/components/ui';
 import { GameWallets } from './common/GameWallets';
@@ -202,6 +203,7 @@ export function GameCenter() {
   const { text } = useGameCopy();
   const snapshot = useGamesSnapshot();
   const whale = useWhaleHavenAvailability(snapshot.data?.gamesEnabled === true);
+  useRankingDestination(snapshot.isPending, { layoutPending: whale.pending });
   const maintenance = isMaintenance(snapshot.error);
   if (snapshot.error && !maintenance)
     return <ErrorState error={snapshot.error} onRetry={() => void snapshot.refetch()} />;
@@ -272,7 +274,7 @@ export function GameCenter() {
         ))}
       </div>
       {!snapshot.isPending && (
-        <div id="game-rankings">
+        <div id="game-rankings" tabIndex={-1}>
           <Panel className="game-center-rankings">
             <PanelHead title={text('presentation.rankings')} actions={<GamePrivacyControl />} />
             <PanelBody>

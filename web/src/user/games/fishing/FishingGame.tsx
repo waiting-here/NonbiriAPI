@@ -1,4 +1,5 @@
 import { watchGameMedia } from '../common/media';
+import { useRankingDestination } from '../common/rankingNavigation';
 import { Tabs } from '@shared/components/ui/Tabs';
 import { CreditNumber } from '@shared/components/CreditNumber';
 import { CreditText } from '@shared/components/CreditText';
@@ -739,6 +740,9 @@ export function FishingGame() {
   const refetchPrices = snapshot.refetch;
   const maintenance = isMaintenance(snapshot.error);
   const state = useFishingState(Boolean(snapshot.data) && !maintenance);
+  useRankingDestination(
+    snapshot.isPending || (Boolean(snapshot.data) && !maintenance && state.isPending),
+  );
   const runtimeMaintenance = maintenance || isMaintenance(state.error);
   const session = useUserSession(false);
   const reducedMotion = useReducedMotion();
@@ -1462,7 +1466,7 @@ export function FishingGame() {
           ) : null}
         </ConfirmDialog>
       ) : null}
-      <div id="game-rankings">
+      <div id="game-rankings" tabIndex={-1}>
         <LeaderboardTabs
           items={[
             {
