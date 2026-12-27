@@ -9,7 +9,7 @@ import {
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 import { gachaSnapshot } from '../fixtures/gacha';
-import { expectControlsInFrame, withEnlargedView } from '../controls';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 
 type Locator = ReturnType<Page['locator']>;
 const defaultRules = {
@@ -65,7 +65,12 @@ const ratedEntrance = {
   ends_at: now + 86400,
 };
 
-async function ratedFixture(page: Page, theme: 'light' | 'dark', disabled = false) {
+async function ratedFixture(
+  page: Page,
+  theme: 'light' | 'dark',
+  disabled = false,
+  snapshot = gachaSnapshot(),
+) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.clock.setFixedTime(new Date(now * 1000));
   await page.addInitScript((theme) => {
@@ -86,7 +91,6 @@ async function ratedFixture(page: Page, theme: 'light' | 'dark', disabled = fals
   await page.route('**/api/gacha/entry', (route) =>
     route.fulfill({ json: { enabled: true, entered: false, pools: [ratedEntrance] } }),
   );
-  const snapshot = gachaSnapshot();
   snapshot.visible_themes.push('s');
   snapshot.pools.push({
     ...snapshot.pools[0],
@@ -189,6 +193,13 @@ test('a fixed draw bar cannot cover the last mobile navigation link', async ({ p
 async function expectDialogFit(dialog: Locator) {
   const cropped = await dialog.evaluate((frame) => {
     const edge = frame.getBoundingClientRect();
+    if (
+      edge.left < -1 ||
+      edge.top < -1 ||
+      edge.right > innerWidth + 1 ||
+      edge.bottom > innerHeight + 1
+    )
+      return ['dialog outside the viewport'];
     const controls = frame.querySelectorAll<HTMLElement>(
       'button, h2, [role=tab], [role=tablist], input, dt, dd, .gacha-rates strong',
     );
@@ -264,6 +275,10 @@ test('ticket totals, tabs and pool controls stay inside a narrow gacha page', as
       await expect(dialog.locator('dd').last()).toHaveText('1,000,000 credits');
       await expect(dialog.getByRole('button', { name: 'Not enough credits' })).toBeDisabled();
       await expectDialogFit(dialog);
+      await withEnlargedView(page, 320, 'both', async () => {
+        await expectDialogFit(dialog);
+        await expectWholeWords(dialog.locator('dt, [role=tab], .nb-btn--primary'));
+      });
       await close.click();
       await expect(dialog).toBeHidden();
     }
@@ -273,6 +288,72 @@ test('ticket totals, tabs and pool controls stay inside a narrow gacha page', as
   await expect(actions).toHaveCSS('position', 'static');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(actions).toBeInViewport();
+});
+
+test('a zoomed history retry keeps the current page, new cards and focus inside the dialog', async ({
+  page,
+}) => {
+  const snapshot = gachaSnapshot();
+  snapshot.visible_themes.push('a');
+  snapshot.owned['a-chatgpt'] = { at: now, source: 'draw' };
+  snapshot.owned['a-claude'] = { at: now, source: 'draw' };
+  const entries = await ratedFixture(page, 'dark', false, snapshot);
+  const history: string[] = [];
+  await page.route('**/api/gacha/history**', (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor') ?? 'start';
+    history.push(cursor);
+    if (history.length === 2)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'service_unavailable', message: 'Try again.' } },
+      });
+    return route.fulfill({
+      json: {
+        items: [
+          {
+            id: cursor,
+            pool_name: cursor === 'start' ? 'New pool' : 'Earlier pool',
+            pool_id: 'permanent',
+            created_at: now,
+            items: [
+              { card_id: 'a-chatgpt', duplicate: false, guarantee: 'none' },
+              { card_id: 'a-claude', duplicate: true, guarantee: 'none' },
+            ],
+          },
+        ],
+        next_cursor: cursor === 'start' ? 'earlier' : undefined,
+      },
+    });
+  });
+  await page.goto(USER_ORIGIN + '/activities/gacha');
+  const open = page.getByRole('button', { name: 'History', exact: true });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Draw history' });
+  const cards = dialog.locator('article button');
+  await expect(cards).toHaveCount(2);
+  await withEnlargedView(page, 320, 'both', async () => {
+    await expectDialogFit(dialog);
+    await dialog.getByRole('button', { name: 'Load more' }).press('Enter');
+    const retry = dialog.getByRole('button', { name: 'Retry' });
+    await expect(retry).toBeFocused();
+    await expectDialogFit(dialog);
+    await retry.press('Enter');
+    await expect(cards).toHaveCount(4);
+    await expect(cards.nth(2)).toBeFocused();
+    expect(history).toEqual(['start', 'earlier', 'earlier']);
+    await expectDialogFit(dialog);
+    await cards.nth(2).press('Enter');
+    const detail = page.locator('.gacha-spotlight');
+    await expect(detail).toBeVisible();
+    await expectDialogFit(detail);
+    await page.keyboard.press('Escape');
+    await expect(detail).toBeHidden();
+    await expect(cards.nth(2)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+  });
+  expect(entries()).toBe(1);
 });
 
 test('rates and sound previews fit the open dialog at narrow widths', async ({ page }) => {
@@ -296,6 +377,12 @@ test('rates and sound previews fit the open dialog at narrow widths', async ({ p
     await settings.locator('summary').filter({ hasText: 'Listen to reveal sounds' }).click();
     await expect(settings.getByRole('button', { name: 'Theme unlock' })).toBeVisible();
     await expectDialogFit(settings);
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectDialogFit(settings);
+      await expectWholeWords(
+        settings.locator('summary, .nb-toggle__text strong, button:not([aria-label])'),
+      );
+    });
     await settings.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(settings).toBeHidden();
   }

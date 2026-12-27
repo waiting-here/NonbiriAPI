@@ -1351,7 +1351,7 @@ export function GachaApp({
       )}
       {dialog === 'rules' && (
         <GachaDialog
-          title={t('概率与活动规则', 'Rates and activity rules')}
+          title={t('概率与规则', 'Rates and activity rules')}
           onClose={() => setDialog(null)}
           className="gacha-rules"
           closeLabel={t('关闭', 'Close')}

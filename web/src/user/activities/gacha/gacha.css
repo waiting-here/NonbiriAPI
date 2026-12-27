@@ -1194,8 +1194,9 @@
   color: var(--g-ink);
   background: var(--g-paper);
   width: min(540px, calc(100vw - 32px));
-  max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - 32px);
+  /* Native dialogs are sized in the top layer. Root zoom also scales viewport units. */
+  max-width: calc(100% - min(24px, 4%));
+  max-height: calc(100% - min(32px, 4%));
   box-shadow: 0 20px 100px #001a1ecc;
 }
 .gacha-dialog::backdrop {
@@ -1204,40 +1205,74 @@
 }
 .gacha-dialog__inner {
   container: gacha-dialog / inline-size;
-  padding: min(var(--nb-space-6), 5vw);
+  padding-block: min(var(--nb-space-6), 5vw);
+  padding-inline: min(4%, max(1%, 50% - 2.36rem), var(--nb-space-6));
   overflow-wrap: anywhere;
 }
 .gacha-dialog .nb-tabs [role='tab'],
 .gacha-dialog .nb-btn {
   min-width: 0;
   max-width: 100%;
-  padding-inline: min(1rem, 4vw);
+  padding-inline: min(1rem, 4cqi);
   white-space: normal;
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
 .gacha-dialog__inner > header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: min(var(--nb-space-4), 3vw);
-  margin-bottom: var(--nb-space-5);
+  gap: 2%;
+  margin-bottom: min(var(--nb-space-5), 4cqi);
 }
 .gacha-dialog__inner > header .nb-btn {
   flex: none;
   min-width: 44px;
   min-height: 44px;
+  margin-inline-start: auto;
 }
 .gacha-dialog h2 {
   font-size: var(--nb-font-size-xl);
   margin: 0;
+  flex: 1 1 6rem;
+  min-width: 0;
+  text-wrap: balance;
 }
 .gacha-dialog p {
   font-size: var(--nb-font-size-sm);
   line-height: 1.7;
 }
 .gacha-dialog .nb-toggle {
-  margin-bottom: var(--nb-space-5);
+  margin-bottom: min(var(--nb-space-5), 4cqi);
+  padding-block: min(var(--nb-space-3), 4cqi);
+}
+.gacha-dialog .nb-toggle__text {
+  max-width: 100%;
+}
+.gacha-dialog .nb-fold > summary {
+  padding-inline: min(4%, 1rem);
+  gap: min(0.65rem, 3%);
+}
+.gacha-dialog .nb-fold__title strong,
+.gacha-dialog .gacha-empty h3,
+.gacha-card-info p,
+.gacha-history article h3,
+.gacha-buy-summary dt,
+.gacha-buy-summary + p {
+  text-wrap: balance;
+}
+.gacha-dialog .nb-fold__body {
+  padding-inline: min(4%, 1rem);
+}
+.gacha-dialog .gacha-sound-grid .nb-btn {
+  padding-inline: min(2%, 0.75rem);
+}
+.gacha-dialog .gacha-empty {
+  padding-inline: 1%;
+}
+.gacha-buy-summary dd:lang(zh) {
+  word-break: keep-all;
 }
 .gacha-dialog footer {
   display: flex;
@@ -1258,11 +1293,10 @@
   width: min(calc(100vw - 24px), max(540px, calc((100dvh - 290px) * 2 / 3 + 26px)));
 }
 .gacha-spotlight .gacha-dialog__inner {
-  padding: var(--nb-space-3);
+  padding-block: var(--nb-space-3);
   text-align: center;
 }
 .gacha-spotlight .gacha-dialog__inner > header {
-  padding-inline: var(--nb-space-2);
   margin-bottom: var(--nb-space-2);
 }
 .gacha-spotlight .gacha-dialog__inner > header h2 {
@@ -1270,7 +1304,8 @@
 }
 .gacha-spotlight__stage {
   position: relative;
-  width: min(100%, calc((100dvh - 210px) * 0.6667));
+  width: min(100%, calc(max(240px, 100dvh - 210px) * 2 / 3));
+  container: gacha-stage / inline-size;
   margin: 0 auto;
   border: 1px solid var(--g-gold);
   border-radius: var(--nb-radius-sm);
@@ -1301,6 +1336,21 @@
 .gacha-spotlight__caption p {
   margin: 0;
   font-size: var(--nb-font-size-xs);
+}
+@container gacha-stage (width < 18rem) {
+  .gacha-spotlight__caption {
+    position: relative;
+    padding: 0.4rem 2%;
+    background: #112f2a;
+    overflow-wrap: anywhere;
+  }
+  .gacha-spotlight__caption h3 {
+    letter-spacing: normal;
+    font-size: clamp(var(--nb-font-size-xs), 14cqi, var(--nb-font-size-lg));
+  }
+  .gacha-spotlight__caption > span {
+    font-size: var(--nb-font-size-sm);
+  }
 }
 .gacha-group-view {
   width: min(92vw, calc(75dvh * 16 / 9 + 48px));
@@ -1464,10 +1514,79 @@
     grid-column: 1 / -1;
   }
 }
-@container gacha-dialog (width < 11rem) {
+@container gacha-dialog (width < 16rem) {
   .gacha-dialog .nb-toggle {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .gacha-dialog .nb-fold__title strong,
+  .gacha-dialog .nb-toggle__text strong,
+  .gacha-dialog .gacha-empty h3 {
+    font-size: var(--nb-font-size-sm);
+  }
+}
+@container gacha-dialog (width < 12rem) {
+  .gacha-dialog :is(h2, h3, p, .nb-btn, .nb-field, .gacha-buy-summary),
+  .gacha-dialog .nb-tabs [role='tab'] {
+    font-size: clamp(var(--nb-font-size-xs), 10cqi, var(--nb-font-size-sm));
+    letter-spacing: normal;
+  }
+  .gacha-dialog .nb-btn,
+  .gacha-dialog .nb-tabs [role='tab'] {
+    padding-inline: 2%;
+  }
+  .gacha-dialog .nb-tabs [role='tab'] {
+    flex: 1 1 auto;
+  }
+  .gacha-dialog .nb-btn:lang(zh) {
+    word-break: keep-all;
+  }
+  .gacha-dialog .nb-fold__body {
+    padding-inline: 1%;
+  }
+  .gacha-dialog .nb-fold > summary {
+    flex-wrap: wrap;
+    padding-inline: 2%;
+  }
+  .gacha-dialog .nb-fold__title {
+    flex: 1 1 6rem;
+  }
+  .gacha-dialog .nb-fold > summary::after {
+    margin-inline-end: 3%;
+  }
+}
+@container gacha-dialog (width < 10rem) {
+  .gacha-dialog .nb-fold__title strong,
+  .gacha-dialog .nb-toggle__text :is(strong, span),
+  .gacha-dialog .gacha-pool-list p,
+  .gacha-dialog :is(h2, h3, p, button, .nb-field, .gacha-buy-summary),
+  .gacha-dialog .nb-tabs [role='tab'] {
+    font-size: var(--nb-font-size-xs);
+  }
+  .gacha-dialog .nb-btn {
+    padding-inline: 1%;
+  }
+  .gacha-dialog .gacha-pool-list b {
+    display: block;
+  }
+  .gacha-history article button {
+    gap: 0.25rem;
+    padding-inline: 0;
+  }
+}
+@container gacha-dialog (width < 7rem) {
+  .gacha-history article button {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gacha-history article button small {
+    grid-area: auto;
+    margin-inline: 0;
+  }
+  .gacha-dialog .gacha-rates > div {
+    padding-inline: 1%;
+  }
+  .gacha-dialog .nb-toggle__text strong:lang(en) {
+    letter-spacing: -0.015em;
   }
 }
 .gacha-rarity {
@@ -1941,7 +2060,7 @@
     font-size: var(--nb-font-size-xs);
   }
   .gacha-dialog__inner {
-    padding: min(var(--nb-space-4), 4vw);
+    padding-block: min(var(--nb-space-4), 4vw);
   }
   .gacha-dialog h2 {
     font-size: var(--nb-font-size-lg);
