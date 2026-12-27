@@ -57,7 +57,7 @@
   text-decoration: none;
 }
 
-/* The menu appears only after sign-in. The login controls need two columns. */
+/* Before sign-in the brand and the login controls share the header. */
 .auth-shell .nb-admin-header {
   grid-template-columns: minmax(2.75rem, 1fr) auto;
 }
@@ -501,6 +501,18 @@
   }
   .auth-shell .nb-admin-header .lang-switcher {
     flex: none;
+  }
+}
+@container admin-header (width < 8rem) {
+  .auth-shell .nb-admin-header .site-actions {
+    grid-column: 1/-1;
+    width: 100%;
+    min-width: 0;
+    justify-content: space-between;
+  }
+  .auth-shell .nb-admin-header .theme-select {
+    min-width: 0;
+    max-width: 100%;
   }
 }
 @container admin-header (width < 11rem) {

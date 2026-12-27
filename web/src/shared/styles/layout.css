@@ -829,6 +829,7 @@ tr:first-child td {
 }
 
 .auth-shell {
+  container: admin-auth / inline-size;
   min-height: 100vh;
   background-color: var(--nb-color-bg);
   background-image: var(--nb-portal-glow);
@@ -837,6 +838,7 @@ tr:first-child td {
 
 .auth-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: calc(100vh - 3.85rem);
   place-items: center;
   padding: 2rem 1rem 4rem;
@@ -856,12 +858,40 @@ tr:first-child td {
 
 .login-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   margin-top: 1.25rem;
 }
 
 .login-form .error-state {
   min-height: auto;
+}
+.login-card h1 {
+  text-wrap: balance;
+}
+@container admin-auth (width < 11rem) {
+  .login-card h1 {
+    font-size: clamp(1.25rem, 16cqi, 1.75rem);
+  }
+}
+@container admin-auth (width < 17rem) {
+  .auth-main {
+    padding-inline: 3%;
+  }
+  .login-card {
+    padding-inline: 2%;
+  }
+  .login-form .nb-input {
+    padding-inline: min(0.75rem, 5%);
+    min-width: 0;
+  }
+  .login-form > .nb-btn {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding-inline: min(1rem, 4%);
+  }
 }
 
 .shell-error {

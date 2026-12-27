@@ -1028,8 +1028,8 @@
       "navLabel": "Administration navigation",
       "brandSuffix": "Operations",
       "shortBrandSuffix": "Ops",
-      "loginTitle": "Administrator sign in",
-      "loginBody": "The administrator account is configured by the service operator.",
+      "loginTitle": "Admin sign-in",
+      "loginBody": "The site operator sets up this account.",
       "username": "Username",
       "password": "Password",
       "login": "Sign in"

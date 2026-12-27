@@ -715,6 +715,31 @@ for (const locale of ['en', 'zh'] as const) {
     const password = page.locator('input[type="password"]');
     await expect(password).toBeVisible();
 
+    await withEnlargedView(page, 320, 'both', async () => {
+      const controls = header.locator('.lang-switcher button,.theme-select');
+      await expectControlsInFrame(controls, '.nb-admin-header');
+      await expectControlsInFrame(page.locator('.login-form :is(input,button)'), '.login-card');
+      await expectWholeWords(
+        page.locator('.login-card :is(h1,label,.page-description,button)'),
+        '[A-Za-z]{3,}|管理员|登录|用户名|密码',
+      );
+      await page.locator('.login-form input').first().focus();
+      await page.keyboard.press('Tab');
+      await expect(password).toBeFocused();
+      await expect(password).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Tab');
+      const submit = page.locator('.login-form button');
+      await expect(submit).toBeFocused();
+      await expect(submit).toBeInViewport({ ratio: 1 });
+      await submit.press('Enter');
+      await expect(page.locator('.login-form [role=alert]')).toBeVisible();
+      await page.setViewportSize({ width: 480, height: 760 });
+      await expectWholeWords(page.locator('.login-card h1'), '[A-Za-z]{3,}|管理员|登录');
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(1);
+    });
+
     await withEnlargedView(page, 320, 'page', async () => {
       await expect(header).toHaveCSS('position', 'sticky');
       await page.setViewportSize({ width: 320, height: 320 });
