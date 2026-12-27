@@ -1025,7 +1025,7 @@ function BindingsPanel({
           />
         </Fold>
       ) : null}
-      <Card>
+      <Card className="charity-model-bindings">
         <ConfirmDialog
           open={removal !== null}
           danger

@@ -3,6 +3,7 @@
 }
 .charity-binding-picker {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--nb-space-4);
   min-width: 0;
   container-type: inline-size;
@@ -10,6 +11,7 @@
 .binding-workspace,
 .binding-browser {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   align-content: start;
   gap: var(--nb-space-4);
@@ -145,17 +147,42 @@
 .charity-binding-key-shortcuts > .donation-discovery {
   margin: 0;
 }
-.charity-binding-key-shortcuts .nb-btn {
-  white-space: nowrap;
+.charity-management .card.charity-model-bindings {
+  padding-inline: min(clamp(var(--nb-page-gutter), 2.2vw, 1.25rem), 3%);
+}
+.binding-add-form > .nb-btn,
+.charity-binding-picker .binding-workspace .nb-btn {
+  min-height: 2.5rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.binding-add-form > .nb-btn {
+  padding-inline: min(var(--nb-space-4), 4%);
+}
+.charity-binding-selection :is(h4, p, summary),
+.binding-workspace .nb-actions {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .charity-binding-selection {
+  min-inline-size: 0;
   padding: var(--nb-space-4);
   border-radius: var(--nb-radius-md);
   background: var(--nb-color-surface-alt);
 }
-.charity-binding-selection[data-empty='true'] :is(h4, p) {
-  margin: 0;
+.charity-binding-selection[data-empty='false'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nb-space-3);
+}
+.charity-binding-selection > :is(h4, p),
+.charity-binding-selection__list {
+  margin-block: 0;
 }
 .charity-binding-selection[data-empty='true'] p {
   margin-block-start: var(--nb-space-2);
@@ -164,6 +191,7 @@
 }
 .charity-binding-selection h4 {
   scroll-margin-block-start: 6rem;
+  text-wrap: balance;
 }
 .charity-binding-selection__list {
   padding: 0;
@@ -195,4 +223,70 @@
 .charity-binding-selection__list > li > .nb-fold {
   grid-column: 1 / -1;
   min-width: 0;
+}
+.charity-binding-selection > .nb-btn,
+.charity-binding-selection__list > li > button {
+  justify-self: start;
+}
+
+@container (max-width: 22rem) {
+  .charity-binding-selection__list > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .charity-binding-selection,
+  .binding-current-source {
+    padding-inline: 4%;
+  }
+}
+@container (max-width: 16rem) {
+  .binding-workspace .nb-btn {
+    padding-inline: min(var(--nb-space-2), 4%);
+  }
+  .binding-steps .nb-btn {
+    flex-shrink: 0;
+  }
+  /* Give names and IDs the full row below the icons or checkbox. */
+  .binding-browser .nb-choice-list__items .binding-source-choice,
+  .binding-browser .binding-model-options .nb-choice-row {
+    padding-inline: 3%;
+    gap: var(--nb-space-2);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .binding-browser .nb-choice-list__items .binding-source-choice {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .binding-source-choice > .nb-icon:last-child {
+    grid-area: 1 / 2;
+  }
+  .binding-choice-identity,
+  .binding-source-counts {
+    grid-column: 1 / -1;
+  }
+  .binding-choice-identity > strong,
+  .binding-source-counts > *,
+  .binding-model-options .nb-choice-row__content > strong {
+    text-wrap: balance;
+  }
+}
+@container (max-width: 10rem) {
+  .charity-binding-selection {
+    padding-inline: 2%;
+  }
+  .binding-workspace .nb-fold--plain > summary:not(:has(> .nb-fold__heading)) {
+    flex-direction: column;
+    align-items: start;
+    gap: var(--nb-space-1);
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+  .binding-workspace .nb-fold--plain > summary:not(:has(> .nb-fold__heading))::after {
+    align-self: center;
+    margin-inline: 0;
+  }
+  .binding-workspace .model-types-field .nb-choice-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .binding-workspace .binding-routes__interface {
+    padding-inline-start: 3%;
+  }
 }

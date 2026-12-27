@@ -191,8 +191,7 @@ label > .nb-binding-proposal {
   gap: var(--nb-space-1);
 }
 
-.nb-workflow-price-tools .nb-btn,
-.charity-binding-picker .nb-btn {
+.nb-workflow-price-tools .nb-btn {
   min-height: 2.5rem;
   white-space: nowrap;
 }
