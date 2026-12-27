@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, isApiError } from '@shared/query/http';
 import {
@@ -25,9 +25,11 @@ export function AppearanceProvider({
   port,
   children,
   backdropInShell = false,
+  synchronizeTabs = false,
 }: {
   port: AppearancePort | null;
   backdropInShell?: boolean;
+  synchronizeTabs?: boolean;
   children: ReactNode;
 }) {
   const client = useQueryClient();
@@ -35,14 +37,47 @@ export function AppearanceProvider({
   const key = appearanceKey(scope);
   const query = useQuery({
     queryKey: key,
-    queryFn: () => port!.load(),
+    queryFn: ({ signal }) => port!.load(signal),
     enabled: port !== null,
     staleTime: 60_000,
     retry: false,
   });
+  const updates = useRef(0);
+  const channel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (!synchronizeTabs || !port) return;
+    const refreshPeer = async () => {
+      updates.current++;
+      const filters = { queryKey: appearanceKey(scope), exact: true };
+      await client.cancelQueries(filters);
+      await client.invalidateQueries(filters);
+    };
+    try {
+      const peer = new BroadcastChannel('nb.appearance');
+      channel.current = peer;
+      peer.onmessage = ({ data }) => {
+        if (data === 'changed') void refreshPeer();
+      };
+      return () => {
+        channel.current = null;
+        peer.close();
+      };
+    } catch {
+      window.addEventListener('focus', refreshPeer);
+      return () => window.removeEventListener('focus', refreshPeer);
+    }
+  }, [client, port, scope, synchronizeTabs]);
   const mutation = useMutation({
     mutationFn: ({ id, moment }: { id: string; moment?: string }) => port!.select(id, moment),
-    onSuccess: (state) => client.setQueryData(key, state),
+    onMutate: () => ++updates.current,
+    onSuccess: async (state, _selection, started) => {
+      const filters = { queryKey: key, exact: true };
+      await client.cancelQueries(filters);
+      // Two writes can have the same timestamp. A late reply needs a fresh read.
+      if (started === updates.current) client.setQueryData(key, state);
+      else await client.invalidateQueries(filters);
+      channel.current?.postMessage('changed');
+    },
   });
   const state = port && !query.error ? (query.data ?? defaults) : defaults;
   const policy = useArtworkPolicy();
@@ -102,7 +137,10 @@ export function AccountAppearance({
   const port = useMemo<AppearancePort | null>(() => {
     if (!account) return null;
     const sessionKey = ['user', 'session'] as const;
-    const bound = async (selection?: { selected: string; moment?: string }) => {
+    const bound = async (
+      selection?: { selected: string; moment?: string },
+      signal?: AbortSignal,
+    ) => {
       const owner = client.getQueryData<{ user: { id: string } }>(sessionKey);
       if (owner?.user.id !== account) throw new StationSessionChangedError();
       const session = captureStationSession(client, 'steward');
@@ -111,6 +149,7 @@ export function AccountAppearance({
           headers: { 'X-Expected-User-ID': account },
           method: selection ? 'POST' : 'GET',
           json: selection,
+          signal,
         });
         if (!stationSessionMatches(client, 'steward', session))
           throw new StationSessionChangedError();
@@ -129,13 +168,13 @@ export function AccountAppearance({
     };
     return {
       scope: account,
-      load: () => bound(),
+      load: (signal) => bound(undefined, signal),
       select: (selected, moment) => bound({ selected, moment }),
     };
   }, [account, client]);
   return (
     <ConfiguredArtworkPolicy>
-      <AppearanceProvider backdropInShell key={account ?? 'anonymous'} port={port}>
+      <AppearanceProvider backdropInShell synchronizeTabs key={account ?? 'anonymous'} port={port}>
         {children}
       </AppearanceProvider>
     </ConfiguredArtworkPolicy>

@@ -41,7 +41,8 @@ export function AppearanceOptions({
       }
     }
   }, [open]);
-  const [choice, setChoice] = useState('default');
+  const [choiceOverride, setChoice] = useState<string>();
+  const choice = choiceOverride ?? appearance?.state.selected ?? 'default';
   const [error, setError] = useState<unknown>(null);
   const { intensity, setIntensity } = useTheme();
   const { playback, motion, quality, setMotion, setQuality, animated, retry } =
@@ -51,12 +52,12 @@ export function AppearanceOptions({
   const previousOpen = useRef(false);
   useEffect(() => {
     if (open && !previousOpen.current) {
-      setChoice(appearance?.state.selected ?? 'default');
+      setChoice(undefined);
       setError(null);
     }
     // Viewing the current scene only hides the sheet. Its selection is still a draft.
     previousOpen.current = open || requestedScene !== undefined;
-  }, [open, requestedScene, appearance?.state.selected]);
+  }, [open, requestedScene]);
   if (!appearance) return null;
   const english = i18n.language.startsWith('en');
   const moment = momentByKey.get(appearance.state.moment ?? '') ?? defaultMoment;
@@ -235,7 +236,9 @@ export function AppearanceOptions({
               );
             })}
         </div>
-        {choice === 'heart-moment' && <MomentPicker />}
+        {choice === 'heart-moment' && (
+          <MomentPicker onDraftChange={(dirty) => setChoice(dirty ? 'heart-moment' : undefined)} />
+        )}
       </Sheet>
       <BackgroundViewButton
         requestedScene={requestedScene}

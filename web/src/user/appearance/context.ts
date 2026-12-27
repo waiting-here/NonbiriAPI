@@ -12,7 +12,7 @@ export interface AppearanceState {
 }
 export interface AppearancePort {
   scope: string;
-  load(): Promise<AppearanceState>;
+  load(signal?: AbortSignal): Promise<AppearanceState>;
   select(id: string, moment?: string): Promise<AppearanceState>;
 }
 export function eligibleMoment(state: AppearanceState) {

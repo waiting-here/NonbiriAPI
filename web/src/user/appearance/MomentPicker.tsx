@@ -23,7 +23,7 @@ const kindKeys: Record<string, string> = {
   illustration: 'user.appearance.moments.illustration',
 };
 
-export function MomentPicker() {
+export function MomentPicker({ onDraftChange }: { onDraftChange?: (dirty: boolean) => void } = {}) {
   const appearance = useOptionalAppearance();
   const policy = useArtworkPolicy();
   const { t, i18n } = useTranslation();
@@ -102,7 +102,10 @@ export function MomentPicker() {
               }
               onClick={() => {
                 setError(null);
-                void appearance.select('heart-moment', choice).catch(setError);
+                void appearance.select('heart-moment', choice).then(() => {
+                  setChoice(undefined);
+                  onDraftChange?.(false);
+                }, setError);
               }}
             >
               {t(selected ? 'user.appearance.moments.applied' : 'user.appearance.moments.apply')}
@@ -158,6 +161,7 @@ export function MomentPicker() {
                   disabled={appearance.saving || !policy.allowed(momentArtworkKeys(item))}
                   onChange={() => {
                     setChoice(item.key);
+                    onDraftChange?.(true);
                     setError(null);
                   }}
                 />

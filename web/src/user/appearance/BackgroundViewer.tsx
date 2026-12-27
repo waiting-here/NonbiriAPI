@@ -1,5 +1,5 @@
 import { NativeDialog } from '@shared/components/NativeDialog';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Button, type ButtonProps } from '@shared/components/ui/Button';
@@ -96,7 +96,13 @@ export function BackgroundViewButton({
   const status = useSyncExternalStore(playback.subscribe, playback.getStatus);
   const scene = id + '/' + (appearance?.state.moment ?? '');
   const label = t(cover ? 'user.appearance.openCover' : 'user.appearance.viewBackground');
-  const active = (onReturn ? requestedScene : openedScene) === scene && available;
+  const requested = onReturn ? requestedScene : openedScene;
+  const active = requested === scene && available;
+  // If a different scene became current in another tab, end this preview once.
+  if (openedScene && !active) setOpenedScene(undefined);
+  useEffect(() => {
+    if (requestedScene && !active) onReturn?.();
+  }, [requestedScene, active, onReturn]);
   const close = () => {
     setOpenedScene(undefined);
     onReturn?.();
@@ -104,6 +110,7 @@ export function BackgroundViewButton({
   useLayoutEffect(() => {
     if (!active) return;
     const trigger = opener.current;
+    const header = trigger?.closest('.nb-user-shell')?.querySelector('.nb-user-header__actions');
     const overflow = document.body.style.overflow;
     const position = { left: window.scrollX, top: window.scrollY };
     const root = document.documentElement;
@@ -126,15 +133,7 @@ export function BackgroundViewButton({
       // A rotated screen may have hidden the button NativeDialog would restore.
       if (trigger)
         queueMicrotask(() => {
-          if (
-            !trigger.isConnected ||
-            trigger.getClientRects().length ||
-            document.activeElement !== document.body
-          )
-            return;
-          const header = trigger
-            .closest('.nb-user-shell')
-            ?.querySelector('.nb-user-header__actions');
+          if (trigger.getClientRects().length || document.activeElement !== document.body) return;
           const choices = header?.querySelectorAll<HTMLButtonElement>(
             '.nb-background-view-trigger, .nb-appearance-control > button',
           );
