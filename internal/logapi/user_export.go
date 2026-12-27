@@ -30,11 +30,15 @@ func (r *Repository) ExportUser(ctx context.Context, user int64, filter ListFilt
 	if err != nil {
 		return nil, err
 	}
-	query, args, err := listPredicates(ctx, tx, logSearchScope{role: "user", actorID: user}, now, filter, listCursor{})
+	where, args, err := listPredicates(ctx, tx, logSearchScope{role: "user", actorID: user}, now, filter, listCursor{})
 	if err != nil {
 		return nil, err
 	}
-	query = logExportQuery(userProjection.columns, userProjection.join, query)
+	source, err := selectLogIDs(ctx, tx, where, args)
+	if err != nil {
+		return nil, err
+	}
+	query := logExportQuery(userProjection.columns, userProjection.join, source)
 	args = append(args, maxExportRows+1)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {

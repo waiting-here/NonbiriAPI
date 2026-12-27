@@ -122,6 +122,8 @@ func newLogFixture(t *testing.T) *logFixture {
  attempt_count INTEGER NOT NULL,
  raw_body TEXT, authorization TEXT, cookie TEXT, discord_id TEXT, private_note TEXT, ciphertext TEXT,
  requested_streaming INTEGER,automatic_actions INTEGER,ignored_sampling INTEGER,error_diag TEXT,error_source TEXT NOT NULL DEFAULT 'platform',rejection_stage TEXT,rejection_reason TEXT,request_method TEXT,request_path TEXT,origin_user_id INTEGER,origin_discord_id TEXT)`,
+		legacyddl.RequestLogOperationIndexSQL,
+		`CREATE INDEX idx_request_logs_user_started ON request_logs(user_id,started_at,id,completed_at,caller_status,caller_error_code,caller_result_class,rejection_stage)`,
 		`CREATE TABLE request_attempts(
  claim_id TEXT PRIMARY KEY, request_log_id INTEGER NOT NULL, attempt_seq INTEGER NOT NULL,
  endpoint_id_snapshot INTEGER, endpoint_key_id_snapshot INTEGER, canonical_base_url TEXT NOT NULL,

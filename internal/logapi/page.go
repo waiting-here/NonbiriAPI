@@ -130,16 +130,19 @@ func logOperationResultCountSQL(resultPredicate string) string {
 }
 
 func logIDPageQuery(ctx context.Context, reader logReadQueryer, where string, args []any, requested *pagination.Request, limit int) (string, []any, *pagination.Metadata, error) {
-	return logPageQuery(ctx, reader, `SELECT l.id,l.started_at FROM request_logs l `+where, logListCountSQL(where), logListOrder, args, requested, limit)
+	source, err := selectLogIDs(ctx, reader, where, args)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return logPageQuery(ctx, reader, "SELECT l.id,l.started_at"+source.from, source.count, source.newest, args, requested, limit)
 }
 
 // Export selection has the same narrow-page boundary as interactive lists.
 // In particular, an attempt filter must not project every matching row's
 // charges and caller history before applying the export capacity window.
-func logExportQuery(columns, join, where string) string {
-	const order = ` ORDER BY l.started_at ASC,l.id ASC`
-	return `WITH log_page AS MATERIALIZED (SELECT l.id FROM request_logs l ` + where + order +
-		` LIMIT ?) SELECT ` + columns + ` FROM log_page p JOIN request_logs l ON l.id=p.id` + join + order
+func logExportQuery(columns, join string, source logIDRange) string {
+	return `WITH log_page AS MATERIALIZED (SELECT l.id` + source.from + source.oldest +
+		` LIMIT ?) SELECT ` + columns + ` FROM log_page p JOIN request_logs l ON l.id=p.id` + join + logExportOrder
 }
 
 func parseLogPage(values url.Values, prefix string) (*pagination.Request, error) {
