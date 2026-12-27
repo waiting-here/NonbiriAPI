@@ -1,4 +1,4 @@
-import { setControlChecked } from '../controls';
+import { expectWholeWords, setControlChecked } from '../controls';
 import { fillService, selectCustomService, submitService } from '../service-onboarding';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -383,9 +383,22 @@ test('administrator checks a missing settings reply without repeating its change
       same = Boolean(identity) && key === identity && original === req.postData();
       return route.continue();
     });
-    await save(first).click();
+    await first.setViewportSize({ width: 320, height: 844 });
+    await first.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+      document.documentElement.style.zoom = '2';
+    });
+    await save(first).press('Enter');
     const retry = first.getByRole('button', { name: 'Retry original save' });
     await expect(retry).toBeVisible({ timeout: 5000 });
+    const alert = first.getByRole('alert').filter({ has: retry });
+    await expect(alert).toBeFocused();
+    await expect(alert).toHaveCSS('position', 'static');
+    expect(await alert.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await first.keyboard.press('Tab');
+    await expect(retry).toBeFocused();
+    await expect(retry).toBeInViewport({ ratio: 0.95 });
+    await expectWholeWords(retry);
     await expect(field).toBeDisabled();
     expect((await read()).values[keys[0]]).toBe(24);
     expect(writes).toBe(1);
@@ -404,6 +417,11 @@ test('administrator checks a missing settings reply without repeating its change
     await expect(field).toBeEnabled();
     await expect(field).toHaveValue('25');
     await expect(retry).toHaveCount(0);
+    const confirmation = first.getByRole('status').filter({ hasText: /including later changes/ });
+    await expect(confirmation).toBeFocused();
+    await expect
+      .poll(() => confirmation.evaluate((node) => node.getBoundingClientRect().top))
+      .toBeGreaterThanOrEqual(-1);
     expect(writes).toBe(2);
     expect(same).toBe(true);
     const final = await read();

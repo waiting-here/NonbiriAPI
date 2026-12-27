@@ -599,6 +599,9 @@ describe('saving from more than one settings page', () => {
     bundle.revision = '2';
     await view.user.click(save());
     const retry = await screen.findByRole('button', { name: 'Retry original save' });
+    expect(retry.closest('[role="alert"]')).toHaveFocus();
+    await view.user.tab();
+    expect(retry).toHaveFocus();
     expect(field).toBeDisabled();
     publish(view, '3', { response_wait_seconds: 165 });
     const seen: number[] = [];
@@ -608,7 +611,8 @@ describe('saving from more than one settings page', () => {
     });
     api.patchSiteSettings.mockResolvedValueOnce({ revision: '2' });
     await view.user.click(retry);
-    await screen.findByText(/including later changes/);
+    const confirmation = await screen.findByText(/including later changes/);
+    await waitFor(() => expect(confirmation).toHaveFocus());
     unsubscribe();
     expect(seen.length).toBeGreaterThan(0);
     expect(new Set(seen)).toEqual(new Set([165]));

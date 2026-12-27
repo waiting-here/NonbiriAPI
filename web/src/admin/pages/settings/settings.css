@@ -391,13 +391,15 @@
   overflow-wrap: anywhere;
 }
 .settings-page > .nb-savebar > p {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   flex: 1 1 20rem;
   font-size: var(--nb-font-size-sm);
 }
 @media (width <= 40rem) {
   .settings-page > .nb-savebar {
-    padding: var(--nb-space-2);
+    padding: var(--nb-space-2) min(var(--nb-space-2), 4%);
     gap: var(--nb-space-2);
   }
   .settings-page > .nb-savebar .nb-savebar__actions .nb-btn {
@@ -407,9 +409,21 @@
     text-wrap: balance;
   }
 }
+@container settings-workspace (width < 6rem) {
+  .settings-page > .nb-savebar[role='alert'],
+  .settings-page > .nb-savebar[role='alert'] .nb-btn {
+    padding-inline: 1%;
+  }
+  .settings-page > .nb-savebar[role='alert'] > p {
+    padding-inline: 3%;
+  }
+}
 .settings-save-warning {
   display: block;
   margin-top: var(--nb-space-1);
+}
+.settings-feedback > [role='status'] {
+  overflow-wrap: anywhere;
 }
 .settings-feedback:empty {
   display: none;
