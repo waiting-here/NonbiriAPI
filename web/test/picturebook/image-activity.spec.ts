@@ -1338,3 +1338,40 @@ test('exchange checks the displayed price and recovers the same receipt across p
     await user.close();
   }
 });
+
+test('a history filter cannot mix a later purchase with the first wallet', async ({ browser }) => {
+  const oldPage = await context(browser);
+  const buyer = await context(browser, 1);
+  try {
+    const result = await api(buyer, base + '/exchange', 'POST', {
+      asset: 'sketch_paper',
+      quantity: '7',
+      expected_unit_price: '1000',
+    });
+    expect(result.status()).toBe(200);
+    const wallet = (await result.json()).wallet as ActivityWallet;
+    const page = await oldPage.newPage();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(fixture().user_url + '/credits');
+    const direction = page.getByRole('combobox', { name: 'Money in / out' });
+    const table = page.locator('.credit-history__table');
+    await expect(table).toBeVisible();
+    await expect(table).not.toContainText('7,000');
+    await oldPage.addCookies(await buyer.cookies(fixture().user_url + base));
+    const filtered = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/credits/history',
+    );
+    await direction.selectOption('expense');
+    expect((await filtered).status()).toBe(409);
+    await expect(page.getByRole('heading', { name: 'Your account changed' })).toBeVisible();
+    await expect(table).toHaveCount(0);
+    await page.getByRole('button', { name: 'Reload page' }).click();
+    await expect(table).toContainText('7,000');
+    await expect(
+      page.locator('.credit-history__overview').getByText(wallet.sketch_paper, { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await buyer.close();
+    await oldPage.close();
+  }
+});

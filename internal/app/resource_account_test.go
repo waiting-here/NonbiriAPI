@@ -1,9 +1,15 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/waiting-here/NonbiriAPI/internal/auth"
 )
 
 func TestPersonalResourcesFollowTheDisplayedAccount(t *testing.T) {
@@ -74,6 +80,68 @@ func TestStewardActionsFollowTheDisplayedAccount(t *testing.T) {
 	send(six, "GET", list, six.ID, 200)
 	send(six, "GET", list, "", 200)
 	rewardRequest(t, f, "GET", list, "", "", 400, ordinary.ID, ordinary.ID)
+}
+
+func TestPersonalReadsFollowTheDisplayedAccount(t *testing.T) {
+	f := newActivityWireFixture(t)
+	current, previous := f.users[0].ID, f.users[1].ID
+	const history = "/api/credits/history?page=1&page_size=20&asset_type=all&direction=expense"
+	for _, path := range []string{
+		history, "/api/issues?state=current&page=1&page_size=20", "/api/issues?state=closed&page=1&page_size=20",
+		"/api/charity/models?view=has_usable_model", "/api/charity/models?view=donation_intake",
+		"/api/charity/models?view=catalog&page=1&page_size=50", "/api/charity/leaderboard",
+		"/api/home/game-summary", "/api/inactivity-policy/status", "/api/me/usage",
+	} {
+		rewardRequest(t, f, "GET", path, "", "", 409, previous)
+	}
+	rewardRequest(t, f, "GET", history, "", "", 400, current, current)
+	for _, path := range []string{history, "/api/issues?state=current&page=1&page_size=20", "/api/inactivity-policy/status"} {
+		rewardRequest(t, f, "GET", path, "", "", 200, current)
+		rewardRequest(t, f, "GET", path, "", "", 200)
+	}
+}
+
+func TestRefusedProfileStillObservesTheAuthenticatedBrowser(t *testing.T) {
+	f := newActivityWireFixture(t)
+	first, second := f.users[0], f.users[1]
+	get := func(path, expected string, want int, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		response := testApplicationRequest(t, f.app.Load().handler, "GET", f.cfg.UserHost, path, "", cookies, map[string]string{"X-Expected-User-ID": expected})
+		if response.Code != want {
+			t.Fatalf("%s status %d, want %d", path, response.Code, want)
+		}
+		for _, cookie := range response.Result().Cookies() {
+			if cookie.Name != auth.BrowserAuditCookieName {
+				t.Fatalf("%s set a non-audit cookie", path)
+			}
+		}
+		return response
+	}
+	// Bootstrap discovers the actual login, regardless of the open page.
+	initial := get("/api/session", second.ID, 200, first.Cookie)
+	var envelope struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(initial.Body.Bytes(), &envelope); err != nil || envelope.User.ID != first.ID {
+		t.Fatal("session does not describe the signed-in user")
+	}
+	browser := responseCookieNamed(t, initial, auth.BrowserAuditCookieName)
+	rejected := get("/api/me", first.ID, 409, second.Cookie, browser)
+	if !strings.Contains(rejected.Body.String(), `"account_changed"`) || strings.Contains(rejected.Body.String(), `"user":`) {
+		t.Fatal("a stale page should receive only an account change error")
+	}
+	// Claiming a third account must not add that user to the review.
+	get("/api/me", f.users[2].ID, 409, second.Cookie, browser)
+	var members, actual int
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(browser.Value)))
+	const counts = `SELECT count(*), count(CASE WHEN user_id IN (?,?) THEN 1 END)
+		FROM browser_associations WHERE browser_digest=?`
+	if err := f.store.DB().QueryRow(counts, first.ID, second.ID, digest).Scan(&members, &actual); err != nil || members != 2 || actual != 2 {
+		t.Fatalf("want only the two authenticated accounts, got %d total, %d actual: %v", members, actual, err)
+	}
+	get("/api/me", second.ID, 200, second.Cookie, browser)
 }
 
 func TestLogReadsFollowTheDisplayedAccount(t *testing.T) {

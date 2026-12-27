@@ -60,6 +60,35 @@ it('checks the page account on limited activities, including reads and queued ac
   expect(send).not.toHaveBeenCalled();
 });
 
+it('keeps personal summaries and history filters with the displayed account', async () => {
+  const { login, sent } = setup();
+  login('first');
+  for (const path of [
+    '/api/credits/history?asset_type=all&direction=expense',
+    '/api/issues?state=current',
+    '/api/charity/models?view=donation_intake',
+    '/api/charity/leaderboard?page=1',
+    '/api/inactivity-policy/status',
+  ]) {
+    await apiFetch(path);
+    expect(sent.at(-1)?.get(expected)).toBe('first');
+  }
+  for (const path of ['/api/me', '/api/me/usage', '/api/home/game-summary']) {
+    await coreRequest(path);
+    expect(sent.at(-1)?.get(expected)).toBe('first');
+  }
+  for (const path of [
+    '/api/session',
+    '/api/me/foreground-language',
+    '/api/announcements',
+    '/api/charity/models-extra',
+    '/admin/api/credits/history',
+  ]) {
+    await apiFetch(path);
+    expect(sent.at(-1)?.has(expected)).toBe(false);
+  }
+});
+
 it('binds log searches, details, diagnostics and downloads only on the user site', async () => {
   const { login, sent } = setup();
   login('reader');

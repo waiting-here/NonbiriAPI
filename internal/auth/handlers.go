@@ -379,6 +379,14 @@ func dereference(value *string) string {
 func timeFromUnix(v int64) time.Time { return time.Unix(v, 0) }
 
 func (r *Runtime) userSession(w http.ResponseWriter, req *http.Request) {
+	r.writeUserSession(w, req, false)
+}
+
+func (r *Runtime) userMe(w http.ResponseWriter, req *http.Request) {
+	r.writeUserSession(w, req, true)
+}
+
+func (r *Runtime) writeUserSession(w http.ResponseWriter, req *http.Request, checkAccount bool) {
 	if !requireEmptyQuery(w, req) || !requireEmptyBody(w, req) {
 		return
 	}
@@ -393,12 +401,17 @@ func (r *Runtime) userSession(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	envelope.User.DiscordAccess, _ = req.Context().Value(discordAccessKey{}).(string)
+	// Observe the authenticated browser even if an old page must not
+	// receive this profile. Session bootstrap discovers the current user.
 	r.observeUserBrowser(w, req, actor.UserID, actor.SessionTokenHash)
+	if checkAccount && !matchesExpectedUser(w, req, strconv.FormatInt(actor.UserID, 10)) {
+		return
+	}
 	// The station anchors foreground events to server time across devices.
 	w.Header().Set("X-Server-Time-Ms", strconv.FormatInt(r.now().UnixMilli(), 10))
 	httpmwWriteJSON(w, http.StatusOK, envelope)
 }
-func (r *Runtime) userMe(w http.ResponseWriter, req *http.Request) { r.userSession(w, req) }
+
 func (r *Runtime) userUsage(w http.ResponseWriter, req *http.Request) {
 	if !requireEmptyQuery(w, req) || !requireEmptyBody(w, req) {
 		return

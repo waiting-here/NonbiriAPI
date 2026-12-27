@@ -416,7 +416,9 @@ func (r *Runtime) isClosed() bool {
 func reportsAccountChange(path string) bool {
 	switch path {
 	case "/api/checkin", "/api/checkin/game", "/api/events", "/api/caller-key", "/api/caller-key/regenerate",
-		"/api/endpoint-create-options", "/api/resource-operation-status", "/api/model-preflight":
+		"/api/endpoint-create-options", "/api/resource-operation-status", "/api/model-preflight",
+		"/api/credits/history", "/api/issues", "/api/home/game-summary", "/api/inactivity-policy/status",
+		"/api/charity/models", "/api/charity/leaderboard", "/api/me/usage":
 		return true
 	}
 	for _, root := range [...]string{
@@ -508,10 +510,9 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt bool)
 	})
 }
 
-// A public form may be filled in before another tab signs in or out.
-// A supplied expectation can only refuse a change of identity. A bad
-// cookie must still fail authentication even for a guest form.
-func matchesOptionalUser(w http.ResponseWriter, req *http.Request, current string) bool {
+// A page may remain open while another tab signs in or out. Its
+// expectation can refuse a change of identity, never establish one.
+func matchesExpectedUser(w http.ResponseWriter, req *http.Request, current string) bool {
 	expected, valid := singleHeader(req, "X-Expected-User-ID", false)
 	if !valid {
 		writeStableError(w, httperr.CodeInvalidRequest, "invalid request")
@@ -524,6 +525,7 @@ func matchesOptionalUser(w http.ResponseWriter, req *http.Request, current strin
 	return true
 }
 
+// A bad cookie must still fail authentication even for a guest form.
 func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !requireStation(w, req, host.StationUser) {
@@ -538,7 +540,7 @@ func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 		}
 		raw, present, valid := uniqueCookieValue(req, UserSessionCookieName)
 		if !present {
-			if !matchesOptionalUser(w, req, "anonymous") {
+			if !matchesExpectedUser(w, req, "anonymous") {
 				return
 			}
 			next(w, req, nil)
@@ -569,7 +571,7 @@ func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 			return
 		}
 		defer release()
-		if !matchesOptionalUser(w, req, strconv.FormatInt(p.actor.UserID, 10)) {
+		if !matchesExpectedUser(w, req, strconv.FormatInt(p.actor.UserID, 10)) {
 			return
 		}
 		principal := &OptionalUserPrincipal{UserID: p.actor.UserID}

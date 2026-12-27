@@ -433,6 +433,19 @@ Decisions uses the existing CallerKey, ownership, admission, original-input clie
 
 All routes in this section require a user session unless marked anonymous.
 
+**Account checks on the user's records.** The user site sends
+`X-Expected-User-ID` when reading `/api/me`, `/api/credits/history`,
+`/api/issues`, `/api/home/game-summary`, `/api/inactivity-policy/status`,
+`/api/charity/models` and `/api/charity/leaderboard`. These reads and
+`GET /api/me/usage` reject a different signed-in account with 409
+`account_changed` before returning any records. This keeps independently
+refreshed data, such as credit history and activity balances, associated
+with the same account. The header is optional. `GET /api/session` still
+identifies the actual signed-in user. A rejected profile read retains
+the browser audit observation for the authenticated account. The page's
+claim cannot create an association. The existing profile update and
+foreground language checks are unchanged.
+
 **Account checks on request logs.** The user site includes the displayed
 account in `X-Expected-User-ID` for personal and steward log reads, search
 polling and cancellation, and steward diagnostics. The check applies to

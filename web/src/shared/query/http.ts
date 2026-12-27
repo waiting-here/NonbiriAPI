@@ -248,6 +248,10 @@ const PERSONAL_RESOURCES =
 // Automation has separate CallerKey authentication. Browser actions
 // carry the steward's account, independent of the selected resource owner.
 const STEWARD_RESOURCES = /^\/api\/steward\/(?!automation(?:[/?#]|$))/;
+// The session lookup must be able to discover a change of account. Bind
+// subsequent summaries and filters, including separately fetched balances.
+const PERSONAL_READS =
+  /^\/api\/(?:me(?:\/usage)?|credits\/history|issues|charity\/(?:models|leaderboard)|home\/game-summary|inactivity-policy\/status)(?:[?#]|$)/;
 const RESOURCE_OPERATIONS =
   /^\/api\/(?:endpoint-create-options|resource-operation-status|model-preflight)(?:[?#]|$)/;
 
@@ -256,6 +260,7 @@ export function bindResourceAccount(path: string, headers: Headers, signal?: Abo
   if (
     !client ||
     (!PERSONAL_RESOURCES.test(path) &&
+      !PERSONAL_READS.test(path) &&
       !RESOURCE_OPERATIONS.test(path) &&
       !STEWARD_RESOURCES.test(path))
   )
