@@ -584,6 +584,10 @@
     "maintenanceBody": "The site is under maintenance and temporarily unavailable. Please check back later.",
     "registrationClosedTitle": "Registration is closed",
     "registrationClosedBody": "New registrations are not accepted right now. Existing accounts can still sign in.",
+    "gachaAccountChanged": "Your account changed",
+    "gachaCheckAccount": "Check the account in the menu before opening the collection. New players receive ten welcome tickets when they enter.",
+    "gachaOpenCollection": "Open collection",
+    "gachaBackToActivities": "Back to activities",
     "operations": {
       "maintenance": {
         "stewardTitle": "Emergency maintenance",

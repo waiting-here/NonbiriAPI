@@ -118,9 +118,69 @@
   width: 6.5rem;
 }
 
+.nb-public-shell__main:has(> .notice-page) {
+  padding-inline: min(var(--nb-page-gutter), max(1.5%, 50% - 2.9rem));
+}
+
 .notice-page.nb-state {
+  display: flex;
+  flex-wrap: wrap;
   width: min(100%, 40rem);
   margin-inline: auto;
+  padding-inline: min(
+    5%,
+    max(2%, 50% - 2.7rem),
+    calc(var(--nb-space-6) * var(--nb-density-factor))
+  );
+  container: notice / inline-size;
+}
+
+.notice-page.nb-state > div {
+  flex: 1 1 min(100%, 14rem);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice-page .nb-state__icon,
+.notice-page .nb-state__art .nb-illustration {
+  max-width: 100%;
+}
+
+.notice-page.nb-state h1 {
+  text-wrap: balance;
+}
+
+.notice-page.nb-state h1:lang(en) {
+  font-size: clamp(var(--nb-font-size-xs), 14cqi, 1.65rem);
+}
+
+.notice-page.nb-state :is(h1, p):lang(en) {
+  hyphens: auto;
+}
+
+.notice-page.nb-state .state-actions > .nb-btn {
+  max-width: 100%;
+  padding-inline: min(0.9rem, 4%);
+  text-wrap: balance;
+}
+
+@container notice (width < 12rem) {
+  .notice-page.nb-state h1:lang(zh) {
+    font-size: clamp(var(--nb-font-size-sm), 17cqi, 1.5rem);
+  }
+  .notice-page.nb-state .state-actions > .nb-btn {
+    font-size: clamp(var(--nb-font-size-xs), 10cqi, var(--nb-font-size-sm));
+  }
+}
+
+@container notice (width < 7rem) {
+  .notice-page.nb-state p {
+    font-size: var(--nb-font-size-sm);
+  }
+  .notice-page.nb-state .state-actions > .nb-btn {
+    padding-inline: 1%;
+    font-size: var(--nb-font-size-xs);
+  }
 }
 
 .nb-state:not(.empty-state) .state-actions {

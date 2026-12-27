@@ -1,6 +1,11 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from './test';
-import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
+import {
+  collectConsoleViolations,
+  mockPublicConfig,
+  mockRoleSession,
+  userSession,
+} from './support';
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 import { gachaSnapshot } from '../fixtures/gacha';
@@ -98,6 +103,56 @@ async function ratedFixture(page: Page, theme: 'light' | 'dark', disabled = fals
   });
   return () => enters;
 }
+
+test('a login change does not automatically enter the pool for the next player', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const entries = await ratedFixture(page, 'light');
+  const current = userSession('user');
+  const original = current.user.id;
+  await page.route('**/api/session', (route) => route.fulfill({ json: current }));
+  const requests: string[] = [];
+  await page.route('**/api/gacha/actions', (route) => {
+    const req = route.request();
+    const account = req.headers()['x-expected-user-id'];
+    requests.push(req.postDataJSON().action + '-' + account);
+    if (account !== current.user.id)
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'refresh_required', message: 'Check the current account.' } },
+      });
+    return route.fallback();
+  });
+  const path = '/activities/gacha?pool=permanent';
+  await page.goto(USER_ORIGIN + path);
+  const once = page.getByRole('button', { name: /^Summon once/ }).first();
+  await expect(once).toBeEnabled();
+  current.user.id = '2';
+  current.user.username = 'second-player';
+  await once.click();
+  await expect(page.getByRole('heading', { name: 'Your account changed' })).toBeVisible();
+  await expect(page.locator('.gacha-shell')).toHaveCount(0);
+  expect(entries()).toBe(1);
+  expect(requests).toEqual(['enter-' + original, 'draw-' + original]);
+  const confirm = page.getByRole('button', { name: 'Open collection' });
+  const back = page.getByRole('link', { name: 'Back to activities' });
+  await expect(back).toHaveAttribute('href', '/activities');
+  await expectControlsInFrame(page.locator('main .state-actions > *'), '.state-actions');
+  await withEnlargedView(page, 320, 'text', async () => {
+    await expectControlsInFrame(page.locator('main .state-actions > *'), '.notice-page');
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+  });
+  await confirm.click();
+  await expect(once).toBeEnabled();
+  await expect(page).toHaveURL(USER_ORIGIN + path);
+  expect(entries()).toBe(2);
+  expect(requests).toEqual(['enter-' + original, 'draw-' + original, 'enter-2']);
+});
 
 test('a fixed draw bar cannot cover the last mobile navigation link', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });

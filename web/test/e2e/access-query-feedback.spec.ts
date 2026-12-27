@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expectWholeWords, withEnlargedView } from '../controls';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test, type Page } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession } from './support';
@@ -279,6 +279,39 @@ test('a delayed legal section opens at its link and the mobile directory stays w
     });
   } finally {
     delayed.release();
+  }
+});
+
+test('maintenance, registration and sign-in fit enlarged public notices', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'anonymous');
+  await mockPublicConfig(page, 'user', { maintenance_mode: true });
+  for (const path of ['/registration-closed', '/maintenance', '/activities']) {
+    await page.goto(USER_ORIGIN + path);
+    const notice = page.locator('main .notice-page');
+    const heading = notice.getByRole('heading');
+    await expect(heading).toHaveText(
+      path === '/registration-closed' ? 'Registration is closed' : 'Under maintenance',
+    );
+    for (const [width, mode] of [
+      [320, 'text'],
+      [360, 'both'],
+    ] as const) {
+      await withEnlargedView(page, width, mode, async () => {
+        await expectWholeWords(heading);
+        await expectControlsInFrame(notice.locator('h1, p, svg, a'), '.notice-page');
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          ),
+        ).toBeLessThanOrEqual(1);
+        if (path === '/registration-closed') {
+          const signIn = notice.getByRole('link', { name: 'Sign in' });
+          await expect(signIn).toHaveAttribute('href', '/api/auth/discord/start');
+          await expectWholeWords(signIn);
+        }
+      });
+    }
   }
 });
 

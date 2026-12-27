@@ -5,7 +5,7 @@ import { useStationDrawer } from '@shared/components/overlayBehavior';
 import { MfaChallenge } from '../features/mfa/MfaChallenge';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { AccountMenu } from '@shared/components/AccountMenu';
 import { DonationPendingBadge } from '@shared/components/DonationPendingBadge';
@@ -194,6 +194,12 @@ export function UserLayout() {
 
   const signedIn = !logoutRequested && Boolean(session.data?.user);
   const profile = signedIn ? session.data?.user : undefined;
+  // The outlet remounts on login changes. Keep the original visit above it
+  // so a new player cannot receive welcome tickets just by replacing a cookie.
+  const inGacha = !!useMatch(routePath('user', 'gacha'));
+  const [gachaPlayer, setGachaPlayer] = useState(inGacha ? profile?.id : undefined);
+  if (!inGacha && gachaPlayer) setGachaPlayer(undefined);
+  if (inGacha && !gachaPlayer && profile) setGachaPlayer(profile.id);
   useForegroundLanguage(
     profile?.discord_access ? undefined : profile?.id,
     i18n.resolvedLanguage,
@@ -271,13 +277,11 @@ export function UserLayout() {
   if (inMaintenance) {
     return (
       <PublicShell languageControl={accountLanguage} siteName={siteName} siteLogoURL={siteLogoURL}>
-        <div className="nb-page nb-page--readable">
-          <NoticePage
-            titleKey="common.maintenanceTitle"
-            bodyKey="common.maintenanceBody"
-            icon="maintenance"
-          />
-        </div>
+        <NoticePage
+          titleKey="common.maintenanceTitle"
+          bodyKey="common.maintenanceBody"
+          icon="maintenance"
+        />
       </PublicShell>
     );
   }
@@ -487,7 +491,29 @@ export function UserLayout() {
             mutation observer, and transient secret/result state. */}
           <DraftLeaveScope>
             <VisibilitySettings.Provider value={visibility}>
-              <Outlet key={profile?.id ?? 'signed-out'} />
+              {inGacha && profile && gachaPlayer && gachaPlayer !== profile.id ? (
+                <NoticePage
+                  titleKey="common.gachaAccountChanged"
+                  bodyKey="common.gachaCheckAccount"
+                  icon="account"
+                  actions={
+                    <>
+                      <button
+                        type="button"
+                        className="nb-btn nb-btn--primary"
+                        onClick={() => setGachaPlayer(profile.id)}
+                      >
+                        {t('common.gachaOpenCollection')}
+                      </button>
+                      <Link className="nb-btn nb-btn--ghost" to={routePath('user', 'activities')}>
+                        {t('common.gachaBackToActivities')}
+                      </Link>
+                    </>
+                  }
+                />
+              ) : (
+                <Outlet key={profile?.id ?? 'signed-out'} />
+              )}
             </VisibilitySettings.Provider>
           </DraftLeaveScope>
         </main>

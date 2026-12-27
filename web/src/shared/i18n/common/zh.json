@@ -584,6 +584,10 @@
     "maintenanceBody": "站点正在维护，暂时无法访问。请稍后再来。",
     "registrationClosedTitle": "注册已关闭",
     "registrationClosedBody": "当前不接受新用户注册。已有账号仍可登录。",
+    "gachaAccountChanged": "账号已切换",
+    "gachaCheckAccount": "请先在菜单里核对账号。首次打开收藏册会领取 10 张常驻抽奖券。",
+    "gachaOpenCollection": "打开收藏册",
+    "gachaBackToActivities": "返回活动",
     "operations": {
       "maintenance": {
         "stewardTitle": "紧急维护",
