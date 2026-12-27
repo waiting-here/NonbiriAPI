@@ -133,6 +133,7 @@ function GameCard({ card }: { card: CenterCard }) {
     ) : (
       <CreditText
         i18nKey="user.games.copy.center.from"
+        wrapThousands
         amounts={{ amount: formatCredits(card.price) }}
       />
     );

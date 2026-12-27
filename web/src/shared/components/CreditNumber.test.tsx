@@ -22,6 +22,20 @@ describe('Credit number display', () => {
     },
   );
 
+  it('can wrap at thousands separators without changing the amount or its fraction', () => {
+    const amount = '−9,007,199,254,740,993.001';
+    const view = render(<CreditNumber value={amount} wrapThousands />);
+    expect(view.container.textContent).toBe(amount);
+    const breaks = view.container.querySelectorAll('wbr');
+    expect(breaks).toHaveLength(5);
+    for (const br of breaks) expect(br.previousSibling?.textContent).toMatch(/,$/);
+    expect(view.container.querySelector('.credit-number__fraction')?.textContent).toBe('.001');
+    view.rerender(<CreditNumber value={amount} />);
+    expect(view.container.querySelector('wbr')).toBeNull();
+    view.rerender(<CreditNumber value="0.001" wrapThousands />);
+    expect(view.container.querySelector('wbr')).toBeNull();
+  });
+
   it('leaves an integer without a fractional element', () => {
     const view = render(<CreditNumber value="1,234" />);
     expect(view.container.textContent).toBe('1,234');

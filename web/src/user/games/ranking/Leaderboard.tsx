@@ -224,7 +224,7 @@ function RankingPanel({
                     />
                   </td>
                   <td data-unit={text('ranking.credits')}>
-                    <CreditNumber value={formatCredits(row.amount)} />
+                    <CreditNumber value={formatCredits(row.amount)} wrapThousands />
                   </td>
                 </tr>
               ))}

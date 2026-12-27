@@ -7,15 +7,17 @@ export function CreditText({
   i18nKey,
   amounts,
   values,
+  wrapThousands,
 }: {
   readonly i18nKey: CopyKey;
   readonly amounts: Readonly<Record<string, string>>;
   readonly values?: CopyParameters;
+  readonly wrapThousands?: boolean;
 }) {
   const components = Object.fromEntries(
     Object.entries(amounts).map(([slot, value]) => [
       slot,
-      <CreditNumber key={slot} value={value} />,
+      <CreditNumber key={slot} value={value} wrapThousands={wrapThousands} />,
     ]),
   );
   return (

@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expect, test } from './test';
+import { expect, test, type Page } from './test';
 import {
   collectConsoleViolations,
   mockPublicConfig,
@@ -11,6 +11,41 @@ import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { biddingHomeWire } from '../../src/user/games/bidding/testFixtures';
 import { blackjackWire } from '../../src/user/games/blackjack/testFixtures';
+
+// End-aligned amounts can lose leading digits at the left edge without
+// increasing scrollWidth. Check the text itself, including the fraction.
+async function expectRankingAmounts(page: Page, path: string) {
+  await page.setViewportSize({ width: 320, height: 810 });
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '2';
+  });
+  try {
+    const amounts = page.locator('.rank-table-scroll tbody .credit-number');
+    await expect(amounts.first()).toBeVisible();
+    const clipped = await amounts.evaluateAll((values) =>
+      values
+        .filter((amount) => {
+          const frame = amount.closest('.rank-table-scroll')!.getBoundingClientRect();
+          const cell = amount.closest('td')!.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(amount);
+          return Array.from(range.getClientRects()).some(
+            (rect) =>
+              rect.width > 0 &&
+              (rect.left < Math.max(frame.left, cell.left, 0) - 1 ||
+                rect.right > Math.min(frame.right, cell.right, innerWidth) + 1),
+          );
+        })
+        .map((amount) => amount.textContent),
+    );
+    expect.soft(clipped, path + ' keeps the entire amount visible at double zoom').toEqual([]);
+  } finally {
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '';
+    });
+    await page.setViewportSize({ width: 390, height: 900 });
+  }
+}
 
 for (const scenario of [
   { locale: 'zh', theme: 'dark', width: 390 },
@@ -208,16 +243,15 @@ for (const scenario of [
         await expect(profit.locator('select')).toHaveCount(0);
         await expect(profit).toContainText('7×24');
       }
+      if (scenario.width === 390) await expectRankingAmounts(page, path);
       await card.scrollIntoViewIfNeeded();
       if (path === '/games/blackjack')
-        await page
-          .locator('.rank-switcher')
-          .screenshot({
-            path: resolve(
-              evidence,
-              'blackjack-rankings-' + scenario.width + '-' + scenario.theme + '.png',
-            ),
-          });
+        await page.locator('.rank-switcher').screenshot({
+          path: resolve(
+            evidence,
+            'blackjack-rankings-' + scenario.width + '-' + scenario.theme + '.png',
+          ),
+        });
       expect(
         await card
           .locator('.rank-table-scroll')
@@ -231,6 +265,7 @@ for (const scenario of [
     const card = page.locator('.progression-ranking');
     await expect(card).toBeVisible();
     await expect(card.locator('tbody tr')).toHaveCount(20);
+    if (scenario.width === 390) await expectRankingAmounts(page, '/charity');
     const privacy = card.getByRole('switch');
     await expect(privacy).toBeChecked();
     await privacy.focus();
