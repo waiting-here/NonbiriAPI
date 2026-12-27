@@ -1913,7 +1913,9 @@
         "observer": "Page connection",
         "mode": "Mode",
         "inFlight": "In flight",
-        "expiry": "Expires {{expires}} · idle expiry {{idleExpiry}} · version {{revision}}",
+        "expiry": "Expires",
+        "idleExpiry": "Idle expiry",
+        "revision": "Version",
         "gap": "Live updates paused ({{reason}}). Refreshing now.",
         "ended": "Session ended ({{reason}}). Cancelled {{count}} requests in progress."
       },

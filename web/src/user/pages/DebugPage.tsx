@@ -9,7 +9,7 @@ import { isEmbeddingRoute, isDecisionRoute } from '@shared/operations/requestKin
 import { useSearchState } from '@shared/operations/useSearchState';
 import { ApiError } from '@shared/query/http';
 import { formatDateTime } from '@shared/utils/datetime';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUserSession } from '../data';
 import { RecordsHeader } from '../components/RecordsHeader';
@@ -380,6 +380,16 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
   const { pending, changed, setConfirmation } = useDebugConfirmation(session);
   const confirmation = pending?.action;
   const changedNotice = useRef<HTMLParagraphElement>(null);
+  // The replacement may arrive after the dialog has already returned focus.
+  // Restoring its status and dates can push that notice below the viewport.
+  useLayoutEffect(() => {
+    const notice = changedNotice.current;
+    if (!changed || !session.active || !notice || document.activeElement !== notice) return;
+    const bounds = notice.getBoundingClientRect();
+    if (bounds.bottom > window.innerHeight || bounds.top < 0) {
+      notice.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }, [changed, session.active]);
   const localizedMutationErrorKey = debug.mutationError
     ? mutationErrorKey(debug.mutationError)
     : null;
@@ -509,13 +519,20 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
           </div>
         </div>
         {session.active ? (
-          <p>
-            {t('user.debug.connection.expiry', {
-              expires: formatDateTime(session.expires_at),
-              idleExpiry: formatDateTime(session.idle_expires_at),
-              revision: session.revision,
-            })}
-          </p>
+          <dl className="nb-facts debug-v2-lifetime">
+            <div>
+              <dt>{t('user.debug.connection.expiry')}</dt>
+              <dd>{formatDateTime(session.expires_at)}</dd>
+            </div>
+            <div>
+              <dt>{t('user.debug.connection.idleExpiry')}</dt>
+              <dd>{formatDateTime(session.idle_expires_at)}</dd>
+            </div>
+            <div>
+              <dt>{t('user.debug.connection.revision')}</dt>
+              <dd>{session.revision}</dd>
+            </div>
+          </dl>
         ) : null}
         {debug.view.gap ? (
           <p className="inline-notice" role="status">

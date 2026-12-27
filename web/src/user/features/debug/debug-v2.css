@@ -49,6 +49,21 @@
     order: 0;
   }
 }
+.nb-facts.debug-v2-lifetime,
+.debug-v2-lifetime > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.nb-facts.debug-v2-lifetime {
+  margin-block-start: var(--nb-space-3);
+}
+.debug-v2-lifetime > div {
+  column-gap: var(--nb-space-2);
+}
+.debug-v2-lifetime dd {
+  text-wrap: balance;
+}
 .debug-v2-actions {
   grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), max-content));
   align-items: end;

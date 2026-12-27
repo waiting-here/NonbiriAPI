@@ -1913,7 +1913,9 @@
         "observer": "页面连接",
         "mode": "模式",
         "inFlight": "进行中",
-        "expiry": "到期时间 {{expires}} · 空闲到期 {{idleExpiry}} · 版本 {{revision}}",
+        "expiry": "到期时间",
+        "idleExpiry": "空闲到期",
+        "revision": "版本",
         "gap": "实时更新中断（{{reason}}），正在刷新。",
         "ended": "会话已结束（{{reason}}），已取消 {{count}} 个进行中的请求。"
       },

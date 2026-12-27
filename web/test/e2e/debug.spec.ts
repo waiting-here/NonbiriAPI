@@ -388,6 +388,38 @@ for (const locale of ['en', 'zh'] as const)
         guard.assertNone();
       });
 
+for (const revision of ['1', '9223372036854775807']) {
+  test(`Debug dates stay paired with their labels at revision ${revision}`, async ({
+    context,
+    page,
+  }) => {
+    const fixture = makeFixture('basic-one-stream', true);
+    fixture.revision = revision;
+    const guard = await prepareDebug(context, page, 'en', 'light', fixture);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(USER_ORIGIN + '/debug');
+    await page.evaluate(() => (document.documentElement.style.fontSize = '28px'));
+    const lifetime = page.locator('.debug-v2-lifetime');
+    await expect(lifetime.locator('dt')).toHaveText(['Expires', 'Idle expiry', 'Version']);
+    const values = lifetime.locator('dd');
+    await expect(values.last()).toHaveText(revision);
+    const dates = await values.allTextContents();
+    expect(dates[0]).toMatch(/\d/);
+    expect(dates[1]).toMatch(/\d/);
+    expect(dates[0]).not.toBe(dates[1]);
+    await expectControlsInFrame(lifetime.locator('dt, dd'), '.card');
+    if (revision === '1') {
+      const label = await lifetime.locator('dt').last().boundingBox();
+      const value = await values.last().boundingBox();
+      expect(Math.max(label!.y, value!.y)).toBeLessThan(
+        Math.min(label!.y + label!.height, value!.y + value!.height),
+      );
+    }
+    await assertViewportContract(page);
+    guard.assertNone();
+  });
+}
+
 test('retries a failed Debug start and copies only the explicitly formatted trace', async ({
   context,
   page,
@@ -540,7 +572,9 @@ test('Debug retires a pending confirmation and keeps the session change notice r
   );
   const live = page.getByRole('button', { name: 'Enable live mode' });
   try {
+    await page.setViewportSize({ width: 320, height: 740 });
     await page.goto(`${USER_ORIGIN}/debug`);
+    await page.evaluate(() => (document.documentElement.style.fontSize = '28px'));
     await live.press('Enter');
     await expect(page.getByRole('alertdialog')).toBeVisible();
     fixture.scenario = 'basic-two-stream';
@@ -552,8 +586,9 @@ test('Debug retires a pending confirmation and keeps the session change notice r
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   const notice = page.getByRole('alert').filter({ hasText: 'The session changed' });
   await expect(notice).toBeFocused();
-  await expect(notice).toBeInViewport({ ratio: 1 });
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.locator('.debug-v2-lifetime')).toBeVisible();
+  await expect(notice).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Tab');
   await expect(live).toBeFocused();
   await live.press('Enter');
