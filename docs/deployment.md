@@ -262,6 +262,24 @@ as `/api/gacha/actions` and `/api/rewards/redeem` with their former
   `recorded_failures`. The two status codes must match exactly to count as
   `same_status`. For example, a recorded 524 with a 522 response counts as
   `other_status`. Include these counters when calculating 5xx totals.
+- From v1.6.3, POST `/v1/embeddings` has its own `embeddings` counters
+  with the same attempt, response and failure breakdowns. For both routes
+  `before_attempt_503` groups authenticated platform 503 responses before
+  the first connector attempt by a fixed set of error codes. For both routes
+  `canceled_by_elapsed` groups canceled requests by whole elapsed seconds,
+  from `0s` through `29s`, then `30s+`. Each group separates `before_attempt`
+  and `after_attempt`.
+- For embeddings only, `slow_by_elapsed` counts completed requests taking
+  at least 20 seconds. The ranges `20s-30s`, `30s-60s`, `60s-120s` and
+  `120s+` include their lower bound. Sum their `total` counts to get the
+  number of slow requests. Each request counts once, including retries.
+  `before_attempt` counts requests with no connector attempt. `no_status`
+  counts those without an observed final HTTP status. `first_response_ge_20s`
+  counts requests where the site first issued a final HTTP status at least
+  20 seconds after handler entry, including local responses. These flags can
+  overlap with `canceled` and `server_errors`. Use `canceled_server_errors`
+  for the intersection of those last two counts. A slow response alone
+  cannot identify the source of the delay.
 - For POST `game.lake-notes`, divide `lake_checkpoints.conflicts` by
   `lake_checkpoints.completed` to measure 409s among saves. Exclude empty
   windows and sum counts before dividing. Each conflict has one entry in
