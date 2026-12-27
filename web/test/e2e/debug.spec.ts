@@ -149,6 +149,10 @@ async function installDebugFixture(page: Page, fixture: DebugFixture) {
     }
 
     if (request.method() === 'POST' && url.pathname === '/api/debug/session/stop') {
+      expect(request.postDataJSON()).toMatchObject({
+        expected_session_id: fixture.id,
+        expected_revision: fixture.revision,
+      });
       fixture.deleteCalls += 1;
       fixture.active = false;
       await route.fulfill({ status: 204, headers: { 'cache-control': 'no-store' } });
@@ -156,6 +160,10 @@ async function installDebugFixture(page: Page, fixture: DebugFixture) {
     }
 
     if (request.method() === 'POST' && url.pathname === '/api/debug/session/replace') {
+      expect(request.postDataJSON()).toMatchObject({
+        expected_session_id: fixture.id,
+        expected_revision: fixture.revision,
+      });
       fixture.startCalls += 1;
       fixture.active = true;
       fixture.id = SESSION_TWO;
@@ -481,6 +489,7 @@ test('Debug route starts dry, replaces, confirms live, and stops without retaini
   expect(fixture.modeWrites).toContainEqual({
     mode: 'live',
     expected_revision: '1',
+    expected_session_id: SESSION_TWO,
     live_confirmation: true,
   });
 

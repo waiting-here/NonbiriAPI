@@ -114,10 +114,24 @@ func (api *HTTPAPI) createSession(writer http.ResponseWriter, request *http.Requ
 	})
 }
 
+// A replacement starts at revision one. An explicit identity also binds
+// the idempotency fingerprint while preserving older request bodies.
+type expectedSessionID string
+
+func (id *expectedSessionID) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil || !validOID(value, "dbs_") {
+		return ErrInvalid
+	}
+	*id = expectedSessionID(value)
+	return nil
+}
+
 type modeMutation struct {
-	Mode             Mode   `json:"mode"`
-	ExpectedRevision string `json:"expected_revision"`
-	LiveConfirmation bool   `json:"live_confirmation"`
+	Mode              Mode              `json:"mode"`
+	ExpectedRevision  string            `json:"expected_revision"`
+	ExpectedSessionID expectedSessionID `json:"expected_session_id,omitempty"`
+	LiveConfirmation  bool              `json:"live_confirmation"`
 }
 
 func (api *HTTPAPI) changeMode(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
@@ -147,7 +161,7 @@ func (api *HTTPAPI) changeMode(writer http.ResponseWriter, request *http.Request
 		if err := api.requireBinding(principal); err != nil {
 			return 0, nil, err
 		}
-		metadata, err := api.hub.ChangeMode(principal.UserID, mutation.ExpectedRevision, mutation.Mode, mutation.LiveConfirmation)
+		metadata, err := api.hub.changeMode(principal.UserID, mutation.ExpectedRevision, mutation.Mode, mutation.LiveConfirmation, sessionTarget{binding: principal.SessionBinding, id: string(mutation.ExpectedSessionID)})
 		if err != nil {
 			return 0, nil, err
 		}
@@ -157,8 +171,9 @@ func (api *HTTPAPI) changeMode(writer http.ResponseWriter, request *http.Request
 }
 
 type stopMutation struct {
-	ExpectedRevision string `json:"expected_revision"`
-	ConfirmInflight  bool   `json:"confirm_inflight"`
+	ExpectedRevision  string            `json:"expected_revision"`
+	ExpectedSessionID expectedSessionID `json:"expected_session_id,omitempty"`
+	ConfirmInflight   bool              `json:"confirm_inflight"`
 }
 
 func (api *HTTPAPI) stopSession(writer http.ResponseWriter, request *http.Request, principal UserPrincipal) {
@@ -188,7 +203,7 @@ func (api *HTTPAPI) stopSession(writer http.ResponseWriter, request *http.Reques
 		if err := api.requireBinding(principal); err != nil {
 			return 0, nil, err
 		}
-		if err := api.hub.Stop(principal.UserID, mutation.ExpectedRevision, mutation.ConfirmInflight); err != nil {
+		if err := api.hub.stop(principal.UserID, mutation.ExpectedRevision, mutation.ConfirmInflight, sessionTarget{binding: principal.SessionBinding, id: string(mutation.ExpectedSessionID)}); err != nil {
 			return 0, nil, err
 		}
 		return http.StatusNoContent, nil, nil
@@ -222,7 +237,7 @@ func (api *HTTPAPI) replaceSession(writer http.ResponseWriter, request *http.Req
 		if err := api.requireBinding(principal); err != nil {
 			return 0, nil, err
 		}
-		metadata, err := api.hub.Replace(principal.UserID, principal.SessionBinding, mutation.ExpectedRevision, mutation.ConfirmInflight)
+		metadata, err := api.hub.replace(principal.UserID, principal.SessionBinding, mutation.ExpectedRevision, mutation.ConfirmInflight, string(mutation.ExpectedSessionID))
 		if err != nil {
 			return 0, nil, err
 		}

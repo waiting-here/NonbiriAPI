@@ -77,6 +77,7 @@ describe('v1.5.0 usability batch 2 shell components', () => {
     expect(accounts).toEqual(['7', '7']);
     expect(stopCalls[0]?.body).toEqual({
       expected_revision: '4',
+      expected_session_id: 'dbs_' + 'A'.repeat(22),
       confirm_inflight: true,
     });
     expect(screen.queryByText(userEn.user.debug.banner.activeLive)).not.toBeInTheDocument();

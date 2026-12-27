@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@shared/query/http';
-import { debugV2Keys, useDebugV2 } from './useDebugV2';
+import { debugV2Keys, useDebugConfirmation, useDebugV2 } from './useDebugV2';
 import type { DebugObserverStatus } from './v2stream';
 import type { DebugEvent, DebugSessionMetadata, DebugTrace } from './v2types';
 
@@ -145,6 +145,28 @@ afterEach(() => {
   queryClients.clear();
 });
 
+describe('Debug confirmations', () => {
+  it.each([
+    { ...SESSION, id: oid('dbs_', 'C') },
+    { ...SESSION, revision: '8' },
+    { ...SESSION, inflight_count: 1 },
+    { active: false } as const,
+  ])('does not transfer a confirmation to a different target %#', (changed) => {
+    const { result, rerender } = renderHook(
+      (session: DebugSessionMetadata) => useDebugConfirmation(session),
+      { initialProps: SESSION as DebugSessionMetadata },
+    );
+    act(() => result.current.setConfirmation({ action: 'stop', session: SESSION }));
+    rerender({ ...SESSION, connected_subscribers: 1 });
+    expect(result.current.pending?.session.id).toBe(SESSION_ID);
+    rerender(changed);
+    expect(result.current.pending).toBeNull();
+    expect(result.current.changed).toBe(true);
+    rerender(SESSION);
+    expect(result.current.pending).toBeNull();
+  });
+});
+
 describe('useDebugV2 authority and observer boundaries', () => {
   it('loads the authoritative active session before attaching its SSE observer', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(SESSION));
@@ -228,7 +250,7 @@ describe('useDebugV2 authority and observer boundaries', () => {
     const rendered = renderDebugHook();
     await waitFor(() => expect(rendered.result.current.view.session).toEqual(SESSION));
 
-    await act(async () => rendered.result.current.setMode('live', SESSION.revision));
+    await act(async () => rendered.result.current.setMode('live', SESSION));
     await waitFor(() => expect(rendered.result.current.mutating).toBe(false));
     expect(rendered.result.current.mutationError).toMatchObject({ status: 0 });
     expect(modeMutations).toBe(1);
@@ -238,7 +260,7 @@ describe('useDebugV2 authority and observer boundaries', () => {
       'GET /api/debug/session',
     ]);
 
-    await act(async () => rendered.result.current.setMode('live', SESSION.revision));
+    await act(async () => rendered.result.current.setMode('live', SESSION));
     await waitFor(() => expect(rendered.result.current.view.session).toEqual(liveSession));
 
     const mutations = fetchMock.mock.calls.filter(
@@ -250,8 +272,18 @@ describe('useDebugV2 authority and observer boundaries', () => {
     expect(firstKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(secondKey).toBe(firstKey);
     expect(mutations.map(([, init]) => init?.body)).toEqual([
-      JSON.stringify({ mode: 'live', expected_revision: '7', live_confirmation: true }),
-      JSON.stringify({ mode: 'live', expected_revision: '7', live_confirmation: true }),
+      JSON.stringify({
+        mode: 'live',
+        expected_revision: '7',
+        expected_session_id: SESSION_ID,
+        live_confirmation: true,
+      }),
+      JSON.stringify({
+        mode: 'live',
+        expected_revision: '7',
+        expected_session_id: SESSION_ID,
+        live_confirmation: true,
+      }),
     ]);
     expect(window.localStorage).toHaveLength(0);
     expect(window.sessionStorage).toHaveLength(0);
@@ -274,7 +306,7 @@ describe('useDebugV2 authority and observer boundaries', () => {
     const rendered = renderDebugHook();
     await waitFor(() => expect(rendered.result.current.view.session).toEqual(SESSION));
 
-    await act(async () => rendered.result.current.setMode('live', SESSION.revision));
+    await act(async () => rendered.result.current.setMode('live', SESSION));
     await waitFor(() => expect(rendered.result.current.view.session).toEqual(refreshedSession));
 
     expect(rendered.result.current.mutationError).toBeInstanceOf(ApiError);
@@ -307,7 +339,7 @@ describe('useDebugV2 authority and observer boundaries', () => {
       if (stream) {
         act(() => controlledStreams[0]?.onError(new ApiError('account_changed', 'changed', 409)));
       } else {
-        await act(async () => rendered.result.current.setMode('live', SESSION.revision));
+        await act(async () => rendered.result.current.setMode('live', SESSION));
       }
       expect(rendered.result.current.view.traces).toEqual([]);
       expect(rendered.result.current.view.session.active).toBe(false);
@@ -335,7 +367,7 @@ describe('useDebugV2 authority and observer boundaries', () => {
     const next = { user: { id: '8', username: 'bob', effective_level: 1 } };
     const other = { ...SESSION, id: oid('dbs_', 'B') };
     await act(async () => {
-      const pending = rendered.result.current.replace(SESSION.revision, false);
+      const pending = rendered.result.current.replace(SESSION, false);
       rendered.queryClient.setQueryData(['user', 'session'], next);
       rendered.queryClient.setQueryData(debugV2Keys.session('8'), other);
       finish(

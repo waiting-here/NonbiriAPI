@@ -15,7 +15,7 @@ import { useUserSession } from '../data';
 import { RecordsHeader } from '../components/RecordsHeader';
 import '../features/debug/debug-v2.css';
 import { TestCommand } from '../features/debug/TestCommand';
-import { useDebugV2 } from '../features/debug/useDebugV2';
+import { useDebugConfirmation, useDebugV2 } from '../features/debug/useDebugV2';
 import type { DebugObserverStatus } from '../features/debug/v2stream';
 import {
   safeRequestJSON,
@@ -360,12 +360,11 @@ function TraceCard({ trace }: { trace: DebugTrace }) {
 }
 
 function mutationErrorKey(error: unknown): string | null {
-  if (error instanceof ApiError && error.status === 409) return 'user.debug.error.sessionChanged';
+  if (error instanceof ApiError && (error.status === 409 || error.status === 404))
+    return 'user.debug.error.sessionChanged';
   if (error instanceof ApiError && error.status === 0) return 'user.debug.error.resultUnknown';
   return null;
 }
-
-type Confirmation = 'live' | 'stop' | 'replace' | null;
 
 export function DebugPage() {
   const accountId = useUserSession(false).data?.user.id;
@@ -377,8 +376,9 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
   const debug = useDebugV2(accountId);
   const [searchParams] = useSearchState();
 
-  const [confirmation, setConfirmation] = useState<Confirmation>(null);
   const session = debug.view.session;
+  const { pending, changed, setConfirmation } = useDebugConfirmation(session);
+  const confirmation = pending?.action;
   const localizedMutationErrorKey = debug.mutationError
     ? mutationErrorKey(debug.mutationError)
     : null;
@@ -548,7 +548,7 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
                 className="nb-btn nb-btn--secondary"
                 type="button"
                 disabled={debug.mutating}
-                onClick={() => setConfirmation('live')}
+                onClick={() => setConfirmation({ action: 'live', session })}
               >
                 {t('user.debug.operations.enableLive')}
               </button>
@@ -557,7 +557,7 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
                 className="nb-btn nb-btn--secondary"
                 type="button"
                 disabled={debug.mutating}
-                onClick={() => void debug.setMode('dry', session.revision)}
+                onClick={() => void debug.setMode('dry', session)}
               >
                 {t('user.debug.operations.returnDry')}
               </button>
@@ -566,7 +566,7 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
               className="nb-btn nb-btn--danger"
               type="button"
               disabled={debug.mutating}
-              onClick={() => setConfirmation('stop')}
+              onClick={() => setConfirmation({ action: 'stop', session })}
             >
               {t('user.debug.operations.stop')}
             </button>
@@ -574,14 +574,14 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
               className="nb-btn nb-btn--secondary"
               type="button"
               disabled={debug.mutating}
-              onClick={() => setConfirmation('replace')}
+              onClick={() => setConfirmation({ action: 'replace', session })}
             >
               {t('user.debug.operations.startOver')}
             </button>
           </div>
-          {debug.mutationError ? (
+          {changed || debug.mutationError ? (
             <p className="field-error" role="alert">
-              {mutationErrorMessage}
+              {changed ? t('user.debug.error.sessionChanged') : mutationErrorMessage}
             </p>
           ) : null}
         </Card>
@@ -684,7 +684,7 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
         )}
       </Card>
 
-      {confirmation && session.active ? (
+      {pending && confirmation && session.active ? (
         <ConfirmDialog
           open
           title={confirmationCopy[confirmation][0]}
@@ -695,11 +695,11 @@ function AccountDebugPage({ accountId }: { accountId: string }) {
           onCancel={() => setConfirmation(null)}
           onConfirm={() => {
             const current = confirmation;
+            const target = pending.session;
             setConfirmation(null);
-            if (current === 'live') void debug.setMode('live', session.revision);
-            else if (current === 'stop')
-              void debug.stop(session.revision, session.inflight_count > 0);
-            else void debug.replace(session.revision, session.inflight_count > 0);
+            if (current === 'live') void debug.setMode('live', target);
+            else if (current === 'stop') void debug.stop(target, target.inflight_count > 0);
+            else void debug.replace(target, target.inflight_count > 0);
           }}
         />
       ) : null}

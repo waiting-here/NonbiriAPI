@@ -1904,12 +1904,14 @@ Startup, conversion from schema 65 and retries of completed conversions preserve
 | --- | --- |
 | `GET /api/debug/session` | Current metadata or `{active:false}`. |
 | `POST /api/debug/session` | Starts dry mode or returns the current session; 201/200. |
-| `PUT /api/debug/session/mode` | `{mode,expected_revision,live_confirmation}`. |
-| `POST /api/debug/session/stop` | `{expected_revision,confirm_inflight}`. |
-| `POST /api/debug/session/replace` | `{expected_revision,confirm_inflight}`; creates a new dry session. |
+| `PUT /api/debug/session/mode` | `{mode,expected_revision,expected_session_id?,live_confirmation}`. |
+| `POST /api/debug/session/stop` | `{expected_revision,expected_session_id?,confirm_inflight}`. |
+| `POST /api/debug/session/replace` | `{expected_revision,expected_session_id?,confirm_inflight}`. Creates a new dry session. |
 | `GET /api/debug/events` | Debug SSE v2. |
 
 The user site includes `X-Expected-User-ID` on all these requests, including the active-session banner and every event stream reconnect. A different signed-in account returns `409 account_changed` before session access or receipt replay. The client stops reconnecting, clears its captured traces and waits for a page reload. A session revision conflict still permits a status refresh for the same account. Clients that omit the header retain the existing session checks.
+
+A new Debug session starts at revision 1. For mode changes, stop and replacement, the user site sends the displayed session's `dbs_` ID as `expected_session_id` along with the displayed revision. Both must match the active session at the instant of the action, or the service returns a conflict. A missing active session returns 404. A provided ID must be canonical and non-null. It is part of the idempotency fingerprint, so repeating the original request can return its previous receipt without acting on a replacement session. Legacy clients may omit the field and retain revision-only matching within a login.
 
 Dry mode intercepts before upstream dispatch. Live mode captures bounded safe protocol and timing observations while omitting credentials and disallowed request/response/header material. Stop or replace can cancel the one live in-flight request at a single linearization point. Sessions are memory-only, bound to the user session, expire after one hour, and end on restart, logout, ban, deletion, or loss of authorization.
 

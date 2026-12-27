@@ -6,6 +6,10 @@ import { conflictOrUnknown, operationKey } from '@shared/operations/api';
 import { applyDebugEvent, initialDebugState, type DebugViewState } from './v2state';
 import {
   changeDebugMode,
+  debugTarget,
+  type ActiveDebugSession,
+  type DebugTarget,
+  sameDebugTarget,
   getDebugSession,
   replaceDebugSession,
   startDebugSession,
@@ -33,11 +37,29 @@ export function useCurrentDebugAccount(accountId: string) {
   }, [accountId, client]);
 }
 
+type DebugConfirmation = { action: 'live' | 'stop' | 'replace'; session: ActiveDebugSession };
+
+export function useDebugConfirmation(session: DebugSessionMetadata | undefined) {
+  const [selection, setConfirmation] = useState<DebugConfirmation | 'changed' | null>(null);
+  const pending = selection === 'changed' ? null : selection;
+  // Retire this confirmation permanently, even if the next request brings
+  // the in-flight count back to its previous value.
+  if (
+    pending &&
+    (!session?.active ||
+      !sameDebugTarget(pending.session, session) ||
+      pending.session.inflight_count !== session.inflight_count)
+  ) {
+    setConfirmation('changed');
+  }
+  return { pending, changed: selection === 'changed', setConfirmation };
+}
+
 type MutationIntent =
   | { kind: 'start' }
-  | { kind: 'mode'; mode: DebugMode; revision: string }
-  | { kind: 'stop'; revision: string; confirm: boolean }
-  | { kind: 'replace'; revision: string; confirm: boolean };
+  | { kind: 'mode'; mode: DebugMode; target: DebugTarget }
+  | { kind: 'stop'; target: DebugTarget; confirm: boolean }
+  | { kind: 'replace'; target: DebugTarget; confirm: boolean };
 
 function signature(intent: MutationIntent): string {
   return JSON.stringify(intent);
@@ -216,23 +238,39 @@ export function useDebugV2(accountId: string) {
         let result: DebugSessionMetadata = { active: false };
         if (intent.kind === 'start') result = await startDebugSession(accountId, key);
         else if (intent.kind === 'mode')
-          result = await changeDebugMode(accountId, intent.mode, intent.revision, key);
+          result = await changeDebugMode(accountId, intent.mode, intent.target, key);
         else if (intent.kind === 'replace')
-          result = await replaceDebugSession(accountId, intent.revision, intent.confirm, key);
-        else await stopDebugSession(accountId, intent.revision, intent.confirm, key);
+          result = await replaceDebugSession(accountId, intent.target, intent.confirm, key);
+        else await stopDebugSession(accountId, intent.target, intent.confirm, key);
         if (!currentAccount()) return;
         intentRef.current = null;
+        const keyForAccount = debugV2Keys.session(accountId);
+        const cached = client.getQueryData<DebugSessionMetadata>(keyForAccount);
+        // A terminal event or a different tab may have already supplied a
+        // newer session while this receipt was on the way back.
+        if (
+          intent.kind === 'start'
+            ? cached?.active && (!result.active || !sameDebugTarget(result, cached))
+            : !sameDebugTarget(intent.target, cached)
+        ) {
+          await reconcile();
+          return;
+        }
+        void client.cancelQueries({ queryKey: keyForAccount, exact: true });
         disconnect();
         setStreamError(null);
         commitView(initialDebugState(result));
-        client.setQueryData(debugV2Keys.session(accountId), result);
+        client.setQueryData(keyForAccount, result);
       } catch (error) {
         if (!currentAccount()) return;
         setMutationError(error);
         if (isUnauthorized(error) || isForbidden(error) || isAccountChanged(error)) {
           clearSensitive();
           if (isUnauthorized(error)) clearStationSession(client, 'steward');
-        } else if (conflictOrUnknown(error)) {
+        } else if (
+          conflictOrUnknown(error) ||
+          (error instanceof ApiError && error.status === 404)
+        ) {
           await reconcile();
         }
       } finally {
@@ -261,9 +299,12 @@ export function useDebugV2(accountId: string) {
     connect,
     disconnect,
     start: () => run({ kind: 'start' }),
-    setMode: (mode: DebugMode, revision: string) => run({ kind: 'mode', mode, revision }),
-    stop: (revision: string, confirm: boolean) => run({ kind: 'stop', revision, confirm }),
-    replace: (revision: string, confirm: boolean) => run({ kind: 'replace', revision, confirm }),
+    setMode: (mode: DebugMode, target: DebugTarget) =>
+      run({ kind: 'mode', mode, target: debugTarget(target) }),
+    stop: (target: DebugTarget, confirm: boolean) =>
+      run({ kind: 'stop', target: debugTarget(target), confirm }),
+    replace: (target: DebugTarget, confirm: boolean) =>
+      run({ kind: 'replace', target: debugTarget(target), confirm }),
   };
 }
 
