@@ -372,6 +372,12 @@ export function WhalePetActor({
       const rt = runtimeRef.current;
       const p = propsRef.current;
 
+      // A guest or resize can narrow the lane while a walk is in progress.
+      // Limit both points before moving, even during a reaction or pause.
+      const maxOff = Math.max(0, p.roamMaxOffsetPx);
+      rt.roamX = Math.max(-maxOff, Math.min(maxOff, rt.roamX));
+      rt.roamTargetX = Math.max(-maxOff, Math.min(maxOff, rt.roamTargetX));
+
       // 1. Update autonomous seabed roaming offset
       let isRoamingMove: 'running-right' | 'running-left' | null = null;
       if (
@@ -383,7 +389,6 @@ export function WhalePetActor({
         p.expression !== 'teary'
       ) {
         if (now >= rt.nextRoamDecisionAtMs && Math.abs(rt.roamTargetX - rt.roamX) < 1.5) {
-          const maxOff = p.roamMaxOffsetPx;
           // 65% chance to stroll to a new spot, 35% chance to pause & inspect/snack in place
           if (Math.random() < 0.65 && maxOff >= 16) {
             const candidate = (Math.random() * 2 - 1) * maxOff;

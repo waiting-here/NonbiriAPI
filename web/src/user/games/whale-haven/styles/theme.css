@@ -534,11 +534,7 @@
   }
 
   .whale-speech--dream {
-    top: -42px;
-    left: 52%;
-    max-width: min(290px, 76vw);
-    background: rgba(244, 250, 255, 0.94);
-    border-color: rgba(147, 197, 253, 0.9);
+    --speech-border: #93c5fd;
   }
 
   .cabin-bed__pill.is-active {
@@ -674,55 +670,17 @@
    WHALE ACTORS, SPEECH & DIEGETIC PROPS
    ========================================================= */
   .whale-actor {
-    position: absolute;
-    left: 53%;
-    bottom: var(--whale-base);
-    transform: translateX(-50%);
+    position: relative;
     z-index: 9;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition:
-      left 0.45s cubic-bezier(0.22, 1, 0.36, 1),
-      bottom 0.35s ease,
-      opacity 0.3s ease;
   }
-
-  /* Slightly nudge whale left when right desktop drawer opens so she stays in full spotlight */
-  .ocean-frame.is-drawer-open .whale-actor {
-    left: 41%;
-  }
-
-  .whale-actor--shifted {
-    left: 46%;
-  }
-
-  .whale-actor--shifted-two {
-    left: 41%;
-  }
-
-  .ocean-frame.is-drawer-open .whale-actor--shifted {
-    left: 34%;
-  }
-
-  .ocean-frame.is-drawer-open .whale-actor--shifted-two {
-    left: 28%;
-  }
-
-  /* Smooth Walk-to-Bed & Wake-from-Bed Choreography */
   .whale-actor.is-bed-walking {
-    transition:
-      left 0.9s ease-in-out,
-      bottom 0.9s ease-in-out;
+    transition: transform 0.9s ease-in-out;
   }
-
-  .whale-actor.no-transition {
-    transition: none !important;
-  }
-
   .whale-actor.is-at-bed {
-    left: 21% !important;
-    bottom: 124px;
+    transform: translate(var(--bed-x), var(--bed-y));
   }
 
   .whale-speech {
@@ -799,7 +757,7 @@
   }
 
   .whale-speech--interactive:hover {
-    transform: translateX(-50%) translateY(-2px);
+    transform: translateY(-2px);
     --speech-border: var(--sky-blue);
     box-shadow: var(--nb-shadow-float);
   }
@@ -981,53 +939,13 @@
   }
 
   .guest-actor {
-    position: absolute;
-    right: 14.5%;
-    bottom: 94px;
-    z-index: 10;
+    position: relative;
     cursor: pointer;
-    transition:
-      transform 0.35s ease,
-      opacity 0.35s ease,
-      right 0.45s ease,
-      bottom 0.35s ease;
+    border-radius: var(--nb-radius-control);
+    transition: transform 0.2s ease;
   }
-
-  .guest-actor--slot-0 {
-    right: 13.5%;
-    bottom: 90px;
-    z-index: 10;
-  }
-
-  .guest-actor--slot-1 {
-    right: 28.5%;
-    bottom: 122px;
-    z-index: 8;
-  }
-
-  .whale-speech--guest-back {
-    opacity: 0;
-    transition: opacity 0.2s ease;
-  }
-
-  .whale-speech--guest-back.whale-speech--party,
-  .guest-actor--slot-1:hover .whale-speech--guest-back {
-    opacity: 1;
-    bottom: calc(100% + 12px);
-  }
-
-  .ocean-frame.is-drawer-open .guest-actor,
-  .ocean-frame.is-drawer-open .guest-actor--slot-0 {
-    right: 39%;
-  }
-
-  .ocean-frame.is-drawer-open .guest-actor--slot-1 {
-    right: 50%;
-  }
-
-  .guest-actor:hover {
-    transform: scale(1.04);
-    z-index: 12;
+  .guest-actor:enabled:hover {
+    transform: translateY(-2px);
   }
 
   .guest-actor.is-leaving {
@@ -2734,37 +2652,6 @@
       --toolbar-height: 44px;
     }
 
-    .whale-actor {
-      left: 50%;
-      z-index: 11;
-    }
-
-    .whale-actor.is-at-bed {
-      left: 48% !important;
-      bottom: 42.5%;
-    }
-
-    .whale-actor--shifted {
-      left: 34%;
-    }
-
-    .whale-actor--shifted-two {
-      left: 31%;
-    }
-
-    .guest-actor,
-    .guest-actor--slot-0 {
-      right: 8%;
-      bottom: 174px;
-      z-index: 13;
-    }
-
-    .guest-actor--slot-1 {
-      right: 33%;
-      bottom: 232px;
-      z-index: 14;
-    }
-
     .guest-tag {
       font-size: 0.66rem;
       padding: 0.14rem 0.46rem;
@@ -2782,51 +2669,6 @@
       padding: 0.72rem 0.68rem 0.46rem;
       font-size: 0.74rem;
       line-height: 1.4;
-    }
-
-    .whale-actor--shifted .whale-speech,
-    .whale-actor--shifted-two .whale-speech {
-      left: 0;
-      transform: none;
-      max-width: min(210px, 56vw);
-    }
-
-    .whale-actor--shifted .whale-speech::after,
-    .whale-actor--shifted-two .whale-speech::after {
-      left: 34%;
-    }
-
-    .guest-actor .whale-speech,
-    .guest-actor--slot-0 .whale-speech {
-      left: auto;
-      right: 0;
-      transform: none;
-      max-width: min(204px, 54vw);
-    }
-
-    .guest-actor .whale-speech::after,
-    .guest-actor--slot-0 .whale-speech::after {
-      left: auto;
-      right: 26%;
-      transform: rotate(45deg);
-    }
-
-    .guest-actor--slot-1 .whale-speech {
-      left: 50%;
-      right: auto;
-      transform: translateX(-50%);
-      max-width: min(206px, 56vw);
-    }
-
-    .guest-actor--slot-1 .whale-speech::after {
-      left: 50%;
-      right: auto;
-      transform: translateX(-50%) rotate(45deg);
-    }
-
-    .whale-speech--dream {
-      left: 50%;
-      max-width: min(236px, 68vw);
     }
 
     .away-sign {
@@ -3045,25 +2887,6 @@
 
     .ocean-frame {
       --whale-base: 146px;
-    }
-
-    .whale-actor--shifted {
-      left: 33%;
-    }
-
-    .whale-actor--shifted-two {
-      left: 29%;
-    }
-
-    .guest-actor,
-    .guest-actor--slot-0 {
-      right: 6%;
-      bottom: 168px;
-    }
-
-    .guest-actor--slot-1 {
-      right: 32%;
-      bottom: 226px;
     }
 
     .diegetic-prop {

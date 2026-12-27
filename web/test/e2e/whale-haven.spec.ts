@@ -1369,19 +1369,32 @@ test('neighbors, visitors and the bowl stay readable with large text and an opti
   errors.assertNone();
 });
 
-test('selecting the second guest opens its own controls and respects consent', async ({ page }) => {
+async function welcomeTwoGuests(page: Page, quietAt?: number) {
   await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
   const profile = initial();
-  profile.snapshot.whale.hasCompletedNaming = true;
+  if (quietAt) profile.snapshot.lastTickAt = quietAt;
+  const now = profile.snapshot.lastTickAt;
+  Object.assign(profile.snapshot.whale, {
+    hasCompletedNaming: true,
+    name: '蓝色小肥鱼',
+    tempEmotion: quietAt
+      ? undefined
+      : {
+          expression: 'cheerful',
+          line: '欢迎来我家做客，刚煮好了一锅好吃的米饭！',
+          expiresAt: now + 60_000,
+        },
+  });
+  profile.snapshot.home.unclaimedPearls = 3;
   profile.social.open = true;
   const second = { ...neighbor, id: 'bay-c', whaleName: '青空' };
   profile.snapshot.neighbors = [neighbor, second];
   profile.snapshot.guestVisits = [neighbor, second].map((n, i) => ({
     neighborId: n.id,
     slotIndex: i as 0 | 1,
-    arrivedAt: Date.now(),
+    arrivedAt: quietAt ? now - 13_000 : now,
     eatenGrams: 0,
     stage: 'eating',
   }));
@@ -1392,7 +1405,7 @@ test('selecting the second guest opens its own controls and respects consent', a
     whale_outfit: 'maid_classic',
     allow_hire: i === 0,
     working: false,
-    started_at_ms: Date.now(),
+    started_at_ms: now,
   }));
   await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) =>
     route.fulfill({
@@ -1400,6 +1413,10 @@ test('selecting the second guest opens its own controls and respects consent', a
     }),
   );
   await page.goto(USER_ORIGIN + '/games/whale-haven');
+}
+
+test('selecting the second guest opens its own controls and respects consent', async ({ page }) => {
+  await welcomeTwoGuests(page);
   await page.getByRole('button', { name: '查看客鲸青空，只来串门' }).press('Enter');
   await expect(page.getByRole('heading', { name: '青空 · bay-c' })).toBeFocused();
   const card = page
@@ -1407,6 +1424,199 @@ test('selecting the second guest opens its own controls and respects consent', a
     .filter({ has: page.getByRole('heading', { name: '青空 · bay-c' }) });
   await expect(card.getByRole('button', { name: '温和送回' })).toBeVisible();
   await expect(card.getByRole('button', { name: '雇佣帮工' })).toHaveCount(0);
+});
+
+test('a stroll stays inside the room when the screen shrinks mid-walk', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install();
+  await welcomeTwoGuests(page);
+  const body = page.locator('.home-party .whale-zone-body');
+  await expect(page.locator('.home-party .whale-actor canvas')).toBeVisible();
+
+  // Pick a leftward walk, then narrow the room before the next decision.
+  await page.evaluate(() => {
+    Math.random = () => 0.02;
+  });
+  await page.clock.fastForward(6000);
+  await page.clock.runFor(900);
+  const offset = () =>
+    body.evaluate((el) => {
+      const pet = el.getBoundingClientRect();
+      const lane = el.closest('.whale-actor')!.getBoundingClientRect();
+      return (pet.left + pet.right - lane.left - lane.right) / 2;
+    });
+  expect(await offset()).toBeLessThan(-12);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '2';
+  });
+  await page.clock.runFor(120);
+  await body.scrollIntoViewIfNeeded();
+  for (const wait of [0, 700]) {
+    if (wait) await page.clock.runFor(wait);
+    expect(Math.abs(await offset())).toBeLessThan(1);
+    expect(
+      await body.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+      }),
+    ).toBe(true);
+  }
+});
+
+test.describe('touch targets in the haven', () => {
+  test.use({ hasTouch: true, reducedMotion: 'reduce' });
+  async function centerOf(page: Page, selector: string) {
+    const spot = page.locator(selector);
+    await expect(spot).toBeVisible();
+    return spot.evaluate(async (el) => {
+      await document.fonts.ready;
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const rect = el.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+  }
+
+  async function tapCenter(page: Page, selector: string) {
+    const center = await centerOf(page, selector);
+    await page.touchscreen.tap(center.x, center.y);
+  }
+
+  test('a conversation starting and ending never swaps the guest under a finger', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.install();
+    // Four seconds before the shared conversation starts. Neither guest has
+    // an arrival line and the host is quiet.
+    await welcomeTwoGuests(page, 1_800_001_136_000);
+    const speech = page.locator('.home-lines .whale-speech');
+    const tag = page.locator('.guest-actor--slot-0 .guest-tag');
+    await expect(tag).toBeVisible();
+    await expect(speech).toHaveCount(0);
+    const point = await centerOf(page, '.guest-actor--slot-0 .guest-tag');
+    const stillThere = () =>
+      tag.evaluate(
+        (el, p) => el.closest('button') === document.elementFromPoint(p.x, p.y)?.closest('button'),
+        point,
+      );
+    expect(await stillThere()).toBe(true);
+    await page.clock.fastForward(5200);
+    await expect(speech).toHaveCount(3);
+    expect(await stillThere()).toBe(true);
+    await page.clock.fastForward(12100);
+    await expect(speech).toHaveCount(0);
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(page.getByRole('heading', { name: '雨滴 · bay-b' })).toBeFocused();
+  });
+
+  test('a guest name never sends a tap to the bowl below', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await welcomeTwoGuests(page);
+    await tapCenter(page, '.guest-actor--slot-0 .guest-tag');
+    await expect(page.getByRole('heading', { name: '雨滴 · bay-b' })).toBeFocused();
+    await expect(
+      page
+        .getByRole('article')
+        .filter({ has: page.getByRole('heading', { name: '雨滴 · bay-b' }) })
+        .getByRole('button', { name: '雇佣帮工' }),
+    ).toBeVisible();
+  });
+
+  test('the back guest and both speakers have room at double zoom', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 810 });
+    await welcomeTwoGuests(page);
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '2';
+    });
+    const stage = page.locator('.ocean-frame');
+    await expect(stage.locator('.whale-speech').first()).toBeVisible();
+    await expect
+      .poll(() =>
+        stage.evaluate((frame) => {
+          const room = frame.getBoundingClientRect();
+          const labels = Array.from(
+            frame.querySelectorAll(
+              '.home-conversation,.guest-tag,.whale-actor,.guest-actor,.diegetic-prop,.floating-action-pill,.cabin-bed-anchor,.floating-dock',
+            ),
+          );
+          return labels
+            .filter((el, i) => {
+              const b = el.getBoundingClientRect();
+              if (
+                b.width < 1 ||
+                b.left < room.left - 1 ||
+                b.right > room.right + 1 ||
+                b.top < room.top - 1 ||
+                b.bottom > room.bottom + 1
+              )
+                return true;
+              return labels.slice(i + 1).some((other) => {
+                if (el.contains(other) || other.contains(el)) return false;
+                const o = other.getBoundingClientRect();
+                return (
+                  Math.min(b.right - o.left, o.right - b.left, b.bottom - o.top, o.bottom - b.top) >
+                  1
+                );
+              });
+            })
+            .map((el) => el.className);
+        }),
+      )
+      .toEqual([]);
+    // The conversation can be taller than its own viewport. Check the
+    // actual first/last words, as well as the frame shared with the actors.
+    const conversation = stage.getByRole('region', { name: '小鲸对话' });
+    await expect(conversation).toBeVisible();
+    const edge = (first: boolean) =>
+      conversation.evaluate((panel, start) => {
+        const lines = panel.querySelectorAll('.whale-speech');
+        const bubble = start ? lines[0] : lines[lines.length - 1];
+        const bounds = panel.getBoundingClientRect();
+        const b = bubble.getBoundingClientRect();
+        return start
+          ? b.top >= bounds.top - 1 && b.top < bounds.bottom
+          : b.bottom <= bounds.bottom + 1 && b.bottom > bounds.top;
+      }, first);
+    await conversation.press('End');
+    await expect.poll(() => edge(false)).toBe(true);
+    await conversation.press('Home');
+    await expect.poll(() => edge(true)).toBe(true);
+    await tapCenter(page, '.guest-actor--slot-1');
+    await expect(page.getByRole('heading', { name: '青空 · bay-c' })).toBeFocused();
+  });
+
+  test('the recall action never touches the bank at double zoom', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 810 });
+    await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
+    await mockRoleSession(page, 'user', 'user');
+    await mockPublicConfig(page, 'user');
+    const profile = initial();
+    profile.snapshot.whale.hasCompletedNaming = true;
+    profile.snapshot.whale.location = { kind: 'foraging', startedAt: Date.now() };
+    profile.snapshot.home.unclaimedPearls = 3;
+    const commands: string[] = [];
+    await page.route(USER_ORIGIN + '/api/games/whale-haven/**', (route) => {
+      if (route.request().url().endsWith('/actions')) {
+        const action = route.request().postDataJSON() as Action;
+        commands.push(action.type);
+        if (action.type === 'recall_home') profile.snapshot.whale.location = { kind: 'home' };
+        profile.snapshot.revision++;
+      }
+      return route.fulfill({ json: profile });
+    });
+    await page.goto(USER_ORIGIN + '/games/whale-haven');
+    await expect(page.getByRole('button', { name: '摇铃喊她回家' })).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '2';
+    });
+    await tapCenter(page, '.away-sign button');
+    await expect.poll(() => commands).toEqual(['recall_home']);
+    await expect(page.locator('.whale-actor')).toBeVisible();
+  });
 });
 
 for (const width of [1440, 390]) {

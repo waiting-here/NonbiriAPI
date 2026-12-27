@@ -328,16 +328,13 @@ html:has(.whale-haven .ocean-frame) {
   display: grid;
   container: whale-stage / inline-size;
   grid-template-columns: minmax(0, 1fr);
-  /* Keep the pet and a speech bubble clear of the wallets and the mobile action row. */
+  /* HUD popovers measure the room below the wallets, including the dock. */
   --whale-dock-extra: max(0px, var(--whale-dock-height, 98px) - 98px);
   --whale-scene-space: calc(
     var(--whale-actor-height) + var(--whale-base) + 6.5rem + var(--whale-dock-extra)
   );
-  grid-template-rows: auto auto minmax(var(--whale-scene-space), 1fr);
-  align-content: start;
-}
-.whale-haven .ocean-frame:has(.visit-room) {
   grid-template-rows: auto auto minmax(min-content, 1fr);
+  align-content: start;
 }
 .whale-haven .hud-strip {
   grid-column: 1 / -1;
@@ -469,10 +466,157 @@ html:has(.whale-haven .ocean-frame) {
     overflow: visible;
   }
 }
-@media (width > 860px) {
-  /* These shortcuts are alongside the pet on desktop. */
-  .whale-haven .stage-quick-pills {
+.whale-haven .stage-quick-pills {
+  flex-flow: row wrap;
+  align-items: center;
+}
+/* Give every speaker and interactive figure space, even when the dock wraps.
+   The party's measured content width determines the size of the artwork. */
+.whale-haven .home-room {
+  position: relative;
+  grid-column: 1;
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-self: end;
+  gap: 14px;
+  z-index: 11;
+  padding: 12px 8px 6px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.whale-haven .home-party:empty {
+  display: none;
+}
+/* A quiet cabin shows the view through the window. Limit the space used
+   for speech on small screens and keep every line reachable at high zoom. */
+.whale-haven .home-conversation {
+  --conversation-height: max(86px, 5.8rem);
+  height: min(var(--conversation-height), max(90px, var(--whale-viewport, 100svh) * 0.44));
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.whale-haven .home-conversation:has(.whale-speech) {
+  pointer-events: auto;
+}
+.whale-haven .home-conversation[data-speakers='2'] {
+  --conversation-height: max(142px, 9.6rem);
+}
+.whale-haven .home-conversation[data-speakers='3'] {
+  --conversation-height: max(204px, 13.5rem);
+}
+.whale-haven .home-lines {
+  gap: 6px;
+  align-content: end;
+  align-items: start;
+  padding: 3px 3px 9px;
+  min-height: 100%;
+}
+.whale-haven .home-lines .whale-speech {
+  padding: 0.32rem min(0.6rem, 4%);
+  min-width: 0;
+  max-width: min(100%, 26rem);
+}
+.whale-haven .home-lines .whale-speech__speaker {
+  display: inline-flex;
+  vertical-align: middle;
+  max-width: 100%;
+  margin: 0 0.4em 0 0;
+  padding-inline: 0.5em;
+}
+@container whale-stage (width >= 44rem) {
+  .whale-haven .home-conversation[data-speakers='2'] {
+    --conversation-height: max(100px, 7rem);
+  }
+  .whale-haven .home-conversation[data-speakers='3'] {
+    --conversation-height: max(132px, 8.6rem);
+  }
+  .whale-haven .home-lines .whale-speech {
+    flex: 1 1 10rem;
+  }
+}
+.whale-haven .home-room .away-sign {
+  pointer-events: auto;
+  width: min(100%, 23rem);
+  padding: 0.75rem min(1rem, 4%);
+}
+.whale-haven .home-room .away-sign :is(.nb-badge, .nb-btn) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-inline: min(0.625rem, 5%);
+  justify-content: center;
+  text-align: center;
+  text-wrap: balance;
+}
+.whale-haven .home-party {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 8px;
+}
+.whale-haven .home-party .whale-actor {
+  margin-inline: var(--whale-roam);
+}
+.whale-haven
+  .home-party
+  :is(.cabin-bed-anchor, .whale-zone-head, .whale-zone-body, .guest-actor:enabled) {
+  pointer-events: auto;
+}
+.whale-haven .home-party .cabin-bed-anchor {
+  position: relative;
+  transition:
+    transform 0.22s ease,
+    filter 0.35s ease;
+  inset: auto;
+  transform: none;
+  width: min(40%, 400px);
+  max-width: 100%;
+  align-self: center;
+}
+.whale-haven .home-party .cabin-bed-anchor.is-sleeping {
+  width: min(65%, 420px);
+}
+.whale-haven .home-party .cabin-bed-anchor:enabled:hover {
+  transform: translateY(-2px);
+}
+.whale-haven .home-party .cabin-bed__pill {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container whale-stage (width >= 536px) {
+  .whale-haven .home-party:has(.guest-actor) .cabin-bed-anchor {
+    width: min(23%, 320px);
+  }
+}
+@container whale-stage (width < 18rem) {
+  .whale-haven .home-party .cabin-bed-anchor {
+    width: min(100%, 180px);
+  }
+}
+@container whale-stage (width >= 67.5rem) and (width >= 1080px) {
+  .whale-haven .home-room {
+    padding-inline: 18%;
+    padding-bottom: calc(var(--whale-dock-height, 56px) + 24px + env(safe-area-inset-bottom, 0px));
+  }
+  .whale-haven .home-party:has(.whale-actor):not(:has(.guest-actor)) {
+    justify-content: flex-start;
+  }
+  .whale-haven .home-party:has(.whale-actor):not(:has(.guest-actor)) .cabin-bed-anchor {
+    width: calc(50% - var(--whale-actor-width) / 2 - var(--whale-roam) - 8px);
+  }
+  .whale-haven .ocean-frame:not(:has(.guest-actor)) .stage-quick-pills {
     grid-row: 2 / -1;
+    flex-direction: column;
+    align-items: flex-start;
+    max-width: calc(18% - 16px);
+  }
+  .whale-haven .ocean-frame > button.diegetic-prop {
+    max-width: 13%;
   }
 }
 /* Keep all seven actions within the scene, even in a short desktop window.
@@ -546,9 +690,7 @@ html:has(.whale-haven .ocean-frame) {
       calc(100% - 128px - var(--whale-dock-extra) - env(safe-area-inset-bottom, 0px))
     );
   }
-  .whale-haven .whale-actor:not(.is-at-bed) {
-    bottom: calc(var(--whale-base) + 52px + var(--whale-dock-extra));
-  }
+
   .whale-haven .hud-strip {
     margin-bottom: calc(52px + var(--whale-dock-extra));
     --dock-clearance: calc(
@@ -580,6 +722,7 @@ html:has(.whale-haven .ocean-frame) {
 .whale-haven .bank-label::before,
 .whale-haven .bank-label > span {
   grid-area: 1 / 1;
+  text-wrap: balance;
 }
 .whale-haven .bank-label::before {
   content: attr(data-reserve);
@@ -611,17 +754,7 @@ html:has(.whale-haven .ocean-frame) {
     bottom: calc(var(--whale-dock-height, 52px) + 16px + env(safe-area-inset-bottom, 0px));
   }
 }
-@container whale-host (width < 23rem) {
-  /* The actions and dock have their own rows. Reserve only the pet and its speech here. */
-  .whale-haven .ocean-frame:has(> button.diegetic-prop) {
-    grid-template-rows: auto auto minmax(calc(var(--whale-actor-height) + 8.5rem), 1fr);
-  }
-}
-@container whale-stage (width < 23rem) {
-  .whale-haven .ocean-frame > .whale-actor:not(.is-at-bed) {
-    grid-row: 3 / 4;
-    bottom: 6px;
-  }
+@container whale-stage (width < 67.5rem) or (width < 1080px) {
   .whale-haven .ocean-frame > button.diegetic-prop {
     position: relative;
     grid-column: 1;
