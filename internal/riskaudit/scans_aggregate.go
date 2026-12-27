@@ -131,6 +131,32 @@ func startUserGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpoin
 	return nil
 }
 
+// A source contributes once. A user can appear repeatedly within a group,
+// including across checkpoints. Short inserts share the scan and row bindings
+// while bounding how many scattered index pages each statement can touch.
+func appendGroupLinks(ctx context.Context, tx *sql.Tx, scan *ClientScan, sources, users []int64) error {
+	const sourceLink = "INSERT INTO risk_scan_result_sources(scan_id,row_no,request_log_id) VALUES"
+	const userLink = "INSERT OR IGNORE INTO risk_scan_result_users(scan_id,row_no,user_id) VALUES"
+	insert := func(stmt string, ids []int64) error {
+		for len(ids) >= 4 {
+			if _, err := tx.ExecContext(ctx, stmt+"(?1,?2,?3),(?1,?2,?4),(?1,?2,?5),(?1,?2,?6)", scan.ID, scan.Matched+1, ids[0], ids[1], ids[2], ids[3]); err != nil {
+				return err
+			}
+			ids = ids[4:]
+		}
+		for _, id := range ids {
+			if _, err := tx.ExecContext(ctx, stmt+"(?,?,?)", scan.ID, scan.Matched+1, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := insert(sourceLink, sources); err != nil {
+		return err
+	}
+	return insert(userLink, users)
+}
+
 func processUserGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpoint *scanCheckpoint) (bool, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT request_log_id,source_id,occurred_at FROM request_source_facts WHERE user_id=? AND occurred_at>=? AND occurred_at<? AND source_id<=? AND kind IN ('self','charity','unclassified') AND (occurred_at>? OR (occurred_at=? AND source_id>?)) ORDER BY occurred_at,source_id LIMIT ?`, checkpoint.PendingUser, scan.From, scan.To, scan.upperSource, checkpoint.SourceAt, checkpoint.SourceAt, checkpoint.SourceID, ScanBatchSize)
 	if err != nil {
@@ -150,15 +176,17 @@ func processUserGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpo
 	if err != nil {
 		return false, err
 	}
+	sources := make([]int64, 0, len(items))
 	for _, item := range items {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO risk_scan_result_sources(scan_id,row_no,request_log_id) VALUES(?,?,?)`, scan.ID, scan.Matched+1, item.id); err != nil {
-			return false, err
-		}
+		sources = append(sources, item.id)
 		checkpoint.SourceAt, checkpoint.SourceID = item.at, item.sourceID
 		scan.Scanned++
 		if scan.Scanned >= MaxScanCandidates {
 			break
 		}
+	}
+	if err = appendGroupLinks(ctx, tx, scan, sources, nil); err != nil {
+		return false, err
 	}
 	if scan.Scanned >= MaxScanCandidates {
 		return false, nil
@@ -247,13 +275,11 @@ func processIPGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpoin
 	if err != nil {
 		return false, err
 	}
+	sources := make([]int64, 0, len(items))
+	users := make([]int64, 0, len(items))
 	for _, item := range items {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO risk_scan_result_sources(scan_id,row_no,request_log_id) VALUES(?,?,?)`, scan.ID, scan.Matched+1, item.id); err != nil {
-			return false, err
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO risk_scan_result_users(scan_id,row_no,user_id) VALUES(?,?,?)`, scan.ID, scan.Matched+1, item.userID); err != nil {
-			return false, err
-		}
+		sources = append(sources, item.id)
+		users = append(users, item.userID)
 		summary := checkpoint.IPSummary
 		if summary.Requests == 0 || item.at < summary.FirstSeen {
 			summary.FirstSeen = item.at
@@ -296,6 +322,9 @@ func processIPGroup(ctx context.Context, tx *sql.Tx, scan *ClientScan, checkpoin
 		if scan.Scanned >= MaxScanCandidates {
 			break
 		}
+	}
+	if err = appendGroupLinks(ctx, tx, scan, sources, users); err != nil {
+		return false, err
 	}
 	if scan.Scanned >= MaxScanCandidates || len(items) == ScanBatchSize {
 		return false, nil
