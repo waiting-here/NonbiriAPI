@@ -2453,6 +2453,12 @@ test('changing lots cancels an earlier Whale Haven quote without exchanging', as
     await lots.fill('2');
     await preview.click();
     await expect.poll(() => quoted).toEqual(['0', '2']);
+    const reading = page.getByRole('button', { name: 'Getting quote…' });
+    await expect(reading).toBeFocused();
+    await expect(reading).toBeDisabled();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    expect(quoted).toEqual(['0', '2']);
     await lots.fill('3');
     await expect(preview).toBeEnabled();
     await preview.click();
@@ -2463,7 +2469,13 @@ test('changing lots cancels an earlier Whale Haven quote without exchanging', as
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(lots).toHaveValue('3');
-  expect(quoted).toEqual(['0', '2', '3']);
+  await expect(preview).toBeFocused();
+  await lots.fill('1');
+  await lots.press('Enter');
+  await expect(dialog).toContainText('Spend 5 whale coins to exchange 1 lot.');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(lots).toBeFocused();
+  expect(quoted).toEqual(['0', '2', '3', '1']);
   expect(writes).toEqual([]);
 });
 

@@ -87,6 +87,8 @@ export function ExchangePane({
       BigInt(limit.settings_revision) > BigInt(quote.settings_revision) ||
       BigInt(quote.quantity) > BigInt(limit.max_lots));
   async function preview() {
+    // Keep the submitter focusable during a read so the dialog can return
+    // to the button or the input. The pending request gates repeated submits.
     if (!valid || busy || availability.isError || pending.current) return;
     // Editing away and back to the same quantity still supersedes this read.
     const controller = new AbortController();
@@ -270,7 +272,9 @@ export function ExchangePane({
             <button
               type="submit"
               className="nb-btn nb-btn--primary"
-              disabled={busy || loading || !valid || availability.isError}
+              disabled={busy || !valid || availability.isError}
+              aria-disabled={loading || undefined}
+              aria-busy={loading || undefined}
             >
               {loading ? t('读取报价中…', 'Getting quote…') : t('查看报价', 'Review quote')}
             </button>
