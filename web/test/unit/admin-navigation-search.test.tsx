@@ -6,11 +6,37 @@ import { installJsonFetchFixtures, renderWithProviders } from './support';
 vi.mock('@shared/components/DonationPendingBadge', () => ({ DonationPendingBadge: () => null }));
 
 describe('finding a management page', () => {
+  it('leaves composing, modified and already handled shortcuts alone in a closed menu', async () => {
+    const open = vi.fn();
+    const view = await renderWithProviders(
+      <AdminNavigation accountId="" onNavigate={vi.fn()} onOpenSearch={open} />,
+      { station: 'admin', route: '/alerts' },
+    );
+    const input = screen.getByRole('textbox', { name: 'Find a page' });
+    input.style.visibility = 'hidden';
+    for (const init of [{ isComposing: true }, { altKey: true }, { defaultPrevented: true }]) {
+      const ev = new KeyboardEvent('keydown', {
+        key: 'k',
+        ctrlKey: true,
+        cancelable: true,
+        bubbles: true,
+        ...init,
+      });
+      if (init.defaultPrevented) ev.preventDefault();
+      document.dispatchEvent(ev);
+    }
+    expect(open).not.toHaveBeenCalled();
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    expect(open).toHaveBeenCalledExactlyOnceWith(input);
+    view.unmount();
+  });
   it('finds links inside collapsed groups, accepts full-width pasted paths, and restores the group on clear', async () => {
     localStorage.setItem('nb.admin.nav.collapsed', '["records"]');
     const follow = vi.fn();
     const view = await renderWithProviders(
-      <AdminNavigation accountId="admin" onNavigate={follow} />,
+      <AdminNavigation onOpenSearch={vi.fn()} accountId="admin" onNavigate={follow} />,
       { station: 'admin', route: '/settings' },
     );
     const menu = within(screen.getByRole('navigation'));
@@ -52,7 +78,7 @@ describe('finding a management page', () => {
       },
     ]);
     const view = await renderWithProviders(
-      <AdminNavigation accountId="admin" onNavigate={vi.fn()} />,
+      <AdminNavigation onOpenSearch={vi.fn()} accountId="admin" onNavigate={vi.fn()} />,
       { station: 'admin', locale: 'zh', route: '/alerts' },
     );
     const menu = within(screen.getByRole('navigation'));
@@ -75,11 +101,14 @@ describe('finding a management page', () => {
   });
 
   it('ranks the destination above pages that mention it in related settings', async () => {
-    const view = await renderWithProviders(<AdminNavigation accountId="" onNavigate={vi.fn()} />, {
-      station: 'admin',
-      locale: 'zh',
-      route: '/settings',
-    });
+    const view = await renderWithProviders(
+      <AdminNavigation onOpenSearch={vi.fn()} accountId="" onNavigate={vi.fn()} />,
+      {
+        station: 'admin',
+        locale: 'zh',
+        route: '/settings',
+      },
+    );
     const menu = within(screen.getByRole('navigation'));
     const search = menu.getByRole('textbox');
     for (const [term, path] of [
@@ -159,7 +188,7 @@ describe('finding a management page', () => {
     },
   ] as const)('finds $label for "$query" in $locale', async ({ locale, query, label, href }) => {
     const view = await renderWithProviders(
-      <AdminNavigation accountId="admin" onNavigate={vi.fn()} />,
+      <AdminNavigation onOpenSearch={vi.fn()} accountId="admin" onNavigate={vi.fn()} />,
       { station: 'admin', locale, route: '/settings' },
     );
     const menu = within(screen.getByRole('navigation'));

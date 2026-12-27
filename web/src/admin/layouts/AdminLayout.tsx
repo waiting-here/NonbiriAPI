@@ -210,6 +210,7 @@ export function AdminLayout() {
     menuButtonRef,
     navRef: sidebarRef,
     closeMenu,
+    openForSearch,
     drawerProps,
   } = useStationDrawer();
   const [logoutError, setLogoutError] = useState<unknown>(null);
@@ -369,6 +370,7 @@ export function AdminLayout() {
               key={toastIdentity}
               accountId={session.data.admin.username}
               onNavigate={closeMenu}
+              onOpenSearch={openForSearch}
             />
             {menuOpen && <DrawerHeader onClose={closeMenu} />}
           </aside>

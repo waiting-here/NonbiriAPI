@@ -55,9 +55,11 @@ function searchLabels(item: SearchNavItem, t: TFunction) {
 export function AdminNavigation({
   accountId,
   onNavigate,
+  onOpenSearch,
 }: {
   accountId: string;
   onNavigate: () => void;
+  onOpenSearch: (field: HTMLInputElement) => void;
 }) {
   const { t, i18n } = useTranslation(undefined, { bindI18n: 'languageChanged loaded' });
   const { pathname, search, hash } = useLocation();
@@ -77,6 +79,10 @@ export function AdminNavigation({
   });
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
+      const dialog =
+        event.target instanceof Element
+          ? event.target.closest('dialog[open],[role="dialog"],[role="alertdialog"]')
+          : null;
       if (
         event.defaultPrevented ||
         event.isComposing ||
@@ -84,17 +90,22 @@ export function AdminNavigation({
         !(event.metaKey || event.ctrlKey) ||
         event.key.toLowerCase() !== 'k' ||
         !input.current ||
-        input.current.closest('[inert]')
+        input.current.closest('[inert],[aria-hidden="true"]') ||
+        (dialog && !dialog.contains(input.current))
       )
         return;
       event.preventDefault();
+      if (getComputedStyle(input.current).visibility === 'hidden') {
+        onOpenSearch(input.current);
+        return;
+      }
       input.current.focus();
       input.current.select();
       revealResults(input.current);
     };
     document.addEventListener('keydown', focusSearch);
     return () => document.removeEventListener('keydown', focusSearch);
-  }, []);
+  }, [onOpenSearch]);
   const normalizedQuery = searchable(query).trim();
   const searching = normalizedQuery.length > 0;
   const otherLanguage = i18n.resolvedLanguage === 'zh' ? 'en' : 'zh';

@@ -309,6 +309,11 @@ test('administrator reset requires confirmation and fresh elevation', async ({ p
   await dialog
     .getByLabel(en.management.users.elevatedPassword, { exact: true })
     .fill('synthetic-password');
+  await page.keyboard.press('Control+k');
+  await expect(
+    dialog.getByLabel(en.management.users.elevatedPassword, { exact: true }),
+  ).toBeFocused();
+  await expect(page.locator('#admin-navigation.is-open')).toHaveCount(0);
   const directory = process.env.NONBIRI_VISUAL_DIR;
   if (directory) {
     await mkdir(directory, { recursive: true });

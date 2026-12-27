@@ -49,6 +49,45 @@ test('the enlarged announcement link and public brand fit before and after navig
   guard.assertNone();
 });
 
+test('admin search shortcut can open a closed drawer and reuse its current search', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'admin');
+  await mockRoleSession(page, 'admin', 'admin');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(ADMIN_ORIGIN + '/alerts');
+  const nav = page.locator('#admin-navigation');
+  const toggle = page.locator('.nb-menu-button');
+  const lookup = nav.getByRole('textbox', { name: 'Find a page' });
+  await expect(toggle).toBeVisible();
+  await expect(nav).toBeHidden();
+  await toggle.focus();
+  await page.keyboard.press('Control+k');
+  await expect(lookup).toBeFocused();
+  await expect(lookup).toBeInViewport({ ratio: 1 });
+  await lookup.fill('Reports');
+  await nav.getByRole('button', { name: 'Close navigation', exact: true }).click();
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Meta+k');
+  await expect(lookup).toBeFocused();
+  await expect(lookup).toHaveValue('Reports');
+  expect(
+    await lookup.evaluate((n: HTMLInputElement) => [n.selectionStart, n.selectionEnd]),
+  ).toEqual([0, 7]);
+  await page.keyboard.type('Users');
+  await expect(lookup).toHaveValue('Users');
+  await page.keyboard.press('Escape');
+  await expect(lookup).toHaveValue('');
+  await expect(lookup).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await expect(nav).toBeHidden();
+  guard.assertNone();
+});
+
 test('admin navigation gives the current page room when just text or zoom changes', async ({
   page,
 }) => {

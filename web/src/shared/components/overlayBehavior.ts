@@ -17,16 +17,28 @@ export function overlayState(open: boolean, onClose: () => void) {
   };
 }
 
-function useDrawerOverlay(open: boolean, onClose: () => void, ref: RefObject<HTMLElement | null>) {
+function useDrawerOverlay(
+  open: boolean,
+  onClose: () => void,
+  ref: RefObject<HTMLElement | null>,
+  searchRef: RefObject<HTMLInputElement | null>,
+) {
   const { modalProps } = useModalOverlay({ isDismissable: true }, overlayState(open, onClose), ref);
   useEffect(() => {
     if (!open) return;
     const node = ref.current;
     if (node) node.scrollTop = 0;
+    const field = searchRef.current;
+    searchRef.current = null;
+    if (field && node?.contains(field)) {
+      field.focus({ preventScroll: true });
+      field.select();
+      return;
+    }
     node
       ?.querySelector<HTMLElement>('a[href], button:not(:disabled), select:not(:disabled)')
       ?.focus({ preventScroll: true });
-  }, [open, ref]);
+  }, [open, ref, searchRef]);
   return open ? modalProps : {};
 }
 
@@ -43,7 +55,12 @@ export function useStationDrawer() {
         trigger.focus({ preventScroll: true });
     });
   }, []);
-  const drawerProps = useDrawerOverlay(menuOpen, closeMenu, navRef);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const openForSearch = useCallback((field: HTMLInputElement) => {
+    searchRef.current = field;
+    setMenuOpen(true);
+  }, []);
+  const drawerProps = useDrawerOverlay(menuOpen, closeMenu, navRef, searchRef);
 
   useEffect(() => {
     const trigger = menuButtonRef.current;
@@ -67,6 +84,7 @@ export function useStationDrawer() {
     menuButtonRef,
     navRef,
     closeMenu,
+    openForSearch,
     drawerProps,
   };
 }
