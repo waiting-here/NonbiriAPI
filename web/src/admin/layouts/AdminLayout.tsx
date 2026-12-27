@@ -68,28 +68,59 @@ function AdminLogin({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [validationError, setValidationError] = useState('');
+  const feedback = {
+    missing: t('admin.shell.loginMissing'),
+    denied: t('admin.shell.loginDenied'),
+    limited: t('admin.shell.loginLimited'),
+    unavailable: t('admin.shell.loginUnavailable'),
+    session: t('admin.shell.loginSession'),
+  };
+  const [issue, setIssue] = useState<keyof typeof feedback | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const message = feedbackRef.current;
+    if (!message || busy) return;
+    // A disabled submit button can leave focus on the body. Leave other controls alone.
+    const active = document.activeElement;
+    if (active === document.body || message.closest('form')?.contains(active)) {
+      message.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [issue, busy]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     setError(null);
-    setValidationError('');
+    setIssue(null);
     if (!username.trim() || !password) {
-      setValidationError(t('common.formInvalid'));
+      setIssue('missing');
       return;
     }
     const submittedPassword = password;
     setPassword('');
     setBusy(true);
+    let accepted = false;
     try {
       await apiFetch<unknown>('/admin/api/login', {
         method: 'POST',
         json: { username: username.trim(), password: submittedPassword },
       });
+      accepted = true;
       await onSignedIn();
     } catch (requestError) {
-      setError(requestError);
+      if (accepted) {
+        if (isUnauthorized(requestError) || isNotFoundError(requestError)) setIssue('session');
+        else setError(requestError);
+      } else if (isUnauthorized(requestError)) {
+        setIssue('denied');
+      } else if (isApiError(requestError) && requestError.status === 429) {
+        setIssue('limited');
+      } else if (isApiError(requestError) && requestError.status === 503) {
+        setIssue('unavailable');
+      } else {
+        setError(requestError);
+      }
     } finally {
       setBusy(false);
     }
@@ -137,9 +168,9 @@ function AdminLogin({
                 />
               )}
             </Field>
-            {validationError ? (
-              <p className="field-error" role="alert">
-                {validationError}
+            {issue ? (
+              <p ref={feedbackRef} className="field-error" role="alert">
+                {feedback[issue]}
               </p>
             ) : null}
             {notice ? (

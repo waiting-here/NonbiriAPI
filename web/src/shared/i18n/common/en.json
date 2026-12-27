@@ -562,7 +562,6 @@
     "copy": "Copy",
     "copyValue": "Copy {{label}}",
     "copyFailed": "Copy failed. Select the text to copy it manually.",
-    "formInvalid": "Check the highlighted fields.",
     "networkHint": "Check your connection and try again.",
     "notFoundTitle": "Page not found",
     "notFoundBody": "The page you requested does not exist or has been removed.",

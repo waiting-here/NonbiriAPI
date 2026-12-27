@@ -866,6 +866,9 @@ tr:first-child td {
 .login-form .error-state {
   min-height: auto;
 }
+.login-form > .field-error {
+  text-wrap: balance;
+}
 .login-card h1 {
   text-wrap: balance;
 }

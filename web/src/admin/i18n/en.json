@@ -1032,7 +1032,12 @@
       "loginBody": "The site operator sets up this account.",
       "username": "Username",
       "password": "Password",
-      "login": "Sign in"
+      "login": "Sign in",
+      "loginMissing": "Enter your username and password.",
+      "loginDenied": "Check your username and password and try again.",
+      "loginLimited": "Too many sign-in attempts. Try again later.",
+      "loginUnavailable": "We can’t sign you in right now. Try again later.",
+      "loginSession": "We could not confirm your session. Check that this site can use cookies, then reload the page."
     },
     "navigation": {
       "findPage": "Find a page",

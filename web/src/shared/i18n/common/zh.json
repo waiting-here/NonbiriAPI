@@ -562,7 +562,6 @@
     "copy": "复制",
     "copyValue": "复制{{label}}",
     "copyFailed": "复制失败，请选中文字手动复制。",
-    "formInvalid": "请检查标记的字段。",
     "networkHint": "请检查网络连接后重试。",
     "notFoundTitle": "页面未找到",
     "notFoundBody": "你访问的页面不存在或已被移除。",

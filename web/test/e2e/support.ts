@@ -844,6 +844,10 @@ export function collectConsoleViolations(page: Page, allowedWarning?: string | R
       expect(violations).toHaveLength(1);
       expect(resourceErrors).toEqual([status]);
     },
+    assertResourceErrors(statuses: number[]) {
+      expect(violations).toHaveLength(statuses.length);
+      expect(resourceErrors).toEqual(statuses);
+    },
   };
 }
 

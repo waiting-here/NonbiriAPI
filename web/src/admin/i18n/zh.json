@@ -1032,7 +1032,12 @@
       "loginBody": "管理员账号由服务运营方配置。",
       "username": "用户名",
       "password": "密码",
-      "login": "登录"
+      "login": "登录",
+      "loginMissing": "请输入用户名和密码。",
+      "loginDenied": "登录失败。请核对用户名和密码。",
+      "loginLimited": "登录尝试过多。请稍后再试。",
+      "loginUnavailable": "登录服务暂时不可用。请稍后再试。",
+      "loginSession": "未能确认登录会话。请检查浏览器是否允许本站使用 Cookie，再刷新页面。"
     },
     "navigation": {
       "findPage": "查找管理页面",
