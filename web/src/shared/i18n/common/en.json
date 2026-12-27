@@ -2128,7 +2128,7 @@
       "rerankFormatHelp": "Choose the request format used by this upstream.",
       "rerankSettings": "Rerank settings",
       "rerankPath": "Rerank interface path",
-      "rerankPathHelp": "Use a same-site path starting with /, without a URL, query parameters or #. Leave blank to append /rerank to the base URL.",
+      "rerankPathHelp": "Enter a path on the same site starting with /, such as /compatible-api/v1/reranks. Omit the site address, query parameters and #. Leave blank to append /rerank to the base URL.",
       "rerankURL": "Final rerank URL",
       "charityRerankSettings": "Charity rerank interface",
       "charityRerankSource": "Interface configuration",

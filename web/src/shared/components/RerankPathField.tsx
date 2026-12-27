@@ -38,7 +38,6 @@ export function RerankPathField({
         <input
           {...props}
           value={value}
-          placeholder="/compatible-api/v1/reranks"
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
         />

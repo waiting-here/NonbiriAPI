@@ -27,7 +27,7 @@ export function CredentialPicker({
           scope={connectionId}
           listType="credential-picker"
           title={t('common.connections.chooseCredential')}
-          searchPlaceholder={t('common.connections.credentialSearch')}
+          searchPlaceholder={t('common.connections.credentialName')}
           load={(window, q, signal) => connectionAPI.credentials(connectionId, window, q, signal)}
           rowKey={(row) => row.id}
           columns={[

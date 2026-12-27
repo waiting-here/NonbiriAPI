@@ -23,6 +23,7 @@ describe('service rerank settings', () => {
     await view.user.click(screen.getByText('Rerank settings'));
     expect(screen.getByText('https://api.example/compatible/v1/rerank')).toBeVisible();
     const path = screen.getByRole('textbox', { name: /Rerank interface path/ });
+    expect(path).toHaveAccessibleDescription(/\/compatible-api\/v1\/reranks/);
     await view.user.type(path, '/compatible-api/v1/reranks');
     expect(screen.getByText('https://api.example/compatible-api/v1/reranks')).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Rerank format' })).toHaveValue('cohere');

@@ -2128,7 +2128,7 @@
       "rerankFormatHelp": "选择此上游使用的请求格式。",
       "rerankSettings": "重排设置",
       "rerankPath": "重排接口路径",
-      "rerankPathHelp": "填写以 / 开头的同站点路径；不含网址、查询参数或 #。留空在基础地址后追加 /rerank。",
+      "rerankPathHelp": "填写以 / 开头的同站点路径，例如 /compatible-api/v1/reranks。不要包含网址、查询参数或 #。留空时在基础地址后追加 /rerank。",
       "rerankURL": "最终重排地址",
       "charityRerankSettings": "公益重排接口",
       "charityRerankSource": "接口配置",
