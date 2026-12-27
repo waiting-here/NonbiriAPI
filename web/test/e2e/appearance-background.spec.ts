@@ -5,6 +5,7 @@ import {
   collectConsoleViolations,
   mockPublicConfig,
   mockRoleSession,
+  userSession,
   webGLReadbackWarning,
 } from './support';
 import { USER_ORIGIN } from './ports';
@@ -253,6 +254,55 @@ for (const lang of ['zh', 'en']) {
     });
   });
 }
+
+test('an appearance save for an earlier login reloads the session without replaying the draft', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await appearanceFixtures(page, 'wandering', 'cover:h', 'user');
+  const current = userSession('user');
+  const original = current.user.id;
+  let switched = false;
+  const saves: (string | null)[] = [];
+  const reads: (string | null)[] = [];
+  await page.route('**/api/session', (route) => route.fulfill({ json: current }));
+  await page.route('**/api/appearance', (route) => {
+    const request = route.request();
+    const account = request.headers()['x-expected-user-id'] ?? null;
+    if (request.method() === 'POST') saves.push(account);
+    else reads.push(account);
+    if (switched && account !== current.user.id) {
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'conflict', message: 'profile changed' } },
+      });
+    }
+    return route.fulfill({
+      json: {
+        selected: switched ? 'default' : 'wandering',
+        unlocked: ['default', 'wandering', 'celestial'],
+        updated_at: 1,
+      },
+    });
+  });
+  await page.goto(USER_ORIGIN + '/activities');
+  const open = page.getByRole('button', { name: 'Appearance', exact: true });
+  await open.click();
+  const sheet = page.locator('.nb-sheet:has(.nb-appearance-options)');
+  await sheet.locator('[data-preview="celestial"] input').check();
+  current.user.id = '2';
+  current.user.username = 'second-account';
+  switched = true;
+  await sheet.locator('.nb-sheet__foot button').click();
+  await expect.poll(() => saves).toEqual([original]);
+  await expect.poll(() => reads.at(-1)).toBe(current.user.id);
+  expect(reads[0]).toBe(original);
+  await expect(sheet).toHaveCount(0);
+  await open.click();
+  await expect(sheet.locator('[data-preview="default"] input')).toBeChecked();
+  expect(saves).toEqual([original]);
+});
 
 test('looking at the current background preserves the unconfirmed appearance until dismissal', async ({
   page,

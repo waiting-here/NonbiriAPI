@@ -460,9 +460,24 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt, rene
 			return
 		}
 		defer release()
-		// A profile form bound to the previous account may finish after a switch.
+		// An old tab may read a different account's appearance or save its draft
+		// there. Validate the displayed account before dispatching either request.
+		boundAppearance := false
+		if req.URL.Path == "/api/appearance" {
+			expected, valid := singleHeader(req, "X-Expected-User-ID", false)
+			if !valid {
+				writeStableError(w, httperr.CodeInvalidRequest, "invalid request")
+				return
+			}
+			boundAppearance = expected != ""
+			if boundAppearance && expected != strconv.FormatInt(p.actor.UserID, 10) {
+				writeStableError(w, httperr.CodeConflict, "profile changed")
+				return
+			}
+		}
+		// A delayed account-bound response must not reinstall its old session cookie.
 		boundProfile := req.Method == http.MethodPatch && req.URL.Path == "/api/me" && req.Header.Get("X-Expected-User-ID") != ""
-		if renewSession && !boundProfile {
+		if renewSession && !boundProfile && !boundAppearance {
 			setUserSessionCookie(w, raw, timeFromUnix(p.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
 		}
 		next.ServeHTTP(w, req.WithContext(requestContext))

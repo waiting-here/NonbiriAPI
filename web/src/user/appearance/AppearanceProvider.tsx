@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch } from '@shared/query/http';
+import { apiFetch, isApiError } from '@shared/query/http';
 import {
   captureStationSession,
   stationSessionMatches,
@@ -101,25 +101,36 @@ export function AccountAppearance({
   const client = useQueryClient();
   const port = useMemo<AppearancePort | null>(() => {
     if (!account) return null;
-    const bound = async (run: () => Promise<AppearanceState>) => {
-      const owner = client.getQueryData<{ user: { id: string } }>(['user', 'session']);
+    const sessionKey = ['user', 'session'] as const;
+    const bound = async (selection?: { selected: string; moment?: string }) => {
+      const owner = client.getQueryData<{ user: { id: string } }>(sessionKey);
       if (owner?.user.id !== account) throw new StationSessionChangedError();
       const session = captureStationSession(client, 'steward');
-      const state = await run();
-      if (!stationSessionMatches(client, 'steward', session))
-        throw new StationSessionChangedError();
-      return state;
+      try {
+        const state = await apiFetch<AppearanceState>('/api/appearance', {
+          headers: { 'X-Expected-User-ID': account },
+          method: selection ? 'POST' : 'GET',
+          json: selection,
+        });
+        if (!stationSessionMatches(client, 'steward', session))
+          throw new StationSessionChangedError();
+        return state;
+      } catch (error) {
+        if (
+          isApiError(error) &&
+          error.status === 409 &&
+          stationSessionMatches(client, 'steward', session)
+        ) {
+          // Another tab signed in to a different account. Refresh identity, never replay a choice.
+          void client.invalidateQueries({ queryKey: sessionKey, exact: true });
+        }
+        throw error;
+      }
     };
     return {
       scope: account,
-      load: () => bound(() => apiFetch<AppearanceState>('/api/appearance')),
-      select: (selected, moment) =>
-        bound(() =>
-          apiFetch<AppearanceState>('/api/appearance', {
-            method: 'POST',
-            json: { selected, moment },
-          }),
-        ),
+      load: () => bound(),
+      select: (selected, moment) => bound({ selected, moment }),
     };
   }, [account, client]);
   return (

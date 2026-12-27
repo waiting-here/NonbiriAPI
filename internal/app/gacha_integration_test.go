@@ -16,6 +16,40 @@ import (
 	"github.com/waiting-here/NonbiriAPI/internal/lifecycle"
 )
 
+func TestAppearanceFollowsTheAccountThatOpenedThePanel(t *testing.T) {
+	f := newActivityWireFixture(t)
+	first, second := f.users[0], f.users[1]
+	call := func(method string, cookie *http.Cookie, expected string, status int) {
+		t.Helper()
+		body := ""
+		headers := map[string]string{"Origin": "http://" + f.cfg.UserHost, "X-Expected-User-ID": expected}
+		if method == http.MethodPost {
+			headers["Content-Type"] = "application/json"
+			body = `{"selected":"heart-moment","moment":"cover:permanent"}`
+		}
+		out := testApplicationRequest(t, f.app.Load().handler, method, f.cfg.UserHost, "/api/appearance", body, []*http.Cookie{cookie}, headers)
+		if out.Code != status {
+			t.Errorf("appearance %s: status %d, want %d", method, out.Code, status)
+		}
+		if len(out.Header().Values("Set-Cookie")) != 0 {
+			t.Errorf("bound %s could reinstall a previous login", method)
+		}
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		call(method, second.Cookie, first.ID, http.StatusConflict)
+		call(method, first.Cookie, first.ID, http.StatusOK)
+	}
+	for _, tc := range []struct {
+		cookie *http.Cookie
+		want   string
+	}{{first.Cookie, "heart-moment"}, {second.Cookie, "default"}} {
+		got := f.call(http.MethodGet, "/api/appearance", nil, tc.cookie, false)
+		if got["selected"] != tc.want {
+			t.Errorf("appearance: got %v, want %s", got["selected"], tc.want)
+		}
+	}
+}
+
 func TestGachaRootSessionCSRFReplayExportAndDeletion(t *testing.T) {
 	f := newActivityWireFixture(t)
 	if _, err := f.store.DB().Exec("INSERT INTO site_config(key,value,updated_at) VALUES('site_timezone_offset_minutes','480',0) ON CONFLICT(key) DO UPDATE SET value='480'"); err != nil {
