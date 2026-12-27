@@ -141,9 +141,11 @@ export function LakeExchange({
     setError(null);
     setReceipt(null);
   };
+  const disabled = refreshing || view.readonly || !available || quoting;
   const preview = async () => {
-    if (locked || refreshing || view.readonly || !available || quoting || !validQuantity) return;
-    resetPreview();
+    if (locked || disabled || !validQuantity) return;
+    // Preserve the space below the form while the next quote loads. Shrinking
+    // a page scrolled to the end would move the button between clicks.
     setQuoting(true);
     try {
       const result = await economySessionRequest(
@@ -160,8 +162,10 @@ export function LakeExchange({
         result.wallet.game_milli !== view.wallet.game_milli
       )
         await client.invalidateQueries({ queryKey: lakeKeys(account) });
+      resetPreview();
       setProposal(result);
     } catch (e) {
+      resetPreview();
       setError(e);
     } finally {
       setQuoting(false);
@@ -172,8 +176,7 @@ export function LakeExchange({
       operation.mutate(operation.variables);
       return;
     }
-    if (!quote || view.readonly || refreshing || locked || !available || insufficientAllowance)
-      return;
+    if (!quote || disabled || locked || insufficientAllowance) return;
     operation.mutate({
       direction: quote.direction,
       quantity: quote.quantity,
@@ -193,7 +196,6 @@ export function LakeExchange({
   const rate = available && !unknown ? settings.exchanges[direction] : null;
   const rateUnits = rate ? directionUnits[direction] : null;
   const conflict = stale || operation.outcome === 'conflict';
-  const disabled = refreshing || view.readonly || !available;
   const sourceBalance = rateUnits
     ? rateUnits[0] === 'coins'
       ? view.profile.coins
@@ -240,6 +242,7 @@ export function LakeExchange({
       ) : null}
       <form
         className="lake-form"
+        aria-busy={quoting || undefined}
         onChange={resetPreview}
         noValidate
         onSubmit={(e) => {
@@ -247,12 +250,13 @@ export function LakeExchange({
           void preview();
         }}
       >
-        <fieldset disabled={locked || refreshing || view.readonly || quoting}>
+        <fieldset disabled={locked || refreshing || view.readonly}>
           <Field label={text('direction')}>
             {(props) => (
               <select
                 {...props}
                 value={direction}
+                disabled={quoting}
                 onChange={(e) => setDirection(e.target.value as Direction)}
               >
                 {!available && direction ? (
@@ -274,6 +278,7 @@ export function LakeExchange({
                 {...props}
                 inputMode="numeric"
                 value={quantity}
+                readOnly={quoting}
                 onChange={(e) => setQuantity(e.target.value)}
                 required
               />
@@ -283,6 +288,8 @@ export function LakeExchange({
             type="submit"
             className="nb-btn nb-btn--secondary"
             disabled={!available || !validQuantity}
+            aria-disabled={quoting || undefined}
+            aria-busy={quoting || undefined}
           >
             {text('quote')}
           </button>
@@ -330,7 +337,7 @@ export function LakeExchange({
           <p role="status">{text('directionClosed')}</p>
         ) : conflict ? (
           <p role="status">{text(fishing ? 'exchangeFishing' : 'exchangeConflict')}</p>
-        ) : !quote && !quoting && validQuantity ? (
+        ) : !quote && validQuantity ? (
           <p className="lake-exchange-hint">{text('previewFirst')}</p>
         ) : null
       ) : null}

@@ -37,6 +37,14 @@
   padding: 0;
   border: 0;
 }
+.lake-form[aria-busy='true'] ~ :not(button) {
+  visibility: hidden;
+}
+.lake-form .nb-btn[aria-busy='true'] {
+  cursor: progress;
+  background: var(--nb-color-surface-muted);
+  color: var(--nb-color-text-subtle);
+}
 .lake-form fieldset .nb-field {
   min-width: min(100%, 14rem);
   max-width: 100%;

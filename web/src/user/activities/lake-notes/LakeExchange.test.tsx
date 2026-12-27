@@ -67,6 +67,64 @@ function quote(view = fixture()) {
   } satisfies Quote;
 }
 
+it.each(['quantity', 'button'])(
+  'keeps %s focused during a slow preview and blocks extra requests',
+  async (target) => {
+    let finish!: (value: Quote) => void;
+    preview.mockReturnValueOnce(
+      new Promise<Quote>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { user } = await renderWithProviders(<Exchange />, { station: 'user' });
+    const quantity = screen.getByRole('textbox', { name: 'Number of batches' });
+    const button = screen.getByRole('button', { name: 'Preview exchange' });
+    const active = target === 'quantity' ? quantity : button;
+    await user.click(active);
+    if (target === 'quantity') await user.keyboard('{Enter}');
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(active).toHaveFocus();
+    expect(screen.getByRole('combobox')).toBeDisabled();
+    expect(quantity).toHaveAttribute('readonly');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    await user.keyboard('2{Enter}');
+    expect(quantity).toHaveValue('1');
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Confirm exchange' })).toBeDisabled();
+    finish(quote());
+    await screen.findByText(/Remaining daily exchange allowance:/);
+    expect(active).toHaveFocus();
+    expect(quantity).not.toHaveAttribute('readonly');
+    expect(button).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('combobox')).toBeEnabled();
+  },
+);
+
+it('disallows confirmation during a repeated preview and discards the old quote on failure', async () => {
+  let fail!: (reason: Error) => void;
+  preview.mockResolvedValueOnce(quote()).mockReturnValueOnce(
+    new Promise<Quote>((_, reject) => {
+      fail = reject;
+    }),
+  );
+  const { user } = await renderWithProviders(<Exchange />, { station: 'user' });
+  const button = screen.getByRole('button', { name: 'Preview exchange' });
+  const confirm = screen.getByRole('button', { name: 'Confirm exchange' });
+  await user.click(button);
+  await screen.findByText(/Remaining daily exchange allowance:/);
+  expect(confirm).toBeEnabled();
+  await user.click(button);
+  expect(confirm).toBeDisabled();
+  await user.keyboard('{Enter}');
+  expect(preview).toHaveBeenCalledTimes(2);
+  fail(new ApiError('insufficient_credits', 'Insufficient funds', 403));
+  expect(await screen.findByRole('alert')).toHaveTextContent('not enough available balance');
+  expect(screen.queryByText(/Remaining daily exchange allowance:/)).not.toBeInTheDocument();
+  expect(confirm).toBeDisabled();
+  expect(button).toHaveFocus();
+});
+
 it('distinguishes real funds from the remaining daily exchange allowance', async () => {
   preview.mockResolvedValueOnce(quote());
   const rendered = await renderWithProviders(<Exchange />, { station: 'user' });
