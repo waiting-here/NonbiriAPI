@@ -51,6 +51,29 @@ it('binds resource reads and writes in both transports without changing the orig
   for (const header of sent) expect(header.get(expected)).toBe('first');
 });
 
+it('binds owner reads and each history step without claiming a steward or admin action', async () => {
+  const { login, sent } = setup();
+  login('owner');
+  await apiFetch('/api/donations?view=hidden');
+  await apiFetch('/api/donations/1/keys/2/model-limits');
+  for (const cursor of [null, 'next']) {
+    await apiFetch('/api/donations/history/batch', {
+      method: 'POST',
+      json: { action: 'restore', q: '', status: null, cursor },
+    });
+  }
+  await apiFetch('/api/steward/donations');
+  await apiFetch('/admin/api/donations');
+  expect(sent.map((h) => h.get(expected))).toEqual([
+    'owner',
+    'owner',
+    'owner',
+    'owner',
+    null,
+    null,
+  ]);
+});
+
 it('does not bind other paths or cache-independent clients', async () => {
   const { login, sent } = setup();
   login('first');

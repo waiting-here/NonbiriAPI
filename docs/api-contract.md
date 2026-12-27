@@ -1057,6 +1057,8 @@ Receipts use the original fixed 24-hour replay window. Missing or expired receip
 
 ### 4.1 Donations and charity models
 
+For the owner's routes under `/api/donations`, the user site includes the displayed account in `X-Expected-User-ID`. This covers reads, edits, status checks, individual history changes and every step of a bulk hide or restore. A different signed-in account returns `409 account_changed` before selecting any records or processing the operation. Reload the page and review the current account and filters before starting again. Clients that omit the header retain their existing session and ownership checks.
+
 | Method and path | Request / response |
 | --- | --- |
 | `GET /api/donations` | `cursor,limit` or numbered `page,page_size`; numbered mode also accepts `status,review_status,q,view=current|history|hidden|all` and returns donation summaries with `pagination`. |

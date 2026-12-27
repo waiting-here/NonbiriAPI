@@ -35,3 +35,42 @@ func TestPersonalResourcesFollowTheDisplayedAccount(t *testing.T) {
 		t.Fatal("the original receipt did not resolve to one saved model")
 	}
 }
+
+func TestDonationHistoryCannotFollowANewLogin(t *testing.T) {
+	f := newActivityWireFixture(t)
+	current, previous := f.users[0].ID, f.users[1].ID
+	const key = "donation-account-history-batch"
+	const batch = "/api/donations/history/batch"
+	const hide = `{"action":"hide","status":null,"q":"","cursor":null}`
+	const restore = `{"action":"restore","status":"expired","q":"example","cursor":null}`
+
+	// A batch can select another owner's entire history even without an ID.
+	for _, body := range []string{hide, restore} {
+		rewardRequest(t, f, "POST", batch, body, key, 409, previous)
+	}
+	rewardRequest(t, f, "POST", batch, hide, key, 400, current, current)
+	for _, path := range []string{
+		"/api/donations?view=history", "/api/donations/1", "/api/donations/1/keys",
+		"/api/donations/1/uses", "/api/donations/1/keys/1/model-limits", "/api/donations/1/keys/1/recurring-limits",
+	} {
+		rewardRequest(t, f, "GET", path, "", "", 409, previous)
+	}
+	for _, path := range []string{
+		"/api/donations", "/api/donations/1/uses", "/api/donations/1/withdraw", "/api/donations/1/terminate",
+		"/api/donations/1/keys/1/failure-streak-reset", "/api/donations/1/uses/1/rate-limit-release/status",
+	} {
+		rewardRequest(t, f, "POST", path, "", key, 409, previous)
+	}
+	rewardRequest(t, f, "PUT", "/api/donations/1/history", "", key, 409, previous)
+	rewardRequest(t, f, "PATCH", "/api/donations/1", "", key, 409, previous)
+	rewardRequest(t, f, "PATCH", "/api/donations/1/keys/1/failure-policy", "", key, 409, previous)
+	rewardRequest(t, f, "DELETE", "/api/donations/1/uses/1/pending", "", key, 409, previous)
+
+	for range 2 {
+		result := rewardRequest(t, f, "POST", batch, hide, key, 200, current)
+		if result["changed_count"] != "0" || result["scanned_count"] != "0" || result["next_cursor"] != nil {
+			t.Fatal("empty history should have no matching items or additional steps")
+		}
+		rewardRequest(t, f, "POST", batch, hide, key, 409, previous)
+	}
+}

@@ -244,7 +244,7 @@ export function registerResourceAccount(client: QueryClient) {
 }
 
 const PERSONAL_RESOURCES =
-  /^\/api\/(?:endpoints|models|connections|credentials|discovery-sources)(?:[/?#]|$)/;
+  /^\/api\/(?:endpoints|models|connections|credentials|discovery-sources|donations)(?:[/?#]|$)/;
 const RESOURCE_OPERATIONS =
   /^\/api\/(?:endpoint-create-options|resource-operation-status|model-preflight)(?:[?#]|$)/;
 
