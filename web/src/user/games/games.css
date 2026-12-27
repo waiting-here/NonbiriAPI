@@ -647,6 +647,10 @@ button .game-money__unit {
 .game-privacy-control .nb-toggle__text strong {
   text-wrap: pretty;
 }
+.game-privacy-control .nb-toggle__text .game-rank-term {
+  font: inherit;
+  color: inherit;
+}
 p.game-privacy-control {
   display: flex;
   flex-wrap: wrap;

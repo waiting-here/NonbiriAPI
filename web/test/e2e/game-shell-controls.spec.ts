@@ -831,6 +831,7 @@ for (const width of [1440, 768, 390])
   }
 
 test('game anonymity keeps the existing idempotent profile save', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'zh'));
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
   const session = userSession('user'),
@@ -864,6 +865,22 @@ test('game anonymity keeps the existing idempotent profile save', async ({ page 
   await page.goto(`${USER_ORIGIN}/games#game-privacy`);
   const toggle = page.locator('#game-privacy').getByRole('switch');
   await expect(toggle).toBeChecked();
+  await withEnlargedView(page, 320, 'both', async () => {
+    const copy = page.locator('#game-privacy .nb-toggle__text');
+    await expect(copy.locator('.game-rank-term').first()).toBeVisible();
+    const aligned = await copy.evaluate((node) => {
+      const terms = Array.from(node.querySelectorAll('.game-rank-term'));
+      return (
+        node.scrollWidth <= node.clientWidth + 1 &&
+        terms.every((term) => {
+          const parent = getComputedStyle(term.parentElement!);
+          const style = getComputedStyle(term);
+          return style.fontSize === parent.fontSize && style.fontWeight === parent.fontWeight;
+        })
+      );
+    });
+    expect(aligned).toBe(true);
+  });
   await toggle.focus();
   await toggle.press('Space');
   try {
