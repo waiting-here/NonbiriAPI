@@ -24,6 +24,23 @@ const published = {
   legal_terms_override_zh: '',
 };
 
+it('explains expired sign-in cookies separately from the browser audit cookie in both templates', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({ ...published, legal_privacy_override_en: '', legal_privacy_override_zh: '' }),
+    ),
+  );
+  const view = await renderWithProviders(<PrivacyPage />, { station: 'user' });
+  await screen.findByText(/browser may keep the cookie/);
+  expect(screen.getByText(/separate random browser cookie/)).toBeVisible();
+  await act(async () => {
+    await view.i18n.changeLanguage('zh');
+  });
+  expect(screen.getByText(/主动退出会清除登录 Cookie/)).toBeVisible();
+  expect(screen.getByText(/用户站登录后另设随机 Cookie/)).toBeVisible();
+});
+
 it('shares one confirmed response between the legal pages and uses a template only for an empty translation', async () => {
   const fetch = vi.fn(async () => Response.json(published));
   vi.stubGlobal('fetch', fetch);
