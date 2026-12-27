@@ -1990,6 +1990,61 @@
   }
 }
 
+.gacha-collection .gacha-catalog {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+  gap: var(--nb-space-3) min(var(--nb-space-3), 4%);
+}
+:is(.gacha-collection .gacha-catalog, .gacha-card-info) .gacha-card {
+  container: album-tile / inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  min-height: max-content;
+  aspect-ratio: auto;
+}
+:is(.gacha-collection .gacha-catalog, .gacha-card-info) .gacha-card .gacha-art {
+  flex: none;
+}
+:is(.gacha-collection .gacha-catalog, .gacha-card-info) .gacha-card__footer {
+  grid-template-columns: minmax(0, 1fr);
+}
+:is(.gacha-collection .gacha-catalog, .gacha-card-info)
+  .gacha-card:not(.gacha-card--SP)
+  .gacha-card__rarity {
+  background: #0b241fde;
+  border-radius: var(--nb-radius-sm);
+}
+.gacha-collection .gacha-card__owned {
+  display: grid;
+  place-items: center;
+}
+/* Let the caption participate in layout when it would cover the top badges. */
+@container album-tile (width < 9.5rem) {
+  .gacha-card__footer {
+    position: relative;
+    width: 100%;
+    padding: 0.45rem 2% max(0.55rem, 12px);
+    background: #112f2a;
+  }
+  .gacha-card__footer :is(span, strong, small) {
+    font-size: clamp(var(--nb-font-size-xs), 12cqi, var(--nb-font-size-sm));
+    letter-spacing: normal;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .gacha-card__rarity {
+    font-size: clamp(var(--nb-font-size-xs), 16cqi, var(--nb-font-size-lg));
+    padding: 0.08em 0.26em;
+    line-height: 1.4;
+    min-width: 0;
+    letter-spacing: normal;
+    top: 6px;
+    left: 4px;
+    white-space: nowrap;
+  }
+}
+
 .gacha-theme__credits {
   white-space: nowrap;
 }

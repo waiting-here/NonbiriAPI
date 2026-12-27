@@ -5,6 +5,40 @@ import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './s
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 
+async function checkAlbumTiles(page: Page) {
+  const tiles = page.locator('.gacha-collection .gacha-catalog > .gacha-card');
+  await expect(tiles.first()).toBeVisible();
+  for (const width of [320, 920, 1440]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      await expectControlsInFrame(tiles, '.gacha-catalog');
+      await expectWholeWords(tiles, 'ChatGPT|DeepSeek|Claude|Gemini|SSR|未收集|已珍藏');
+      const clipped = await tiles.evaluateAll((nodes) =>
+        nodes.flatMap((tile) => {
+          const bounds = tile.getBoundingClientRect();
+          const parts = Array.from(
+            tile.querySelectorAll('.gacha-card__rarity,.gacha-card__owned,.gacha-card__footer > *'),
+          );
+          const boxes = parts.map((item) => item.getBoundingClientRect());
+          const bad = boxes.some(
+            (box, i) =>
+              box.top < bounds.top - 1 ||
+              box.bottom > bounds.bottom + 1 ||
+              boxes
+                .slice(i + 1)
+                .some(
+                  (b) =>
+                    Math.min(b.right, box.right) - Math.max(b.left, box.left) > 1 &&
+                    Math.min(b.bottom, box.bottom) - Math.max(b.top, box.top) > 1,
+                ),
+          );
+          return bad ? [tile.getAttribute('aria-label')] : [];
+        }),
+      );
+      expect(clipped).toEqual([]);
+    });
+  }
+}
+
 async function checkCollectionFilters(page: Page) {
   const album = page.locator('.gacha-collection');
   const cards = album.locator('.gacha-catalog > .gacha-card');
@@ -242,7 +276,10 @@ for (const mode of ['light', 'dark'])
       expect(enters).toBe(0);
       await page.goto(USER_ORIGIN + '/activities/gacha');
       await page.getByRole('tab', { name: /^我的图鉴/ }).click();
-      if (mode === 'light' && width === 390) await checkCollectionFilters(page);
+      if (mode === 'light' && width === 390) {
+        await checkCollectionFilters(page);
+        await checkAlbumTiles(page);
+      }
       await page.getByRole('tab', { name: '心动时刻', exact: true }).click();
       const picker = page.locator('.nb-moment-picker');
       await expect(picker.getByRole('radio')).toHaveCount(options.length);
