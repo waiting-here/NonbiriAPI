@@ -142,6 +142,80 @@ describe('multi-target donation binding recovery', () => {
     await waitFor(() => expect(returned).toHaveFocus());
   });
 
+  it('returns to the model when the last filtered connection is removed and starts a fresh search', async () => {
+    const view = await setup(async () => json(options));
+    await choose(view, 'Target A', '31');
+    const search = () =>
+      screen.getByRole('searchbox', { name: 'Search selected models and upstream IDs' });
+    await view.user.type(search(), 'up-31');
+    await view.user.click(screen.getByRole('button', { name: 'Remove selected Target A: up-31' }));
+    const chooseA = within(screen.getByRole('row', { name: /Target A/ })).getByRole('button', {
+      name: 'Choose upstream models',
+    });
+    expect(chooseA).toHaveFocus();
+    await choose(view, 'Target B', '32');
+    expect(search()).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Remove selected Target B: up-32' })).toBeVisible();
+  });
+
+  it('keeps the open target usable after removing its last selection', async () => {
+    const view = await setup(async () => json(options));
+    await view.user.click(
+      within(await screen.findByRole('row', { name: /Target A/ })).getByRole('button', {
+        name: 'Choose upstream models',
+      }),
+    );
+    const upstream = await screen.findByRole('checkbox', { name: 'Upstream for 31' });
+    await view.user.click(upstream);
+    await view.user.click(screen.getByRole('button', { name: 'Remove selected Target A: up-31' }));
+    expect(upstream).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Choose another charity model' })).toHaveFocus();
+  });
+
+  it('uses the model search if filtering hid the removed target', async () => {
+    const view = await setup(async (input) => {
+      const url = new URL(String(input), 'https://example.test');
+      if (!url.searchParams.get('q')) return json(options);
+      return json({
+        ...options,
+        data: [options.data[1]],
+        pagination: { ...options.pagination, total_items: '1' },
+      });
+    });
+    await choose(view, 'Target A', '31');
+    const search = screen.getByRole('searchbox', { name: 'Search models' });
+    await view.user.type(search, 'Target B');
+    await view.user.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('table', { name: 'Choose this model' })).queryByText('Target A'),
+      ).not.toBeInTheDocument(),
+    );
+    await view.user.click(screen.getByRole('button', { name: 'Remove selected Target A: up-31' }));
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue('Target B');
+  });
+
+  it('starts at the first page after the last candidate has been unchecked', async () => {
+    const view = await setup(async () => json(options));
+    await view.user.click(
+      within(await screen.findByRole('row', { name: /Target A/ })).getByRole('button', {
+        name: 'Choose upstream models',
+      }),
+    );
+    const bulk = await screen.findByRole('button', { name: 'Select 144 upstream models' });
+    await view.user.click(bulk);
+    const selected = () => within(screen.getByRole('region', { name: 'Selected connections' }));
+    await view.user.click(selected().getByRole('button', { name: 'Next' }));
+    expect(selected().queryByText('bulk-000')).toBeNull();
+    const only = screen.getByRole('checkbox', { name: 'Upstream for 31' });
+    await view.user.click(only);
+    await view.user.click(only);
+    expect(screen.queryByRole('region', { name: 'Selected connections' })).not.toBeInTheDocument();
+    await view.user.click(bulk);
+    expect(selected().getByText('bulk-000')).toBeVisible();
+  });
+
   it('accepts a full 512-character binding search but keeps longer input out of the request', async () => {
     const queries: string[] = [];
     const { user } = await setup(async (input) => {
@@ -370,7 +444,10 @@ describe('multi-target donation binding recovery', () => {
     );
     expect(search).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Add 143 connections' })).toBeEnabled();
-    await view.user.clear(search);
+    expect(selected.getByText('No selected connections match')).toBeVisible();
+    await view.user.click(selected.getByRole('button', { name: 'Show all selected' }));
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
     await view.user.type(search, 'Target A');
     expect(selected.getAllByRole('row')).toHaveLength(101);
     await view.user.click(

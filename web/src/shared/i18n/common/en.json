@@ -2327,6 +2327,7 @@
       "actions": "Actions",
       "noModels": "No matching charity models",
       "keyState": "Key state",
+      "pageSelection": "Model selection on this page",
       "selectPage": "Select this page ({{count}})",
       "clearPage": "Clear this page",
       "selectionCapacity": "Selected {{selected}}, including {{outside}} on other pages. You can select up to {{capacity}} items.",
@@ -2453,6 +2454,7 @@
       "selectionCapacity": "Selected {{selected}} of {{capacity}} connections.",
       "searchSelected": "Search selected models and upstream IDs",
       "searchPlaceholder": "Charity model name or upstream model ID",
+      "showSelected": "Show all selected",
       "noSelectedMatches": "No selected connections match",
       "noSelectedMatchesHelp": "Change or clear the search to view your selected connections."
     },

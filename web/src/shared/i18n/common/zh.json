@@ -2327,6 +2327,7 @@
       "actions": "操作",
       "noModels": "没有匹配的公益模型",
       "keyState": "密钥状态",
+      "pageSelection": "本页模型选择",
       "selectPage": "选择本页 {{count}} 项",
       "clearPage": "取消本页选择",
       "selectionCapacity": "已选 {{selected}} 项，其中 {{outside}} 项在其他页。最多可选 {{capacity}} 项。",
@@ -2453,6 +2454,7 @@
       "selectionCapacity": "已选择 {{selected}} 项，单次最多 {{capacity}} 项。",
       "searchSelected": "搜索已选公益模型或上游 ID",
       "searchPlaceholder": "公益模型名称或上游模型 ID",
+      "showSelected": "显示全部已选",
       "noSelectedMatches": "没有匹配的待添加绑定",
       "noSelectedMatchesHelp": "请调整或清空搜索词，查看已选择的绑定。"
     },

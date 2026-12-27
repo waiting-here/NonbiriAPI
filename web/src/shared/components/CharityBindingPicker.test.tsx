@@ -246,6 +246,48 @@ describe('CharityBindingPicker numbered source flow', () => {
     expect(modelCheckbox('model-b')).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /model-a/ })).not.toBeChecked();
   });
+  it('drops an invisible filter when the last selection leaves through the candidate list', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(sourcePage([candidate(), candidate({ modelID: 'model-b' })]))),
+    );
+    const view = await renderWithProviders(
+      <PickerHarness fixedKey={normalizeKeySummary(key(), 0)} />,
+      { station: 'admin' },
+    );
+    authorize(view.queryClient);
+    const first = await screen.findByRole('checkbox', { name: 'model-a' });
+    const second = screen.getByRole('checkbox', { name: 'model-b' });
+    const search = () => screen.getByRole('searchbox', { name: 'Search selected upstream IDs' });
+    await view.user.click(first);
+    await view.user.type(search(), 'model-a');
+    await view.user.click(first);
+    expect(screen.queryByRole('searchbox', { name: 'Search selected upstream IDs' })).toBeNull();
+    await view.user.click(second);
+    expect(search()).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Remove selected model-b' })).toBeVisible();
+    await view.user.type(search(), 'model-b');
+    const actions = () => screen.getByRole('group', { name: 'Model selection on this page' });
+    const clear = screen.getByRole('button', { name: 'Clear this page' });
+    clear.focus();
+    await view.user.keyboard('{Enter}');
+    expect(actions()).toHaveFocus();
+    expect(clear).toBeDisabled();
+    await view.user.tab();
+    expect(screen.getByRole('button', { name: 'Select this page (2)' })).toHaveFocus();
+    await view.user.keyboard(' ');
+    expect(actions()).toHaveFocus();
+    expect(first).toBeChecked();
+    expect(second).toBeChecked();
+    await view.user.tab();
+    expect(clear).toHaveFocus();
+    await view.user.click(clear);
+    expect(actions()).toHaveFocus();
+    await view.user.click(first);
+    expect(search()).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Remove selected model-a' })).toBeVisible();
+  });
+
   it('keeps 144 fixed-key selections across candidate pages and searches and renders only each page', async () => {
     const catalog = Array.from({ length: 144 }, (_, index) =>
       candidate({ modelID: `provider/model-${String(index).padStart(3, '0')}-2026-10` }),
@@ -301,6 +343,15 @@ describe('CharityBindingPicker numbered source flow', () => {
     );
     expect(screen.getByRole('heading', { name: 'Selected connections (143)' })).toBeVisible();
     expect(screen.getByRole('searchbox', { name: 'Search selected upstream IDs' })).toHaveFocus();
+    expect(screen.getByText('No selected connections match')).toBeVisible();
+    await view.user.click(screen.getByRole('button', { name: 'Show all selected' }));
+    const search = screen.getByRole('searchbox', { name: 'Search selected upstream IDs' });
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+    expect(
+      screen.getByRole('button', { name: 'Remove selected provider/model-000-2026-10' }),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Selected connections (143)' })).toBeVisible();
     await view.user.click(screen.getByRole('button', { name: 'Clear all selections' }));
     expect(screen.getByRole('heading', { name: 'Selected connections (0)' })).toBeVisible();
     expect(

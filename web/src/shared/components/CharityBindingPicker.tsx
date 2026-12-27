@@ -4,6 +4,7 @@ import {
   BindingModelChoice,
 } from './charity/BindingChoices';
 import { BindingRouteGuide, BindingServiceEditor } from './charity/BindingRouteGuide';
+import { BindingSelectionSearch } from './charity/BindingSelectionSearch';
 import { UpstreamModelID } from './UpstreamModelID';
 import { Fold, WrappingSelect } from './ui';
 import type { NativeService } from '@shared/nativeServices';
@@ -185,10 +186,13 @@ function CharityBindingPickerBody({
 }) {
   const { t } = useTranslation();
   const [keyState, setKeyState] = useState<KeyState>('all');
+  const allSelectedEntries = Object.entries(selected);
   const [selectedSearch, setSelectedSearch] = useState('');
+  if (!allSelectedEntries.length && selectedSearch) setSelectedSearch('');
   const selectedSearchInput = useRef<HTMLInputElement>(null);
   const browserRef = useRef<HTMLDivElement>(null);
   const selectionHeading = useRef<HTMLHeadingElement>(null);
+  const pageActions = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<{ restoreId?: string } | null>(null);
   const [scope, setScope] = useState<SourceScope>('all');
   const [sourceQueryDraft, setSourceQueryDraft] = useState('');
@@ -248,7 +252,7 @@ function CharityBindingPickerBody({
     station,
     listType: 'charity-binding-selected',
     scopeKey: `${account ?? 'no-account'}:${modelId}`,
-    resetKey: selectedSearch,
+    resetKey: allSelectedEntries.length ? selectedSearch : undefined,
   });
 
   const sessionCapabilityLost = management.data === true;
@@ -427,7 +431,6 @@ function CharityBindingPickerBody({
   const sourceBusy = interactionBlocked || sourceReadBlocked;
   const keyBusy = interactionBlocked || sourceKeyReadBlocked;
   const candidateBusy = interactionBlocked || candidateReadBlocked;
-  const allSelectedEntries = Object.entries(selected);
   const remainingOnPage = selectable.filter(
     (entry) => !selected[charitySelectionKey(entry)],
   ).length;
@@ -814,7 +817,13 @@ function CharityBindingPickerBody({
                                 })}
                               </span>
                             )}
-                            <div className="nb-actions">
+                            <div
+                              className="nb-actions"
+                              role="group"
+                              aria-label={t('common.workflow.pageSelection')}
+                              ref={pageActions}
+                              tabIndex={-1}
+                            >
                               <Button
                                 type="button"
                                 disabled={
@@ -826,6 +835,7 @@ function CharityBindingPickerBody({
                                   const next = { ...selected };
                                   for (const entry of selectable)
                                     next[charitySelectionKey(entry)] ??= selectCandidate(entry);
+                                  pageActions.current?.focus();
                                   onChange(next);
                                 }}
                               >
@@ -840,6 +850,7 @@ function CharityBindingPickerBody({
                                   const next = { ...selected };
                                   for (const entry of candidatePage.data)
                                     delete next[charitySelectionKey(entry)];
+                                  pageActions.current?.focus();
                                   onChange(next);
                                 }}
                               >
@@ -921,7 +932,7 @@ function CharityBindingPickerBody({
           >
             <h4 ref={selectionHeading} tabIndex={-1}>
               {t('common.operations.charity.selectedCount', {
-                count: Object.keys(selected).length,
+                count: allSelectedEntries.length,
               })}
             </h4>
 
@@ -941,23 +952,16 @@ function CharityBindingPickerBody({
             </p>
             {allSelectedEntries.length > 0 && (
               <>
-                <Field label={t('common.workflow.searchSelected')}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      type="search"
-                      placeholder={t('common.workflow.upstreamSearch')}
-                      value={selectedSearch}
-                      ref={selectedSearchInput}
-                      onChange={(event) => setSelectedSearch(event.target.value)}
-                    />
-                  )}
-                </Field>
+                <BindingSelectionSearch
+                  value={selectedSearch}
+                  onChange={setSelectedSearch}
+                  inputRef={selectedSearchInput}
+                  noMatches={selectedEntries.length === 0}
+                />
                 <Button
                   type="button"
                   disabled={interactionBlocked}
                   onClick={() => {
-                    setSelectedSearch('');
                     selectionHeading.current?.focus();
                     onChange({});
                   }}
@@ -991,10 +995,7 @@ function CharityBindingPickerBody({
                             const next = { ...selected };
                             delete next[key];
                             if (Object.keys(next).length) selectedSearchInput.current?.focus();
-                            else {
-                              setSelectedSearch('');
-                              selectionHeading.current?.focus();
-                            }
+                            else selectionHeading.current?.focus();
                             onChange(next);
                           }}
                         >

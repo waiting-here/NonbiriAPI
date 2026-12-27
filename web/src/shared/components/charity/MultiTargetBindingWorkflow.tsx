@@ -35,11 +35,12 @@ import {
 import { NATIVE_SERVICE_LABEL_KEYS } from '@shared/nativeServices';
 import { BindingMapping, BindingModelName } from './BindingModelName';
 import { BindingServiceEditor } from './BindingRouteGuide';
+import { BindingSelectionSearch } from './BindingSelectionSearch';
 import { DonationKeyModels } from '../DonationKeyModels';
 import { DraftLeaveGuard } from './DraftLeaveScope';
 import { CharityModelScope } from '../CharityModelScope';
 import { EmptyState, ErrorState, LoadingState, SectionHead } from '../States';
-import { Button, DataTable, Field, TextFilterBar, Note, OutcomeNote, StatusBadge } from '../ui';
+import { Button, DataTable, TextFilterBar, Note, OutcomeNote, StatusBadge } from '../ui';
 import { BindingBatchResults, type BindingResultLabel } from './BindingBatchResults';
 
 interface Selection extends BindingResultLabel {
@@ -85,6 +86,8 @@ export function MultiTargetBindingWorkflow({
   const [basket, setBasket] = useState<Record<string, Selection>>({});
   const [basketSearch, setBasketSearch] = useState('');
   const basketSearchInput = useRef<HTMLInputElement>(null);
+  const targetSearchInput = useRef<HTMLInputElement>(null);
+  const backToTargets = useRef<HTMLButtonElement>(null);
   const [donationRevision, setDonationRevision] = useState(item.donation_revision);
   const [q, setQ] = useState('');
   const [draft, setDraft] = useState('');
@@ -148,6 +151,7 @@ export function MultiTargetBindingWorkflow({
   const locked =
     add.isPending || add.outcome === 'unknown' || add.outcome === 'refresh-failed' || reading;
   const entries = Object.entries(basket);
+  if (!entries.length && basketSearch) setBasketSearch('');
   const addLabel =
     entries.length === 1
       ? t('common.workflow.addOne')
@@ -161,7 +165,7 @@ export function MultiTargetBindingWorkflow({
     station: role === 'admin' ? 'admin' : 'user',
     listType: 'multi-target-binding-draft',
     scopeKey: `${accountId}:${item.key_id}`,
-    resetKey: basketSearch,
+    resetKey: entries.length ? basketSearch : undefined,
   });
   const basketPages = Math.max(1, Math.ceil(filteredEntries.length / basketPager.pageSize));
   const basketPage = Math.min(Number(basketPager.page), basketPages);
@@ -472,7 +476,13 @@ export function MultiTargetBindingWorkflow({
       />
       {target ? (
         <div className="nb-form" ref={detailRef} tabIndex={-1}>
-          <Button type="button" variant="ghost" disabled={locked} onClick={() => setTarget(null)}>
+          <Button
+            ref={backToTargets}
+            type="button"
+            variant="ghost"
+            disabled={locked}
+            onClick={() => setTarget(null)}
+          >
             {t('common.bindingBatch.backTargets')}
           </Button>
           <h2>
@@ -536,6 +546,7 @@ export function MultiTargetBindingWorkflow({
       ) : (
         <>
           <TextFilterBar
+            inputRef={targetSearchInput}
             appliedValue={q}
             query={models}
             activeCount={q ? 1 : 0}
@@ -698,18 +709,13 @@ export function MultiTargetBindingWorkflow({
               capacity: MAX_MANUAL_BINDINGS,
             })}
           </p>
-          <Field label={t('common.bindingBatch.searchSelected')}>
-            {(props) => (
-              <input
-                {...props}
-                type="search"
-                placeholder={t('common.bindingBatch.searchPlaceholder')}
-                ref={basketSearchInput}
-                value={basketSearch}
-                onChange={(event) => setBasketSearch(event.target.value)}
-              />
-            )}
-          </Field>
+          <BindingSelectionSearch
+            includeTargets
+            value={basketSearch}
+            onChange={setBasketSearch}
+            inputRef={basketSearchInput}
+            noMatches={filteredEntries.length === 0}
+          />
           {filteredEntries.length ? (
             <>
               <div {...basketPager.results(t('common.bindingBatch.selected'))}>
@@ -785,7 +791,17 @@ export function MultiTargetBindingWorkflow({
                                 Object.entries(previous).filter(([key]) => key !== id),
                               ),
                             );
-                            basketSearchInput.current?.focus();
+                            if (entries.length > 1) {
+                              basketSearchInput.current?.focus();
+                            } else if (target) {
+                              backToTargets.current?.focus();
+                            } else {
+                              const trigger = document.getElementById(
+                                targetTriggerId + '-' + row.target.charity_model_id,
+                              );
+                              if (trigger && !trigger.matches(':disabled')) trigger.focus();
+                              else targetSearchInput.current?.focus();
+                            }
                           }}
                         >
                           {t('common.operations.charity.remove')}
@@ -806,12 +822,7 @@ export function MultiTargetBindingWorkflow({
                 busy={locked}
               />
             </>
-          ) : (
-            <EmptyState
-              title={t('common.bindingBatch.noSelectedMatches')}
-              body={t('common.bindingBatch.noSelectedMatchesHelp')}
-            />
-          )}
+          ) : null}
         </section>
       ) : null}
       {add.outcome === 'conflict' ? (
