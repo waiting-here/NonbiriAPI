@@ -1,5 +1,6 @@
 import { expect, test } from './test';
 import { ADMIN_ORIGIN } from './ports';
+import { withEnlargedView } from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 
 const scanID = 'scn_BBBBBBBBBBBBBBBBBBBBBQ';
@@ -86,6 +87,22 @@ test('user audit task pages restore URL state on desktop and mobile', async ({ p
   await expect(pager).toContainText('Page 3 of 3');
   await page.goBack();
   await expect(pager).toContainText('Page 2 of 3');
+  await withEnlargedView(page, 568, 'page', async () => {
+    await page.setViewportSize({ width: 568, height: 320 });
+    const previous = pager.getByRole('button', { name: 'Previous', exact: true });
+    const next = pager.getByRole('button', { name: 'Next', exact: true });
+    const current = pager.locator('.nb-pager__mobile');
+    for (const [step, number] of [
+      [previous, 1],
+      [next, 2],
+    ] as const) {
+      await step.press('Enter');
+      await expect(current).toHaveText('Page ' + number + ' of 3');
+      for (const item of [current, previous, next]) {
+        await expect(item).toBeInViewport({ ratio: 0.99 });
+      }
+    }
+  });
   await pager.locator('select').selectOption('50');
   await expect(pager).toContainText('41 items');
   for (const width of [1440, 390]) {
