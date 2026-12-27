@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test, type Page } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { mockPublicConfig, mockRoleSession } from './support';
@@ -244,6 +245,19 @@ test('a delayed legal section opens at its link and the mobile directory stays w
     expect(await contact.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(
       await directory.evaluate((el) => el.getBoundingClientRect().bottom),
     );
+
+    await withEnlargedView(page, 320, 'page', async () => {
+      const toggle = directory.locator('summary');
+      await expectWholeWords(toggle);
+      await page.setViewportSize({ width: 568, height: 320 });
+      await toggle.press('Enter');
+      await contactLink.focus();
+      await expect(contactLink).toBeInViewport({ ratio: 0.99 });
+      await expect(toggle).toBeInViewport({ ratio: 0.99 });
+      await directory.getByRole('link', { name: 'Requests' }).press('Enter');
+      await expect(requests).toBeFocused();
+      await expect(requests).toBeInViewport({ ratio: 0.99 });
+    });
   } finally {
     delayed.release();
   }

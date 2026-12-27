@@ -12,6 +12,7 @@
   background: var(--nb-color-surface-alt);
 }
 .legal-layout {
+  --legal-screen: 100dvh;
   display: grid;
   grid-template-columns: 14rem minmax(0, 46rem);
   gap: var(--nb-space-6);
@@ -36,8 +37,9 @@
 }
 .legal-toc--desktop {
   position: sticky;
-  top: 6rem;
-  max-height: calc(100dvh - 7rem);
+  --legal-top: min(6rem, var(--legal-screen) / 5);
+  top: var(--legal-top);
+  max-height: calc(var(--legal-screen) - var(--legal-top) - var(--nb-space-2));
   overflow-y: auto;
 }
 .legal-toc h2 {
@@ -51,10 +53,14 @@
 }
 .legal-toc a {
   display: block;
-  padding: var(--nb-space-2) 0;
+  padding: var(--nb-space-2) var(--nb-space-1);
   color: var(--nb-color-text-muted);
   text-decoration: none;
   overflow-wrap: anywhere;
+}
+.legal-toc a:focus-visible {
+  /* The first and last links touch the scrollport boundaries. */
+  box-shadow: inset var(--nb-focus-ring);
 }
 .legal-toc a:hover {
   color: var(--nb-color-accent);
@@ -86,9 +92,14 @@
   }
   .legal-toc--mobile .nb-fold > summary {
     padding-block: var(--nb-space-3);
+    gap: min(var(--nb-space-3), 4%);
+  }
+  .legal-toc--mobile .nb-fold > summary,
+  .legal-toc--mobile .nb-fold__body {
+    padding-inline: min(var(--nb-space-5), 5%);
   }
   .legal-toc--mobile nav {
-    max-height: min(50dvh, 24rem);
+    max-height: min(var(--legal-screen) / 2, 24rem);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -115,7 +126,7 @@
     padding-block-end: 4px;
   }
   .legal-toc--mobile nav {
-    max-height: min(65dvh, 100dvh - 2rem - 26px);
+    max-height: min(var(--legal-screen) * 0.65, var(--legal-screen) - 2rem - 26px);
   }
   .legal-toc--mobile a {
     padding-block: min(var(--nb-space-2), 1.5dvh);

@@ -118,9 +118,32 @@ export function LegalLayout({
   help,
 }: DocumentProps & { help?: 'published' | 'template' }) {
   const { t, i18n } = useTranslation();
+  const layout = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [directoryOpen, setDirectoryOpen] = useState(false);
+  useLayoutEffect(() => {
+    const element = layout.current;
+    if (!element) return;
+    const viewport = window.visualViewport;
+    const measure = () => {
+      // Keep the sticky directory inside the visible page, including CSS zoom.
+      const zoom =
+        element.currentCSSZoom || parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const height = Math.min(window.innerHeight, viewport?.height || Infinity);
+      element.style.setProperty('--legal-screen', Math.floor(height / zoom) + 'px');
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(document.documentElement);
+    window.addEventListener('resize', measure);
+    viewport?.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      viewport?.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, []);
   useLayoutEffect(() => {
     const nodes = Array.from(body.current?.querySelectorAll<HTMLHeadingElement>('h2, h3') ?? []);
     // New named sections should not renumber previously shared links.
@@ -190,7 +213,7 @@ export function LegalLayout({
           {help === 'template' ? t('user.legal.helpTemplate') : t('user.legal.helpSearch')}
         </Note>
       ) : null}
-      <div className="legal-layout">
+      <div className="legal-layout" ref={layout}>
         {headings.length > 0 && (
           <>
             <nav className="legal-toc legal-toc--desktop" aria-label={t('user.legal.contents')}>
