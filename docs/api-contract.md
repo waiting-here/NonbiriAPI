@@ -433,6 +433,15 @@ Decisions uses the existing CallerKey, ownership, admission, original-input clie
 
 All routes in this section require a user session unless marked anonymous.
 
+**Account checks on request logs.** The user site includes the displayed
+account in `X-Expected-User-ID` for personal and steward log reads, search
+polling and cancellation, and steward diagnostics. The check applies to
+`/api/logs`, `/api/log-searches`, `/api/steward/logs`,
+`/api/steward/log-searches` and `/api/steward/diagnostics`, including
+their subpaths. A mismatch returns 409 `account_changed` before serving
+data or acting on a job. Omitting this precondition keeps existing clients
+compatible. Access, permissions and redaction still follow the live session.
+
 **Long-running request log searches.** The numbered lists at `/api/logs`,
 `/api/steward/logs` and `/admin/api/logs` accept the optional
 `Prefer: respond-async` request header. A completed list returns the usual

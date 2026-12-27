@@ -948,6 +948,48 @@ it('waits for an explicit retry when the replacement search also disappears', as
   expect(calls(path)).toEqual([path, path, path]);
 });
 
+it.each(['poll', 'cancel'])(
+  'does not retry a search after the account changes during %s',
+  async (step) => {
+    const job = '/api/log-searches/changed';
+    const changed = { error: { code: 'account_changed', message: 'Account changed.' } };
+    const fetchMock = installJsonFetchFixtures([
+      timeZoneFixture('/api/time-zones'),
+      {
+        method: 'GET',
+        path: '/api/logs?page=1&page_size=20',
+        status: 202,
+        body: runningSearch('changed'),
+      },
+      {
+        method: 'GET',
+        path: job + '?page=1&page_size=20',
+        status: step === 'poll' ? 409 : 202,
+        body: step === 'poll' ? changed : runningSearch('changed'),
+      },
+      { method: 'DELETE', path: job, status: 409, body: changed },
+    ]);
+    const view = await renderWithProviders(<RoleLogPanel accountId="1" role="user" />, {
+      station: 'user',
+      role: 'user',
+      route: '/logs',
+    });
+    if (step === 'cancel') {
+      await view.user.click(await screen.findByRole('button', { name: 'Cancel search' }));
+      await screen.findByText('Canceling the search failed.');
+    } else {
+      await waitFor(() =>
+        expect(view.container.querySelector('[data-log-search-state="error"]')).not.toBeNull(),
+      );
+    }
+    view.unmount();
+    const deletes = fetchMock.mock.calls.filter(
+      ([path, init]) => path === job && init.method === 'DELETE',
+    );
+    expect(deletes).toHaveLength(step === 'poll' ? 0 : 1);
+  },
+);
+
 it('confirms a known cancellation only after DELETE succeeds and can retry a failed attempt', async () => {
   const path = '/admin/api/log-searches/pending-cancel';
   const poll = path + '?page=1&page_size=20';

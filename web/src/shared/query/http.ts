@@ -245,12 +245,18 @@ export function registerResourceAccount(client: QueryClient) {
 
 const PERSONAL_RESOURCES =
   /^\/api\/(?:endpoints|models|connections|credentials|discovery-sources|donations)(?:[/?#]|$)/;
+const LOG_RESOURCES =
+  /^\/api\/(?:(?:steward\/)?(?:logs|log-searches)|steward\/diagnostics)(?:[/?#]|$)/;
 const RESOURCE_OPERATIONS =
   /^\/api\/(?:endpoint-create-options|resource-operation-status|model-preflight)(?:[?#]|$)/;
 
 export function bindResourceAccount(path: string, headers: Headers, signal?: AbortSignal | null) {
   const client = resourceClient;
-  if (!client || (!PERSONAL_RESOURCES.test(path) && !RESOURCE_OPERATIONS.test(path))) return;
+  if (
+    !client ||
+    (!PERSONAL_RESOURCES.test(path) && !RESOURCE_OPERATIONS.test(path) && !LOG_RESOURCES.test(path))
+  )
+    return;
   const current = () => client.getQueryData<{ user: { id: string } }>(['user', 'session'])?.user.id;
   // A multi-step operation can load a catalog and then create several
   // bindings. Do not reassign its next step after a session refresh.

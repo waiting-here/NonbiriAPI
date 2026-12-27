@@ -36,6 +36,28 @@ func TestPersonalResourcesFollowTheDisplayedAccount(t *testing.T) {
 	}
 }
 
+func TestLogReadsFollowTheDisplayedAccount(t *testing.T) {
+	f := newActivityWireFixture(t)
+	current, previous := f.users[0].ID, f.users[1].ID
+	for _, root := range []string{"/api", "/api/steward"} {
+		for _, path := range []string{
+			"/logs?page=1&page_size=20", "/logs/req_AAAAAAAAAAAAAAAAAAAAAA",
+			"/logs/export.csv", "/logs/export.json", "/log-searches/abc",
+		} {
+			rewardRequest(t, f, "GET", root+path, "", "", 409, previous)
+		}
+		rewardRequest(t, f, "DELETE", root+"/log-searches/abc", "", "", 409, previous)
+	}
+	for _, extra := range []string{"/source", "/headers", "/attempts/1/headers", "/attempts/1/errors", "/attempts/1/errors/1"} {
+		rewardRequest(t, f, "GET", "/api/steward/logs/req_AAAAAAAAAAAAAAAAAAAAAA"+extra, "", "", 409, previous)
+	}
+	rewardRequest(t, f, "GET", "/api/steward/diagnostics", "", "", 409, previous)
+	path := "/api/logs?page=1&page_size=20"
+	rewardRequest(t, f, "GET", path, "", "", 400, current, current)
+	rewardRequest(t, f, "GET", path, "", "", 200, current)
+	rewardRequest(t, f, "GET", path, "", "", 200)
+}
+
 func TestDonationHistoryCannotFollowANewLogin(t *testing.T) {
 	f := newActivityWireFixture(t)
 	current, previous := f.users[0].ID, f.users[1].ID

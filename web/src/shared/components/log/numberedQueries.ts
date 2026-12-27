@@ -14,7 +14,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { ApiError, apiFetch, isApiError } from '@shared/query/http';
+import { ApiError, apiFetch, isAccountChanged, isApiError } from '@shared/query/http';
 import { decoded, queryPath } from '@shared/operations/api';
 import { array, invalidResponse, oneOf, record, type CursorPage } from '@shared/operations/wire';
 import {
@@ -440,6 +440,11 @@ function createSearchSession(
   let lifetime = new AbortController();
   let job:
     { id: string; pending: boolean; cancelRequested?: true; deletion?: Promise<void> } | undefined;
+  const forget = (current: NonNullable<typeof job>) => {
+    if (job !== current) return;
+    job = undefined;
+    invalidate();
+  };
   const release = () => {
     if (!job) return;
     const { id, deletion } = job;
@@ -461,14 +466,13 @@ function createSearchSession(
       try {
         await current.deletion;
       } catch (error) {
+        // An unmount must not send another cancellation as the new account.
+        if (isAccountChanged(error)) forget(current);
         if (!isApiError(error) || (error.status !== 404 && error.status !== 410)) throw error;
       } finally {
         delete current.deletion;
       }
-      if (job === current) {
-        job = undefined;
-        invalidate();
-      }
+      forget(current);
     },
     close: () => {
       lifetime.abort();
@@ -525,6 +529,10 @@ function createSearchSession(
             }
           } catch (error) {
             throwIfAborted(signal);
+            if (isAccountChanged(error)) {
+              forget(current);
+              throw error;
+            }
             if (!lostSearch(error)) {
               // A broken connection does not invalidate a server search.
               if (!isApiError(error) || error.code !== 'network_error') release();

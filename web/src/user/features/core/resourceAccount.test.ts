@@ -29,6 +29,27 @@ function setup() {
   return { login, send, sent };
 }
 
+it('binds log searches, details, diagnostics and downloads only on the user site', async () => {
+  const { login, sent } = setup();
+  login('reader');
+  for (const root of ['/api', '/api/steward', '/admin/api']) {
+    for (const path of [
+      '/logs',
+      '/logs?status=200',
+      '/logs/one',
+      '/logs/one/headers',
+      '/logs/export.csv',
+      '/logs/export.json',
+      '/log-searches/work',
+    ]) {
+      await apiFetch(root + path);
+      expect(sent.at(-1)?.get(expected)).toBe(root === '/admin/api' ? null : 'reader');
+    }
+    await apiFetch(root + '/log-searches/work', { method: 'DELETE' });
+    expect(sent.at(-1)?.get(expected)).toBe(root === '/admin/api' ? null : 'reader');
+  }
+});
+
 it('binds resource reads and writes in both transports without changing the original headers', async () => {
   const { login, sent } = setup();
   login('first');
