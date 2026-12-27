@@ -1,5 +1,11 @@
 import { captureSessionChallenge } from '@shared/query/sessionChallenge';
-import { ApiError, isAccountChanged, isApiError, stationHeaders } from '@shared/query/http';
+import {
+  ApiError,
+  bindResourceAccount,
+  isAccountChanged,
+  isApiError,
+  stationHeaders,
+} from '@shared/query/http';
 import { validateIdempotencyKey } from './normalizers';
 import type { OperationIdentity } from './types';
 
@@ -65,9 +71,14 @@ export async function coreRawRequest(
   path: string,
   options: CoreRequestOptions = {},
 ): Promise<Response> {
+  return (await sendCoreRequest(path, options)).response;
+}
+
+async function sendCoreRequest(path: string, options: CoreRequestOptions) {
   const challenge = captureSessionChallenge(path);
   const { json, headers, mapError, ...init } = options;
   const requestHeaders = stationHeaders(headers);
+  const verify = bindResourceAccount(path, requestHeaders, init.signal);
   if (json !== undefined) requestHeaders.set('Content-Type', 'application/json');
 
   let response: Response;
@@ -85,17 +96,19 @@ export async function coreRawRequest(
   }
   if (!response.ok) {
     const error = await apiError(response);
+    verify?.();
     challenge(response.status, error.code);
     throw mapError?.(error, response.headers) ?? error;
   }
-  return response;
+  verify?.();
+  return { response, verify };
 }
 
 export async function coreRequest(
   path: string,
   options: CoreRequestOptions = {},
 ): Promise<CoreResponse> {
-  const response = await coreRawRequest(path, options);
+  const { response, verify } = await sendCoreRequest(path, options);
   if (response.status === 204)
     return { status: response.status, headers: response.headers, payload: undefined };
   let payload: unknown;
@@ -108,6 +121,7 @@ export async function coreRequest(
       response.status,
     );
   }
+  verify?.();
   return { status: response.status, headers: response.headers, payload };
 }
 

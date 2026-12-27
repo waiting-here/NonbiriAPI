@@ -231,6 +231,51 @@ export async function refetchAuthoritativeQueries(
   return results.find((error) => error !== undefined);
 }
 
+// Only the user application owns this cache. Administrator and public
+// requests never acquire the user site's account precondition.
+let resourceClient: QueryClient | undefined;
+const resourceOwners = new WeakMap<AbortSignal, string>();
+
+export function registerResourceAccount(client: QueryClient) {
+  resourceClient = client;
+  return () => {
+    if (resourceClient === client) resourceClient = undefined;
+  };
+}
+
+const PERSONAL_RESOURCES =
+  /^\/api\/(?:endpoints|models|connections|credentials|discovery-sources)(?:[/?#]|$)/;
+const RESOURCE_OPERATIONS =
+  /^\/api\/(?:endpoint-create-options|resource-operation-status|model-preflight)(?:[?#]|$)/;
+
+export function bindResourceAccount(path: string, headers: Headers, signal?: AbortSignal | null) {
+  const client = resourceClient;
+  if (!client || (!PERSONAL_RESOURCES.test(path) && !RESOURCE_OPERATIONS.test(path))) return;
+  const current = () => client.getQueryData<{ user: { id: string } }>(['user', 'session'])?.user.id;
+  // A multi-step operation can load a catalog and then create several
+  // bindings. Do not reassign its next step after a session refresh.
+  const previous = signal && resourceOwners.get(signal);
+  const owner = previous ?? current() ?? '';
+  const verify = () => {
+    if (
+      !owner ||
+      client !== resourceClient ||
+      current() !== owner ||
+      (headers.has('X-Expected-User-ID') && headers.get('X-Expected-User-ID') !== owner)
+    ) {
+      throw new ApiError(
+        'account_changed',
+        'The account has changed. Reload the page and check the current account.',
+        409,
+      );
+    }
+  };
+  verify();
+  if (signal && !previous) resourceOwners.set(signal, owner);
+  headers.set('X-Expected-User-ID', owner);
+  return verify;
+}
+
 // Stations only need a session cookie when its expiry actually changes.
 // Even an ignored response can overwrite a newer login in another tab.
 export function stationHeaders(initial?: HeadersInit, accept = 'application/json') {
@@ -246,7 +291,9 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   const challenge = captureSessionChallenge(path);
   const { json, headers, readHeaders, ...init } = options;
   const requestHeaders = stationHeaders(headers);
-  const verify = gameAccount.prepare(path, requestHeaders, init.method);
+  const verify =
+    gameAccount.prepare(path, requestHeaders, init.method) ??
+    bindResourceAccount(path, requestHeaders, init.signal);
   if (json !== undefined) requestHeaders.set('Content-Type', 'application/json');
   const elevatedToken = elevatedTokenForPath(path);
   if (elevatedToken && !requestHeaders.has('X-Elevated-Token')) {

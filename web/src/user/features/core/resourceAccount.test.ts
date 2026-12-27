@@ -1,0 +1,103 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
+import { apiFetch, registerResourceAccount } from '@shared/query/http';
+import { coreRequest } from './request';
+
+const expected = 'X-Expected-User-ID';
+const changed = { status: 409, code: 'account_changed' };
+const session = ['user', 'session'];
+let detach: (() => void) | undefined;
+
+afterEach(() => {
+  detach?.();
+  detach = undefined;
+  vi.unstubAllGlobals();
+});
+
+function setup() {
+  const client = new QueryClient();
+  detach = registerResourceAccount(client);
+  function login(id: string) {
+    client.setQueryData(session, { user: { id } });
+  }
+  const sent: Headers[] = [];
+  const send = vi.fn(async (_path: string, init: RequestInit) => {
+    sent.push(new Headers(init.headers));
+    return Response.json({ ok: true });
+  });
+  vi.stubGlobal('fetch', send);
+  return { login, send, sent };
+}
+
+it('binds resource reads and writes in both transports without changing the original headers', async () => {
+  const { login, sent } = setup();
+  login('first');
+  const headers = new Headers({ 'Idempotency-Key': 'same-operation' });
+  await coreRequest('/api/models', { headers, json: {}, method: 'POST' });
+  expect(headers.has(expected)).toBe(false);
+  expect(sent[0]?.get('Idempotency-Key')).toBe('same-operation');
+  for (const path of [
+    '/api/endpoints',
+    '/api/credentials/one',
+    '/api/connections?limit=2',
+    '/api/discovery-sources',
+    '/api/endpoint-create-options',
+    '/api/resource-operation-status?key=k',
+    '/api/model-preflight',
+  ]) {
+    await apiFetch(path);
+  }
+  expect(sent).toHaveLength(8);
+  for (const header of sent) expect(header.get(expected)).toBe('first');
+});
+
+it('does not bind other paths or cache-independent clients', async () => {
+  const { login, sent } = setup();
+  login('first');
+  for (const path of [
+    '/api/models-vendor',
+    '/api/model-preflight-extra',
+    '/api/session',
+    '/admin/api/models',
+    '/api/automation/endpoints',
+  ]) {
+    await coreRequest(path);
+  }
+  detach?.();
+  await apiFetch('/api/endpoints');
+  expect(sent).toHaveLength(6);
+  for (const header of sent) expect(header.has(expected)).toBe(false);
+});
+
+it('blocks missing sessions, conflicting headers and later steps under another user', async () => {
+  const { login, sent } = setup();
+  await expect(apiFetch('/api/endpoints')).rejects.toMatchObject(changed);
+  login('first');
+  await expect(
+    coreRequest('/api/endpoints', { headers: { [expected]: 'other' } }),
+  ).rejects.toMatchObject(changed);
+  const { signal } = new AbortController();
+  await coreRequest('/api/endpoints', { signal });
+  login('second');
+  await expect(apiFetch('/api/models', { signal, method: 'POST', json: {} })).rejects.toMatchObject(
+    changed,
+  );
+  await apiFetch('/api/models');
+  expect(sent.map((h) => h.get(expected))).toEqual(['first', 'second']);
+});
+
+for (const get of [apiFetch, coreRequest]) {
+  it.each([200, 401])(
+    'rejects a late %i resource response after the tab changes accounts',
+    async (status) => {
+      const { login, send } = setup();
+      login('first');
+      send.mockImplementationOnce(async () => {
+        login('second');
+        return Response.json({ ok: true }, { status });
+      });
+      await expect(get('/api/credentials')).rejects.toMatchObject(changed);
+      expect(send).toHaveBeenCalledOnce();
+    },
+  );
+}

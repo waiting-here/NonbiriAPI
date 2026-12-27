@@ -700,6 +700,8 @@ After verified Discord OAuth refuses sign-in for an active ban or blacklist, `GE
 
 ### 3.1 Endpoints and keys
 
+The user site sends `X-Expected-User-ID` for personal resources under `/api/endpoints`, `/api/models`, `/api/connections`, `/api/credentials` and `/api/discovery-sources`. The same check covers `/api/endpoint-create-options`, `/api/model-preflight` and `/api/resource-operation-status`. If the signed-in user differs from the one shown on the page, the server returns `409 account_changed` before reading data, looking up a receipt, making an upstream request or saving a change. Reload and check the active account before starting a new operation. This optional header does not replace session authentication or ownership checks.
+
 | Method and path | Request / response |
 | --- | --- |
 | `GET /api/endpoint-create-options` | `{base_connector_types,native_service_options,mainstream_channels}`; active, enabled channels and their current presets. Optional `match_base_url` adds `matching_mainstream_entries`. |
