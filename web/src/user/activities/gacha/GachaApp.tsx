@@ -179,9 +179,13 @@ export function GachaApp({
   const pending = useRef(pendingState);
   const mounted = useRef(true);
   const busy = working || pendingState !== null;
-  const [historyCursor, setHistoryCursor] = useState<string | undefined>();
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState('');
+  const [historyPage, setHistoryPage] = useState<{
+    phase: 'ready' | 'loading' | 'failed';
+    cursor?: string;
+  }>({ phase: 'ready' });
+  const historyRequest = useRef<AbortController | null>(null);
+  const historyFocus = useRef<string | null>(null);
+  const historyAction = useRef<HTMLButtonElement | null>(null);
   const [clock, setClock] = useState(() => Date.now());
   const [receivedAt, setReceivedAt] = useState(() => Date.now());
   function accept(snapshot: Snapshot) {
@@ -203,6 +207,7 @@ export function GachaApp({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      cancelHistory();
     };
   }, []);
   useEffect(() => {
@@ -377,19 +382,29 @@ export function GachaApp({
       if (mounted.current) setBusy(false);
     }
   }
-  async function showHistory(more = false) {
+  function cancelHistory() {
+    historyRequest.current?.abort();
+    historyRequest.current = null;
+    historyFocus.current = null;
+  }
+  async function showHistory(cursor?: string) {
+    if (historyRequest.current) return;
+    const request = new AbortController();
+    historyRequest.current = request;
     setDialog('history');
-    setHistoryError('');
-    setHistoryLoading(true);
+    setHistoryPage({ cursor, phase: 'loading' });
     try {
-      const result = await port.history(more ? historyCursor : undefined);
-      if (!mounted.current) return;
-      setHistory((previous) => (more ? [...previous, ...result.items] : result.items));
-      setHistoryCursor(result.next_cursor);
+      const result = await port.history(cursor, request.signal);
+      if (historyRequest.current !== request) return;
+      if (historyAction.current === document.activeElement) {
+        historyFocus.current = result.items[0]?.id ?? null;
+      }
+      setHistory((previous) => (cursor ? [...previous, ...result.items] : result.items));
+      setHistoryPage({ cursor: result.next_cursor, phase: 'ready' });
     } catch {
-      if (mounted.current) setHistoryError(t('暂时无法读取记录。', 'Could not load history.'));
+      if (historyRequest.current === request) setHistoryPage({ cursor, phase: 'failed' });
     } finally {
-      if (mounted.current) setHistoryLoading(false);
+      if (historyRequest.current === request) historyRequest.current = null;
     }
   }
   const inspect = (value: Card) => {
@@ -1445,7 +1460,10 @@ export function GachaApp({
       {dialog === 'history' && (
         <GachaDialog
           title={t('抽卡记录', 'Draw history')}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            cancelHistory();
+            setDialog(null);
+          }}
           className="gacha-history"
           closeLabel={t('关闭', 'Close')}
         >
@@ -1455,14 +1473,7 @@ export function GachaApp({
               'Your last 180 days of draws. Skipping the animation never changes a result.',
             )}
           </p>
-          {historyError && (
-            <Note tone="bad">
-              {historyError}
-              <Button onClick={() => void showHistory()}>{t('重试', 'Retry')}</Button>
-            </Note>
-          )}
-          {historyLoading && <p role="status">{t('正在读取…', 'Loading…')}</p>}
-          {!history.length && !historyLoading && !historyError ? (
+          {!history.length && historyPage.phase === 'ready' ? (
             <div className="gacha-empty">
               <Icon name="history" />
               <h3>{t('故事还没有开始', 'Your story is just beginning')}</h3>
@@ -1482,7 +1493,20 @@ export function GachaApp({
                 </header>
                 <div>
                   {receipt.items.map((item, i) => (
-                    <button key={i} onClick={() => inspect(cardById[item.card_id])}>
+                    <button
+                      key={i}
+                      ref={
+                        i === 0
+                          ? (node) => {
+                              if (node && receipt.id === historyFocus.current) {
+                                historyFocus.current = null;
+                                node.focus();
+                              }
+                            }
+                          : undefined
+                      }
+                      onClick={() => inspect(cardById[item.card_id])}
+                    >
                       <span
                         className={'gacha-rarity gacha-rarity--' + cardById[item.card_id].rarity}
                       >
@@ -1498,9 +1522,22 @@ export function GachaApp({
               </article>
             ))
           )}
-          {historyCursor && (
-            <Button disabled={historyLoading} onClick={() => void showHistory(true)}>
-              {t('加载更多', 'Load more')}
+          {historyPage.phase === 'failed' && (
+            <Note tone="bad">{t('暂时无法读取记录。', 'Could not load history.')}</Note>
+          )}
+          {(historyPage.cursor || historyPage.phase !== 'ready') && (
+            <Button
+              ref={historyAction}
+              aria-disabled={historyPage.phase === 'loading'}
+              onClick={() => void showHistory(historyPage.cursor)}
+            >
+              {historyPage.phase === 'loading' ? (
+                <span role="status">{t('正在读取…', 'Loading…')}</span>
+              ) : historyPage.phase === 'failed' ? (
+                t('重试', 'Retry')
+              ) : (
+                t('加载更多', 'Load more')
+              )}
             </Button>
           )}
         </GachaDialog>

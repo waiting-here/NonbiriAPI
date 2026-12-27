@@ -7,7 +7,7 @@ import { themes } from './catalog';
 import { ArtworkPolicyProvider } from '@shared/artwork/policy';
 import { formatDateTime } from '@shared/utils/datetime';
 import { gachaSnapshot } from '../../../../test/fixtures/gacha';
-import type { GachaPort, Outcome, Snapshot } from './types';
+import type { GachaPort, HistoryPage, Outcome, Snapshot } from './types';
 
 function snapshot(): Snapshot {
   return { ...gachaSnapshot(), visible_themes: themes.map((theme) => theme.id) };
@@ -571,6 +571,140 @@ it.each([true, false])(
     sessionStorage.removeItem(stored);
   },
 );
+
+function drawPage(label: string, next_cursor?: string): HistoryPage {
+  return {
+    items: [
+      {
+        id: label,
+        pool_id: 'permanent',
+        pool_name: label,
+        created_at: 1800000000,
+        items: [{ card_id: 'a-chatgpt', duplicate: false, guarantee: 'none' }],
+      },
+    ],
+    next_cursor,
+  };
+}
+
+async function openHistory(history: GachaPort['history']) {
+  const port: GachaPort = {
+    scope: 'draw-history',
+    load: async () => snapshot(),
+    act: async () => ({ snapshot: snapshot() }),
+    history,
+  };
+  const view = render(<GachaApp port={port} />);
+  const open = await screen.findByRole('button', { name: '抽卡记录' });
+  fireEvent.click(open);
+  return { open, view };
+}
+
+it('keeps prior draws and retries the failed cursor exactly once', async () => {
+  const history = vi
+    .fn<GachaPort['history']>()
+    .mockRejectedValueOnce(new Error('first page'))
+    .mockResolvedValueOnce(drawPage('Newest', 'older'))
+    .mockRejectedValueOnce(new Error('next page'))
+    .mockResolvedValueOnce(drawPage('Older'));
+  await openHistory(history);
+  const retry = () => screen.findByRole('button', { name: '重试' });
+  fireEvent.click(await retry());
+  const more = await screen.findByRole('button', { name: '加载更多' });
+  more.focus();
+  fireEvent.click(more);
+  const again = await retry();
+  expect(again).toHaveFocus();
+  expect(screen.getByText('Newest')).toBeVisible();
+  expect(screen.queryByRole('button', { name: '加载更多' })).not.toBeInTheDocument();
+  again.focus();
+  fireEvent.click(again);
+  const older = await screen.findByText('Older');
+  expect(within(older.closest('article')!).getByRole('button')).toHaveFocus();
+  expect(screen.getByText('Newest')).toBeVisible();
+  expect(history.mock.calls.map((args) => args[0])).toEqual([
+    undefined,
+    undefined,
+    'older',
+    'older',
+  ]);
+  expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
+});
+
+it.each(['success', 'failure'])(
+  'ignores a closed history page after reopening: %s',
+  async (outcome) => {
+    let send!: (page: HistoryPage) => void, fail!: (e: Error) => void;
+    const held = new Promise<HistoryPage>((resolve, reject) => {
+      send = resolve;
+      fail = reject;
+    });
+    const history = vi
+      .fn<GachaPort['history']>()
+      .mockResolvedValueOnce(drawPage('Previous', 'old-cursor'))
+      .mockReturnValueOnce(held)
+      .mockResolvedValueOnce(drawPage('Current', 'new-cursor'))
+      .mockResolvedValueOnce(drawPage('Next'));
+    const { open, view } = await openHistory(history);
+    const more = () => screen.findByRole('button', { name: '加载更多' });
+    const button = await more();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(history).toHaveBeenCalledTimes(2);
+    const dialog = screen.getByRole('dialog', { name: '抽卡记录' });
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    fireEvent.click(open);
+    await screen.findByText('Current');
+    await act(async () => {
+      if (outcome === 'success') send(drawPage('Late'));
+      else fail(new Error('late failure'));
+    });
+    expect(screen.queryByText('Late')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
+    expect(history.mock.calls[1][1]?.aborted).toBe(true);
+    fireEvent.click(await more());
+    await screen.findByText('Next');
+    expect(history.mock.calls.map((args) => args[0])).toEqual([
+      undefined,
+      'old-cursor',
+      undefined,
+      'new-cursor',
+    ]);
+    view.unmount();
+  },
+);
+
+it('cancels an unfinished first page on unmount', async () => {
+  const history = vi.fn<GachaPort['history']>(() => new Promise<HistoryPage>(() => {}));
+  const { view } = await openHistory(history);
+  expect(history.mock.calls[0][1]?.aborted).toBe(false);
+  view.unmount();
+  expect(history.mock.calls[0][1]?.aborted).toBe(true);
+});
+
+it('lets the reader move focus while waiting for more history', async () => {
+  let resolve!: (page: HistoryPage) => void;
+  const history = vi
+    .fn<GachaPort['history']>()
+    .mockResolvedValueOnce(drawPage('First', 'older'))
+    .mockImplementationOnce(
+      () =>
+        new Promise<HistoryPage>((ok) => {
+          resolve = ok;
+        }),
+    );
+  await openHistory(history);
+  const more = await screen.findByRole('button', { name: '加载更多' });
+  more.focus();
+  fireEvent.click(more);
+  const close = within(screen.getByRole('dialog', { name: '抽卡记录' })).getByRole('button', {
+    name: '关闭',
+  });
+  close.focus();
+  await act(async () => resolve(drawPage('Second')));
+  expect(screen.getByText('Second')).toBeVisible();
+  expect(close).toHaveFocus();
+});
 
 it('retries a lost draw response with the original operation after remounting', async () => {
   const state = snapshot(),

@@ -26,7 +26,8 @@ it('sends the displayed account on the entry, activity, history and every action
   const fetch = vi.mocked(apiFetch).mockReset().mockResolvedValue({ snapshot: gachaSnapshot() });
   await getGachaEntry(client, '11', new AbortController().signal);
   await port.load();
-  await port.history('next');
+  const history = new AbortController();
+  await port.history('next', history.signal);
   await port.act({ action: 'enter' }, 'enter-0123456789abcdef');
   expect(fetch.mock.calls.map(([path]) => path)).toEqual([
     '/api/gacha/entry',
@@ -37,6 +38,7 @@ it('sends the displayed account on the entry, activity, history and every action
   for (const [, options] of fetch.mock.calls) {
     expect(new Headers(options?.headers).get('X-Expected-User-ID')).toBe('11');
   }
+  expect(fetch.mock.calls[2][1]?.signal).toBe(history.signal);
   expect(new Headers(fetch.mock.lastCall?.[1]?.headers).get('Idempotency-Key')).toBe(
     'enter-0123456789abcdef',
   );

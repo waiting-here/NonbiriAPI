@@ -27,9 +27,9 @@ export function createGachaPort(client: QueryClient, account: string): GachaPort
       withGachaAccount(client, account, (headers) =>
         apiFetch<Snapshot>('/api/gacha/state', { headers }),
       ),
-    history: (cursor) =>
+    history: (cursor, signal) =>
       withGachaAccount(client, account, (headers) =>
-        apiFetch<HistoryPage>(queryPath('/api/gacha/history', { cursor }), { headers }),
+        apiFetch<HistoryPage>(queryPath('/api/gacha/history', { cursor }), { headers, signal }),
       ),
     act: async (input: Action, key: string) => {
       const checkin = input.action === 'check-in' || input.action === 'limited-check-in';
