@@ -125,7 +125,7 @@ function CredentialReportOutlet({ account }: { account: string | null | undefine
   if (account !== undefined && account !== draft.account) {
     setDraft({ account, revision: draft.account === undefined ? 0 : draft.revision + 1 });
   }
-  return <Outlet key={draft.revision} />;
+  return <Outlet key={draft.revision} context={draft.account} />;
 }
 
 export function UserLayout() {

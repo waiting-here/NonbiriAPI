@@ -3,6 +3,10 @@ import { Field, Fields, FormActions } from '@shared/components/ui';
 import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useOutletContext } from 'react-router';
+import { focusPanelStart } from '@shared/components/overlayBehavior';
+import { isAccountChanged, isUnauthorized } from '@shared/query/http';
+import { routePath } from '@shared/routing/routeRegistry';
 import { Card, ErrorState, LoadingState, PageHeader } from '@shared/components/States';
 import { operationKey } from '@shared/operations/api';
 import { usePublicConfig } from '@shared/query/publicConfig';
@@ -48,6 +52,8 @@ function validBaseURL(value: string): boolean {
 export function CredentialReportPage() {
   const { t } = useTranslation();
   const config = usePublicConfig();
+  const account = useOutletContext<string | null | undefined>();
+  const identityAlert = useRef<HTMLDivElement>(null);
   const [connector, setConnector] =
     useState<CredentialReportInput['connector_type']>('openai-compatible');
   const [baseURL, setBaseURL] = useState('');
@@ -58,6 +64,11 @@ export function CredentialReportPage() {
   const [error, setError] = useState<unknown>(null);
   const [validation, setValidation] = useState(false);
   const submitting = state === 'submitting';
+  const identityError = isAccountChanged(error) || isUnauthorized(error);
+
+  useEffect(() => {
+    if (identityError) focusPanelStart(identityAlert);
+  }, [identityError]);
 
   useEffect(() => {
     const clear = () => {
@@ -115,13 +126,18 @@ export function CredentialReportPage() {
     intentKey.current = currentIntent;
     setState('submitting');
     try {
-      await submitCredentialReport(payload, currentIntent);
+      await submitCredentialReport(payload, currentIntent, account ?? null);
       intentKey.current = null;
       setSecret('');
       setNote('');
       setBaseURL('');
       setState('accepted');
     } catch (submitError) {
+      if (isAccountChanged(submitError) || isUnauthorized(submitError)) {
+        clearForm();
+        setError(submitError);
+        return;
+      }
       setError(submitError);
       setState('idle');
       if (!shouldRetainCredentialReportIntent(submitError)) {
@@ -149,7 +165,28 @@ export function CredentialReportPage() {
               {t('user.report.maintenanceUnavailable')}
             </p>
           ) : null}
-          {state === 'accepted' ? (
+          {identityError ? (
+            <div className="nb-stack" role="alert" ref={identityAlert} tabIndex={-1}>
+              <h2>{t('user.report.notSubmitted')}</h2>
+              <p>
+                {t(
+                  isUnauthorized(error)
+                    ? 'user.report.sessionExpired'
+                    : 'user.report.identityChanged',
+                )}
+              </p>
+              <a
+                className="nb-btn nb-btn--secondary credential-report-another"
+                href={
+                  isUnauthorized(error)
+                    ? '/api/auth/discord/start'
+                    : routePath('user', 'credential-report')
+                }
+              >
+                {t(isUnauthorized(error) ? 'common.signIn' : 'user.report.reopen')}
+              </a>
+            </div>
+          ) : state === 'accepted' ? (
             <div role="status" className="nb-stack">
               <h2>{t('user.report.acceptedTitle')}</h2>
               <p>{t('user.report.acceptedBody')}</p>

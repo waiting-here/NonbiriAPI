@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ApiError, stationHeaders } from '@shared/query/http';
+import { ApiError, parseErrorBody, stationHeaders } from '@shared/query/http';
 import { useUserSession, type UserSessionResponse } from '../../data';
 import { decoded, queryPath } from '@shared/operations/api';
 import {
@@ -432,6 +432,7 @@ export function shouldRetainCredentialReportIntent(error: unknown): boolean {
 export async function submitCredentialReport(
   input: CredentialReportInput,
   idempotencyKey: string,
+  expectedAccount: string | null,
 ): Promise<void> {
   let response: Response;
   try {
@@ -442,6 +443,7 @@ export async function submitCredentialReport(
       headers: stationHeaders({
         'Content-Type': 'application/json',
         'Idempotency-Key': idempotencyKey,
+        'X-Expected-User-ID': expectedAccount ?? 'anonymous',
       }),
       body: JSON.stringify(input),
     });
@@ -450,6 +452,9 @@ export async function submitCredentialReport(
   }
   if (response.status !== 202) {
     const status = response.status;
+    if (status === 409 && (await parseErrorBody(response))?.code === 'account_changed') {
+      throw new ApiError('account_changed', 'The report identity changed.', status);
+    }
     throw new ApiError(
       status === 409 ? 'conflict' : status === 503 ? 'service_unavailable' : 'http_error',
       status === 409

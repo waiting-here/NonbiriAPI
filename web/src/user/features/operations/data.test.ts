@@ -99,6 +99,7 @@ describe('user operations contracts', () => {
           note: '',
         },
         'idem-1',
+        '7',
       ),
     ).resolves.toBeUndefined();
     const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -109,6 +110,7 @@ describe('user operations contracts', () => {
     expect(headers.get('Cache-Control')).toBe('no-store');
     expect(headers.get('Idempotency-Key')).toBe('idem-1');
     expect(headers.has('X-Session-Renewal')).toBe(false);
+    expect(headers.get('X-Expected-User-ID')).toBe('7');
     expect(JSON.parse(String(init.body))).toMatchObject({ secret });
   });
 
@@ -136,6 +138,7 @@ describe('user operations contracts', () => {
           note: '',
         },
         'idem-2',
+        null,
       ),
     ).rejects.toSatisfy(
       (error: unknown) => error instanceof Error && !error.message.includes(secret),

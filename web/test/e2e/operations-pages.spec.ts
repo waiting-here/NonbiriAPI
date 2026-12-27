@@ -297,6 +297,7 @@ test('anonymous credential report keeps its secret request-only and accepts the 
       body.secret === REPORT_SECRET &&
       body.note === 'Synthetic reporter context without credentials.';
     const headers = request.headers();
+    expect(headers['x-expected-user-id']).toBe('anonymous');
     observation.noStore =
       headers['cache-control'] === 'no-store' && headers['content-type'] === 'application/json';
     observation.idempotencyKey = /^[A-Za-z0-9_-]{22}$/.test(headers['idempotency-key'] ?? '');

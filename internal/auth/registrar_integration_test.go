@@ -131,6 +131,58 @@ func TestRuntimeCloseRejectsRequestsAndRegistration(t *testing.T) {
 	}
 }
 
+func TestOptionalUserFormFollowsItsOriginalIdentity(t *testing.T) {
+	f := newRuntimeFixture(t, nil)
+	var visits int
+	if err := f.runtime.RegisterOptionalUserRoute(http.MethodPost, "/api/public-form", func(w http.ResponseWriter, req *http.Request, p *OptionalUserPrincipal) {
+		visits++
+		if (p == nil) != (req.Header.Get("X-Expected-User-ID") == "anonymous") {
+			t.Error("unexpected reporter")
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	first, login := browserLogin(t, f, "form-first", nil)
+	second, _ := browserLogin(t, f, "form-second", responseCookie(t, login, BrowserAuditCookieName))
+	var id string
+	if err := f.store.ReadDB().QueryRow("SELECT user_id FROM sessions WHERE token_hash=?", sessionLookupHash(first.Value)).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, expected string
+		cookie         *http.Cookie
+		status         int
+	}{
+		{"same account", id, first, http.StatusAccepted},
+		{"guest", "anonymous", nil, http.StatusAccepted},
+		{"switched", id, second, http.StatusConflict},
+		{"signed out", id, nil, http.StatusConflict},
+		{"signed in", "anonymous", second, http.StatusConflict},
+		{"invalid cookie", "anonymous", &http.Cookie{Name: UserSessionCookieName, Value: "invalid"}, http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cookies []*http.Cookie
+			if tc.cookie != nil {
+				cookies = []*http.Cookie{tc.cookie}
+			}
+			before := visits
+			res := request(t, f.runtime.UserHandler(), host.StationUser, http.MethodPost, "https://user.example/api/public-form", "", cookies, map[string]string{"X-Expected-User-ID": tc.expected})
+			if res.Code != tc.status || (visits != before) != (tc.status == http.StatusAccepted) {
+				t.Fatalf("got %d and %d handler calls", res.Code, visits-before)
+			}
+			if tc.status == http.StatusConflict {
+				var payload struct {
+					Error struct{ Code string } `json:"error"`
+				}
+				if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil || payload.Error.Code != "account_changed" {
+					t.Error("an account change must be distinct from an idempotency conflict")
+				}
+			}
+		})
+	}
+}
+
 func TestOptionalUserRouteDistinguishesAnonymousAndAuthenticatedCallers(t *testing.T) {
 	f := newRuntimeFixture(t, nil)
 	invocations := 0

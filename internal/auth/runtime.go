@@ -505,6 +505,22 @@ func (r *Runtime) wrapUser(next http.Handler, anonymous, maintenanceExempt bool)
 	})
 }
 
+// A public form may be filled in before another tab signs in or out.
+// A supplied expectation can only refuse a change of identity. A bad
+// cookie must still fail authentication even for a guest form.
+func matchesOptionalUser(w http.ResponseWriter, req *http.Request, current string) bool {
+	expected, valid := singleHeader(req, "X-Expected-User-ID", false)
+	if !valid {
+		writeStableError(w, httperr.CodeInvalidRequest, "invalid request")
+		return false
+	}
+	if expected != "" && expected != current {
+		writeStableError(w, httperr.CodeAccountChanged, "The account has changed. Reload the page and check the current account.")
+		return false
+	}
+	return true
+}
+
 func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !requireStation(w, req, host.StationUser) {
@@ -519,6 +535,9 @@ func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 		}
 		raw, present, valid := uniqueCookieValue(req, UserSessionCookieName)
 		if !present {
+			if !matchesOptionalUser(w, req, "anonymous") {
+				return
+			}
 			next(w, req, nil)
 			return
 		}
@@ -547,6 +566,9 @@ func (r *Runtime) wrapOptionalUser(next OptionalUserHandler) http.Handler {
 			return
 		}
 		defer release()
+		if !matchesOptionalUser(w, req, strconv.FormatInt(p.actor.UserID, 10)) {
+			return
+		}
 		principal := &OptionalUserPrincipal{UserID: p.actor.UserID}
 		next(w, req.WithContext(requestContext), principal)
 	})

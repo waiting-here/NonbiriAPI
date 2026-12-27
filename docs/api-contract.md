@@ -1551,6 +1551,13 @@ Manual entries belong to the donation member, not its owner's personal catalog. 
 
 `POST /api/reports/credential-theft` is anonymous or user-authenticated, requires an idempotency key, and accepts strict `{connector_type,base_url,secret,note}`. A structurally valid request always returns the same 202 body and `X-Nonbiri-Report-Accepted: 1`, whether or not a match exists. Matching and non-matching responses share the configured timing window. Validation and rate-limit errors remain real errors.
 
+When reporting a credential, the user station sends `X-Expected-User-ID` with
+the account ID from the form or `anonymous` for a guest. A mismatch returns
+409 `account_changed` before accepting any material. An invalid session
+cookie still fails authentication, even with an anonymous expectation.
+Omitting this precondition retains the original behavior. The header never
+identifies the reporter or grants access.
+
 Indexing searches live endpoint keys first, then donation tombstones whose irreversible fingerprint is still inside its 90-day post-end match window. Live matches win and case-local targets deduplicate. Approval after the physical key disappeared is a safe no-op for deletion while the case decision and safe lineage still complete. Report material, source IP material, fingerprints, and target lineage are administrator-only and are excluded from account exports.
 
 ## 5. Announcements, activities, check-in, and games
