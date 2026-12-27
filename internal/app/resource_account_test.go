@@ -1,6 +1,10 @@
 package app
 
-import "testing"
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
 
 func TestPersonalResourcesFollowTheDisplayedAccount(t *testing.T) {
 	f := newActivityWireFixture(t)
@@ -34,6 +38,42 @@ func TestPersonalResourcesFollowTheDisplayedAccount(t *testing.T) {
 	if len(rewardRequest(t, f, "GET", path, "", "", 200)["data"].([]any)) != 1 {
 		t.Fatal("the original receipt did not resolve to one saved model")
 	}
+}
+
+func TestStewardActionsFollowTheDisplayedAccount(t *testing.T) {
+	f := newActivityWireFixture(t)
+	ordinary, five, six := f.users[0], f.users[2], f.users[3]
+	send := func(actor imageBrowserUser, method, path, displayed string, want int) {
+		t.Helper()
+		headers := map[string]string{"Origin": "http://" + f.cfg.UserHost, "Content-Type": "application/json"}
+		if displayed != "" {
+			headers["X-Expected-User-ID"] = displayed
+		}
+		body := ""
+		if method != "GET" {
+			body = "{}"
+			headers["Idempotency-Key"] = "steward-model-quota-write"
+		}
+		r := testApplicationRequest(t, f.app.Load().handler, method, f.cfg.UserHost, path, body, []*http.Cookie{actor.Cookie}, headers)
+		if r.Code != want || (want == 409 && !strings.Contains(r.Body.String(), `"account_changed"`)) {
+			t.Errorf("%s %s as level %d returned %d, want %d and the corresponding error", method, path, actor.Level, r.Code, want)
+		}
+	}
+	const limits = "/api/steward/donations/1/keys/1/model-limits"
+	for _, pair := range [][2]imageBrowserUser{{five, six}, {six, five}} {
+		current, previous := pair[0], pair[1]
+		send(current, "PUT", limits, previous.ID, 409)
+		send(current, "GET", limits, previous.ID, 409)
+		send(current, "GET", "/api/steward/abuse-audit/shared-browsers", previous.ID, 409)
+		send(current, "POST", "/api/steward/charity-models/1/bindings/batch", previous.ID, 409)
+		send(current, "GET", "/api/steward/ai/chat", previous.ID, 409)
+	}
+	// Matching the displayed account never grants a missing permission.
+	const list = "/api/steward/donations"
+	send(ordinary, "GET", list, ordinary.ID, 403)
+	send(six, "GET", list, six.ID, 200)
+	send(six, "GET", list, "", 200)
+	rewardRequest(t, f, "GET", list, "", "", 400, ordinary.ID, ordinary.ID)
 }
 
 func TestLogReadsFollowTheDisplayedAccount(t *testing.T) {

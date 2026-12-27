@@ -72,7 +72,7 @@ it('binds resource reads and writes in both transports without changing the orig
   for (const header of sent) expect(header.get(expected)).toBe('first');
 });
 
-it('binds owner reads and each history step without claiming a steward or admin action', async () => {
+it('binds donation actions to the acting account and leaves the admin station independent', async () => {
   const { login, sent } = setup();
   login('owner');
   await apiFetch('/api/donations?view=hidden');
@@ -83,6 +83,7 @@ it('binds owner reads and each history step without claiming a steward or admin 
       json: { action: 'restore', q: '', status: null, cursor },
     });
   }
+  login('reviewer');
   await apiFetch('/api/steward/donations');
   await apiFetch('/admin/api/donations');
   expect(sent.map((h) => h.get(expected))).toEqual([
@@ -90,9 +91,31 @@ it('binds owner reads and each history step without claiming a steward or admin 
     'owner',
     'owner',
     'owner',
-    null,
+    'reviewer',
     null,
   ]);
+});
+
+it('keeps the acting steward on reads, writes and subsequent steps', async () => {
+  const { login, sent } = setup();
+  login('reviewer');
+  const { signal } = new AbortController();
+  for (const path of [
+    '/api/steward/donations/1/keys/2/model-limits',
+    '/api/steward/users/3/resources',
+    '/api/steward/abuse-audit/shared-browsers',
+    '/api/steward/ai/chat',
+  ])
+    await apiFetch(path, { signal });
+  const step = { method: 'POST', headers: { 'Idempotency-Key': 'binding-step' }, signal, json: {} };
+  const path = '/api/steward/charity-models/1/bindings/batch';
+  await apiFetch(path, step);
+  expect(sent).toHaveLength(5);
+  expect(sent.every((h) => h.get(expected) === 'reviewer')).toBe(true);
+  expect(sent.at(-1)?.get('Idempotency-Key')).toBe('binding-step');
+  login('next');
+  await expect(apiFetch(path, step)).rejects.toMatchObject(changed);
+  expect(sent).toHaveLength(5);
 });
 
 it('does not bind other paths or cache-independent clients', async () => {
@@ -104,12 +127,14 @@ it('does not bind other paths or cache-independent clients', async () => {
     '/api/session',
     '/admin/api/models',
     '/api/automation/endpoints',
+    '/api/steward/automation/donations',
+    '/api/steward-archive',
   ]) {
     await coreRequest(path);
   }
   detach?.();
   await apiFetch('/api/endpoints');
-  expect(sent).toHaveLength(6);
+  expect(sent).toHaveLength(8);
   for (const header of sent) expect(header.has(expected)).toBe(false);
 });
 

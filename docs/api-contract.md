@@ -1952,6 +1952,15 @@ A dry trace's `request.possible_ignored_parameters` is an optional, nonempty arr
 
 ### 6.2 Steward
 
+User-site browser requests under `/api/steward/` carry the acting
+steward's account ID in `X-Expected-User-ID`, even when the selected
+donation or user belongs to someone else. A different login returns
+`409 account_changed` before reading the requested data, starting work
+or replaying a receipt. The browser asks the user to reload and does
+not resubmit a pending change. Omission keeps existing client behavior.
+This precondition grants no access and leaves the separate CallerKey
+automation routes in §6.3 unchanged.
+
 The browser routes below require a currently effective level-5 or level-6 user session on the user host and the corresponding live action grant. Level 6 has all steward actions; level 5 uses per-account defaults or configuration. Reads and final mutations recheck current authority in their transaction. See the [51-action permission catalog, limits and composite checks](steward-permissions.md). Source scope and private donor projection are independent. The dedicated charity CallerKey routes are in §6.3; personal routes are in §3.4.
 
 | Surface | Routes |

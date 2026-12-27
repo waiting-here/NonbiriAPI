@@ -230,6 +230,93 @@ test('zoomed model quotas keep the model name and return button clear of the sta
   }
 });
 
+test('a steward cannot submit the open quota editor under a different steward login', async ({
+  browser,
+}) => {
+  const state = fixture();
+  const quota = state.management.model_quotas;
+  const steward = await session(browser, 'steward');
+  const admin = await session(browser, 'admin');
+  try {
+    const requestPath = `/donations/${quota.donation_id}/keys/${quota.key_id}/model-limits`;
+    const snapshot = async () => {
+      const limits = await read(
+        admin,
+        state.admin_url,
+        '/admin/api' + requestPath + '?page=1&page_size=10',
+      );
+      const history = await read<{
+        operations: {
+          id: string;
+          action: string;
+          outcome: string;
+          succeeded: string;
+          actor: { id: string };
+        }[];
+      }>(admin, state.admin_url, '/admin/api/management-operations?view=operations');
+      return {
+        limits,
+        updates: history.operations.filter((r) => r.action === 'keys.model-limits.update'),
+      };
+    };
+    const page = await steward.newPage();
+    const first = await read<{ user: { id: string } }>(steward, state.user_url, '/api/session');
+    const fold = await open(page, 'steward');
+    const editor = await choose(fold, quota.upstream_models[1]!, true);
+    const input = editor.getByLabel(copy.tokens, { exact: true });
+    await input.fill((await input.inputValue()) === '115' ? '116' : '115');
+    const before = await snapshot();
+    // Both reviewers can edit this key. Change the shared login while
+    // keeping the first tab's edit and its otherwise valid revision.
+    const other = await steward.newPage();
+    const cookie = state.users.find((user) => user.level === 5)!.cookie;
+    await steward.addCookies([
+      {
+        name: cookie.Name,
+        value: cookie.Value,
+        domain: new URL(state.user_url).hostname,
+        path: '/api',
+        httpOnly: true,
+        sameSite: 'Lax',
+      },
+    ]);
+    const second = await read<{ user: { id: string } }>(
+      other.context(),
+      state.user_url,
+      '/api/session',
+    );
+    expect(second.user.id).not.toBe(first.user.id);
+    const writes: string[] = [];
+    const path = '/api/steward' + requestPath;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === path && request.method() === 'PUT')
+        writes.push(request.headers()['x-expected-user-id'] ?? '');
+    });
+    const result = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === path && r.request().method() === 'PUT',
+    );
+    await editor.getByRole('button', { name: copy.save, exact: true }).click();
+    expect((await result).status()).toBe(409);
+    await expect(page.getByText('Your account changed', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Reload page' }).click();
+    await expect(page.getByText(copy.title, { exact: true }).first()).toBeVisible();
+    expect(writes).toEqual([first.user.id]);
+    const after = await snapshot();
+    expect(after.limits).toEqual(before.limits);
+    const added = after.updates.filter(
+      (r) => !before.updates.some((previous) => previous.id === r.id),
+    );
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({
+      actor: { id: second.user.id },
+      outcome: 'rejected',
+      succeeded: '0',
+    });
+  } finally {
+    await Promise.all([steward.close(), admin.close()]);
+  }
+});
+
 test('model quotas preserve another upstream and show the owner read-only amounts', async ({
   browser,
 }, info) => {
