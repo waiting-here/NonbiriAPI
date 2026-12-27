@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { Field } from '@shared/components/ui/Field';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Fold } from '@shared/components/ui/Fold';
 import { PagePagination } from '@shared/operations/PagePagination';
 import { isPageNumber, isPageSize } from '@shared/operations/pageNumbers';
@@ -190,24 +191,22 @@ function SavedResults<T>(props: TaskProps<T>) {
             {visible.length > 0 && (
               <Field label={t('common.auditScans.recentScans')} size="medium">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
-                    value={id}
+                    value={visible.some((item) => item.id === id) ? id : ''}
                     disabled={busy}
                     onChange={(event) => {
                       const item = visible.find((v) => v.id === event.target.value);
                       if (item) select(item);
                     }}
-                  >
-                    <option value="" disabled>
-                      {t('common.auditScans.chooseAScan')}
-                    </option>
-                    {visible.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {statuses[item.state]} · {frozenLabel(item)} · {item.matched}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', disabled: true, label: t('common.auditScans.chooseAScan') },
+                      ...visible.map((item) => ({
+                        value: item.id,
+                        label: `${statuses[item.state]} · ${frozenLabel(item)} · ${item.matched}`,
+                      })),
+                    ]}
+                  />
                 )}
               </Field>
             )}

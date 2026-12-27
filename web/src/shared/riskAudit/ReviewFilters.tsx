@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { TimeInput } from '@shared/components/TimeInput';
 import { TimeContextNotice } from '@shared/components/TimeContext';
 import { Field } from '@shared/components/ui/Field';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { FilterBar } from '@shared/components/ui/FilterBar';
 import { createTimeDraft, timeDraftValue } from '@shared/time';
 import { riskCopy } from './copy';
@@ -180,21 +181,20 @@ export function ReviewFilters({
           <>
             <Field label={c.range} size="short">
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={draft.range}
                   onChange={(e) => update({ range: e.target.value })}
-                >
-                  <option value="default">
-                    {kind === 'shared_ips' ? c.defaultRange : c.lastDay}
-                  </option>
-                  <option value="1">{c.lastHour}</option>
-                  {kind === 'shared_ips' || draft.range === '24' ? (
-                    <option value="24">{c.lastDay}</option>
-                  ) : null}
-                  <option value="168">{c.lastWeek}</option>
-                  <option value="custom">{c.custom}</option>
-                </select>
+                  options={[
+                    { value: 'default', label: kind === 'shared_ips' ? c.defaultRange : c.lastDay },
+                    { value: '1', label: c.lastHour },
+                    ...(kind === 'shared_ips' || draft.range === '24'
+                      ? [{ value: '24', label: c.lastDay }]
+                      : []),
+                    { value: '168', label: c.lastWeek },
+                    { value: 'custom', label: c.custom },
+                  ]}
+                />
               )}
             </Field>
             {draft.range === 'custom' && (
@@ -220,33 +220,31 @@ export function ReviewFilters({
             {kind === 'users' && (
               <Field label={c.signal} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.signal}
                     onChange={(e) => update({ signal: usageSignal(e.target.value) })}
-                  >
-                    <option value="any">{t('common.auditReview.any')}</option>
-                    <option value="rpm">{c.rpm}</option>
-                    <option value="concurrency">{c.concurrency}</option>
-                    <option value="">{t('common.auditScans.allUsers')}</option>
-                  </select>
+                    options={[
+                      { value: 'any', label: t('common.auditReview.any') },
+                      { value: 'rpm', label: c.rpm },
+                      { value: 'concurrency', label: c.concurrency },
+                      { value: '', label: t('common.auditScans.allUsers') },
+                    ]}
+                  />
                 )}
               </Field>
             )}
             {kind !== 'access' && (
               <Field label={c.kind} size="short">
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     value={draft.kind}
                     onChange={(e) => update({ kind: e.target.value })}
-                  >
-                    {(['total', 'self', 'charity', 'unclassified'] as const).map((v) => (
-                      <option key={v} value={v}>
-                        {c[v]}
-                      </option>
-                    ))}
-                  </select>
+                    options={(['total', 'self', 'charity', 'unclassified'] as const).map(
+                      (value) => ({ value, label: c[value] }),
+                    )}
+                  />
                 )}
               </Field>
             )}

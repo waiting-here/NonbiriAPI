@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field, FilterBar } from '@shared/components/ui';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import type { BrowserFilters as Filters } from './browserAPI';
 import { browserMinimum } from './auditWindow';
 
@@ -69,28 +70,30 @@ export function BrowserFilters({
         <>
           <Field label={t('common.audit.browsers.sort')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
                 value={filters.sort || 'added'}
                 onChange={(event) => update({ sort: event.target.value })}
-              >
-                <option value="added">{t('common.audit.browsers.added')}</option>
-                <option value="active">{t('common.audit.browsers.active')}</option>
-                <option value="users">{t('common.audit.browsers.mostUsers')}</option>
-              </select>
+                options={[
+                  { value: 'added', label: t('common.audit.browsers.added') },
+                  { value: 'active', label: t('common.audit.browsers.active') },
+                  { value: 'users', label: t('common.audit.browsers.mostUsers') },
+                ]}
+              />
             )}
           </Field>
           <Field label={t('common.audit.browsers.addedWithin')}>
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
                 value={filters.lookback_hours || ''}
                 onChange={(event) => update({ lookback_hours: event.target.value })}
-              >
-                <option value="">{t('common.audit.browsers.retention')}</option>
-                <option value="24">{t('common.audit.browsers.day')}</option>
-                <option value="168">{t('common.audit.browsers.week')}</option>
-              </select>
+                options={[
+                  { value: '', label: t('common.audit.browsers.retention') },
+                  { value: '24', label: t('common.audit.browsers.day') },
+                  { value: '168', label: t('common.audit.browsers.week') },
+                ]}
+              />
             )}
           </Field>
           <Field

@@ -143,6 +143,27 @@ for (const variant of [
       await expect(audit.getByRole('alert')).toHaveCount(0);
       await expect(row).toBeVisible();
       await picture(page, `access-${variant.role}-recovered`);
+      const pathKind = audit.getByRole('combobox', { name: 'Path category', exact: true });
+      await pathKind.selectOption('v1_billing_subscription');
+      const value = 'GET /v1/dashboard/billing/subscription';
+      const label = audit.locator('.nb-wrapping-select__label').filter({ hasText: value });
+      await expect(label).toBeVisible();
+      await withEnlargedView(page, 320, 'page', async () => {
+        await pathKind.focus();
+        await expect(pathKind).toBeFocused();
+        await expect(pathKind).toHaveValue('v1_billing_subscription');
+        await expect(label).toHaveText(value);
+        expect(
+          await label.evaluate(
+            (node) =>
+              node.scrollWidth <= node.clientWidth + 1 &&
+              node.scrollHeight <= node.clientHeight + 1,
+          ),
+        ).toBe(true);
+        await expectControlsInFrame(pathKind, '.card');
+      });
+      await pathKind.press('Home');
+      await expect(pathKind).toHaveValue('');
       expect(summaryReads).toBe(3);
       expect(eventReads).toBe(2);
       expect(errors).toEqual([]);

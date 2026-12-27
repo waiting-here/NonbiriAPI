@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, EmptyState, ErrorState, LoadingState } from '@shared/components/States';
 import { QueryFeedback } from '@shared/components/QueryFeedback';
 import { Field } from '@shared/components/ui/Field';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
 import { Fold } from '@shared/components/ui';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { usePageResults } from '@shared/operations/usePageResults';
@@ -211,34 +212,42 @@ export function Access({
           </Field>
           <Field label={c.path} size="short">
             {(field) => (
-              <select
+              <WrappingSelect
                 {...field}
                 value={draft.path_kind}
                 onChange={(e) => setDraft((v) => ({ ...v, path_kind: e.target.value }))}
-              >
-                <option value="">{c.all}</option>
-                {accessPaths.map((v) => (
-                  <option key={v} value={v}>
-                    {pathLabel(v)}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: c.all },
+                  ...accessPaths.map((value) => ({ value, label: pathLabel(value) })),
+                ]}
+                renderLabel={(label) => (
+                  <span>
+                    {label.split('/').map((part, i) => (
+                      <span key={i}>
+                        {i > 0 && (
+                          <>
+                            /<wbr />
+                          </>
+                        )}
+                        {part}
+                      </span>
+                    ))}
+                  </span>
+                )}
+              />
             )}
           </Field>
           <Field label={c.http} size="short">
             {(field) => (
-              <select
+              <WrappingSelect
                 {...field}
                 value={draft.status_class}
                 onChange={(e) => setDraft((v) => ({ ...v, status_class: e.target.value }))}
-              >
-                <option value="">{c.all}</option>
-                {[1, 2, 3, 4, 5].map((v) => (
-                  <option key={v} value={v}>
-                    {v}xx
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: c.all },
+                  ...[1, 2, 3, 4, 5].map((code) => ({ value: String(code), label: `${code}xx` })),
+                ]}
+              />
             )}
           </Field>
         </ReviewFilters>

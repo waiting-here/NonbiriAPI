@@ -1,3 +1,4 @@
+import { withEnlargedView, expectControlsInFrame } from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN } from './ports';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
@@ -122,6 +123,22 @@ test('completed scans paginate matches, restore history and refresh without resc
   }
   await model.fill(scan.model);
   await start.click();
+  const recent = page.getByRole('combobox', { name: 'Recent scans', exact: true });
+  await expect(recent).toHaveValue(scan.id);
+  const selected = page
+    .locator('.review-section-line .nb-wrapping-select__label')
+    .filter({ hasText: scan.model });
+  await expect(selected).toHaveText(await recent.locator('option:checked').innerText());
+  await withEnlargedView(page, 390, 'page', async () => {
+    await expectControlsInFrame(recent, '.review-controls');
+    expect(
+      await selected.evaluate(
+        (node) =>
+          node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1,
+      ),
+    ).toBe(true);
+    await expect(recent).toHaveValue(scan.id);
+  });
   const pager = page.getByRole('navigation', { name: 'Pagination', exact: true });
   await expect(pager).toContainText('119 items');
   await pager.getByRole('button', { name: 'Next', exact: true }).click();
