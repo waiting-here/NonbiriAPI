@@ -4,6 +4,88 @@ import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import { blackjackWire } from '../../src/user/games/blackjack/testFixtures';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 
+test('Blackjack retries the current history page and returns to the selected game', async ({
+  page,
+}) => {
+  const errors = collectConsoleViolations(page);
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  const table = blackjackWire('result', 4).table;
+  const items = Array.from({ length: 31 }, (_, i) => ({
+    id: 'bjt_' + ('row' + i).padEnd(22, 'A'),
+    started_at: table.started_at - 60 * i,
+    terminal_at: table.terminal_at! - 60 * i,
+    phase: 'result',
+    reason: 'completed',
+    seat: 4,
+    stake: '5000',
+    total_stake: '5000',
+    net: '9700',
+    payment: { general: '2000', game: '3000' },
+  }));
+  const endpoint = '/api/games/blackjack/history';
+  const selected = items[29];
+  const second = 'cGFnZTI';
+  let retry = true;
+  await page.route('**/api/games**', async (route) => {
+    const url = new URL(route.request().url()),
+      path = url.pathname;
+    expect(route.request().method()).toBe('GET');
+    if (path === '/api/games') return route.fulfill({ json: gamesSnapshotWire() });
+    if (path.endsWith('/state')) return route.fulfill({ json: blackjackWire('seating', null) });
+    if (path.includes('/randomness/')) return route.fulfill({ json: { proof: null } });
+    if (path === endpoint + '/' + selected.id)
+      return route.fulfill({
+        json: {
+          summary: selected,
+          table: {
+            ...table,
+            id: selected.id,
+            started_at: selected.started_at,
+            terminal_at: selected.terminal_at,
+          },
+        },
+      });
+    if (path !== endpoint) return route.fallback();
+    if (!url.searchParams.has('cursor'))
+      return route.fulfill({ json: { items: items.slice(0, 20), next_cursor: second } });
+    expect(url.searchParams.get('cursor')).toBe(second);
+    if (retry) {
+      retry = false;
+      return route.fulfill({ json: { items: null, next_cursor: null } });
+    }
+    return route.fulfill({ json: { items: items.slice(20), next_cursor: null } });
+  });
+  await page.goto(USER_ORIGIN + '/games/blackjack');
+  const history = page.getByRole('button', { name: 'History', exact: true });
+  await history.press('Enter');
+  const dialog = page.getByRole('dialog');
+  const rows = dialog.locator('.bj-history-list button');
+  await expect(rows).toHaveCount(20);
+  await dialog.getByRole('button', { name: 'Next', exact: true }).press('Enter');
+  const again = dialog.locator('.error-state button');
+  await expect(again).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(11);
+  await expect(rows.first()).toBeFocused();
+  await rows.nth(9).press('Enter');
+  const back = dialog.getByRole('button', { name: 'Back to list', exact: true });
+  await expect(back).toBeFocused();
+  await expect(dialog.locator('.bj-board')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(rows.nth(9)).toBeFocused();
+  await expect(rows.nth(9)).toBeInViewport({ ratio: 1 });
+  await dialog.getByRole('button', { name: 'Previous', exact: true }).press('Enter');
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
+  errors.assertNone();
+});
+
 test('Blackjack replaces the selected grouped stake on the first edit', async ({ page }) => {
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');

@@ -25,6 +25,7 @@ import { RandomnessProof } from '../common/RandomnessProof';
 import { useQueryCountdown } from '../common/countdown';
 import { useDuelText } from '../common/duel/copy';
 import { DuelDialog } from '../common/duel/Dialog';
+import { useHistoryPageFocus } from '../common/useHistoryPageFocus';
 import { creditsToMilli, formatCredits } from '../common/strict';
 import { useGamesSnapshot, gameKeys } from '../common/snapshot';
 import {
@@ -128,7 +129,8 @@ function History({ close }: { readonly close: () => void }) {
   const text = useDuelText();
   const formatDateTime = useDateTimeFormatter();
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; open: boolean } | null>(null);
+  const selected = selection?.open ? selection.id : null;
   const cursor = cursors.at(-1) ?? null;
   const page = useQuery({
     queryKey: [...blackjackKeys.root, 'history', cursor],
@@ -141,12 +143,32 @@ function History({ close }: { readonly close: () => void }) {
     enabled: selected !== null,
     retry: false,
   });
+  const { begin, intro, item, retry, empty } = useHistoryPageFocus<HTMLButtonElement>(
+    !selected && page.isFetching,
+  );
+  const items = page.data?.items;
+  const target = items?.find((row) => row.id === selection?.id) ?? items?.[0];
+  function changePage(next: (string | null)[]) {
+    begin();
+    setSelection(null);
+    setCursors(next);
+  }
   return (
     <DuelDialog title={text('blackjack.blackjackHistory')} onClose={close}>
-      <p>{text('blackjack.yourSettledTablesFromTheLast30')}</p>
+      <p ref={intro} tabIndex={-1}>
+        {text('blackjack.yourSettledTablesFromTheLast30')}
+      </p>
       {selected ? (
         <>
-          <button className="nb-btn nb-btn--secondary" onClick={() => setSelected(null)}>
+          <button
+            ref={item}
+            type="button"
+            className="nb-btn nb-btn--secondary"
+            onClick={() => {
+              begin();
+              setSelection({ id: selected, open: false });
+            }}
+          >
             {text('blackjack.backToList')}
           </button>
           {detail.isPending ? (
@@ -173,15 +195,27 @@ function History({ close }: { readonly close: () => void }) {
           {page.isPending ? (
             <LoadingState />
           ) : page.error ? (
-            <ErrorState error={page.error} onRetry={() => void page.refetch()} />
+            <ErrorState
+              error={page.error}
+              retryRef={retry}
+              onRetry={() => {
+                begin();
+                void page.refetch();
+              }}
+            />
           ) : (
             <>
               <div className="bj-history-list">
                 {page.data.items.map((h) => (
                   <button
                     key={h.id}
+                    ref={h === target ? item : undefined}
+                    type="button"
                     className="nb-btn nb-btn--secondary"
-                    onClick={() => setSelected(h.id)}
+                    onClick={() => {
+                      begin();
+                      setSelection({ id: h.id, open: true });
+                    }}
                   >
                     <span>{formatDateTime(new Date(h.started_at * 1000).toISOString())}</span>
                     <span>
@@ -197,7 +231,11 @@ function History({ close }: { readonly close: () => void }) {
                   </button>
                 ))}
               </div>
-              {!page.data.items.length && <p>{text('blackjack.noGamesYet')}</p>}
+              {!page.data.items.length && (
+                <p ref={empty} tabIndex={-1}>
+                  {text('blackjack.noGamesYet')}
+                </p>
+              )}
             </>
           )}
           {!(page.data?.items.length === 0 && cursors.length === 1 && !page.data?.next_cursor) && (
@@ -205,7 +243,7 @@ function History({ close }: { readonly close: () => void }) {
               <button
                 className="nb-btn nb-btn--secondary"
                 disabled={cursors.length === 1}
-                onClick={() => setCursors((v) => v.slice(0, -1))}
+                onClick={() => changePage(cursors.slice(0, -1))}
               >
                 {text('blackjack.previous')}
               </button>
@@ -213,7 +251,7 @@ function History({ close }: { readonly close: () => void }) {
                 className="nb-btn nb-btn--secondary"
                 disabled={!page.data?.next_cursor}
                 onClick={() => {
-                  if (page.data?.next_cursor) setCursors((v) => [...v, page.data.next_cursor]);
+                  if (page.data?.next_cursor) changePage([...cursors, page.data.next_cursor]);
                 }}
               >
                 {text('blackjack.next')}

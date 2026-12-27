@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useHistoryPageFocus } from '../useHistoryPageFocus';
 import { RandomnessProof } from '../RandomnessProof';
 import { useQuery } from '@tanstack/react-query';
 import { duelKeys, readDetail, readHistory, readRounds } from './api';
@@ -19,34 +20,6 @@ type Props<V, F, P, S, L, A> = {
   ) => ReactNode;
   readonly renderDetail?: (detail: DuelDetail<V, P, S, A>) => ReactNode;
 };
-// The introduction survives page changes, even while the old buttons disappear.
-// Only follow a navigation the reader started, and only while focus is still here.
-function usePageFocus<T extends HTMLElement>(loading: boolean) {
-  const intro = useRef<HTMLParagraphElement>(null);
-  const item = useRef<T>(null);
-  const retry = useRef<HTMLButtonElement>(null);
-  const empty = useRef<HTMLParagraphElement>(null);
-  const requested = useRef(false);
-  const begin = () => {
-    requested.current = true;
-    intro.current?.focus({ preventScroll: true });
-    intro.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-  };
-  useLayoutEffect(() => {
-    if (!requested.current) return;
-    const start = intro.current;
-    if (!start || start.ownerDocument.activeElement !== start) {
-      requested.current = false;
-      return;
-    }
-    if (loading) return;
-    requested.current = false;
-    const target = retry.current ?? item.current ?? empty.current ?? start;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
-  });
-  return { begin, intro, item, retry, empty };
-}
 export function DuelRoundLog<V, F, P, S, L, A>({
   codec,
   id,
@@ -68,7 +41,13 @@ export function DuelRoundLog<V, F, P, S, L, A>({
     queryFn: ({ signal }) => readRounds(codec, id, active, cursor, signal),
     retry: false,
   });
-  const { begin, intro, item: itemRef, retry, empty } = usePageFocus<HTMLElement>(query.isFetching);
+  const {
+    begin,
+    intro,
+    item: itemRef,
+    retry,
+    empty,
+  } = useHistoryPageFocus<HTMLElement>(query.isFetching);
   return (
     <div>
       <p tabIndex={-1} ref={intro}>
@@ -219,7 +198,7 @@ export function DuelHistory<V, F, P, S, L, A>({
     item: itemRef,
     retry,
     empty,
-  } = usePageFocus<HTMLButtonElement>(!id && query.isFetching);
+  } = useHistoryPageFocus<HTMLButtonElement>(!id && query.isFetching);
   const items = query.data?.items;
   const selected = items?.find((item) => item.id === selection?.id) ?? items?.[0];
   const changePage = (next: (string | null)[]) => {

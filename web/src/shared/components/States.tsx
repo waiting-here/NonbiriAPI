@@ -1,7 +1,7 @@
 import { useLongPending } from './QueryFeedback';
 import { Button } from '@shared/components/ui/Button';
 import { Fold } from '@shared/components/ui/Fold';
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement, ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   isApiError,
@@ -196,11 +196,13 @@ interface ErrorDetail {
 export function ErrorState({
   error,
   onRetry,
+  retryRef,
   retryLabel,
   detail,
 }: {
   error: unknown;
   onRetry?: () => void;
+  retryRef?: Ref<HTMLButtonElement>;
   retryLabel?: string;
   /** Explicitly supplied, already-cleaned detail for an authorized surface. */
   detail?: ErrorDetail;
@@ -231,7 +233,7 @@ export function ErrorState({
           </Fold>
         ) : null}
         {onRetry && !unauthorized ? (
-          <Button type="button" onClick={onRetry}>
+          <Button ref={retryRef} type="button" onClick={onRetry}>
             {retryLabel ?? t('common.retry')}
           </Button>
         ) : null}
