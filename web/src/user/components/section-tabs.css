@@ -173,11 +173,6 @@
     min-height: 2.5rem;
     padding-inline: var(--nb-space-2);
   }
-  @container steward-bar (width < 6rem) {
-    .steward-context > .steward-tools-toggle {
-      padding-inline: var(--nb-space-1);
-    }
-  }
   .nb-page-stack:has(> .steward-context),
   .steward-context ~ .nb-tab-content:has(> .nb-tabs-root) {
     gap: var(--nb-space-2);
@@ -208,5 +203,34 @@
   }
   :lang(zh).nb-section-tabs:has(> a:nth-child(4):last-child) .nb-icon {
     display: none;
+  }
+}
+@container user-shell (width < 8rem) {
+  .steward-context {
+    margin-inline: -0.35rem;
+  }
+}
+@container steward-bar (width < 9rem) {
+  .steward-context .nb-section-tabs,
+  .steward-context .nb-section-tabs a,
+  .steward-context > button {
+    padding-inline: 1%;
+  }
+  .steward-context > .steward-tools-toggle {
+    gap: 1%;
+  }
+}
+@container steward-bar (width < 18rem) {
+  #steward-permissions:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 3%;
+  }
+  #steward-permissions dd {
+    margin-inline-start: 0;
+    font-weight: var(--nb-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+  #steward-permissions dl > div + div {
+    margin-block-start: var(--nb-space-3);
   }
 }

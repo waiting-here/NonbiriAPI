@@ -1,5 +1,6 @@
 import { browserAuditReturnPath, reviewReturnPath } from '@shared/riskAudit/browserNavigation';
 import { Link, useLocation } from 'react-router';
+import { NumberGroups } from '@shared/components/ui/NumberEntry';
 import { decimalAmount } from '@shared/inactivity/amounts';
 import { logManagementReturnPath } from '@shared/components/log/managementNavigation';
 import { listReturnPath } from '@shared/operations/listReturn';
@@ -280,9 +281,13 @@ export function StewardPage() {
                 <div key={key}>
                   <dt>{t(`management.permissions.limits.${key.replaceAll('.', '_')}`)}</dt>
                   <dd>
-                    {key.endsWith('_milli')
-                      ? decimalAmount(policy.limits[key], 3)
-                      : policy.limits[key]}
+                    <NumberGroups
+                      value={
+                        key.endsWith('_milli')
+                          ? decimalAmount(policy.limits[key], 3)
+                          : policy.limits[key]
+                      }
+                    />
                   </dd>
                 </div>
               ))}

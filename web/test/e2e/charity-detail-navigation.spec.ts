@@ -10,9 +10,12 @@ import {
   assertReadableSelection,
   collectConsoleViolations,
   installURLPersistenceObserver,
+  mockJson,
   mockPublicConfig,
   mockRoleSession,
+  userSession,
 } from './support';
+import { defaultStewardPermissions } from '../../src/shared/operations/stewardPermissions';
 import { expect, test, type Page } from './test';
 import {
   expectControlsInFrame,
@@ -1003,6 +1006,59 @@ async function useAccountArtwork(page: Page) {
     }),
   );
 }
+
+test('steward tools and permission limits stay readable at combined zoom', async ({
+  context,
+  page,
+}) => {
+  const setup = await prepareStation(context, page, 'user', 390);
+  const session = userSession('level6');
+  const policy = defaultStewardPermissions(6);
+  policy.limits['users.balance_adjustment_max_milli'] = '8999999999999999';
+  policy.limits['users.ban_duration_max_seconds'] = '0';
+  const body = { ...session, user: { ...session.user, steward_permissions: policy } };
+  for (const path of ['/api/session', '/api/me'])
+    await mockJson(page, { origin: setup.origin, method: 'GET', path, body });
+  await useAccountArtwork(page);
+  await installManagementRoutes(page, 'user', initialState());
+  await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations');
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'wandering');
+  const tools = page.locator('.steward-tools-toggle');
+  const access = page.locator('button[aria-controls="steward-permissions"]');
+  const links = page.locator('.steward-context .nb-section-tabs a:not([aria-current])');
+  const limits = page.locator('#steward-permissions dd');
+  const values = ['10,000', '4,096', '100,000', '8,999,999,999,999.999', '9,000,000,000,000', '0'];
+  await withEnlargedView(page, 320, 'both', async () => {
+    await tools.press('Enter');
+    await expect(tools).toHaveAttribute('aria-expanded', 'true');
+    await expect(links.first()).toBeVisible();
+    await expectControlsInFrame(tools.or(access).or(links), '.steward-context');
+    await expectWholeWords(tools.or(access).or(links));
+    await tools.press('Space');
+    await expect(links.first()).toBeHidden();
+    await access.press('Space');
+    await expect(access).toHaveAttribute('aria-expanded', 'true');
+    await expect(limits).toHaveText(values);
+    await expectControlsInFrame(limits, '#steward-permissions');
+    await expectWholeWords(limits, '[0-9]+(?:[.][0-9]+)?');
+    const selected = await limits.nth(3).evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const text = selection.toString();
+      selection.removeAllRanges();
+      return text;
+    });
+    expect(selected).toBe(values[3]);
+    await access.press('Enter');
+    await expect(limits.first()).toBeHidden();
+  });
+  await access.press('Enter');
+  await expect(limits).toHaveText(values);
+  setup.consoleGuard.assertNone();
+});
 
 test('two-character steward controls keep their text together on narrow artwork pages', async ({
   context,
