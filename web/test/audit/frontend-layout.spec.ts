@@ -1,7 +1,12 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { setControlChecked } from '../controls';
+import {
+  expectControlsInFrame,
+  expectWholeWords,
+  setControlChecked,
+  withEnlargedView,
+} from '../controls';
 import {
   expect,
   test,
@@ -149,6 +154,33 @@ async function saveAdaptation(page: Page, modelID: string, bindingID?: string) {
     .last()
     .fill('/temperature');
   await defaults.getByRole('textbox', { name: adaptation.value, exact: true }).last().fill('0.7');
+  const protection = defaults
+    .getByRole('combobox', {
+      name: adaptation.protection + ': /temperature',
+      exact: true,
+    })
+    .last();
+  await protection.selectOption('leaves');
+  await withEnlargedView(page, 320, 'text', async () => {
+    const editor = defaults.locator('xpath=ancestor::form[1]');
+    const frame = bindingID ? '[role="dialog"]' : '.nb-fold__body';
+    const help = editor.getByText(common.adaptationPresets.help, { exact: true });
+    await expectWholeWords(help);
+    await expectControlsInFrame(help, frame);
+    await expectControlsInFrame(
+      editor.locator('button:visible, select:visible, legend:visible'),
+      frame,
+    );
+    const selected = defaults
+      .locator('.nb-wrapping-select__label')
+      .filter({ hasText: adaptation.protectionLeaves });
+    await expect(selected).toHaveText(adaptation.protectionLeaves);
+    await expectWholeWords(selected);
+    await expectControlsInFrame(selected, frame);
+    await protection.focus();
+    await expect(protection).toBeFocused();
+  });
+  await protection.selectOption('off');
   const path = `/api/steward/charity-models/${modelID}${bindingID ? '/bindings/' + bindingID : ''}/request-adaptation`;
   const response = await saveResponse(page, 'PUT', path, () =>
     fold.getByRole('button', { name: adaptation.save, exact: true }).click(),

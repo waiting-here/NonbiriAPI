@@ -11,6 +11,8 @@ import { isAISDKGateway } from '@shared/operations/connectorPolicy';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from '@shared/components/ui/Button';
+import { WrappingSelect } from '@shared/components/ui/WrappingSelect';
+import './requestAdaptation.css';
 import { Field, Fields, FormActions, Fold, Note, OutcomeNote } from '@shared/components/ui';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -565,26 +567,34 @@ function MapEditor({
       {gatewayCacheDefaults ? (
         <Field label={t('requestAdaptation.cache.label')} help={t('requestAdaptation.cache.help')}>
           {(field) => (
-            <select
+            <WrappingSelect
               {...field}
               value={cacheValue}
               disabled={!editable}
               onChange={(event) => changeCache(event.target.value)}
-            >
-              {!structuredCacheRow ? (
-                <option value="custom" disabled>
-                  {t('requestAdaptation.cache.custom')}
-                </option>
-              ) : null}
-              {savedCache ? (
-                <option value="keep">{t('requestAdaptation.cache.keep')}</option>
-              ) : null}
-              <option value="off">
-                {t(savedCache ? 'requestAdaptation.cache.remove' : 'requestAdaptation.cache.off')}
-              </option>
-              <option value="5m">{t('requestAdaptation.cache.fiveMinutes')}</option>
-              <option value="1h">{t('requestAdaptation.cache.oneHour')}</option>
-            </select>
+              options={[
+                ...(!structuredCacheRow
+                  ? [
+                      {
+                        value: 'custom',
+                        label: t('requestAdaptation.cache.custom'),
+                        disabled: true,
+                      },
+                    ]
+                  : []),
+                ...(savedCache
+                  ? [{ value: 'keep', label: t('requestAdaptation.cache.keep') }]
+                  : []),
+                {
+                  value: 'off',
+                  label: t(
+                    savedCache ? 'requestAdaptation.cache.remove' : 'requestAdaptation.cache.off',
+                  ),
+                },
+                { value: '5m', label: t('requestAdaptation.cache.fiveMinutes') },
+                { value: '1h', label: t('requestAdaptation.cache.oneHour') },
+              ]}
+            />
           )}
         </Field>
       ) : null}
@@ -617,7 +627,7 @@ function MapEditor({
                 <input
                   {...field}
                   value={row.name}
-                  placeholder={kind === 'fixed_headers' ? 'User-Agent' : '/temperature'}
+                  placeholder={kind === 'fixed_headers' ? 'User-Agent' : '/top_p'}
                   maxLength={512}
                   readOnly={row.existing || !editable}
                   onChange={(event) => changeRow(index, { ...row, name: event.target.value })}
@@ -626,7 +636,7 @@ function MapEditor({
             </Field>
             <Field size="short" label={copy('action')}>
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={row.action}
                   disabled={!editable}
@@ -637,11 +647,12 @@ function MapEditor({
                       value: row.savedValue ?? '',
                     })
                   }
-                >
-                  {row.existing ? <option value="keep">{copy('keep')}</option> : null}
-                  <option value="replace">{copy('change')}</option>
-                  <option value="clear">{copy('clear')}</option>
-                </select>
+                  options={[
+                    ...(row.existing ? [{ value: 'keep', label: copy('keep') }] : []),
+                    { value: 'replace', label: copy('change') },
+                    { value: 'clear', label: copy('clear') },
+                  ]}
+                />
               )}
             </Field>
             {row.action === 'replace' || (row.action === 'keep' && row.savedValue !== undefined) ? (
@@ -717,7 +728,7 @@ function MapEditor({
             <div>
               <Field label={copy('protection')} help={copy('protectionHelp')}>
                 {(field) => (
-                  <select
+                  <WrappingSelect
                     {...field}
                     aria-label={`${copy('protection')}: ${row.name}`}
                     value={
@@ -741,13 +752,14 @@ function MapEditor({
                         sensitivityChanged: true,
                       })
                     }
-                  >
-                    <option value="off">{copy('protectionOff')}</option>
-                    <option value="whole">{copy('protectionWhole')}</option>
-                    {kind !== 'fixed_headers' ? (
-                      <option value="leaves">{copy('protectionLeaves')}</option>
-                    ) : null}
-                  </select>
+                    options={[
+                      { value: 'off', label: copy('protectionOff') },
+                      { value: 'whole', label: copy('protectionWhole') },
+                      ...(kind !== 'fixed_headers'
+                        ? [{ value: 'leaves', label: copy('protectionLeaves') }]
+                        : []),
+                    ]}
+                  />
                 )}
               </Field>
               {kind !== 'fixed_headers' &&
@@ -1129,19 +1141,22 @@ export function RequestAdaptationEditor({
         {inherited ? (
           <Field label={copy('mode')} size="short">
             {(props) => (
-              <select
+              <WrappingSelect
                 {...props}
                 value={section.mode}
                 disabled={!canEdit}
                 onChange={(event) => setMode(event.target.value as Mode)}
-              >
-                <option value="inherit">
-                  {scope === 'personal-model'
-                    ? t('requestAdaptation.personal.inheritEndpoint')
-                    : copy('inherit')}
-                </option>
-                <option value="replace">{copy('replace')}</option>
-              </select>
+                options={[
+                  {
+                    value: 'inherit',
+                    label:
+                      scope === 'personal-model'
+                        ? t('requestAdaptation.personal.inheritEndpoint')
+                        : copy('inherit'),
+                  },
+                  { value: 'replace', label: copy('replace') },
+                ]}
+              />
             )}
           </Field>
         ) : null}
@@ -1259,7 +1274,7 @@ export function RequestAdaptationEditor({
     </>
   );
   return (
-    <section className="core-card">
+    <section className="core-card request-adaptation">
       <DraftLeaveGuard
         dirty={dirty}
         allowNavigation={({ currentLocation, nextLocation }) => {
@@ -1351,10 +1366,8 @@ export function RequestAdaptationEditor({
         >
           {canEdit ? (
             <div className="nb-stack nb-stack--xs">
-              <div className="nb-row">
-                <strong className="nb-small">{t('adaptationPresets.title')}</strong>
-                <span className="nb-small nb-muted">{t('adaptationPresets.help')}</span>
-              </div>
+              <strong className="nb-small">{t('adaptationPresets.title')}</strong>
+              <span className="nb-small nb-muted">{t('adaptationPresets.help')}</span>
               <div className="nb-actions">
                 <Button
                   type="button"
