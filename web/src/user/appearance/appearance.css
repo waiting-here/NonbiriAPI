@@ -126,6 +126,7 @@ html[data-appearance]:where(:not([data-appearance='default']))
   background: var(--nb-color-surface);
   border-radius: var(--nb-radius-sm);
   padding: var(--nb-space-4);
+  padding-inline: min(var(--nb-space-4), clamp(1.5%, 50% - 2rem, 4%));
 }
 
 html[data-appearance]:where(:not([data-appearance='default']))

@@ -81,6 +81,7 @@
 
 .nb-page-header__lead {
   display: flex;
+  flex-wrap: wrap;
   flex: 1 1 0;
   gap: var(--nb-space-3);
   min-width: 0;
@@ -102,7 +103,7 @@
 }
 
 .nb-page-header__copy {
-  flex: 1 1 0;
+  flex: 1 1 min(100%, 11rem);
   min-width: 0;
 }
 
@@ -118,10 +119,22 @@
 
 .nb-page-header h1 {
   margin: 0;
+  text-wrap: balance;
   font-size: clamp(1.5rem, 2.15vw, 2rem);
   letter-spacing: -0.025em;
   line-height: 1.3;
   overflow-wrap: anywhere;
+}
+
+/* Keep the full type scale until the nearest panel gets very narrow. */
+@container (width < 8rem) {
+  .nb-page-header h1:lang(en) {
+    font-size: clamp(1rem, 19cqi, 1.5rem);
+  }
+  .nb-page-header__actions > .nb-btn,
+  .nb-section-head__actions > .nb-btn {
+    padding-inline: 2%;
+  }
 }
 
 .nb-page-header__description {

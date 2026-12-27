@@ -1443,6 +1443,14 @@ for (const locale of ['zh', 'en'] as const) {
     );
     await page.goto(setup.origin + '/steward?tab=charity&charity_section=donations');
     await expect(page.locator('.nb-art-stage[data-composition="portrait"]')).toBeVisible();
+    const heading = page.locator('.steward-context h1');
+    await expect(heading).toHaveCount(1);
+    const words = '[A-Za-z]{2,}|协管|中心';
+    await expectWholeWords(heading, words);
+    await withEnlargedView(page, 320, 'both', async () => {
+      await expectControlsInFrame(heading, '.steward-context');
+      await expectWholeWords(heading, words);
+    });
     const list = page.locator('.charity-donations__list');
     const approval = list.locator('td[data-column="status"] .nb-badge');
     const handling = list.locator('td[data-column="handling"] .nb-badge');

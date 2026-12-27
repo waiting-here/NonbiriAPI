@@ -613,6 +613,15 @@ for (const locale of ['en', 'zh'] as const) {
         await expect(page.locator('.donation-pending-badge__count')).toHaveText('99+');
         await expect(page.locator('.nb-user-header .nb-background-view-trigger')).toBeVisible();
       }
+      if (role === 'user') {
+        const header = page.locator('main .nb-page-header').first();
+        await withEnlargedView(page, 320, 'both', async () => {
+          const controls = header.locator('h1,.nb-page-header__actions > .nb-btn');
+          await expect(controls).toHaveCount(2);
+          await expectControlsInFrame(controls, '.nb-page-header');
+          await expectWholeWords(controls, '[A-Za-z]{2,}|添加|我的|服务');
+        });
+      }
       await checkZoomedMenus(page);
       await checkLargeUserHeader(page);
       for (const width of [1920, 1441, 1440, 1280, 1152, 1120, 1119, 1024, 768, 390, 320]) {
