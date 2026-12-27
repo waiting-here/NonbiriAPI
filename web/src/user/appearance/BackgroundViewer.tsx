@@ -24,6 +24,37 @@ function ViewerButton({
   );
 }
 
+// The dialog contains Tab navigation. Include text only when it needs a scroll stop.
+function ViewerText({ title, children }: { title?: string; children: string }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    if (!box) return;
+    const measure = () => setScrollable(box.scrollHeight > box.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
+  }, [children, title]);
+  return (
+    <div
+      ref={viewport}
+      className={title ? 'nb-background-view__caption' : undefined}
+      role={title ? (scrollable ? 'region' : undefined) : 'status'}
+      aria-label={scrollable ? title : undefined}
+      tabIndex={scrollable ? 0 : undefined}
+    >
+      <div>
+        {title && <strong>{title}</strong>}
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function FramingButton() {
   const { t } = useTranslation();
   const [closeUp, setCloseUp] = useState(false);
@@ -144,13 +175,13 @@ export function BackgroundViewButton({
               </ViewerButton>
               {painting && <FramingButton />}
               {animated && moving && status === 'auto-paused' && (
-                <span role="status">{t('user.appearance.pausedForPerformance')}</span>
+                <ViewerText>{t('user.appearance.pausedForPerformance')}</ViewerText>
               )}
               {animated &&
                 moving &&
                 (status === 'failed' ? (
                   <>
-                    <span role="status">{t('user.appearance.staticFallback')}</span>
+                    <ViewerText>{t('user.appearance.staticFallback')}</ViewerText>
                     <ViewerButton icon="play" onClick={retry}>
                       {t('user.appearance.retryMotion')}
                     </ViewerButton>
@@ -165,10 +196,9 @@ export function BackgroundViewButton({
                 ))}
             </div>
             {painting && (
-              <p className="nb-background-view__caption">
-                <strong>{english ? painting.name_en : painting.name}</strong>
+              <ViewerText title={english ? painting.name_en : painting.name}>
                 {english ? painting.description_en : painting.description}
-              </p>
+              </ViewerText>
             )}
           </NativeDialog>,
           document.body,

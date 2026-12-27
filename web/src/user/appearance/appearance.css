@@ -575,7 +575,12 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.nb-background-view :is([role='status'], .nb-background-view__caption):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
 .nb-background-view__actions [role='status'] {
+  overscroll-behavior: contain;
   min-width: 0;
   overflow-wrap: anywhere;
 }

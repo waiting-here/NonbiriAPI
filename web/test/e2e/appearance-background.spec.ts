@@ -274,6 +274,16 @@ test('enlarged background viewer fits the entire artwork and keeps both controls
         await expect(near).toBeInViewport({ ratio: 0.99 });
         const caption = viewer.locator('.nb-background-view__caption');
         await expectWholeWords(caption.locator('strong'));
+        await expect(caption).toHaveAttribute('tabindex', '0');
+        await near.focus();
+        await page.keyboard.press('Tab');
+        await expect(caption).toBeFocused();
+        await page.keyboard.press('End');
+        await expect
+          .poll(() => caption.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+          .toBeLessThanOrEqual(1);
+        await page.keyboard.press('Tab');
+        await expect(back).toBeFocused();
         const desc = (await caption.boundingBox())!;
         expect(desc.y).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
         expect(desc.y + desc.height).toBeLessThanOrEqual(height + 1);
