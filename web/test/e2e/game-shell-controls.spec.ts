@@ -425,12 +425,50 @@ for (const width of [1440, 768, 390])
       if (width === 390) {
         for (const game of ['bidding', 'likes'] as const) {
           const previous = structuredClone(snapshot[game].modes);
-          for (const mode of Object.values(snapshot[game].modes)) mode.ticket = '123456.125';
+          for (const mode of Object.values(snapshot[game].modes)) {
+            mode.ticket = '123456.125';
+            mode.rake_bp = { platform: 377, welfare: 300, thursday: 823 };
+          }
           await page.goto(`${USER_ORIGIN}/games/${game}`);
           const action = page.locator('.game-actionbar button');
           await expect(action).toBeDisabled();
+          await expect(action).toHaveText(locale === 'zh' ? '可用积分不足' : 'Not enough credits');
           await withEnlargedView(page, 320, 'both', async () => {
             await expectWholeWords(action, '[A-Za-z]{3,}|可用|积分|不足');
+            const rates = page.locator('.duel-rates > span');
+            await expect(rates).toHaveText([/3\.77%$/, /3%$/, /8\.23%$/]);
+            await expectWholeWords(page.locator('.duel-terms p:last-child'));
+            await expectWholeWords(rates, '[A-Za-z]{3,}|[0-9]+(?:\\.[0-9]+)?%|平台|低保池|周四池');
+            const fees = page.locator(':is(.bid-modes, .duel-terms, .game-actionbar) .game-money');
+            await expect(fees).toHaveCount(game === 'likes' ? 2 : 5);
+            const clipped = await fees.evaluateAll((items) =>
+              items
+                .filter((el) => {
+                  const number = el.querySelector('.credit-number')!;
+                  const lastDigits = number.querySelector(
+                    '.credit-number__fraction',
+                  )?.previousSibling;
+                  if (!lastDigits || number.textContent !== '123,456.125') return true;
+                  const range = document.createRange();
+                  range.setStart(lastDigits, (lastDigits.textContent?.length ?? 0) - 3);
+                  range.setEndAfter(number.querySelector('.credit-number__fraction')!);
+                  const rows = Array.from(range.getClientRects()).filter((r) => r.width);
+                  const frame = el.closest('button, p, .game-actionbar')!.getBoundingClientRect();
+                  return (
+                    new Set(rows.map((rect) => Math.round(rect.top))).size !== 1 ||
+                    rows.some(
+                      (r) =>
+                        r.left < Math.max(0, frame.left) - 1 ||
+                        r.right > Math.min(innerWidth, frame.right) + 1,
+                    )
+                  );
+                })
+                .map((el) => el.textContent),
+            );
+            expect(clipped, game).toEqual([]);
+            expect(
+              await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+            ).toBeLessThanOrEqual(1);
           });
           Object.assign(snapshot[game].modes, previous);
         }

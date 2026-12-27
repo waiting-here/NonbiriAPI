@@ -175,7 +175,7 @@ function Lobby({
           {mode && <DuelTerms mode={mode} />}
         </div>
         <div className="likes-enqueue">
-          <GameActionBar cost={<GameMoney value={mode?.ticket ?? '0'} />}>
+          <GameActionBar cost={<GameMoney value={mode?.ticket ?? '0'} wrapThousands />}>
             <button
               type="button"
               className="likes-primary"

@@ -1078,6 +1078,9 @@
   font-weight: var(--nb-font-weight-semibold);
   color: var(--bid-muted);
 }
+.bid-modes .game-money {
+  white-space: normal;
+}
 .bid-modes strong {
   font-size: 1.1rem;
   font-variant-numeric: tabular-nums;
@@ -1398,11 +1401,6 @@
 
   .bid-modes button[aria-pressed='true'] {
     padding: calc(0.65rem - 1px);
-  }
-
-  .bid-modes .game-money {
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
 }
 

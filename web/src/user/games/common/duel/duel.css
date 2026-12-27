@@ -15,13 +15,16 @@
   color: var(--nb-color-text-muted);
 }
 .duel-rates > span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--nb-space-1);
-  white-space: nowrap;
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .duel-terms {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: var(--nb-space-1);
   border-block: 1px solid var(--nb-color-border);
   margin-block: var(--nb-space-3);
@@ -31,6 +34,9 @@
 }
 .duel-terms p {
   margin: 0;
+}
+.duel-terms .game-money {
+  white-space: normal;
 }
 .duel-terms p:last-child {
   font-size: var(--nb-font-size-xs);

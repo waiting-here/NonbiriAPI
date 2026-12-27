@@ -261,7 +261,7 @@
           "welfare": "Welfare",
           "thursday": "Thursday",
           "entryTicket": "Entry ticket",
-          "gameCreditsAreUsedFirstThenGeneral": "Game credits are used first, then general credits. The winner receives their principal in its original currencies and a general-credit prize. Draws and system cancellations refund both entrants. Each fee is calculated separately from the losing entry.",
+          "gameCreditsAreUsedFirstThenGeneral": "Game credits are used first, then general credits. The winner receives their principal in its original currencies and a general-credit prize. Both players get a full refund on a draw or if the system cancels the match. Each fee is calculated separately from the losing entry.",
           "serverRestarted": "Server restarted",
           "accountUnavailable": "Account unavailable",
           "aPlayerSurrendered": "A player surrendered",

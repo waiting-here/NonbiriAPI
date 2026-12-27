@@ -130,6 +130,7 @@
 /* Command readiness entry strip */
 .likes-entry-bar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.65rem;
   padding: 0.85rem min(4%, 1rem);
   margin-block: var(--nb-space-2) var(--nb-space-3);

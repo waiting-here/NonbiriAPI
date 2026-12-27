@@ -337,7 +337,7 @@ export function BiddingGame({
                     {text('bidding.tier')} {index + 1} {text('bidding.message2')}
                   </span>
                   <strong>
-                    <GameMoney value={config.modes[key]?.ticket ?? '0'} />
+                    <GameMoney value={config.modes[key]?.ticket ?? '0'} wrapThousands />
                   </strong>
                   <small>
                     {!entryProblem({ config, accepting }, key)
@@ -348,7 +348,7 @@ export function BiddingGame({
               ))}
             </div>
             {selected && <DuelTerms mode={selected} />}
-            <GameActionBar cost={<GameMoney value={selected?.ticket ?? '0'} />}>
+            <GameActionBar cost={<GameMoney value={selected?.ticket ?? '0'} wrapThousands />}>
               <button
                 type="button"
                 className="nb-btn nb-btn--primary"
