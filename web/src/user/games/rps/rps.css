@@ -301,6 +301,10 @@
   font-size: var(--nb-font-size-sm);
 }
 
+.rps-lobby-term:lang(zh) {
+  white-space: nowrap;
+}
+
 .rps-modes {
   container: rps-modes / inline-size;
   display: grid;
@@ -602,8 +606,27 @@
     grid-column: 1 / -1;
   }
 }
+@container user-shell (width < 12rem) {
+  .rps-page .game-actionbar[data-inline] > button {
+    padding-inline: 1%;
+  }
+}
 @container rps-modes (width < 14rem) {
+  .rps-modes > button > strong:lang(en) {
+    letter-spacing: -0.02em;
+  }
+  .rps-modes > button > :is(.nb-badge, .status-badge) {
+    padding-inline: min(4%, 0.5rem);
+    text-wrap: balance;
+  }
+  .rps-modes > button > span:has(.game-money) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.1rem;
+    text-wrap: balance;
+  }
   .rps-modes > button {
+    padding-inline: min(0.5rem, 1.5%);
     grid-template-columns: minmax(0, 1fr);
   }
   .rps-modes > button > :not(.game-hero) {

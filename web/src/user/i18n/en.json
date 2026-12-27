@@ -1591,7 +1591,7 @@
           "entry": "Entry amount",
           "insufficient": "Your available balance cannot cover this mode’s entry amount.",
           "queueTime": "Queue for up to {{seconds}} seconds",
-          "queue": "Join {{mode}} queue",
+          "queue": "Join <mode/> queue",
           "queueing": "Joining the queue…",
           "deathmatchReview": "Deathmatch uses the positive available balances of both wallets. You can lose the full amount. Confirm when you are ready to join.",
           "deathmatchConfirm": "I understand; join deathmatch",

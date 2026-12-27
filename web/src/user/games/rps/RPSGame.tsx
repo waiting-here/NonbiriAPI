@@ -10,6 +10,7 @@ import { GamePrivacyLink } from '../common/GamePrivacyControl';
 import { useQueryClient } from '@tanstack/react-query';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
 import { StatusBadge } from '@shared/components/ui/StatusBadge';
+import { Trans } from 'react-i18next';
 import { gameCopyKeys, useGameCopy } from '../copy';
 import { RankingText } from '../common/RankingText';
 import { GameRulesDialog, type GameRulesSection } from '../common/GameRulesDialog';
@@ -189,6 +190,35 @@ function RPSRules({
       sections={sections}
       onClose={onClose}
     />
+  );
+}
+
+const lobbyTerm = <span className="rps-lobby-term" />;
+
+function LobbyText({
+  name,
+  seconds,
+}: {
+  name: `rps.mode.${RPSMode}Help` | 'rps.base' | 'rps.entry' | 'rps.queueTime';
+  seconds?: number;
+}) {
+  return (
+    <Trans i18nKey={gameCopyKeys[name]} values={{ seconds }} components={{ term: lobbyTerm }} />
+  );
+}
+
+function LobbyModeName({ mode }: { mode: RPSMode }) {
+  const { text } = useGameCopy();
+  const name = text(`rps.mode.${mode}`);
+  const boundary = name.search(/match$/i);
+  return boundary > 0 ? (
+    <>
+      {name.slice(0, boundary)}
+      <wbr />
+      {name.slice(boundary)}
+    </>
+  ) : (
+    <span className="rps-lobby-term">{name}</span>
   );
 }
 
@@ -572,7 +602,9 @@ function Match({
       <Fold className="rps-economy" title={text('rps.economyDetails')}>
         <dl>
           <div>
-            <dt>{text('rps.base')}</dt>
+            <dt>
+              <LobbyText name="rps.base" />
+            </dt>
             <dd>
               <GameMoney value={state.ruleSnapshot.base} />
             </dd>
@@ -1542,17 +1574,29 @@ export function RPSGame() {
                   onClick={() => setSelectedMode(mode)}
                 >
                   <GameHero kind="rps" />
-                  <strong>{text(`rps.mode.${mode}`)}</strong>
-                  <span>{text(`rps.mode.${mode}Help`)}</span>
+                  <strong>
+                    <LobbyModeName mode={mode} />
+                  </strong>
+                  <span>
+                    <LobbyText name={`rps.mode.${mode}Help`} />
+                  </span>
                   {config ? (
                     <>
                       <span>
-                        {text('rps.base')}: <GameMoney value={config.base} />
+                        <span>
+                          <LobbyText name="rps.base" />:
+                        </span>{' '}
+                        <GameMoney wrapThousands value={config.base} />
                       </span>
                       <span>
-                        {text('rps.entry')}: <GameMoney value={commitment!} />
+                        <span>
+                          <LobbyText name="rps.entry" />:
+                        </span>{' '}
+                        <GameMoney wrapThousands value={commitment!} />
                       </span>
-                      <span>{text('rps.queueTime', { seconds: config.queueSeconds })}</span>
+                      <span>
+                        <LobbyText name="rps.queueTime" seconds={config.queueSeconds} />
+                      </span>
                     </>
                   ) : null}
                   <StatusBadge tone={open ? 'ok' : 'bad'}>
@@ -1575,6 +1619,7 @@ export function RPSGame() {
           <GameActionBar
             cost={
               <GameMoney
+                wrapThousands
                 value={
                   selectedConfig && available
                     ? queueCommitment(displayedMode, selectedConfig.base, available.total)
@@ -1599,7 +1644,15 @@ export function RPSGame() {
                   });
               }}
             >
-              {text('rps.queue', { mode: text(`rps.mode.${displayedMode}`) })}
+              <span>
+                <Trans
+                  i18nKey={gameCopyKeys['rps.queue']}
+                  components={{
+                    term: lobbyTerm,
+                    mode: <LobbyModeName mode={displayedMode} />,
+                  }}
+                />
+              </span>
             </button>
           </GameActionBar>
         </Card>
@@ -1639,7 +1692,10 @@ export function RPSGame() {
         {available ? <GamePayment payment={available} /> : null}
         {deathmatchCommitment ? (
           <p>
-            <strong>{text('rps.entry')}:</strong> <GameMoney value={deathmatchCommitment} />
+            <strong>
+              <LobbyText name="rps.entry" />:
+            </strong>{' '}
+            <GameMoney wrapThousands value={deathmatchCommitment} />
           </p>
         ) : null}
       </ConfirmDialog>

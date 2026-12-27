@@ -545,6 +545,11 @@
     0 6px 18px color-mix(in srgb, var(--nb-color-accent) 14%, transparent);
 }
 
+.linklink-spec-name:lang(zh),
+.linklink-spec-card__meta > span:last-child:lang(zh) {
+  word-break: keep-all;
+}
+
 .linklink-spec-card__head {
   display: flex;
   align-items: center;
@@ -858,6 +863,18 @@
 @container linklink-specs (width < 20rem) {
   .linklink-spec-card__head {
     flex-wrap: wrap;
+  }
+}
+@container linklink-specs (width < 12rem) {
+  .linklink-specs > button {
+    padding-inline: min(0.5rem, 3%);
+  }
+  .linklink-spec-card__meta .game-money {
+    white-space: normal;
+  }
+  .linklink-specs > button :is(.nb-badge, .status-badge) {
+    padding-inline: min(4%, 0.5rem);
+    text-wrap: balance;
   }
 }
 

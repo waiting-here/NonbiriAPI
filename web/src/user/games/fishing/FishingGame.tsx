@@ -1309,7 +1309,7 @@ export function FishingGame() {
                 >
                   <BaitEmblem bait={bait} />
                   <strong>{text(`fishing.bait.${bait}`)}</strong>
-                  <GameMoney value={prices?.[bait] ?? '0'} />
+                  <GameMoney wrapThousands value={prices?.[bait] ?? '0'} />
                 </button>
               ))}
             </div>
@@ -1367,7 +1367,7 @@ export function FishingGame() {
               <div>
                 <dt>{text(waitingForPrice ? 'fishing.price.before' : 'fishing.totalPrice')}</dt>
                 <dd>
-                  <GameMoney value={frozenTotal} />
+                  <GameMoney wrapThousands value={frozenTotal} />
                 </dd>
               </div>
             </dl>
@@ -1391,7 +1391,7 @@ export function FishingGame() {
                   )}
                 </span>
               ) : (
-                <GameMoney value={frozenTotal} />
+                <GameMoney wrapThousands value={frozenTotal} />
               )
             }
           >
@@ -1447,13 +1447,13 @@ export function FishingGame() {
               <div>
                 <dt>{text('fishing.price.before')}</dt>
                 <dd>
-                  <GameMoney value={priceReview.previous} />
+                  <GameMoney wrapThousands value={priceReview.previous} />
                 </dd>
               </div>
               <div>
                 <dt>{text('fishing.price.now')}</dt>
                 <dd>
-                  <GameMoney value={priceReview.total} />
+                  <GameMoney wrapThousands value={priceReview.total} />
                 </dd>
               </div>
             </dl>

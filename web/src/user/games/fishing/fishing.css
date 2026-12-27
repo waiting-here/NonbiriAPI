@@ -788,19 +788,6 @@
   height: 7px;
 }
 
-@container fishing-controls (width < 12rem) {
-  .fishing-choice-grid button {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .fishing-choice-grid button,
-  .fishing-count button {
-    padding-inline: 1.5%;
-  }
-  .fishing-choice-grid .game-money {
-    text-align: start;
-  }
-}
-
 /* Leaderboards & Pond Records */
 .fishing-board-switch {
   display: grid;
@@ -1224,6 +1211,34 @@
   to {
     opacity: 0;
     transform: rotate(var(--spark-angle)) translateY(-5rem) scale(1);
+  }
+}
+
+@container fishing-controls (width < 12rem) {
+  .fishing-choice-grid button {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fishing-choice-grid button,
+  .fishing-count button {
+    padding-inline: 1%;
+  }
+  .fishing-choice-grid .game-money {
+    text-align: start;
+  }
+  .fishing-count button {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: min(0.5rem, 4%);
+  }
+  .fishing-count button > span {
+    min-width: 0;
+  }
+  .fishing-entry-summary {
+    padding-inline: 2%;
+  }
+  .fishing-reward-note {
+    text-wrap: balance;
   }
 }
 

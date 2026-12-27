@@ -187,7 +187,7 @@ function SummaryCard({
         ) : null}
         <SummaryCrest completed={completed} />
         <p className="eyebrow">{text(`linklink.summary.${summary.terminalReason}`)}</p>
-        <h2>{text(`linklink.spec`, { spec: summary.spec })}</h2>
+        <h2 className="linklink-spec-name">{text(`linklink.spec`, { spec: summary.spec })}</h2>
       </div>
       <dl className="linklink-facts">
         <div className="linklink-facts__score">
@@ -613,7 +613,9 @@ export function LinkLinkGame() {
             <div className="linklink-heading">
               <div className="linklink-heading__main">
                 <div className="linklink-heading__title-row">
-                  <h2>{text('linklink.spec', { spec: state.spec })}</h2>
+                  <h2 className="linklink-spec-name">
+                    {text('linklink.spec', { spec: state.spec })}
+                  </h2>
                   {comboDisplay &&
                   comboDisplay.sessionID === state.sessionID &&
                   comboDisplay.count >= 2 ? (
@@ -766,10 +768,14 @@ export function LinkLinkGame() {
                 >
                   <div className="linklink-spec-card__head">
                     <SpecGridEmblem spec={value} />
-                    <strong>{text('linklink.spec', { spec: value })}</strong>
+                    <strong className="linklink-spec-name">
+                      {text('linklink.spec', { spec: value })}
+                    </strong>
                   </div>
                   <div className="linklink-spec-card__meta">
-                    <span>{valueSpec ? <GameMoney value={valueSpec.price} /> : '—'}</span>
+                    <span>
+                      {valueSpec ? <GameMoney wrapThousands value={valueSpec.price} /> : '—'}
+                    </span>
                     <span>
                       {valueSpec ? text('linklink.seconds', { seconds: valueSpec.seconds }) : '—'}
                     </span>
@@ -786,7 +792,7 @@ export function LinkLinkGame() {
               {text('linklink.lowBalance')}
             </p>
           ) : null}
-          <GameActionBar cost={<GameMoney value={spec?.price ?? '0'} />}>
+          <GameActionBar cost={<GameMoney wrapThousands value={spec?.price ?? '0'} />}>
             <button
               type="button"
               className="nb-btn nb-btn--primary"
@@ -824,8 +830,10 @@ export function LinkLinkGame() {
         }
       >
         <p>
-          <strong>{text('linklink.spec', { spec: selectedSpec })}</strong> ·{' '}
-          {spec ? <GameMoney value={spec.price} /> : null}
+          <strong className="linklink-spec-name">
+            {text('linklink.spec', { spec: selectedSpec })}
+          </strong>{' '}
+          · {spec ? <GameMoney wrapThousands value={spec.price} /> : null}
         </p>
       </ConfirmDialog>
       <ConfirmDialog

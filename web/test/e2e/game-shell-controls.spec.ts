@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { expect, test } from './test';
+import { expect, test, type Locator } from './test';
 import { expectWholeWords, withEnlargedView } from '../controls';
 import {
   collectConsoleViolations,
@@ -12,6 +12,35 @@ import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { catalogWire } from '../../src/user/games/likes/testCatalog';
 import { biddingHomeWire } from '../../src/user/games/bidding/testFixtures';
 import { blackjackWire } from '../../src/user/games/blackjack/testFixtures';
+
+async function expectGameAmounts(fees: Locator, expected: string) {
+  await expect(fees.first()).toBeVisible();
+  const clipped = await fees.evaluateAll(
+    (items, amount) =>
+      items
+        .filter((el) => {
+          const number = el.querySelector('.credit-number')!;
+          const lastDigits = number.querySelector('.credit-number__fraction')?.previousSibling;
+          if (!lastDigits || number.textContent !== amount) return true;
+          const range = document.createRange();
+          range.setStart(lastDigits, (lastDigits.textContent?.length ?? 0) - 3);
+          range.setEndAfter(number.querySelector('.credit-number__fraction')!);
+          const rows = Array.from(range.getClientRects()).filter((r) => r.width);
+          const frame = el.closest('button, p, .game-actionbar')!.getBoundingClientRect();
+          return (
+            new Set(rows.map((rect) => Math.round(rect.top))).size !== 1 ||
+            rows.some(
+              (r) =>
+                r.left < Math.max(0, frame.left) - 1 ||
+                r.right > Math.min(innerWidth, frame.right) + 1,
+            )
+          );
+        })
+        .map((el) => el.textContent),
+    expected,
+  );
+  expect(clipped).toEqual([]);
+}
 
 for (const width of [1440, 768, 390])
   for (const locale of ['en', 'zh'] as const) {
@@ -41,6 +70,11 @@ for (const width of [1440, 768, 390])
       );
       const snapshot = gamesSnapshotWire();
       snapshot.balance = '10000';
+      if (width === 390) {
+        snapshot.fishing.bait_prices.lure = '1234.125';
+        snapshot.linklink.specs['10x10'].price = '1234.125';
+        snapshot.rps.modes.standard.base = '1234.125';
+      }
       for (const game of ['bidding', 'likes'] as const) {
         snapshot[game].enabled = true;
         for (const [key, mode] of Object.entries(snapshot[game].modes)) {
@@ -307,6 +341,47 @@ for (const width of [1440, 768, 390])
           await withEnlargedView(page, 320, 'both', async () => {
             const start = bar.getByRole('button');
             await expectWholeWords(start, '[A-Za-z]{3,}|积分|票价|匹配|队列|开始');
+            if (game === 'fishing' || game === 'linklink' || game === 'rps') {
+              const choices = page.locator(
+                {
+                  fishing: '.fishing-choice-grid',
+                  linklink: '.linklink-specs',
+                  rps: '.rps-modes',
+                }[game],
+              );
+              const selected = choices.locator(
+                {
+                  fishing: '[data-bait="lure"]',
+                  linklink: '[data-spec="10x10"]',
+                  rps: '[data-mode="standard"]',
+                }[game],
+              );
+              await selected.press('Space');
+              await expect(selected).toHaveAttribute('aria-pressed', 'true');
+              await expectWholeWords(
+                choices.getByRole('button'),
+                '[A-Za-z]{3,}|[0-9]+|棋盘|时限|基础|积分|入场|底注|轮流|坐庄|标准|快速|模式|开放|生死斗',
+              );
+              const prices = selected.locator('.game-money');
+              await expect(prices).toHaveCount(game === 'rps' ? 2 : 1);
+              await expectGameAmounts(prices.first(), '1,234.125');
+              if (game === 'rps') await expectGameAmounts(prices.last(), '6,170.625');
+              await expectGameAmounts(
+                bar.locator('.game-money'),
+                game === 'rps' ? '6,170.625' : '1,234.125',
+              );
+              if (game === 'rps') {
+                await choices.locator('[data-mode="deathmatch"]').press('Space');
+                await expect(start).toHaveAccessibleName(
+                  locale === 'zh' ? '进入生死斗队列' : 'Join Deathmatch queue',
+                );
+                await expectWholeWords(start, '[A-Za-z]{3,}|进入|生死斗|队列');
+              }
+              expect(
+                await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+                game,
+              ).toBeLessThanOrEqual(1);
+            }
             await page.setViewportSize({ width: 640, height: 360 });
             await expect(start).toHaveCount(1);
             await expectWholeWords(start, '[A-Za-z]{3,}|积分|票价|匹配|队列|开始');
@@ -475,31 +550,7 @@ for (const width of [1440, 768, 390])
             await expectWholeWords(rates, '[A-Za-z]{3,}|[0-9]+(?:\\.[0-9]+)?%|平台|低保池|周四池');
             const fees = page.locator(':is(.bid-modes, .duel-terms, .game-actionbar) .game-money');
             await expect(fees).toHaveCount(game === 'likes' ? 2 : 5);
-            const clipped = await fees.evaluateAll((items) =>
-              items
-                .filter((el) => {
-                  const number = el.querySelector('.credit-number')!;
-                  const lastDigits = number.querySelector(
-                    '.credit-number__fraction',
-                  )?.previousSibling;
-                  if (!lastDigits || number.textContent !== '123,456.125') return true;
-                  const range = document.createRange();
-                  range.setStart(lastDigits, (lastDigits.textContent?.length ?? 0) - 3);
-                  range.setEndAfter(number.querySelector('.credit-number__fraction')!);
-                  const rows = Array.from(range.getClientRects()).filter((r) => r.width);
-                  const frame = el.closest('button, p, .game-actionbar')!.getBoundingClientRect();
-                  return (
-                    new Set(rows.map((rect) => Math.round(rect.top))).size !== 1 ||
-                    rows.some(
-                      (r) =>
-                        r.left < Math.max(0, frame.left) - 1 ||
-                        r.right > Math.min(innerWidth, frame.right) + 1,
-                    )
-                  );
-                })
-                .map((el) => el.textContent),
-            );
-            expect(clipped, game).toEqual([]);
+            await expectGameAmounts(fees, '123,456.125');
             expect(
               await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
             ).toBeLessThanOrEqual(1);
