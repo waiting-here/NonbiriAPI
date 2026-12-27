@@ -48,7 +48,7 @@
 
 /* Luminous Waterside Pond Stage */
 .fishing-stage {
-  container-type: inline-size;
+  container: fishing-water / inline-size;
   position: relative;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--nb-color-accent) 28%, var(--nb-color-border));
@@ -177,6 +177,7 @@
 /* Stage Phase HUD Capsule */
 .fishing-stage__label {
   position: absolute;
+  width: max-content;
   left: 50%;
   bottom: var(--nb-space-3);
   transform: translateX(-50%);
@@ -412,7 +413,10 @@
 }
 
 .fishing-totals {
+  container: fishing-totals / inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 0.45rem;
   margin: 0;
 }
@@ -432,9 +436,23 @@
 }
 
 .fishing-totals dt,
-.fishing-totals dd {
+.fishing-totals dd,
+.fishing-rake-details dt,
+.fishing-rake-details dd {
   min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   margin: 0;
+}
+
+.fishing-totals > div > dd:not(:has(.game-wallets)),
+.fishing-rake-details dd {
+  margin-inline-start: auto;
+  text-align: right;
+}
+
+.fishing-totals > div > dd:not(:has(.game-wallets)) {
+  font-size: clamp(14px, 13cqi, 1rem);
 }
 
 .fishing-totals dt {
@@ -496,9 +514,15 @@
 
 .fishing-section-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: start;
   justify-content: space-between;
-  gap: var(--nb-space-4);
+  gap: 0.25rem var(--nb-space-4);
+}
+
+.fishing-section-heading > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .fishing-section-heading h2,
@@ -509,7 +533,8 @@
 .fishing-reveal-counter {
   display: inline-flex;
   align-items: center;
-  padding: 0.2rem 0.65rem;
+  max-width: 100%;
+  padding: 0.2rem min(0.65rem, 4%);
   border: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-pill);
   background: var(--nb-color-surface-muted);
@@ -572,6 +597,8 @@
 }
 
 .fishing-outcome {
+  container: fishing-catch / inline-size;
+  min-width: 0;
   --nb-credit-fraction-color: var(--nb-color-text);
   position: relative;
   isolation: isolate;
@@ -605,7 +632,8 @@
   display: grid;
   place-items: center;
   width: 4.5rem;
-  height: 4.5rem;
+  max-width: 100%;
+  aspect-ratio: 1;
   padding: 0.25rem;
   border: 1px solid color-mix(in srgb, var(--catch-color) 32%, var(--nb-color-border));
   border-radius: var(--nb-radius-md);
@@ -618,18 +646,22 @@
 
 .fishing-outcome__meta {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 0.2rem;
   min-width: 0;
 }
 
 .fishing-outcome__payout {
+  min-width: 0;
   grid-column: 1 / -1;
   padding-top: 0.4rem;
   border-top: 1px solid color-mix(in srgb, var(--catch-color) 24%, var(--nb-color-border));
 }
 
-.fishing-outcome strong {
-  overflow-wrap: anywhere;
+.fishing-result .credit-number,
+.fishing-table-wrap .credit-number {
+  overflow-wrap: normal;
 }
 
 .fishing-outcome__payout > span {
@@ -671,12 +703,50 @@
   font-size: var(--nb-font-size-xs);
   font-weight: var(--nb-font-weight-semibold);
   line-height: 1.3;
-  padding: 0.1rem 0.48rem;
+  max-width: 100%;
+  padding: 0.1rem min(0.48rem, 4%);
   border: 1px solid color-mix(in srgb, var(--catch-color) 42%, var(--nb-color-border));
   border-radius: var(--nb-radius-pill);
   color: var(--nb-color-text);
   background: color-mix(in srgb, var(--catch-color) 18%, var(--nb-color-surface-raised));
-  white-space: nowrap;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+@container fishing-content (width < 21rem) {
+  .fishing-result.card {
+    padding-inline: min(3%, 0.65rem);
+  }
+  .fishing-outcome {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+    padding-inline: min(3%, 0.5rem);
+  }
+  .fishing-outcome__media,
+  .fishing-outcome .fishing-rarity-label {
+    justify-self: center;
+  }
+  .fishing-outcome__meta {
+    text-align: center;
+    justify-items: center;
+  }
+  .fishing-section-heading h2 {
+    text-wrap: balance;
+    hyphens: auto;
+    font-size: clamp(0.875rem, 12cqi, var(--nb-font-size-xl));
+  }
+}
+
+@container fishing-catch (width < 10rem) {
+  .fishing-outcome__payout {
+    text-align: center;
+  }
+  .fishing-outcome__payout > span {
+    font-size: min(1rem, 20cqi);
+  }
+  .fishing-rake-details dt {
+    text-align: left;
+  }
 }
 
 /* Stage Catch Spotlight */
@@ -719,6 +789,38 @@
   object-fit: contain;
   border-radius: var(--nb-radius-md);
   filter: drop-shadow(0 4px 12px rgb(10 24 44 / 0.34));
+}
+
+@container fishing-water (width < 20rem) {
+  .fishing-stage__label {
+    position: relative;
+    display: flex;
+    inset: auto;
+    transform: none;
+    margin: 3% auto;
+    padding: min(3%, 0.45rem) 4%;
+    max-width: 94%;
+    text-wrap: balance;
+    justify-content: center;
+    gap: 3%;
+    border-radius: var(--nb-radius-lg);
+    font-size: clamp(0.7rem, 9cqi, var(--nb-font-size-sm));
+  }
+  .fishing-stage__phase-icon {
+    width: 1em;
+    height: 1em;
+  }
+  .fishing-catch-celebration {
+    /* The water scene is 2:1. Keep the catch centred in it above the status. */
+    top: 25cqi;
+    left: 50%;
+    width: min(42cqi, 5rem);
+  }
+  .fishing-catch-celebration .fishing-art__label {
+    font-size: clamp(0.55rem, 8cqi, 0.875rem);
+    padding-inline: 4%;
+    max-inline-size: 165%;
+  }
 }
 
 .fishing-catch-halo {
@@ -853,6 +955,7 @@
 }
 
 .fishing-table-wrap {
+  container: fishing-board / inline-size;
   max-width: 100%;
   min-width: 0;
   overflow-x: auto;
@@ -892,24 +995,112 @@
   background: var(--nb-color-accent-soft);
 }
 
+/* On phones the rank labels the two cells below the table heading.
+   The shell and the board padding reduce the available space independently. */
+@container fishing-board (width < 29rem) {
+  .fishing-table-wrap thead {
+    display: none;
+  }
+  .fishing-table-wrap tr {
+    display: grid;
+    grid-template-columns: min(2.75rem, 19%) minmax(0, 1fr);
+    border-bottom: 1px solid var(--nb-color-border);
+  }
+  .fishing-table-wrap td {
+    min-width: 0;
+    padding: 0.4rem 2%;
+    border: 0;
+  }
+  .fishing-table-wrap td:first-child {
+    grid-row: span 2;
+  }
+  .fishing-table-wrap td:last-child {
+    grid-column: 2;
+    padding-top: 0;
+  }
+  .fishing-table-wrap .public-game-identity {
+    gap: min(0.5rem, 3cqi);
+  }
+  .fishing-table-wrap .public-game-identity__placeholder {
+    line-height: 1;
+  }
+  .fishing-board__catch {
+    flex-wrap: wrap;
+  }
+}
+
+@container fishing-board (width < 16rem) {
+  .fishing-table-wrap tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fishing-table-wrap td:first-child {
+    grid-row: auto;
+    padding-bottom: 0;
+  }
+  .fishing-table-wrap td:first-child::before {
+    content: '#';
+  }
+  .fishing-table-wrap td:nth-child(2) {
+    padding-block: 0.14rem;
+  }
+  .fishing-table-wrap td:last-child {
+    grid-column: 1 / -1;
+  }
+  .fishing-table-wrap .public-game-identity {
+    flex-wrap: wrap;
+  }
+  .fishing-table-wrap .public-game-identity__name {
+    flex: 1 1 8ch;
+  }
+  .fishing-table-wrap .public-game-identity__name,
+  .fishing-board__catch {
+    hyphens: auto;
+  }
+}
+
 .fishing-rake-details {
+  container: fishing-rake / inline-size;
+  min-width: 0;
   margin-block: 0.65rem;
   font-size: var(--nb-font-size-sm);
 }
 
-.fishing-rake-details summary {
-  cursor: pointer;
+.fishing-rake-details summary,
+.fishing-rake-details .nb-fold__body {
+  padding-inline: min(0.7rem, 4%);
+  gap: min(0.5rem, 4%);
+}
+.fishing-rake-details .nb-fold__body {
+  font-size: clamp(0.65rem, 9cqi, var(--nb-font-size-sm));
+}
+.fishing-rake-details .nb-fold__title strong {
+  font-size: clamp(0.53rem, 8.7cqi, var(--nb-font-size-sm));
+  text-wrap: balance;
+  hyphens: auto;
+}
+
+@container fishing-rake (width < 13rem) {
+  .fishing-rake-details > summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    padding: min(4%, 0.56rem);
+    text-align: center;
+  }
+  .fishing-rake-details > summary::after {
+    margin: 0 auto;
+  }
 }
 
 .fishing-rake-details dl {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   margin-block: var(--nb-space-2);
 }
 
 .fishing-rake-details dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+  font-size: clamp(14px, 12cqi, 1em);
 }
 
 .fishing-gift-source,
@@ -921,7 +1112,7 @@
 .fishing-outcome > .fishing-gift-source {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: var(--nb-space-1);
   color: var(--nb-color-text-muted);
   font-size: var(--nb-font-size-xs);
@@ -938,8 +1129,28 @@
 
 .fishing-pond-return {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   justify-items: start;
   gap: var(--nb-space-2);
+}
+
+.fishing-pond-return .nb-btn {
+  min-width: min(100%, 44px);
+  max-width: 100%;
+  min-height: max(44px, 1.65em);
+  padding: 0.45em min(0.75rem, 4%);
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.fishing-pond-return .nb-btn:lang(zh) {
+  word-break: keep-all;
+}
+@container fishing-content (width < 22rem) {
+  .fishing-pond-return .nb-btn {
+    font-size: clamp(0.66rem, 10cqi, 1rem);
+  }
 }
 
 .fishing-pond-batch-return {
@@ -977,11 +1188,21 @@
   white-space: nowrap;
 }
 
-.fishing-gift-source .public-game-identity__name,
-.fishing-pond-board .public-game-identity__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+:is(.fishing-gift-source, .fishing-pond-board) .public-game-identity {
+  flex-wrap: wrap;
+  gap: min(0.5rem, 3%);
+}
+:is(.fishing-gift-source, .fishing-pond-board) .public-game-identity__name {
+  flex: 1 1 8ch;
+}
+:is(.fishing-gift-source, .fishing-pond-board) .public-game-identity__placeholder {
+  line-height: 1;
+}
+
+@container fishing-content (width < 30rem) {
+  .fishing-pond-board .nb-table-wrap {
+    container: nb-card-table / inline-size;
+  }
 }
 
 .fishing-pond-disclosure .game-privacy-control {
@@ -1082,26 +1303,8 @@
   .fishing-choice-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.2rem), 1fr));
   }
-  .fishing-table-wrap thead {
-    display: none;
-  }
-  .fishing-table-wrap tr {
-    display: grid;
-    grid-template-columns: 2.5rem minmax(0, 1fr);
-    border-bottom: 1px solid var(--nb-color-border);
-  }
-  .fishing-table-wrap td {
-    border: 0;
-  }
-  .fishing-table-wrap td:first-child {
-    grid-row: span 2;
-  }
-  .fishing-table-wrap td:last-child {
-    grid-column: 2;
-    padding-top: 0;
-  }
   .fishing-outcomes {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .fishing-section-heading {
     align-items: center;
@@ -1226,10 +1429,15 @@
     text-align: start;
   }
   .fishing-count button {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    column-gap: min(0.5rem, 4%);
+    gap: min(0.5rem, 3%);
+  }
+  .fishing-count button:lang(zh) {
+    word-break: keep-all;
+    font-size: min(1rem, 17cqi);
+  }
+  .fishing-count__icon {
+    width: 1em;
+    height: 1em;
   }
   .fishing-count button > span {
     min-width: 0;

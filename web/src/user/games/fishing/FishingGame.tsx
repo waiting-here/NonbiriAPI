@@ -380,14 +380,14 @@ function RakeDetails({ gross, rake }: { readonly gross: string; readonly rake: F
         <div>
           <dt>{text('fishing.rake.gross')}</dt>
           <dd>
-            <GameMoney value={gross} />
+            <GameMoney value={gross} wrapThousands />
           </dd>
         </div>
         {(['platform', 'welfare', 'thursday'] as const).map((kind) => (
           <div key={kind}>
             <dt>{text(`fishing.rake.${kind}`)}</dt>
             <dd>
-              <GameMoney value={rake[kind]} />
+              <GameMoney value={rake[kind]} wrapThousands />
             </dd>
           </div>
         ))}
@@ -485,6 +485,7 @@ function ResultPanel({
               <div className="fishing-outcome__payout">
                 <span>
                   <CreditText
+                    wrapThousands
                     i18nKey="user.games.copy.fishing.reward"
                     amounts={{ amount: formatCredits(outcome.netReward) }}
                   />
@@ -521,7 +522,7 @@ function ResultPanel({
                   ) : label === 'balance' ? (
                     <GameWallets wallets={result} />
                   ) : (
-                    <GameMoney value={value} />
+                    <GameMoney value={value} wrapThousands />
                   )}
                 </dd>
               </div>
@@ -660,7 +661,10 @@ function LeaderboardCard({
                   </span>
                 ) : (
                   <>
-                    <CreditNumber value={formatCredits((row as FishingTotalRow).totalCredits)} />{' '}
+                    <CreditNumber
+                      value={formatCredits((row as FishingTotalRow).totalCredits)}
+                      wrapThousands
+                    />{' '}
                     {text('common.credits')}
                   </>
                 );
@@ -801,6 +805,7 @@ export function FishingGame() {
         title: text('fishing.result.title'),
         message: (
           <CreditText
+            wrapThousands
             i18nKey="user.games.copy.fishing.netReceived"
             amounts={{ amount: formatCredits(result.netPayoutTotal) }}
           />

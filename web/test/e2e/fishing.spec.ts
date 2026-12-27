@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import {
   assertNoSensitiveBrowserPersistence,
   collectConsoleViolations,
@@ -1273,6 +1274,49 @@ for (const theme of ['light', 'dark'] as const)
       ).toBeEnabled();
       await batchAction.scrollIntoViewIfNeeded();
       await capture('batch-mixed');
+      if (width === 390) {
+        await withEnlargedView(page, 320, 'both', async () => {
+          const actions = page.locator('.fishing-pond-return button');
+          await expectWholeWords(actions, '投回|放生|池塘');
+          const buttons = await actions.evaluateAll((items) =>
+            items.map((item) => {
+              const r = item.getBoundingClientRect();
+              const frame = item.parentElement!.getBoundingClientRect();
+              return (
+                r.left >= frame.left - 1 &&
+                r.right <= frame.right + 1 &&
+                r.height <= innerHeight &&
+                item.scrollWidth <= item.clientWidth + 1
+              );
+            }),
+          );
+          expect(buttons).toEqual([true, true, true, true, true]);
+          const detail = caught.first().locator('.fishing-rake-details');
+          await detail.locator('summary').click();
+          await expect(detail.locator('dl')).toBeVisible();
+          await expect(detail.locator('dd')).toHaveCount(4);
+          await detail.locator('summary').press('Space');
+          await expect(detail.locator('dl')).not.toBeVisible();
+          const table = page.locator('.fishing-table-wrap');
+          await expect(table.locator('tbody tr')).toHaveCount(3);
+          const outside = await page.locator('.fishing-page').evaluate((page) => {
+            const entries = page.querySelectorAll(
+              '.fishing-outcome, .fishing-outcome__meta, .fishing-rake-details, .fishing-table-wrap, .fishing-table-wrap td, .public-game-identity, .public-game-identity__name',
+            );
+            return Array.from(entries)
+              .filter(
+                (item) =>
+                  item.scrollWidth > item.clientWidth + 1 ||
+                  item.getBoundingClientRect().right > innerWidth + 1,
+              )
+              .map((item) => item.className || item.tagName);
+          });
+          expect(outside).toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(
+            0,
+          );
+        });
+      }
       const junk = page.locator('.fishing-outcome[data-ordinal="0"]');
       await junk.getByRole('button', { name: '投回池塘', exact: true }).click();
       await expect(junk.getByRole('alert')).toContainText('还没查到结果');
