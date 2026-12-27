@@ -5,6 +5,48 @@ import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './s
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 
+async function checkThemeRewards(page: Page) {
+  await page.getByRole('tab', { name: '主题回忆' }).click();
+  const themes = page.locator('.gacha-theme');
+  for (const width of [320, 920]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      await expectControlsInFrame(themes.locator('.gacha-theme__reward'), '.gacha-theme');
+      await expectControlsInFrame(
+        themes.locator('.gacha-theme__reward button'),
+        '.gacha-theme__reward',
+      );
+      await expectWholeWords(themes.locator('button'), '领取|奖励|集齐|解锁|欣赏|插画');
+      const coverTitles = themes.locator('.gacha-theme__image > span');
+      const covered = await coverTitles.evaluateAll(
+        (nodes) =>
+          nodes.filter((label) => {
+            const image = label.parentElement!.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const rect = range.getBoundingClientRect();
+            return rect.top < image.top - 1 || rect.bottom > image.bottom + 1;
+          }).length,
+      );
+      expect(covered).toBe(0);
+      const members = themes.locator('.gacha-theme__members button');
+      const smallest = await members.evaluateAll((nodes) =>
+        Math.min(...nodes.map((btn) => btn.clientWidth)),
+      );
+      expect(smallest).toBeGreaterThanOrEqual(32);
+    });
+  }
+  const complete = themes.filter({ has: page.locator('.gacha-theme__image:enabled') }).first();
+  await expect(complete.getByRole('button', { name: '领取奖励' })).toBeEnabled();
+  await expect(complete.locator('.gacha-theme__credits')).toContainText('10,000');
+  const locked = themes.filter({ has: page.locator('.gacha-theme__image:disabled') }).first();
+  await expect(locked.getByRole('button', { name: '待集齐' })).toBeDisabled();
+  const character = locked.locator('.gacha-theme__members button').last();
+  await character.click();
+  await expect(page.locator('.gacha-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(character).toBeFocused();
+}
+
 async function checkAlbumTiles(page: Page) {
   const tiles = page.locator('.gacha-collection .gacha-catalog > .gacha-card');
   await expect(tiles.first()).toBeVisible();
@@ -279,6 +321,7 @@ for (const mode of ['light', 'dark'])
       if (mode === 'light' && width === 390) {
         await checkCollectionFilters(page);
         await checkAlbumTiles(page);
+        await checkThemeRewards(page);
       }
       await page.getByRole('tab', { name: '心动时刻', exact: true }).click();
       const picker = page.locator('.nb-moment-picker');

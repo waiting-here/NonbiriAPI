@@ -213,7 +213,15 @@ export function Collection({
                     {!complete && (
                       <span>
                         <Icon name="shield" />
-                        {t('集齐后解锁插画', 'Complete the theme to reveal')}
+                        {english ? (
+                          'Complete the theme to reveal'
+                        ) : (
+                          <span>
+                            集齐后
+                            <wbr />
+                            解锁插画
+                          </span>
+                        )}
                         <strong>
                           {collected} / {members.length}
                         </strong>
@@ -228,7 +236,9 @@ export function Collection({
                   </button>
                   <div className="gacha-theme__body">
                     <ArtworkBadge artworkKey={'illustration:' + theme.id} />
-                    <ArtworkUnavailable artworkKey={'illustration:' + theme.id} />
+                    <span className="sr-only">
+                      <ArtworkUnavailable artworkKey={'illustration:' + theme.id} />
+                    </span>
                     <span className="gacha-eyebrow">
                       {theme.rarity} ·{' '}
                       {theme.source === 'permanent'
@@ -242,9 +252,25 @@ export function Collection({
                     {theme.appearance && (
                       <p className="gacha-appearance-reward">
                         <Icon name="spark" />
-                        {complete
-                          ? t('主题装扮已解锁', 'Appearance unlocked')
-                          : t('获得即解锁同名站点装扮', 'Collect to unlock its site appearance')}
+                        {complete ? (
+                          english ? (
+                            'Appearance unlocked'
+                          ) : (
+                            <span>
+                              主题装扮
+                              <wbr />
+                              已解锁
+                            </span>
+                          )
+                        ) : english ? (
+                          'Collect to unlock its site appearance'
+                        ) : (
+                          <span>
+                            获得即解锁
+                            <wbr />
+                            同名站点装扮
+                          </span>
+                        )}
                       </p>
                     )}
                     <div className="gacha-theme__members">

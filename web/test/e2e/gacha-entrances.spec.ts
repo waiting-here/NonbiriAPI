@@ -4,6 +4,7 @@ import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './s
 import { USER_ORIGIN } from './ports';
 import { loanActivity } from '../fixtures/loans';
 import { gachaSnapshot } from '../fixtures/gacha';
+import { expectControlsInFrame, withEnlargedView } from '../controls';
 
 type Locator = ReturnType<Page['locator']>;
 const defaultRules = {
@@ -547,6 +548,38 @@ test('disabled R-18 policy keeps the banner placeholder while its text link stil
   await expect(page).toHaveURL(USER_ORIGIN + '/activities/gacha?pool=' + ratedEntrance.id);
   await expect(page.locator('#gacha-pool-title')).toHaveText(ratedEntrance.name_en);
   await expect(page.locator('.gacha-banner__art img')).toHaveCount(0);
+  await page
+    .getByRole('tab', { name: /^Collection/ })
+    .first()
+    .click();
+  const blocked = page.locator('.gacha-catalog .gacha-card:has(.nb-artwork-placeholder)');
+  await expect(blocked).toHaveCount(2);
+  for (const width of [390, 320]) {
+    const inspect = async () => {
+      await expect(blocked.locator('img')).toHaveCount(0);
+      const notices = blocked.locator('.nb-artwork-placeholder small');
+      await expectControlsInFrame(notices, '.gacha-card');
+      const covered = await notices.evaluateAll(
+        (nodes) =>
+          nodes.filter((note) => {
+            const tile = note.closest('.gacha-card')!;
+            const box = note.getBoundingClientRect();
+            const badge = tile.querySelector('.nb-artwork-badge')!.getBoundingClientRect();
+            const caption = tile.querySelector('.gacha-card__footer')!.getBoundingClientRect();
+            return box.height === 0 || box.top < badge.bottom - 1 || box.bottom > caption.top + 1;
+          }).length,
+      );
+      expect(covered).toBe(0);
+    };
+    if (width === 320) await withEnlargedView(page, width, 'both', inspect);
+    else await inspect();
+  }
+  await page.getByRole('tab', { name: 'Theme memories' }).click();
+  await withEnlargedView(page, 320, 'both', async () => {
+    const badges = page.locator('.gacha-theme__members .nb-artwork-badge');
+    await expect(badges).toHaveCount(2);
+    await expectControlsInFrame(badges, 'button');
+  });
   expect(enters()).toBe(1);
   guard.assertNone();
 });

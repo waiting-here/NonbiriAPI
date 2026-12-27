@@ -1068,6 +1068,7 @@
 }
 .gacha-theme__reward {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--nb-space-3);
   align-items: center;
   justify-content: space-between;
@@ -2030,8 +2031,201 @@
   }
 }
 
-.gacha-theme__credits {
-  white-space: nowrap;
+.gacha-collection .gacha-theme {
+  container: album-theme / inline-size;
+}
+.gacha-theme__members {
+  flex-wrap: wrap;
+  gap: min(2cqi, var(--nb-space-2));
+}
+.gacha-theme__members button {
+  flex: 0 0 clamp(36px, 17%, 48px);
+  display: grid;
+  place-items: center;
+}
+.gacha-theme__reward > span {
+  min-width: 0;
+  max-width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gacha-theme__reward .gacha-theme__credits {
+  white-space: normal;
+}
+@container gacha-shell (width < 46rem) {
+  .gacha-themes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container album-theme (width < 30rem) {
+  .gacha-theme__reward {
+    flex-direction: column;
+    align-items: start;
+  }
+  .gacha-theme__body {
+    padding-inline: 4%;
+  }
+  .gacha-theme__image:disabled {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    aspect-ratio: auto;
+    min-height: 56cqi;
+  }
+  .gacha-theme__image:disabled > img {
+    inset: 0;
+    position: absolute;
+  }
+  .gacha-theme__image:disabled > span {
+    position: relative;
+    height: 100%;
+    padding: 0.5rem 2%;
+    gap: 0.25rem;
+    text-wrap: balance;
+  }
+  .gacha-theme__image .gacha-theme__unlocked {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 2%;
+  }
+}
+@container album-theme (width < 14rem) {
+  .gacha-theme__image:enabled {
+    aspect-ratio: auto;
+  }
+  .gacha-theme__image:enabled > img {
+    display: block;
+    height: auto;
+  }
+  .gacha-theme__image .gacha-theme__unlocked {
+    position: relative;
+  }
+  .gacha-theme__body :is(h3, p, .nb-btn, strong),
+  .gacha-theme__image > span,
+  .gacha-theme__image > span strong {
+    font-size: clamp(var(--nb-font-size-xs), 14cqi, var(--nb-font-size-sm));
+    letter-spacing: normal;
+  }
+  .gacha-theme__body {
+    padding-inline: 2%;
+  }
+  .gacha-theme__body .gacha-eyebrow {
+    letter-spacing: normal;
+  }
+}
+
+.gacha-theme__members button img {
+  position: absolute;
+  inset: 0;
+}
+.gacha-theme__reward .gacha-theme__credits {
+  text-wrap: balance;
+}
+
+.gacha-theme__reward strong:lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.gacha-theme__body .gacha-eyebrow:lang(zh) {
+  word-break: keep-all;
+}
+
+.gacha-theme__body .gacha-appearance-reward {
+  flex-wrap: wrap;
+}
+.gacha-theme__body .gacha-appearance-reward span:lang(zh) {
+  word-break: keep-all;
+}
+.gacha-theme__image:disabled > span > span:lang(zh) {
+  word-break: keep-all;
+}
+
+@container album-theme (width < 12rem) {
+  .gacha-theme__body .gacha-appearance-reward {
+    display: block;
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+  .gacha-theme__body .gacha-appearance-reward svg {
+    display: block;
+    margin: 0 auto;
+  }
+}
+
+.gacha-app .gacha-theme .nb-btn {
+  white-space: normal;
+  padding-inline: min(0.8rem, 4cqi);
+  min-width: 0;
+  max-width: 100%;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.gacha-theme__body > .nb-artwork-badge {
+  margin-inline-end: 0.5em;
+}
+
+:is(.gacha-catalog, .gacha-card-info) .gacha-card .gacha-art:has(.nb-artwork-placeholder) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  aspect-ratio: auto;
+  flex: 1 0 auto;
+}
+:is(.gacha-catalog, .gacha-card-info) .gacha-card .nb-artwork-placeholder {
+  height: auto;
+  min-height: 0;
+  padding: max(5rem, 72px) 3% 0.6rem;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+:is(.gacha-catalog, .gacha-card-info) .gacha-card .nb-artwork-placeholder > :is(strong, span) {
+  display: none;
+}
+:is(.gacha-catalog, .gacha-card-info) .gacha-card:has(.nb-artwork-placeholder) .gacha-card__footer {
+  position: relative;
+  width: 100%;
+  background: #112f2a;
+  padding-top: 0.6rem;
+}
+
+.gacha-dialog .gacha-spotlight__stage:has(.nb-artwork-placeholder) .gacha-art {
+  aspect-ratio: auto;
+}
+.gacha-dialog .gacha-spotlight__stage:has(.nb-artwork-placeholder) .gacha-spotlight__caption {
+  position: relative;
+  padding: 0.6rem 2%;
+  background: #112f2a;
+}
+.gacha-dialog .gacha-spotlight__stage .nb-artwork-placeholder :is(strong, span) {
+  display: none;
+}
+.gacha-dialog :is(.gacha-spotlight__stage, .gacha-dialog__inner) .nb-artwork-placeholder {
+  height: auto;
+  min-width: 0;
+  padding-inline: 3%;
+  text-wrap: balance;
+}
+.gacha-theme__members button:has(.nb-artwork-badge) {
+  flex: 0 0 max(48px, 3rem);
+  height: max(56px, 3.5rem);
+}
+.gacha-theme__members button > .nb-artwork-badge {
+  top: 0;
+  bottom: auto;
+}
+.gacha-theme .gacha-theme__image:has(.nb-artwork-placeholder) {
+  aspect-ratio: auto;
+  display: flex;
+  flex-direction: column;
+}
+.gacha-theme .gacha-theme__image:has(.nb-artwork-placeholder) > span {
+  position: relative;
+  width: 100%;
+  height: auto;
+  padding: 0.45rem 2%;
+}
+.gacha-theme .gacha-theme__image > .nb-artwork-placeholder {
+  display: grid;
+  text-wrap: balance;
 }
 .gacha-pool-single {
   display: inline-flex;
