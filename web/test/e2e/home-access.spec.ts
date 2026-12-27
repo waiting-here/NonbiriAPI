@@ -520,12 +520,23 @@ for (const locale of ['en', 'zh'] as const) {
       await expect(instructions).toBeFocused();
     });
     expect(await page.evaluate(() => localStorage.getItem('nb.onboarding.1.client'))).toBe('1');
-    await page
-      .getByRole('button', { name: locale === 'zh' ? '复制API 地址' : 'Copy API address' })
-      .click();
-    expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(
-      `${USER_ORIGIN}/v1`,
-    );
+    await withEnlargedView(page, 320, 'page', async () => {
+      const address = page.locator('#client .home-address-copy');
+      const value = address.locator('code');
+      const copy = address.getByRole('button', {
+        name: locale === 'zh' ? '复制API 地址' : 'Copy API address',
+      });
+      await copy.click();
+      await expect(copy).toHaveText(locale === 'zh' ? '已复制' : 'Copied');
+      await expect(value).toHaveText(`${USER_ORIGIN}/v1`);
+      await expectControlsInFrame(address.locator('button, code'), '.home-address-copy');
+      expect((await value.boundingBox())!.width).toBeGreaterThan(
+        (await address.boundingBox())!.width * 0.8,
+      );
+      expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(
+        `${USER_ORIGIN}/v1`,
+      );
+    });
     await capture(page, 'api-existing', locale, metrics);
     const picker = page.getByRole('button', {
       name: locale === 'zh' ? '选择模型' : 'Choose a model',
