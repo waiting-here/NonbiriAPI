@@ -1,3 +1,4 @@
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { penaltyPage } from '../fixtures/penalties';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
 import { mkdirSync } from 'node:fs';
@@ -312,10 +313,52 @@ for (const { station, design } of [
           await expect(deletion).toContainText(target.username);
           await expect(deletion).toContainText('#7');
           if (width === 390) await expectReadableConfirmation(page, deletion, 'deletion');
-          await expect(deletion.getByLabel(copy.elevatedPassword)).toBeVisible();
-          await expect(
-            deletion.getByRole('button', { name: copy.deleteConfirm, exact: true }),
-          ).toBeDisabled();
+          const password = deletion.getByLabel(copy.elevatedPassword);
+          const remove = deletion.getByRole('button', { name: copy.deleteConfirm, exact: true });
+          await expect(password).toBeVisible();
+          await expect(remove).toBeDisabled();
+          if (width === 390) {
+            for (const phone of [320, 390]) {
+              await withEnlargedView(page, phone, 'both', async () => {
+                await expectWholeWords(remove, '永久|删除|用户');
+                await password.focus();
+                await expect(password).toBeInViewport({ ratio: 0.99 });
+                expect(
+                  await deletion.evaluate((box) => {
+                    const bounds = box.getBoundingClientRect();
+                    const fields = Array.from(
+                      box.querySelectorAll<HTMLElement>('.nb-field, .nb-field > *'),
+                    );
+                    return (
+                      fields.length >= 4 &&
+                      fields.every((field) => {
+                        const rect = field.getBoundingClientRect();
+                        return (
+                          rect.left >= bounds.left - 1 &&
+                          rect.right <= bounds.right + 1 &&
+                          field.scrollWidth <= field.clientWidth + 1
+                        );
+                      })
+                    );
+                  }),
+                ).toBe(true);
+                await password.fill('fixture only');
+                await expect(remove).toBeEnabled();
+                await page.keyboard.press('Tab');
+                await expect(
+                  deletion.getByRole('button', {
+                    name: language === 'zh' ? '取消' : 'Cancel',
+                    exact: true,
+                  }),
+                ).toBeFocused();
+                await page.keyboard.press('Escape');
+                await expect(deletion).toHaveCount(0);
+                await page.getByRole('button', { name: copy.delete, exact: true }).click();
+                await expect(password).toHaveValue('');
+                await expect(remove).toBeDisabled();
+              });
+            }
+          }
           await deletion
             .getByRole('button', { name: language === 'zh' ? '取消' : 'Cancel', exact: true })
             .click();

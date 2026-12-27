@@ -609,6 +609,8 @@
 
 .nb-field {
   display: grid;
+  /* An input's intrinsic width must not set the width of other rows. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   min-width: 0;
 }
@@ -669,6 +671,8 @@
 }
 .nb-field__label {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: baseline;
   gap: var(--nb-space-2);
   font-weight: 600;
