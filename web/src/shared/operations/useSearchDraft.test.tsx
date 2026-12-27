@@ -24,6 +24,15 @@ function SearchForm() {
       </button>
       <button onClick={() => setParams({})}>Clear</button>
       <button
+        onClick={() => {
+          setDraft('');
+          setAccount('');
+          setParams({});
+        }}
+      >
+        Reset
+      </button>
+      <button
         onClick={() =>
           setParams((current) => {
             current.set('page', '2');
@@ -60,6 +69,50 @@ const applied = (expected: string) =>
   waitFor(() => expect(screen.getByRole('status').textContent).toBe(expected));
 
 describe('edits during search navigation', () => {
+  it('recovers filters after an immediate reset and Back, then accepts a second reset', async () => {
+    const { channel, account, click } = show();
+    await act(async () => {
+      click('Reset');
+      click('Back');
+    });
+    await applied('ocean/7/1');
+    expect(channel).toHaveValue('ocean');
+    expect(account).toHaveValue('7');
+    click('Reset');
+    await applied('//1');
+    expect(channel).toHaveValue('');
+    expect(account).toHaveValue('');
+  });
+
+  it('preserves unsubmitted text when only a page change was undone', async () => {
+    const { channel, account, click } = show();
+    type(channel, 'in progress');
+    await act(async () => {
+      click('Page');
+      click('Back');
+    });
+    await applied('ocean/7/1');
+    expect(channel).toHaveValue('in progress');
+    expect(account).toHaveValue('7');
+    click('Page');
+    await applied('ocean/7/2');
+    expect(channel).toHaveValue('in progress');
+  });
+
+  it('keeps the next ordinary search independent of a canceled replacement', async () => {
+    const { channel, account, click } = show();
+    type(channel, 'reef');
+    await act(async () => {
+      click('Search');
+      click('Back');
+    });
+    await applied('ocean/7/1');
+    expect(channel).toHaveValue('ocean');
+    type(account, '13');
+    click('Search');
+    await applied('ocean/13/1');
+  });
+
   it('keeps typing after submission without applying the new text until the next search', async () => {
     const { channel, account, click } = show();
     type(channel, '  coral  ');
