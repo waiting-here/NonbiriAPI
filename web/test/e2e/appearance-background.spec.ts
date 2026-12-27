@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { expectWholeWords, withEnlargedView } from '../controls';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import {
   collectConsoleViolations,
@@ -186,6 +186,73 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         }
         guard.assertNone();
       });
+
+for (const lang of ['zh', 'en']) {
+  test('enlarged appearance controls, locks and save in ' + lang, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((locale) => localStorage.setItem('nb.lang', locale), lang);
+    await appearanceFixtures(page, 'wandering', 'cover:h', 'user');
+    const state = {
+      selected: 'wandering',
+      unlocked: ['default', 'wandering', 'celestial'],
+      visible: ['default', 'wandering', 'celestial', 'amber'],
+      updated_at: 1,
+    };
+    const saves: string[] = [];
+    await page.route('**/api/appearance', (route) => {
+      if (route.request().method() === 'POST') {
+        state.selected = route.request().postDataJSON().selected;
+        saves.push(state.selected);
+      }
+      return route.fulfill({ json: state });
+    });
+    await page.goto(USER_ORIGIN + '/activities');
+    const open = page.getByRole('button', {
+      name: lang === 'zh' ? '装扮' : 'Appearance',
+      exact: true,
+    });
+    await open.click();
+    const panel = page.locator('.nb-sheet:has(.nb-appearance-options)');
+    const select = panel.locator('select.theme-select');
+    const save = panel.locator('.nb-sheet__foot button');
+    await expect(panel.locator('[data-preview="amber"] input')).toBeDisabled();
+    for (const width of [320, 540, 820, 1200]) {
+      await withEnlargedView(page, width, 'both', async () => {
+        await expectControlsInFrame(
+          panel.locator(
+            '.nb-sheet__head, .nb-sheet__body, .nb-appearance-option, .nb-seg, .nb-sheet__foot button',
+          ),
+          '.nb-sheet',
+        );
+        await expectControlsInFrame(
+          panel.locator('.nb-appearance-option__copy'),
+          '.nb-appearance-option',
+        );
+        await expectWholeWords(
+          panel.locator(
+            '.nb-sheet__title, .nb-seg label, .nb-appearance-setting > strong, .nb-appearance-option__copy, .nb-sheet__foot button, .nb-background-view-in-sheet:visible',
+          ),
+          '[A-Za-z]{3,}|已选择|跟随系统|均衡|应用装扮|欣赏背景',
+        );
+      });
+    }
+    await withEnlargedView(page, 320, 'both', async () => {
+      await select.selectOption('dark');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await panel.getByText(lang === 'zh' ? '静态画面' : 'Still image', { exact: true }).click();
+      await panel.getByText(lang === 'zh' ? '最高' : 'Highest', { exact: true }).click();
+      await panel.getByText(lang === 'zh' ? '均衡' : 'Balanced', { exact: true }).click();
+      await panel.locator('[data-preview="celestial"] input').check();
+      expect(saves).toEqual([]);
+      await save.scrollIntoViewIfNeeded();
+      await expect(save).toBeInViewport({ ratio: 0.99 });
+      await save.click();
+      await expect(panel).toHaveCount(0);
+      await expect(page.locator('html')).toHaveAttribute('data-appearance', 'celestial');
+      expect(saves).toEqual(['celestial']);
+    });
+  });
+}
 
 test('looking at the current background preserves the unconfirmed appearance until dismissal', async ({
   page,

@@ -158,12 +158,27 @@
   }
 
   .nb-sheet__head {
-    gap: 2dvw;
-    padding-inline: 3dvw;
+    flex-wrap: wrap-reverse;
+    gap: min(2cqi, var(--nb-space-2));
+    padding-inline: 3%;
+  }
+
+  .nb-sheet__title {
+    flex: 1 0 min(100%, 8rem);
   }
 
   .nb-sheet__close {
-    width: clamp(44px, 15dvw, 2.5rem);
+    margin-inline-start: auto;
+    width: clamp(44px, 15cqi, 2.5rem);
+    min-height: clamp(44px, 15cqi, 2.5rem);
+  }
+
+  .nb-sheet__foot {
+    padding-inline: 3%;
+  }
+
+  .nb-sheet__foot .nb-btn {
+    padding-inline: min(2cqi, var(--nb-space-2));
   }
 }
 

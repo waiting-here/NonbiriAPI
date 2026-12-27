@@ -602,6 +602,68 @@ html:not([data-background-view='true']) .nb-user-shell > .nb-art-stage[data-comp
   display: grid;
   gap: var(--nb-space-2);
 }
+
+@container sheet-space (width < 18rem) {
+  .nb-appearance-option {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .nb-appearance-option__image {
+    min-height: 0;
+    height: clamp(3.5rem, 36cqi, 8rem);
+    overflow: hidden;
+  }
+  .nb-appearance-option__image img {
+    object-position: 50% 30%;
+  }
+  .nb-appearance-option__copy {
+    min-width: 0;
+    padding: min(3%, var(--nb-space-3));
+    overflow-wrap: anywhere;
+    font-weight: 400;
+  }
+  .nb-appearance-setting {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .nb-sheet:has(.nb-appearance-options) .theme-select {
+    padding-inline: 3%;
+    min-width: 0;
+    width: 100%;
+  }
+  :is(.nb-appearance-setting, .nb-appearance-intensity) .nb-seg label > span {
+    padding-inline: min(2cqi, 0.35rem);
+    word-break: keep-all;
+  }
+}
+@container sheet-space (width < 10rem) {
+  .nb-sheet:has(.nb-appearance-options) .nb-sheet__title h2:lang(en) {
+    font-size: clamp(var(--nb-font-size-xs), 15cqi, var(--nb-font-size-xl));
+  }
+  .nb-sheet:has(.nb-appearance-options)
+    :is(
+      .nb-sheet__description,
+      .nb-appearance-option__copy > span,
+      .nb-appearance-intensity > .nb-small
+    ) {
+    font-size: clamp(var(--nb-font-size-xs), 15cqi, var(--nb-font-size-sm));
+  }
+  .nb-sheet:has(.nb-appearance-options)
+    :is(
+      .nb-background-view-in-sheet,
+      .nb-sheet__foot .nb-btn,
+      .nb-appearance-setting > strong,
+      .nb-appearance-option__copy strong,
+      .nb-seg label > span
+    ) {
+    font-size: clamp(var(--nb-font-size-xs), 15cqi, 1rem);
+  }
+}
+@container sheet-space (width < 8rem) {
+  .nb-appearance-option__copy {
+    padding-inline: 1%;
+  }
+}
 .nb-sheet-backdrop:has(.nb-appearance-options) {
   background: color-mix(in srgb, var(--nb-color-bg) 20%, transparent);
 }
