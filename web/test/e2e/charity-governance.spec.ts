@@ -485,6 +485,43 @@ test('admin pending badge opens the shared queue and processing survives refresh
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await saveScreenshot(page, 'admin-processed-320-light-en');
+  const review = page.locator('.card:has(> .charity-review-actions)');
+  const submit = review.locator('.charity-review-actions');
+  await expect(submit).toHaveCSS('position', 'sticky');
+  const enabled = review.locator('.nb-fields__grid > .nb-toggle').last();
+  const previous = await page.evaluate(() => {
+    const style = document.documentElement.style;
+    const saved = { fontSize: style.fontSize, zoom: style.zoom };
+    style.fontSize = '32px';
+    style.zoom = '2';
+    return saved;
+  });
+  for (const [width, height] of [
+    [320, 844],
+    [540, 440],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(submit).toHaveCSS('position', 'static');
+    await enabled.locator('input').focus();
+    await expect
+      .poll(() =>
+        enabled.evaluate((label) => {
+          const box = label.querySelector('.nb-toggle__indicator')!.getBoundingClientRect();
+          return label.contains(
+            document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
+          );
+        }),
+      )
+      .toBe(true);
+    expect(
+      await enabled.evaluate((label) => label.scrollWidth - label.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await expect(submit.getByRole('button')).toBeDisabled();
+  }
+  await page.evaluate((values) => {
+    Object.assign(document.documentElement.style, values);
+  }, previous);
+  await page.setViewportSize({ width: 320, height: 900 });
   await page.reload();
   await expect(page).toHaveURL(`${ADMIN_ORIGIN}/charity?handling=pending&donation_id=7`);
   await page.locator('.charity-donations .nb-filter__more summary').click();

@@ -92,10 +92,12 @@
 .charity-management .charity-settings input {
   max-width: none;
 }
+.charity-donations .nb-fields__grid > .nb-toggle,
 .charity-model-access-routing .nb-toggle {
   flex-wrap: wrap;
   row-gap: var(--nb-space-2);
 }
+.charity-donations .nb-fields__grid > .nb-toggle .nb-toggle__text,
 .charity-model-access-routing .nb-toggle__text {
   flex: 1 1 6.5rem;
   overflow-wrap: anywhere;
@@ -287,8 +289,9 @@
   position: sticky;
   bottom: 0;
   z-index: var(--nb-z-sticky);
-  margin-inline: calc(-1 * var(--nb-space-3));
-  padding: var(--nb-space-3);
+  --review-gutter: min(var(--nb-space-3), 4%);
+  margin-inline: calc(-1 * var(--review-gutter));
+  padding: var(--nb-space-3) var(--review-gutter);
   border-top: 1px solid var(--nb-color-border);
   border-radius: var(--nb-radius-control);
   background: color-mix(in srgb, var(--nb-color-surface) 94%, transparent);

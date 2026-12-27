@@ -1,6 +1,7 @@
 import { donationEnded } from '@shared/operations/donationLifecycle';
 import { refreshKeyLimits } from '@shared/operations/refreshKeyLimits';
 import { TextSummary } from '../TextSummary';
+import { observeStickyActions } from '../ui/observeStickyActions';
 import { DONATION_DISPLAY_STATUSES } from '@shared/operations/donationUses';
 import { DonationStatusBadge } from '../UseSummary';
 import { DonationSourceContext } from '../DonationSourceContext';
@@ -537,8 +538,7 @@ function DonationReview({
           {review.refreshError ? (
             <ErrorState error={review.refreshError} onRetry={() => void review.refresh()} />
           ) : null}
-          {/* Stays at the bottom of the screen while a long key list is reviewed. */}
-          <div className="charity-review-actions">
+          <div ref={observeStickyActions} className="charity-review-actions nb-sticky-actions">
             <FormActions>
               <button
                 className={
