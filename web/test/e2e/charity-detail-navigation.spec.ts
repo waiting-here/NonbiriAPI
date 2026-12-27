@@ -1809,6 +1809,57 @@ for (const station of ['admin', 'user'] as const) {
     },
   );
 
+  for (const locale of ['zh', 'en'] as const) {
+    test(
+      station +
+        ' keeps both workspace tab rows readable during keyboard navigation (' +
+        locale +
+        ')',
+      async ({ context, page }) => {
+        const setup = await prepareStation(context, page, station, 390, locale);
+        if (station === 'user') await useAccountArtwork(page);
+        await installManagementRoutes(page, station, initialState());
+        const entry = station === 'admin' ? '/charity?' : '/steward?tab=charity&';
+        await page.goto(setup.origin + entry + 'charity_section=donations');
+        const review = page.locator('#charity-tab-donations');
+        const models = page.locator('#charity-tab-models');
+        const tabs = page.getByRole('tab');
+        await expect(review).toHaveAttribute('aria-selected', 'true');
+        for (const zoom of ['page', 'both'] as const) {
+          await withEnlargedView(page, 320, zoom, async () => {
+            await expectControlsInFrame(tabs, '[role=tablist]');
+            await expectWholeWords(
+              tabs,
+              '[A-Za-z]{2,}|审核|模型|管理|捐赠|公益|来源|队列|请求|日志|用户',
+            );
+            if (station === 'user' && locale === 'en') {
+              await expect(
+                page.getByRole('tab', {
+                  name: zoom === 'both' ? 'Charity' : 'Charity management',
+                  exact: true,
+                }),
+              ).toHaveAttribute('aria-selected', 'true');
+            }
+            await review.focus();
+            await page.keyboard.press('ArrowRight');
+            await expect(models).toBeFocused();
+            await expect(models).toBeInViewport();
+            await expect(models).toHaveAttribute('aria-selected', 'true');
+            await expect(page).toHaveURL(/charity_section=models/);
+            await page.keyboard.press('ArrowLeft');
+            await expect(review).toBeFocused();
+            await expect(review).toHaveAttribute('aria-selected', 'true');
+            await expect(page.locator('#charity-panel')).toHaveAttribute(
+              'aria-labelledby',
+              'charity-tab-donations',
+            );
+          });
+        }
+        await assertStationClean(page, setup);
+      },
+    );
+  }
+
   test(
     station + ' shows the selected workspace tabs after resizing and enlarging text',
     async ({ context, page }) => {

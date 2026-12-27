@@ -84,6 +84,11 @@ const sections = [
   'maintenance',
 ] as const;
 type Section = (typeof sections)[number];
+const compactSections: Partial<Record<Section, string>> = {
+  charity: 'user.steward.compactTabs.charity',
+  announcements: 'user.steward.compactTabs.announcements',
+  maintenance: 'user.steward.compactTabs.maintenance',
+};
 
 export function StewardPage() {
   const { t } = useTranslation();
@@ -323,16 +328,29 @@ export function StewardPage() {
           </Link>
         )}
         <Tabs
-          className="nb-tabs nb-tabs--wrap"
+          className="nb-tabs nb-tabs--wrap nb-tabs--workspace"
           label={t('user.steward.sectionsLabel')}
           value={section}
           onChange={setSection}
           tabs={sections
             .filter((value) => access[value] || value === section)
-            .map((value) => ({
-              value,
-              label: t(sectionKeys[value]),
-            }))}
+            .map((value) => {
+              const label = t(sectionKeys[value]);
+              const key = compactSections[value];
+              const compact = key && t(key);
+              return {
+                value,
+                label:
+                  compact && label !== compact ? (
+                    <>
+                      <span className="steward-tab-full">{label}</span>
+                      <span className="steward-tab-short">{compact}</span>
+                    </>
+                  ) : (
+                    label
+                  ),
+              };
+            })}
         >
           {access[section] ? (
             <Suspense fallback={<LoadingState />}>

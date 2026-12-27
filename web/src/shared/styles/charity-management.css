@@ -352,7 +352,7 @@
   .charity-management > .nb-tabs-root > .nb-tabs > [role='tab'] {
     min-width: 0;
     max-width: 100%;
-    padding-inline: var(--nb-space-3);
+    padding-inline: min(2%, var(--nb-space-3));
     white-space: normal;
     overflow-wrap: anywhere;
     text-align: center;
@@ -364,6 +364,14 @@
     display: grid;
     /* Keep two columns until enlarged labels no longer fit a full word. */
     grid-template-columns: repeat(auto-fit, minmax(clamp(45%, 8.5rem, 100%), 1fr));
+  }
+}
+
+@container (width < 8rem) {
+  .charity-management > .nb-tabs-root > .nb-tabs > [role='tab']:lang(zh) {
+    max-width: 4.5em;
+    justify-self: center;
+    text-wrap: wrap;
   }
 }
 

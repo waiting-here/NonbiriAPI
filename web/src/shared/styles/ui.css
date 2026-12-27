@@ -2059,6 +2059,27 @@ button.nb-row:hover {
     color: var(--nb-color-accent);
   }
 }
+@container (width < 18rem) {
+  .nb-tabs-root > .nb-tabs.nb-tabs--workspace {
+    padding-inline: min(2%, var(--nb-space-3));
+  }
+  .nb-tabs-root > .nb-tabs.nb-tabs--workspace > [role='tab'] {
+    font-size: var(--nb-font-size-sm);
+    padding-inline: min(2%, var(--nb-space-3));
+    text-wrap: balance;
+    min-height: 2.5rem;
+    align-content: center;
+  }
+}
+@container (width < 8rem) {
+  .nb-tabs-root > .nb-tabs.nb-tabs--workspace {
+    margin-inline: -0.35rem;
+    padding-inline: 1%;
+  }
+  .nb-tabs-root > .nb-tabs.nb-tabs--workspace > [role='tab'] {
+    padding-inline: 1%;
+  }
+}
 .nb-tabs .nb-count {
   margin-left: 0.35rem;
   padding: 0 0.4rem;

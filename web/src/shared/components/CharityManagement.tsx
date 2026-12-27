@@ -202,7 +202,7 @@ function CharityManagementAccount({
     <DraftLeaveScope>
       <div className="nb-stack charity-management">
         <Tabs
-          className="nb-tabs nb-tabs--wrap"
+          className="nb-tabs nb-tabs--wrap nb-tabs--workspace"
           label={t('common.operations.charity.sectionsLabel')}
           value={section}
           onChange={setSection}

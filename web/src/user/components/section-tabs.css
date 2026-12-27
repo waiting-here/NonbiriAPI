@@ -73,6 +73,18 @@
   }
 }
 
+.steward-tab-short {
+  display: none;
+}
+@container user-shell (width < 9.75rem) {
+  .steward-tab-full {
+    display: none;
+  }
+  .steward-tab-short {
+    display: inline;
+  }
+}
+
 .steward-context {
   container: steward-bar / inline-size;
   display: grid;
