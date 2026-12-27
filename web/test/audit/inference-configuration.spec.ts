@@ -1,4 +1,9 @@
-import { setControlChecked } from '../controls';
+import {
+  setControlChecked,
+  expectControlsInFrame,
+  expectWholeWords,
+  withEnlargedView,
+} from '../controls';
 import {
   fillService,
   protocolServices,
@@ -273,6 +278,16 @@ test('administrator saves inherited five-limit profiles and batches only the sel
         })
         .check();
     const batch = await fold(page, limits.batchLimits);
+    await withEnlargedView(page, 320, 'text', async () => {
+      const choices = batch.locator('.user-limit-batch-fields .nb-wrapping-select__label');
+      await expect(choices).toHaveCount(5);
+      await expectWholeWords(choices);
+      await expectControlsInFrame(
+        batch.locator('.user-limit-batch-fields select'),
+        '.user-limit-batch-fields',
+      );
+      await expect(choices).toHaveText(Array(5).fill(limits.batchLimitKeep));
+    });
     await batch
       .getByLabel(limits.batchLimitAction.replace('{{label}}', limits.lightRPMLimit), {
         exact: true,

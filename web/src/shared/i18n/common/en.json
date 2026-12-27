@@ -4581,7 +4581,7 @@
       "clearLimitSelection": "Clear selection",
       "limitSelectionCount": "Selected users ({{count}})",
       "batchLimitAction": "{{label}} action",
-      "batchLimitKeep": "Keep unchanged",
+      "batchLimitKeep": "No change",
       "batchLimitInherit": "Inherit default",
       "batchLimitSet": "Set a value",
       "batchValueRange": "Enter a whole number from 1 to {{max}} without leading zeros.",

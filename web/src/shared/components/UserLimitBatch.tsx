@@ -14,6 +14,7 @@ import { useRetainedOperation } from '@shared/operations/useRetainedOperation';
 import { isApiError, isManagementForbidden, isUnauthorized } from '@shared/query/http';
 import { formatCount } from '@shared/utils/formatNumber';
 import { Button, Field, Fold } from './ui';
+import { WrappingSelect } from './ui/WrappingSelect';
 import { ErrorState, RequestErrorText } from './States';
 import { DraftLeaveGuard } from './charity/DraftLeaveScope';
 import {
@@ -411,7 +412,7 @@ function LimitEditor({
                   }
                 >
                   {(props) => (
-                    <select
+                    <WrappingSelect
                       {...props}
                       value={draft[key].mode}
                       onChange={(event) =>
@@ -420,15 +421,21 @@ function LimitEditor({
                           [key]: { ...draft[key], mode: event.target.value as DraftValue['mode'] },
                         })
                       }
-                    >
-                      <option value="keep">{t('management.users.batchLimitKeep')}</option>
-                      <option value="inherit" disabled={blocked}>
-                        {t('management.users.batchLimitInherit')}
-                      </option>
-                      <option value="set" disabled={ceiling === 0}>
-                        {t('management.users.batchLimitSet')}
-                      </option>
-                    </select>
+
+                      options={[
+                        { value: 'keep', label: t('management.users.batchLimitKeep') },
+                        {
+                          value: 'inherit',
+                          disabled: blocked,
+                          label: t('management.users.batchLimitInherit'),
+                        },
+                        {
+                          value: 'set',
+                          disabled: ceiling === 0,
+                          label: t('management.users.batchLimitSet'),
+                        },
+                      ]}
+                    />
                   )}
                 </Field>
                 {draft[key].mode === 'set' && (

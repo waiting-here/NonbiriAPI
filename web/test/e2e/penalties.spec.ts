@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { withEnlargedView, expectControlsInFrame } from '../controls';
 import { expect, test } from './test';
 import { ADMIN_ORIGIN, USER_ORIGIN } from './ports';
 import {
@@ -90,7 +91,23 @@ for (const scenario of [
     await expect(dialog.getByRole('status')).toContainText(
       zh ? '没有保存统计依据' : 'no saved statistical evidence',
     );
-    await dialog.getByLabel(zh ? '处罚类型' : 'Penalty type').selectOption('ban');
+    const kind = dialog.getByLabel(zh ? '处罚类型' : 'Penalty type');
+    await kind.selectOption('charity_suspend');
+    await expect.poll(() => queries.some((q) => q.includes('type=charity_suspend'))).toBe(true);
+    await withEnlargedView(page, 320, 'page', async () => {
+      const label = dialog
+        .locator('.nb-wrapping-select__label')
+        .filter({ hasText: zh ? '公益暂停' : 'Charity suspension' });
+      await expect(label).toHaveText(await kind.locator('option:checked').innerText());
+      await expectControlsInFrame(kind, '.nb-filter');
+      expect(
+        await label.evaluate(
+          (node) =>
+            node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1,
+        ),
+      ).toBe(true);
+    });
+    await kind.selectOption('ban');
     await expect.poll(() => queries.some((q) => q.includes('type=ban'))).toBe(true);
     await dialog.getByRole('button', { name: zh ? '查看处理记录' : 'View actions' }).click();
     await expect(

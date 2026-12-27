@@ -1,6 +1,7 @@
 import { FilterBar } from '@shared/components/ui/FilterBar';
 import { useTranslation } from 'react-i18next';
 import { Field } from '@shared/components/ui/Field';
+import { WrappingSelect } from './ui/WrappingSelect';
 import { Button } from '@shared/components/ui/Button';
 import { Fold } from '@shared/components/ui/Fold';
 import { useState, type MouseEvent } from 'react';
@@ -479,7 +480,7 @@ function PenaltyList({ scope }: { scope: Scope }) {
           <>
             <Field label={text('处罚类型', 'Penalty type')} size="short">
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={filter.type ?? ''}
                   onChange={(e) =>
@@ -488,19 +489,17 @@ function PenaltyList({ scope }: { scope: Scope }) {
                       type: (e.target.value as PenaltyFilter['type']) || undefined,
                     }))
                   }
-                >
-                  <option value="">{text('全部', 'All')}</option>
-                  {penaltyKinds.map((k) => (
-                    <option key={k} value={k}>
-                      {name(k)}
-                    </option>
-                  ))}
-                </select>
+
+                  options={[
+                    { value: '', label: text('全部', 'All') },
+                    ...penaltyKinds.map((value) => ({ value, label: name(value) })),
+                  ]}
+                />
               )}
             </Field>
             <Field label={text('处罚状态', 'Penalty state')} size="short">
               {(field) => (
-                <select
+                <WrappingSelect
                   {...field}
                   value={filter.state ?? ''}
                   onChange={(e) =>
@@ -509,14 +508,12 @@ function PenaltyList({ scope }: { scope: Scope }) {
                       state: (e.target.value as PenaltyFilter['state']) || undefined,
                     }))
                   }
-                >
-                  <option value="">{text('全部', 'All')}</option>
-                  {penaltyStates.map((k) => (
-                    <option key={k} value={k}>
-                      {name(k)}
-                    </option>
-                  ))}
-                </select>
+
+                  options={[
+                    { value: '', label: text('全部', 'All') },
+                    ...penaltyStates.map((value) => ({ value, label: name(value) })),
+                  ]}
+                />
               )}
             </Field>
             <Button type="button" variant="secondary" onClick={() => setFilter({})}>
