@@ -34,7 +34,6 @@ type sessionPrincipal struct {
 	actor                        authz.Actor
 	username                     string
 	expiresAt                    int64
-	expiryChanged                bool
 }
 
 func randomOpaque(bytes int) (string, error) {
@@ -81,7 +80,9 @@ func (r *Runtime) createSessionTx(ctx context.Context, tx *sql.Tx, userID int64,
 	if _, err = tx.ExecContext(ctx, `INSERT INTO sessions(token_hash,user_id,oauth_state,last_seen_at,expires_at,absolute_expires_at,created_at,cred_gen) VALUES(?,?,'',?,?,?,?,?)`, hash, userID, now, expires, absolute, now, credGen); err != nil {
 		return "", 0, false, fmt.Errorf("create session: %w", err)
 	}
-	return token, expires, replaced > 0, nil
+	// Only login sets the browser cookie. The database still checks both
+	// deadlines and renews the shorter idle window on active sessions.
+	return token, absolute, replaced > 0, nil
 }
 
 func (r *Runtime) authenticate(ctx context.Context, rawToken string, kind authz.ActorKind, elevationToken string) (sessionPrincipal, error) {
@@ -198,7 +199,6 @@ func (r *Runtime) authenticateSession(ctx context.Context, hash string, kind aut
 			return sessionPrincipal{}, false, errSessionUnauthorized
 		}
 		expires = newExpiry
-		p.expiryChanged = true
 	}
 	if err := tx.Commit(); err != nil {
 		return sessionPrincipal{}, false, fmt.Errorf("authenticate session: commit: %w", err)

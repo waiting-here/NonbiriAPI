@@ -61,12 +61,19 @@ earlier than the last request plus the idle lifetime. For idle lifetimes under
 a minute, the renewal interval is half the lifetime with one-second resolution.
 The absolute deadline and revocation apply on every request.
 
-The stations request `X-Session-Renewal: on-change`. For ordinary authenticated
-responses with this hint or `Sec-Fetch-Site: same-origin`, the server omits
-duplicate session cookies when the stored expiry is unchanged. Clients without
-either hint keep the previous renewal behavior. These headers never grant access.
-A delayed response that actually renews a session can still replace a newer cookie.
-Sign out and close old tabs before switching accounts.
+Only a new login issues a user or administrator session cookie. The cookie
+expires at that session's absolute deadline. The server renews the idle
+window in storage without rewriting the cookie, including during elevation.
+A delayed read therefore cannot restore the login from a different tab.
+Logout clears the login cookie and revokes the session. Previously issued
+cookies keep their original browser expiry and may require signing in again
+earlier after an upgrade.
+
+By default the idle limit is seven days and the absolute limit is 30 days.
+The browser may retain an unusable cookie until the absolute deadline.
+A session past either deadline or revoked by the server cannot authenticate or
+refresh a browser association. The separate browser audit identifier
+keeps its own fixed lifetime and survives logout.
 
 | Station | Host | Authentication |
 | --- | --- | --- |

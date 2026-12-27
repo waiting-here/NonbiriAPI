@@ -108,7 +108,7 @@ describe('user operations contracts', () => {
     const headers = new Headers(init.headers);
     expect(headers.get('Cache-Control')).toBe('no-store');
     expect(headers.get('Idempotency-Key')).toBe('idem-1');
-    expect(headers.get('X-Session-Renewal')).toBe('on-change');
+    expect(headers.has('X-Session-Renewal')).toBe(false);
     expect(JSON.parse(String(init.body))).toMatchObject({ secret });
   });
 

@@ -62,7 +62,7 @@ func (r *Runtime) registerMFARoutes() error {
 		{http.MethodGet, "/admin/api/users/{id}/mfa"},
 		{http.MethodPost, "/admin/api/users/{id}/mfa/reset"},
 	} {
-		if err := r.registerAdminInternal(route.method, route.path, http.HandlerFunc(r.mfaAdminHTTP), false, false); err != nil {
+		if err := r.registerAdminInternal(route.method, route.path, http.HandlerFunc(r.mfaAdminHTTP), false); err != nil {
 			return err
 		}
 	}

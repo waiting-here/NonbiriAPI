@@ -359,7 +359,6 @@ func (r *Runtime) completeUserElevation(w http.ResponseWriter, req *http.Request
 		writeStableError(w, httperr.CodeServiceUnavailable, "elevation unavailable")
 		return
 	}
-	setUserSessionCookie(w, raw, timeFromUnix(principal.expiresAt), r.now(), secureCookieForRequest(req, r.siteOrigin))
 	setElevatedCookie(w, token, secureCookieForRequest(req, r.siteOrigin), expiry, r.now())
 	noStoreRedirect(w, req, target)
 }

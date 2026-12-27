@@ -161,8 +161,8 @@ func TestOptionalUserRouteDistinguishesAnonymousAndAuthenticatedCallers(t *testi
 	if user.Code != http.StatusAccepted || invocations != 2 || !authenticated {
 		t.Fatalf("user=%d invocations=%d authenticated=%v body=%s", user.Code, invocations, authenticated, user.Body.String())
 	}
-	if renewed := responseCookie(t, user, UserSessionCookieName); renewed.Value != cookie.Value {
-		t.Fatalf("renewed cookie=%+v", renewed)
+	if countSessionCookies(user.Result(), UserSessionCookieName) != 0 {
+		t.Fatal("a non-login response must not reinstall the session")
 	}
 
 	invalid := request(t, handler, host.StationUser, http.MethodPost, "https://user.example/api/optional-user", "", nil, map[string]string{"Cookie": UserSessionCookieName + "=invalid"})
@@ -246,8 +246,8 @@ func TestContinuationRouteAuthenticatesDuringMaintenanceWithoutGrantingOrdinaryA
 	if principal.UserID != userID || principal.SessionBinding != binding || principal.SessionBinding == cookie.Value {
 		t.Fatalf("principal=%+v user=%d binding=%q", principal, userID, binding)
 	}
-	if renewed := responseCookie(t, continued, UserSessionCookieName); renewed.Value != cookie.Value {
-		t.Fatalf("renewed cookie=%+v", renewed)
+	if countSessionCookies(continued.Result(), UserSessionCookieName) != 0 {
+		t.Fatal("a non-login response must not reinstall the session")
 	}
 
 	f.gate.ready = false

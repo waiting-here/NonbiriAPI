@@ -276,14 +276,11 @@ export function bindResourceAccount(path: string, headers: Headers, signal?: Abo
   return verify;
 }
 
-// Stations only need a session cookie when its expiry actually changes.
-// Even an ignored response can overwrite a newer login in another tab.
 export function stationHeaders(initial?: HeadersInit, accept = 'application/json') {
   const headers = new Headers(initial);
   headers.set('Accept', accept);
   headers.set('Accept-Language', requestLanguage());
   headers.set('Cache-Control', 'no-store');
-  headers.set('X-Session-Renewal', 'on-change');
   return headers;
 }
 

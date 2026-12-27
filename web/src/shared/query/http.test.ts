@@ -13,7 +13,7 @@ import {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('asks for session renewal only on change without altering caller headers', async () => {
+it('keeps station reads uncached and preserves caller headers without requesting cookie renewal', async () => {
   const original = new Headers({ 'Idempotency-Key': 'same-request' });
   const sent: Headers[] = [];
   vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
@@ -25,7 +25,7 @@ it('asks for session renewal only on change without altering caller headers', as
   }
   expect(sent).toHaveLength(2);
   for (const headers of sent) {
-    expect(headers.get('X-Session-Renewal')).toBe('on-change');
+    expect(headers.has('X-Session-Renewal')).toBe(false);
     expect(headers.get('Cache-Control')).toBe('no-store');
     expect(headers.get('Idempotency-Key')).toBe('same-request');
   }
