@@ -1,3 +1,6 @@
+.gacha-shop {
+  overflow-wrap: anywhere;
+}
 .gacha-shop > .nb-tabs-root > .nb-tabs {
   margin-bottom: var(--nb-space-5);
 }
@@ -42,7 +45,6 @@
   margin: 0;
   color: var(--nb-color-text);
   font-size: var(--nb-font-size-md);
-  white-space: nowrap;
 }
 
 .gacha-ticket-exchange__options {
@@ -68,7 +70,6 @@
 .gacha-ticket-option > strong,
 .gacha-ticket-option__price {
   color: var(--nb-color-text);
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -108,7 +109,6 @@
 }
 
 .gacha-ticket-exchange__hint span {
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -122,11 +122,143 @@
 }
 
 @media (width < 40rem) {
-  .gacha-shop .gacha-fragments {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .gacha-ticket-exchange {
     padding: var(--nb-space-3);
   }
+}
+.gacha-app .gacha-shop .nb-btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  padding-inline: min(4cqi, 0.6rem);
+}
+.gacha-shop > .nb-tabs-root > .nb-tabs {
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow: visible;
+}
+.gacha-app .gacha-shop .nb-tabs [role='tab'] {
+  white-space: normal;
+  max-width: 100%;
+  justify-content: center;
+  min-width: 0;
+  text-align: center;
+  flex: 1 1 auto;
+  padding-inline: min(0.8rem, 3cqi);
+}
+.gacha-shop
+  :is(
+    .nb-panel__head,
+    .nb-panel__head > div,
+    .nb-field,
+    .nb-panel__body,
+    .gacha-ticket-exchange__heading > div,
+    .gacha-ticket-option > *,
+    .gacha-fragment span
+  ) {
+  min-width: 0;
+  max-width: 100%;
+}
+.gacha-shop .gacha-fragment {
+  padding-inline: min(3cqi, 0.7rem);
+  gap: min(3cqi, 0.65rem);
+}
+.gacha-shop .gacha-fragment span {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gacha-shop .gacha-fragment strong {
+  font-size: clamp(var(--nb-font-size-sm), 6cqi, var(--nb-font-size-lg));
+}
+.gacha-ticket-exchange {
+  container: gacha-ticket / inline-size;
+}
+@container gacha-ticket (width < 19rem) {
+  .gacha-ticket-exchange__options {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nb-space-3);
+  }
+  .gacha-ticket-exchange__options > .gacha-ticket-option {
+    padding-inline: 0;
+    align-items: stretch;
+  }
+  .gacha-ticket-exchange__options > .gacha-ticket-option + .gacha-ticket-option {
+    border-left: 0;
+    border-top: 1px solid var(--g-line);
+    padding-top: var(--nb-space-3);
+    padding-inline: 0;
+  }
+  .gacha-ticket-option__availability {
+    min-height: 0;
+  }
+  .gacha-ticket-exchange__heading {
+    flex-wrap: wrap;
+  }
+}
+@container gacha-shell (width < 30rem) {
+  .gacha-app .gacha-shop {
+    padding-inline: 2%;
+  }
+  .gacha-shop :is(.nb-panel__head, .nb-panel__body, .gacha-ticket-exchange) {
+    padding-inline: 3%;
+  }
+  .gacha-shop .gacha-offer .gacha-ticket {
+    max-width: 100%;
+  }
+  .gacha-shop .gacha-section-heading {
+    flex-direction: column;
+  }
+}
+@container gacha-shell (width < 13rem) {
+  .gacha-app .gacha-shop :is(.nb-panel__head, .nb-panel__body, .gacha-ticket-exchange) {
+    padding-inline: 1%;
+  }
+  .gacha-app
+    .gacha-shop
+    :is(
+      .nb-btn,
+      .nb-tabs [role='tab'],
+      .nb-panel__head p,
+      h2,
+      h3,
+      p,
+      .gacha-shop-card__price,
+      .gacha-ticket-exchange__hint,
+      .gacha-offer__number,
+      .gacha-ticket-option > strong,
+      .gacha-ticket-option__price
+    ) {
+    font-size: clamp(var(--nb-font-size-xs), 14cqi, var(--nb-font-size-sm));
+  }
+  .gacha-app
+    .gacha-shop
+    :is(
+      .nb-btn,
+      .gacha-ticket-exchange__hint span,
+      .gacha-shop-card__price,
+      .gacha-ticket-option__price,
+      .gacha-ticket-exchange__heading h3
+    ):lang(zh) {
+    word-break: keep-all;
+  }
+  .gacha-app .gacha-shop .gacha-fragment {
+    flex-wrap: wrap;
+  }
+  .gacha-app .gacha-shop .gacha-ticket-option .nb-btn {
+    padding-inline: 1%;
+  }
+}
+.gacha-shop .gacha-catalog .gacha-shop-card {
+  min-width: 0;
+}
+.gacha-shop .gacha-shop-card__price span {
+  display: inline-block;
+  max-width: 100%;
+}
+.gacha-shop .gacha-offer__number:lang(zh) {
+  word-break: keep-all;
+}
+.gacha-shop .gacha-shop-card .nb-btn {
+  margin-top: auto;
 }

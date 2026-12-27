@@ -61,6 +61,15 @@ export function Shop({
   const bulkInsufficient = available.total < creditsToMilli(bulkTicketPrice);
   const [category, setCategory] = useState<'tickets' | 'cards'>('tickets');
   const ticketOffers = shardTicketOffers(s);
+  const monthlyLimitReached = english ? (
+    'Monthly limit reached'
+  ) : (
+    <span>
+      本月额度
+      <wbr />
+      不足
+    </span>
+  );
   const redeem = (
     product: string,
     message = t('兑换成功，抽奖券已到账', 'Exchange complete. Tickets added.'),
@@ -191,7 +200,7 @@ export function Shop({
                               onClick={() => redeem(offer.id + (unlimited ? '-unlimited' : ''))}
                             >
                               {!unlimited && !monthlyAvailable
-                                ? t('本月额度不足', 'Monthly limit reached')
+                                ? monthlyLimitReached
                                 : insufficient
                                   ? t('碎片不足', 'Need more shards')
                                   : unlimited

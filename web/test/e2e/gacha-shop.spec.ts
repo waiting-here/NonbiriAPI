@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { expect, test } from './test';
+import { expectControlsInFrame, expectWholeWords, withEnlargedView } from '../controls';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gachaSnapshot } from '../fixtures/gacha';
@@ -186,6 +187,36 @@ for (const theme of ['light', 'dark'] as const)
       await expect(
         ssr.getByRole('button', { name: t('不限量兑换', 'Exchange unlimited'), exact: true }),
       ).toBeEnabled();
+      if (width === 390) {
+        const store = page.locator('.gacha-shop');
+        const tabs = store.locator('.nb-tabs [role="tab"]');
+        for (const size of [320, 920, 1440]) {
+          await withEnlargedView(page, size, 'both', async () => {
+            await expectControlsInFrame(store, '.gacha-shell');
+            await expectControlsInFrame(tabs, '.gacha-shop');
+            await expectControlsInFrame(
+              store.locator('.gacha-fragment, .gacha-ticket-exchange, .gacha-offer'),
+              '.gacha-shop',
+            );
+            const options = store.locator('.gacha-ticket-option');
+            await expectControlsInFrame(options, '.gacha-ticket-exchange');
+            const actions = options.getByRole('button');
+            await expectControlsInFrame(actions, '.gacha-ticket-option');
+            await expectWholeWords(
+              actions,
+              english ? '[a-zA-Z]{3,}' : '限量|不限量|兑换|碎片|不足|额度',
+            );
+            await tabs.last().click();
+            await expectControlsInFrame(store.locator('.gacha-shop-card'), '.gacha-shop');
+            const collect = store.locator('.gacha-shop-card>.nb-btn');
+            await expectControlsInFrame(collect, '.gacha-shop-card');
+            await expectWholeWords(collect, english ? '[a-zA-Z]{3,}' : '碎片|不足|兑换|收藏|珍藏');
+            await tabs.first().click();
+            await expect(n).toBeVisible();
+          });
+        }
+        expect(purchases).toEqual([]);
+      }
       if (process.env.NONBIRI_VISUAL_DIR)
         await page.screenshot({
           path: resolve(process.env.NONBIRI_VISUAL_DIR, `gacha-shop-shards-${theme}-${width}.png`),
