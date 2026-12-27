@@ -119,6 +119,8 @@ export function LegalLayout({
 }: DocumentProps & { help?: 'published' | 'template' }) {
   const { t, i18n } = useTranslation();
   const layout = useRef<HTMLDivElement>(null);
+  const mobile = useRef<HTMLDivElement>(null);
+  const beforeFocus = useRef<{ next: HTMLElement; top: number } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [directoryOpen, setDirectoryOpen] = useState(false);
@@ -177,17 +179,20 @@ export function LegalLayout({
         headings.find(({ text }) => /申诉|申訴|复核|覆核|\bappeals?\b/i.test(text)))
       : undefined;
   useLayoutEffect(() => {
-    // On a direct visit the browser can try the fragment before the site text
-    // arrives. Wait until both the headings and the directory occupy space.
-    const section =
-      window.location.hash === '#contact'
-        ? contact
-        : headings.find(({ id }) => window.location.hash === '#' + id);
-    if (!section) return;
-    const target = document.getElementById(section.id);
-    if (!target || !body.current?.contains(target)) return;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block: 'start' });
+    function followSection(event?: HashChangeEvent) {
+      const hash = window.location.hash;
+      const section = hash === '#contact' ? contact : headings.find(({ id }) => hash === '#' + id);
+      if (!section) return;
+      const target = document.getElementById(section.id);
+      if (!target || !body.current?.contains(target)) return;
+      target.focus({ preventScroll: true });
+      // A delayed document needs an explicit jump. On history traversal the
+      // browser can already have restored a point partway through the section.
+      if (!event) target.scrollIntoView?.({ block: 'start' });
+    }
+    followSection();
+    window.addEventListener('hashchange', followSection);
+    return () => window.removeEventListener('hashchange', followSection);
   }, [contact, headings]);
   const links = (
     <ol>
@@ -213,14 +218,37 @@ export function LegalLayout({
           {help === 'template' ? t('user.legal.helpTemplate') : t('user.legal.helpSearch')}
         </Note>
       ) : null}
-      <div className="legal-layout" ref={layout}>
+      <div
+        className="legal-layout"
+        ref={layout}
+        onBlur={(event) => {
+          // Keyboard focus can scroll the document even when the directory
+          // is already pinned. Preserve only the outer scroll position.
+          const next = event.relatedTarget;
+          const menu = mobile.current;
+          beforeFocus.current =
+            menu &&
+            next instanceof HTMLElement &&
+            menu.contains(next) &&
+            Math.abs(menu.getBoundingClientRect().top) < 1
+              ? { next, top: window.scrollY }
+              : null;
+        }}
+        onFocus={(event) => {
+          const previous = beforeFocus.current;
+          beforeFocus.current = null;
+          if (previous?.next === event.target && previous.top !== window.scrollY) {
+            window.scrollTo({ top: previous.top, behavior: 'instant' });
+          }
+        }}
+      >
         {headings.length > 0 && (
           <>
             <nav className="legal-toc legal-toc--desktop" aria-label={t('user.legal.contents')}>
               <h2>{t('user.legal.contents')}</h2>
               {links}
             </nav>
-            <div className="legal-toc legal-toc--mobile">
+            <div className="legal-toc legal-toc--mobile" ref={mobile}>
               <Fold
                 title={t('user.legal.contents')}
                 open={directoryOpen}

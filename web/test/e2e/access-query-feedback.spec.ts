@@ -229,6 +229,19 @@ test('a delayed legal section opens at its link and the mobile directory stays w
     );
     await page.goBack();
     await expect(retention).toBeInViewport();
+
+    // A second history traversal can restore the scroll position while
+    // leaving keyboard focus on the section we just left.
+    await page.evaluate(() => window.scrollBy(0, 300));
+    const before = await retention.evaluate((el) => el.getBoundingClientRect().top);
+    await directory.locator('summary').click();
+    await directory.getByRole('link', { name: 'Contact' }).click();
+    await expect(page.locator('#privacy-section-4')).toBeFocused();
+    await page.goBack();
+    await expect(retention).toBeFocused();
+    await expect
+      .poll(() => retention.evaluate((el) => el.getBoundingClientRect().top))
+      .toBeCloseTo(before, 0);
     await page.reload();
     await expect(retention).toBeInViewport();
     await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
@@ -255,6 +268,12 @@ test('a delayed legal section opens at its link and the mobile directory stays w
       await expect(contactLink).toBeInViewport({ ratio: 0.99 });
       await expect(toggle).toBeInViewport({ ratio: 0.99 });
       await directory.getByRole('link', { name: 'Requests' }).press('Enter');
+      await expect(requests).toBeFocused();
+      await expect(requests).toBeInViewport({ ratio: 0.99 });
+      await page.goBack();
+      await expect(contact).toBeFocused();
+      await expect(contact).toBeInViewport({ ratio: 0.99 });
+      await page.goForward();
       await expect(requests).toBeFocused();
       await expect(requests).toBeInViewport({ ratio: 0.99 });
     });

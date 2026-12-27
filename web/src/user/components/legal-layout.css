@@ -75,6 +75,10 @@
   .legal-layout {
     display: block;
   }
+  /* Don't record the expanded directory's height in the previous history entry. */
+  .legal-layout:has(.legal-toc--mobile details[open]) {
+    overflow-anchor: none;
+  }
   .legal-toc--desktop {
     display: none;
   }
