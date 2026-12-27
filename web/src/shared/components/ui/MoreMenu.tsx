@@ -33,6 +33,7 @@ export function MoreMenu({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
+  const press = useRef({ x: 0, y: 0 });
   const [surface, setSurface] = useState<CSSProperties>();
   const openMenu = (next: boolean) => {
     if (next && ref.current) onOpen?.(ref.current);
@@ -80,7 +81,28 @@ export function MoreMenu({
     divider = false;
   });
   return (
-    <span className="nb-more">
+    <span
+      className="nb-more"
+      onPointerDownCapture={(event) => {
+        if (
+          open ||
+          event.pointerType !== 'mouse' ||
+          event.button !== 0 ||
+          !ref.current?.contains(event.target as Node)
+        )
+          return;
+        // A menu may open under the pointer. Keep that release on the wrapper
+        // until a deliberate drag, so a click cannot also select the first item.
+        press.current = { x: event.clientX, y: event.clientY };
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        const wrapper = event.currentTarget;
+        if (!wrapper.hasPointerCapture?.(event.pointerId)) return;
+        if (Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) >= 4)
+          wrapper.releasePointerCapture(event.pointerId);
+      }}
+    >
       <MenuTrigger isOpen={open} onOpenChange={openMenu}>
         <Button
           ref={ref}
