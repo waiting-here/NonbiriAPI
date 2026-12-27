@@ -1378,13 +1378,13 @@ export function OceanStage({
                   <div>
                     <dt>{t('游戏积分', 'Game credits')}</dt>
                     <dd>
-                      <Amount value={String(snapshot.wallet.gameMilli)} unit="" />
+                      <Amount value={String(snapshot.wallet.gameMilli)} unit="" wrapThousands />
                     </dd>
                   </div>
                   <div>
                     <dt>{t('通用积分', 'General credits')}</dt>
                     <dd>
-                      <Amount value={String(snapshot.wallet.generalMilli)} unit="" />
+                      <Amount value={String(snapshot.wallet.generalMilli)} unit="" wrapThousands />
                     </dd>
                   </div>
                 </dl>

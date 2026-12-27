@@ -296,6 +296,109 @@ test('the haven menu fits its labels and leaves room for the open panel at high 
   errors.assertNone();
 });
 
+test('enlarged Haven balances and identity fit beside their own controls', async ({ page }) => {
+  const guard = collectConsoleViolations(page);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockRoleSession(page, 'user', 'user');
+  await mockPublicConfig(page, 'user');
+  const profile = initial();
+  Object.assign(profile.snapshot.whale, {
+    name: '蓝色小肥鱼',
+    affection: 950,
+    hasCompletedNaming: true,
+  });
+  Object.assign(profile.snapshot.wallet, {
+    gameMilli: 77_123_345,
+    generalMilli: 1_234_567_890_123,
+  });
+  profile.snapshot.home.unclaimedPearls = 22;
+  await page.route(USER_ORIGIN + '/api/games/whale-haven/profile', (route) =>
+    route.fulfill({ json: profile }),
+  );
+  await page.goto(USER_ORIGIN + '/games/whale-haven');
+  const stage = page.locator('.ocean-frame');
+  const menu = stage.getByRole('group', { name: 'Wallet and supplies' });
+  await expect(menu.locator('dd')).toHaveText(['77,123.345', '1,234,567,890.123']);
+  await page.evaluate(async () => {
+    document.documentElement.style.zoom = '2';
+    document.documentElement.style.fontSize = '24px';
+    await document.fonts.ready;
+  });
+  await expect
+    .poll(() =>
+      stage.evaluate((frame) => {
+        const problems: string[] = [];
+        for (const el of frame.querySelectorAll(
+          '.hud-whale-name,.hud-lv-pill,.hud-credit-balances :is(dt,dd)',
+        )) {
+          const parent = el.closest('.hud-status-trigger,.hud-resource')!;
+          const group = parent.getBoundingClientRect();
+          const add = parent.querySelector('button')?.getBoundingClientRect();
+          const range = new Range();
+          range.selectNodeContents(el);
+          for (const r of range.getClientRects()) {
+            if (!r.width) continue;
+            if (
+              r.left < group.left - 1 ||
+              r.right > group.right + 1 ||
+              el.scrollWidth > el.clientWidth + 1 ||
+              (add &&
+                r.left < add.right &&
+                r.right > add.left &&
+                r.top < add.bottom &&
+                r.bottom > add.top)
+            ) {
+              problems.push(el.textContent ?? '');
+              break;
+            }
+          }
+        }
+        return problems;
+      }),
+    )
+    .toEqual([]);
+  const shortcuts = stage.locator('.stage-quick-pills');
+  for (const word of ['Collect', 'Chat', 'Explore']) {
+    const button = shortcuts.getByRole('button', { name: new RegExp(word) });
+    await expect(button).toBeVisible();
+    const parts = await button.evaluate((el, label) => {
+      const it = document.createNodeIterator(el, NodeFilter.SHOW_TEXT);
+      for (let node = it.nextNode(); node; node = it.nextNode()) {
+        const start = node.textContent?.indexOf(label) ?? -1;
+        if (start < 0) continue;
+        const word = new Range();
+        word.setStart(node, start);
+        word.setEnd(node, start + label.length);
+        return Array.from(word.getClientRects()).filter((box) => box.width > 0).length;
+      }
+      return 0;
+    }, word);
+    expect(parts, word).toBe(1);
+  }
+  const total = menu.locator('dd').last();
+  await expect(total).toHaveText('1,234,567,890.123');
+  const rows = await total.evaluate((el) => {
+    const it = document.createNodeIterator(el, NodeFilter.SHOW_TEXT);
+    const text = new Map<number, string>();
+    for (let node = it.nextNode(); node; node = it.nextNode()) {
+      for (let i = 0; i < (node.textContent?.length ?? 0); i++) {
+        const r = new Range();
+        r.setStart(node, i);
+        r.setEnd(node, i + 1);
+        const top = Math.round(r.getBoundingClientRect().top);
+        text.set(top, (text.get(top) ?? '') + r.toString());
+      }
+    }
+    return [...text.values()];
+  });
+  expect(rows.at(-1)).toMatch(/890\.123$/);
+  for (const row of rows.slice(0, -1)) expect(row).toMatch(/,$/);
+  await menu.getByRole('button', { name: 'Open inventory and buy feed' }).click();
+  await expect(page.getByRole('spinbutton', { name: /Servings to buy/ })).toBeVisible();
+  guard.assertNone();
+});
+
 test('the haven keeps the name, level, balances, speech and settings reachable', async ({
   page,
 }) => {

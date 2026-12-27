@@ -359,7 +359,7 @@ html:has(.whale-haven .ocean-frame) {
   pointer-events: auto;
 }
 .whale-haven .hud-top-right {
-  flex: 1 1 min-content;
+  flex: 1 1 max-content;
 }
 .whale-haven .hud-top-right > :not(.hud-wallets),
 .whale-haven .hud-wallets > * {
@@ -410,6 +410,64 @@ html:has(.whale-haven .ocean-frame) {
   grid-row: 2;
   align-self: start;
   margin: var(--nb-space-2) var(--nb-space-3) 0;
+}
+@container whale-stage (width < 14rem) {
+  .whale-haven .stage-quick-pills,
+  .whale-haven .hud-strip {
+    margin-inline: min(0.5rem, 4%);
+  }
+  .whale-haven .floating-action-pill {
+    padding-inline: min(0.5rem, 3cqi);
+    gap: min(4px, 2cqi);
+    border-radius: var(--nb-radius-control);
+  }
+  .whale-haven .hud-top-right {
+    flex-basis: 100%;
+  }
+  .whale-haven .hud-top-left,
+  .whale-haven .hud-resource--credits {
+    width: 100%;
+  }
+  .whale-haven .hud-resource {
+    flex-wrap: wrap;
+    justify-content: center;
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: min(0.5rem, 4%);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border-radius: var(--nb-radius-control);
+  }
+  .whale-haven .hud-credit-balances {
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1 1 max-content;
+    overflow-wrap: anywhere;
+  }
+  .whale-haven .hud-credit-balances :is(.nb-amount, .credit-number) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .whale-haven .hud-status-trigger {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: 100%;
+    padding-inline: min(0.5rem, 4%);
+  }
+  .whale-haven .hud-identity {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 6px;
+  }
+  .whale-haven .hud-identity__row,
+  .whale-haven .hud-mini-bars {
+    justify-content: center;
+  }
+  .whale-haven .hud-whale-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    overflow: visible;
+  }
 }
 @media (width > 860px) {
   /* These shortcuts are alongside the pet on desktop. */

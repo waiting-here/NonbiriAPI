@@ -8,6 +8,7 @@ export interface AmountProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'chil
   /** Canonical integer milli-credits; bigint is reserved for trusted callers. */
   value: AmountValue;
   unit?: ReactNode;
+  wrapThousands?: boolean;
 }
 
 const CANONICAL_MILLI = /^-?(0|[1-9][0-9]*)$/;
@@ -43,13 +44,13 @@ export function formatAmount(value: AmountValue): string {
   return rendered;
 }
 
-export function Amount({ value, unit, className = '', ...props }: AmountProps) {
+export function Amount({ value, unit, className = '', wrapThousands, ...props }: AmountProps) {
   const { t } = useTranslation();
   const rendered = formatAmount(value);
   const displayUnit = unit ?? t('common.creditsUnit');
   return (
     <span className={`nb-amount${className ? ` ${className}` : ''}`} {...props}>
-      <CreditNumber value={rendered} />
+      <CreditNumber value={rendered} wrapThousands={wrapThousands} />
       {displayUnit ? <span className="nb-amount__unit"> {displayUnit}</span> : null}
     </span>
   );
