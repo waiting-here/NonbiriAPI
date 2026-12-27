@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { withEnlargedView } from '../controls';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { expect, test } from './test';
 import {
   collectConsoleViolations,
@@ -186,6 +186,71 @@ for (const design of ['celestial', 'wandering', 'amber', 'heart-thief', 'elopeme
         }
         guard.assertNone();
       });
+
+test('enlarged background viewer fits the entire artwork and keeps both controls operable', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await appearanceFixtures(page, 'wandering', 'cover:h', 'user');
+  await page.goto(USER_ORIGIN + '/activities');
+  const field = page.locator('.loan-card select');
+  await field.selectOption('2');
+  const trigger = page.getByRole('button', { name: 'View background', exact: true });
+  await trigger.click();
+  const viewer = page.getByRole('dialog', { name: 'View background' });
+  const back = viewer.getByRole('button', { name: 'Return to page' });
+  const art = page.locator('.nb-art-stage');
+  for (const [width, height] of [
+    [1440, 900],
+    [568, 320],
+    [320, 844],
+  ]) {
+    await withEnlargedView(page, width, 'both', async () => {
+      await page.setViewportSize({ width, height });
+      await expect(viewer).toBeVisible();
+      const frame = (await art.boundingBox())!;
+      const target = Math.min(width, (height * 16) / 9);
+      expect(frame.width).toBeCloseTo(target, 0);
+      expect(frame.height).toBeCloseTo((target * 9) / 16, 0);
+      expect(frame.x + frame.width / 2).toBeCloseTo(width / 2, 0);
+      expect(frame.y + frame.height / 2).toBeCloseTo(height / 2, 0);
+      await expect(back).toBeInViewport({ ratio: 0.99 });
+      await back.click({ trial: true });
+      expect(await viewer.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      if (width === 320) {
+        const near = viewer.getByRole('button', { name: 'Close-up', exact: true });
+        await expect(near).toBeInViewport({ ratio: 0.99 });
+        const caption = viewer.locator('.nb-background-view__caption');
+        await expectWholeWords(caption.locator('strong'));
+        const desc = (await caption.boundingBox())!;
+        expect(desc.y).toBeGreaterThanOrEqual(frame.y + frame.height - 1);
+        expect(desc.y + desc.height).toBeLessThanOrEqual(height + 1);
+        await near.click();
+        const full = viewer.getByRole('button', { name: 'Full scene', exact: true });
+        await expect(full).toBeInViewport({ ratio: 0.99 });
+        const zoomed = (await art.boundingBox())!;
+        const actions = (await viewer.locator('.nb-background-view__actions').boundingBox())!;
+        expect(zoomed.y).toBeGreaterThanOrEqual(actions.y + actions.height - 1);
+        expect(zoomed.height).toBeGreaterThan(frame.height);
+        await full.click();
+        await expect(near).toBeVisible();
+        await back.click();
+        await expect(page.getByRole('button', { name: 'Appearance', exact: true })).toBeFocused();
+      }
+    });
+  }
+  await expect(viewer).toHaveCount(0);
+  await expect(field).toHaveValue('2');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.nb-art-open').click();
+  await expect(viewer).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(field).toHaveValue('2');
+});
 
 for (const [path, ready] of [
   ['/activities', '.loan-card select'],

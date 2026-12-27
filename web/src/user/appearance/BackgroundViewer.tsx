@@ -2,8 +2,8 @@ import { NativeDialog } from '@shared/components/NativeDialog';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@shared/components/ui/Button';
-import { Icon } from '@shared/components/Icon';
+import { Button, type ButtonProps } from '@shared/components/ui/Button';
+import { Icon, type IconName } from '@shared/components/Icon';
 import { useBackgroundPlayback } from './playback-context';
 import { useArtworkPolicy } from '@shared/artwork/context';
 import { momentByKey } from './moments';
@@ -11,18 +11,31 @@ import { lunarMoment } from '../activities/gacha/special-scenes';
 import { isRare } from '../activities/gacha/catalog';
 import { appearances, useOptionalAppearance } from './context';
 
+function ViewerButton({
+  icon,
+  children,
+  ...props
+}: Omit<ButtonProps, 'children'> & { icon: IconName; children: string }) {
+  return (
+    <Button {...props} aria-label={children} title={children}>
+      <Icon name={icon} />
+      <span>{children}</span>
+    </Button>
+  );
+}
+
 function FramingButton() {
   const { t } = useTranslation();
   const [closeUp, setCloseUp] = useState(false);
   return (
-    <Button
+    <ViewerButton
+      icon={closeUp ? 'image' : 'viewfinder'}
       className="nb-background-view__framing"
       data-close-up={closeUp}
       onClick={() => setCloseUp((previous) => !previous)}
     >
-      <Icon name={closeUp ? 'image' : 'viewfinder'} />
       {t(closeUp ? 'user.appearance.fullScene' : 'user.appearance.closeUp')}
-    </Button>
+    </ViewerButton>
   );
 }
 
@@ -33,6 +46,7 @@ export function BackgroundViewButton({
 }: { cover?: boolean; requestedScene?: string; onReturn?: () => void } = {}) {
   const { t, i18n } = useTranslation();
   const controls = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const appearance = useOptionalAppearance();
   const [openedScene, setOpenedScene] = useState<string>();
   const { playback, animated, retry } = useBackgroundPlayback();
@@ -58,6 +72,7 @@ export function BackgroundViewButton({
   };
   useLayoutEffect(() => {
     if (!active) return;
+    const trigger = opener.current;
     const overflow = document.body.style.overflow;
     const position = { left: window.scrollX, top: window.scrollY };
     const root = document.documentElement;
@@ -77,6 +92,25 @@ export function BackgroundViewButton({
       delete root.dataset.backgroundView;
       document.body.style.overflow = overflow;
       window.scrollTo({ ...position, behavior: 'instant' });
+      // A rotated screen may have hidden the button NativeDialog would restore.
+      if (trigger)
+        queueMicrotask(() => {
+          if (
+            !trigger.isConnected ||
+            trigger.getClientRects().length ||
+            document.activeElement !== document.body
+          )
+            return;
+          const header = trigger
+            .closest('.nb-user-shell')
+            ?.querySelector('.nb-user-header__actions');
+          const choices = header?.querySelectorAll<HTMLButtonElement>(
+            '.nb-background-view-trigger, .nb-appearance-control > button',
+          );
+          Array.from(choices ?? [])
+            .find((button) => button.getClientRects().length)
+            ?.focus({ preventScroll: true });
+        });
     };
   }, [active]);
   if (!available) return null;
@@ -87,6 +121,7 @@ export function BackgroundViewButton({
       {!onReturn && (
         <Button
           variant="ghost"
+          ref={opener}
           className={cover ? 'nb-art-open' : 'nb-background-view-trigger'}
           aria-label={label}
           title={label}
@@ -104,10 +139,9 @@ export function BackgroundViewButton({
             aria-label={t('user.appearance.viewBackground')}
           >
             <div ref={controls} className="nb-background-view__actions">
-              <Button autoFocus variant="secondary" onClick={close}>
-                <Icon name="arrow-left" />
+              <ViewerButton autoFocus icon="arrow-left" onClick={close}>
                 {t('user.appearance.restorePage')}
-              </Button>
+              </ViewerButton>
               {painting && <FramingButton />}
               {animated && moving && status === 'auto-paused' && (
                 <span role="status">{t('user.appearance.pausedForPerformance')}</span>
@@ -117,13 +151,17 @@ export function BackgroundViewButton({
                 (status === 'failed' ? (
                   <>
                     <span role="status">{t('user.appearance.staticFallback')}</span>
-                    <Button onClick={retry}>{t('user.appearance.retryMotion')}</Button>
+                    <ViewerButton icon="play" onClick={retry}>
+                      {t('user.appearance.retryMotion')}
+                    </ViewerButton>
                   </>
                 ) : (
-                  <Button onClick={() => playback.setPaused(!playback.paused)}>
-                    <Icon name={playback.paused ? 'play' : 'pause'} />
+                  <ViewerButton
+                    icon={playback.paused ? 'play' : 'pause'}
+                    onClick={() => playback.setPaused(!playback.paused)}
+                  >
                     {t(playback.paused ? 'user.appearance.resume' : 'user.appearance.pause')}
-                  </Button>
+                  </ViewerButton>
                 ))}
             </div>
             {painting && (

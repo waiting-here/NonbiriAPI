@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './test';
+import { withEnlargedView } from '../controls';
 import { USER_ORIGIN } from './ports';
 import { appearanceFixtures } from './appearance-fixtures';
 
@@ -166,6 +167,22 @@ test('pauses a persistently slow background and honors resume and full motion', 
   expect(await phase()).toBe(still);
   if (process.env.NONBIRI_VISUAL_DIR)
     await page.screenshot({ path: resolve(process.env.NONBIRI_VISUAL_DIR, 'close-up-slow.png') });
+  await withEnlargedView(page, 320, 'both', async () => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    for (const name of ['Return to page', 'Full scene', 'Resume']) {
+      const button = viewer.getByRole('button', { name, exact: true });
+      await expect(button).toBeInViewport({ ratio: 0.99 });
+      await button.click({ trial: true });
+    }
+    await expect
+      .poll(async () => {
+        const note = (await viewer.getByText(notice).boundingBox())!;
+        const scene = (await canvas.boundingBox())!;
+        return scene.height >= 100 && scene.y + 1 >= note.y + note.height;
+      })
+      .toBe(true);
+    expect(await phase()).toBe(still);
+  });
   await viewer.getByRole('button', { name: 'Resume', exact: true }).click();
   const resumed = await phase();
   await expect.poll(phase, { timeout: 15_000 }).toBeGreaterThan(resumed + 6);

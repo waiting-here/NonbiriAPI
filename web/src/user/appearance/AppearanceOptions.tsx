@@ -34,7 +34,11 @@ export function AppearanceOptions({
   useEffect(() => {
     if (open && returnFocus.current) {
       returnFocus.current = false;
-      viewButton.current?.focus({ preventScroll: true });
+      const button = viewButton.current;
+      if (button?.getClientRects().length) {
+        button.focus({ preventScroll: true });
+        button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      }
     }
   }, [open]);
   const [choice, setChoice] = useState('default');
