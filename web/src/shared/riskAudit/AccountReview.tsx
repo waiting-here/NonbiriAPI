@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Card, ErrorState, LoadingState } from '@shared/components/States';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { DataTable, Fold } from '@shared/components/ui';
 import { queryPath } from '@shared/operations/api';
 import { useSearchState } from '@shared/operations/useSearchState';
@@ -185,7 +186,14 @@ function DetailBody({ detail, c }: { detail: Detail; c: RiskCopy }) {
         </Fold>
         {detail.comparison.model && (
           <Fold
-            title={`${c.comparison}: ${detail.comparison.model}`}
+            title={
+              <>
+                {c.comparison}:{' '}
+                <bdi>
+                  <ModelCallName value={detail.comparison.model} />
+                </bdi>
+              </>
+            }
             plain
             className="review-comparison"
             lazy
@@ -467,7 +475,10 @@ export function UserDetail({
               {selectedModel && (
                 <>
                   {' '}
-                  · {c.model} <bdi>{selectedModel}</bdi>
+                  · {c.model}{' '}
+                  <bdi>
+                    <ModelCallName value={selectedModel} />
+                  </bdi>
                 </>
               )}
             </small>

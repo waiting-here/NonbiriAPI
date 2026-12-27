@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type BrowserContext } from '@playwright/test';
+import { expectWholeWords, withEnlargedView } from '../controls';
 import { pixelContrastSamples } from '../e2e/appearance-contrast';
 
 interface Fixture {
@@ -33,6 +34,41 @@ const cookie = async (
     },
   ]);
 };
+
+for (const lang of ['zh', 'en'] as const) {
+  test(`account review preserves words and copyable model names in ${lang}`, async ({ page }) => {
+    const fixture = managementFixture();
+    const origin = fixture.user_url;
+    const steward = fixture.users.find((user) => user.level === 6)!;
+    const member = fixture.users.find((user) => user.level === 1)!;
+    await cookie(page.context(), origin, steward.cookie);
+    await page.addInitScript((value) => localStorage.setItem('nb.lang', value), lang);
+    await page.goto(origin + '/steward?tab=risk&audit_tab=users&audit_user=' + member.id);
+    const name = '[公益]browser/unbound';
+    const label = page.locator('.review-comparison > summary strong').first();
+    const heading = (lang === 'zh' ? '同模型对照: ' : 'Same-model comparison: ') + name;
+    await expect(label).toHaveText(heading);
+    const titles = page.locator('.review-stats .nb-fold--plain > summary strong');
+    await expect(titles).toHaveCount(3);
+    for (const mode of ['text', 'page'] as const) {
+      await withEnlargedView(page, 320, mode, async () => {
+        await expectWholeWords(titles, '\\[公益\\]|[A-Za-z]{3,}');
+        expect(
+          await label.evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.toString();
+          }),
+        ).toBe(heading);
+      });
+    }
+    const summary = page.locator('.review-comparison > summary').first();
+    await summary.press('Enter');
+    await expect(page.locator('.review-comparison').first()).toHaveAttribute('open', '');
+    await summary.press('Enter');
+    await expect(page.locator('.review-comparison').first()).not.toHaveAttribute('open');
+  });
+}
 
 test('direct account review keeps the selected identity and return action in view', async ({
   page,

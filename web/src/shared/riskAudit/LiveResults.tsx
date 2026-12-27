@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchState } from '@shared/operations/useSearchState';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, ErrorState } from '@shared/components/States';
+import { ModelCallName } from '@shared/components/ModelCallName';
 import { formatCount } from '@shared/utils/formatNumber';
 import { useDateTimeFormatter } from '@shared/utils/datetime';
 import { riskAPI, type Page } from './api';
@@ -248,7 +249,13 @@ function LivePage<T>({
           {kind === 'client_hits' && (
             <span>
               {kindLabel(filters.kind ?? 'total', c)} · {c.model}{' '}
-              <bdi>{filters.model || t('common.auditScans.any')}</bdi>
+              <bdi>
+                {filters.model ? (
+                  <ModelCallName value={filters.model} />
+                ) : (
+                  t('common.auditScans.any')
+                )}
+              </bdi>
             </span>
           )}
           {status && <strong role="status">{status}</strong>}

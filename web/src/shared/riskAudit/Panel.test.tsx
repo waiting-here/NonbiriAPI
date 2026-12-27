@@ -961,6 +961,11 @@ it('uses recorded per-minute signals even when the raw mean points the other way
   expect(table.getByText('Status unavailable')).toBeVisible();
 });
 
+function comparisonTitle(model: string) {
+  return (_: string, element: Element | null) =>
+    element?.tagName === 'STRONG' && element.textContent === 'Same-model comparison: ' + model;
+}
+
 it('shows the comparison sample and keeps absent dispatch evidence distinct from a refusal', async () => {
   const detail = await api.user(summary.user_id, { model: 'demo/one' });
   detail.requests.coverage = 'source_page';
@@ -1013,7 +1018,7 @@ it('shows the comparison sample and keeps absent dispatch evidence distinct from
   expect(screen.getByText('0 ms elapsed')).toBeVisible();
   expect(screen.getByText(/Client-supplied headers/)).toBeVisible();
   expect(screen.queryByText(/Rejected before dispatch/)).toBeNull();
-  await view.user.click(screen.getByText('Same-model comparison: demo/one'));
+  await view.user.click(screen.getByText(comparisonTitle('demo/one')));
   expect(screen.getByText(/up to 100 calls/)).toBeVisible();
   expect(screen.queryByText(/Partial coverage/)).toBeNull();
   expect(screen.getByText(/No cancellations in this sample/)).toBeVisible();
@@ -1125,19 +1130,19 @@ it('restores the user model draft with the query on Back and Forward', async () 
       route: `/risk-audit?audit_user=${summary.user_id}&audit_user_from=1790000000&audit_user_to=1790003600&audit_user_model=A`,
     },
   );
-  expect(await screen.findByText('Same-model comparison: A')).toBeVisible();
+  expect(await screen.findByText(comparisonTitle('A'))).toBeVisible();
   const model = screen.getByRole('textbox', { name: 'Model' });
   expect(model).toHaveValue('A');
   await view.user.clear(model);
   await view.user.type(model, 'B');
   await view.user.click(within(model.closest('form')!).getByRole('button', { name: 'Search' }));
-  expect(await screen.findByText('Same-model comparison: B')).toBeVisible();
+  expect(await screen.findByText(comparisonTitle('B'))).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('B');
   await view.user.click(screen.getByRole('button', { name: 'Browser back' }));
-  expect(await screen.findByText('Same-model comparison: A')).toBeVisible();
+  expect(await screen.findByText(comparisonTitle('A'))).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('A');
   await view.user.click(screen.getByRole('button', { name: 'Browser forward' }));
-  expect(await screen.findByText('Same-model comparison: B')).toBeVisible();
+  expect(await screen.findByText(comparisonTitle('B'))).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('B');
   expect(api.user.mock.calls.map(([, filters]) => filters.model)).toContain('A');
   expect(api.user.mock.calls.map(([, filters]) => filters.model)).toContain('B');

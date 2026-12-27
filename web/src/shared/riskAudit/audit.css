@@ -286,6 +286,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .review-comparison summary strong {
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 .review-outcome {
@@ -599,8 +600,20 @@
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+@container audit-results (width < 11rem) {
+  .review-stats:lang(en) {
+    padding-inline: var(--nb-space-1);
+  }
+  .review-stats .nb-fold.nb-fold--plain > summary {
+    flex-direction: column;
+    align-items: start;
+    padding-inline-end: var(--nb-space-1);
+    gap: var(--nb-space-1);
+  }
+}
 @container audit-results (width < 13rem) {
-  .review-config {
+  .review-config,
+  .review-stats {
     padding-inline: var(--nb-space-2);
   }
   .review-section-line > .nb-btn:lang(zh) {
