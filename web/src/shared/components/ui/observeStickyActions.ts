@@ -3,7 +3,7 @@
 // a sticky bar. Resizing a dialog or changing text size can also leave
 // the same focused control completely outside its scroll area, including a
 // save or discard button when the bar stays in document flow.
-function keepFocusVisible(bar: HTMLElement, scroller: HTMLElement | null) {
+export function keepFocusVisible(bar: HTMLElement, scroller: HTMLElement | null) {
   const field = document.activeElement;
   if (
     !(field instanceof HTMLElement) ||

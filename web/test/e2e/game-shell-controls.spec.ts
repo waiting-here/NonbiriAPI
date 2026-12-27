@@ -270,6 +270,42 @@ for (const width of [1440, 768, 390])
           const box = await bar.locator('button').boundingBox();
           expect(box!.y).toBeGreaterThan(0);
           expect(box!.y + box!.height).toBeLessThanOrEqual(900);
+          await withEnlargedView(page, 320, 'both', async () => {
+            const start = bar.getByRole('button');
+            await expectWholeWords(start, '[A-Za-z]{3,}|积分|票价|匹配|队列|开始');
+            await page.setViewportSize({ width: 640, height: 360 });
+            await expect(start).toHaveCount(1);
+            await expectWholeWords(start, '[A-Za-z]{3,}|积分|票价|匹配|队列|开始');
+            expect((await start.boundingBox())!.height, game).toBeLessThanOrEqual(360);
+          });
+          await withEnlargedView(page, 540, 'both', async () => {
+            await page.setViewportSize({ width: 540, height: 440 });
+            const start = bar.getByRole('button');
+            await expect(bar).toHaveCSS('position', 'static');
+            await expect(start).toHaveCount(1);
+            const canFocus = await start.isEnabled();
+            if (canFocus) await start.focus();
+            await page.setViewportSize({ width: 640, height: 360 });
+            await expect(bar).toHaveCSS('position', 'static');
+            if (canFocus) await expect(start).toBeFocused();
+          });
+          const action = bar.getByRole('button');
+          if (await action.isEnabled()) {
+            await withEnlargedView(page, 568, 'page', async () => {
+              await page.setViewportSize({ width: 568, height: 320 });
+              await expect(bar).toHaveCSS('position', 'static');
+              await action.focus();
+              await page.setViewportSize({ width: 640, height: 360 });
+              await page.evaluate(() => {
+                document.documentElement.style.zoom = '1';
+              });
+              await expect(action).toBeFocused();
+              await expect(action).toBeInViewport({ ratio: 1 });
+            });
+            await expect(action).toBeFocused();
+          }
+          await expect(bar).toHaveCSS('position', 'fixed');
+          await expect(bar.locator('button')).toBeInViewport({ ratio: 1 });
           const containingBlocks = await bar.evaluate((bar) => {
             const barriers: string[] = [];
             for (let element = bar.parentElement; element; element = element.parentElement) {
@@ -384,6 +420,19 @@ for (const width of [1440, 768, 390])
             document.documentElement.style.removeProperty('font-size');
           });
           await page.setViewportSize({ width, height: 900 });
+        }
+      }
+      if (width === 390) {
+        for (const game of ['bidding', 'likes'] as const) {
+          const previous = structuredClone(snapshot[game].modes);
+          for (const mode of Object.values(snapshot[game].modes)) mode.ticket = '123456.125';
+          await page.goto(`${USER_ORIGIN}/games/${game}`);
+          const action = page.locator('.game-actionbar button');
+          await expect(action).toBeDisabled();
+          await withEnlargedView(page, 320, 'both', async () => {
+            await expectWholeWords(action, '[A-Za-z]{3,}|可用|积分|不足');
+          });
+          Object.assign(snapshot[game].modes, previous);
         }
       }
       active = true;

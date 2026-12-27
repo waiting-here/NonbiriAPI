@@ -786,6 +786,13 @@ p.game-privacy-control > a {
   width: 100%;
   padding-top: var(--nb-space-2);
 }
+.game-actionbar[data-inline] {
+  position: static;
+  min-width: 0;
+  width: 100%;
+  z-index: auto;
+  box-shadow: none;
+}
 .game-actionbar__cost {
   display: grid;
   gap: 0.1rem;
@@ -862,15 +869,13 @@ p.game-privacy-control > a {
 }
 
 @media (width < 40rem) {
-  html:has(.game-actionbar) {
+  html:has(.game-actionbar:not([data-inline])) {
     scroll-padding-bottom: calc(var(--game-actionbar-h, 4.5rem) + var(--nb-space-8));
   }
   .game-page :is(input, select, textarea) {
     scroll-margin-bottom: var(--nb-space-4);
   }
-  .game-page:has(.game-actionbar),
-  .bidding-game:has(.game-actionbar),
-  .likes-game:has(.game-actionbar) {
+  :is(.game-page, .bidding-game, .likes-game):has(.game-actionbar:not([data-inline])) {
     padding-bottom: calc(
       var(--game-actionbar-h, 4.5rem) + env(safe-area-inset-bottom) + var(--nb-space-4)
     );
@@ -961,6 +966,40 @@ p.game-privacy-control > a {
 .bidding-game .game-actionbar {
   background: var(--bid-paper);
   border-color: var(--bid-line);
+}
+
+/* Keep stacked card padding from taking the space needed by the action label. */
+@container user-shell (width < 17rem) {
+  .game-page:has(.game-actionbar)
+    :is(
+      .fishing-controls,
+      .rps-lobby,
+      .linklink-lobby,
+      .bj-queue,
+      .bid-lobby,
+      .likes-entry-bar,
+      .bidding-game,
+      .likes-game
+    ) {
+    padding-inline: min(0.5rem, 2%);
+  }
+  .game-actionbar[data-inline] {
+    padding-inline: 0;
+  }
+  .game-actionbar[data-inline] > button {
+    padding-inline: min(0.5rem, 2%);
+    width: 100%;
+  }
+  .game-actionbar[data-inline] > button:lang(zh) {
+    text-wrap: pretty;
+  }
+}
+@container user-shell (width < 10rem) {
+  .game-page:has(.game-actionbar)
+    :is(.fishing-layout, .rps-lobby, .linklink-lobby, .bidding-game, .likes-game) {
+    width: auto;
+    margin-inline: calc(3px - var(--nb-page-gutter));
+  }
 }
 
 .bid-companion-bar > .nb-btn,
