@@ -133,6 +133,7 @@ export function StewardPage() {
     setSearchParams(next, { state: null });
   }
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const permissionButton = useRef<HTMLButtonElement>(null);
   const [authorityRefreshing, setAuthorityRefreshing] = useState(false);
   const clearSensitiveQueries = useCallback(() => {
     const predicate = (query: { queryKey: readonly unknown[] }) =>
@@ -251,6 +252,7 @@ export function StewardPage() {
           <button
             type="button"
             className="nb-btn nb-btn--secondary nb-btn--sm"
+            ref={permissionButton}
             aria-expanded={permissionsOpen}
             aria-controls="steward-permissions"
             onClick={() => setPermissionsOpen(!permissionsOpen)}
@@ -263,19 +265,6 @@ export function StewardPage() {
               {t('management.permissions.scope.title')} ·{' '}
               {t(`management.permissions.scope.${policy.donation_scope}.label`)}
             </p>
-            {permissionGroups.map((group) => {
-              const granted = group.keys.filter((key) => key !== 'ai.memory.edit' && has(key));
-              return (
-                granted.length > 0 && (
-                  <p key={group.id}>
-                    <strong>{permissionCopy.groups[group.id].title}</strong> ·{' '}
-                    {granted
-                      .map((key) => t(`management.permissions.labels.${key.replaceAll('.', '_')}`))
-                      .join(' · ')}
-                  </p>
-                )
-              );
-            })}
             <dl>
               {stewardLimitKeys.map((key) => (
                 <div key={key}>
@@ -292,6 +281,29 @@ export function StewardPage() {
                 </div>
               ))}
             </dl>
+            {permissionGroups.map((group) => {
+              const granted = group.keys.filter((key) => key !== 'ai.memory.edit' && has(key));
+              return (
+                granted.length > 0 && (
+                  <p key={group.id}>
+                    <strong>{permissionCopy.groups[group.id].title}</strong> ·{' '}
+                    {granted
+                      .map((key) => t(`management.permissions.labels.${key.replaceAll('.', '_')}`))
+                      .join(' · ')}
+                  </p>
+                )
+              );
+            })}
+            <button
+              type="button"
+              className="nb-btn nb-btn--secondary nb-btn--sm"
+              onClick={() => {
+                setPermissionsOpen(false);
+                permissionButton.current?.focus();
+              }}
+            >
+              {t('common.governance.closePermissions')}
+            </button>
           </div>
         </div>
         {(section === 'users' || section === 'logs') &&

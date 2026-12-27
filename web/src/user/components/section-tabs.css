@@ -102,6 +102,14 @@
 #steward-permissions :is(p, dl) {
   margin: 0;
 }
+#steward-permissions > button {
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: min(3%, var(--nb-space-3));
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .steward-context .nb-section-tabs a[aria-current='page'] {
   display: none;
 }

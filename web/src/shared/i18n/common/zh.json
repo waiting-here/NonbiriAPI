@@ -57,6 +57,7 @@
       "fullPrice": "100% 按原价收费。支持 0 至 100，最多两位小数。",
       "move": "移动",
       "myPermissions": "权限与上限",
+      "closePermissions": "收起清单",
       "newest": "先看最新提交",
       "noUses": "这把密钥暂无捐赠服务记录。",
       "oldest": "先看最早提交",

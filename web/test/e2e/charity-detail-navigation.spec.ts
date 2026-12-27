@@ -1027,6 +1027,8 @@ test('steward tools and permission limits stay readable at combined zoom', async
   const access = page.locator('button[aria-controls="steward-permissions"]');
   const links = page.locator('.steward-context .nb-section-tabs a:not([aria-current])');
   const limits = page.locator('#steward-permissions dd');
+  const draft = page.locator('.charity-donations__list').getByRole('searchbox');
+  await draft.fill('draft before reading limits');
   const values = ['10,000', '4,096', '100,000', '8,999,999,999,999.999', '9,000,000,000,000', '0'];
   await withEnlargedView(page, 320, 'both', async () => {
     await tools.press('Enter');
@@ -1052,11 +1054,26 @@ test('steward tools and permission limits stay readable at combined zoom', async
       return text;
     });
     expect(selected).toBe(values[3]);
-    await access.press('Enter');
+    await expect(page.locator('#steward-permissions dl + p strong')).toBeVisible();
+    const close = page
+      .locator('#steward-permissions')
+      .getByRole('button', { name: 'Close details' });
+    await expectControlsInFrame(close, '#steward-permissions');
+    await expectWholeWords(close);
+    await close.click();
     await expect(limits.first()).toBeHidden();
+    await expect(access).toHaveAttribute('aria-expanded', 'false');
+    await expect(access).toBeFocused();
+    await expect(access).toBeInViewport();
+    await expect(draft).toHaveValue('draft before reading limits');
   });
   await access.press('Enter');
   await expect(limits).toHaveText(values);
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#steward-permissions button')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(access).toBeFocused();
+  await expect(limits.first()).toBeHidden();
   setup.consoleGuard.assertNone();
 });
 
