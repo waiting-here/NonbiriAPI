@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useModalOverlay } from 'react-aria';
 
 export function overlayState(open: boolean, onClose: () => void) {
@@ -17,11 +17,7 @@ export function overlayState(open: boolean, onClose: () => void) {
   };
 }
 
-export function useDrawerOverlay(
-  open: boolean,
-  onClose: () => void,
-  ref: RefObject<HTMLElement | null>,
-) {
+function useDrawerOverlay(open: boolean, onClose: () => void, ref: RefObject<HTMLElement | null>) {
   const { modalProps } = useModalOverlay({ isDismissable: true }, overlayState(open, onClose), ref);
   useEffect(() => {
     if (!open) return;
@@ -32,6 +28,47 @@ export function useDrawerOverlay(
       ?.focus({ preventScroll: true });
   }, [open, ref]);
   return open ? modalProps : {};
+}
+
+export function useStationDrawer() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    requestAnimationFrame(() => {
+      // The trigger also hides when a larger type size is reset without a viewport resize.
+      const trigger = menuButtonRef.current;
+      if (trigger && getComputedStyle(trigger).display !== 'none')
+        trigger.focus({ preventScroll: true });
+    });
+  }, []);
+  const drawerProps = useDrawerOverlay(menuOpen, closeMenu, navRef);
+
+  useEffect(() => {
+    const trigger = menuButtonRef.current;
+    if (!menuOpen || !trigger) return;
+    const closeForDesktop = () => {
+      if (getComputedStyle(trigger).display === 'none') setMenuOpen(false);
+    };
+    closeForDesktop();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(closeForDesktop);
+      observer.observe(trigger);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', closeForDesktop);
+    return () => window.removeEventListener('resize', closeForDesktop);
+  }, [menuOpen]);
+
+  return {
+    menuOpen,
+    setMenuOpen,
+    menuButtonRef,
+    navRef,
+    closeMenu,
+    drawerProps,
+  };
 }
 
 // A switch can replace the editor in the same commit that closes a dialog.

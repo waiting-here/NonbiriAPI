@@ -1,8 +1,8 @@
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
-import { useDrawerOverlay } from '@shared/components/overlayBehavior';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useStationDrawer } from '@shared/components/overlayBehavior';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +18,7 @@ import { Icon } from '@shared/components/Icon';
 import { useOptionalToast } from '@shared/components/Toast';
 import { apiFetch, isApiError, isNotFoundError, isUnauthorized } from '@shared/query/http';
 import { ThemeToggle, DisplayPreferences } from '@shared/theme/ThemeToggle';
-import { SHELL_DRAWER_MEDIA_QUERY } from '@shared/styles/tokens';
+
 import { useAdminSession } from '../data';
 import { useAdminBranding } from '../branding';
 import { observeStationHeader } from '@shared/components/stationHeader';
@@ -204,9 +204,14 @@ export function AdminLayout() {
   const config = usePublicConfig(Boolean(session.data) && !logoutRequested, '/admin/api/config');
   const siteName = (config.data?.siteName ?? branding.data?.siteName) || t('app.name');
   const siteLogoURL = config.data?.siteLogoURL ?? branding.data?.siteLogoURL;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const sidebarRef = useRef<HTMLElement>(null);
+  const {
+    menuOpen,
+    setMenuOpen,
+    menuButtonRef,
+    navRef: sidebarRef,
+    closeMenu,
+    drawerProps,
+  } = useStationDrawer();
   const [logoutError, setLogoutError] = useState<unknown>(null);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const toastIdentity = logoutRequested
@@ -215,22 +220,6 @@ export function AdminLayout() {
       ? `admin:${session.data.admin.username}`
       : 'anonymous';
   const previousToastIdentityRef = useRef<string | undefined>(undefined);
-
-  const restoreMenuFocus = useCallback(() => {
-    // The menu button is hidden on desktop; only restore focus when the
-    // responsive drawer is available.
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia(SHELL_DRAWER_MEDIA_QUERY.admin).matches
-    ) {
-      menuButtonRef.current?.focus();
-    }
-  }, []);
-  const closeMenu = useCallback(() => {
-    setMenuOpen(false);
-    requestAnimationFrame(restoreMenuFocus);
-  }, [restoreMenuFocus]);
 
   useStationTitle('admin', siteName, Boolean(session.data) && !logoutRequested);
 
@@ -241,21 +230,6 @@ export function AdminLayout() {
   }, [clearToasts, toastIdentity]);
 
   useBrandFavicon(siteLogoURL);
-
-  const drawerProps = useDrawerOverlay(menuOpen, closeMenu, sidebarRef);
-
-  useEffect(() => {
-    if (!menuOpen || typeof window === 'undefined' || typeof window.matchMedia !== 'function')
-      return;
-    const media = window.matchMedia(SHELL_DRAWER_MEDIA_QUERY.admin);
-    const closeForDesktop = (event?: MediaQueryListEvent) => {
-      if (event && event.matches) return;
-      if (!media.matches) setMenuOpen(false);
-    };
-    closeForDesktop();
-    media.addEventListener('change', closeForDesktop);
-    return () => media.removeEventListener('change', closeForDesktop);
-  }, [menuOpen]);
 
   if (logoutRequested) {
     if (logoutBusy) return <LoadingState />;
@@ -337,7 +311,7 @@ export function AdminLayout() {
   };
 
   return (
-    <>
+    <div className="nb-admin-frame">
       <a className="skip-link" href="#main">
         {t('shell.skipToContent')}
       </a>
@@ -415,6 +389,6 @@ export function AdminLayout() {
           <PageFooter copyright={t('common.copyright', { year: new Date().getFullYear() })} />
         </main>
       </div>
-    </>
+    </div>
   );
 }

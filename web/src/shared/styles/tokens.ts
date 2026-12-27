@@ -104,9 +104,3 @@ export type DesignToken = {
 }[keyof DesignTokens];
 
 export const cssVar = (token: DesignToken): `var(${string})` => `var(${token})`;
-
-// The administrator drawer follows the viewport. The user station checks
-// its rendered menu button because enlarged text can also trigger a drawer.
-export const SHELL_DRAWER_MEDIA_QUERY = {
-  admin: '(max-width: 64rem)',
-} as const;

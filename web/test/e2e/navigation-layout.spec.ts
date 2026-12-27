@@ -49,6 +49,68 @@ test('the enlarged announcement link and public brand fit before and after navig
   guard.assertNone();
 });
 
+test('admin navigation gives the current page room when just text or zoom changes', async ({
+  page,
+}) => {
+  const guard = collectConsoleViolations(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('nb.lang', 'en'));
+  await mockPublicConfig(page, 'admin');
+  await mockRoleSession(page, 'admin', 'admin');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(ADMIN_ORIGIN + '/alerts');
+  const toggle = page.locator('.nb-menu-button');
+  const nav = page.locator('#admin-navigation');
+  const main = page.locator('main');
+  const heading = main.locator('h1').first();
+  const search = nav.getByRole('textbox', { name: 'Find a page' });
+  await expect(heading).toBeVisible();
+  await expect(nav).toBeVisible();
+  await expect(toggle).toBeHidden();
+  await search.fill('Users');
+  const checkContent = async () => {
+    await expect(nav).toBeHidden();
+    await expect(toggle).toBeVisible();
+    expect((await heading.boundingBox())!.width).toBeGreaterThan(320);
+    expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(1);
+  };
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  await checkContent();
+  await toggle.click();
+  await expect(search).toHaveValue('Users');
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await page.setViewportSize({ width: 1025, height: 800 });
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '2';
+  });
+  await checkContent();
+  await toggle.press('Enter');
+  await expect(nav).toHaveAttribute('role', 'dialog');
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeFocused();
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty('zoom');
+    document.documentElement.style.removeProperty('font-size');
+  });
+  await expect(nav).toBeVisible();
+  await expect(toggle).toBeHidden();
+  await expect(nav).not.toHaveAttribute('role', 'dialog');
+  await expect(page.locator('.shell-overlay')).toHaveCount(0);
+  await expect(search).toHaveValue('Users');
+  await expect(search).toBeFocused();
+  await expect(main).not.toHaveAttribute('aria-hidden', 'true');
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.body).overflow))
+    .not.toBe('hidden');
+  guard.assertNone();
+});
+
 test('the longest navigation word fits the narrow admin drawer with enlarged text', async ({
   page,
 }) => {

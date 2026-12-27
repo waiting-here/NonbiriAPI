@@ -7,6 +7,10 @@
   font-weight: var(--nb-font-weight-semibold);
 }
 
+.nb-admin-frame {
+  container: admin-frame / inline-size;
+}
+
 .nb-admin-shell {
   display: grid;
   grid-template-columns: 15rem minmax(0, 1fr);
@@ -372,7 +376,8 @@
   display: none;
 }
 
-@media (width <= 64rem) {
+/* Leave at least 33rem for content beside the 15rem navigation. */
+@container admin-frame (width <= max(1024px, 48rem)) {
   .nb-admin-shell {
     display: block;
   }

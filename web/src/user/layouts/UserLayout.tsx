@@ -1,9 +1,9 @@
 import { DraftLeaveScope } from '@shared/components/charity/DraftLeaveScope';
 import { FocusScope } from 'react-aria';
 import { DrawerHeader } from '@shared/components/DrawerHeader';
-import { useDrawerOverlay } from '@shared/components/overlayBehavior';
+import { useStationDrawer } from '@shared/components/overlayBehavior';
 import { MfaChallenge } from '../features/mfa/MfaChallenge';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -139,9 +139,8 @@ export function UserLayout() {
   const config = usePublicConfig();
   const siteName = config.data?.siteName || t('app.name');
   const siteLogoURL = config.data?.siteLogoURL;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const navRef = useRef<HTMLElement>(null);
+  const { menuOpen, setMenuOpen, menuButtonRef, navRef, closeMenu, drawerProps } =
+    useStationDrawer();
   // Logout is a local station boundary. Keep the shell closed even if the
   // server response is delayed or the request fails, so stale session data
   // cannot briefly re-open the old account.
@@ -161,19 +160,6 @@ export function UserLayout() {
   useStationTitle('user', siteName, Boolean(session.data) && !logoutRequested);
 
   useBrandFavicon(siteLogoURL);
-
-  const restoreMenuFocus = useCallback(() => {
-    // The menu button is intentionally hidden on desktop. Only restore focus
-    // when the drawer can actually be opened, otherwise a desktop navigation
-    // click would move focus to an invisible control.
-    const trigger = menuButtonRef.current;
-    if (trigger && getComputedStyle(trigger).display !== 'none')
-      trigger.focus({ preventScroll: true });
-  }, []);
-  const closeMenu = useCallback(() => {
-    setMenuOpen(false);
-    requestAnimationFrame(restoreMenuFocus);
-  }, [restoreMenuFocus]);
 
   const location = useLocation();
   const currentGroup = activeUserNavGroup(location.pathname);
@@ -205,24 +191,6 @@ export function UserLayout() {
       .some((part) => part.startsWith('nb_elevated='));
     if (hasElevated) navigate(USER_ACCOUNT_PATH, { replace: true });
   }, [location.pathname, navigate]);
-
-  const drawerProps = useDrawerOverlay(menuOpen, closeMenu, navRef);
-
-  useEffect(() => {
-    const trigger = menuButtonRef.current;
-    if (!menuOpen || !trigger) return;
-    const closeForDesktop = () => {
-      if (getComputedStyle(trigger).display === 'none') setMenuOpen(false);
-    };
-    closeForDesktop();
-    if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(closeForDesktop);
-      observer.observe(trigger);
-      return () => observer.disconnect();
-    }
-    window.addEventListener('resize', closeForDesktop);
-    return () => window.removeEventListener('resize', closeForDesktop);
-  }, [menuOpen]);
 
   const signedIn = !logoutRequested && Boolean(session.data?.user);
   const profile = signedIn ? session.data?.user : undefined;
