@@ -1529,6 +1529,93 @@ test('Haven settings work from icon edge to panel edge at large zoom', async ({ 
     .toBe(true);
 });
 
+test('the Haven background keeps the latest choice when a local picture is late or unreadable', async ({
+  page,
+}) => {
+  await welcomeTwoGuests(page);
+  const stage = page.locator('.ocean-frame');
+  const settings = stage.getByRole('button', { name: '设置', exact: true });
+  const picker = stage.getByRole('button', { name: /切换深海小筑背景/ });
+  const sheet = stage.locator('.hud-popover--right');
+  const upload = sheet.getByRole('button', { name: '选择图片' });
+  const image = () =>
+    stage.locator('.stage-bg-layer').evaluate((el: HTMLElement) => el.style.backgroundImage);
+  const file = (name: string, color: string) => ({
+    name,
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      `<svg width="4" height="4" xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4" fill="${color}"/></svg>`,
+    ),
+  });
+  const pick = async (item: ReturnType<typeof file>) => {
+    const chooser = page.waitForEvent('filechooser');
+    await upload.press('Enter');
+    await (await chooser).setFiles(item);
+  };
+  await page.evaluate(() => {
+    const original = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (blob: Blob) {
+      if (!(blob instanceof File) || blob.name !== 'slow.svg') return original.call(this, blob);
+      window.addEventListener(
+        'release-picture',
+        () => {
+          this.addEventListener(
+            'loadend',
+            () => window.dispatchEvent(new Event('picture-finished')),
+            { once: true },
+          );
+          original.call(this, blob);
+        },
+        { once: true },
+      );
+    };
+  });
+  const resolveLate = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          window.addEventListener(
+            'picture-finished',
+            () => requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            { once: true },
+          );
+          window.dispatchEvent(new Event('release-picture'));
+        }),
+    );
+  const slow = file('slow.svg', 'green');
+  const chosen = file('chosen.svg', 'blue');
+  const expected = 'data:image/svg+xml;base64,' + chosen.buffer.toString('base64');
+  await settings.press('Enter');
+  await picker.press('Enter');
+  await pick(slow);
+  await expect(sheet.getByRole('status')).toBeVisible();
+  await sheet.getByRole('button', { name: /浅湾/ }).press('Enter');
+  await expect(picker).toBeFocused();
+  await resolveLate();
+  await expect.poll(image).toBe('');
+
+  await picker.press('Enter');
+  await pick({ ...chosen, buffer: Buffer.from('unreadable') });
+  await expect(sheet.getByRole('alert')).toBeVisible();
+  expect(await image()).toBe('');
+  await pick(chosen);
+  await expect.poll(image).toContain(expected);
+  await expect(picker).toBeFocused();
+  await picker.press('Enter');
+  await pick(slow);
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeFocused();
+  await resolveLate();
+  await expect(settings).toBeFocused();
+  expect(await image()).toContain(expected);
+  await settings.press('Enter');
+  await picker.press('Enter');
+  await sheet.getByRole('button', { name: '移除图片' }).press('Enter');
+  await expect(picker).toBeFocused();
+  expect(await image()).not.toContain('data:');
+  expect(await image()).not.toBe('');
+});
+
 test('a stroll stays inside the room when the screen shrinks mid-walk', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });

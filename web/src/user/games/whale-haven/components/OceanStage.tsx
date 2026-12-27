@@ -24,8 +24,6 @@ import {
   Soup,
   Star,
   Sun,
-  Trash2,
-  Upload,
   Volume2,
   VolumeX,
   Waves,
@@ -50,6 +48,7 @@ import type { NeighborHouse, Profile } from '../api';
 import { Amount } from '@shared/components/Amount';
 import { elapsedClock } from '@shared/operations/elapsedClock';
 import { NeighborScene } from './NeighborScene';
+import { BackgroundPicker } from './BackgroundPicker';
 import { UiSwitch } from './UiMotifs';
 import { WhaleNameEditor, type NameDraft, type RenameWhale } from './WhaleNameEditor';
 import { MenuPositionButton, type MenuPresentationMode } from './ControlDeck';
@@ -307,7 +306,7 @@ export function OceanStage({
       ?.focus({ preventScroll: true });
     revealPanel(tools.current);
   }, [settingsOpen, pureView]);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const backgroundToggle = useRef<HTMLButtonElement>(null);
   const pokeStreakRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
   useEffect(() => {
@@ -527,20 +526,6 @@ export function OceanStage({
     const icon =
       zone === 'head' ? '💖' : reaction === 'pout' ? '💢' : reaction === 'teary' ? '💧' : '💦';
     setFxSymbol({ key: now, icon });
-  };
-
-  const handleBgUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onChangeCustomBg(reader.result);
-        setBgPopoverOpen(false);
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   const closeFloatingPopovers = () => {
@@ -1600,6 +1585,7 @@ export function OceanStage({
               {/* Custom Background Image Preview / Upload */}
               <button
                 type="button"
+                ref={backgroundToggle}
                 aria-expanded={bgPopoverOpen}
                 className={`hud-icon-btn ${bgPopoverOpen || hasCustomUploadBg ? 'is-active' : ''}`}
                 onClick={() => {
@@ -1765,88 +1751,14 @@ export function OceanStage({
             {/* Custom Background Picker Popover */}
             {settingsOpen && bgPopoverOpen && (
               <div ref={revealPanel} className="hud-popover hud-popover--right">
-                <h3 className="hud-panel-title">
-                  <ImageIcon size={16} aria-hidden="true" />{' '}
-                  <span>{t('小筑背景', 'Scene art')}</span>
-                </h3>
-                <div style={{ fontSize: '0.76rem', opacity: 0.82, lineHeight: 1.45 }}>
-                  {t(
-                    '木屋背景会适应屏幕。也可以选用本机图片，只在当前页面显示。',
-                    'The cabin fits your screen. A picture from your device is only used on this page.',
-                  )}
-                </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  style={{ display: 'none' }}
-                  onChange={handleBgUpload}
+                <BackgroundPicker
+                  current={customBgUrl}
+                  onChoose={(value) => {
+                    onChangeCustomBg(value);
+                    setBgPopoverOpen(false);
+                    focusControl(backgroundToggle.current);
+                  }}
                 />
-                <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className={`nb-btn nb-btn--sm ${!customBgUrl ? 'nb-btn--primary' : ''}`}
-                    onClick={() => {
-                      onChangeCustomBg(null);
-                      setBgPopoverOpen(false);
-                    }}
-                  >
-                    <span className="hud-action-art" aria-hidden="true">
-                      🏡
-                    </span>
-                    <span>
-                      {t('木屋', 'Cabin')}
-                      <wbr />
-                      {t('（默认）', ' (default)')}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`nb-btn nb-btn--sm ${isProceduralSea ? 'nb-btn--primary' : ''}`}
-                    onClick={() => {
-                      onChangeCustomBg('__procedural__');
-                      setBgPopoverOpen(false);
-                    }}
-                  >
-                    <span className="hud-action-art" aria-hidden="true">
-                      🌊
-                    </span>
-                    <span>
-                      {t('蔚蓝', 'Blue')}
-                      <wbr />
-                      {t('浅湾', ' bay')}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nb-btn nb-btn--sm"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload size={13} />{' '}
-                    <span>
-                      {t('选择', 'Choose an')}
-                      <wbr />
-                      {t('图片', ' image')}
-                    </span>
-                  </button>
-                  {hasCustomUploadBg && (
-                    <button
-                      type="button"
-                      className="nb-btn nb-btn--sm nb-btn--danger"
-                      onClick={() => {
-                        onChangeCustomBg(null);
-                        setBgPopoverOpen(false);
-                      }}
-                    >
-                      <Trash2 size={13} />{' '}
-                      <span>
-                        {t('移除', 'Remove')}
-                        <wbr />
-                        {t('图片', ' image')}
-                      </span>
-                    </button>
-                  )}
-                </div>
               </div>
             )}
 
