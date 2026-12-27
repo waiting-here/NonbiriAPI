@@ -116,94 +116,91 @@ describe('RPS presentation in the real game page', () => {
   );
 
   it('emphasizes new live phases immediately, keeps controls usable and never replays snapshot, gap or hidden transitions', async () => {
-    const sources: EventTarget[] = [];
-    vi.stubGlobal(
-      'EventSource',
-      class extends EventTarget {
-        onopen: (() => void) | null = null;
-        constructor() {
-          super();
-          sources.push(this);
-          queueMicrotask(() => this.onopen?.());
-        }
-        close() {}
-      },
-    );
     const initial = rpsStateWire('gesture');
     install({ kind: 'session', session: initial });
+    const ordinaryFetch = globalThis.fetch;
+    const headers: Headers[] = [];
+    let writer: ReadableStreamDefaultController<Uint8Array> | undefined;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== '/api/events') return ordinaryFetch(input, init);
+      headers.push(new Headers(init?.headers));
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          writer = controller;
+          init?.signal?.addEventListener('abort', () => controller.close(), { once: true });
+        },
+      });
+      return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
+    });
     const view = await renderWithProviders(<RPSGame />, { station: 'user', route: '/games/rps' });
+    act(() => {
+      view.queryClient.setQueryData(['user', 'session'], { user: { id: '71' } });
+    });
+    await waitFor(() => expect(writer).toBeDefined());
+    expect(headers.at(-1)?.get('X-Expected-User-ID')).toBe('71');
+    const emit = async (type: string, data: unknown) => {
+      const raw = `id: sse_AAAAAAAAAAAAAAAAAAAAAA\nevent: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+      await act(async () => {
+        writer!.enqueue(new TextEncoder().encode(raw));
+      });
+    };
     await waitFor(() => expect(screen.getByRole('button', { name: 'Rock' })).toBeEnabled());
     expect(view.container.querySelector('.rps-phase-flash')).toBeNull();
     expect(screen.getByText('This ongoing pool has no recorded tie count.')).toBeInTheDocument();
-    const frame = (type: 'snapshot' | 'delta', state: ReturnType<typeof rpsStateWire>) => {
-      act(() =>
-        sources.at(-1)!.dispatchEvent(
-          new MessageEvent(type, {
-            lastEventId: 'sse_AAAAAAAAAAAAAAAAAAAAAA',
-            data: JSON.stringify({
-              version: 1,
-              channel: 'rps',
-              type,
-              revision: state.revision,
-              identity_epoch: state.identity_epoch,
-              occurred_at: state.server_now,
-              data: { kind: 'session', session: state },
-            }),
-          }),
-        ),
-      );
-    };
-    frame('snapshot', initial);
+    const frame = (type: 'snapshot' | 'delta', state: ReturnType<typeof rpsStateWire>) =>
+      emit(type, {
+        version: 1,
+        channel: 'rps',
+        type,
+        revision: state.revision,
+        identity_epoch: state.identity_epoch,
+        occurred_at: state.server_now,
+        data: { kind: 'session', session: state },
+      });
+    await frame('snapshot', initial);
     await view.user.click(screen.getByRole('button', { name: 'Sound' }));
     await view.user.click(screen.getByRole('menuitemcheckbox', { name: 'Sound off' }));
     expect(audio.play).not.toHaveBeenCalled();
     const next = rpsStateWire('dealer_raise', '2');
     next.phase_seq = '2';
-    frame('delta', next);
+    await frame('delta', next);
     await waitFor(() => expect(view.container.querySelector('.rps-phase-flash')).not.toBeNull());
     expect(screen.getByRole('button', { name: 'Do not raise' })).toBeEnabled();
     expect(
       screen.getByText('You’re the dealer. Raise? No action means no raise.'),
     ).toBeInTheDocument();
     const flash = view.container.querySelector('.rps-phase-flash');
-    frame('delta', next);
+    await frame('delta', next);
     expect(view.container.querySelector('.rps-phase-flash')).toBe(flash);
     expect(audio.play.mock.calls).toEqual([['phase']]);
     const restored = rpsStateWire('free_pool_gesture', '3');
     restored.phase_seq = '3';
     Object.assign(restored.round_summary, { pool_tie_count: '5' });
-    frame('snapshot', restored);
+    await frame('snapshot', restored);
     expect(audio.play.mock.calls).toEqual([['phase']]);
     expect(view.container.querySelector('.rps-phase-flash')).toBeNull();
     expect(view.container.querySelector('.rps-atmosphere')).toHaveAttribute('data-level', '3');
     expect(view.container.querySelectorAll('.rps-atmosphere i').length).toBeLessThanOrEqual(32);
-    act(() =>
-      sources.at(-1)!.dispatchEvent(
-        new MessageEvent('gap', {
-          lastEventId: 'sse_AAAAAAAAAAAAAAAAAAAAAA',
-          data: JSON.stringify({
-            version: 1,
-            channel: 'rps',
-            type: 'gap',
-            revision: null,
-            identity_epoch: null,
-            occurred_at: restored.server_now,
-            data: { reason: 'process_restart', last_event_id: null },
-          }),
-        }),
-      ),
-    );
+    await emit('gap', {
+      version: 1,
+      channel: 'rps',
+      type: 'gap',
+      revision: null,
+      identity_epoch: null,
+      occurred_at: restored.server_now,
+      data: { reason: 'process_restart', last_event_id: null },
+    });
     const afterGap = rpsStateWire('followers', '4');
     afterGap.phase_seq = '4';
-    frame('delta', afterGap);
+    await frame('delta', afterGap);
     expect(audio.play.mock.calls).toEqual([['phase']]);
     expect(view.container.querySelector('.rps-phase-flash')).toBeNull();
-    frame('snapshot', afterGap);
+    await frame('snapshot', afterGap);
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     act(() => document.dispatchEvent(new Event('visibilitychange')));
     const hidden = rpsStateWire('gesture', '5');
     hidden.phase_seq = '5';
-    frame('delta', hidden);
+    await frame('delta', hidden);
     expect(view.container.querySelector('.rps-phase-flash')).toBeNull();
     expect(view.container.querySelector('.rps-match')).toHaveClass('is-background');
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
@@ -222,7 +219,7 @@ describe('RPS presentation in the real game page', () => {
     expect(audio.play.mock.calls).toEqual([['phase']]);
     const follower = rpsStateWire('followers', '6');
     follower.phase_seq = '6';
-    frame('delta', follower);
+    await frame('delta', follower);
     expect(audio.play.mock.calls).toEqual([['phase'], ['follow']]);
     vi.stubGlobal(
       'IntersectionObserver',
@@ -233,30 +230,23 @@ describe('RPS presentation in the real game page', () => {
     );
     const processing = rpsStateWire('terminal_processing', '7');
     processing.phase_seq = '7';
-    frame('delta', processing);
+    await frame('delta', processing);
     expect(audio.play.mock.calls).toEqual([['phase'], ['follow']]);
     const terminal = pending(false);
     terminal.result.mode = 'standard';
     terminal.result.terminal_reason = 'standard_round_limit';
     const finish = () =>
-      act(() =>
-        sources.at(-1)!.dispatchEvent(
-          new MessageEvent('delta', {
-            lastEventId: 'sse_AAAAAAAAAAAAAAAAAAAAAA',
-            data: JSON.stringify({
-              version: 1,
-              channel: 'rps',
-              type: 'delta',
-              revision: null,
-              identity_epoch: null,
-              occurred_at: 1_800_000_000,
-              data: terminal,
-            }),
-          }),
-        ),
-      );
-    finish();
-    finish();
+      emit('delta', {
+        version: 1,
+        channel: 'rps',
+        type: 'delta',
+        revision: null,
+        identity_epoch: null,
+        occurred_at: 1_800_000_000,
+        data: terminal,
+      });
+    await finish();
+    await finish();
     expect(audio.play.mock.calls).toEqual([['phase'], ['follow'], ['win']]);
     await view.user.click(screen.getByRole('button', { name: 'Sound' }));
     await view.user.click(screen.getByRole('menuitemcheckbox', { name: 'Sound on' }));

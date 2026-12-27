@@ -50,7 +50,6 @@ const CANONICAL_AMOUNT = /^(0|[1-9][0-9]*)(?:\.([0-9]{0,2}[1-9]))?$/;
 const CANONICAL_SIGNED_AMOUNT = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]{0,2}[1-9]))?$/;
 const OPAQUE_BODY = '[A-Za-z0-9_-]{21}[AQgw]';
 const PERIOD_ID = new RegExp(`^thu_${OPAQUE_BODY}$`);
-const SSE_ID = new RegExp(`^sse_${OPAQUE_BODY}$`);
 const MAX_UNIX_SECONDS = 253_402_300_799;
 
 function invalid(field: string): never {
@@ -315,10 +314,6 @@ function canonicalSiteDay(value: unknown, field: string, allowEmpty = false): st
     invalid(field);
   }
   return candidate;
-}
-
-export function isCanonicalSSEID(value: unknown): value is string {
-  return typeof value === 'string' && SSE_ID.test(value);
 }
 
 function charityModelName(value: unknown, field: string): string {

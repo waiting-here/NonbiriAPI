@@ -1,6 +1,7 @@
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from './test';
+import { installRPSStream } from './rps-events';
 import {
   collectConsoleViolations,
   mockPublicConfig,
@@ -370,49 +371,7 @@ function leaderboard(mode: RPSMode, board: 'profit_rate' | 'net_profit') {
 async function signedIn(page: Page) {
   await mockRoleSession(page, 'user', 'user');
   await mockPublicConfig(page, 'user');
-  await installEventSource(page);
-}
-
-async function installEventSource(page: Page) {
-  await page.addInitScript(() => {
-    const streams: Array<{ readonly emit: (type: string, data: string, id: string) => void }> = [];
-    class FixtureEventSource extends EventTarget {
-      static readonly CONNECTING = 0;
-      static readonly OPEN = 1;
-      static readonly CLOSED = 2;
-      readonly CONNECTING = 0;
-      readonly OPEN = 1;
-      readonly CLOSED = 2;
-      readyState = 0;
-      onopen: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      constructor(url: string | URL, options?: EventSourceInit) {
-        super();
-        void url;
-        void options;
-        const stream = {
-          emit: (type: string, data: string, id: string) => {
-            this.dispatchEvent(new MessageEvent(type, { data, lastEventId: id }));
-          },
-        };
-        streams.push(stream);
-        queueMicrotask(() => {
-          if (this.readyState === 0) {
-            this.readyState = 1;
-            this.onopen?.();
-          }
-        });
-      }
-      close() {
-        this.readyState = 2;
-      }
-    }
-    Object.defineProperty(window, 'EventSource', { configurable: true, value: FixtureEventSource });
-    Object.defineProperty(window, '__rpsEmit', {
-      configurable: false,
-      value: (type: string, data: string, id: string) => streams.at(-1)?.emit(type, data, id),
-    });
-  });
+  await installRPSStream(page);
 }
 
 async function emitRPSFrame(

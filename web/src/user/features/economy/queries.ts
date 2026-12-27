@@ -525,7 +525,7 @@ export function useActivityAccountEvents(enabled = true, identity = '') {
       onResync: (reason) => {
         if (reason === 'gap' || reason === 'malformed') needsSnapshot = true;
         const freshness = lastSnapshotAt ? 15_000 - (Date.now() - lastSnapshotAt) : 0;
-        if ((reason === 'disconnect' || reason === 'reconnect') && freshness > 0) {
+        if (reason === 'disconnect' && freshness > 0) {
           window.clearTimeout(recoveryTimer);
           recoveryTimer = window.setTimeout(() => void resync(), freshness);
         } else void resync();

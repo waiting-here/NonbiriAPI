@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './test';
+import { installRPSStream } from './rps-events';
 import { collectConsoleViolations, mockPublicConfig, mockRoleSession } from './support';
 import { USER_ORIGIN } from './ports';
 import { gamesSnapshotWire } from '../../src/user/games/common/testFixtures';
@@ -143,23 +144,7 @@ test('RPS separates past reveals from hidden choices and keeps its hidden ending
 }) => {
   const errors = collectConsoleViolations(page);
   await signedIn(page);
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'EventSource', {
-      value: class extends EventTarget {
-        onopen: (() => void) | null = null;
-        closed = false;
-        constructor() {
-          super();
-          queueMicrotask(() => {
-            if (!this.closed) this.onopen?.();
-          });
-        }
-        close() {
-          this.closed = true;
-        }
-      },
-    });
-  });
+  await installRPSStream(page);
   const session = rpsStateWire('free_pool_gesture');
   session.round_summary.free_pool_streak = '5';
   session.round_summary.free_tie_count = '5';

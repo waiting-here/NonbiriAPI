@@ -1,8 +1,8 @@
+import { connectAccountStream, type AccountEventName } from '@shared/query/accountStream';
 import { decimalValue, responseRecord, opaqueID, unixTime } from '../common/strict';
 import { normalizeRPSHome, rpsStateEpoch, rpsStateRevision } from './normalize';
 import type { RPSHomeState } from './types';
 
-type EventName = 'snapshot' | 'delta' | 'gap';
 export type RPSStreamResult =
   | { readonly kind: 'replace'; readonly home: RPSHomeState }
   | { readonly kind: 'resync'; readonly reason: 'gap' | 'malformed' }
@@ -10,7 +10,7 @@ export type RPSStreamResult =
 const GAP_REASONS = ['process_restart', 'ring_expired', 'ring_evicted', 'slow_consumer'] as const;
 
 export function parseRPSStreamEvent(
-  eventName: EventName,
+  eventName: AccountEventName,
   raw: string,
   lastEventID: string,
 ): RPSStreamResult {
@@ -65,28 +65,21 @@ export function parseRPSStreamEvent(
 }
 
 export function connectRPSStream(options: {
+  readonly account: string;
   readonly onReplace: (home: RPSHomeState, isDelta: boolean) => void;
   readonly onResync: (reason: 'gap' | 'malformed' | 'disconnect') => void;
   readonly onConnection: (state: 'connecting' | 'connected' | 'disconnected') => void;
-  readonly EventSourceImpl?: typeof EventSource;
 }): () => void {
-  const Source = options.EventSourceImpl ?? EventSource;
-  options.onConnection('connecting');
-  const source = new Source('/api/events', { withCredentials: true });
-  source.onopen = () => options.onConnection('connected');
-  source.onerror = () => {
-    options.onConnection('disconnected');
-    options.onResync('disconnect');
-  };
-  const listen = (name: EventName) =>
-    source.addEventListener(name, (raw) => {
-      const event = raw as MessageEvent<string>;
-      const result = parseRPSStreamEvent(name, event.data, event.lastEventId);
-      if (result.kind === 'replace') options.onReplace(result.home, name === 'delta');
-      else if (result.kind === 'resync') options.onResync(result.reason);
-    });
-  listen('snapshot');
-  listen('delta');
-  listen('gap');
-  return () => source.close();
+  return connectAccountStream(
+    {
+      account: options.account,
+      onConnectionChange: options.onConnection,
+      onResync: options.onResync,
+    },
+    ({ eventName, data, id }) => {
+      const result = parseRPSStreamEvent(eventName, data, id);
+      if (result.kind === 'replace') options.onReplace(result.home, eventName === 'delta');
+      return result.kind === 'resync' ? result.reason : result.kind;
+    },
+  );
 }

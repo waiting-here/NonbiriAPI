@@ -49,6 +49,8 @@ import {
 } from './api';
 import { rpsDeviceToken } from './device';
 import { shouldApplyRPSReplacement } from './normalize';
+import { supportsAccountStream } from '@shared/query/accountStream';
+import { useUserSession } from '../../data';
 import { connectRPSStream } from './stream';
 import { GestureArt } from './GestureArt';
 import { ActionControls } from './ActionControls';
@@ -1056,9 +1058,11 @@ export function RPSGame() {
     setOperationError(null);
   }
   const [leaseState, setLeaseState] = useState<GameLeaseState | null>(null);
+  const account = useUserSession(false).data?.user.id;
+  const canStream = supportsAccountStream();
   const [stream, setStream] = useState<
     'connecting' | 'connected' | 'disconnected' | 'gap' | 'polling'
-  >(typeof EventSource === 'undefined' ? 'polling' : 'connecting');
+  >(canStream && account ? 'connecting' : 'polling');
   const [phaseEmphasis, setPhaseEmphasis] = useState<string | null>(null);
   const streamPhase = useRef<'opening' | 'live' | 'gap'>('opening');
   const [ackStatus, setAckStatus] = useState<{
@@ -1146,8 +1150,9 @@ export function RPSGame() {
     (home?.kind === 'queue' && !maintenance),
   );
   useEffect(() => {
-    if (!streamEnabled || typeof EventSource === 'undefined') return undefined;
+    if (!streamEnabled || !canStream || !account) return undefined;
     return connectRPSStream({
+      account,
       onConnection: (state) => {
         // A newly opened transport has not delivered its first snapshot yet.
         if (state !== 'connected') {
@@ -1177,7 +1182,7 @@ export function RPSGame() {
         setStream('connected');
       },
     });
-  }, [replaceHome, reconcile, streamEnabled]);
+  }, [account, canStream, replaceHome, reconcile, streamEnabled]);
   useEffect(() => {
     if (
       !streamEnabled ||

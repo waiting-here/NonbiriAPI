@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installJsonFetchFixtures, renderWithProviders } from '../../../test/unit/support';
+import * as accountStream from '@shared/query/accountStream';
 import { userKeys } from '../data';
 import { GameCenter } from './GameCenter';
 import { gameKeys } from './common/snapshot';
@@ -1693,8 +1694,11 @@ describe('beta.1 game pages', () => {
     expect(stateReads).toBeGreaterThanOrEqual(2);
   });
 
-  it('finds a live RPS match during the queue countdown without EventSource', async () => {
-    vi.stubGlobal('EventSource', undefined);
+  it('finds a live RPS match during the queue countdown without streaming responses', async ({
+    onTestFinished,
+  }) => {
+    const support = vi.spyOn(accountStream, 'supportsAccountStream').mockReturnValue(false);
+    onTestFinished(() => support.mockRestore());
     const snapshot = gamesSnapshotWire();
     const queue = {
       id: 'rpsq_AAAAAAAAAAAAAAAAAAAAAA',
@@ -1720,12 +1724,20 @@ describe('beta.1 game pages', () => {
         return Response.json({ kind: 'session', session: rpsStateWire() });
       return fixtures(input, init);
     });
-    await renderWithProviders(<RPSGame />, { station: 'user', route: '/games/rps', role: 'user' });
+    const view = await renderWithProviders(<RPSGame />, {
+      station: 'user',
+      route: '/games/rps',
+      role: 'user',
+    });
+    act(() => {
+      view.queryClient.setQueryData(userKeys.session, { user: { id: '71' } });
+    });
     expect(await screen.findByText('Waiting for the other seats to fill…')).toBeInTheDocument();
     matched = true;
     await waitFor(() => expect(screen.getByRole('button', { name: 'Rock' })).toBeEnabled(), {
       timeout: 2500,
     });
+    expect(fetchMock.mock.calls.some(([path]) => String(path) === '/api/events')).toBe(false);
     expect(screen.getByText('Checking match status regularly')).toBeInTheDocument();
   });
 

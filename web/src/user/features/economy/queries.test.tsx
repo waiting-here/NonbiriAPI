@@ -62,7 +62,7 @@ vi.mock('./api', async (loadOriginal) => ({
 
 interface EventHandlers {
   onReplace: (snapshot: ActivitiesSnapshot, revision: string) => void;
-  onResync: (reason: 'gap' | 'malformed' | 'disconnect' | 'reconnect') => void;
+  onResync: (reason: 'gap' | 'malformed' | 'disconnect') => void;
   onConnectionChange: (state: 'connecting' | 'connected' | 'disconnected') => void;
 }
 
